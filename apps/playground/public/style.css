@@ -2964,7 +2964,7 @@ line.board-hit { stroke: transparent; stroke-width: 24px; vector-effect: non-sca
   place-items: center;
   max-width: 800px;
   aspect-ratio: 800 / 480;
-  border: 14px solid var(--device-ink);
+  border: 1px solid var(--line);
   border-radius: 10px;
 }
 
@@ -3732,3 +3732,46 @@ html[data-screen="session"] .site-footer {
     break-after: avoid;
   }
 }
+
+/* The web session uses the brand site's ruled paper. Math sits on squared paper. */
+html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"]) body {
+  --device-ink: #482e25;
+  --device-paper: var(--surface);
+  background-color: var(--surface);
+}
+@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
+  html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"]) body {
+    background-image: repeating-linear-gradient(to bottom, transparent 0 27px, rgb(85 122 158 / 0.12) 27px 28px);
+  }
+  .board:not(.device) {
+    background-image: linear-gradient(to right, rgb(154 91 46 / 0.10) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(154 91 46 / 0.10) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+  .board:not(.device) .board-paper { fill: transparent; }
+}
+.session-title::before {
+  content: "";
+  flex: 0 0 32px;
+  height: 32px;
+  margin-right: 8px;
+  background: url("notebook.svg") center / contain no-repeat;
+}
+.stage {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.stage[data-shows="drawing"] .tutor,
+.stage[data-shows="camera"] .tutor {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: #89482f;
+}
+.session-actions .compact {
+  border: 1px solid var(--copper);
+  color: #89482f;
+  background: var(--surface);
+}
+.board:not(.device) svg { font-family: var(--sans); fill: var(--ink); }
+.board:not(.device) [fill="#111"] { fill: #a45237; }
+.board:not(.device) [stroke="#111"] { stroke: #70402e; }

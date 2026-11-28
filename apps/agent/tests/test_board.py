@@ -23,7 +23,7 @@ from test_tutor import (
     type_to,
 )
 
-from aule_agent import board, visuals
+from aule_agent import board, visuals, worker
 from aule_agent.config import Settings
 from aule_agent.events import contracts_dir
 from aule_agent.prompts import response_language
@@ -53,8 +53,12 @@ class Screen:
         return json.dumps({"applied": accepted, "view": view})
 
 
-def test_only_the_pilot_extends_the_existing_show_tool():
-    assert not Settings.from_env(COMPLETE).progressive_board
+def test_only_enabled_boards_extend_the_existing_show_tool():
+    assert Settings.from_env(COMPLETE).progressive_board is None
+    assert worker.board_enabled('{"progressive_board":true}', None)
+    assert not worker.board_enabled("{}", None)
+    assert not worker.board_enabled('{"progressive_board":true}', False)
+    assert not Settings.from_env({**COMPLETE, "AULE_PROGRESSIVE_BOARD": "0"}).progressive_board
     assert Settings.from_env({**COMPLETE, "AULE_PROGRESSIVE_BOARD": "1"}).progressive_board
     assert "change" not in visuals.tool_schema()["parameters"]["properties"]
     assert (
@@ -256,7 +260,9 @@ async def test_the_worker_carries_a_tap_to_the_next_real_livekit_voice_turn(monk
         harness.Turn(1, "tool", ask, 0.4, 0.4, "show"),
         harness.Turn(2, "reply", point, 0.4, 0.4),
     ]
-    with harness.offline({"AULE_PROGRESSIVE_BOARD": "1"}, mode=mode):
+    metadata = {**json.loads(harness.METADATA), "progressive_board": True}
+    monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
+    with harness.offline(mode=mode):
         await harness.run_session(world, turns, mode=mode, gap=(0.01, 0.01))
     assert screen.actions == 1 and screen.scene == first["scene"]
     assert any(

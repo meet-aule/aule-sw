@@ -498,6 +498,7 @@ export async function startSession(
 ): Promise<Session> {
   const body = {
     audience: "child",
+    progressive_board: true,
     language,
     child_id: id,
     ...(objective ? { objective } : {}),

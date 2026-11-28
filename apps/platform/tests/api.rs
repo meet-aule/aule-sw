@@ -988,7 +988,7 @@ async fn a_family_says_what_to_reinforce_and_what_a_session_is_for(pool: PgPool)
 
     // The objective of a session is checked and kept.
     let start = |objective: Value| {
-        let body = json!({ "child_id": child, "audience": "operator", "objective": objective });
+        let body = json!({ "child_id": child, "audience": "operator", "objective": objective, "progressive_board": true });
         app.admin(Method::POST, "/v1/sessions", Some(body))
     };
     assert_eq!(start(json!({ "kind": "party" })).await.0, StatusCode::BAD_REQUEST);
@@ -998,6 +998,7 @@ async fn a_family_says_what_to_reinforce_and_what_a_session_is_for(pool: PgPool)
     let objective = json!({ "kind": "exam_prep", "subject": "matematica", "topic": "fracciones equivalentes", "due": "2026-11-27" });
     let (status, session) = start(objective.clone()).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
+    assert_eq!(app.dispatched(&session)["progressive_board"], true);
     let stored: Value = sqlx::query_scalar("select objective from sessions where objective is not null")
         .fetch_one(&app.state.pool)
         .await

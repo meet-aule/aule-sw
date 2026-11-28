@@ -479,10 +479,10 @@ test("a session carries what the family said it is for, and nothing when they sa
   assert.equal(seen.length, 0, "a session is not asked for with an objective that is not one");
 
   await post("session", { student_id: LIAM, language: "es", objective });
-  assert.deepEqual(seen.at(-1)?.body, { audience: "child", language: "es", child_id: LIAM, objective });
+  assert.deepEqual(seen.at(-1)?.body, { audience: "child", progressive_board: true, language: "es", child_id: LIAM, objective });
 
   await post("session", { student_id: LIAM, language: "es" });
-  assert.deepEqual(seen.at(-1)?.body, { audience: "child", language: "es", child_id: LIAM });
+  assert.deepEqual(seen.at(-1)?.body, { audience: "child", progressive_board: true, language: "es", child_id: LIAM });
 });
 
 test("a page set to the engine asks for it on an ordinary family session", async () => {
@@ -504,6 +504,7 @@ test("a page set to the engine asks for it on an ordinary family session", async
 
   assert.deepEqual(seen.at(-1)?.body, {
     audience: "child",
+    progressive_board: true,
     language: "es",
     child_id: LIAM,
     objective: { kind: "homework", subject: "matematica", topic: "fracciones", due: null },
@@ -534,10 +535,10 @@ test("the BFF uses the child's selected guided activity only for the authorized,
     assert.equal(seen.at(-1)?.path, `/v1/children/${LIAM}`, "the language is checked as the guardian");
     assert.equal((await session(wanted)).status, 200);
     assert.deepEqual(seen.at(-1), { method: "POST", path: "/v1/sessions", auth: `Bearer ${TOKEN}`, body: {
-      audience: "child", child_id: LIAM, language: "es", objective,
+      audience: "child", progressive_board: true, child_id: LIAM, language: "es", objective,
     } });
     assert.equal((await session({ ...wanted, practice: undefined, engine: false })).status, 200);
-    assert.deepEqual(seen.at(-1)?.body, { audience: "child", child_id: LIAM, language: "es", objective, engine: true });
+    assert.deepEqual(seen.at(-1)?.body, { audience: "child", progressive_board: true, child_id: LIAM, language: "es", objective, engine: true });
   } finally {
     server.close();
   }

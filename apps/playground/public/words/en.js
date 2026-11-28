@@ -580,6 +580,8 @@ export default {
   },
 
   session: {
+    tap_again: "Wait a moment and press the button again.",
+    connecting: "Connecting to Aule…",
     back: "Back",
     daily_limit: "You have used today's sessions. Come back tomorrow.",
     session_active: "There is still a session in progress. Choose the same student to continue it or close it.",

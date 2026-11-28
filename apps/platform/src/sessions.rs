@@ -112,6 +112,8 @@ pub struct NewSession {
     /// see `engine::goal`.
     #[serde(default)]
     engine: bool,
+    #[serde(default)]
+    progressive_board: bool,
     /// Where the engine starts, in place of what the child's sessions have
     /// left. An operator's session only: a test that begins at the same place
     /// every time.
@@ -190,9 +192,18 @@ pub async fn create_session(
     if let (Caller::Guardian { .. }, Some(child)) = (&caller, &child) {
         crate::plans::admit(&state, child.family_id).await?;
     }
-    let session =
-        open_session(&state, child, &body.audience, body.language, None, objective, body.engine, start_at)
-            .await?;
+    let session = open_session(
+        &state,
+        child,
+        &body.audience,
+        body.language,
+        None,
+        objective,
+        body.engine,
+        start_at,
+        body.progressive_board,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(session)))
 }
 
@@ -211,6 +222,7 @@ pub async fn open_session(
     engine: bool,
     // Where the engine starts, when it is not where the child's sessions left it.
     start_at: Option<engine::Kept>,
+    progressive_board: bool,
 ) -> ApiResult<Value> {
     let livekit = state.config.livekit.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
     let rooms = state.rooms.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
@@ -284,6 +296,7 @@ pub async fn open_session(
         "language": language,
         "session_id": session_id,
         "platform_token": agent_token,
+        "progressive_board": progressive_board,
         "tutor_name": tutor["name"],
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],

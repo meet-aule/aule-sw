@@ -31,8 +31,8 @@ cd apps/agent && uv run pytest          # Python: same examples, plus the agent'
 
 ### Progressive board pilot
 
-Set `AULE_PROGRESSIVE_BOARD=1` on the voice worker to enable the Playground
-pilot. It uses the existing `show` tool, session audio and monochrome SVG
+Compatible Playground sessions use the progressive board by default. Set
+`AULE_PROGRESSIVE_BOARD=0` on the voice worker to use static drawings. It uses the existing `show` tool, session audio and monochrome SVG
 renderer. The step-by-step interaction is inspired by
 [Whiteboard AI Tutor](https://github.com/molly554/whiteboard-ai-tutor).
 

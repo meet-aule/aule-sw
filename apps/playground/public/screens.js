@@ -270,8 +270,10 @@ document.addEventListener(
   (event) => {
     if (SCREENS[showing]?.surface !== "ink" || performance.now() - shownAt >= (SETTLE_MS[showing] ?? INK_SETTLE_MS)) return;
     if (!sections.get(showing)?.contains(event.target)) return;
+    if (showing === "a05" && event.target.closest?.("#mic-retry")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (showing === "a05") setMessage(t("session.tap_again"), "info");
   },
   true,
 );
