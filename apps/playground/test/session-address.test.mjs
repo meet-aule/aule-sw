@@ -138,7 +138,7 @@ function page(address, recovery = { available: false }) {
     click(id, time, clientX, clientY, detail = 1, pointerType = "mouse") {
       now = time;
       const event = {
-        target: { id, screen: browser.current() }, clientX, clientY, detail, pointerType,
+        target: { id, screen: browser.current(), closest: selector => selector === "#" + id }, clientX, clientY, detail, pointerType,
         preventDefault() { this.defaultPrevented = true; },
         stopImmediatePropagation() { this.stopped = true; },
       };
@@ -172,6 +172,15 @@ test("lobby actions accept a new target or a keyboard activation immediately, pr
     browser.go("a05");
     assert.equal(browser.click(id, 6200, 120, 500), true, "a later click at the same spot is intentional");
   }
+});
+
+test("a microphone retry is available even at the preceding tap's position", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("home");
+  assert.equal(browser.click("student-go", 1500, 120, 500), true);
+  browser.go("a05");
+  assert.equal(browser.click("mic-retry", 1600, 120, 500, 1, "touch"), true);
 });
 
 test("returning straight to a recoverable session has no preceding tap to suppress", () => {

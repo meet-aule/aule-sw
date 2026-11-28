@@ -20,7 +20,7 @@ function lobby() {
       if (!elements.has(id)) elements.set(id, {});
       return elements.get(id);
     },
-    current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,
+    showMessage() {}, current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,
     wanted: { mic: true }, mediaReady: false, micTrouble: null, preview: null,
     checkLine: null, check: null, meter: null, micProblem,
     navigator: { mediaDevices: { getUserMedia: () => permission.promise } },
@@ -29,7 +29,7 @@ function lobby() {
     recoveryText: key => recoveryMessage(key, "es"),
     stopLobbyMicrophone() {}, showCheck() {}, startCheck() {}, startMeter: () => null, onLobbyLevel() {},
     ParticipantKind: { AGENT: 4 }, tutorTimer: null, tutorCame: true,
-    clearTimeout, tutorIdentity: null, AGENT_STATE: "state", SHOW_WORK: "photos", TURNS: "turns",
+    clearTimeout, tutorIdentity: null, BOARD_RPC: "board", progressiveBoard: null, AGENT_STATE: "state", SHOW_WORK: "photos", TURNS: "turns",
     manualTurns: false, tutorReady: false, talking: false, room: null,
     setTutorState() {}, usePhotos() {}, showTalk() {}, syncMicrophone() {},
   };

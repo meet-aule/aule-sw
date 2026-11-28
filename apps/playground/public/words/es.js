@@ -589,6 +589,15 @@ export default {
     conversation: "Conversación",
     you: "Tú",
     you_typed: "Tú (escrito)",
+    board_hint: "Toca una parte y pregúntale a Aule sobre ella.",
+    enable_playback: "Escuchar a Aule",
+    board_title: "Pizarra interactiva",
+    board_slice: "Círculo {row}, porción {cell} de {total}",
+    board_cell: "Barra {row}, parte {cell} de {total}",
+    board_top: "Lado superior",
+    board_right: "Lado derecho",
+    board_bottom: "Lado inferior",
+    board_left: "Lado izquierdo",
     talk_not_started: "No pudimos avisarle a Aule que estás hablando; inténtalo otra vez.",
     turn_unheard: "Aule no lo escuchó; mantén apretado el botón y dilo otra vez.",
     message_failed: "No se pudo enviar el mensaje.",
@@ -649,6 +658,7 @@ export default {
   // could not start, the exercise card's own words around the engine's, the
   // engine's route, and the two switches under the stage.
   session: {
+    tap_again: "Espera un momento y vuelve a pulsar el botón.",
     back: "Volver",
     daily_limit: "Ya usaste las sesiones de hoy. Vuelve mañana.",
     session_active: "Todavía hay una sesión en curso. Elige al mismo alumno para continuarla o cerrarla.",

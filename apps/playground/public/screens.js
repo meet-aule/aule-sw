@@ -275,9 +275,10 @@ document.addEventListener(
     if (SCREENS[showing]?.surface === "ink" && now - shownAt < (SETTLE_MS[showing] ?? INK_SETTLE_MS)) {
       const repeatTap = pointer && lastTap && lastTap.screen !== showing && now - lastTap.at < SETTLE_MS.a05
         && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
-      if (showing !== "a05" || repeatTap) {
+      if (showing !== "a05" || (repeatTap && !event.target.closest?.("#mic-retry"))) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (showing === "a05") setMessage(t("session.tap_again"), "info");
         return;
       }
     }

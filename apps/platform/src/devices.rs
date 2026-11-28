@@ -574,7 +574,7 @@ pub async fn start_session(
     };
     let child = find_child(&state.db, child_id).await?;
     let session =
-        sessions::open_session(&state, Some(child), "child", None, Some(device_id), None, false, None)
+        sessions::open_session(&state, Some(child), "child", None, Some(device_id), None, false, None, false)
             .await?;
     Ok((StatusCode::CREATED, Json(session)))
 }

@@ -528,6 +528,15 @@ export default {
     conversation: "Conversation",
     you: "You",
     you_typed: "You (typed)",
+    board_hint: "Point to a part, then ask Aule about it.",
+    enable_playback: "Listen to Aule",
+    board_title: "Interactive board",
+    board_slice: "Circle {row}, slice {cell} of {total}",
+    board_cell: "Bar {row}, part {cell} of {total}",
+    board_top: "Top side",
+    board_right: "Right side",
+    board_bottom: "Bottom side",
+    board_left: "Left side",
     talk_not_started: "We couldn't tell Aule you're talking; try again.",
     turn_unheard: "Aule didn't hear that; hold the button and say it again.",
     message_failed: "The message couldn't be sent.",
@@ -576,6 +585,7 @@ export default {
   },
 
   session: {
+    tap_again: "Wait a moment and press the button again.",
     back: "Back",
     daily_limit: "You have used today's sessions. Come back tomorrow.",
     session_active: "There is still a session in progress. Choose the same student to continue it or close it.",
