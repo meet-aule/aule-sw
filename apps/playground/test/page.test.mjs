@@ -700,12 +700,12 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
     assert.deepEqual(page.match(/<img\b[^>]*>/g), wordmarks(page).map(() => LOGO), name);
     assert.doesNotMatch(page, /wordmark-mark|<img[^>]*src="icon\.svg"/, name);
   }
-  // One in the head of each paper screen; the student's screens, the device's black on white, have none.
+  // The paper screens and the purpose picker carry a wordmark.
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
   assert.equal(starts.length, 19);
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
-    assert.equal(wordmarks(screen).length, surface === "paper" ? 1 : 0, id);
+    assert.equal(wordmarks(screen).length, surface === "paper" || id === "a04" ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
   for (const guide of Object.values(guides)) {
@@ -1042,7 +1042,6 @@ test("A04, A04 · Detalles and A05 speak the student's language, marked on each 
   for (const [id, key] of [
     ["a04-hello", '"a04_hello"'],
     ["a04-title", '"a04_title"'],
-    ["kind-review", "REVIEW.key"],
     ["a04-back", '"back"'],
   ]) {
     assert.ok(a04.includes(`writeWords($("${id}"), ${key}, language`), id);

@@ -444,7 +444,7 @@ export default {
     kind_homework: "Finish school homework",
     kind_exam_prep: "Review for a test",
     kind_explore: "I want to learn something new",
-    kind_none: "I don't know",
+    kind_none: "Help me choose",
     kind_exam_review: "Go over a test I already took",
     practice_sheet: "Practice with “{title}”",
     practice_edit: "You can change the question you want to practice with.",
