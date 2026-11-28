@@ -144,8 +144,9 @@ let sessionId = null;
 // A session a reload left open, as api/session/recovery offers it; null when
 // there is none, undefined while A05 asks.
 let recoverable = null;
-// Whether A05's devices have answered and can be used.
+// A pending or unavailable microphone still allows a typed session.
 let mediaReady = false;
+let joiningLobby = false;
 // The language a session's words are in: the student's, when the page has
 // words in it, else Spanish, the page's own.
 const sessionLanguage = () => languageOf(sessionRequest()?.language);
@@ -210,11 +211,8 @@ function showRecoverable(answer) {
 async function offerRecovery() {
   const student = sessionRequest()?.student_id;
   showRecoverable(undefined);
-  write($("join"), recoveryText("start"));
-  write($("resume"), recoveryText("resume"));
-  write($("restart"), recoveryText("restart"));
   // An answer for another student, or one that comes after A05 was left, is not shown.
-  const stale = () => student !== sessionRequest()?.student_id || room || current() !== "a05";
+  const stale = () => student !== sessionRequest()?.student_id || room || joiningLobby || current() !== "a05";
   // An attempt Aule did not arrive at is not offered to carry on while it closes.
   await closing();
   if (stale()) return;
@@ -976,13 +974,6 @@ function watchTutor(participant) {
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
   if (manual === manualTurns && ready === tutorReady) return;
-  // With the talk button nothing is heard unless it is held, so it is the one
-  // microphone button: the switch goes away, and the hold button works even if
-  // the microphone was switched off in the lobby.
-  if (manual && !manualTurns) {
-    wanted.mic = true;
-    setRound($("mic"), true);
-  }
   manualTurns = manual;
   tutorReady = ready;
   talking = false;
@@ -1034,14 +1025,13 @@ function syncMicrophone() {
 // A phone has no space bar to mention.
 const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches;
 
-// Without the talk button the switch is the microphone's mute; with it, the
-// talk button is the only microphone button. The switch waits for the tutor to
-// be ready: nothing is heard before.
+// A student who joined by typing can turn the microphone on explicitly.
 function showTalk() {
-  $("talk").hidden = !manualTurns;
-  $("mic-group").hidden = manualTurns || !tutorReady;
+  const holdToTalk = manualTurns && wanted.mic;
+  $("talk").hidden = !holdToTalk;
+  $("mic-group").hidden = holdToTalk || !tutorReady;
   // On a phone the button then stays at the bottom of the screen (style.css).
-  document.querySelector("main").classList.toggle("push-to-talk", manualTurns);
+  document.querySelector("main").classList.toggle("push-to-talk", holdToTalk);
   $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn;
   $("talk").setAttribute("aria-pressed", String(talking));
   // The label has a span of its own: the level bar sits next to it, in the
@@ -1573,6 +1563,7 @@ async function join(session, { resumed = false } = {}) {
 
   await syncMicrophone();
   nameRound($("mic"), "mic_label");
+  $("mic").disabled = false;
   setRound($("mic"), wanted.mic);
   showTalk();
   // The camera stays off: it goes on only when the child asks (usePhotos).
@@ -1627,7 +1618,7 @@ function onLobbyLevel(level, now) {
 function showCheck(now = performance.now()) {
   let key = "";
   if (micTrouble) key = micTrouble;
-  else if (!mediaReady) key = "mic_permission";
+  else if (!mediaReady && wanted.mic) key = "mic_permission";
   else if (check && wanted.mic) {
     const quiet = now - (check.voiceAt ?? check.since);
     if (check.heard) key = "check_heard";
@@ -1681,10 +1672,20 @@ function showPreview() {
   $("level-line").hidden = !measured;
   // A microphone that cannot be used is neither on nor off: its button cannot
   // be pressed (dashed, D14), and its sentence says so.
-  setRound($("lobby-mic"), wanted.mic && !micTrouble);
-  $("lobby-mic").disabled = Boolean(micTrouble);
+  setRound($("lobby-mic"), wanted.mic && mediaReady);
+  $("lobby-mic").disabled = joiningLobby || Boolean(micTrouble) || (wanted.mic && !mediaReady);
   if (micTrouble) writeWords($("lobby-mic-text"), "mic_unavailable");
   setRound($("lobby-cam"), wanted.cam);
+  showLobbyActions();
+}
+
+// The action names the mode the child will actually enter.
+function showLobbyActions() {
+  const useVoice = mediaReady && wanted.mic;
+  for (const [id, key] of [["join", "start"], ["resume", "resume"], ["restart", "restart"]]) {
+    write($(id), recoveryText(useVoice ? key : key + "_text"));
+    $(id).disabled = joiningLobby;
+  }
 }
 
 /**
@@ -1733,6 +1734,8 @@ let lobbyShown = 0;
 let cameraAsking = false;
 
 function openLobby() {
+  joiningLobby = false;
+  writeWords($("join-status"), "");
   wanted.mic = true;
   wanted.cam = false;
   faceSpeaksUntil = 0;
@@ -1755,14 +1758,14 @@ function openLobby() {
 
 // The microphone alone: the camera is asked for only when it is turned on.
 async function askMicrophone() {
+  if (joiningLobby) return;
+  wanted.mic = true;
   const asked = ++lobbyAsked;
   stopLobbyMicrophone();
   mediaReady = false;
   micTrouble = null;
   checkLine = null;
-  // Joining, carrying on and starting another wait until the microphone has
-  // answered, so only one thing holds it.
-  for (const id of ["join", "resume", "restart"]) $(id).disabled = true;
+  showPreview();
   showCheck();
   let stream = null;
   let trouble = null;
@@ -1781,7 +1784,6 @@ async function askMicrophone() {
   preview = stream;
   micTrouble = trouble;
   mediaReady = !trouble;
-  for (const id of ["join", "resume", "restart"]) $(id).disabled = !mediaReady;
   if (preview) {
     startCheck();
     meter = startMeter(preview, $("level").firstElementChild, onLobbyLevel);
@@ -1795,7 +1797,7 @@ async function askMicrophone() {
 // A05 asks again when the page comes back into view, and as soon as the
 // browser says it is allowed, where the browser says so.
 function askAgain() {
-  if (current() === "a05" && micTrouble) askMicrophone();
+  if (current() === "a05" && wanted.mic && !joiningLobby && micTrouble) askMicrophone();
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -2125,12 +2127,14 @@ $("enable-playback").addEventListener("click", async () => {
 });
 
 $("lobby-mic").addEventListener("click", () => {
-  if (micTrouble) return;
+  if (micTrouble || joiningLobby) return;
   wanted.mic = !wanted.mic;
-  // On again, the hints count from now.
-  if (wanted.mic && check) {
-    check.since = performance.now();
-    check.voiceAt = null;
+  if (!wanted.mic) {
+    ++lobbyAsked;
+    stopLobbyMicrophone();
+    mediaReady = false;
+  } else if (!preview) {
+    return askMicrophone();
   }
   showPreview();
   showCheck();
@@ -2141,6 +2145,7 @@ $("mic-retry").addEventListener("click", () => askMicrophone());
 // The camera, asked for only now that it is turned on; off, it is let go, so
 // its light goes out.
 $("lobby-cam").addEventListener("click", async () => {
+  if (joiningLobby) return;
   if (wanted.cam) {
     wanted.cam = false;
     stopLobbyCamera();
@@ -2156,7 +2161,7 @@ $("lobby-cam").addEventListener("click", async () => {
     // No camera, or the person said no: the tutor still works by voice.
   }
   cameraAsking = false;
-  if (shown !== lobbyShown || current() !== "a05") {
+  if (shown !== lobbyShown || current() !== "a05" || joiningLobby) {
     stream?.getTracks().forEach((track) => track.stop());
     return;
   }
@@ -2190,7 +2195,6 @@ $("sound-test").addEventListener("click", () => {
 // session is for: A04 asks it, in A05's place, before any session is asked for.
 async function startSession() {
   readySounds();
-  for (const id of ["join", "resume", "restart"]) $(id).disabled = true;
   $("transcript").replaceChildren();
   following = true;
   lines.clear();
@@ -2200,7 +2204,6 @@ async function startSession() {
     } catch (error) {
       // Still on A05: what went wrong is said here, and either way can be tried again.
       showMessage(error.message, "error", sessionLanguage());
-      for (const id of ["join", "resume", "restart"]) $(id).disabled = !mediaReady;
       return;
     }
     showRecoverable(null);
@@ -2216,7 +2219,6 @@ async function startSession() {
   if (note.textContent === recoveryText("checking_title")) write(note, "");
   if (current() !== "a05") return;
   try {
-    showMessage(t("session.connecting"), "info");
     const response = await fetch("api/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2236,13 +2238,36 @@ async function startSession() {
   }
 }
 
-$("join").addEventListener("click", startSession);
-$("restart").addEventListener("click", startSession);
+// Freeze the selected mode before the first await. A late permission grant
+// releases its tracks in askMicrophone instead of enabling capture or a second start.
+async function runLobbyAction(action) {
+  if (joiningLobby || current() !== "a05") return;
+  const shown = lobbyShown;
+  joiningLobby = true;
+  ++lobbyAsked;
+  if (!mediaReady) wanted.mic = false;
+  showPreview();
+  showCheck();
+  showMessage("");
+  writeWords($("join-status"), "joining");
+  try {
+    await action();
+  } finally {
+    if (shown === lobbyShown) {
+      joiningLobby = false;
+      showPreview();
+      writeWords($("join-status"), "");
+    }
+  }
+}
+
+$("join").addEventListener("click", () => runLobbyAction(startSession));
+$("restart").addEventListener("click", () => runLobbyAction(startSession));
 
 // «Seguir con la sesión»: the same room, its tutor and the time that was left.
-$("resume").addEventListener("click", async () => {
-  if (!recoverable || room || !mediaReady) return;
-  for (const id of ["join", "resume", "restart"]) $(id).disabled = true;
+$("resume").addEventListener("click", () => runLobbyAction(resumeSession));
+async function resumeSession() {
+  if (!recoverable || room) return;
   readySounds();
   let session;
   try {
@@ -2251,7 +2276,6 @@ $("resume").addEventListener("click", async () => {
     });
   } catch (error) {
     showMessage(error?.message ?? recoveryText("failed"), "error", sessionLanguage());
-    for (const id of ["join", "resume", "restart"]) $(id).disabled = !mediaReady;
     return;
   }
   // It ended in the meantime: the end screen says why.
@@ -2271,16 +2295,29 @@ $("resume").addEventListener("click", async () => {
     if (error?.name === "NotAllowedError") joinFailed(t("session.mic_blocked"));
     else joinFailed(recoveryText("failed"), sessionLanguage());
   }
-});
+}
 
 $("mic").addEventListener("click", async () => {
+  const activeRoom = room;
+  if (!activeRoom || !tutorReady) return;
   wanted.mic = !wanted.mic;
   setRound($("mic"), wanted.mic);
   if (manualTurns) {
     if (!wanted.mic) await stopTalking("cancel_turn");
     showTalk();
   } else {
-    await syncMicrophone();
+    $("mic").disabled = true;
+    try {
+      await syncMicrophone();
+    } catch (error) {
+      if (room !== activeRoom) return;
+      wanted.mic = false;
+      setRound($("mic"), false);
+      const language = sessionLanguage();
+      showMessage(words(micProblem(error?.name), language), "error", language);
+    } finally {
+      if (room === activeRoom) $("mic").disabled = false;
+    }
   }
 });
 

@@ -285,7 +285,7 @@ test("a session started from an A05 reached past A04 is asked what it is for on 
   // A tile («No lo sé» among them) is an answer; a platform that keeps no subjects asks nothing.
   assert.match(scripts["home.js"], /export function purposeAsked\(\) \{\s*return kind !== undefined \|\| subjectsKept\(\) === null;\s*\}/);
   // «Seguir con la sesión» carries the session on with its own purpose: A04 is not asked again.
-  const [resume] = blocks(app, '$("resume").addEventListener("click"');
+  const resume = bodyOf(app, "resumeSession");
   assert.doesNotMatch(resume, /purposeAsked|"a04"/);
 });
 
@@ -551,11 +551,11 @@ test("a microphone A05 cannot use is said in words, asked for again, and never d
   // The cause, from the browser's error; the button cannot be pressed and is not drawn as on.
   assert.match(bodyOf(app, "askMicrophone"), /trouble = micProblem\(error\?\.name\);/);
   const preview = bodyOf(app, "showPreview");
-  assert.match(preview, /setRound\(\$\("lobby-mic"\), wanted\.mic && !micTrouble\);/);
-  assert.match(preview, /\$\("lobby-mic"\)\.disabled = Boolean\(micTrouble\);/);
+  assert.match(preview, /setRound\(\$\("lobby-mic"\), wanted\.mic && mediaReady\);/);
+  assert.match(preview, /\$\("lobby-mic"\)\.disabled = joiningLobby \|\| Boolean\(micTrouble\) \|\| \(wanted\.mic && !mediaReady\);/);
   assert.match(preview, /writeWords\(\$\("lobby-mic-text"\), "mic_unavailable"\);/);
   const [press] = blocks(app, '$("lobby-mic").addEventListener("click"');
-  assert.match(press, /^\s*if \(micTrouble\) return;/);
+  assert.match(press, /^\s*if \(micTrouble \|\| joiningLobby\) return;/);
   assert.match(css, /\.round-toggle:disabled \{\s*border-style: dashed;/);
   // «Intentar otra vez» goes once the microphone works; its focus goes to A05's title, not to the page.
   assert.match(bodyOf(app, "showCheck"), /if \(!retry\) hideKeepingFocus\(\$\("mic-retry"\), \$\("a05-title"\)\);/);
@@ -564,8 +564,9 @@ test("a microphone A05 cannot use is said in words, asked for again, and never d
   assert.match(app, /\$\("mic-retry"\)\.addEventListener\("click", \(\) => askMicrophone\(\)\);/);
   assert.match(blocks(app, 'document.addEventListener("visibilitychange"')[0], /askAgain\(\)/);
   assert.match(app, /try \{\s*navigator\.permissions\s*\?\.query\(\{ name: "microphone" \}\)/);
-  // The check never holds back «Empezar la sesión»: only a microphone that answered does.
-  assert.match(bodyOf(app, "askMicrophone"), /for \(const id of \["join", "resume", "restart"\]\) \$\(id\)\.disabled = !mediaReady;/);
+  // Permission gates voice capture. The pending state still offers an enabled text action.
+  assert.match(bodyOf(app, "showLobbyActions"), /\$\(id\)\.disabled = joiningLobby;/);
+  assert.match(html, /id="join-status"[^>]*role="status"/);
   assert.doesNotMatch(bodyOf(app, "showCheck") + bodyOf(app, "onLobbyLevel"), /disabled/);
 });
 
@@ -1354,7 +1355,7 @@ test("the line under Aule's face says whose turn it is, and follows the hold", (
   // The hold starts and ends in showTalk, which writes the line again.
   assert.match(bodyOf(app, "showTalk"), /\bsetTutorState\(\);/);
   // Nothing is heard before the tutor is ready, so the open microphone's switch waits for it.
-  assert.match(bodyOf(app, "showTalk"), /\$\("mic-group"\)\.hidden = manualTurns \|\| !tutorReady;/);
+  assert.match(bodyOf(app, "showTalk"), /\$\("mic-group"\)\.hidden = holdToTalk \|\| !tutorReady;/);
   assert.match(sessionHtml(), /<div class="mic-group" id="mic-group" hidden>/);
   // It is with the talk, where the talk button is with held turns: in the row under the stage it
   // wrapped below the first screen of a short screen (800 × 480, the review of 24 Nov).

@@ -56,6 +56,8 @@ const SPEC_KEYS = [
   // And A05's title, its one line and its round buttons, which say what each is.
   "a05_title",
   "a05_line",
+  "mic_permission",
+  "joining",
   "mic_label",
   "mic_on",
   "mic_off",
@@ -63,7 +65,6 @@ const SPEC_KEYS = [
   "cam_on",
   "cam_off",
   "check_line",
-  "mic_permission",
   "check_prompt",
   "check_heard",
   "check_quiet",
@@ -201,8 +202,8 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
       else assert.ok(ends(text) <= 1, `${key} in ${language}: «${text}»`);
     }
   }
-  // A05's line is César's one: Aule needs to hear you.
-  assert.equal(words("a05_line", "es"), "Aule necesita escucharte.");
+  // Both entry modes are available to the student.
+  assert.equal(words("a05_line", "es"), "Puedes hablar con Aule o escribirle.");
   // The coach says what the talk button's own words do not: let go when you are done.
   assert.equal(words("coach", "es"), "Mantenlo apretado y luego suelta.");
   for (const language of ["es", "en"]) {

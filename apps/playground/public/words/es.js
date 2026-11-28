@@ -507,7 +507,9 @@ export default {
     details_next: "Seguir",
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
-    a05_line: "Aule necesita escucharte.",
+    a05_line: "Puedes hablar con Aule o escribirle.",
+    mic_permission: "Para hablar, permite el acceso al micrófono en tu navegador.",
+    joining: "Abriendo la sesión…",
     mic_label: "Micrófono",
     mic_on: "Tu micrófono está encendido.",
     mic_off: "Tu micrófono está apagado.",
@@ -516,7 +518,6 @@ export default {
     cam_off: "Tu cámara está apagada.",
     // A05's check: César's line under the bar (Pendiente 260:654), then what the status line says.
     check_line: "Si la barra se mueve cuando hablas, Aule te escucha.",
-    mic_permission: "Para empezar, permite el micrófono en tu navegador.",
     check_prompt: "Di «Hola, Aule» y mira la barra.",
     check_heard: "Te escucho.",
     check_quiet: "Acércate un poco y habla como siempre.",
@@ -626,6 +627,9 @@ export default {
     resume_title: "¿Seguimos donde nos quedamos?",
     available: "Tu sesión sigue abierta y Aule te está esperando.",
     resume: "Seguir con la sesión",
+    start_text: "Empezar escribiendo",
+    resume_text: "Seguir escribiendo",
+    restart_text: "Empezar otra sesión escribiendo",
     restart: "Empezar otra sesión",
     start: "Empezar la sesión",
     check_failed: "No pudimos revisar tu sesión anterior; vuelve atrás y entra otra vez.",
@@ -655,7 +659,6 @@ export default {
   // engine's route, and the two switches under the stage.
   session: {
     tap_again: "Espera un momento y vuelve a pulsar el botón.",
-    connecting: "Conectando con Aule…",
     back: "Volver",
     daily_limit: "Ya usaste las sesiones de hoy. Vuelve mañana.",
     session_active: "Todavía hay una sesión en curso. Elige al mismo alumno para continuarla o cerrarla.",
