@@ -124,6 +124,7 @@ const STATIC: Record<string, { file: string | URL; type: string }> = {
   "/pixels.js": { file: new URL("pixels.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/style.css": { file: new URL("style.css", publicDir), type: "text/css; charset=utf-8" },
   // Aule's logo at the head of the paper screens: its letters in brown and, for the entry's near-dark, in cream.
+  "/open-book.svg": { file: new URL("open-book.svg", publicDir), type: "image/svg+xml" },
   "/notebook.svg": { file: new URL("notebook.svg", publicDir), type: "image/svg+xml" },
   "/aule-logo.svg": { file: new URL("aule-logo.svg", publicDir), type: "image/svg+xml" },
   "/aule-logo-dark.svg": { file: new URL("aule-logo-dark.svg", publicDir), type: "image/svg+xml" },

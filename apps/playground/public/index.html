@@ -857,12 +857,14 @@
 
       <!-- Figma: web-only, after A15 La sesión empieza (190:1069): how the session ended, or that its connection was cut while it can still go on; built from A15's title, Botón/Negro 190:834 and the device's link 195:513. The words are session-messages.js's, in the session's language. -->
       <section class="screen" data-screen="session-end" data-surface="ink" hidden aria-labelledby="ended-title">
-        <div class="ink-frame">
-          <div class="ink-body">
-            <!-- Web-only, D37: the session's pixel cuy rests above the farewell. -->
+        <div class="ink-frame farewell">
+          <div class="farewell-art" aria-hidden="true">
+            <img src="open-book.svg" alt="" width="240" height="240" loading="lazy" />
             <div class="ended-face face-box">
               <wobnimo-mascot id="ended-face" character="mochi" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot>
             </div>
+          </div>
+          <div class="ink-body">
             <h2 class="ink-title" id="ended-title" tabindex="-1">La sesión terminó.</h2>
             <p class="ink-text" id="ended-text" role="status"></p>
           </div>
