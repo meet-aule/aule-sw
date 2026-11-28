@@ -3825,7 +3825,12 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   background-image: repeating-linear-gradient(to bottom, transparent 0 25px, rgb(153 107 72 / 0.12) 25px 26px);
   border-radius: 6px;
 }
-.farewell-art img { width: min(80%, 240px); height: auto; }
+.farewell-art::before {
+  content: "";
+  width: min(80%, 240px);
+  aspect-ratio: 1;
+  background: url("open-book.svg") center / contain no-repeat;
+}
 .farewell-art .ended-face { position: absolute; width: 54px; height: 54px; right: 12px; bottom: 6px; }
 .farewell .ink-foot { grid-area: actions; flex-flow: row wrap; align-items: center; justify-content: start; gap: 16px; }
 .farewell #ended-spacer { display: none; }
@@ -3856,7 +3861,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
     gap: 22px; padding: 22px;
   }
   .farewell-art { min-height: 146px; }
-  .farewell-art img { width: 142px; }
+  .farewell-art::before { width: 142px; }
   .farewell .ink-text { font-size: 16px; }
   html[data-screen="session-end"] .site-footer { justify-content: flex-start; gap: 0 18px; }
 }
