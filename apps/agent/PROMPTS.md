@@ -33,7 +33,8 @@ in order, are:
 1. Teaching, speech, camera and instruction/data boundaries.
 2. Screen rules only with `show`; break rules only with managed breaks; checking
    rules only with `pose_exercise` and `check_answer`.
-3. Student context and the initial or late supervisor plan.
+3. Student context and the initial or late supervisor plan. In free conversation, a learner's
+   explicit choice of schoolwork takes precedence over an earlier exercise or plan.
 4. Tutor name and family tone preferences, quoted as data; preset tone in English.
 5. The latest supervisor guidance, replacing the previous guidance.
 6. Current [session engine rules](../../engine/crates/aule-core/src/conversacion.rs),
@@ -45,7 +46,10 @@ in order, are:
    drawing, tutor mark and selected cell or side. Only validated numbers and
    part IDs reach these notes. Tapping a part makes no model request. Generic
    questions about the selected part get a short, gated explanation derived
-   directly from the drawing. The session engine limits this to identification
+   directly from the drawing. In unrestricted practice, fraction drawings include their exact
+   reduced values so the tutor can recognize equivalent answers. When one whole is visible and
+   the tutor asked what fraction is shaded, a brief equivalent answer can be confirmed by code
+   through the same speech gate. The session engine limits this to identification
    during screening or while the engine supplies the hints and turns it off
    during breaks and closing.
 8. One final output-language rule, on creation and after every update.

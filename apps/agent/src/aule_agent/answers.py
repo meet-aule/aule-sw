@@ -601,6 +601,19 @@ _NOT_ALONE = {"es": frozenset({"un", "una", "uno"}), "en": frozenset({"one"})}
 _BOTH = frozenset({"los", "las"})
 
 
+def brief_fraction(said: str, language: str) -> Fraction | None:
+    """Only a standalone fraction. Leave reasoning, questions and corrections to the tutor."""
+    text = _plain(said.strip()).removesuffix(".").strip()
+    if re.fullmatch(r"[0-9]{1,3} */ *[0-9]{1,3}", text):
+        return _value(text)
+    if not (words := re.fullmatch(r"([a-z]+)(?: +|-)([a-z]+)", text)):
+        return None
+    first, part = words.groups()
+    top = 1 if language == "en" and first == "a" else _UNITS[language].get(first)
+    bottom = _part(part, language)
+    return Fraction(top, bottom) if top is not None and bottom else None
+
+
 def _said_in_words(words: list[str], language: str) -> Iterator[int]:
     """The numbers said in ``words``, plain and one word each, in ``language``."""
     at = 0

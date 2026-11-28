@@ -131,6 +131,77 @@ async def test_progression_and_the_next_voice_prompt(language, lesson, part, mea
     assert meaning in tutor._prompt().notes
 
 
+@pytest.mark.parametrize("kind", ["bars", "circles"])
+def test_fraction_grounding_distinguishes_pieces_from_equivalent_amounts(kind):
+    view = board.View(str(uuid4()), {"kind": kind, "rows": [[4, 12], [5, 12], [4, 4]]}, None)
+    assert "4/12 shaded (equals 1/3), 5/12 shaded, 4/4 shaded (equals 1)" in view.note
+    # During screening the model may identify the drawing but cannot supply a solution.
+    assert "equals" not in view.describe(explain=False)
+
+
+@pytest.mark.parametrize("language,said", [("es", "Un tercio."), ("en", "One third.")])
+async def test_free_practice_grounds_the_learners_answer_in_the_acknowledged_board(language, said):
+    screen = Screen()
+    screen.scene = {"kind": "bars", "rows": [[2, 6]]}
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    assert await hear(tutor, Session(), said)
+    assert "2/6 shaded (equals 1/3)" in tutor._prompt().notes
+    await type_to(tutor, Session(), said)
+    assert "2/6 shaded (equals 1/3)" in tutor._prompt().notes
+    assert screen.actions == 0
+
+
+@pytest.mark.parametrize(
+    "language,question,said,acknowledgement",
+    [
+        ("es", "¿Qué fracción de la pizza está pintada?", "Un tercio.", "2 de 6 y 1 de 3"),
+        ("en", "How much of it is shaded?", "One-third.", "2 out of 6 and 1 out of 3"),
+    ],
+)
+async def test_spoken_equivalence_is_confirmed_and_output_gated(
+    language, question, said, acknowledgement
+):
+    screen = Screen()
+    screen.scene = {"kind": "circles", "rows": [[2, 6]]}
+    gates = ScriptedGates(ALLOW, ALLOW)
+    tutor = Tutor(language=language, gates=gates, show=AsyncMock(), board_exchange=screen.exchange)
+    chat = tutor.chat_ctx.copy()
+    chat.add_message(role="assistant", content=question)
+    await tutor.update_chat_ctx(chat)
+    assert await hear(tutor, Session(), said)
+    spoken = "".join([s async for s in tutor.llm_node(chat, [], ModelSettings())])
+    assert acknowledgement in spoken and gates.spoken_texts == [spoken]
+    assert screen.actions == 0
+
+
+@pytest.mark.parametrize(
+    "question,answer",
+    [
+        ("What fraction is shaded?", "One half."),
+        ("What fraction is shaded?", "One third or one half."),
+        ("What fraction is shaded?", "-one third."),
+        ("What fraction is shaded?", "1/0"),
+        ("What fraction is shaded?", "1/3?"),
+        ("What fraction is shaded?", "One third. Actually, I meant one half."),
+        ("How many pieces are shaded?", "One third."),
+        ("What fraction is unshaded?", "One third."),
+        ("What is the denominator?", "One third."),
+    ],
+)
+def test_uncertain_answers_and_other_questions_stay_with_the_tutor(question, answer):
+    scene = {"kind": "bars", "rows": [[2, 6]]}
+    assert not board.View(str(uuid4()), scene, None).fraction_reply(question, answer, "en")
+    two_bars = {"kind": "bars", "rows": [[2, 6], [4, 8]]}
+    assert not board.View(str(uuid4()), two_bars, None).fraction_reply(
+        "What fraction is shaded?", "1/3", "en"
+    )
+
+
 async def test_interruption_while_output_gate_is_pending_keeps_the_last_visible_scene():
     screen, gates = Screen(), ScriptedGates(*[ALLOW] * 8)
     tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)

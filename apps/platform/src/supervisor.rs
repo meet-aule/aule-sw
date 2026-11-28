@@ -115,7 +115,7 @@ impl Brief {
         }
         lines.extend(self.about_the_student());
         lines.push(
-            "Follow the plan when the student has no topic of their own; if they bring homework, help with that."
+            "Follow the plan only while the student wants that topic. When they choose different schoolwork, put this plan aside and start that work now."
                 .to_string(),
         );
         lines.join("\n")
@@ -345,8 +345,8 @@ fn guidance_schema() -> Value {
                     "off_task": { "type": "boolean" },
                     "answer_given": { "type": "boolean" },
                     "ready_for_more": { "type": "boolean" },
-                    "not_trying": { "type": "boolean", "description": "The student's latest turn is deliberate fooling around instead of working: silly or random talk, provoking the tutor, refusing to do anything. False for confusion, frustration, shyness, a short or wrong answer, a question about something else for school, and words that look garbled, which are usually a mistake of the speech recognition." },
-                    "tired": { "type": "boolean", "description": "The student says they are tired or bored, or their answers have become much shorter and slower than earlier in the session. False for a single short answer." }
+                    "not_trying": { "type": "boolean", "description": "The student's latest turn is deliberate fooling around instead of working: silly or random talk, provoking the tutor, refusing to do anything. False for confusion, frustration, shyness, a short or wrong answer, asking to switch subjects, correcting the tutor, reporting a problem with the drawing, or garbled speech." },
+                    "tired": { "type": "boolean", "description": "The student reports fatigue or boredom, asks for rest, or consistently slows down and gives shorter answers. A request for a new topic, trouble seeing the drawing, or a short correct answer alone is not fatigue." }
                 }
             }
         }
@@ -370,11 +370,9 @@ see the plan, the latest turns and a few things remembered about the student. Mo
 needs to change: then return an empty text. Speak up when the student is frustrated or guessing, when the \
 tutor gave the answer away or explained before asking, when the task is clearly too easy or too hard, when \
 the conversation left schoolwork for more than a couple of turns, or when a memory offers a better example. \
-Say what to do next, not what went wrong. What the student says they need today, such as homework or a \
-topic for a test, outranks the plan: tell the tutor to work on that, with the student's own task as the \
-material, and do not steer back to the planned activity. When there is an open exercise, the tutor is following fixed \
-steps for it (finding out what the student can do, or hints after a wrong answer): do not tell it to change \
-task or go back to the plan until that exercise is closed; advise only on tone, or return an empty text. \
+A request to study a different school topic or do their homework outranks the plan. Treat it as engagement, \
+and advise starting the requested work at their level even with a previous exercise open. Otherwise respect the exercise's fixed steps. \
+If the student already explained their reasoning, advise moving forward instead of asking for it again. \
 {UNTRUSTED}\n\n\
 Output language: English, for the tutor only. Keep schema keys and enums unchanged."
     );

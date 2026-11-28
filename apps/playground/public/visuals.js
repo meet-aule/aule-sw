@@ -169,12 +169,15 @@ function fractionCircle(v, top, board) {
       const parts = fraction.denominator;
       const shaded = Math.min(fraction.numerator, parts);
       let out = "";
+      let targets = "";
       function slice(cell, shape) {
-        const fill = cell <= shaded ? INK : "#fff";
-        const paint = `<${shape} fill="${fill}" stroke="${INK}" stroke-width="2"/>`;
-        if (!board) return paint;
-        const label = wordsIn(board.language, "first.board_slice", { row: i + 1, cell, total: parts });
-        return paint + target(`r${i + 1}c${cell}`, label, shape, board);
+        const filled = cell <= shaded;
+        if (board) {
+          const label = wordsIn(board.language, "first.board_slice", { row: i + 1, cell, total: parts });
+          targets += target(`r${i + 1}c${cell}`, label, shape, board);
+        }
+        const stroke = filled && parts > 1 ? "#fff" : INK;
+        return `<${shape} fill="${filled ? INK : "#fff"}" stroke="${stroke}" stroke-width="3"/>`;
       }
       if (parts === 1) {
         out += slice(1, `circle cx="${cx}" cy="${cy}" r="${radius}"`);
@@ -189,7 +192,10 @@ function fractionCircle(v, top, board) {
           const large = a1 - a0 > Math.PI ? 1 : 0;
           out += slice(k + 1, `path d="M ${cx} ${cy} L ${show(x0)} ${show(y0)} A ${radius} ${radius} 0 ${large} 1 ${show(x1)} ${show(y1)} Z"`);
         }
+        // Keep the outside edge continuous across both light and dark slices.
+        out += `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${INK}" stroke-width="3"/>`;
       }
+      out += targets;
       if (fraction.labelled === false) return out;
       const label = fraction.label ?? `${fraction.numerator}/${fraction.denominator}`;
       return out + text(cx, cy + radius + 28, label, { size: 22, weight: 600, room: slot - 8 });
