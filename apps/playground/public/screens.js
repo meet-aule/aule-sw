@@ -23,15 +23,15 @@ const hiddenHandlers = new Map();
 const needs = new Map();
 const watchers = [];
 
-// Clicks are ignored this long after a student's screen shows (Notas A04 and
-// A05): a late tap must not land on the next screen's button. A05 waits
-// longest, as the device does until its refresh ends (1.5 s): a second tap on
-// «Seguir» or on a tile of A04 must not start a session a family cannot undo.
+// A late second tap on «Seguir» must not start a session if a lobby button
+// appears under the finger. Allow a little movement between the two taps.
 const INK_SETTLE_MS = 300;
 const SETTLE_MS = { a05: 1200 };
+const REPEAT_TAP_RADIUS_PX = 16;
 
 let showing = null;
 let shownAt = 0;
+let lastTap = null;
 // The history entry the screen showing belongs to, to tell Back from Forward.
 let shownN = 0;
 // The progress context carried through browser history. The shared entry
@@ -264,14 +264,24 @@ document.addEventListener("click", (event) => {
   back();
 });
 
-// The settling time of a student's screen: a click too soon is dropped.
+// In the lobby only suppress a repeat tap from the preceding screen. A click
+// elsewhere, or activation from a keyboard or screen reader, is a new choice.
 document.addEventListener(
   "click",
   (event) => {
-    if (SCREENS[showing]?.surface !== "ink" || performance.now() - shownAt >= (SETTLE_MS[showing] ?? INK_SETTLE_MS)) return;
     if (!sections.get(showing)?.contains(event.target)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    const now = performance.now();
+    const pointer = event.detail > 0 || Boolean(event.pointerType);
+    if (SCREENS[showing]?.surface === "ink" && now - shownAt < (SETTLE_MS[showing] ?? INK_SETTLE_MS)) {
+      const repeatTap = pointer && lastTap && lastTap.screen !== showing && now - lastTap.at < SETTLE_MS.a05
+        && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
+      if (showing !== "a05" || repeatTap) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+    }
+    lastTap = pointer ? { screen: showing, at: now, x: event.clientX, y: event.clientY } : null;
   },
   true,
 );

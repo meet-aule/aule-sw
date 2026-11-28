@@ -65,12 +65,19 @@ function page(address, recovery = { available: false }) {
       return entries[at].url.hash;
     },
   };
-  const section = (screen) => ({ dataset: { screen }, hidden: true, classList: { add() {}, remove() {} }, querySelector: () => null });
+  const section = (screen) => ({
+    dataset: { screen }, hidden: true, classList: { add() {}, remove() {} }, querySelector: () => null,
+    contains: (target) => target.screen === screen,
+  });
+  const capture = [];
+  let now = 0;
   const document = {
     querySelectorAll: () => Object.keys(SCREENS).map(section),
     getElementById: () => null,
     documentElement: { dataset: {} },
-    addEventListener() {},
+    addEventListener(type, listener, capturing) {
+      if (type === "click" && capturing) capture.push(listener);
+    },
   };
   const answer = async () => {
     if (recovery instanceof Error) throw recovery;
@@ -112,7 +119,7 @@ function page(address, recovery = { available: false }) {
       },
     })`,
     {
-      SCREENS, progressAt, onLanguage, t, URL, performance, history, location, document, studied,
+      SCREENS, progressAt, onLanguage, t, URL, performance: { now: () => now }, history, location, document, studied,
       addEventListener: (type, listener) => type === "popstate" && popped.push(listener),
       window: { scrollTo() {} },
       call: answer,
@@ -128,10 +135,51 @@ function page(address, recovery = { available: false }) {
   return Object.assign(browser, {
     history,
     studied,
+    click(id, time, clientX, clientY, detail = 1, pointerType = "mouse") {
+      now = time;
+      const event = {
+        target: { id, screen: browser.current() }, clientX, clientY, detail, pointerType,
+        preventDefault() { this.defaultPrevented = true; },
+        stopImmediatePropagation() { this.stopped = true; },
+      };
+      for (const listener of capture) listener(event);
+      assert.equal(event.defaultPrevented, event.stopped);
+      return !event.stopped;
+    },
     entries: () => entries.length,
     address: () => `${location.pathname}${location.search}${location.hash}`,
   });
 }
+
+test("lobby actions accept a new target or a keyboard activation immediately, preserving the cross-screen double tap guard", () => {
+  for (const id of ["join", "resume", "restart"]) {
+    const browser = page("https://playground.meetaule.com/session/");
+    browser.setAccount({ signed_in: true });
+    browser.go("home");
+    assert.equal(browser.click("student-go", 1500, 120, 500), true);
+    browser.go("a05");
+    assert.equal(browser.click(id, 1600, 124, 506, 1, "touch"), false, "second tap under the same finger");
+    assert.equal(browser.click(id, 1610, 125, 507, 2, "touch"), false, "a repeated tap still cannot submit");
+    assert.equal(browser.click(id, 1620, 124, 506, 0, ""), true, "keyboard or assistive activation");
+
+    browser.go("home");
+    assert.equal(browser.click("student-go", 3000, 120, 500), true);
+    browser.go("a05");
+    assert.equal(browser.click(id, 3100, 480, 500), true, "the user points to a different control");
+
+    browser.go("home");
+    assert.equal(browser.click("student-go", 5000, 120, 500), true);
+    browser.go("a05");
+    assert.equal(browser.click(id, 6200, 120, 500), true, "a later click at the same spot is intentional");
+  }
+});
+
+test("returning straight to a recoverable session has no preceding tap to suppress", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("a05");
+  assert.equal(browser.click("resume", 20, 160, 250), true);
+});
 
 test("the session's id goes into the address once the session exists, by replaceState and with no entry of its own (D41)", async () => {
   const browser = page("https://playground.meetaule.com/session/?src=feria#top");
