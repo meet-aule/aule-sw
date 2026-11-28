@@ -131,6 +131,31 @@ async def test_progression_and_the_next_voice_prompt(language, lesson, part, mea
     assert meaning in tutor._prompt().notes
 
 
+@pytest.mark.parametrize("kind", ["bars", "circles"])
+def test_fraction_grounding_distinguishes_pieces_from_equivalent_amounts(kind):
+    view = board.View(str(uuid4()), {"kind": kind, "rows": [[4, 12], [5, 12], [4, 4]]}, None)
+    assert "4/12 shaded (equals 1/3), 5/12 shaded, 4/4 shaded (equals 1)" in view.note
+    # During screening the model may identify the drawing but cannot supply a solution.
+    assert "equals" not in view.describe(explain=False)
+
+
+@pytest.mark.parametrize("language,said", [("es", "Un tercio."), ("en", "One third.")])
+async def test_free_practice_grounds_the_learners_answer_in_the_acknowledged_board(language, said):
+    screen = Screen()
+    screen.scene = {"kind": "bars", "rows": [[2, 6]]}
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    assert await hear(tutor, Session(), said)
+    assert "2/6 shaded (equals 1/3)" in tutor._prompt().notes
+    await type_to(tutor, Session(), said)
+    assert "2/6 shaded (equals 1/3)" in tutor._prompt().notes
+    assert screen.actions == 0
+
+
 async def test_interruption_while_output_gate_is_pending_keeps_the_last_visible_scene():
     screen, gates = Screen(), ScriptedGates(*[ALLOW] * 8)
     tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)

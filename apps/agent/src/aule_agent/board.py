@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import cache
 from typing import Any
 
@@ -17,9 +18,9 @@ from .events import contracts_dir
 RPC = "aule.board.v1"
 Exchange = Callable[[dict[str, Any]], Awaitable[str]]
 RULE = (
-    "When an interactive board is available, teach fraction comparisons and rectangle perimeter "
+    "For a lesson on fraction comparisons or rectangle perimeter, illustrate its current exercise "
     "with show(kind=board_step, change=...). Start with one bar or rectangle. Ask one question "
-    "and stop until the learner responds. Add one bar or mark one visible part on a later turn. "
+    "and wait. Leave the drawing in place for feedback. Add a bar or mark for a new step. "
     "A confirmed tap identifies exactly what 'this' means. Name that part and explain it before "
     "asking a teaching question. Follow the exercise's hint rules. Never draw its answer."
 )
@@ -121,13 +122,18 @@ class View:
         if scene["kind"] == "rectangle":
             drawing = f"rectangle {scene['width']} cm wide by {scene['height']} cm high"
         else:
-            rows = ", ".join(f"{n}/{d} shaded" for n, d in scene["rows"])
+            rows = []
+            for n, d in scene["rows"]:
+                shown = f"{n}/{d}"
+                value = str(Fraction(n, d))
+                equivalent = f" (equals {value})" if explain and shown != value else ""
+                rows.append(f"{shown} shaded{equivalent}")
             arrangement = (
                 "circles from left to right"
                 if scene["kind"] == "circles"
                 else "bars from top to bottom"
             )
-            drawing = f"fraction {arrangement}: {rows}"
+            drawing = f"fraction {arrangement}: {', '.join(rows)}"
         selected = self.point or "none"
         grounding = ""
         if self.point and scene["kind"] == "bars":

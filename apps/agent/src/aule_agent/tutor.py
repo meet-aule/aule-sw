@@ -1155,6 +1155,7 @@ class Tutor(Agent):
         self._drill = practice
         self._language = language
         self._rules_for_talk = ""
+        self._engine = engine
         self._base = self._prompt().system
         super().__init__(instructions=self._instructions_now(), tools=tools)
         self._gates = gates
@@ -1198,7 +1199,6 @@ class Tutor(Agent):
             if voice is not None and voice_ahead
             else None
         )
-        self._engine = engine
         # Which answer of the engine is being said. Lines of an older one stop
         # as soon as a newer answer arrives.
         self._script_turn = 0
@@ -1594,6 +1594,14 @@ class Tutor(Agent):
                 self._guidance,
                 self._rules_for_talk,
                 board_note,
+                (
+                    "When the learner answers about a drawing, reply by voice first. If the amount "
+                    "is equivalent, name both forms and accept it. Leave the drawing in place. "
+                    "When the learner chooses different schoolwork, your very next example or "
+                    "question must be about that topic. Skip unfinished questions on the old one."
+                    if self._engine is None and (self._context or board_note)
+                    else ""
+                ),
                 response_language(self._language),
             ),
         )
