@@ -226,7 +226,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             Next::AskAgain,
             "That was not an answer to this exercise: the student stated another calculation or asked \
              something of their own. It was not counted. Respond to what they actually said first, without \
-             handing out its answer. If they ask to study a different topic, follow it.",
+             handing out its answer. If they ask to study a different topic, follow it. Otherwise resume the exercise.",
             now,
         );
     }

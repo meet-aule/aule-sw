@@ -12,6 +12,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from . import answers, asking
 from .closing import plain
 from .events import contracts_dir
 
@@ -38,6 +39,14 @@ REFERENCE = re.compile(
     r"(?: (?:quedo|esta|es) (?:sin pintar|sin sombrear|pintad[ao]|sombread[ao])| mide (?:eso|asi))?"
     r"|(?:and )?why (?:is )?(?:this|that)(?: (?:one|part|side|piece|cell))?"
     r"(?: (?:shaded|unshaded|unpainted|blank|not (?:shaded|painted)|that length))?"
+)
+# Only a question asking for the shaded share of a single whole. Counts, unshaded
+# shares, comparisons and multiple rows need the surrounding conversation.
+SHADED_SHARE = re.compile(
+    r"(?:que fraccion(?: (?:del (?:entero|circulo)|de la (?:barra|pizza|figura)))? "
+    r"(?:esta|queda) (?:sombread[ao]|pintad[ao])|"
+    r"(?:what fraction|how much)(?: of (?:it|the (?:whole|bar|strip|circle|pizza|figure)))? "
+    r"is shaded)"
 )
 SIDES_ES = {"top": "superior", "right": "derecho", "bottom": "inferior", "left": "izquierdo"}
 OPPOSITE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
@@ -161,6 +170,21 @@ class View:
             f"Visible board: {drawing}. Tutor mark: {scene.get('mark', 'none')}. "
             f"Learner selected: {selected}. {grounding if explain else ''}"
         ).rstrip()
+
+    def fraction_reply(self, last_turn: str, said: str, language: str) -> str:
+        if not self.scene or len(rows := self.scene.get("rows", [])) != 1:
+            return ""
+        question = asking.question(last_turn) or ""
+        if not SHADED_SHARE.fullmatch(plain(question).strip("¿? ")):
+            return ""
+        n, d = rows[0]
+        value = answers.brief_fraction(said, language)
+        if value is None or value != Fraction(n, d) or value.denominator == d:
+            return ""
+        a, b = value.numerator, value.denominator
+        if language == "en":
+            return f"Yes. {n} out of {d} and {a} out of {b} are the same share of the whole."
+        return f"Sí. {n} de {d} y {a} de {b} representan la misma parte del entero."
 
     def reference_reply(self, question: str, language: str, *, identify_only: bool) -> str:
         if not self.point or not self.scene:

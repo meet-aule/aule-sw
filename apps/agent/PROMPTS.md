@@ -47,7 +47,9 @@ in order, are:
    part IDs reach these notes. Tapping a part makes no model request. Generic
    questions about the selected part get a short, gated explanation derived
    directly from the drawing. In unrestricted practice, fraction drawings include their exact
-   reduced values so the tutor can recognize equivalent answers. The session engine limits this to identification
+   reduced values so the tutor can recognize equivalent answers. When one whole is visible and
+   the tutor asked what fraction is shaded, a brief equivalent answer can be confirmed by code
+   through the same speech gate. The session engine limits this to identification
    during screening or while the engine supplies the hints and turns it off
    during breaks and closing.
 8. One final output-language rule, on creation and after every update.

@@ -307,7 +307,7 @@ def persona_notes(persona: Persona) -> str:
 FRAME_SIDE = 1024
 
 # What the model reads after a visual went up.
-SHOWN = "It is on the screen now. Say in one short sentence what they are looking at."
+SHOWN = "It is on the screen. Respond to the learner's last answer or request using the drawing."
 
 
 # The camera is looked at only when work is being shown: an image on every
@@ -1385,6 +1385,16 @@ class Tutor(Agent):
             turn.board_reply = turn.view.reference_reply(
                 words, self._language, identify_only=turn.board_help == "identify"
             )
+        if (
+            turn.view
+            and turn.board_help == "explain"
+            and self._engine is None
+            and not turn.after_a_stop
+            and (self._checker is None or self._checker.exercise is None)
+        ):
+            turn.board_reply = turn.board_reply or turn.view.fraction_reply(
+                self._said_since_the_student(), words, self._language
+            )
         if self._checker is None:
             return []
         answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
@@ -1599,7 +1609,7 @@ class Tutor(Agent):
                     "is equivalent, name both forms and accept it. Leave the drawing in place. "
                     "When the learner chooses different schoolwork, your very next example or "
                     "question must be about that topic. Skip unfinished questions on the old one."
-                    if self._engine is None and (self._context or board_note)
+                    if self._engine is None and board_note
                     else ""
                 ),
                 response_language(self._language),
