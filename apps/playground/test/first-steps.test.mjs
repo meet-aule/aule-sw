@@ -61,6 +61,8 @@ const SPEC_KEYS = [
   "mic_label",
   "mic_on",
   "mic_off",
+  "mic_active_short",
+  "mic_off_short",
   "cam_label",
   "cam_on",
   "cam_off",
@@ -99,6 +101,7 @@ const SPEC_KEYS = [
   "state_waiting",
   "state_initializing",
   "state_listening",
+  "state_ready_to_read",
   "state_your_turn",
   "state_thinking",
   "state_speaking",
@@ -127,6 +130,8 @@ const SPEC_KEYS = [
   "type_placeholder",
   "send",
   "conversation",
+  "chat_latest",
+  "chat_empty",
   "you",
   "you_typed",
   "board_hint", "enable_playback", "board_title", "board_slice", "board_cell", "board_top", "board_right", "board_bottom", "board_left",
@@ -225,7 +230,8 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
 test("A04's tiles, its details and A05 have their words in both languages, as the Figma writes the Spanish", () => {
   assert.equal(words("a04_title", "es"), "¿Qué hacemos hoy?");
   assert.equal(words("a05_title", "es"), "Antes de empezar");
-  assert.equal(words("kind_none", "es"), "No lo sé");
+  assert.equal(words("kind_none", "es"), "No lo sé, ayúdame a elegir");
+  assert.equal(words("kind_none", "en"), "Help me choose");
   assert.equal(words("kind_homework", "es"), "Terminar tareas de la escuela");
   assert.equal(words("a04_hello", "en", { name: "Mati" }), "Hi, Mati.");
   // The round buttons' sentences say what the button is, A15's own words.

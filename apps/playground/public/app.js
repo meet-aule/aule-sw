@@ -425,7 +425,11 @@ function setTutorState(state = $("tutor").dataset.state) {
     write(line, "");
   } else {
     line.removeAttribute("aria-live");
-    const key = state === "listening" && manualTurns && !talking && !closingTurn ? "your_turn" : STATE_KEYS.includes(state) ? state : "waiting";
+    let key = STATE_KEYS.includes(state) ? state : "waiting";
+    if (state === "listening") {
+      if (!wanted.mic) key = "ready_to_read";
+      else if (manualTurns && !talking && !closingTurn) key = "your_turn";
+    }
     const language = sessionLanguage();
     const text = words(`state_${key}`, language);
     if (line.textContent !== text || line.lang !== language) write(line, text, language);
@@ -554,14 +558,24 @@ let followFrame = 0;
 $("transcript").addEventListener("scroll", () => {
   const list = $("transcript");
   following = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+  $("chat-latest").hidden = following;
+});
+
+$("chat-latest").addEventListener("click", () => {
+  $("transcript").focus({ preventScroll: true });
+  followTranscript(true);
 });
 
 function followTranscript(always = false) {
-  if (always) following = true;
+  if (always) {
+    following = true;
+    $("chat-latest").hidden = true;
+  }
   if (!following || followFrame) return;
   // Once per frame, after the new words have their height.
   followFrame = requestAnimationFrame(() => {
     followFrame = 0;
+    if (!following) return;
     const list = $("transcript");
     list.scrollTop = list.scrollHeight;
   });
@@ -2107,6 +2121,10 @@ function sessionWords() {
   const language = sessionLanguage();
   writeWords($("end"), "end_session");
   writeWords($("type-send"), "send");
+  writeWords($("chat-title"), "conversation");
+  writeWords($("chat-empty"), "chat_empty");
+  writeWords($("chat-latest"), "chat_latest");
+  $("chat-latest").hidden = following;
   for (const [element, attribute, key] of [
     [$("clock"), "aria-label", "clock_label"],
     [$("typed"), "aria-label", "type_label"],
@@ -2305,6 +2323,7 @@ $("mic").addEventListener("click", async () => {
   if (!activeRoom || !tutorReady) return;
   wanted.mic = !wanted.mic;
   setRound($("mic"), wanted.mic);
+  setTutorState();
   if (manualTurns) {
     if (!wanted.mic) await stopTalking("cancel_turn");
     showTalk();
@@ -2316,6 +2335,7 @@ $("mic").addEventListener("click", async () => {
       if (room !== activeRoom) return;
       wanted.mic = false;
       setRound($("mic"), false);
+      setTutorState();
       const language = sessionLanguage();
       showMessage(words(micProblem(error?.name), language), "error", language);
     } finally {

@@ -2080,6 +2080,125 @@ html[data-screen="p03"] .entry-picture.ready {
   }
 }
 
+/* The purpose picker uses the tutoring notebook, with one choice per row on phones. */
+html[data-screen="a04"] body { min-height: 100dvh; color: #482e25; background: var(--bg); }
+@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
+  html[data-screen="a04"] body {
+    background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgb(85 122 158 / .1) 27px 28px);
+  }
+}
+.purpose-page {
+  width: min(100%, 56rem);
+  min-height: auto;
+  margin-inline: auto;
+  padding: clamp(14px, 3vw, 38px);
+  gap: 14px;
+  color: #482e25;
+}
+.purpose-nav { display: flex; align-items: center; justify-content: space-between; padding-inline: 3px; }
+.purpose-nav .wordmark { margin: 0; }
+.purpose-nav .wordmark img { width: 75px; height: auto; }
+.purpose-nav .ink-link, .purpose-sheet > .ink-link {
+  min-height: 44px;
+  color: #72442d;
+  font: 600 15px/1.35 var(--sans);
+}
+.purpose-nav .ink-link { gap: 10px; text-decoration: none; }
+.purpose-nav .ink-link::before, .purpose-page .choice::after {
+  content: "";
+  display: block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(135deg);
+}
+.purpose-sheet {
+  padding: clamp(21px, 4.5vw, 52px);
+  border: 1px solid var(--line);
+  border-top: 4px solid #9c5538;
+  border-radius: 8px 8px 15px 15px;
+  background: var(--surface);
+  box-shadow: 0 4px 0 -1px #ece6d8, 0 4px 0 0 var(--line);
+}
+.purpose-heading { margin-bottom: clamp(20px, 3.5vw, 36px); }
+.purpose-heading .ink-text { margin: 0 0 4px; color: #795039; font: 550 17px/1.4 var(--sans); overflow-wrap: anywhere; }
+.purpose-heading .ink-title {
+  margin: 0;
+  font: 600 clamp(30px, 5.1vw, 54px)/1.08 var(--serif);
+  letter-spacing: -.035em;
+}
+.purpose-sheet > .ink-link { margin: -8px 0 14px; padding-inline: 4px; }
+.purpose-page .choice-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.purpose-page .choice {
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr) 8px;
+  gap: 13px;
+  align-items: center;
+  width: 100%;
+  min-height: 65px;
+  height: auto;
+  padding: 12px 16px;
+  border: 1px solid #cfc5b2;
+  border-radius: 10px;
+  background: #fffdf8;
+  color: #483528;
+  font: 600 16px/1.32 var(--sans);
+  cursor: pointer;
+}
+.purpose-page .choice .icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 8px;
+  background: #f2e7d7;
+  color: #855132;
+  mask: none;
+}
+.purpose-page .choice .icon::before {
+  content: "";
+  width: 21px;
+  height: 21px;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+.purpose-page .choice .choice-words { text-wrap: pretty; }
+.purpose-page .choice::after {
+  margin: 0;
+  background: transparent;
+  color: #9a7050;
+  mask: none;
+  transform: rotate(-45deg);
+}
+.purpose-page .choice[data-kind=""] {
+  grid-column: 1 / -1;
+  min-height: 52px;
+  background: #f4eee3;
+  border-color: transparent;
+  font-weight: 500;
+}
+.purpose-page .choice[data-kind=""] .icon { background: transparent; }
+.purpose-page .choice[aria-pressed="true"] { border-color: #925234; box-shadow: inset 0 0 0 1px #925234; }
+@media (hover: hover) {
+  .purpose-nav .ink-link:hover { text-decoration: underline; }
+  .purpose-page .choice:hover { background: #f2e7d7; border-color: #a47a58; }
+}
+@media (min-width: 640px) {
+  .purpose-page .choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .purpose-page .choice { min-height: 89px; padding: 16px 20px; font-size: 18px; }
+  .purpose-page .choice[data-kind=""] { min-height: 54px; font-size: 16px; }
+}
+@media (max-width: 639px) {
+  .purpose-sheet { padding-inline: 16px; }
+  .purpose-page .choice { gap: 10px; padding-inline: 12px; }
+}
+
 /* a02 «¿Eres tú?» (A02 ¿Eres tú? · Aparato 410:629, adapted): a line for the parent, A02's
    title, the name large (Inter 700; four fifths of it on a phone), and A02's two tiles,
    Cuadro/Opción 190:806 with no icon, side by side from 800 px and stacked below that. The
@@ -2742,7 +2861,7 @@ html[data-screen="p03"] .entry-picture.ready {
 
 /* Under the stage: «Mostrar mi tarea»; while the camera is on, the line that says what
    to do, «Listo» and «Cancelar»; «Modo tinta» for the team. The open microphone's
-   switch is with the talk, where the talk button is with held turns. */
+   switch shares the toolbar so both actions stay within reach. */
 .session-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2768,19 +2887,6 @@ html[data-screen="p03"] .entry-picture.ready {
 
 .session-actions .ink-link {
   align-self: center;
-}
-
-/* A15: the round microphone and the sentence that says how it is. */
-.mic-group {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.mic-group .round-text {
-  max-width: 220px;
-  font-size: 17px;
-  line-height: 1.35;
 }
 
 /* Figma: Botón/Compacto 191:1396: white, a 2 px black border, radius 12. */
@@ -2816,51 +2922,103 @@ html[data-screen="p03"] .entry-picture.ready {
   font-variant-numeric: tabular-nums;
 }
 
+/* The writing area has its own sheet so the notebook lines never run through a message. */
+.session-chat {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 154px;
+  overflow: hidden;
+  border: 1px solid #cfc3af;
+  border-radius: 16px;
+  background: #fffdf8;
+  color: #3f3028;
+}
+
+.chat-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 5px clamp(12px, 2vw, 20px);
+  border-bottom: 1px solid #e3d9cb;
+  background: #f8f2e6;
+}
+
+.chat-heading::before { content: ""; flex: none; width: 32px; height: 32px; background: url("icon.svg") center / contain no-repeat; }
+.chat-heading h3 { margin: 0; font: 600 22px/1.2 var(--serif); letter-spacing: -.025em; }
+.chat-latest {
+  margin-left: auto;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #834229;
+  font: 600 13px/1.25 var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.chat-history { position: relative; display: flex; flex: 1 1 0; min-height: 0; }
+.chat-empty {
+  position: absolute;
+  inset: 12px 16px auto;
+  margin: 0;
+  color: #695d52;
+  font: 400 15px/1.4 var(--sans);
+  pointer-events: none;
+}
+#transcript:not(:empty) + .chat-empty { display: none; }
+
 #transcript {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   margin: 0;
-  padding: 0;
+  padding: 14px clamp(12px, 2vw, 20px);
   list-style: none;
 }
 
-/* The conversation takes what is left and scrolls in its own box, so the page and its
-   buttons stay where they are. On one column it keeps the newest line in sight, from 664 px
-   tall; under that an exercise has the room first. */
 .talking #transcript {
   flex: 1 1 0;
   align-content: start;
-  min-height: clamp(0px, calc(100vh - 600px), 64px);
-  padding-right: 4px;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #c5b6a1 transparent;
 }
+#transcript:focus-visible { outline-offset: -3px; }
 
-/* The conversation in the device's ink: the tutor on white, the student in black. */
 #transcript li {
-  max-width: 85%;
-  padding: 10px 14px;
+  justify-self: start;
+  max-width: min(94%, 52ch);
   overflow-wrap: anywhere;
-  border: 2px solid var(--device-ink);
-  border-radius: 14px;
-  background: var(--device-paper);
-  color: var(--device-ink);
+  white-space: pre-line;
+  color: #392d27;
   font: 400 16px/1.5 var(--sans);
 }
 
 #transcript li[data-who="you"] {
   justify-self: end;
-  margin-left: auto;
-  background: var(--device-ink);
-  color: var(--device-paper);
+  max-width: min(88%, 46ch);
+  padding: 8px 13px 10px;
+  border: 1px solid #e9d3bf;
+  border-radius: 14px 14px 4px 14px;
+  background: #f6e7d7;
 }
-
 #transcript li::before {
   content: attr(data-name);
   display: block;
-  font: 700 11px/1.5 var(--sans);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  margin-bottom: 2px;
+  color: #83452e;
+  font: 650 13px/1.4 var(--sans);
 }
+#transcript li[data-who="you"]::before { color: #645045; }
 
 /* Answers to tap under Aule's question (D44): Cuadro/Opción 190:806 made compact for the
    conversation, its Seleccionada 190:825 for what was chosen, and Botón/Negro 190:834 «Listo»
@@ -3177,7 +3335,41 @@ line.board-hit { stroke: transparent; stroke-width: 24px; vector-effect: non-sca
 
 .type {
   display: flex;
-  gap: 8px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 0 10px 10px;
+  padding: 3px;
+  border: 1px solid #bdad99;
+  border-radius: 12px;
+  background: #fff;
+}
+.type:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.type input {
+  flex: 1 1 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+}
+.type input:focus-visible { outline: 0; }
+.type input::placeholder { color: #6b6057; }
+.type .compact {
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid #83442d;
+  border-radius: 9px;
+  background: #86462e;
+  color: #fff;
+}
+.type .compact:hover { background: #6e3825; }
+
+@media (max-width: 900px), (max-height: 650px) {
+  .session-chat { min-height: 130px; border-radius: 12px; }
+  .chat-heading { min-height: 37px; gap: 7px; padding-block: 2px; }
+  .chat-heading::before { width: 25px; height: 25px; }
+  .chat-heading h3 { font-size: 19px; }
+  #transcript { gap: 10px; padding-block: 8px; }
+  .type { margin: 0 6px 6px; }
 }
 
 /* Two columns: each takes the body's whole height, the conversation its column's rest. */
@@ -3772,6 +3964,20 @@ html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"
   border: 1px solid var(--copper);
   color: #89482f;
   background: var(--surface);
+}
+.session-actions #mic[aria-pressed="true"] { color: #fff; background: #71442e; }
+@media (max-width: 900px) {
+  .session-actions { gap: 6px; }
+  .session-actions .compact { min-height: 44px; gap: 6px; padding: 0 10px; font-size: 14px; }
+  .session-actions .compact .icon { width: 18px; height: 18px; }
+}
+@media (max-width: 359px) {
+  .session-title { padding-right: 141px; font-size: 17px; }
+  .session-title::before { flex-basis: 23px; margin-right: 5px; }
+  .session-bar-end { gap: 6px; }
+  .session-bar-end .session-end { min-height: 44px; padding-inline: 9px; font-size: 14px; }
+  .session-actions #cam, .session-actions .mic-group { max-width: calc(50% - 3px); }
+  .session-actions .mic-group .compact { width: 100%; }
 }
 .board:not(.device) svg { font-family: var(--sans); fill: var(--ink); }
 .board:not(.device) [fill="#111"] { fill: #a45237; }
