@@ -59,13 +59,20 @@ test("a fraction circle cuts the denominator into slices and shades the numerato
   const svg = renderVisual({ kind: "fraction_circle", fractions: [{ numerator: 3, denominator: 4 }] });
 
   assert.equal(count(svg, "path") - 1, 4, "four slices, plus the arrow head's own path");
-  assert.equal((svg.match(/<path [^>]*fill="#111" stroke="#111"/g) || []).length, 3, "three shaded slices");
-  assert.ok(svg.includes('fill="#fff" stroke="#111"'), "an unshaded slice");
+  assert.equal((svg.match(/<path [^>]*fill="#111" stroke="#fff"/g) || []).length, 3, "three shaded slices with light edges");
+  assert.match(svg, /<path [^>]*fill="#fff" stroke="#111"/, "a white slice with dark edges");
   assert.match(svg, />3\/4</);
 
   // A whole (denominator 1) is a single circle, filled when the numerator is 1.
   const whole = renderVisual({ kind: "fraction_circle", fractions: [{ numerator: 1, denominator: 1 }] });
   assert.equal(count(whole, "circle"), 1);
+});
+
+test("a fully shaded pizza keeps each cut visible and its outer rim intact", () => {
+  const svg = renderVisual({ kind: "fraction_circle", fractions: [{ numerator: 4, denominator: 4, labelled: false }] });
+  assert.equal((svg.match(/<path [^>]*fill="#111" stroke="#fff"/g) || []).length, 4);
+  assert.match(svg, /<circle [^>]*fill="none" stroke="#111"/);
+  assert.doesNotMatch(svg, /<text /);
 });
 
 test("an array draws rows times columns dots", () => {
