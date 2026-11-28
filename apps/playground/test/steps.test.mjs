@@ -74,20 +74,21 @@ test("the interview is for a child the family has, from the home, the grade firs
   for (const [id, screen] of Object.entries(SCREENS)) assert.notEqual(screen.back, "p12", id);
 });
 
-test("each tile of A04 asks for its kind, «No lo sé» for nothing and the link for a review, and the server takes them all", () => {
+test("each tile of A04 asks for its kind, a review for a past exam and an undecided choice for no objective, and the server takes them all", () => {
   assert.deepEqual(
     KINDS.map((tile) => [tile.kind, tile.key, tile.icon]),
     [
       ["homework", "kind_homework", "task_alt"],
       ["exam_prep", "kind_exam_prep", "assignment"],
       ["explore", "kind_explore", "school"],
+      ["exam_review", "kind_exam_review", "check"],
       ["", "kind_none", "help_outline"],
     ],
   );
   // Their words are first-steps.js's, the Figma's in Spanish, and in English too.
-  assert.equal(words(KINDS[3].key, "es"), "No lo sé");
+  assert.equal(words(KINDS.at(-1).key, "es"), "No lo sé, ayúdame a elegir");
   assert.equal(words(REVIEW.key, "es"), "Revisar una evaluación que ya di");
-  for (const tile of [...KINDS, REVIEW]) {
+  for (const tile of KINDS) {
     assert.ok(words(tile.key, "es") && words(tile.key, "en") && words(tile.key, "es") !== words(tile.key, "en"), tile.key);
   }
   assert.equal(objectiveFor(""), null, "«No lo sé» leaves the session to Aule");

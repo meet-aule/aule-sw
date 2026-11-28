@@ -386,6 +386,7 @@ $("kinds").replaceChildren(
     button.type = "button";
     button.className = "choice";
     button.dataset.kind = tile.kind;
+    if (tile.kind === REVIEW.kind) button.id = "kind-review";
     button.setAttribute("aria-pressed", "false");
     const icon = document.createElement("span");
     icon.className = "icon";
@@ -412,7 +413,6 @@ function choose(next, sheet = false) {
   go("a04-details");
 }
 
-$("kind-review").addEventListener("click", () => choose(REVIEW.kind));
 $("kind-practice").addEventListener("click", () => {
   if (offeredSheet) choose("explore", true);
 });
@@ -429,7 +429,6 @@ onShow("a04", () => {
     // Coming back from its details, the chosen tile shows Seleccionada.
     button.setAttribute("aria-pressed", String(kind !== undefined && button.dataset.kind === kind));
   }
-  writeWords($("kind-review"), REVIEW.key, language);
   writeWords($("a04-back"), "back", language);
 });
 

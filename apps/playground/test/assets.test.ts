@@ -72,7 +72,7 @@ test("the page points at fingerprinted files, and those are kept for a year", as
   }
   // The logo has one address, in the page's wordmarks and in the stylesheet, so it is fetched once.
   assert.equal(versionOf(html, "aule-logo.svg"), versionOf(text, "aule-logo.svg"));
-  assert.equal(html.split("aule-logo.svg?v=").length - 1, 13, "every wordmark names the fingerprinted logo");
+  assert.equal(html.split("aule-logo.svg?v=").length - 1, html.split('class="wordmark"').length - 1, "every wordmark names the fingerprinted logo");
   for (const name of ["livekit-client.js", "wobnimo.js", "icon.svg", "apple-touch-icon.png", "manifest.webmanifest"]) {
     assert.ok(versionOf(html, name), `${name} is fingerprinted in the page`);
   }

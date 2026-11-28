@@ -616,19 +616,18 @@
 
       <!-- Figma: A04 ¿Qué hacemos hoy? · Aparato 190:891 -->
       <section class="screen" data-screen="a04" data-surface="ink" hidden aria-labelledby="a04-title">
-        <div class="ink-frame">
-          <div class="ink-body">
-            <!-- The student's name over César's title, one sentence each (D33); the words of A04 and its details
-                 are first-steps.js's, in the student's language. -->
-            <p class="ink-text" id="a04-hello"></p>
-            <h2 class="ink-title" id="a04-title" tabindex="-1">¿Qué hacemos hoy?</h2>
-            <button type="button" class="ink-link" id="kind-practice" hidden></button>
-            <!-- Figma: Cuadro/Opción 190:806, Cuadrícula (Normal 190:822, Seleccionada 190:825); Íconos · Aparato 190:995 -->
-            <div class="choice-grid" id="kinds"></div>
-          </div>
-          <div class="ink-foot">
-            <button type="button" class="ink-link" id="kind-review">Revisar una evaluación que ya di</button>
+        <div class="ink-frame purpose-page">
+          <div class="purpose-nav">
             <button type="button" class="ink-link" id="a04-back" data-back>Volver</button>
+            <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
+          </div>
+          <div class="purpose-sheet">
+            <header class="purpose-heading">
+              <p class="ink-text" id="a04-hello"></p>
+              <h2 class="ink-title" id="a04-title" tabindex="-1">¿Qué hacemos hoy?</h2>
+            </header>
+            <button type="button" class="ink-link" id="kind-practice" hidden></button>
+            <div class="choice-grid" id="kinds" role="group" aria-labelledby="a04-title"></div>
           </div>
         </div>
       </section>
@@ -793,6 +792,12 @@
                 <!-- Figma: Botón/Compacto 191:1396 with Ícono/videocam 191:1407, once the tutor is ready; with a tutor
                      that takes no pictures it is the camera's toggle, crossed when off (videocam_off 191:1410). -->
                 <button type="button" class="compact" id="cam" hidden><span class="icon" data-icon="videocam" aria-hidden="true"></span>Mostrar mi tarea</button>
+                <div class="mic-group" id="mic-group" hidden>
+                  <button type="button" class="compact" id="mic" aria-pressed="true" aria-label="Micrófono" aria-describedby="mic-text">
+                    <span class="icon" data-icon="mic" aria-hidden="true"></span>
+                    <span id="mic-text" data-on="mic_active_short" data-off="mic_off_short">Micrófono activo</span>
+                  </button>
+                </div>
                 <!-- While the camera is on: what to do (a status, never hidden, only empty), Botón/Negro 190:834
                      «Listo», which sends one picture, and the device link 195:513 «Cancelar». -->
                 <p class="camera-aim" id="camera-aim" role="status" tabindex="-1"></p>
@@ -823,25 +828,25 @@
 
             <!-- Right: the talk. The device does not listen all the time: a turn lasts while its button is held. -->
             <div class="talking">
-              <!-- Figma: Botón/Micrófono 193:709; A15 · Silenciado 194:509 when the microphone is off. With an open
-                   microphone only, once the tutor is ready: nothing is heard before. Where the talk button is with
-                   held turns, so it never pushes the stage's actions off a short screen. -->
-              <div class="mic-group" id="mic-group" hidden>
-                <button type="button" class="round-toggle round-64" id="mic" aria-pressed="true" aria-label="Micrófono" aria-describedby="mic-text">
-                  <span class="icon" data-icon="mic" aria-hidden="true"></span>
-                </button>
-                <p class="round-text" id="mic-text" data-on="mic_on" data-off="mic_off">Tu micrófono está encendido.</p>
-              </div>
               <!-- Figma: web-only state of the talk button: the coach line above it on a first run, and a hint
                    after a tap; inside it, while it is held, a bar with the level of the microphone, measured in
                    this browser. -->
               <p id="talk-coach" class="talk-coach" role="status"></p>
               <button type="button" id="talk" class="talk" hidden aria-pressed="false"><span id="talk-label">Mantén apretado para hablar</span><span class="talk-level" aria-hidden="true"><span id="talk-bar"></span></span></button>
-              <ol id="transcript" aria-label="Conversación" aria-live="polite"></ol>
-              <form id="type" class="type" autocomplete="off">
-                <input id="typed" type="text" maxlength="500" aria-label="Mensaje para Aule" placeholder="O escríbele a Aule…" />
-                <button type="submit" class="compact" id="type-send">Enviar</button>
-              </form>
+              <section class="session-chat" aria-labelledby="chat-title">
+                <header class="chat-heading">
+                  <h3 id="chat-title">Conversación</h3>
+                  <button type="button" class="chat-latest" id="chat-latest" hidden>Ir al último mensaje</button>
+                </header>
+                <div class="chat-history">
+                  <ol id="transcript" aria-label="Conversación" aria-live="polite" tabindex="0"></ol>
+                  <p class="chat-empty" id="chat-empty">Aquí aparecerán tus mensajes y las respuestas de Aule.</p>
+                </div>
+                <form id="type" class="type" autocomplete="off">
+                  <input id="typed" type="text" maxlength="500" aria-label="Mensaje para Aule" placeholder="Escríbele a Aule…" enterkeyhint="send" />
+                  <button type="submit" class="compact" id="type-send">Enviar</button>
+                </form>
+              </section>
             </div>
           </div>
         </div>
