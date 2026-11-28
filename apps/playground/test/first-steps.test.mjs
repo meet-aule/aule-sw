@@ -225,7 +225,8 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
 test("A04's tiles, its details and A05 have their words in both languages, as the Figma writes the Spanish", () => {
   assert.equal(words("a04_title", "es"), "¿Qué hacemos hoy?");
   assert.equal(words("a05_title", "es"), "Antes de empezar");
-  assert.equal(words("kind_none", "es"), "No lo sé");
+  assert.equal(words("kind_none", "es"), "No lo sé, ayúdame a elegir");
+  assert.equal(words("kind_none", "en"), "Help me choose");
   assert.equal(words("kind_homework", "es"), "Terminar tareas de la escuela");
   assert.equal(words("a04_hello", "en", { name: "Mati" }), "Hi, Mati.");
   // The round buttons' sentences say what the button is, A15's own words.

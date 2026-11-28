@@ -480,13 +480,13 @@ export default {
     handoff_yes: "Sí, soy yo",
     handoff_no: "No soy yo",
     back: "Volver",
-    // A04: the greeting over César's title, and the tiles (steps.js KINDS), «No lo sé» and the link.
+    // A04: the greeting over César's title, and the options (steps.js KINDS).
     a04_hello: "Hola, {name}.",
     a04_title: "¿Qué hacemos hoy?",
     kind_homework: "Terminar tareas de la escuela",
     kind_exam_prep: "Repasar para una evaluación",
     kind_explore: "Quiero aprender algo nuevo",
-    kind_none: "No lo sé",
+    kind_none: "No lo sé, ayúdame a elegir",
     kind_exam_review: "Revisar una evaluación que ya di",
     practice_sheet: "Practicar con la ficha «{title}»",
     practice_edit: "Puedes cambiar la pregunta con la que quieres practicar.",
