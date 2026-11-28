@@ -117,6 +117,8 @@ const STATIC: Record<string, { file: string | URL; type: string }> = {
   "/words/en.js": { file: new URL("words/en.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/visuals.js": { file: new URL("visuals.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/board.js": { file: new URL("board.js", publicDir), type: "text/javascript; charset=utf-8" },
+  "/widget-player.js": { file: new URL("widget-player.js", publicDir), type: "text/javascript; charset=utf-8" },
+  "/garden.js": { file: new URL("garden.js", publicDir), type: "text/javascript; charset=utf-8" },
   // The answers a student can tap under the tutor's question.
   "/choices.js": { file: new URL("choices.js", publicDir), type: "text/javascript; charset=utf-8" },
   // Aule's face: the cuy the mascot's engine draws, and the arithmetic that shows it in pixel art.
@@ -265,6 +267,8 @@ const OWN_SCRIPTS = new Set([
   "/words/en.js",
   "/visuals.js",
   "/board.js",
+  "/widget-player.js",
+  "/garden.js",
   "/choices.js",
   "/cuy.js",
   "/pixels.js",

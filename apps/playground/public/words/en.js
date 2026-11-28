@@ -585,6 +585,11 @@ export default {
   },
 
   session: {
+    garden_title: "Design the school garden",
+    garden_width: "Garden width",
+    garden_open: "Open board · Garden",
+    garden_close: "Close garden board",
+
     tap_again: "Wait a moment and press the button again.",
     back: "Back",
     daily_limit: "You have used today's sessions. Come back tomorrow.",

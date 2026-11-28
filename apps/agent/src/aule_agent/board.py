@@ -79,7 +79,7 @@ def validator(name: str) -> Draft202012Validator:
 
 
 def has_part(scene: dict | None, part: str) -> bool:
-    if not scene:
+    if not scene or scene["kind"] == "garden":
         return False
     if scene["kind"] == "rectangle":
         return part in ("top", "right", "bottom", "left")
@@ -102,6 +102,11 @@ class View:
             return None
         scene, point = raw["scene"], raw["point"]
         if scene:
+            if scene["kind"] == "garden" and (
+                2 * (scene["width"] + scene["height"]) != scene["fence"]
+                or scene["width"] > scene["height"]
+            ):
+                return None
             if any(n > d for n, d in scene.get("rows", [])):
                 return None
             if "mark" in scene and not has_part(scene, scene["mark"]):
@@ -118,6 +123,20 @@ class View:
         if self.scene is None:
             return "Interactive board available. No progressive drawing is visible."
         scene = self.scene
+        if scene["kind"] == "garden":
+            first_length = scene["fence"] // 2 - 2
+            description = (
+                f"Visible interactive school garden. Fence {scene['fence']} m. "
+                f"First design 2 × {first_length} m. Current design "
+                f"{scene['width']} × {scene['height']} m. "
+                f"Learner prediction: {scene['prediction'] or 'pending'}. "
+            )
+            if not explain:
+                return description
+            return description + (
+                "Use these measurements. Before prediction, ask which fits more planting space "
+                "without giving the areas. The learner changes the slider."
+            )
         if scene["kind"] == "rectangle":
             drawing = f"rectangle {scene['width']} cm wide by {scene['height']} cm high"
         else:

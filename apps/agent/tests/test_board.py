@@ -394,3 +394,12 @@ async def test_a_spoken_pizza_example_is_drawn_before_the_voice(phrase, count):
     async for chunk in tutor._said(speech(), [], lambda *args: None):
         assert chunk == phrase and screen.actions == 1
     assert screen.actions == 1
+
+
+def test_garden_view_reads_only_consistent_measurements_in_metres():
+    scene = {"kind": "garden", "width": 4, "height": 6, "fence": 20, "prediction": None}
+    raw = {"scene": scene, "point": None, "revision": str(uuid4())}
+    view = board.View.read(raw)
+    assert view and "4 × 6 m" in view.note and "pending" in view.note
+    assert board.View.read({**raw, "point": "top"}) is None
+    assert board.View.read({**raw, "scene": {**scene, "fence": 24}}) is None
