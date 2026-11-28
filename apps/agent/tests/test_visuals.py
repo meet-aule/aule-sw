@@ -158,12 +158,12 @@ def test_with_a_screen_each_exercise_and_example_is_shown_and_the_exercise_again
     # meant (the test session of 2026-11-25); one drawn over the exercise
     # would leave the wrong numbers up when the tutor returns to it.
     for rule in (
-        "Use show for every exercise and example you give, and whenever a visual helps:",
+        "Use show for each new exercise or example, and whenever a visual helps:",
         "If you showed something else, show the exercise again when you return to it.",
     ):
         assert with_screen.instructions.count(rule) == 1
         assert rule not in without.instructions
     # The tool says it too, where the model chooses it.
-    assert "Use it for every exercise and example you give." in visuals.DESCRIPTION
+    assert "Use it for each new exercise or example." in visuals.DESCRIPTION
     # The output-language rule is still the last instruction.
     assert with_screen.instructions.endswith(response_language(language))
