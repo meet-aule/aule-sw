@@ -63,6 +63,7 @@ const SPEC_KEYS = [
   "cam_on",
   "cam_off",
   "check_line",
+  "mic_permission",
   "check_prompt",
   "check_heard",
   "check_quiet",

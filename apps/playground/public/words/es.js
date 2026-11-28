@@ -516,6 +516,7 @@ export default {
     cam_off: "Tu cámara está apagada.",
     // A05's check: César's line under the bar (Pendiente 260:654), then what the status line says.
     check_line: "Si la barra se mueve cuando hablas, Aule te escucha.",
+    mic_permission: "Para empezar, permite el micrófono en tu navegador.",
     check_prompt: "Di «Hola, Aule» y mira la barra.",
     check_heard: "Te escucho.",
     check_quiet: "Acércate un poco y habla como siempre.",

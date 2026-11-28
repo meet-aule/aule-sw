@@ -1629,6 +1629,7 @@ function onLobbyLevel(level, now) {
 function showCheck(now = performance.now()) {
   let key = "";
   if (micTrouble) key = micTrouble;
+  else if (!mediaReady) key = "mic_permission";
   else if (check && wanted.mic) {
     const quiet = now - (check.voiceAt ?? check.since);
     if (check.heard) key = "check_heard";
@@ -1764,6 +1765,7 @@ async function askMicrophone() {
   // Joining, carrying on and starting another wait until the microphone has
   // answered, so only one thing holds it.
   for (const id of ["join", "resume", "restart"]) $(id).disabled = true;
+  showCheck();
   let stream = null;
   let trouble = null;
   try {

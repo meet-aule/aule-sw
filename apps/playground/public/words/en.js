@@ -471,6 +471,7 @@ export default {
     cam_on: "Your camera is on.",
     cam_off: "Your camera is off.",
     check_line: "If the bar moves when you talk, Aule can hear you.",
+    mic_permission: "Allow microphone access in your browser to start.",
     check_prompt: "Say “Hello, Aule” and watch the bar.",
     check_heard: "I can hear you.",
     check_quiet: "Come a little closer and talk as usual.",
