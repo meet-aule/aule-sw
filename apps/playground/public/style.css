@@ -2964,7 +2964,7 @@ line.board-hit { stroke: transparent; stroke-width: 24px; vector-effect: non-sca
   place-items: center;
   max-width: 800px;
   aspect-ratio: 800 / 480;
-  border: 14px solid var(--device-ink);
+  border: 1px solid var(--line);
   border-radius: 10px;
 }
 
@@ -3731,4 +3731,141 @@ html[data-screen="session"] .site-footer {
   .resource-guide :is(h2, h3, summary) {
     break-after: avoid;
   }
+}
+
+/* The web session uses the brand site's ruled paper. Math sits on squared paper. */
+html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"]) body {
+  --device-ink: #482e25;
+  --device-paper: var(--surface);
+  background-color: var(--surface);
+}
+@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
+  html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"]) body {
+    background-image: repeating-linear-gradient(to bottom, transparent 0 27px, rgb(85 122 158 / 0.12) 27px 28px);
+  }
+  .board:not(.device) {
+    background-image: linear-gradient(to right, rgb(154 91 46 / 0.10) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(154 91 46 / 0.10) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+  .board:not(.device) .board-paper { fill: transparent; }
+}
+.session-title::before {
+  content: "";
+  flex: 0 0 32px;
+  height: 32px;
+  margin-right: 8px;
+  background: url("notebook.svg") center / contain no-repeat;
+}
+.stage {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.stage[data-shows="drawing"] .tutor,
+.stage[data-shows="camera"] .tutor {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: #89482f;
+}
+.session-actions .compact {
+  border: 1px solid var(--copper);
+  color: #89482f;
+  background: var(--surface);
+}
+.board:not(.device) svg { font-family: var(--sans); fill: var(--ink); }
+.board:not(.device) [fill="#111"] { fill: #a45237; }
+.board:not(.device) [stroke="#111"] { stroke: #70402e; }
+
+html[data-screen="session-end"] body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: #f8f5ee;
+}
+html[data-screen="session-end"] main { flex: 1; display: grid; }
+html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden]) {
+  display: grid;
+  place-items: center;
+  min-height: auto;
+  padding: clamp(24px, 6vw, 76px);
+}
+.screen .farewell {
+  display: grid;
+  grid-template: "copy art" 1fr "actions art" auto / 1.25fr 1fr;
+  align-items: end;
+  width: min(100%, 980px);
+  min-height: 0;
+  gap: 28px clamp(24px, 5vw, 64px);
+  padding: clamp(28px, 5vw, 58px);
+  border: 1px solid #dcd4c6;
+  border-radius: 18px;
+  background: var(--surface);
+}
+.screen[data-screen="session-end"] .farewell .ink-body {
+  grid-area: copy;
+  align-items: start;
+  text-align: left;
+  gap: 14px;
+}
+.farewell .ink-title {
+  color: #382d26;
+  font: 450 clamp(38px, 5vw, 64px)/1.03 var(--serif);
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+.farewell .ink-text { margin: 0; color: #615448; font: 400 18px/1.55 var(--sans); }
+.farewell-art {
+  grid-area: art;
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-height: 240px;
+  background-color: #f3e9db;
+  background-image: repeating-linear-gradient(to bottom, transparent 0 25px, rgb(153 107 72 / 0.12) 25px 26px);
+  border-radius: 6px;
+}
+.farewell-art::before {
+  content: "";
+  width: min(80%, 240px);
+  aspect-ratio: 1;
+  background: url("open-book.svg") center / contain no-repeat;
+}
+.farewell-art .ended-face { position: absolute; width: 54px; height: 54px; right: 12px; bottom: 6px; }
+.farewell .ink-foot { grid-area: actions; flex-flow: row wrap; align-items: center; justify-content: start; gap: 16px; }
+.farewell #ended-spacer { display: none; }
+.farewell .ink-button {
+  min-width: 112px; min-height: 46px; margin: 0;
+  border: 0; border-radius: 8px; background: #974c33; color: #fff;
+  font: 600 16px/1.25 var(--sans);
+}
+.farewell .ink-button:hover { background: #793d29; }
+.farewell .ink-link { align-self: center; min-height: 44px; font: 500 16px/1.4 var(--sans); }
+html[data-screen="session-end"] .site-footer {
+  align-items: center; gap: 6px 24px;
+  width: min(100% - 48px, 1100px); margin: 0 auto;
+  border-top: 1px solid #d5cbbb; padding: 14px 0;
+}
+html[data-screen="session-end"] .site-footer a {
+  display: inline-flex; align-items: center;
+  min-height: 44px; color: #584b41; text-underline-offset: 3px;
+}
+html[data-screen="session-end"] .site-footer a:first-child {
+  width: 85px; margin-right: auto;
+  background: url("aule-logo.svg") left center / contain no-repeat;
+  font-size: 0;
+}
+@media (max-width: 640px) {
+  .screen .farewell {
+    grid-template: "art" auto "copy" auto "actions" auto / minmax(0, 1fr);
+    gap: 22px; padding: 22px;
+  }
+  .farewell-art { min-height: 146px; }
+  .farewell-art::before { width: 142px; }
+  .farewell .ink-text { font-size: 16px; }
+  html[data-screen="session-end"] .site-footer { justify-content: flex-start; gap: 0 18px; }
+}
+@media (forced-colors: active), (prefers-contrast: more), print {
+  .farewell-art { background-image: none; }
+  html[data-screen="session-end"] .site-footer a:first-child { background: none; font-size: 1rem; }
 }

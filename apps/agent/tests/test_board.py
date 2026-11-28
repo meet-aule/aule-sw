@@ -23,7 +23,7 @@ from test_tutor import (
     type_to,
 )
 
-from aule_agent import board, visuals
+from aule_agent import board, visuals, worker
 from aule_agent.config import Settings
 from aule_agent.events import contracts_dir
 from aule_agent.prompts import response_language
@@ -53,8 +53,12 @@ class Screen:
         return json.dumps({"applied": accepted, "view": view})
 
 
-def test_only_the_pilot_extends_the_existing_show_tool():
-    assert not Settings.from_env(COMPLETE).progressive_board
+def test_only_enabled_boards_extend_the_existing_show_tool():
+    assert Settings.from_env(COMPLETE).progressive_board is None
+    assert worker.board_enabled('{"progressive_board":true}', None)
+    assert not worker.board_enabled("{}", None)
+    assert not worker.board_enabled('{"progressive_board":true}', False)
+    assert not Settings.from_env({**COMPLETE, "AULE_PROGRESSIVE_BOARD": "0"}).progressive_board
     assert Settings.from_env({**COMPLETE, "AULE_PROGRESSIVE_BOARD": "1"}).progressive_board
     assert "change" not in visuals.tool_schema()["parameters"]["properties"]
     assert (
@@ -256,7 +260,9 @@ async def test_the_worker_carries_a_tap_to_the_next_real_livekit_voice_turn(monk
         harness.Turn(1, "tool", ask, 0.4, 0.4, "show"),
         harness.Turn(2, "reply", point, 0.4, 0.4),
     ]
-    with harness.offline({"AULE_PROGRESSIVE_BOARD": "1"}, mode=mode):
+    metadata = {**json.loads(harness.METADATA), "progressive_board": True}
+    monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
+    with harness.offline(mode=mode):
         await harness.run_session(world, turns, mode=mode, gap=(0.01, 0.01))
     assert screen.actions == 1 and screen.scene == first["scene"]
     assert any(
@@ -343,3 +349,48 @@ async def test_a_card_submission_can_draw_after_an_interrupted_voice_turn():
         await tutor.scripted_lines(Reply(lines=(Line("Mira el rectángulo.", show=visual),)))
     assert exchange.await_args.args[0] == {"expect": before, "replace": visual}
     assert session.said == [("Mira el rectángulo.", True, True)]
+
+
+@pytest.mark.parametrize(
+    "phrase,count",
+    [
+        ("Una pizza dividida en cuatro porciones iguales.", 4),
+        ("A pizza cut into 6 equal slices.", 6),
+    ],
+)
+async def test_a_spoken_pizza_example_is_drawn_before_the_voice(phrase, count):
+    screen = Screen()
+
+    async def exchange(request):
+        if "replace" in request:
+            assert request["expect"] == screen.revision
+            assert request["replace"] == {
+                "kind": "fraction_circle",
+                "fractions": [
+                    {"numerator": 0, "denominator": count, "labelled": False},
+                ],
+            }
+            screen.scene = {"kind": "circles", "rows": [[0, count]]}
+            screen.point_at(None)
+            screen.actions += 1
+        return (
+            await screen.exchange({"read": True})
+            if "replace" not in request
+            else json.dumps(
+                {
+                    "applied": True,
+                    "view": {"scene": screen.scene, "revision": screen.revision, "point": None},
+                }
+            )
+        )
+
+    gates = ScriptedGates(ALLOW, ALLOW, ALLOW)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Quiero otro ejemplo.")
+
+    async def speech():
+        yield phrase
+
+    async for chunk in tutor._said(speech(), [], lambda *args: None):
+        assert chunk == phrase and screen.actions == 1
+    assert screen.actions == 1

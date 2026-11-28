@@ -42,6 +42,36 @@ SIDES_ES = {"top": "superior", "right": "derecho", "bottom": "inferior", "left":
 OPPOSITE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 
 
+# A spoken pizza example can reach the voice without a show call. Only draw an
+# explicitly stated partition, with no shaded answer or text from the conversation.
+SLICE_COUNTS = {
+    word: count
+    for count, pair in enumerate(
+        zip(
+            "dos tres cuatro cinco seis siete ocho nueve diez once doce".split(),
+            "two three four five six seven eight nine ten eleven twelve".split(),
+            strict=True,
+        ),
+        start=2,
+    )
+    for word in pair
+}
+PARTITION = re.compile(
+    r"\b(" + "|".join(SLICE_COUNTS) + r"|1[0-2]|[2-9])\s+(?:equal\s+)?"
+    r"(?:porciones|partes|pedazos|rebanadas|tajadas|slices|pieces|parts)\b"
+)
+
+
+def pizza_partition(text: str) -> int | None:
+    spoken = plain(text)
+    if not re.search(r"\bpizzas?\b", spoken):
+        return None
+    counts = {
+        int(word) if word.isdigit() else SLICE_COUNTS[word] for word in PARTITION.findall(spoken)
+    }
+    return counts.pop() if len(counts) == 1 else None
+
+
 @cache
 def validator(name: str) -> Draft202012Validator:
     path = contracts_dir() / "board" / f"{name}.v1.schema.json"
@@ -92,7 +122,12 @@ class View:
             drawing = f"rectangle {scene['width']} cm wide by {scene['height']} cm high"
         else:
             rows = ", ".join(f"{n}/{d} shaded" for n, d in scene["rows"])
-            drawing = f"fraction bars from top to bottom: {rows}"
+            arrangement = (
+                "circles from left to right"
+                if scene["kind"] == "circles"
+                else "bars from top to bottom"
+            )
+            drawing = f"fraction {arrangement}: {rows}"
         selected = self.point or "none"
         grounding = ""
         if self.point and scene["kind"] == "bars":
@@ -102,6 +137,12 @@ class View:
             grounding = (
                 f"They already pointed. Start your explanation with cell {cell} of row {row}. "
                 f"The first {n} of its {d} equal cells are shaded. Use that to explain their cell."
+            )
+        if self.point and scene["kind"] == "circles":
+            row, cell = (int(n) for n in self.point[1:].split("c"))
+            n, d = scene["rows"][row - 1]
+            selected += (
+                f" (circle {row}, slice {cell} of {d}, {'shaded' if cell <= n else 'unshaded'})"
             )
         if self.point and scene["kind"] == "rectangle":
             side = "width" if self.point in ("top", "bottom") else "height"
@@ -132,6 +173,15 @@ class View:
                 line = f"Señalaste el lado {SIDES_ES[self.point]}."
                 unit = "centímetro" if length == 1 else "centímetros"
                 why = f"Mide {length} {unit}, igual que el lado opuesto, el {SIDES_ES[other]}."
+        elif self.scene["kind"] == "circles":
+            row, cell = (int(n) for n in self.point[1:].split("c"))
+            _, d = self.scene["rows"][row - 1]
+            if language == "en":
+                line = f"You pointed to slice {cell} of circle {row}."
+                why = f"It is one of {d} equal slices."
+            else:
+                line = f"Señalaste la porción {cell} del círculo {row}."
+                why = f"Es una de sus {d} porciones iguales."
         else:
             row, cell = (int(n) for n in self.point[1:].split("c"))
             shaded = self.scene["rows"][row - 1][0]

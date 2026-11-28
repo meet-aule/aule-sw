@@ -187,7 +187,7 @@ node --env-file=../../.env src/server.ts
 
 ## Testing as on the device
 
-- **Device screen** («Modo tinta», a switch under the session's stage, shown only to Aule's team and on for them) shows the drawing as the device's panel would: the panel's frame, snapped to black, white and one grey, with a flash on every redraw, and the exercise in hand drawn as well as written. It does not imitate ghosting. Families never see it (FIGMA.md D32).
+- **Device screen** («Modo tinta», a switch under the session's stage, shown only to Aule's team and off until selected) shows the drawing as the device's panel would: the panel's frame, snapped to black, white and one grey, with a flash on every redraw, and the exercise in hand drawn as well as written. It does not imitate ghosting. Families never see it (FIGMA.md D32).
 - **Hold to talk** appears when the tutor sets the participant attribute `aule.turns` to `manual`. The microphone is then closed except while the button (or the space bar) is held; Space talks wherever the focus is not on another control, and on «Mostrar mi tarea», «Listo» and «Cancelar» too (Enter presses those): pressing calls the tutor's `start_turn`, letting go calls `end_turn`, and losing the button or the window calls `cancel_turn`. The microphone switch is the device's mute: while it is off nothing is sent. While the button is held, a bar inside it follows the microphone's level, measured in the browser.
 
 - **Typing** to the tutor works at any time, next to speaking. A typed message passes the same safety gates as a spoken one.

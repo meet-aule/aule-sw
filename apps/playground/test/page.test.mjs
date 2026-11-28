@@ -1239,12 +1239,12 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   assert.doesNotMatch(bodyOf(app, "draw"), /setTimeout/);
   // While the camera shows, a drawing waits under it.
   assert.match(css, /\.stage\[data-shows="camera"\] > \.board \{\s*display: none;/);
-  // «Modo tinta» is the team's: hidden in the markup, shown and on only for the team.
+  // «Modo tinta» is the team's: hidden in the markup, available to the team and off when joining.
   assert.match(session, /<button type="button" class="compact" id="device" aria-pressed="false" hidden data-i18n="session\.ink_off">/);
   assert.match(app, /let inkMode = false;/);
   assert.match(
     bodyOf(app, "join"),
-    /const team = getAccount\(\)\.team === true;\s*inkMode = team;\s*\$\("device"\)\.hidden = !team;\s*\$\("board"\)\.classList\.toggle\("device", team\);/,
+    /const team = getAccount\(\)\.team === true;\s*inkMode = false;\s*\$\("device"\)\.hidden = !team;\s*\$\("board"\)\.classList\.toggle\("device", inkMode\);/,
   );
   assert.equal((app.match(/\$\("device"\)\.hidden = /g) ?? []).length, 1, "nothing else shows it");
   // The ink screen draws only an exercise it kept: it has no placeholder of its own.

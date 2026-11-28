@@ -888,8 +888,7 @@ async function sendTyped(text, who) {
 // on the device's panel.
 // «Modo tinta», the team's device simulator (D32), shows what the device would:
 // the drawing, or else the exercise in hand, which the card shows in words and
-// the board skips. So the last exercise is kept. It is on for the team and off,
-// and never shown, for families (join).
+// the board skips. The team can turn it on to inspect the last exercise.
 let inkMode = false;
 let lastExercise = null;
 // What the board shows: a drawing's kind, or null when empty.
@@ -1469,13 +1468,12 @@ async function join(session, { resumed = false } = {}) {
   firstSession = !resumed && firstRun();
   coaching = firstSession;
   sessionWords();
-  // «Modo tinta» is the team's device simulator: on for the team, and never
-  // shown to a family (D32).
+  // The notebook opens for everyone. The team can switch to the device preview.
   const team = getAccount().team === true;
-  inkMode = team;
+  inkMode = false;
   $("device").hidden = !team;
-  $("board").classList.toggle("device", team);
-  setToggle($("device"), "ink", team);
+  $("board").classList.toggle("device", inkMode);
+  setToggle($("device"), "ink", inkMode);
   room = new Room({
     adaptiveStream: true,
     dynacast: true,
@@ -1629,6 +1627,7 @@ function onLobbyLevel(level, now) {
 function showCheck(now = performance.now()) {
   let key = "";
   if (micTrouble) key = micTrouble;
+  else if (!mediaReady) key = "mic_permission";
   else if (check && wanted.mic) {
     const quiet = now - (check.voiceAt ?? check.since);
     if (check.heard) key = "check_heard";
@@ -1764,6 +1763,7 @@ async function askMicrophone() {
   // Joining, carrying on and starting another wait until the microphone has
   // answered, so only one thing holds it.
   for (const id of ["join", "resume", "restart"]) $(id).disabled = true;
+  showCheck();
   let stream = null;
   let trouble = null;
   try {
@@ -2216,6 +2216,7 @@ async function startSession() {
   if (note.textContent === recoveryText("checking_title")) write(note, "");
   if (current() !== "a05") return;
   try {
+    showMessage(t("session.connecting"), "info");
     const response = await fetch("api/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

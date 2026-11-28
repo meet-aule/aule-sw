@@ -471,6 +471,7 @@ export default {
     cam_on: "Your camera is on.",
     cam_off: "Your camera is off.",
     check_line: "If the bar moves when you talk, Aule can hear you.",
+    mic_permission: "Allow microphone access in your browser to start.",
     check_prompt: "Say “Hello, Aule” and watch the bar.",
     check_heard: "I can hear you.",
     check_quiet: "Come a little closer and talk as usual.",
@@ -529,6 +530,7 @@ export default {
     board_hint: "Point to a part, then ask Aule about it.",
     enable_playback: "Listen to Aule",
     board_title: "Interactive board",
+    board_slice: "Circle {row}, slice {cell} of {total}",
     board_cell: "Bar {row}, part {cell} of {total}",
     board_top: "Top side",
     board_right: "Right side",
@@ -579,6 +581,8 @@ export default {
   },
 
   session: {
+    tap_again: "Wait a moment and press the button again.",
+    connecting: "Connecting to Aule…",
     back: "Back",
     daily_limit: "You have used today's sessions. Come back tomorrow.",
     session_active: "There is still a session in progress. Choose the same student to continue it or close it.",

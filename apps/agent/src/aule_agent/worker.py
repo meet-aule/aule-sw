@@ -59,6 +59,16 @@ def language_of(dispatch_metadata: str, default: str) -> str:
     return language if language in LANGUAGES else default
 
 
+def board_enabled(dispatch_metadata: str, override: bool | None) -> bool:
+    if override is not None:
+        return override
+    try:
+        metadata = json.loads(dispatch_metadata or "{}")
+    except ValueError:
+        return False
+    return isinstance(metadata, dict) and metadata.get("progressive_board") is True
+
+
 def persona_of(dispatch_metadata: str) -> Persona:
     """The tutor's persona from the dispatch metadata. Always present (defaults
     when there is no child); the platform's GET body overrides it when set."""
@@ -407,6 +417,7 @@ async def entrypoint(ctx: JobContext) -> None:
     if observer is not None:
         ctx.add_shutdown_callback(observer.close)
     audience = audience_of(ctx.job.metadata)
+    progressive_board = board_enabled(ctx.job.metadata, settings.progressive_board)
     language = language_of(ctx.job.metadata, settings.language)
 
     # With a platform, the tutor starts from what is known about the student
@@ -419,7 +430,7 @@ async def entrypoint(ctx: JobContext) -> None:
         Platform(
             linked,
             homework_capability=HOMEWORK_CAPABILITY,
-            progressive_board=settings.progressive_board,
+            progressive_board=progressive_board,
         )
         if linked
         else None
@@ -496,7 +507,7 @@ async def entrypoint(ctx: JobContext) -> None:
         camera=camera,
         context=context,
         show=show,
-        board_exchange=board_exchange if settings.progressive_board else None,
+        board_exchange=board_exchange if progressive_board else None,
         offer=offer,
         persona=persona,
         student_name=platform.student_name if platform else None,
@@ -536,7 +547,7 @@ async def entrypoint(ctx: JobContext) -> None:
         "user_state_changed", lambda event: timing.user_state(event.old_state, event.new_state)
     )
     session.on("agent_state_changed", lambda event: timing.agent_state(event.new_state))
-    if settings.progressive_board and not settings.push_to_talk:
+    if progressive_board and not settings.push_to_talk:
 
         @session.on("user_state_changed")
         def interrupt_drawing(event) -> None:
@@ -762,7 +773,7 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.room.local_participant.register_rpc_method("answered", answered)
     # Tells the page that the button has somebody to answer it.
     await ctx.room.local_participant.set_attributes({"aule.show_work": "rpc"})
-    if settings.progressive_board:
+    if progressive_board:
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
     if settings.push_to_talk:
         await enable_push_to_talk(ctx, session, timing, tutor, gates)

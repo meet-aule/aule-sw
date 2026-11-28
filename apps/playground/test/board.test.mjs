@@ -84,3 +84,15 @@ test("scripted visuals keep their authored labels and replace the previous selec
   assert.equal((await page.read()).point, null);
   assert.equal((await page.read()).scene, null);
 });
+
+test("a pizza drawn by the tutor reports the exact slice that was selected", async () => {
+  const page = tab("es");
+  await page.read();
+  page.board.replace({kind: "fraction_circle", fractions: [{numerator: 0, denominator: 4, labelled: false}]});
+  assert.equal((page.markup().match(/role="button"/g) || []).length, 4);
+  assert.ok(page.markup().includes("Círculo 1, porción 3 de 4"));
+  page.point("r1c3");
+  const {scene, point} = await page.read();
+  assert.deepEqual(scene, {kind: "circles", rows: [[0,4]]});
+  assert.equal(point, "r1c3");
+});

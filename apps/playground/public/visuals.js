@@ -117,11 +117,11 @@ function target(id, label, shape, board) {
 
 function fractionBars(v, top, board) {
   const left = 60;
-  const width = board && v.fractions.every(f => f.labelled === false) ? W - 2 * left : 440;
+  const width = v.fractions.every(f => f.labelled === false) ? W - 2 * left : 440;
   const gap = board ? 26 : 18;
   const height = Math.min(board ? 84 : 52, (H - top - 30) / v.fractions.length - gap);
   const groupHeight = (height + gap) * v.fractions.length - gap;
-  const firstY = board ? top + (H - top - groupHeight) / 2 : top + 10;
+  const firstY = top + (H - top - groupHeight) / 2;
   return v.fractions
     .map((fraction, i) => {
       const y = firstY + i * (height + gap);
@@ -155,7 +155,7 @@ function fractionBars(v, top, board) {
     .join("");
 }
 
-function fractionCircle(v, top) {
+function fractionCircle(v, top, board) {
   // Same fractions as fraction_bars, drawn as pie slices: a circle cut into the
   // denominator, the numerator shaded solid and the rest left open. Black on
   // white, so a shaded slice reads on the e-ink screen.
@@ -169,8 +169,15 @@ function fractionCircle(v, top) {
       const parts = fraction.denominator;
       const shaded = Math.min(fraction.numerator, parts);
       let out = "";
+      function slice(cell, shape) {
+        const fill = cell <= shaded ? INK : "#fff";
+        const paint = `<${shape} fill="${fill}" stroke="${INK}" stroke-width="2"/>`;
+        if (!board) return paint;
+        const label = wordsIn(board.language, "first.board_slice", { row: i + 1, cell, total: parts });
+        return paint + target(`r${i + 1}c${cell}`, label, shape, board);
+      }
       if (parts === 1) {
-        out += `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${shaded >= 1 ? INK : "#fff"}" stroke="${INK}" stroke-width="2"/>`;
+        out += slice(1, `circle cx="${cx}" cy="${cy}" r="${radius}"`);
       } else {
         for (let k = 0; k < parts; k += 1) {
           const a0 = -Math.PI / 2 + (k / parts) * 2 * Math.PI;
@@ -180,7 +187,7 @@ function fractionCircle(v, top) {
           const x1 = cx + radius * Math.cos(a1);
           const y1 = cy + radius * Math.sin(a1);
           const large = a1 - a0 > Math.PI ? 1 : 0;
-          out += `<path d="M ${cx} ${cy} L ${show(x0)} ${show(y0)} A ${radius} ${radius} 0 ${large} 1 ${show(x1)} ${show(y1)} Z" fill="${k < shaded ? INK : "#fff"}" stroke="${INK}" stroke-width="2"/>`;
+          out += slice(k + 1, `path d="M ${cx} ${cy} L ${show(x0)} ${show(y0)} A ${radius} ${radius} 0 ${large} 1 ${show(x1)} ${show(y1)} Z"`);
         }
       }
       if (fraction.labelled === false) return out;
@@ -499,12 +506,12 @@ export function renderVisual(visual, board = undefined) {
   const draw = KINDS[visual?.kind];
   if (!draw) throw new Error(`unknown kind of visual: ${visual?.kind}`);
   const top = visual.title ? 58 : 20;
-  const title = visual.title ? text(W / 2, 38, visual.title, { size: 22, weight: 600 }) : "";
+  const title = visual.title ? text(W / 2, 38, visual.title, { size: 30, weight: 600 }) : "";
   const boardTitle = board && wordsIn(board.language, "first.board_title");
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="${board ? "group" : "img"}" aria-label="${escape(visual.title ?? (board ? boardTitle : visual.kind))}" font-family="${FONT}" fill="${INK}">` +
     `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="${INK}"/></marker></defs>` +
-    `<rect width="${W}" height="${H}" fill="#fff"/>` +
+    `<rect class="board-paper" width="${W}" height="${H}" fill="#fff"/>` +
     title +
     draw(visual, top, board) +
     "</svg>"

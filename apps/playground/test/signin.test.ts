@@ -148,7 +148,7 @@ test("a signed-in session is a student's, asked for as the guardian, and bounded
     method: "POST",
     path: "/v1/sessions",
     auth: `Bearer ${TOKEN}`,
-    body: { audience: "child", language: "en", child_id: STUDENT },
+    body: { audience: "child", progressive_board: true, language: "en", child_id: STUDENT },
   });
   assert.equal((await post("session", { student_id: STUDENT }, COOKIE)).status, 200);
   const third = await post("session", { student_id: STUDENT }, COOKIE);
