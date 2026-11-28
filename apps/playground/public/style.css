@@ -1873,6 +1873,7 @@ html[data-screen="p03"] .entry-picture.ready {
 /* A05's web-only status line (D22) stays in the accessibility tree while it
    is empty, so its words are read as they arrive (a live region that appears
    already filled may not be); out of the flow, it takes no room until then. */
+#join-status:empty,
 #recovery-note:empty {
   position: absolute;
 }

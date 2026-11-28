@@ -79,7 +79,7 @@ function page(address, recovery = { available: false }) {
   const studied = [];
   const browser = runInNewContext(
     `${screens}
-    let sessionId = null, recoverable = null, room = null, resumable = null;
+    let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false;
     ${home.match(/\nlet opened = [^\n]*\n/)?.[0]}
     ${["openedSession", "findResumable"].map((name) => source(home, name)).join("\n")}
     ${["showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
