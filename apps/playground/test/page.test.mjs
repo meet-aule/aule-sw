@@ -1018,7 +1018,7 @@ test("a child's screen says one short sentence an element, and what only an adul
   for (const [id, on, off] of [
     ["lobby-mic-text", "mic_on", "mic_off"],
     ["lobby-cam-text", "cam_on", "cam_off"],
-    ["mic-text", "mic_on", "mic_off"],
+    ["mic-text", "mic_active_short", "mic_off_short"],
   ]) {
     assert.match(html, new RegExp(`id="${id}" data-on="${on}" data-off="${off}"`), id);
   }
@@ -1345,7 +1345,7 @@ test("the line under Aule's face says whose turn it is, and follows the hold", (
   const state = bodyOf(app, "setTutorState");
   // «Tu turno» only once Aule has the child's turn: not in the tail after letting go, nor while
   // end_turn is on its way (closingTurn), when it would say so before Aule heard the turn.
-  assert.match(state, /const key = state === "listening" && manualTurns && !talking && !closingTurn \? "your_turn" : STATE_KEYS\.includes\(state\) \? state : "waiting";/);
+  assert.match(state, /if \(state === "listening"\) \{\s*if \(!wanted\.mic\) key = "ready_to_read";\s*else if \(manualTurns && !talking && !closingTurn\) key = "your_turn";/);
   const [, closing] = bodyOf(app, "stopTalking").match(/closingTurn = true;([\s\S]*?)closingTurn = false;/) ?? [];
   assert.match(closing ?? "", /showTalk\(\);/, "the line is written as the turn closes, and again once it has");
   assert.match(state, /const text = words\(`state_\$\{key\}`, language\);/);
@@ -1357,10 +1357,8 @@ test("the line under Aule's face says whose turn it is, and follows the hold", (
   // Nothing is heard before the tutor is ready, so the open microphone's switch waits for it.
   assert.match(bodyOf(app, "showTalk"), /\$\("mic-group"\)\.hidden = holdToTalk \|\| !tutorReady;/);
   assert.match(sessionHtml(), /<div class="mic-group" id="mic-group" hidden>/);
-  // It is with the talk, where the talk button is with held turns: in the row under the stage it
-  // wrapped below the first screen of a short screen (800 × 480, the review of 24 Nov).
-  const talking = sessionHtml().slice(sessionHtml().indexOf('<div class="talking">'), sessionHtml().indexOf('class="session-bar-end"'));
-  assert.ok(talking.indexOf('id="mic-group"') !== -1 && talking.indexOf('id="mic-group"') < talking.indexOf('id="talk"'));
+  const actions = sessionHtml().slice(sessionHtml().indexOf('<div class="session-actions">'), sessionHtml().indexOf('<section id="card"'));
+  assert.match(actions, /id="cam"[\s\S]+id="mic-group"[\s\S]+id="mic"/);
 });
 
 test("the session's own words follow the student's language: «Terminar», the clock, the typed message, the conversation and who said what", () => {
