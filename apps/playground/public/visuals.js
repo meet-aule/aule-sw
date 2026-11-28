@@ -155,7 +155,7 @@ function fractionBars(v, top, board) {
     .join("");
 }
 
-function fractionCircle(v, top) {
+function fractionCircle(v, top, board) {
   // Same fractions as fraction_bars, drawn as pie slices: a circle cut into the
   // denominator, the numerator shaded solid and the rest left open. Black on
   // white, so a shaded slice reads on the e-ink screen.
@@ -169,8 +169,15 @@ function fractionCircle(v, top) {
       const parts = fraction.denominator;
       const shaded = Math.min(fraction.numerator, parts);
       let out = "";
+      function slice(cell, shape) {
+        const fill = cell <= shaded ? INK : "#fff";
+        const paint = `<${shape} fill="${fill}" stroke="${INK}" stroke-width="2"/>`;
+        if (!board) return paint;
+        const label = wordsIn(board.language, "first.board_slice", { row: i + 1, cell, total: parts });
+        return paint + target(`r${i + 1}c${cell}`, label, shape, board);
+      }
       if (parts === 1) {
-        out += `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${shaded >= 1 ? INK : "#fff"}" stroke="${INK}" stroke-width="2"/>`;
+        out += slice(1, `circle cx="${cx}" cy="${cy}" r="${radius}"`);
       } else {
         for (let k = 0; k < parts; k += 1) {
           const a0 = -Math.PI / 2 + (k / parts) * 2 * Math.PI;
@@ -180,7 +187,7 @@ function fractionCircle(v, top) {
           const x1 = cx + radius * Math.cos(a1);
           const y1 = cy + radius * Math.sin(a1);
           const large = a1 - a0 > Math.PI ? 1 : 0;
-          out += `<path d="M ${cx} ${cy} L ${show(x0)} ${show(y0)} A ${radius} ${radius} 0 ${large} 1 ${show(x1)} ${show(y1)} Z" fill="${k < shaded ? INK : "#fff"}" stroke="${INK}" stroke-width="2"/>`;
+          out += slice(k + 1, `path d="M ${cx} ${cy} L ${show(x0)} ${show(y0)} A ${radius} ${radius} 0 ${large} 1 ${show(x1)} ${show(y1)} Z"`);
         }
       }
       if (fraction.labelled === false) return out;

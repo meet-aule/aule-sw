@@ -18,7 +18,7 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "const": "bars"
+              "enum": ["bars", "circles"]
             },
             "rows": {
               "type": "array",

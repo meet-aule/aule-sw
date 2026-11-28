@@ -7,10 +7,10 @@ function sceneOf(visual) {
       [visual.width, visual.height].every(n => Number.isInteger(n) && n > 0 && n <= 50)) {
     return { kind: "rectangle", width: visual.width, height: visual.height };
   }
-  if (visual.kind === "fraction_bars" && visual.fractions.length > 0 && visual.fractions.length <= 4) {
+  if (["fraction_bars", "fraction_circle"].includes(visual.kind) && visual.fractions.length > 0 && visual.fractions.length <= 4) {
     const rows = visual.fractions.map(f => [f.numerator, f.denominator]);
     if (rows.every(([n, d]) => Number.isInteger(n) && Number.isInteger(d) && n >= 0 && n <= d && d >= 1 && d <= 12)) {
-      return { kind: "bars", rows };
+      return { kind: visual.kind === "fraction_circle" ? "circles" : "bars", rows };
     }
   }
   return null;
@@ -19,7 +19,7 @@ function sceneOf(visual) {
 function visualOf(scene, existing) {
   if (scene.kind === "rectangle") return { ...existing, kind: "rectangle", width: scene.width, height: scene.height, unit: "cm" };
   return {
-    ...existing, kind: "fraction_bars", fractions: scene.rows.map(([numerator, denominator], i) =>
+    ...existing, kind: scene.kind === "circles" ? "fraction_circle" : "fraction_bars", fractions: scene.rows.map(([numerator, denominator], i) =>
       ({ ...(existing?.fractions?.[i] ?? { labelled: false }), numerator, denominator })),
   };
 }

@@ -591,6 +591,7 @@ export default {
     board_hint: "Toca una parte y pregúntale a Aule sobre ella.",
     enable_playback: "Escuchar a Aule",
     board_title: "Pizarra interactiva",
+    board_slice: "Círculo {row}, porción {cell} de {total}",
     board_cell: "Barra {row}, parte {cell} de {total}",
     board_top: "Lado superior",
     board_right: "Lado derecho",

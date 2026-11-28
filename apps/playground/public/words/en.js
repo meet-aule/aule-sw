@@ -530,6 +530,7 @@ export default {
     board_hint: "Point to a part, then ask Aule about it.",
     enable_playback: "Listen to Aule",
     board_title: "Interactive board",
+    board_slice: "Circle {row}, slice {cell} of {total}",
     board_cell: "Bar {row}, part {cell} of {total}",
     board_top: "Top side",
     board_right: "Right side",
