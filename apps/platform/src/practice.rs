@@ -46,7 +46,7 @@ pub const PRACTICE_TARGET: usize = 3;
 /// Two questions that point the way, then a worked example with other numbers.
 pub const HINTS: i32 = 3;
 /// What an answer is worth to the learner model when it needed help.
-const CREDIT_WITH_HINTS: f64 = 0.5;
+const ASSISTED_CREDIT: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -653,17 +653,17 @@ pub async fn answer(
         && known_skill(&txn, skill_id).await?.is_some()
     {
         let solved = outcome.status == Status::Correct;
-        let first_try = outcome.first_try == Some(true);
+        let independent = solved && outcome.first_try == Some(true) && !row.answer_said;
         let attempt = NewAttempt {
             skill_id: skill_id.to_string(),
             question_id: None,
-            correct: solved && first_try,
+            correct: independent,
             credit: Some(if !solved {
                 0.0
-            } else if first_try {
+            } else if independent {
                 1.0
             } else {
-                CREDIT_WITH_HINTS
+                ASSISTED_CREDIT
             }),
             choice: false,
             at: None,

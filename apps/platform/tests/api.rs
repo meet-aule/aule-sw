@@ -1156,12 +1156,18 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     app.call(Method::POST, "/v1/agent/session/turns", agent, Some(turns)).await;
     eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
 
+    app.admin(
+        Method::PUT,
+        "/v1/skills",
+        Some(json!({ "skills": [{ "id": "add", "subject": "math", "name": "Addition" }] })),
+    )
+    .await;
     let pose = |expression: &'static str| {
         app.call(
             Method::POST,
             "/v1/agent/session/exercises",
             agent,
-            Some(json!({ "expression": expression })),
+            Some(json!({ "expression": expression, "skill_id": "add" })),
         )
     };
     assert_eq!(pose("el perímetro del hexágono").await.0, StatusCode::BAD_REQUEST);
@@ -1175,6 +1181,20 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     let (status, _) =
         app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "siete" }))).await;
     assert_eq!(status, StatusCode::OK);
+
+    // Both answers are right on the first try. Only the second was given without the tutor's answer.
+    assert_eq!(pose("4 cm + 5 cm").await.0, StatusCode::CREATED);
+    let (status, _) =
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "nueve" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let grading: Vec<(bool, bool, bool, f64, i32)> = sqlx::query_as(
+        "select e.first_try, e.answer_said, a.correct, a.credit, a.hints
+         from attempts a join session_exercises e on e.id = a.session_exercise_id order by e.id",
+    )
+    .fetch_all(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(grading, [(true, true, false, 0.5, 0), (true, false, true, 1.0, 0)]);
 
     let end = json!({ "metrics": { "first_word_ms": 2600, "note": "what the student said" } });
     let (status, _) = app.call(Method::POST, "/v1/agent/session/end", agent, Some(end)).await;
@@ -1192,9 +1212,9 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     assert_eq!(day["talk"]["child_turns"], 1);
     assert_eq!(day["talk"]["tutor_turns"], 2);
     assert!(day["talk"]["tutor_share_of_words"].as_f64().unwrap() > 0.5);
-    assert_eq!(day["exercises"]["posed"], 1);
+    assert_eq!(day["exercises"]["posed"], 2);
     assert_eq!(day["exercises"]["not_checkable"], 1);
-    assert_eq!(day["exercises"]["correct"], 1);
+    assert_eq!(day["exercises"]["correct"], 2);
     assert_eq!(day["exercises"]["answer_given_away"], 1);
     assert_eq!(day["agent"], json!({ "first_word_ms": 2600.0 }));
     // A session that reported no model usage has no cost to add up yet.
