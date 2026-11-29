@@ -41,7 +41,7 @@
         "minLength": 1,
         "maxLength": 60
       },
-      "description": "exercise: the statement; code: literal source, one line per item including leading spaces. Write numbers and operations with symbols here (3/4 + 1/4 = ?)."
+      "description": "exercise: symbolic statement; code: literal source, one line per item with indentation."
     },
     "fractions": {
       "type": "array",
