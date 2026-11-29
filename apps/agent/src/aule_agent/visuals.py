@@ -76,6 +76,17 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
         properties["change"] = {
             k: step[k] for k in ("type", "additionalProperties", "properties", "required")
         }
+        # The provider gets an inline item schema. The local contract additionally
+        # checks each shape's geometry before the board can be changed.
+        item = board.schema("diagram-item")
+        fields = dict(step["properties"])
+        fields["items"] = {
+            **fields["items"],
+            "items": {
+                k: item[k] for k in ("type", "additionalProperties", "properties", "required")
+            },
+        }
+        properties["change"]["properties"] = fields
         description += board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {

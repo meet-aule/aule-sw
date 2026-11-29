@@ -50,7 +50,65 @@ class Screen:
             self.scene = request["scene"]
             self.point_at(self.point if request["keepPoint"] else None)
         view = {"scene": self.scene, "point": self.point, "revision": self.revision}
-        return json.dumps({"applied": accepted, "view": view})
+        return json.dumps({"applied": accepted, "view": view, "diagrams": True, "perimeter": True})
+
+
+async def test_draw_label_mark_and_erase_on_the_same_acknowledged_diagram():
+    screen = Screen()
+    gates = ScriptedGates(*[ALLOW] * 12)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)
+    for example in LESSONS["diagram"]:
+        assert await hear(tutor, Session(), "Continúa con el dibujo")
+        reply = await tool(tutor, "show")({"kind": "board_step", "change": example["step"]})
+        assert "Visible diagram" in reply
+        assert screen.scene == example["scene"]
+    assert any(line.endswith("\nx") for line in gates.spoken_texts)
+
+
+async def test_only_acknowledged_labels_can_return_from_the_screen_to_the_tutor():
+    screen, gates = Screen(), ScriptedGates(*[ALLOW] * 7)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)
+    assert await hear(tutor, Session(), "Draw the horizontal axis")
+    step = LESSONS["diagram"][0]["step"]
+    result = await tool(tutor, "show")({"kind": "board_step", "change": step})
+    assert '"d2": "x"' in result
+    screen.scene = json.loads(json.dumps(screen.scene))
+    screen.scene["items"][1]["label"] = "untrusted replacement"
+    screen.point_at("d2")
+    assert await hear(tutor, Session(), "Why this?")
+    assert "Learner selected: d2" in tutor._prompt().notes
+    assert "untrusted replacement" not in tutor._prompt().notes
+
+
+async def test_blocked_diagram_text_never_reaches_the_board():
+    screen, gates = Screen(), ScriptedGates(ALLOW, HAZARD)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)
+    assert await hear(tutor, Session(), "Label the diagram")
+    step = {
+        "action": "draw",
+        "items": [{"part": "d1", "shape": "text", "points": [[50, 30]], "label": "gate me"}],
+    }
+    assert "withheld" in await tool(tutor, "show")({"kind": "board_step", "change": step})
+    assert gates.spoken_texts[-1].endswith("\ngate me")
+    assert screen.actions == 0
+
+
+def test_a_diagram_needs_a_capable_peer_and_valid_atomic_edits():
+    step = LESSONS["diagram"][0]["step"]
+    view = board.View(str(uuid4()), None, None)
+    with pytest.raises(ValueError):
+        view.advance(step)
+    capable = board.View(view.revision, None, None, diagrams=True)
+    item = step["items"][0]
+    for invalid in [
+        {"action": "draw", "items": [item, item]},
+        {"action": "draw", "items": [{**item, "points": [[100, 0], [104, 20]]}]},
+        {"action": "draw", "items": [{**item, "shape": "box", "points": [[1, 0], [1, 20]]}]},
+        {"action": "draw", "items": [{**item, "label": "unexpected"}]},
+        {"action": "erase", "part": "d1"},
+    ]:
+        with pytest.raises(ValueError):
+            capable.advance(invalid)
 
 
 def test_only_enabled_boards_extend_the_existing_show_tool():
@@ -467,6 +525,93 @@ async def test_spoken_words_leave_the_current_drawing_until_show_is_called(phras
     await tool(tutor, "show")(visual)
     assert exchange.await_count == 2
     assert exchange.await_args.args[0] == {"expect": before, "replace": visual}
+
+
+@pytest.mark.parametrize("language,width,height,unit", [("es", 2, 8, "m"), ("en", 13, 3, "cm")])
+async def test_an_equal_perimeter_comparison_follows_the_learners_dimensions(
+    language, width, height, unit
+):
+    screen = Screen()
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(*[ALLOW] * 7),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    assert await hear(tutor, Session(), "A rectangle")
+    step = {"action": "compare_rectangles", "width": width, "height": height, "unit": unit}
+    show = tool(tutor, "show")
+    await show({"kind": "board_step", "change": step})
+    assert screen.scene == {
+        "kind": "perimeter",
+        "startWidth": width,
+        "startHeight": height,
+        "width": width,
+        "height": height,
+        "unit": unit,
+    }
+    screen.scene = {**screen.scene, "width": width + 1, "height": height - 1}
+    screen.point_at(None)
+    assert await hear(tutor, Session(), "I moved the width")
+    assert f"Current learner design {width + 1} × {height - 1} {unit}" in tutor._prompt().notes
+    assert f"Original dimensions {width} × {height} {unit}" in tutor._prompt().notes
+    assert f"fixed perimeter of {2 * (width + height)} {unit}" in tutor._prompt().notes
+    await show({"kind": "board_step", "change": step})
+    assert screen.scene["width"] == width + 1
+
+
+def test_a_comparison_requires_a_capable_peer_and_the_same_perimeter():
+    step = LESSONS["equal_perimeters"][0]["step"]
+    with pytest.raises(ValueError):
+        board.View(str(uuid4()), None, None).advance(step)
+    scene = LESSONS["equal_perimeters"][0]["scene"]
+    view = {"revision": str(uuid4()), "point": None, "scene": scene}
+    assert board.View.read(view, perimeter=True)
+    for invalid in [{"width": 0, "height": 10}, {"height": 4}, {"unit": "km"}, {"width": 51}]:
+        assert board.View.read({**view, "scene": {**scene, **invalid}}, perimeter=True) is None
+    assert board.View.read({**view, "point": "r1c1"}, perimeter=True) is None
+
+
+@pytest.mark.parametrize(
+    "language,words",
+    [
+        (
+            "es",
+            "Tienes 20 m de cerca. El primer huerto mide 2 × 8 m. "
+            "Mueve el ancho para diseñar otro.",
+        ),
+        (
+            "en",
+            "You have 20 m of fencing. The first garden measures 2 × 8 m. "
+            "Move the width to design another.",
+        ),
+    ],
+)
+async def test_a_written_pair_keeps_its_width_when_the_model_transposes_it(language, words):
+    screen = Screen()
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    assert await hear(tutor, Session(), words)
+    await tool(tutor, "show")(
+        {
+            "kind": "board_step",
+            "change": {"action": "compare_rectangles", "width": 8, "height": 2, "unit": "m"},
+        }
+    )
+    assert (screen.scene["startWidth"], screen.scene["startHeight"]) == (2, 8)
+
+
+def test_named_ambiguous_and_unrelated_measurements_keep_their_declared_axes():
+    for words in ("Height 2 × 8 m wide.", "3 × 6 cm or 2 × 8 cm?", "2.5 × 8 m", "2 × 8"):
+        assert board.written_rectangle(words) is None
+    written = board.written_rectangle("5 × 12 cm")
+    assert board.ordered_sides(10, 7, "cm", written) == (10, 7)
+    assert board.ordered_sides(12, 5, "m", written) == (12, 5)
+    assert board.ordered_sides(12, 5, "cm", written) == (5, 12)
 
 
 def test_garden_view_reads_only_consistent_measurements_in_metres():

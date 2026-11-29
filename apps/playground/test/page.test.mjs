@@ -140,7 +140,7 @@ test("the page's own modules import each other without a cycle, as the plan draw
   // Aule's face, the cuy and its pixels, is data and arithmetic: the session's page is all that takes them.
   assert.deepEqual(graph["cuy.js"], []);
   assert.deepEqual(graph["pixels.js"], []);
-  assert.deepEqual([...graph["app.js"]].sort(), ["board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "pixels.js", "screens.js", "session-messages.js", "visuals.js"]);
+  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "pixels.js", "screens.js", "session-messages.js", "visuals.js"]);
   // The answers to tap are drawn from what the tutor sent, with the words they are handed.
   assert.deepEqual(graph["choices.js"], []);
   // And none, followed through, comes back to itself.
@@ -310,7 +310,7 @@ test("a session's words go with it: the conversation, the card and anything half
   // Every field the session has is emptied, so one added later is too or this fails.
   const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
   const fields = [...session.matchAll(/<(?:input|textarea)\b[^>]*\bid="([^"]+)"/g)].map(([, id]) => id).sort();
-  assert.deepEqual(fields, ["answer-text", "explanation-text", "typed"]);
+  assert.deepEqual(fields, ["answer-text", "board-width", "explanation-text", "typed"]);
   assert.match(forget, /for \(const id of \["typed", "answer-text", "explanation-text"\]\) \$\(id\)\.value = "";/);
   // Every way a session ends closes it through teardown(), and signing out forgets too,
   // with what A04 · Detalles held (its subject is the child's default one).
@@ -1274,7 +1274,13 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   const at = (id) => stage.indexOf(`id="${id}"`);
   assert.ok(at("tutor") > 0 && at("tutor") < at("board") && at("board") < at("camera-view"), "face, board, camera");
   assert.ok(at("camera") > at("camera-view"), "the video is in the camera's view");
-  assert.match(stage, /<figure id="board" class="board" hidden aria-live="polite"><\/figure>/, "the board starts empty");
+  const emptyBoard = stage.match(/<figure id="board" class="board" hidden aria-live="polite">([\s\S]*?)<\/figure>/)?.[1];
+  assert.ok(emptyBoard, "the session board starts hidden");
+  assert.match(emptyBoard, /<div id="board-drawing"><\/div>/, "there is no initial drawing");
+  assert.match(emptyBoard, /id="board-adjust"[^>]*hidden/, "no exercise controls appear until a tutor requests them");
+  assert.match(emptyBoard, /<p id="board-narration" hidden><\/p>/);
+  assert.match(bodyOf(scripts["app.js"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\);/);
+  assert.doesNotMatch(bodyOf(scripts["app.js"], "teardown"), /\$\("board"\)\.replaceChildren\(/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
   assert.match(stage, /<div class="camera-view" id="camera-view" hidden>/);
   assert.match(stage, /<p id="tutor-state" class="tile-state" role="status">/);
@@ -1288,7 +1294,9 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   assert.match(bodyOf(app, "showStage"), /\$\("stage"\)\.dataset\.shows = !\$\("camera-view"\)\.hidden \? "camera" : !\$\("board"\)\.hidden \? "drawing" : "face";/);
   for (const name of ["paintBoard", "showCamera", "teardown"]) assert.match(bodyOf(app, name), /\bshowStage\(\);/, name);
   // A new exercise, or the one in hand posed again, brings the board back to it (D40).
-  assert.match(bodyOf(app, "boardToCard"), /\$\("board"\)\.hidden = true;\s*boardShows = null;\s*showStage\(\);/);
+  const toCard = bodyOf(app, "boardToCard");
+  assert.match(toCard, /if \(!boardHistory\.selected\)\s*\{[^}]*\$\("board-drawing"\)\.replaceChildren\(\);[^}]*\$\("board"\)\.hidden = true;/);
+  assert.match(toCard, /boardShows = null;\s*showStage\(\);/);
   // A drawing stays until the next one, a new exercise or the end: no timer brings the face back.
   assert.doesNotMatch(bodyOf(app, "draw"), /setTimeout/);
   // While the camera shows, a drawing waits under it.
