@@ -1,0 +1,8 @@
+export const BOARD_RPC = "aule.board.v1";
+
+export function registerBoard(room, board, isTutor) {
+  room.localParticipant.registerRpcMethod(BOARD_RPC, async ({ callerIdentity, payload }) => {
+    if (!isTutor(callerIdentity) || payload.length > 8192) return "{}";
+    return JSON.stringify({ ...board.handle(JSON.parse(payload)), diagrams: true, perimeter: true });
+  });
+}

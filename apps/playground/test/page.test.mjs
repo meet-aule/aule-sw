@@ -140,7 +140,11 @@ test("the page's own modules import each other without a cycle, as the plan draw
   // Aule's face, the cuy and its pixels, is data and arithmetic: the session's page is all that takes them.
   assert.deepEqual(graph["cuy.js"], []);
   assert.deepEqual(graph["pixels.js"], []);
-  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "pixels.js", "screens.js", "session-messages.js", "visuals.js"]);
+  assert.deepEqual(graph["board.js"], ["board-scene.js"]);
+  assert.deepEqual(graph["board-scene.js"], []);
+  assert.deepEqual([...graph["visuals.js"]].sort(), ["board-scene.js", "i18n.js"]);
+  assert.deepEqual(graph["board-rpc.js"], []);
+  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board-rpc.js", "board-scene.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "pixels.js", "screens.js", "session-messages.js", "visuals.js"]);
   // The answers to tap are drawn from what the tutor sent, with the words they are handed.
   assert.deepEqual(graph["choices.js"], []);
   // And none, followed through, comes back to itself.

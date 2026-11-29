@@ -6,11 +6,13 @@
 
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.js";
-import { TOPIC as VISUAL_TOPIC, renderVisual } from "./visuals.js";
+import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.js";
 import { setupBoardFocus } from "./board-focus.js";
 import { BoardHistory } from "./board-history.js";
 import { clearBoardPrint, printBoardSteps } from "./board-print.js";
-import { Board, BOARD_RPC, changedDiagramParts, perimeterWidths, registerBoard } from "./board.js";
+import { Board } from "./board.js";
+import { changedDiagramParts, perimeterWidths } from "./board-scene.js";
+import { BOARD_RPC, registerBoard } from "./board-rpc.js";
 import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, keyOf, restores } from "./choices.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
@@ -947,13 +949,8 @@ $("board-width").addEventListener("input", event => {
 });
 
 function rememberBoard() {
-  const board = progressiveBoard;
-  if (!board?.visual) return;
-  boardHistory.record({
-    visual: board.visual, options: board.options(),
-    scene: board.scene, point: board.point,
-    editable: !engineBoard && Boolean(board.scene),
-  });
+  const frame = progressiveBoard?.frame(!engineBoard);
+  if (frame) boardHistory.record(frame);
 }
 
 function updateBoardPlayback(repaint) {
@@ -1008,8 +1005,8 @@ $("board-toggle").addEventListener("click", () => boardHistory.toggle());
 $("board-live").addEventListener("click", () => boardHistory.follow());
 $("board-speed").addEventListener("change", event => boardHistory.setSpeed(Number(event.target.value)));
 $("board-print").addEventListener("click", () => printBoardSteps(boardHistory.steps, sessionLanguage()));
-$("board").addEventListener("click", event => progressiveBoard?.select(event));
-$("board").addEventListener("keydown", event => progressiveBoard?.select(event));
+$("board").addEventListener("click", event => selectVisualPart(event, progressiveBoard));
+$("board").addEventListener("keydown", event => selectVisualPart(event, progressiveBoard));
 
 /** What the stage shows (D30): the camera while it is on, else a drawing, else Aule's face. */
 function showStage() {
@@ -1627,7 +1624,7 @@ async function join(session, { resumed = false } = {}) {
   const connectedRoom = room;
   engineBoard = session.engine === true;
   const surface = new Board({
-    element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
+    paint: paintBoard, language: sessionLanguage, display: displayVisual,
     reviewed: () => boardHistory.selected, changed: rememberBoard,
     pause: () => { if (boardHistory.timer != null) boardHistory.toggle(); },
     resume: frame => {

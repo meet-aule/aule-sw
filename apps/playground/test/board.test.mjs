@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Board, BOARD_RPC, perimeterWidths, registerBoard } from "../public/board.js";
-import { renderVisual } from "../public/visuals.js";
+import { Board } from "../public/board.js";
+import { BOARD_RPC, registerBoard } from "../public/board-rpc.js";
+import { perimeterWidths } from "../public/board-scene.js";
+import { renderVisual, selectVisualPart } from "../public/visuals.js";
 
 const examples = JSON.parse(readFileSync(new URL("../../../contracts/board/lesson.v1.example.json", import.meta.url)));
 
@@ -23,7 +25,7 @@ test("an adjustable rectangle accepts only integer widths that keep both sides w
 function tab(language = "es") {
   let markup = "", visible = true, canApply = true;
   const element = { contains: () => true, querySelector: () => null };
-  const board = new Board({ element, language: () => language, visible: () => visible, canApply: () => canApply,
+  const board = new Board({ language: () => language, visible: () => visible, canApply: () => canApply,
     paint: (visual, options) => { markup = renderVisual(visual, options); } });
   let rpc;
   registerBoard({ localParticipant: { registerRpcMethod(name, handler) {
@@ -38,7 +40,7 @@ function tab(language = "es") {
     assert.ok(markup.includes(`data-part="${id}"`));
     const target = { dataset: { part: id }, setAttribute() {} };
     let stopped = false;
-    board.select({ type, key, target: { closest: () => target }, preventDefault() {}, stopPropagation() { stopped = true; } });
+    selectVisualPart({ type, key, currentTarget: element, target: { closest: () => target }, preventDefault() {}, stopPropagation() { stopped = true; } }, board);
     return stopped;
   }
   return { board, rpc, read, apply, point, markup: () => markup, visible: v => { visible = v; }, canApply: v => { canApply = v; } };
