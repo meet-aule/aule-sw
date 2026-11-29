@@ -34,6 +34,8 @@ function showOverview(metrics) {
       const line = document.createElement("tr");
       line.append(
         cell(row.day),
+        cell(row.email_access?.issued ?? "—"),
+        cell(row.email_access?.redeemed ?? "—"),
         cell(row.sessions?.started ?? 0),
         cell(row.sessions?.students ?? 0),
         cell(row.cost_usd?.minutes ?? ""),
@@ -50,9 +52,10 @@ function showOverview(metrics) {
 // when its families came by more than one; then each link over all the weeks.
 const NO_LINK = "sin enlace";
 
-function pilotCells(line) {
+function pilotCells(line, hasProfileCounts) {
   return [
     cell(line.families),
+    cell(hasProfileCounts ? share(line.with_profile, line.families) : "—"),
     cell(share(line.started, line.families)),
     cell(outOf(line.repeated, line.week1_over)),
     cell(outOf(line.week4, line.week4_over)),
@@ -62,6 +65,7 @@ function pilotCells(line) {
 
 function showPilot(weekly) {
   const cohorts = weekly.cohorts ?? [];
+  const hasProfileCounts = cohorts.every((line) => Number.isInteger(line.with_profile));
   $("pilot-zone").textContent = zoneLabel(weekly.timezone_offset_minutes);
   // The children back within a week, and how much a child talks in a session.
   $("pilot-figures").replaceChildren(...childFigures(weekly).map(([label, value]) => figure(label, value)));
@@ -73,13 +77,13 @@ function showPilot(weekly) {
       const total = document.createElement("tr");
       total.className = "week";
       const name = split ? "todos" : only ? (only.source ?? NO_LINK) : NO_LINK;
-      total.append(cell(weekLabel(week.week)), cell(name, "code"), ...pilotCells(week.total));
+      total.append(cell(weekLabel(week.week)), cell(name, "code"), ...pilotCells(week.total, hasProfileCounts));
       const lines = split ? week.sources : [];
       return [
         total,
         ...lines.map((line) => {
           const row = document.createElement("tr");
-          row.append(cell(""), cell(line.source ?? NO_LINK, "code"), ...pilotCells(line));
+          row.append(cell(""), cell(line.source ?? NO_LINK, "code"), ...pilotCells(line, hasProfileCounts));
           return row;
         }),
       ];
@@ -88,7 +92,7 @@ function showPilot(weekly) {
   $("sources").replaceChildren(
     ...bySource(cohorts).map((line) => {
       const row = document.createElement("tr");
-      row.append(cell(line.source ?? NO_LINK, "code"), ...pilotCells(line));
+      row.append(cell(line.source ?? NO_LINK, "code"), ...pilotCells(line, hasProfileCounts));
       return row;
     }),
   );

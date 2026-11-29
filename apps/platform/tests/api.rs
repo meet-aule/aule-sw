@@ -2108,6 +2108,10 @@ async fn sign_in_codes_are_limited(pool: PgPool) {
         .unwrap();
     assert_eq!(verify(&code).await.0, StatusCode::FORBIDDEN);
     assert_eq!(app.count("select count(*) from guardians").await, 0);
+    let (status, metrics) = app.admin(Method::GET, "/v1/metrics/daily?days=2", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(metrics["days"][0]["email_access"], json!({ "issued": 5, "redeemed": 0 }));
+    assert!(metrics["days"][1]["email_access"].is_null());
 }
 
 /// A new family's name is one line: a control character in it is refused as
@@ -2222,6 +2226,9 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
     }
     assert_eq!(team_verify("team@example.org", &team_code).await.0, StatusCode::FORBIDDEN);
     assert_eq!(family_verify("team@example.org", &family_code).await.0, StatusCode::OK);
+    // Only the non-team family's successful email sign-in contributed to these totals.
+    let (_, metrics) = app.admin(Method::GET, "/v1/metrics/daily?days=1", None).await;
+    assert_eq!(metrics["days"][0]["email_access"], json!({ "issued": 1, "redeemed": 1 }));
 }
 
 /// Signs a team member in with the team's code, as the console does: a fresh
@@ -3651,6 +3658,11 @@ async fn the_team_reads_the_pilots_four_numbers_by_week_of_sign_up_and_link(pool
     assert_eq!(numbers(&weekly, Value::Null), [1, 0, 0, 0, 0, 0, 0]);
     // Newest week first; in a week, the links by name and the families with none last.
     let cohorts = weekly["cohorts"].as_array().unwrap();
+    let with_profiles = |source: &str| {
+        cohorts.iter().find(|cohort| cohort["source"] == source).unwrap()["with_profile"].as_i64()
+    };
+    assert_eq!(with_profiles("colegio"), Some(1), "three students in one family");
+    assert_eq!(with_profiles("pucp"), Some(1), "one of the two families has a student");
     let week = |cohort: &Value| cohort["week"].as_str().unwrap().parse::<chrono::NaiveDate>().unwrap();
     assert_eq!(
         cohorts.iter().map(|cohort| cohort["source"].clone()).collect::<Vec<_>>(),

@@ -222,6 +222,8 @@ pub async fn daily(
          )
          select jsonb_build_object(
            'day', b.day,
+           'email_access', (select jsonb_build_object('issued', issued, 'redeemed', redeemed)
+                            from family_access_days where day = b.day),
            'sessions', jsonb_build_object(
              'started', (select count(*) from s where s.day = b.day and started_at is not null),
              'as_child', (select count(*) from s where s.day = b.day and audience = 'child' and started_at is not null),
@@ -375,6 +377,7 @@ pub async fn weekly(
          -- so its weeks are null: never over.
          per_family as (
            select cohort.week, cohort.source,
+             exists (select 1 from children where children.family_id = cohort.id) as with_profile,
              exists (
                select 1 from sessions join children on children.id = sessions.child_id
                where children.family_id = cohort.id
@@ -398,6 +401,7 @@ pub async fn weekly(
            where cohort.week > date_trunc('week', (now() at time zone 'UTC') + make_interval(mins => $1))::date - 7 * $4
          )
          select week::text as week, source, count(*) as families,
+           count(*) filter (where with_profile) as with_profile,
            count(*) filter (where started) as started,
            count(*) filter (where week1_over) as week1_over,
            count(*) filter (where week1_over and repeated) as repeated,
@@ -428,6 +432,7 @@ pub async fn weekly(
                 "week": row.try_get::<String>("", "week")?,
                 "source": row.try_get::<Option<String>>("", "source")?,
                 "families": count(row, "families")?,
+                "with_profile": count(row, "with_profile")?,
                 "started": count(row, "started")?,
                 "week1_over": count(row, "week1_over")?,
                 "repeated": count(row, "repeated")?,
