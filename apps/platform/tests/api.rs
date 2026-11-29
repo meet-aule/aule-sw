@@ -614,6 +614,32 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn families_can_distinguish_reported_answers_from_checked_exercises(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    let guardian = app.sign_in("ana@example.org", "Ana").await;
+    let path = format!("/v1/children/{child}/attempts");
+    let answer = json!({ "skill_id": "add", "question_id": "sum-two", "correct": true });
+    let imported = json!({ "source": "import", "attempts": [answer] });
+    assert_eq!(app.admin(Method::POST, &path, Some(imported)).await.0, StatusCode::CREATED);
+    let reported = json!({ "source": "guardian", "attempts": [answer] });
+    assert_eq!(app.call(Method::POST, &path, Some(&guardian), Some(reported)).await.0, StatusCode::CREATED);
+
+    let (status, trace) =
+        app.call(Method::GET, &format!("/v1/children/{child}/skills"), Some(&guardian), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let skill = &trace["skills"][0];
+    assert_eq!(skill["attempts"], 2);
+    assert_eq!(skill["attempts_by_source"], json!({ "guardian": 1, "import": 1 }));
+    assert_eq!(
+        app.count("select count(*) from attempts where evaluator_revision is not null or hints is not null")
+            .await,
+        0,
+        "a correct answer from a report has no observed grader or hint count"
+    );
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn no_session_without_consent_for_voice(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;

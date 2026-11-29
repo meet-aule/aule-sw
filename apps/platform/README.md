@@ -355,7 +355,9 @@ The tutor does not decide whether an answer is right, and while an exercise is o
 4. **Stuck is allowed.** After that the exercise is worked out together (only then is the answer given to the tutor), the idea is taught again and practice starts over.
 5. **Enough is enough.** Three exercises solved in a row, each from a different angle, and the skill is done for the session.
 
-Each closed exercise on a skill of the curriculum is recorded for the learner model: full credit when solved at the first try, half when it needed hints, none when it had to be worked out together. The review does not add its own reading for those skills.
+The learner model records each closed exercise on a curriculum skill. A first-try solution earns full credit, a solution after a wrong answer or a recorded hint earns half credit, and working it out together earns zero. Each new checked attempt identifies the exercise and evaluator revision and records how many hints the exercise system issued. For an exercise posed in conversation, the attempt links to its stored exercise, including whether Aule was observed giving away the answer. A zero hint count describes the exercise system's observations.
+
+The skills endpoint breaks down the attempts used by the model by their source. The session engine and the in-session exercise checker grade answers directly. Families can also report an answer and operators can import one. The supervisor's retrospective interpretation stays available for reviewing the session. It contributes no attempt, ability update or practice date to the learner model, and new reviews leave question and skill difficulty unchanged. Historical attempts retain their original difficulty snapshots and previously calibrated difficulty values can reflect earlier reviews. The exercise revision and hint count on older rows remain unknown.
 
 What it does not check: anything that is not arithmetic on whole numbers, fractions and decimals (comparisons, word problems that are not reduced to an operation, geometry). The tutor carries on unchecked for those.
 
