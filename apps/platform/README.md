@@ -90,7 +90,7 @@ family that already exists keeps the one it came with.
 | `GET /v1/children/{id}/skills` | What the child knows now, and what the model would work on next |
 | `POST /v1/children/{id}/attempts` | Answers reported by a guardian (the operator can also import past records) |
 | `POST /v1/children/{id}/corrections` | "They already know this": override a skill |
-| `GET /v1/children/{id}/memories?query=` | What is remembered, closest to the query first |
+| `GET /v1/children/{id}/memories?query=` | What is remembered, closest to the query first. With `groups=true` and no query, returns whole groups, newest first. Pass the returned `next` cursor as `before` to read older groups |
 | `DELETE /v1/children/{id}/memories/{memory_id}` | Forget one thing |
 | `GET /v1/children/{id}/reviews` | Notes from past sessions |
 | `GET /v1/children/{id}/sessions?limit=` | The child's sessions for the family's app, newest first, the one going on now and those that never started included: `{sessions: [{id, status, created_at, started_at, ended_at, end_reason, engine, language, objective, on_device, reviewed}]}`. `status` is `created`, `active` or `ended`; `objective` is its `kind` and `subject` (or `null`), never the topic or day typed for it; `on_device` says a device ran it, `reviewed` that its review has run. Never what was said. 20, or `limit` from 1 to 50 (400 otherwise). For the child's own guardians only: the operator's token gets 403 |

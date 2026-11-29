@@ -33,6 +33,7 @@ import {
   createStudent,
   forget,
   known,
+  memoryPage,
   latestSessions,
   objectiveFrom,
   profileFrom,
@@ -535,6 +536,12 @@ export function createPlayground(
       return json(response, 200, await saveStudent(settings, token, id, profile));
     }
     if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
+    if (path === "/api/student/memories") {
+      if (body.before !== undefined && (typeof body.before !== "string" || body.before.length > 100)) {
+        return json(response, 400, { error: "bad_request" });
+      }
+      return json(response, 200, await memoryPage(settings, token, id, body.before));
+    }
     // The student's latest sessions as facts, for the home (never what was said).
     if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
     if (path === "/api/student/forget") {
@@ -785,6 +792,7 @@ export function createPlayground(
         path === "/api/student/read" ||
         path === "/api/student/save" ||
         path === "/api/student/known" ||
+        path === "/api/student/memories" ||
         path === "/api/student/sessions" ||
         path === "/api/student/forget" ||
         path === "/api/student/remove" ||
