@@ -15,6 +15,11 @@ DECLARE
 BEGIN
     -- Serialize with writes and consent changes for this child only.
     PERFORM id FROM children WHERE id = who FOR UPDATE;
+    IF NOT coalesce((SELECT granted FROM consent_records
+                     WHERE child_id = who AND purpose = 'memory'
+                     ORDER BY created_at DESC, id DESC LIMIT 1), false) THEN
+        RETURN;
+    END IF;
     DELETE FROM memories WHERE id IN (
         SELECT id FROM (
             SELECT id, row_number() OVER (
