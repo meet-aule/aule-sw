@@ -315,7 +315,7 @@ export type Known = {
   practice: { revisit: string[]; ongoing: string[] };
   /** What comes next, by name. */
   next: string[];
-  memories: { id: string; text: string }[];
+  memories: { id: string; text: string; relatedTo?: string }[];
   sessions: { day: string; summary: string; next: string }[];
 };
 
@@ -346,14 +346,14 @@ function summariesOf(reviews: Reviews): Known["sessions"] {
 export async function known(settings: Settings, token: string, id: string): Promise<Known> {
   const [skills, memories, reviews] = (await Promise.all([
     platform(settings, `${pathOf(id)}/skills`, undefined, token),
-    platform(settings, `${pathOf(id)}/memories?limit=${MAX_MEMORIES}`, undefined, token),
+    platform(settings, `${pathOf(id)}/memories?limit=${MAX_MEMORIES}&groups=true`, undefined, token),
     platform(settings, `${pathOf(id)}/reviews`, undefined, token),
   ])) as [
     {
       skills?: { skill_id?: unknown; mastered?: unknown; attempts?: unknown }[];
       next?: { skill_id?: unknown; name?: unknown; reason?: unknown }[];
     },
-    { memories?: { id?: unknown; content?: unknown }[] },
+    { memories?: { id?: unknown; content?: unknown; related_to?: unknown }[] },
     Reviews,
   ];
   const worked = (skills.skills ?? []).filter((skill) => typeof skill.attempts === "number" && skill.attempts > 0);
@@ -373,10 +373,9 @@ export async function known(settings: Settings, token: string, id: string): Prom
     memories: (memories.memories ?? [])
       .flatMap((memory) =>
         typeof memory.id === "string" && typeof memory.content === "string"
-          ? [{ id: memory.id, text: memory.content }]
+          ? [{ id: memory.id, text: memory.content, ...(typeof memory.related_to === "string" ? { relatedTo: memory.related_to } : {}) }]
           : [],
-      )
-      .slice(0, MAX_MEMORIES),
+      ),
     sessions: summariesOf(reviews),
   };
 }

@@ -6262,3 +6262,44 @@ async fn unsubscribing_needs_a_valid_capability_and_changes_only_its_guardian(po
     );
     assert!(!app.mail.sent.lock().unwrap().is_empty());
 }
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn daily_compaction_keeps_related_details_and_prunes_only_copies(pool: PgPool) {
+    use aule_platform::memory::{family_groups, latest, remember};
+    let app = app(pool.clone());
+    let child = app.child().await;
+    app.consent(&child, "memory", true).await;
+    let id = child.parse().unwrap();
+    let fact = |content: &str| NewMemory { kind: "fact".into(), content: content.into() };
+    assert_eq!(
+        remember(
+            &app.state.db,
+            Some(&WordEmbedder),
+            id,
+            None,
+            &[fact("Likes green."), fact("Likes green plants.")]
+        )
+        .await
+        .unwrap(),
+        2
+    );
+    assert_eq!(remember(&app.state.db, None, id, None, &[fact("Likes  green.")]).await.unwrap(), 0);
+    sqlx::query("insert into memories(id, child_id, kind, content) values ($1,$2,'fact','Likes green.')")
+        .bind(uuid::Uuid::now_v7())
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        jobs::housekeeping(&app.state).await.unwrap();
+    }
+    assert_eq!(app.count("select count(*) from jobs where kind='compact_memories'").await, 1);
+    assert!(jobs::work_once(&app.state).await.unwrap());
+    let groups = family_groups(&app.state.db, id, 1).await.unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].related_to, None);
+    assert_eq!(groups[1].related_to, Some(groups[0].id));
+    assert_eq!(latest(&app.state.db, id, 4).await.unwrap().len(), 1);
+    assert!(aule_platform::memory::forget(&app.state.db, id, groups[0].id).await.unwrap());
+    assert_eq!(latest(&app.state.db, id, 4).await.unwrap()[0].id, groups[1].id);
+}

@@ -680,6 +680,7 @@ pub mod tests {
         // Nor does the order of the memories count: those of one review have none.
         let memory = |kind: &str, content: &str| Memory {
             id: uuid::Uuid::nil(),
+            related_to: None,
             kind: kind.into(),
             content: content.into(),
             created_at: chrono::Utc::now(),

@@ -397,6 +397,7 @@ export default {
     mastered_other: "Domina {n} habilidades y está practicando {practising}.",
     no_exercises: "Todavía no hay ejercicios resueltos.",
     coming: "Lo que viene: {skills}.",
+    related_memories: "Observaciones relacionadas",
     forget: "Olvidar",
     forget_failed: "No se pudo olvidar. Inténtalo otra vez.",
     no_memories: "Aule todavía no recuerda nada de {name}.",
