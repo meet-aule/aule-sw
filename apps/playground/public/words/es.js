@@ -632,7 +632,7 @@ export default {
     send: "Enviar",
     conversation: "Conversación",
     chat_latest: "Ir al último mensaje",
-    chat_empty: "Aquí aparecerán tus mensajes y las respuestas de Aule.",
+    chat_empty: "Aún no hay mensajes.",
     you: "Tú",
     you_typed: "Tú (escrito)",
     board_hint: "Toca una parte y pregúntale a Aule sobre ella.",

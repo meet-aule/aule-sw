@@ -571,7 +571,7 @@ export default {
     send: "Send",
     conversation: "Conversation",
     chat_latest: "Go to latest message",
-    chat_empty: "Your messages and Aule’s replies will appear here.",
+    chat_empty: "No messages yet.",
     you: "You",
     you_typed: "You (typed)",
     board_hint: "Point to a part, then ask Aule about it.",
