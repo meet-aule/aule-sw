@@ -4,7 +4,7 @@
 // decides who is on the team on every call.
 
 import { $, cell, get, say, signOutButton } from "./common.js";
-import { byWeek, bySource, childFigures, outOf, share, weekLabel, zoneLabel } from "./pilot.js";
+import { byWeek, bySource, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "./pilot.js";
 
 // How many families there are, from the families list's count.
 let familiesTotal = null;
@@ -69,6 +69,9 @@ function showPilot(weekly) {
   $("pilot-zone").textContent = zoneLabel(weekly.timezone_offset_minutes);
   // The children back within a week, and how much a child talks in a session.
   $("pilot-figures").replaceChildren(...childFigures(weekly).map(([label, value]) => figure(label, value)));
+  const transfer = transferFigures(weekly.fraction_transfer);
+  $("transfer-figures").replaceChildren(...transfer.map(([label, value]) => figure(label, value)));
+  $("fraction-transfer").hidden = transfer.length === 0;
   $("weeks").replaceChildren(
     ...byWeek(cohorts).flatMap((week) => {
       // A week whose families all came the same way names it on its own line.

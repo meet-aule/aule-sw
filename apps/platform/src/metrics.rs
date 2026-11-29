@@ -443,12 +443,28 @@ pub async fn weekly(
         })
         .collect::<Result<_, DbErr>>()?;
     let (children, talk) = children_and_talk(&state.db, weeks, offset, &team).await?;
+    let transfer = state
+        .db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            include_str!("metrics/fraction_transfer.sql"),
+            [weeks.into(), team.as_str().into(), offset.into()],
+        ))
+        .await?
+        .ok_or_else(|| DbErr::Custom("missing fraction transfer totals".into()))?;
     Ok(Json(json!({
         "timezone_offset_minutes": offset,
         "weeks": weeks,
         "cohorts": cohorts,
         "children": children,
         "talk": talk,
+        "fraction_transfer": {
+            "eligible": count(&transfer, "eligible")?,
+            "assessed": count(&transfer, "assessed")?,
+            "independent": count(&transfer, "independent")?,
+            "without_followup": count(&transfer, "without_followup")?,
+            "pending": count(&transfer, "pending")?,
+        },
     })))
 }
 
