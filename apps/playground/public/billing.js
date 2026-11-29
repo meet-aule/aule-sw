@@ -74,16 +74,20 @@ $("billing-subscribe").addEventListener("click", () => {
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
 onShow("home", () => {
   if (new URLSearchParams(location.search).get("billing") === "return") {
-    $("home-menu").open = true;
-    if (!$("billing-panel").open) {
-      // The toggle does the refresh; a second read could paint pre-checkout state over it.
-      refreshOnOpen = true;
-      $("billing-panel").open = true;
-    } else {
-      read(true);
-    }
-    // The router focuses the home title after showing the screen.
-    queueMicrotask(() => { if (current() === "home") $("billing-panel").querySelector("summary").focus(); });
+    // The router focuses the home title after showing the screen. Open and
+    // focus billing together so that intermediate focus cannot dismiss it.
+    queueMicrotask(() => {
+      if (current() !== "home") return;
+      $("home-menu").open = true;
+      if (!$("billing-panel").open) {
+        // The toggle refreshes once; retain the result of that read.
+        refreshOnOpen = true;
+        $("billing-panel").open = true;
+      } else {
+        read(true);
+      }
+      $("billing-panel").querySelector("summary").focus();
+    });
   } else if ($("billing-panel").open) {
     read(true);
   }

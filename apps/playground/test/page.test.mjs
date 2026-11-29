@@ -670,6 +670,9 @@ test("the family's secondary actions are in one header disclosure, outside the s
   const header = home.slice(0, home.indexOf("</header>"));
   const menu = header.match(/<details class="home-menu" id="home-menu">([\s\S]+?)<\/nav>/)?.[1];
   assert.ok(menu, "the top bar starts closed");
+  assert.match(menu, /<summary id="home-menu-toggle" aria-label="Menú" data-i18n-attr="aria-label:home.menu">\s*<svg[^>]+aria-hidden="true"/);
+  assert.equal(es.home.menu, "Menú");
+  assert.equal(en.home.menu, "Menu");
   for (const item of ['href="resources"', 'id="billing-panel"', 'id="account"', 'id="sign-out"', 'id="team-panel"', 'data-language', 'id="home-docs"']) {
     assert.ok(menu.includes(item), item);
     assert.ok(!home.slice(header.length).includes(item), item);
