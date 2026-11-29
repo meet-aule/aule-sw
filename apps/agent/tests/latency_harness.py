@@ -255,7 +255,7 @@ def offline(extra_env: dict[str, str] | None = None, mode: str = "push-to-talk")
     os.environ["ANTHROPIC_API_KEY"] = env["ANTHROPIC_API_KEY"]
     os.environ["AULE_PLATFORM_URL"] = "http://platform.invalid"
     patches: list[tuple[Any, str, Any]] = [
-        (worker, "Settings", SimpleNamespace(from_env=lambda: settings)),
+        (worker, "Settings", SimpleNamespace(from_env=lambda **_: settings)),
         (
             worker,
             "build_gates",

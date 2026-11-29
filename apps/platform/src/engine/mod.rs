@@ -228,6 +228,9 @@ impl StartAt {
 pub struct Start {
     /// The platform's session length, in minutes.
     pub minutes: u32,
+    /// Primary-school target selected when this room was opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_minutes: Option<u32>,
     #[serde(default)]
     pub kept: Kept,
     /// The minute of the day the session was opened where the family lives
@@ -237,17 +240,21 @@ pub struct Start {
     pub minute: Option<u16>,
 }
 
-/// The engine's shortest and longest session (SES-01: 30 minutes to an hour
-/// and a half). The platform's length is brought inside them.
-const ENGINE_MINUTES: std::ops::RangeInclusive<u32> = 30..=90;
+/// The engine's upper bound, including a primary pupil's optional extension.
+pub(crate) const MAX_SESSION_MINUTES: u32 = 90;
+// Standard sessions and archived sessions use the original SES-01 range.
+const ENGINE_MINUTES: std::ops::RangeInclusive<u32> = 30..=MAX_SESSION_MINUTES;
 
 /// The engine's settings with its session as long as the platform's. The
 /// engine closes at its longest session and gives a break at 30 and 60
 /// minutes only when the session is longer than that, so both follow.
-fn settings(minutes: u32) -> aule_core::config::Config {
+fn settings(minutes: u32, planned: Option<u32>) -> aule_core::config::Config {
     let mut settings = aule_core::config::Config::default();
-    settings.sesion_maxima_min = minutes.clamp(*ENGINE_MINUTES.start(), *ENGINE_MINUTES.end());
-    settings.sesion_recomendada_min = settings.sesion_recomendada_min.min(settings.sesion_maxima_min);
+    let minimum = if planned.is_some() { 1 } else { *ENGINE_MINUTES.start() };
+    settings.sesion_maxima_min = minutes.clamp(minimum, MAX_SESSION_MINUTES);
+    settings.sesion_recomendada_min =
+        planned.unwrap_or(settings.sesion_recomendada_min).clamp(1, settings.sesion_maxima_min);
+    settings.sesion_minima_min = settings.sesion_minima_min.min(settings.sesion_recomendada_min);
     settings
 }
 
@@ -285,7 +292,13 @@ fn engine(setup: &Setup, bank: Arc<Banco>, clock: Clock) -> Motor {
             Vec::new()
         }
     };
-    Motor::new(settings(setup.start.minutes), bank, Arc::new(clock), profile, objectives)
+    Motor::new(
+        settings(setup.start.minutes, setup.start.planned_minutes),
+        bank,
+        Arc::new(clock),
+        profile,
+        objectives,
+    )
 }
 
 /// The platform's own copy of what can go into the engine, so what is stored
@@ -1447,8 +1460,7 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
     let start: Option<Start> =
         stored.and_then(|row| row.engine_start).and_then(|start| serde_json::from_value(start).ok());
     // A session from before this was stored started from nothing, at the engine's own length.
-    let start =
-        start.unwrap_or(Start { minutes: *ENGINE_MINUTES.end(), kept: Kept::default(), minute: None });
+    let start = start.unwrap_or(Start { minutes: MAX_SESSION_MINUTES, ..Start::default() });
     Ok(Setup {
         student: child.nickname,
         interests: child.interests,
@@ -1612,6 +1624,7 @@ pub async fn start_for(
     db: &impl sea_orm::ConnectionTrait,
     child_id: Uuid,
     minutes: u32,
+    planned_minutes: Option<u32>,
     minute: u16,
 ) -> Result<Value, sea_orm::DbErr> {
     let kept: Option<Value> = child::Entity::find_by_id(child_id)
@@ -1622,12 +1635,17 @@ pub async fn start_for(
         .await?
         .flatten();
     let kept: Kept = kept.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default();
-    start_from(kept, minutes, minute)
+    start_from(kept, minutes, planned_minutes, minute)
 }
 
 /// What an engine session starts from, given what is kept about the child.
-pub fn start_from(kept: Kept, minutes: u32, minute: u16) -> Result<Value, sea_orm::DbErr> {
-    serde_json::to_value(Start { minutes, kept, minute: Some(minute) })
+pub fn start_from(
+    kept: Kept,
+    minutes: u32,
+    planned_minutes: Option<u32>,
+    minute: u16,
+) -> Result<Value, sea_orm::DbErr> {
+    serde_json::to_value(Start { minutes, planned_minutes, kept, minute: Some(minute) })
         .map_err(|error| sea_orm::DbErr::Custom(error.to_string()))
 }
 

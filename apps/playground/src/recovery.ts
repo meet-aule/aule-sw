@@ -49,6 +49,7 @@ export class RecoveryTickets {
       session: {
         session_id: session.session_id, room: session.room, serverUrl: session.serverUrl,
         agentName: session.agentName, expiresInSeconds: session.expiresInSeconds, engine: session.engine,
+        optionalSeconds: session.optionalSeconds,
       },
       expires: this.now() + session.expiresInSeconds * 1000,
     };
@@ -93,6 +94,8 @@ function isRecovery(value: unknown): value is Recovery {
     && typeof session.serverUrl === "string" && /^wss?:\/\//.test(session.serverUrl)
     && typeof session.agentName === "string"
     && typeof session.expiresInSeconds === "number" && Number.isSafeInteger(session.expiresInSeconds) && session.expiresInSeconds > 0
+    && (session.optionalSeconds === undefined || (Number.isSafeInteger(session.optionalSeconds)
+      && session.optionalSeconds >= 0 && session.optionalSeconds < session.expiresInSeconds))
     && (session.engine === undefined || typeof session.engine === "boolean");
 }
 

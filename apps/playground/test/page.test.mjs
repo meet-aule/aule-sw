@@ -666,7 +666,7 @@ test("when Aule does not arrive the page says so and offers to try again; a sess
   assert.match(tile, /line\.setAttribute\("aria-live", "off"\);\s*write\(line, ""\);/, "the sad face's line says nothing more");
   assert.match(tile, /line\.removeAttribute\("aria-live"\);/);
   // The clock shows once the tutor is in; a tutor who comes late clears the offer.
-  assert.match(html, /<span id="clock" class="clock" aria-label="Tiempo que queda" hidden><\/span>/);
+  assert.match(html, /<span id="clock" class="clock" aria-label="Reloj de la sesión" hidden><\/span>/);
   const arrived = bodyOf(app, "tutorArrived");
   assert.match(arrived, /\$\("clock"\)\.hidden = false;/);
   assert.match(arrived, /hideKeepingFocus\(\$\("retry-session"\), \$\("session-title"\)\);/);

@@ -10,7 +10,7 @@ import { TOPIC as VISUAL_TOPIC, renderVisual } from "./visuals.js";
 import { gardenBoard } from "./garden.js";
 import { Board, BOARD_RPC, registerBoard } from "./board.js";
 import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, keyOf, restores } from "./choices.js";
-import { endedMessage, languageOf, recoveryMessage } from "./session-messages.js";
+import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
 import { pixelate } from "./pixels.js";
@@ -488,11 +488,11 @@ function nameRound(button, key) {
   button.lang = language;
 }
 
-function startClock(seconds) {
+function startClock(seconds, optionalSeconds) {
   const endsAt = Date.now() + seconds * 1000;
   const tick = () => {
     const left = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
-    $("clock").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    $("clock").textContent = sessionClock(left, optionalSeconds);
     if (left === 0) finishSession(endedMessage("budget_reached", sessionRequest()?.language));
   };
   tick();
@@ -1569,7 +1569,7 @@ async function join(session, { resumed = false } = {}) {
   showIntro();
   room.remoteParticipants.forEach(watchTutor);
   sessionId = session.session_id ?? null;
-  startClock(session.expiresInSeconds);
+  startClock(session.expiresInSeconds, session.optionalSeconds);
   if (session.session_id && session.engine === true) followSteps(session.session_id, resumed);
   // A15: «La sesión empezó.» (A16 on a first run), with the microphone as A05
   // left it, at the session's own address (screenAddress).
