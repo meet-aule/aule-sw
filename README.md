@@ -22,6 +22,32 @@ A tutor for children should not stop working when a company changes its plans. S
 - **A supervisor.** A second model plans each session, follows it without slowing the conversation down, and afterwards turns it into progress, memories and a note for the family.
 - **Memory.** The tutor remembers what matters about a child between sessions, with embeddings computed on your own server.
 
+## How to design a lesson
+
+Start with something a learner should be able to do independently. For example, can
+they design a second rectangular garden with the same 20 m of fencing and explain
+why it works? A playground or a football pitch can use the same rectangle. A new
+story belongs in lesson content. A new representation earns its place when the
+learner needs to do or express something the existing ones cannot capture.
+
+| Where a change belongs | What to design and check |
+| --- | --- |
+| Shared board | The learner and tutor should refer to the same step, object and selection. Return to an earlier number line, point at a mark and ask “why here?” Check what the tutor actually receives. See the [board contract](contracts/board/view.v1.schema.json). |
+| Subject representation | Preserve what the drawing means. With labels hidden, 5/4 needs a whole and a quarter of another equal-sized whole. On a number line it belongs beyond 1. An unlabelled 2 × 8 rectangle should keep its written dimensions when the tutor redraws it. |
+| Lesson content and assessment | Specify the skill, a common misconception, a useful hint and what counts as an independent explanation. Check that a learner asking for geometry and explicitly ruling out fractions gets to practise geometry. See the [curriculum](curriculum/README.md) and [exercise authoring guide](engine/crates/contenido/data/FORMATO.md). |
+
+Some visuals currently render without reporting a selectable scene to the tutor.
+When extending one, test the learner's action and the tutor's view together. The
+[board tests](apps/playground/test/board.test.mjs) exercise the shared state. The
+[browser evaluation](apps/playground/evals/board/README.md) checks what appears on screen.
+
+### How to validate and expand a unit
+
+1. Ask a teacher to choose one skill for one grade, agree on a scoring rubric and reserve unfamiliar assessment problems before writing the lessons.
+2. In a small, opt-in pilot, collect an independent starting attempt. After guided practice, have the learner solve a different problem unaided. A week later, try a fresh context with the same rubric. Record hints during practice and report how many learners completed each check.
+3. Review errors with the teacher and revise the unit. Before claiming a learning benefit, compare delayed independent performance with a group doing its usual practice for the same amount of time.
+4. Have a second teacher adapt the unit through the open content format and teach it to another group. Share reviewed materials, rubrics and synthetic examples. Track teacher time and cost per learner alongside the results. When moving to a new subject, revisit what counts as evidence. A reading lesson might ask the learner to support an inference with a passage from the text.
+
 ## Running it yourself
 
 The Compose stack runs the platform, background worker, voice agent, playground,

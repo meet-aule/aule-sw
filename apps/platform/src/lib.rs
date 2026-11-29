@@ -27,6 +27,7 @@ pub mod oauth;
 pub mod passkeys;
 pub mod plans;
 pub mod practice;
+pub mod primary_pace;
 pub mod push;
 pub mod sessions;
 pub mod signin;

@@ -227,6 +227,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         }),
         agent_name: "aule-tutor".into(),
         session_minutes: 20,
+        agent_max_minutes: None,
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
@@ -562,9 +563,12 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
     assert_eq!(before["next"][0]["skill_id"], "add");
     assert_eq!(before["next"].as_array().unwrap().len(), 1, "mult waits for add");
 
-    let attempts: Vec<Value> = (0..8)
+    let mut attempts: Vec<Value> = (0..8)
         .map(|n| json!({ "skill_id": "add", "question_id": format!("q{}", n % 2), "correct": true }))
         .collect();
+    attempts[0]["checked_item"] =
+        json!({"item_revision": "claimed", "evaluator_revision": "claimed", "hints": 0});
+    attempts[0]["session_exercise_id"] = json!(99);
     let (status, body) = app
         .admin(
             Method::POST,
@@ -574,9 +578,11 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
         .await;
     assert_eq!((status, &body["recorded"]), (StatusCode::CREATED, &json!(8)));
 
+    assert_eq!(app.count("select count(*) from attempts where item_revision is not null or hints is not null or evaluator_revision is not null or session_exercise_id is not null").await, 0);
     let (_, after) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
     assert_eq!(after["skills"][0]["skill_id"], "add");
     assert_eq!(after["skills"][0]["attempts"], 8);
+    assert_eq!(after["skills"][0]["attempts_by_source"], json!({ "import": 8 }));
     assert!(after["skills"][0]["p_now"].as_f64().unwrap() > 0.5);
     assert!(after["ability"].as_f64().unwrap() > 0.0);
     // Questions everyone gets right become easier than average.
@@ -610,6 +616,66 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
         )
         .await;
     assert_eq!((status, body["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn families_can_distinguish_reported_answers_from_checked_exercises(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    let guardian = app.sign_in("ana@example.org", "Ana").await;
+    let path = format!("/v1/children/{child}/attempts");
+    let answer = json!({ "skill_id": "add", "question_id": "sum-two", "correct": true });
+    let imported = json!({ "source": "import", "attempts": [answer] });
+    assert_eq!(app.admin(Method::POST, &path, Some(imported)).await.0, StatusCode::CREATED);
+    let reported = json!({ "source": "guardian", "attempts": [answer] });
+    assert_eq!(app.call(Method::POST, &path, Some(&guardian), Some(reported)).await.0, StatusCode::CREATED);
+
+    let (status, trace) =
+        app.call(Method::GET, &format!("/v1/children/{child}/skills"), Some(&guardian), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let skill = &trace["skills"][0];
+    assert_eq!(skill["attempts"], 2);
+    assert_eq!(skill["attempts_by_source"], json!({ "guardian": 1, "import": 1 }));
+    assert_eq!(
+        app.count("select count(*) from attempts where evaluator_revision is not null or hints is not null")
+            .await,
+        0,
+        "a correct answer from a report has no observed grader or hint count"
+    );
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_plan_links_the_latest_checked_attempt_in_its_own_trace(pool: PgPool) {
+    let app = app(pool);
+    let child = uuid::Uuid::parse_str(&app.child().await).unwrap();
+    let now = chrono::DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z").unwrap().to_utc();
+    for (id, skill, source, day) in [
+        (1, "a", "review", -1),
+        (2, "a", "tutor", 0),
+        (3, "a", "engine", 0),
+        (4, "a", "import", 0),
+        (5, "b", "guardian", 0),
+        (6, "a", "engine", 1),
+    ] {
+        sqlx::query("insert into attempts (id, child_id, skill_id, source, at, correct) values ($1, $2, $3, $4, $5, true)")
+            .bind(uuid::Uuid::from_u128(id))
+            .bind(child)
+            .bind(skill)
+            .bind(source)
+            .bind(now + chrono::TimeDelta::days(day))
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    }
+    let (trace, links) =
+        aule_platform::learning::trace_for_planning(&app.state.db, child, now).await.unwrap();
+    assert_eq!(trace.skills.len(), 2);
+    assert_eq!(trace.skills[0].attempts, 3);
+    assert_eq!(
+        serde_json::to_value(&trace.skills[0].attempts_by_source).unwrap(),
+        json!({"engine": 1, "import": 1, "tutor": 1})
+    );
+    assert_eq!(links.into_iter().collect::<Vec<_>>(), [("a".into(), uuid::Uuid::from_u128(3))]);
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -713,8 +779,9 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     assert_eq!(app.count("select count(*) from jobs where done_at is not null").await, 2);
 
     let (_, skills) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
-    assert_eq!(skills["skills"][0]["skill_id"], "fractions.add");
-    assert_eq!(skills["skills"][0]["attempts"], 2);
+    assert_eq!(skills["skills"], json!([]), "a conversation review is not a graded exercise");
+    assert_eq!(app.count("select count(*) from attempts where source = 'review'").await, 2);
+    assert_eq!(app.count("select count(*) from item_difficulty").await, 0);
     let (_, reviews) = app.admin(Method::GET, &format!("/v1/children/{child}/reviews"), None).await;
     assert_eq!(reviews["reviews"][0]["flags"], json!(["struggling"]));
     assert_eq!(reviews["reviews"][0]["session_id"], session.as_str());
@@ -844,6 +911,66 @@ async fn a_plan_written_ahead_serves_the_session_that_asks_for_the_same(pool: Pg
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_cached_plan_keeps_the_checked_attempt_seen_when_it_was_written(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    app.admin(
+        Method::PUT,
+        "/v1/skills",
+        Some(
+            json!({ "skills": [{ "id": "fractions.add", "subject": "math", "name": "Suma de fracciones" }] }),
+        ),
+    )
+    .await;
+    let objective = fractions("homework");
+    hold_session(&app, &child, &objective).await;
+    let (previous_session, kept): (uuid::Uuid, Value) =
+        sqlx::query_as("select session_id, next_brief from session_reviews where next_brief is not null")
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        kept["brief"]["recommendations"]["fractions.add"],
+        json!({ "reason": "asked" }),
+        "a model's review of the session supplies no checked answer"
+    );
+
+    let checked_attempt = || {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "insert into attempts (id, child_id, session_id, skill_id, correct, credit, source, at)
+         values (gen_random_uuid(), $1::uuid, $2, 'fractions.add', false, 0, 'tutor', now()) returning id",
+        )
+        .bind(&child)
+        .bind(previous_session)
+        .fetch_one(&app.state.pool)
+    };
+    let first = checked_attempt().await.unwrap();
+    aule_platform::sessions::plan_ahead(&app.state, previous_session).await.unwrap();
+    let later = checked_attempt().await.unwrap();
+    let before = briefs_asked(&app);
+    hold_session(&app, &child, &objective).await;
+    assert_eq!(briefs_asked(&app), before + 1, "only the following plan was written again");
+
+    let (session, served, next): (uuid::Uuid, Value, Value) = sqlx::query_as(
+        "select b.session_id, b.brief, r.next_brief from session_briefs b
+         join session_reviews r using (session_id) where b.session_id <> $1",
+    )
+    .bind(previous_session)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        served["recommendations"]["fractions.add"],
+        json!({ "reason": "asked", "latest_verified_attempt_id": first })
+    );
+    assert_eq!(next["brief"]["recommendations"]["fractions.add"]["latest_verified_attempt_id"], json!(later));
+    let (_, view) = app.admin(Method::GET, &format!("/v1/sessions/{session}/supervisor"), None).await;
+    assert_eq!(view["brief"]["skills"][0]["skill_id"], "fractions.add");
+    assert!(view["brief"].get("recommendations").is_none());
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
@@ -855,6 +982,13 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
     hold_session(&app, &child, &none).await;
     assert_eq!((briefs_asked(&app), app.count(kept).await), (2, 1));
 
+    let inputs = aule_platform::memory::latest(&app.state.db, child.parse().unwrap(), 8).await.unwrap();
+    let (session, stored): (uuid::Uuid, Value) = sqlx::query_as(
+        "select session_id, next_brief->'brief' from session_reviews where next_brief is not null",
+    )
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
     // A guardian deletes one memory: the plan may have it in it, and goes.
     let (_, memories) = app.admin(Method::GET, &format!("/v1/children/{child}/memories"), None).await;
     let one = memories["memories"][0]["id"].as_str().unwrap();
@@ -862,6 +996,20 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
         app.admin(Method::DELETE, &format!("/v1/children/{child}/memories/{one}"), None).await.0,
         StatusCode::NO_CONTENT
     );
+    assert_eq!(app.count(kept).await, 0);
+    // A plan already being written when the guardian deleted its source must
+    // not put that observation back on disk after the delete has committed.
+    aule_platform::ahead::keep(
+        &app.state.db,
+        child.parse().unwrap(),
+        session,
+        "stale".into(),
+        serde_json::from_value(stored).unwrap(),
+        Some(&inputs),
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(app.count(kept).await, 0);
     hold_session(&app, &child, &none).await;
     assert_eq!((briefs_asked(&app), app.count(kept).await), (4, 1), "planned at its start, and ahead again");
@@ -1029,12 +1177,18 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     app.call(Method::POST, "/v1/agent/session/turns", agent, Some(turns)).await;
     eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
 
+    app.admin(
+        Method::PUT,
+        "/v1/skills",
+        Some(json!({ "skills": [{ "id": "add", "subject": "math", "name": "Addition" }] })),
+    )
+    .await;
     let pose = |expression: &'static str| {
         app.call(
             Method::POST,
             "/v1/agent/session/exercises",
             agent,
-            Some(json!({ "expression": expression })),
+            Some(json!({ "expression": expression, "skill_id": "add" })),
         )
     };
     assert_eq!(pose("el perímetro del hexágono").await.0, StatusCode::BAD_REQUEST);
@@ -1048,6 +1202,20 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     let (status, _) =
         app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "siete" }))).await;
     assert_eq!(status, StatusCode::OK);
+
+    // Both answers are right on the first try. Only the second was given without the tutor's answer.
+    assert_eq!(pose("4 cm + 5 cm").await.0, StatusCode::CREATED);
+    let (status, _) =
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "nueve" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let grading: Vec<(bool, bool, bool, f64, i32)> = sqlx::query_as(
+        "select e.first_try, e.answer_said, a.correct, a.credit, a.hints
+         from attempts a join session_exercises e on e.id = a.session_exercise_id order by e.id",
+    )
+    .fetch_all(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(grading, [(true, true, false, 0.5, 0), (true, false, true, 1.0, 0)]);
 
     let end = json!({ "metrics": { "first_word_ms": 2600, "note": "what the student said" } });
     let (status, _) = app.call(Method::POST, "/v1/agent/session/end", agent, Some(end)).await;
@@ -1065,9 +1233,9 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     assert_eq!(day["talk"]["child_turns"], 1);
     assert_eq!(day["talk"]["tutor_turns"], 2);
     assert!(day["talk"]["tutor_share_of_words"].as_f64().unwrap() > 0.5);
-    assert_eq!(day["exercises"]["posed"], 1);
+    assert_eq!(day["exercises"]["posed"], 2);
     assert_eq!(day["exercises"]["not_checkable"], 1);
-    assert_eq!(day["exercises"]["correct"], 1);
+    assert_eq!(day["exercises"]["correct"], 2);
     assert_eq!(day["exercises"]["answer_given_away"], 1);
     assert_eq!(day["agent"], json!({ "first_word_ms": 2600.0 }));
     // A session that reported no model usage has no cost to add up yet.
@@ -2243,6 +2411,75 @@ async fn team_token(app: &App, email: &str) -> String {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["token"].as_str().unwrap().to_string()
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn only_staff_can_set_primary_pace_and_the_saved_pair_survives_a_restart(pool: PgPool) {
+    let mut server = app(pool.clone());
+    let set_ceiling = |server: &mut App, minutes| {
+        Arc::make_mut(&mut server.state.config).session_minutes = minutes;
+        server.router = http::router(server.state.clone());
+    };
+    set_ceiling(&mut server, 60);
+    let path = "/v1/admin/settings/primary-pace";
+    server.sign_in("team@example.org", "Team").await;
+    let team = team_token(&server, "team@example.org").await;
+    let family = server.sign_in("family@example.org", "Family").await;
+    let values = |planned, extra| json!({"planned_minutes": planned, "extra_minutes": extra});
+    let view = |planned, extra, ceiling| {
+        json!({
+            "planned_minutes": planned, "extra_minutes": extra, "ceiling_minutes": ceiling
+        })
+    };
+    for method in [Method::GET, Method::PUT] {
+        let body = (method == Method::PUT).then(|| values(40, 5));
+        assert_eq!(server.call(method.clone(), path, None, body.clone()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(server.call(method, path, Some(&family), body).await.0, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(server.call(Method::GET, path, Some(&team), None).await, (StatusCode::OK, view(20, 10, 60)));
+
+    for invalid in [
+        values(0, 1),
+        values(61, 0),
+        values(45, 16),
+        values(25, -1),
+        json!({"planned_minutes": 15.25, "extra_minutes": 5}),
+        json!({"planned_minutes": 25, "extra_minutes": 4_294_967_295_u32}),
+        json!({"planned_minutes": 25}),
+        json!({"planned_minutes": 25, "extra_minutes": 0, "ceiling_minutes": 999}),
+    ] {
+        assert_eq!(
+            server.call(Method::PUT, path, Some(&team), Some(invalid)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(server.admin(Method::GET, path, None).await.1, view(20, 10, 60));
+
+    let (one, two) = tokio::join!(
+        server.call(Method::PUT, path, Some(&team), Some(values(12, 8))),
+        server.call(Method::PUT, path, Some(&team), Some(values(44, 3))),
+    );
+    assert_eq!(one, (StatusCode::OK, view(12, 8, 60)));
+    assert_eq!(two, (StatusCode::OK, view(44, 3, 60)));
+    let latest = server.admin(Method::GET, path, None).await.1;
+    assert!(latest == one.1 || latest == two.1);
+
+    for (planned, extra) in [(32, 0), (25, 15), (25, 15)] {
+        assert_eq!(
+            server.call(Method::PUT, path, Some(&team), Some(values(planned, extra))).await,
+            (StatusCode::OK, view(planned, extra, 60))
+        );
+    }
+    // Simulate a new process with a lower ceiling. A temporary ceiling must
+    // not overwrite the saved preference if the operator raises it again.
+    let mut restarted = app(pool);
+    for (ceiling, planned, extra) in [(34, 25, 9), (18, 18, 0), (60, 25, 15)] {
+        set_ceiling(&mut restarted, ceiling);
+        assert_eq!(
+            restarted.admin(Method::GET, path, None).await,
+            (StatusCode::OK, view(planned, extra, ceiling))
+        );
+    }
 }
 
 /// The options for a passkey for the holder of `token`: `{ceremony, options}`.
@@ -4790,7 +5027,9 @@ async fn a_family_names_its_tutor_and_the_agent_is_told(pool: PgPool) {
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else(pool: PgPool) {
-    let app = app(pool);
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).session_minutes = 60;
+    app.router = http::router(app.state.clone());
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
     let note = "Le gusta que le hablen de dinosaurios";
@@ -4814,6 +5053,9 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
 
     // The agent's job gets its token and the family's note with the room.
     let dispatch = app.dispatched(&session);
+    assert_eq!(dispatch["primary_pace"], json!({"planned_minutes": 20, "limit_minutes": 30}));
+    assert_eq!(session["expiresInSeconds"], 1800);
+    assert_eq!(session["optionalSeconds"], 600);
     let agent = dispatch["platform_token"].as_str().unwrap().to_string();
     assert_eq!(
         (dispatch["audience"].as_str(), dispatch["tutor_persona_note"].as_str()),
@@ -4837,6 +5079,64 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
         assert!(!readable.to_string().contains(kept), "{kept} is in the token: {readable}");
         assert!(!session.to_string().contains(kept), "{kept} is in the answer: {session}");
     }
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let path = "/v1/admin/settings/primary-pace";
+    let change = |plan, extra| Some(json!({ "planned_minutes": plan, "extra_minutes": extra }));
+    assert_eq!(app.admin(Method::PUT, path, change(14, 4)).await.0, StatusCode::OK);
+    let (first, token) = engine_session(&app, &child, fractions("homework")).await;
+    let id = first["session_id"].as_str().unwrap();
+    let status_path = format!("/v1/sessions/{id}");
+    assert_eq!(first["expiresInSeconds"], 18 * 60);
+    assert_eq!(first["optionalSeconds"], 4 * 60);
+
+    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(app.admin(Method::PUT, path, change(9, 0)).await.0, StatusCode::OK);
+    let state = app.admin(Method::GET, &status_path, None).await.1;
+    assert!(state["can_resume"].as_bool().unwrap());
+    assert!((17 * 60..=18 * 60).contains(&state["remaining_seconds"].as_i64().unwrap()));
+    assert_eq!(app.dispatched(&first)["primary_pace"], json!({"planned_minutes":14, "limit_minutes":18}));
+    let stored: (i32, i32, Value) = sqlx::query_as(
+        "select planned_minutes, limit_minutes, engine_start from sessions where id = $1::uuid",
+    )
+    .bind(id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!((stored.0, stored.1), (14, 18));
+    assert_eq!(stored.2["planned_minutes"], 14);
+    assert_eq!(stored.2["minutes"], 18);
+
+    let (next, _) = engine_session(&app, &child, fractions("homework")).await;
+    assert_eq!(app.dispatched(&next)["primary_pace"], json!({"planned_minutes":9, "limit_minutes":9}));
+    assert_eq!(next["expiresInSeconds"], 9 * 60);
+    assert_eq!(next["optionalSeconds"], 0);
+
+    // Secondary, unknown-grade and operator rooms continue to follow their deployment setting.
+    for grade in [Some("S2"), None] {
+        sqlx::query("update children set grade = $1 where id = $2::uuid")
+            .bind(grade)
+            .bind(&child)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+        let (room, _) = engine_session(&app, &child, fractions("homework")).await;
+        assert!(app.dispatched(&room)["primary_pace"].is_null());
+        assert_eq!(room["expiresInSeconds"], app.state.config.session_minutes * 60);
+    }
+    // Legacy rooms, created before migration 0028, still use the deployment deadline.
+    sqlx::query("update sessions set planned_minutes = null, limit_minutes = null where id = $1::uuid")
+        .bind(id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let legacy = app.admin(Method::GET, &status_path, None).await.1;
+    assert!((19 * 60..=20 * 60).contains(&legacy["remaining_seconds"].as_i64().unwrap()));
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -4930,7 +5230,10 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
 
     pose("1/4 + 1/4").await;
     // A probe accepts the right amount however it is written.
-    let (_, second) = answer("me da dos cuartos").await;
+    let (one, two) = tokio::join!(answer("me da dos cuartos"), answer("me da dos cuartos"));
+    let (saved, retry) = if one.0 == StatusCode::OK { (one, two) } else { (two, one) };
+    assert_eq!((saved.0, retry.0), (StatusCode::OK, StatusCode::CONFLICT));
+    let second = saved.1;
     assert_eq!(
         (second["verdict"].as_str(), second["stage"].as_str(), second["next"].as_str()),
         (Some("correct"), Some("practice"), Some("teach"))
@@ -5036,6 +5339,24 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         "solved outright"
     );
     assert_eq!(app.count("select count(*) from attempts where source = 'tutor' and credit = 0.5").await, 1);
+
+    let provenance: Vec<(i64, i32, String, String)> = sqlx::query_as(
+        "select x.id, a.hints, a.item_revision, a.evaluator_revision from attempts a
+         join session_exercises x on x.id = a.session_exercise_id and x.session_id = a.session_id
+         where a.hints = x.hints order by x.id",
+    )
+    .fetch_all(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(provenance.len(), 5);
+    assert_eq!(provenance[0].0, first["exercise"].as_i64().unwrap());
+    assert_eq!(provenance[0].1, 0);
+    assert_eq!(provenance[2].0, third["exercise"].as_i64().unwrap());
+    assert_eq!(provenance[2].1, 2);
+    assert!(
+        provenance.iter().all(|(_, _, revision, grader)| revision.len() == 64 && grader == "arithmetic-v1")
+    );
+    assert_ne!(provenance[0].2, provenance[1].2);
 
     // The review's reading of the same skill is left out: the checks already counted.
     assert_eq!(
@@ -5679,7 +6000,40 @@ async fn an_engine_session_leaves_the_level_and_its_evidence_and_the_next_one_st
     first.answers(true).await;
     app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await;
     assert_eq!(app.count("select count(*) from children where engine_profile is not null").await, 0);
+    use sea_orm::EntityTrait;
+    let finished =
+        aule_platform::entity::session::Entity::find_by_id(first.session.parse::<uuid::Uuid>().unwrap())
+            .one(&app.state.db)
+            .await
+            .unwrap()
+            .unwrap()
+            .into();
+    let (one, two) = tokio::join!(
+        aule_platform::engine::conclude(&app.state, &finished),
+        aule_platform::engine::conclude(&app.state, &finished),
+    );
+    assert!(one.unwrap().is_some() && two.unwrap().is_some());
+    let saved_ids = || {
+        sqlx::query_scalar::<_, uuid::Uuid>("select id from attempts order by id").fetch_all(&app.state.pool)
+    };
+    let ids = saved_ids().await.unwrap();
+    assert_eq!(ids.len(), 7);
     assert!(jobs::work_once(&app.state).await.unwrap());
+
+    assert_eq!(saved_ids().await.unwrap(), ids, "review retries retain the original attempt ids");
+    assert_eq!(
+        app.count("select sum(answers)::bigint from item_difficulty where question_id <> ''").await,
+        7,
+        "retries calibrate each bank item once"
+    );
+    assert_eq!(
+        app.count(
+            "select count(*) from attempts where session_exercise_id is null and hints >= 0
+                   and length(item_revision) = 64 and evaluator_revision = 'fraction-engine-v1'"
+        )
+        .await,
+        7
+    );
 
     // What is kept on the child: levels and ids, not names and not words.
     let kept: Value =
@@ -6307,11 +6661,57 @@ async fn daily_compaction_keeps_related_details_and_prunes_only_copies(pool: PgP
     }
     assert_eq!(app.count("select count(*) from jobs where kind='compact_memories'").await, 1);
     assert!(jobs::work_once(&app.state).await.unwrap());
-    let groups = family_groups(&app.state.db, id, 1).await.unwrap();
+    let groups = family_groups(&app.state.db, id, 1, None).await.unwrap().memories;
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].related_to, None);
     assert_eq!(groups[1].related_to, Some(groups[0].id));
     assert_eq!(latest(&app.state.db, id, 4).await.unwrap().len(), 1);
     assert!(aule_platform::memory::forget(&app.state.db, id, groups[0].id).await.unwrap());
     assert_eq!(latest(&app.state.db, id, 4).await.unwrap()[0].id, groups[1].id);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn guardian_can_reach_older_memory_groups_after_the_cursor_row_is_deleted(pool: PgPool) {
+    let app = app(pool.clone());
+    let child = app.child().await;
+    let id: uuid::Uuid = child.parse().unwrap();
+    let ids: Vec<uuid::Uuid> = (1..=5).map(uuid::Uuid::from_u128).collect();
+    for record in &ids {
+        sqlx::query("insert into memories(id, child_id, kind, content, created_at) values ($1,$2,'fact','Sample','2026-01-01T00:00:00Z')")
+            .bind(record).bind(id).execute(&pool).await.unwrap();
+    }
+    sqlx::query("update memories set related_to = $1 where id = $2")
+        .bind(ids[3])
+        .bind(ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let path = format!("/v1/children/{child}/memories?groups=true&limit=2");
+    let (status, first) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let found = |page: &Value| {
+        page["memories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().parse::<uuid::Uuid>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found(&first), [ids[4], ids[3], ids[0]]);
+    let mut url = reqwest::Url::parse(&format!("http://localhost{path}")).unwrap();
+    url.query_pairs_mut().append_pair("before", first["next"].as_str().unwrap());
+    let second_path = format!("{}?{}", url.path(), url.query().unwrap());
+    let other = app.sign_in("other-family@example.org", "Other").await;
+    assert_eq!(app.call(Method::GET, &second_path, Some(&other), None).await.0, StatusCode::NOT_FOUND);
+    let (_, last) = app.admin(Method::GET, &second_path, None).await;
+    assert_eq!(found(&last), [ids[2], ids[1]]);
+    assert!(last["next"].is_null());
+    assert_eq!(
+        app.admin(Method::DELETE, &format!("/v1/children/{child}/memories/{}", ids[3]), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, second) = app.admin(Method::GET, &second_path, None).await;
+    assert_eq!(found(&second), [ids[2], ids[1]]);
+    assert!(second["next"].is_string(), "the deleted root's related observation is now individually visible");
+    assert_eq!(app.admin(Method::GET, &format!("{path}&before=bad"), None).await.0, StatusCode::BAD_REQUEST);
 }

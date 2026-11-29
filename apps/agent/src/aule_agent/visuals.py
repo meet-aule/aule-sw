@@ -22,11 +22,10 @@ DESCRIPTION = (
     "Show something on the student's screen while you keep talking. Use it for each new exercise "
     "or example. Each call replaces what was on the screen. Never show the answer "
     "to what you are asking, and do not draw the "
-    "part of a diagram that gives it away (for 8 + 6 on a number line, mark 8 only). Choose a "
-    "kind and give "
-    "what it needs: code needs lines (literal source with indentation, one string per line); "
-    "exercise needs lines; fraction_bars and fraction_circle (a pie) need "
-    "fractions; number_line needs "
+    "part of a diagram that gives it away (for 8 + 6 on a number line, mark 8 only). Kinds: "
+    "code needs lines (literal source with indentation, one string per line); "
+    "exercise needs lines; fraction_bars and fraction_circle (equal slices) need fractions; "
+    "number_line needs "
     "from, to and step (marks and jumps are optional); dot_array needs rows and columns; "
     "counters needs groups (each a count and a fill, solid or open, for a bag of things); "
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
@@ -77,6 +76,17 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
         properties["change"] = {
             k: step[k] for k in ("type", "additionalProperties", "properties", "required")
         }
+        # The provider gets an inline item schema. The local contract additionally
+        # checks each shape's geometry before the board can be changed.
+        item = board.schema("diagram-item")
+        fields = dict(step["properties"])
+        fields["items"] = {
+            **fields["items"],
+            "items": {
+                k: item[k] for k in ("type", "additionalProperties", "properties", "required")
+            },
+        }
+        properties["change"]["properties"] = fields
         description += board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {

@@ -39,11 +39,15 @@ export const FAMILY_ID = UUID;
 export const MAX_GRANT_DAYS = 366;
 export const MAX_NOTE_CHARS = 500;
 
+export const PRIMARY_PACE = "/api/settings/primary-pace";
+const PACE_TARGET = "/v1/admin/settings/primary-pace";
+
 /** The data routes a session may read, and the platform path each one reads. */
 export const READS: ReadonlyMap<string, string | null> = new Map([
   ["/api/build", null],
   ["/api/metrics/daily", "/v1/metrics/daily?days=14"],
   ["/api/metrics/weekly", "/v1/metrics/weekly?weeks=12"],
+  [PRIMARY_PACE, PACE_TARGET],
   ["/api/orders", "/v1/admin/orders"],
   ["/api/families", "/v1/admin/families"],
   // Who is in a session now, for «En vivo».
@@ -174,6 +178,18 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     return asTeam(request, response, 200, () => platform.teamCall(token, "GET", target));
   }
 
+  async function savePace(
+    request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>,
+  ): Promise<void> {
+    const { planned_minutes, extra_minutes } = body;
+    if (typeof planned_minutes !== "number" || !Number.isSafeInteger(planned_minutes) || planned_minutes < 1 ||
+        typeof extra_minutes !== "number" || !Number.isSafeInteger(extra_minutes) || extra_minutes < 0) {
+      return reply(response, 400, { error: "bad_request" });
+    }
+    // The deployment's ceiling belongs to the platform. It alone checks the sum.
+    return asTeam(request, response, 200, () => platform.teamCall(token, "PUT", PACE_TARGET, { planned_minutes, extra_minutes }));
+  }
+
   async function write(
     id: string,
     action: string,
@@ -248,5 +264,5 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     });
   }
 
-  return { read, write, passkeyWrite };
+  return { read, write, passkeyWrite, savePace };
 }
