@@ -497,3 +497,46 @@ async def test_invalid_code_can_be_corrected_in_the_same_turn_before_the_one_dra
     assert exchange.await_args.args[0] == {"expect": before, "replace": source}
     assert "wait" in await show(source)
     assert exchange.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "words,requested",
+    [
+        ("Muestra en la pizarra dos líneas de Python.", True),
+        ("Encontré el error. Actualiza la pizarra con cuatro espacios delante de print(7).", True),
+        ("For this lesson, please display the JavaScript code on the whiteboard.", True),
+        ("¿Podrías mostrar el código en la pizarra?", True),
+        ("Escribe código sin usar la pizarra.", False),
+        ("Explain the code on the board.", False),
+        ("No muestres el código en la pizarra.", False),
+        ("Escribe una oración en la pizarra.", False),
+        ("La pizarra está lista. Escribe un programa.", False),
+    ],
+)
+def test_only_direct_code_board_requests_select_the_drawing_tool(words, requested):
+    assert board.requests_code(words) == requested
+
+
+async def test_a_gated_code_request_selects_show_once_then_releases_the_model():
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=Screen().exchange,
+    )
+    assert await hear(tutor, Session(), "Muestra en la pizarra dos líneas de Python.")
+    settings = ModelSettings()
+    choices = []
+
+    async def stream(agent, ctx, tools, model_settings):
+        choices.append(model_settings.tool_choice)
+        yield "A sample reply."
+
+    with (
+        patch("aule_agent.tutor.Agent.default.llm_node", stream),
+        patch.object(tutor, "_said", side_effect=lambda chunks, *_: chunks),
+    ):
+        for _ in range(2):
+            async for _chunk in tutor.llm_node(llm.ChatContext.empty(), tutor.tools, settings):
+                pass
+    assert choices == [{"type": "function", "function": {"name": "show"}}, settings.tool_choice]

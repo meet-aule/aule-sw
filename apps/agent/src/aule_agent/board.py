@@ -32,6 +32,36 @@ TOOL_HELP = (
     "or r2c3 for row 2 cell 3 counting from the left."
 )
 
+
+# A direct request to put programming work on the board. Other schoolwork,
+# assessment turns and questions about code keep the ordinary tool choice.
+def requests_code(words: str) -> bool:
+    text = plain(words)
+    if not re.search(
+        r"\b(?:codigo|code|python|javascript|typescript|programacion|sangria|indentation)\b"
+        r"|\b(?:print|console\.log)\s*\(",
+        text,
+    ):
+        return False
+    for clause in re.split(r"[.!?]", text):
+        if not re.search(r"\b(?:pizarra|whiteboard|board)\b", clause):
+            continue
+        if re.search(
+            r"\b(?:sin|without|don't|do not|no (?:uses|muestres))\b[^,;]*"
+            r"\b(?:pizarra|whiteboard|board)\b",
+            clause,
+        ):
+            continue
+        if re.search(
+            r"(?:^|,)\s*¿?\s*(?:por favor[,]? |please )?(?:puedes |podrias |can you |could you )?"
+            r"(?:pon(?:er)?|mostrar|muestra(?:me)?|escrib(?:e|ir)|actualiz(?:a|ar)|"
+            r"show|put|write|update|display)\b",
+            clause,
+        ):
+            return True
+    return False
+
+
 # These short questions are entirely about the tap. More specific follow-ups go
 # to the model with the same confirmed selection.
 REFERENCE = re.compile(
