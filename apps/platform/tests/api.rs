@@ -2245,6 +2245,65 @@ async fn team_token(app: &App, email: &str) -> String {
     body["token"].as_str().unwrap().to_string()
 }
 
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn only_staff_can_set_primary_pace_and_the_saved_pair_survives_a_restart(pool: PgPool) {
+    let mut server = app(pool.clone());
+    let set_ceiling = |server: &mut App, minutes| {
+        Arc::make_mut(&mut server.state.config).session_minutes = minutes;
+        server.router = http::router(server.state.clone());
+    };
+    set_ceiling(&mut server, 60);
+    let path = "/v1/admin/settings/primary-pace";
+    let team = team_token(&server, "team@example.org").await;
+    let family = server.sign_in("family@example.org", "Family").await;
+    let values = |planned, extra| json!({"planned_minutes": planned, "extra_minutes": extra});
+    let view = |planned, extra, ceiling| {
+        json!({
+            "planned_minutes": planned, "extra_minutes": extra, "ceiling_minutes": ceiling
+        })
+    };
+    for method in [Method::GET, Method::PUT] {
+        let body = (method == Method::PUT).then(|| values(40, 5));
+        assert_eq!(server.call(method.clone(), path, None, body.clone()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(server.call(method, path, Some(&family), body).await.0, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(server.call(Method::GET, path, Some(&team), None).await, (StatusCode::OK, view(20, 10, 60)));
+
+    for invalid in [
+        values(0, 1),
+        values(61, 0),
+        values(45, 16),
+        values(25, -1),
+        json!({"planned_minutes": 15.25, "extra_minutes": 5}),
+        json!({"planned_minutes": 25, "extra_minutes": 4_294_967_295_u32}),
+        json!({"planned_minutes": 25}),
+        json!({"planned_minutes": 25, "extra_minutes": 0, "ceiling_minutes": 999}),
+    ] {
+        assert_eq!(
+            server.call(Method::PUT, path, Some(&team), Some(invalid)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(server.admin(Method::GET, path, None).await.1, view(20, 10, 60));
+
+    for (planned, extra) in [(32, 0), (25, 15), (25, 15)] {
+        assert_eq!(
+            server.call(Method::PUT, path, Some(&team), Some(values(planned, extra))).await,
+            (StatusCode::OK, view(planned, extra, 60))
+        );
+    }
+    // Simulate a new process with a lower ceiling. A temporary ceiling must
+    // not overwrite the saved preference if the operator raises it again.
+    let mut restarted = app(pool);
+    for (ceiling, planned, extra) in [(34, 25, 9), (18, 18, 0), (60, 25, 15)] {
+        set_ceiling(&mut restarted, ceiling);
+        assert_eq!(
+            restarted.admin(Method::GET, path, None).await,
+            (StatusCode::OK, view(planned, extra, ceiling))
+        );
+    }
+}
+
 /// The options for a passkey for the holder of `token`: `{ceremony, options}`.
 async fn passkey_options(app: &App, token: &str) -> Value {
     let (status, started) = app.call(Method::POST, "/v1/admin/passkeys/options", Some(token), None).await;

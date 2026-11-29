@@ -190,6 +190,8 @@ delete their rows in `team_passkeys`.
 | `GET /v1/admin/families/{id}` | One family's page: its name, link and sign-up date; its guardians (name, address, language, how they get notices; 10 at most, oldest first); its children (nickname, age from the year of birth, grade, and for `voice`, `transcripts` and `memory` the current answer, `granted`, with when and how it was given: `at` and `source`, null when never answered; 20 at most); its plan now (`standing`), its `trial` (from the first session that counts, whatever the plan now), every plan it has had, paid or granted, with the note and who on the team granted it (`granted_by`, null for the operator's token; 50 at most, newest first: a grant the team ended shows the days it ran); and its `sessions`: how many `started`, the latest start, and how many are `open`. Never a child's notes, interests or tutor, the id of a guardian or a child, who recorded a consent, a card's token, or anything said in a session. 404 for a family that is not there |
 | `GET /v1/admin/families/{id}/sessions` | Its sessions, newest first, started or not: when, `seconds` (null for one that never started or that the housekeeping closed), `status`, `end_reason`, `engine`, `via` (`web` or `device`), the child's nickname and the audience. 20 to a page, or `limit` from 1 to 50; `before`, the `next` of the page before, goes on. No id, room, token, objective or anything said |
 | `GET /v1/admin/families/{id}/notices` | The notices it was sent, newest first: `kind`, when, about which child, and when they were read, mailed and pushed; never their words. Paged like its sessions |
+| `GET /v1/admin/settings/primary-pace` | Team timing for new primary sessions. Returns `planned_minutes`, `extra_minutes` and the installed `ceiling_minutes`. The initial preference is 20 minutes plus 10 optional minutes, capped to that ceiling. |
+| `PUT /v1/admin/settings/primary-pace` | Save both whole-minute values together. Planned time must be positive and their sum must fit the ceiling. An extension of zero disables the offer. Returns the settings that took effect. |
 | `GET /v1/admin/sessions/open` | Who is in a session now, newest first: the family and its id, the child's nickname (null for the operator's own tests), `status` (`created` while starting, `active`), when it was made and started, `engine`, `via` and `overdue`: open longer than the session's length and 50 minutes more (`overdue_after_minutes`), so more likely stuck than running; the housekeeping closes it after 3 hours. `open`, `starting` and `overdue` count every open session, the team's tests too; the list stops at 100 (`more`). Before a deploy that restarts the playground or the agent, `open` should be 0 |
 | `POST /v1/admin/families/{id}/grant` | Gives the family the plan for `days` (1 to 366) from now, with an optional `note` of up to 500 characters. Records who on the team granted it |
 | `DELETE /v1/admin/families/{id}/grant` | Ends what the team granted, from now. A paid plan is not touched |
@@ -303,6 +305,10 @@ Platform and worker images both need to know this migration when restarting.
 For a rollback to 0025, back up the totals and, with both processes stopped,
 drop `family_access_days` and remove migration 26 from `_sqlx_migrations`
 in a single transaction before restarting the previous images.
+
+Migration 0027 creates `primary_pace_settings`. The first staff edit writes the single row.
+A temporary reduction of the installation ceiling clips the values returned to callers.
+Raising the ceiling restores the saved preference.
 
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.
