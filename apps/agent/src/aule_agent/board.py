@@ -33,18 +33,21 @@ TOOL_HELP = (
 )
 
 
-# A direct request to put programming work on the board. Other schoolwork,
+# A direct request to put source code or a set of choices on the board. Other schoolwork,
 # assessment turns and questions about code keep the ordinary tool choice.
-def requests_code(words: str) -> bool:
+def requests_display(words: str) -> bool:
     text = plain(words)
-    if not re.search(
+    programming = re.search(
         r"\b(?:codigo|code|python|javascript|typescript|programacion|sangria|indentation)\b"
         r"|\b(?:print|console\.log)\s*\(",
         text,
-    ):
-        return False
+    )
     for clause in re.split(r"[.!?]", text):
         if not re.search(r"\b(?:pizarra|whiteboard|board)\b", clause):
+            continue
+        if not programming and not re.search(
+            r"\b(?:opciones|alternativas|options|choices)\b", clause
+        ):
             continue
         if re.search(
             r"\b(?:sin|without|don't|do not|no (?:uses|muestres))\b[^,;]*"
