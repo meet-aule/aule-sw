@@ -9,7 +9,10 @@ use axum::http::StatusCode;
 use chrono::Utc;
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, ExprTrait};
-use sea_orm::{ColumnTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter, QueryOrder,
+    QuerySelect, Select, TransactionTrait,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -27,7 +30,7 @@ pub use policy::{
 };
 
 /// What an answer is worth to the learner model when it needed help.
-const CREDIT_WITH_HINTS: f64 = 0.5;
+const ASSISTED_CREDIT: f64 = 0.5;
 
 impl Status {
     /// As it is stored.
@@ -62,7 +65,7 @@ fn form_of(name: &str) -> Form {
 }
 
 async fn past(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     session_id: Uuid,
     skill_id: Option<&str>,
     except: i64,
@@ -86,17 +89,15 @@ async fn past(
 }
 
 /// The session's open exercise, the newest if there were ever two.
-async fn open(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<exercise_row::Model>, DbErr> {
+fn open_query(session_id: Uuid) -> Select<exercise_row::Entity> {
     exercise_row::Entity::find()
         .filter(exercise_row::Column::SessionId.eq(session_id))
         .filter(exercise_row::Column::Status.eq(Status::Open.as_str()))
         .order_by_desc(exercise_row::Column::Id)
-        .one(db)
-        .await
 }
 
 /// Whether a skill is in the curriculum.
-async fn known_skill(db: &DatabaseConnection, id: &str) -> Result<Option<String>, DbErr> {
+async fn known_skill(db: &impl ConnectionTrait, id: &str) -> Result<Option<String>, DbErr> {
     skill::Entity::find_by_id(id.to_string())
         .select_only()
         .column(skill::Column::Id)
@@ -169,7 +170,7 @@ pub async fn pose(
     // Stating the open exercise again (a retry, or "¿me repites?") changes
     // nothing: its tries and hints stay.
     if let Some(exercise_row::Model { id, expression: open_expression, probe, .. }) =
-        open(&state.db, session.id).await?
+        open_query(session.id).one(&state.db).await?
         && Posed::parse(&open_expression).is_some_and(|open| open == exercise)
     {
         let stage = Stage::for_open_exercise(probe);
@@ -226,14 +227,17 @@ pub async fn answer(
     if body.said.chars().count() > 500 {
         return Err(ApiError::bad_request("said must have at most 500 characters"));
     }
-    let row = open(&state.db, session.id)
+    let txn = state.db.begin().await?;
+    let row = open_query(session.id)
+        .lock_exclusive()
+        .one(&txn)
         .await?
         .ok_or(ApiError::Conflict("no exercise is open; state one first"))?;
     let exercise =
         Posed::parse(&row.expression).ok_or(ApiError::Conflict("the open exercise cannot be checked"))?;
     let form = form_of(&row.form);
     let reading = exercise.check(&row.expression, form, &body.said);
-    let history = past(&state.db, session.id, row.skill_id.as_deref(), row.id).await?;
+    let history = past(&txn, session.id, row.skill_id.as_deref(), row.id).await?;
     let current =
         Current { probe: row.probe, attempts: row.attempts, hints: row.hints, answer: &row.answer, form };
     let outcome = judge(current, &history, &reading);
@@ -257,31 +261,41 @@ pub async fn answer(
     if let Some(named) = named {
         update = update.col_expr(exercise_row::Column::Misconception, Expr::value(named));
     }
-    update.exec(&state.db).await?;
+    update.exec(&txn).await?;
 
     // A closed exercise on a known skill is evidence for the learner model,
     // from the check itself and not from anyone's reading of the conversation.
     if let (true, Some(child_id), Some(skill_id)) = (closed, session.child_id, row.skill_id.as_deref())
-        && known_skill(&state.db, skill_id).await?.is_some()
+        && known_skill(&txn, skill_id).await?.is_some()
     {
         let solved = outcome.status == Status::Correct;
-        let first_try = outcome.first_try == Some(true);
+        let independent = solved && outcome.first_try == Some(true) && !row.answer_said;
         let attempt = NewAttempt {
             skill_id: skill_id.to_string(),
             question_id: None,
-            correct: solved && first_try,
+            correct: independent,
             credit: Some(if !solved {
                 0.0
-            } else if first_try {
+            } else if independent {
                 1.0
             } else {
-                CREDIT_WITH_HINTS
+                ASSISTED_CREDIT
             }),
             choice: false,
             at: None,
+            session_exercise_id: Some(row.id),
+            checked_item: Some(learning::CheckedItem::new(
+                format!("{}\0{}", row.form, row.expression).as_bytes(),
+                match exercise {
+                    Posed::Arithmetic(_) => "arithmetic-v1",
+                    Posed::Algebra(_) => "algebra-v1",
+                },
+                outcome.hints,
+            )),
         };
-        learning::record(&state.db, child_id, Some(session.id), "tutor", &[attempt], Utc::now()).await?;
+        learning::record(&txn, child_id, Some(session.id), "tutor", &[attempt], Utc::now()).await?;
     }
+    txn.commit().await?;
 
     Ok(Json(json!({
         "verdict": reading.verdict,
@@ -310,7 +324,7 @@ pub async fn note_answer_said(
     if tutor_said.is_empty() {
         return Ok(());
     }
-    let Some(row) = open(db, session_id).await? else { return Ok(()) };
+    let Some(row) = open_query(session_id).one(db).await? else { return Ok(()) };
     if row.answer_said {
         return Ok(());
     }
@@ -326,7 +340,7 @@ pub async fn note_answer_said(
 }
 
 pub async fn open_exercise(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<Value>, DbErr> {
-    Ok(open(db, session_id).await?.map(|row| {
+    Ok(open_query(session_id).one(db).await?.map(|row| {
         json!({
             "exercise": row.expression,
             "step": if row.probe { "finding out what the student can do: no hints, no right or wrong" } else { "practice with hints" },

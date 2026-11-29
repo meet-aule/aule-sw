@@ -13,6 +13,11 @@ pub struct Model {
     pub session_id: Option<Uuid>,
     pub skill_id: String,
     pub question_id: Option<String>,
+    #[sea_orm(unique)]
+    pub session_exercise_id: Option<i64>,
+    pub item_revision: Option<String>,
+    pub evaluator_revision: Option<String>,
+    pub hints: Option<i32>,
     pub correct: bool,
     pub credit: Option<f64>,
     pub choice: bool,
@@ -22,6 +27,8 @@ pub struct Model {
     pub created_at: DateTimeUtc,
     #[sea_orm(belongs_to, from = "child_id", to = "id", on_delete = "Cascade")]
     pub child: BelongsTo<super::child::Entity>,
+    #[sea_orm(belongs_to, from = "session_exercise_id", to = "id", on_delete = "SetNull")]
+    pub exercise: HasOne<super::session_exercise::Entity>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

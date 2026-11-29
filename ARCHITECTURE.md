@@ -51,9 +51,9 @@ the caller and can run without the platform. Cross-process clients use the platf
 API and the [versioned messages](contracts/README.md). PostgreSQL, LiveKit and model
 providers are integrated at those boundaries.
 
-One boundary still needs work. A supervisor's review can currently contribute an
-attempt to the learner model. Keep the source of evidence explicit when changing
-that path, and test how each source affects the reported progress.
+A supervisor's review can inform the next conversation. The learner model updates
+mastery from checked attempts and explicit corrections. The platform records where
+a checked attempt came from so a plan can refer back to its evidence.
 
 ## How a session thinks
 
