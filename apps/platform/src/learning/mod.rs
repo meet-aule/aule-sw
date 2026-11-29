@@ -192,9 +192,8 @@ async fn locked_difficulty(
     Ok((row.value, row.answers))
 }
 
-/// Records answers. Each one moves the child's model and, with the same
-/// signal, the difficulty of the question and of its skill: an answer most
-/// children get wrong becomes a harder question for everyone.
+/// Records checked and reported answers and uses them to calibrate item and
+/// skill difficulty. Supervisor reviews are retained for the session record.
 pub async fn record(
     db: &impl TransactionTrait,
     child_id: Uuid,
