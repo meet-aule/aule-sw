@@ -14,6 +14,7 @@ addFormats(ajv);
 const validateEnvelope = ajv.compile(read('envelope.schema.json'));
 
 test('progressive steps and acknowledged views match the shared lesson examples', () => {
+  ajv.addSchema(read('board/diagram-item.v1.schema.json'));
   const step = ajv.compile(read('board/step.v1.schema.json'));
   const view = ajv.compile(read('board/view.v1.schema.json'));
   const revision = 'bb5afa6e-ce3c-482e-8512-b7e8c79fb60f';
