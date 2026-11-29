@@ -49,6 +49,54 @@ test("an actual cell and side are selectable and labelled in either session lang
   }
 });
 
+test("the tutor can compose, edit, mark and erase diagram objects on the selectable board", async () => {
+  const page = tab("es");
+  const [start, curve, mark, erased] = examples.diagram;
+  const first = await page.apply(start);
+  assert.equal(first.diagrams, true);
+  assert.equal(first.applied, true);
+  assert.match(page.markup(), /marker-end="url\(#arrow\)"/);
+  assert.match(page.markup(), /data-board-draw="text"/);
+  assert.match(page.markup(), /aria-label="d1. Flecha"/);
+  assert.equal((await page.apply(curve)).applied, true);
+  assert.equal((page.markup().match(/data-board-draw/g) || []).length, 1);
+  assert.match(page.markup(), /<polyline [^>]+data-board-draw="stroke"/);
+  assert.ok(page.point("d3", "keydown", "Enter"));
+  assert.equal((await page.apply(mark, true)).view.point, "d3");
+  assert.match(page.markup(), /data-part="d3"[^>]+data-marked="true"/);
+  assert.doesNotMatch(page.markup(), /data-board-draw/);
+  assert.equal((await page.apply(erased)).applied, true);
+  assert.doesNotMatch(page.markup(), /data-part="d2"/);
+  assert.match(page.markup(), /data-part="d1"/);
+});
+
+test("diagram labels are escaped and numeric strokes cannot inject SVG markup", () => {
+  const items = [{ part: "d1", shape: "text", points: [[5, 5]], label: "<tag> 1/2" }];
+  const svg = renderVisual({ kind: "diagram", items });
+  assert.match(svg, /&lt;tag&gt;/);
+  assert.doesNotMatch(svg, /<tag>/);
+  assert.match(svg, /<line /, "fractions are typeset");
+  assert.throws(() => renderVisual({ kind: "diagram", items: [
+    { part: "d1", shape: "stroke", points: [[1, 2], ['5" bad="', 4]] },
+  ] }));
+});
+
+test("reusing an item ID changes its shape while preserving the other ink", async () => {
+  const page = tab("en");
+  const items = [
+    { part: "d1", shape: "box", points: [[70, 80], [20, 30]] },
+    { part: "d2", shape: "line", points: [[20, 80], [70, 30]] },
+  ];
+  await page.apply({ scene: { kind: "diagram", items } });
+  assert.match(page.markup(), /aria-label="d1. Rectangle"/);
+  const updated = [{ ...items[0], shape: "ellipse" }, items[1]];
+  const changed = await page.apply({ scene: { kind: "diagram", items: updated } });
+  assert.equal(changed.view.scene.items.length, 2);
+  assert.match(page.markup(), /<ellipse [^>]*data-board-draw="stroke"/);
+  assert.doesNotMatch(page.markup(), /<line [^>]*data-board-draw="stroke"/);
+  assert.match(page.markup(), /aria-label="d1. Ellipse"/);
+});
+
 test("an interruption or new point invalidates an in-flight step while retaining the exact drawing", async () => {
   const page = tab();
   await page.apply(examples.fraction[0]);

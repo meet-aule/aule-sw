@@ -82,5 +82,11 @@
         "mark": "right"
       }
     }
+  ],
+  "diagram": [
+    {"step": {"action": "draw", "items": [{"part": "d1", "shape": "arrow", "points": [[12, 78], [84, 78]]}, {"part": "d2", "shape": "text", "points": [[80, 88]], "label": "x"}]}, "scene": {"kind": "diagram", "items": [{"part": "d1", "shape": "arrow", "points": [[12, 78], [84, 78]]}, {"part": "d2", "shape": "text", "points": [[80, 88]], "label": "x"}]}},
+    {"step": {"action": "draw", "items": [{"part": "d3", "shape": "stroke", "points": [[20, 69], [40, 52], [60, 32]]}]}, "scene": {"kind": "diagram", "items": [{"part": "d1", "shape": "arrow", "points": [[12, 78], [84, 78]]}, {"part": "d2", "shape": "text", "points": [[80, 88]], "label": "x"}, {"part": "d3", "shape": "stroke", "points": [[20, 69], [40, 52], [60, 32]]}]}},
+    {"step": {"action": "mark", "part": "d3"}, "scene": {"kind": "diagram", "items": [{"part": "d1", "shape": "arrow", "points": [[12, 78], [84, 78]]}, {"part": "d2", "shape": "text", "points": [[80, 88]], "label": "x"}, {"part": "d3", "shape": "stroke", "points": [[20, 69], [40, 52], [60, 32]]}], "mark": "d3"}},
+    {"step": {"action": "erase", "part": "d2"}, "scene": {"kind": "diagram", "items": [{"part": "d1", "shape": "arrow", "points": [[12, 78], [84, 78]]}, {"part": "d3", "shape": "stroke", "points": [[20, 69], [40, 52], [60, 32]]}], "mark": "d3"}}
   ]
 }

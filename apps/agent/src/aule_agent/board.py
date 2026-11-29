@@ -11,6 +11,7 @@ from functools import cache
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 from . import answers, asking
 from .closing import plain
@@ -19,9 +20,9 @@ from .events import contracts_dir
 RPC = "aule.board.v1"
 Exchange = Callable[[dict[str, Any]], Awaitable[str]]
 RULE = (
-    "For a lesson on fraction comparisons or rectangle perimeter, illustrate its current exercise "
-    "with show(kind=board_step, change=...). Start with one bar or rectangle. Ask one question "
-    "and wait. Leave the drawing in place for feedback. Add a bar or mark for a new step. "
+    "Build the current explanation one visible step at a time with show(kind=board_step, "
+    "change=...). Use bars or rectangles for their exercises. Draw, label, mark or erase "
+    "an item for a diagram. Ask one question and wait. Leave the drawing visible for feedback. "
     "A confirmed tap identifies exactly what 'this' means. Name that part and explain it before "
     "asking a teaching question. Follow the exercise's hint rules. Never draw its answer."
 )
@@ -29,7 +30,11 @@ TOOL_HELP = (
     ' Interactive example: {"kind":"board_step","change":{"action":"start_bars",'
     '"numerator":1,"denominator":2}} draws the first row. add_bar takes the same numbers. '
     "start_rectangle takes width and height in cm. mark takes part: top, right, bottom, left, "
-    "or r2c3 for row 2 cell 3 counting from the left."
+    "or r2c3 for row 2 cell 3 counting from the left. On a screen that supports diagrams, "
+    'draw related items in one step with {"action":"draw","items":[{"part":"d1","shape":"arrow",'
+    '"points":[[10,50],[70,50]]}]}. Coordinates are percentages from top left. Use two points '
+    "for a line, arrow, box or ellipse, 2–12 for a stroke or plotted curve, one point and label "
+    "for text or an equation. Reuse its ID (d1–d8) to edit; mark or erase takes its part."
 )
 
 
@@ -117,9 +122,16 @@ def pizza_partition(text: str) -> int | None:
 
 
 @cache
-def validator(name: str) -> Draft202012Validator:
+def schema(name: str) -> dict:
     path = contracts_dir() / "board" / f"{name}.v1.schema.json"
-    return Draft202012Validator(json.loads(path.read_text(encoding="utf-8")))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@cache
+def validator(name: str) -> Draft202012Validator:
+    item = schema("diagram-item")
+    registry = Registry().with_resource(item["$id"], Resource.from_contents(item))
+    return Draft202012Validator(schema(name), registry=registry)
 
 
 def has_part(scene: dict | None, part: str) -> bool:
@@ -127,6 +139,8 @@ def has_part(scene: dict | None, part: str) -> bool:
         return False
     if scene["kind"] == "rectangle":
         return part in ("top", "right", "bottom", "left")
+    if scene["kind"] == "diagram":
+        return any(item["part"] == part for item in scene["items"])
     # Only IDs admitted by the schema can reach this function.
     if not part.startswith("r") or "c" not in part:
         return False
@@ -139,13 +153,25 @@ class View:
     revision: str
     scene: dict | None
     point: str | None
+    diagrams: bool = False
+    confirmed_labels: tuple[tuple[str, str], ...] = ()
 
     @classmethod
-    def read(cls, raw: object) -> View | None:
+    def acknowledged(cls, result: dict, *, labels: tuple[tuple[str, str], ...] = ()) -> View | None:
+        return cls.read(result.get("view"), diagrams=result.get("diagrams") is True, labels=labels)
+
+    @classmethod
+    def read(
+        cls, raw: object, *, diagrams: bool = False, labels: tuple[tuple[str, str], ...] = ()
+    ) -> View | None:
         if not isinstance(raw, dict) or not validator("view").is_valid(raw):
             return None
         scene, point = raw["scene"], raw["point"]
         if scene:
+            if scene["kind"] == "diagram":
+                parts = [item["part"] for item in scene["items"]]
+                if not diagrams or len(set(parts)) != len(parts):
+                    return None
             if scene["kind"] == "garden" and (
                 2 * (scene["width"] + scene["height"]) != scene["fence"]
                 or scene["width"] > scene["height"]
@@ -157,7 +183,7 @@ class View:
                 return None
         if point and not has_part(scene, point):
             return None
-        return cls(raw["revision"], scene, point)
+        return cls(raw["revision"], scene, point, diagrams, labels)
 
     @property
     def note(self) -> str:
@@ -165,8 +191,32 @@ class View:
 
     def describe(self, *, explain: bool) -> str:
         if self.scene is None:
-            return "Interactive board available. No progressive drawing is visible."
+            return "Interactive board available. No progressive drawing is visible." + (
+                " Drawing diagrams is supported." if self.diagrams else ""
+            )
         scene = self.scene
+        if scene["kind"] == "diagram":
+            # Identifiers, shapes and coordinates are validated before reaching the prompt.
+            # Only label text previously authored, moderated and acknowledged in this room
+            # can return to the model. A client can otherwise report arbitrary text.
+            items = ", ".join(
+                f"{item['part']} {item['shape']} at {item['points']}" for item in scene["items"]
+            )
+            words = {
+                item["part"]: item["label"]
+                for item in scene["items"]
+                if item["shape"] == "text"
+                and (item["part"], item["label"]) in self.confirmed_labels
+            }
+            return (
+                f"Visible diagram: {items or 'empty'}. Tutor mark: {scene.get('mark', 'none')}. "
+                f"Learner selected: {self.point or 'none'}."
+                + (
+                    f" Confirmed diagram labels: {json.dumps(words, ensure_ascii=False)}."
+                    if words
+                    else ""
+                )
+            )
         if scene["kind"] == "garden":
             first_length = scene["fence"] // 2 - 2
             description = (
@@ -240,7 +290,7 @@ class View:
         return f"Sí. {n} de {d} y {a} de {b} representan la misma parte del entero."
 
     def reference_reply(self, question: str, language: str, *, identify_only: bool) -> str:
-        if not self.point or not self.scene:
+        if not self.point or not self.scene or self.scene["kind"] == "diagram":
             return ""
         words = " ".join(re.findall(r"[a-z0-9]+", plain(question)))
         if not REFERENCE.fullmatch(words):
@@ -286,6 +336,33 @@ class View:
         if not isinstance(step, dict) or not validator("step").is_valid(step):
             raise ValueError("Use an action with its required numbers or the visible part to mark.")
         action = step["action"]
+        if action in ("draw", "erase"):
+            if not self.diagrams:
+                raise ValueError("This screen cannot draw diagram items. Use an ordinary visual.")
+            items = self.scene["items"] if self.scene and self.scene["kind"] == "diagram" else []
+            parts = {item["part"]: item for item in items}
+            if action == "erase":
+                if parts.pop(step["part"], None) is None:
+                    raise ValueError("That item is not on the diagram.")
+            else:
+                changed = step["items"]
+                if len({item["part"] for item in changed}) != len(changed):
+                    raise ValueError("Give each item in a step a distinct ID.")
+                for item in changed:
+                    shape, points = item["shape"], item["points"]
+                    if shape != "text" and len(set(map(tuple, points))) < 2:
+                        raise ValueError("Choose distinct points for a visible shape.")
+                    if shape in ("box", "ellipse"):
+                        a, b = points
+                        if a[0] == b[0] or a[1] == b[1]:
+                            raise ValueError("Choose opposite corners enclosing a visible area.")
+                    if shape == "text" and not item["label"].strip():
+                        raise ValueError("Choose a visible label.")
+                    parts[item["part"]] = item
+            diagram = {"kind": "diagram", "items": list(parts.values())}
+            if self.scene and (mark := self.scene.get("mark")) and has_part(diagram, mark):
+                diagram["mark"] = mark
+            return diagram
         if action == "start_rectangle":
             return {"kind": "rectangle", "width": step["width"], "height": step["height"]}
         if action == "mark":
@@ -335,7 +412,7 @@ async def exchange(call: Exchange, message: dict) -> dict:
     """A missing/older screen, disconnection or lost acknowledgement leaves the voice usable."""
     try:
         raw = await call(message)
-        if len(raw) <= 2048:
+        if len(raw) <= 8192:
             response = json.loads(raw)
             if isinstance(response, dict):
                 return response

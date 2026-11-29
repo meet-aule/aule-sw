@@ -2,7 +2,15 @@
 // coordinate or a transcript. It stays in this tab until the next voice turn reads it.
 export const BOARD_RPC = "aule.board.v1";
 
+export function changedDiagramParts(scene, previousScene) {
+  if (scene?.kind !== "diagram") return [];
+  const previous = previousScene?.kind === "diagram" ? previousScene.items : [];
+  return scene.items.filter(item =>
+    JSON.stringify(item) !== JSON.stringify(previous.find(old => old.part === item.part))).map(item => item.part);
+}
+
 function sceneOf(visual) {
+  if (visual.kind === "diagram") return visual;
   if (visual.kind === "rectangle" && visual.unit === "cm" &&
       [visual.width, visual.height].every(n => Number.isInteger(n) && n > 0 && n <= 50)) {
     return { kind: "rectangle", width: visual.width, height: visual.height };
@@ -17,6 +25,7 @@ function sceneOf(visual) {
 }
 
 function visualOf(scene, existing) {
+  if (scene.kind === "diagram") return scene;
   if (scene.kind === "rectangle") return { ...existing, kind: "rectangle", width: scene.width, height: scene.height, unit: "cm" };
   return {
     ...existing, kind: scene.kind === "circles" ? "fraction_circle" : "fraction_bars", fractions: scene.rows.map(([numerator, denominator], i) =>
@@ -25,11 +34,15 @@ function visualOf(scene, existing) {
 }
 
 export class Board {
-  constructor({ element, visible, canApply, paint, language, display, activity = () => null }) {
+  constructor({ element, visible, canApply, paint, language, display, activity = () => null, reviewed = () => null, changed = () => {}, pause = () => {}, resume = () => {} }) {
     this.element = element;
     this.visible = visible;
     this.canApply = canApply;
     this.activity = activity;
+    this.reviewed = reviewed;
+    this.changed = changed;
+    this.pause = pause;
+    this.resume = resume;
     this.display = display;
     this.paint = paint;
     this.language = language;
@@ -48,10 +61,29 @@ export class Board {
     this.revision = crypto.randomUUID();
   }
 
+  suspend() {
+    this.interrupt();
+    this.pause();
+  }
+
+  // A student asking about an old tutor drawing makes it the current drawing.
+  // An engine exercise keeps its original grading state and cannot be resumed here.
+  ask() {
+    this.suspend();
+    const frame = this.reviewed();
+    if (!frame?.editable || !this.visible()) return;
+    this.resume(frame);
+    this.visual = frame.visual;
+    this.scene = frame.garden ? null : frame.scene;
+    this.point = frame.point;
+    this.changed();
+  }
+
   enable() {
     if (this.enabled) return;
     this.enabled = true;
     if (this.scene) this.paint(this.visual, this.options());
+    if (this.visual) this.changed();
   }
 
   options() {
@@ -67,16 +99,21 @@ export class Board {
     this.scene = scene;
     this.point = null;
     this.interrupt();
+    this.changed();
   }
 
   view() {
-    return this.visible() ? { revision: this.revision, scene: this.activity() ?? this.scene, point: this.activity() ? null : this.point } : null;
+    if (!this.visible()) return null;
+    const frame = this.reviewed();
+    if (frame) return { revision: this.revision, scene: frame.scene, point: frame.point };
+    const activity = this.activity();
+    return { revision: this.revision, scene: activity ?? this.scene, point: activity ? null : this.point };
   }
 
   handle(message) {
     this.enable();
     if (message.read === true) return { view: this.view() };
-    if (!this.visible() || !this.canApply() || message.expect !== this.revision) return { applied: false, view: this.view() };
+    if (!this.visible() || !this.canApply() || this.reviewed() || message.expect !== this.revision) return { applied: false, view: this.view() };
     if (message.replace) {
       this.display(message.replace);
       return { applied: true, view: this.view() };
@@ -86,16 +123,18 @@ export class Board {
     const visual = visualOf(scene, message.keepPoint ? this.visual : null);
     const point = message.keepPoint ? this.point : null;
     // Commit only after the same synchronous DOM paint used for ordinary drawings succeeds.
-    this.paint(visual, { mark: scene.mark, point, language: this.language() });
+    const drawParts = changedDiagramParts(scene, this.scene);
+    this.paint(visual, { mark: scene.mark, point, language: this.language(), drawParts });
     this.scene = scene;
     this.visual = visual;
     this.point = point;
     this.interrupt();
+    this.changed();
     return { applied: true, view: this.view() };
   }
 
   select(event) {
-    if (!this.enabled || !this.scene || !this.visible()) return;
+    if (!this.enabled || !this.scene || !this.visible() || this.reviewed()) return;
     if (event.type === "keydown" && event.key !== "Enter" && event.key !== " ") return;
     const target = event.target.closest?.("[data-part]");
     if (!target || !this.element.contains(target)) return;
@@ -107,12 +146,13 @@ export class Board {
     target.setAttribute("aria-pressed", "true");
     this.point = target.dataset.part;
     this.interrupt();
+    this.changed();
   }
 }
 
 export function registerBoard(room, board, isTutor) {
   room.localParticipant.registerRpcMethod(BOARD_RPC, async ({ callerIdentity, payload }) => {
-    if (!isTutor(callerIdentity) || payload.length > 2048) return "{}";
-    return JSON.stringify(board.handle(JSON.parse(payload)));
+    if (!isTutor(callerIdentity) || payload.length > 8192) return "{}";
+    return JSON.stringify({ ...board.handle(JSON.parse(payload)), diagrams: true });
   });
 }

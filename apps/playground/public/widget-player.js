@@ -33,8 +33,7 @@ export function widgetPlayer(layer, expand) {
     return { g, spec };
   }
 
-  // syncWidget's enter/update/remove path from the v1.1 player, scoped to one
-  // widget. The session has no lesson playback timeline or animation callbacks.
+  // Reconcile the widget's shapes for a live or replayed board state.
   return function syncWidget(params) {
     const seen = new Set();
     for (const raw of expand(params)) {

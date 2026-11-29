@@ -111,7 +111,7 @@ test("the route is one line of the session, not a list of every stop", () => {
 function cardPage() {
   const elements = new Map();
   const $ = (id) => {
-    if (!elements.has(id)) elements.set(id, { id, hidden: true, textContent: "", value: "" });
+    if (!elements.has(id)) elements.set(id, { id, hidden: true, textContent: "", value: "", replaceChildren() {} });
     return elements.get(id);
   };
   const drawn = [];
@@ -123,11 +123,13 @@ function cardPage() {
   const functions = ["shownAs", "posedCard", "aulePosed", "showCard", "presentCard", "boardToCard", "cardOwn", "displayVisual", "onVisual"].map(source);
   const page = runInNewContext(
     `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
-    const garden = { close() {} };
+    const garden = { close() {}, paint() {} };
+    const boardHistory = { selected: null, live: null, record() {} };
     let progressiveBoard = null, inkMode = false, lastExercise = null, boardShows = null;
     ${constant("plain")}
     ${constant("LATELY_KEPT")}
     function showStage() {}
+    function updateBoardPlayback() {}
     function showInk() {}
     function draw(visual) {
       drawn.push(visual);
@@ -154,6 +156,38 @@ function cardPage() {
     statement: () => ($("card").hidden ? null : $("card-statement").textContent),
   };
 }
+
+test("lesson captions accept a completed tutor segment and leave student audio, partial text and other publishers out", async () => {
+  const live = { narration: "" };
+  const captions = [];
+  const track = sid => new Map([[sid, { trackSid: sid }]]);
+  const app = {
+    room: {
+      localParticipant: { identity: "student", trackPublications: track("mic") },
+      remoteParticipants: new Map([["teacher", { trackPublications: track("teacher-voice") }]]),
+    },
+    document: { createElement() { return { dataset: {} }; } },
+    $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
+    closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed() {}, plain: s => s,
+    boardHistory: { steps: [live], narrate: (step, text) => captions.push([step, text]) },
+  };
+  const transcribe = runInNewContext(`${source("onTranscription")}\nonTranscription`, app);
+  async function say(identity, sid, text, final = "true") {
+    const reader = {
+      info: { id: text, attributes: { "lk.transcribed_track_id": sid, "lk.transcription_final": final } },
+      async *[Symbol.asyncIterator]() { yield text; },
+    };
+    await transcribe(reader, { identity }, id => id === "teacher");
+  }
+  await say("teacher", "teacher-voice", "A square has four equal sides.");
+  await say("teacher", "teacher-voice", "A square has four equal sides.");
+  await say("student", "mic", "My answer");
+  await say("teacher", "mic", "Transcribed by the agent from the pupil's microphone");
+  await say("teacher", "unknown", "Unattributed audio");
+  await say("other", "other-track", "Someone else");
+  await say("teacher", "teacher-voice", "Interim", "false");
+  assert.deepEqual(captions, [[live, "A square has four equal sides."]]);
+});
 
 const PIZZA = {
   title: "Etapa 2: Refuerzo · Ejercicio 1 de 5",
@@ -243,7 +277,7 @@ test("a session carried on after a reload shows the card it is on, and the steps
 });
 
 test("Aule's lines, and only Aule's, reach the card; a session carried on after a reload trusts its card", () => {
-  assert.match(source("onTranscription"), /\n  if \(!mine\) aulePosed\(`words:\$\{plain\(text\)\}`\);\n\}$/);
+  assert.match(source("onTranscription"), /\n  if \(!mine\) aulePosed\(`words:\$\{plain\(text\)\}`\);/);
   assert.match(source("followSteps"), /stopSteps\(\);\s*trustCard = resumed;/);
   assert.match(source("join"), /followSteps\(session\.session_id, resumed\);/);
   // Nothing but the card's own words is kept off the board.

@@ -92,6 +92,15 @@
             "prediction": { "enum": [null, "first", "current", "equal"] }
           },
           "required": ["kind", "width", "height", "fence", "prediction"]
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "diagram" },
+            "items": { "type": "array", "maxItems": 8, "items": { "$ref": "diagram-item.v1.schema.json" } },
+            "mark": { "type": "string", "pattern": "^d[1-8]$" }
+          },
+          "required": ["kind", "items"]
         }
       ]
     },
@@ -99,7 +108,7 @@
       "anyOf": [
         {
           "type": "string",
-          "pattern": "^(top|right|bottom|left|r[1-4]c([1-9]|1[0-2]))$"
+          "pattern": "^(top|right|bottom|left|r[1-4]c([1-9]|1[0-2])|d[1-8])$"
         },
         {
           "type": "null"

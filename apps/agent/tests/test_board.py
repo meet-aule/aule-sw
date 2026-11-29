@@ -50,7 +50,65 @@ class Screen:
             self.scene = request["scene"]
             self.point_at(self.point if request["keepPoint"] else None)
         view = {"scene": self.scene, "point": self.point, "revision": self.revision}
-        return json.dumps({"applied": accepted, "view": view})
+        return json.dumps({"applied": accepted, "view": view, "diagrams": True})
+
+
+async def test_draw_label_mark_and_erase_on_the_same_acknowledged_diagram():
+    screen = Screen()
+    gates = ScriptedGates(*[ALLOW] * 12)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)
+    for example in LESSONS["diagram"]:
+        assert await hear(tutor, Session(), "Continúa con el dibujo")
+        reply = await tool(tutor, "show")({"kind": "board_step", "change": example["step"]})
+        assert "Visible diagram" in reply
+        assert screen.scene == example["scene"]
+    assert any(line.endswith("\nx") for line in gates.spoken_texts)
+
+
+async def test_only_acknowledged_labels_can_return_from_the_screen_to_the_tutor():
+    screen, gates = Screen(), ScriptedGates(*[ALLOW] * 7)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)
+    assert await hear(tutor, Session(), "Draw the horizontal axis")
+    step = LESSONS["diagram"][0]["step"]
+    result = await tool(tutor, "show")({"kind": "board_step", "change": step})
+    assert '"d2": "x"' in result
+    screen.scene = json.loads(json.dumps(screen.scene))
+    screen.scene["items"][1]["label"] = "untrusted replacement"
+    screen.point_at("d2")
+    assert await hear(tutor, Session(), "Why this?")
+    assert "Learner selected: d2" in tutor._prompt().notes
+    assert "untrusted replacement" not in tutor._prompt().notes
+
+
+async def test_blocked_diagram_text_never_reaches_the_board():
+    screen, gates = Screen(), ScriptedGates(ALLOW, HAZARD)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(), board_exchange=screen.exchange)
+    assert await hear(tutor, Session(), "Label the diagram")
+    step = {
+        "action": "draw",
+        "items": [{"part": "d1", "shape": "text", "points": [[50, 30]], "label": "gate me"}],
+    }
+    assert "withheld" in await tool(tutor, "show")({"kind": "board_step", "change": step})
+    assert gates.spoken_texts[-1].endswith("\ngate me")
+    assert screen.actions == 0
+
+
+def test_a_diagram_needs_a_capable_peer_and_valid_atomic_edits():
+    step = LESSONS["diagram"][0]["step"]
+    view = board.View(str(uuid4()), None, None)
+    with pytest.raises(ValueError):
+        view.advance(step)
+    capable = board.View(view.revision, None, None, diagrams=True)
+    item = step["items"][0]
+    for invalid in [
+        {"action": "draw", "items": [item, item]},
+        {"action": "draw", "items": [{**item, "points": [[100, 0], [104, 20]]}]},
+        {"action": "draw", "items": [{**item, "shape": "box", "points": [[1, 0], [1, 20]]}]},
+        {"action": "draw", "items": [{**item, "label": "unexpected"}]},
+        {"action": "erase", "part": "d1"},
+    ]:
+        with pytest.raises(ValueError):
+            capable.advance(invalid)
 
 
 def test_only_enabled_boards_extend_the_existing_show_tool():
