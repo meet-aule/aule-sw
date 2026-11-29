@@ -626,13 +626,13 @@ export default {
     // The session's own words around the stage: «Terminar», the clock's name, the typed
     // message, the conversation and who said each line, and what went wrong with a turn.
     end_session: "Terminar",
-    clock_label: "Tiempo que queda",
+    clock_label: "Reloj de la sesión",
     type_label: "Mensaje para Aule",
     type_placeholder: "Escríbele a Aule…",
     send: "Enviar",
     conversation: "Conversación",
     chat_latest: "Ir al último mensaje",
-    chat_empty: "Aquí aparecerán tus mensajes y las respuestas de Aule.",
+    chat_empty: "Aún no hay mensajes.",
     you: "Tú",
     you_typed: "Tú (escrito)",
     board_hint: "Toca una parte y pregúntale a Aule sobre ella.",

@@ -16,7 +16,7 @@ use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -30,7 +30,7 @@ use crate::families::{Child, child_for, current_consent, find_child};
 use crate::livekit::{NewRoom, RoomToken, room_token};
 use crate::state::AppState;
 use crate::supervisor::{self, Brief, ChildContext, PlanInputs, Turn};
-use crate::{ahead, engine, events, jobs, learning, llm, memory};
+use crate::{ahead, engine, events, jobs, learning, llm, memory, primary_pace};
 
 pub const AUDIENCES: [&str; 2] = ["child", "operator"];
 
@@ -48,10 +48,8 @@ async fn owned_session(state: &AppState, caller: &Caller, id: Uuid) -> ApiResult
 }
 
 fn seconds_left(state: &AppState, session: &session_row::Model) -> i64 {
-    (session.created_at + chrono::Duration::seconds(i64::from(state.config.session_minutes) * 60)
-        - Utc::now())
-    .num_seconds()
-    .max(0)
+    let limit = session.limit_minutes.map(i64::from).unwrap_or(i64::from(state.config.session_minutes));
+    (session.created_at + chrono::Duration::minutes(limit) - Utc::now()).num_seconds().max(0)
 }
 
 /// Lifecycle only: no token, profile, transcript, model prompt or expected answer.
@@ -255,10 +253,21 @@ pub async fn open_session(
     // The minute of the day where the family lives, for the engine's night (PAU-07).
     let local = Utc::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let minute = (local.time().num_seconds_from_midnight() / 60) as u16;
+    // Read the policy once: the dispatch, browser, engine, supervisor and reconnects
+    // for this room must agree even if staff change the policy before the pupil joins.
+    let primary_pace = if audience == "child" {
+        PrimaryPace::for_grade(&txn, child.as_ref().and_then(|child| child.grade.as_deref()), &state.config)
+            .await?
+    } else {
+        None
+    };
+    let planned_minutes = primary_pace.map_or(state.config.session_minutes, |pace| pace.planned_minutes);
+    let limit_minutes = primary_pace.map_or(state.config.session_minutes, |pace| pace.limit_minutes);
+    let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
         (Some(child), true) => Some(match start_at {
-            Some(kept) => engine::start_from(kept, state.config.session_minutes, minute)?,
-            None => engine::start_for(&txn, child.id, state.config.session_minutes, minute).await?,
+            Some(kept) => engine::start_from(kept, limit_minutes, engine_plan, minute)?,
+            None => engine::start_for(&txn, child.id, limit_minutes, engine_plan, minute).await?,
         }),
         _ => None,
     };
@@ -281,6 +290,8 @@ pub async fn open_session(
         objective: Set(objective.clone()),
         engine: Set(runs_engine),
         engine_start: Set(engine_start),
+        planned_minutes: Set(Some(planned_minutes as i32)),
+        limit_minutes: Set(Some(limit_minutes as i32)),
         ..Default::default()
     })
     .exec_without_returning(&txn)
@@ -297,6 +308,7 @@ pub async fn open_session(
         "session_id": session_id,
         "platform_token": agent_token,
         "progressive_board": progressive_board,
+        "primary_pace": primary_pace,
         "tutor_name": tutor["name"],
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],
@@ -319,15 +331,14 @@ pub async fn open_session(
     if let Some(child) = child {
         let state = state.clone();
         tokio::spawn(async move {
-            if let Err(error) = prepare_brief(&state, session_id, &child, use_memory).await {
+            if let Err(error) = prepare_brief(&state, session_id, &child, use_memory, planned_minutes).await {
                 tracing::warn!(%session_id, %error, "no brief was prepared");
             }
         });
     }
 
-    // The session lasts `session_minutes`; the room's token outlives it by a
-    // few minutes so the goodbye is never cut by an expired token.
-    let session_seconds = i64::from(state.config.session_minutes) * 60;
+    // The token outlives the ceiling, so it does not cut off the goodbye.
+    let session_seconds = i64::from(limit_minutes) * 60;
     let ttl_seconds = session_seconds + TOKEN_GRACE_SECONDS;
     let token = room_token(
         livekit,
@@ -347,8 +358,32 @@ pub async fn open_session(
         "agentName": state.config.agent_name,
         // What a clock on the page counts down: the session, not the token.
         "expiresInSeconds": session_seconds,
+        "optionalSeconds": primary_pace.map_or(0, |pace| (pace.limit_minutes - pace.planned_minutes) * 60),
         "engine": runs_engine,
     }))
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct PrimaryPace {
+    planned_minutes: u32,
+    limit_minutes: u32,
+}
+
+impl PrimaryPace {
+    async fn for_grade(
+        db: &impl ConnectionTrait,
+        grade: Option<&str>,
+        config: &crate::config::Config,
+    ) -> Result<Option<Self>, DbErr> {
+        if !grade.is_some_and(|g| g.starts_with('P') && learning::is_grade(g)) {
+            return Ok(None);
+        }
+        let settings = primary_pace::read(db, config.primary_ceiling_minutes()).await?;
+        Ok(Some(Self {
+            planned_minutes: settings.planned_minutes,
+            limit_minutes: settings.planned_minutes + settings.extra_minutes,
+        }))
+    }
 }
 
 /// What a session's plan is made from, as read for one child.
@@ -381,6 +416,7 @@ async fn planning_for(
     objective: Option<Value>,
     use_memory: bool,
     now: DateTime<Utc>,
+    minutes: u32,
 ) -> ApiResult<Planning> {
     let trace = learning::trace_child(&state.db, child.id, now).await?;
     let catalog = learning::catalog(&state.db).await?;
@@ -415,14 +451,7 @@ async fn planning_for(
             .await?
             .flatten()
     };
-    Ok(Planning {
-        child: child.context(now),
-        candidates,
-        memories,
-        last_next_step,
-        objective,
-        minutes: state.config.session_minutes,
-    })
+    Ok(Planning { child: child.context(now), candidates, memories, last_next_step, objective, minutes })
 }
 
 /// The plan for what was read: the supervisor's or, without a supervisor or
@@ -456,10 +485,16 @@ async fn objective_of(db: &DatabaseConnection, session_id: Uuid) -> Result<Optio
 /// Gives a session its plan: the one written ahead after the child's last
 /// review, when it answers the question this session would ask; otherwise one
 /// written now, which the tutor gets once it is done.
-async fn prepare_brief(state: &AppState, session_id: Uuid, child: &Child, use_memory: bool) -> ApiResult<()> {
+async fn prepare_brief(
+    state: &AppState,
+    session_id: Uuid,
+    child: &Child,
+    use_memory: bool,
+    planned_minutes: u32,
+) -> ApiResult<()> {
     let now = Utc::now();
     let objective = objective_of(&state.db, session_id).await?;
-    let planning = planning_for(state, child, objective, use_memory, now).await?;
+    let planning = planning_for(state, child, objective, use_memory, now, planned_minutes).await?;
     let key = planning.inputs().key();
     let brief = match ahead::find(&state.db, child.id, &key, now).await? {
         Some(brief) => brief,
@@ -504,7 +539,10 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     }
     let use_memory = consent["memory"];
     let now = Utc::now();
-    let planning = planning_for(state, &child, session.objective, use_memory, now).await?;
+    let minutes = PrimaryPace::for_grade(&state.db, child.grade.as_deref(), &state.config)
+        .await?
+        .map_or(state.config.session_minutes, |pace| pace.planned_minutes);
+    let planning = planning_for(state, &child, session.objective, use_memory, now, minutes).await?;
     let key = planning.inputs().key();
     let (brief, written) = plan_from(state, session_id, &planning).await;
     if written {
@@ -730,7 +768,7 @@ async fn pause(
             DbBackend::Postgres,
             "select true from sessions s
              where s.id = $1 and s.status = 'active' and s.stop_step is distinct from 'end'
-               and now() < coalesce(s.started_at, s.created_at) + make_interval(mins => $3 - $4)
+               and now() < coalesce(s.started_at, s.created_at) + make_interval(mins => coalesce(s.planned_minutes, $3) - $4)
                and (now() >= coalesce(s.last_break_at, s.started_at, s.created_at) + make_interval(mins => $2)
                     or s.tired_at is not null
                     or s.pause_offered_at is not null)

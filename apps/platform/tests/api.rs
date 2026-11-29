@@ -227,6 +227,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         }),
         agent_name: "aule-tutor".into(),
         session_minutes: 20,
+        agent_max_minutes: None,
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
@@ -2243,6 +2244,75 @@ async fn team_token(app: &App, email: &str) -> String {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["token"].as_str().unwrap().to_string()
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn only_staff_can_set_primary_pace_and_the_saved_pair_survives_a_restart(pool: PgPool) {
+    let mut server = app(pool.clone());
+    let set_ceiling = |server: &mut App, minutes| {
+        Arc::make_mut(&mut server.state.config).session_minutes = minutes;
+        server.router = http::router(server.state.clone());
+    };
+    set_ceiling(&mut server, 60);
+    let path = "/v1/admin/settings/primary-pace";
+    server.sign_in("team@example.org", "Team").await;
+    let team = team_token(&server, "team@example.org").await;
+    let family = server.sign_in("family@example.org", "Family").await;
+    let values = |planned, extra| json!({"planned_minutes": planned, "extra_minutes": extra});
+    let view = |planned, extra, ceiling| {
+        json!({
+            "planned_minutes": planned, "extra_minutes": extra, "ceiling_minutes": ceiling
+        })
+    };
+    for method in [Method::GET, Method::PUT] {
+        let body = (method == Method::PUT).then(|| values(40, 5));
+        assert_eq!(server.call(method.clone(), path, None, body.clone()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(server.call(method, path, Some(&family), body).await.0, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(server.call(Method::GET, path, Some(&team), None).await, (StatusCode::OK, view(20, 10, 60)));
+
+    for invalid in [
+        values(0, 1),
+        values(61, 0),
+        values(45, 16),
+        values(25, -1),
+        json!({"planned_minutes": 15.25, "extra_minutes": 5}),
+        json!({"planned_minutes": 25, "extra_minutes": 4_294_967_295_u32}),
+        json!({"planned_minutes": 25}),
+        json!({"planned_minutes": 25, "extra_minutes": 0, "ceiling_minutes": 999}),
+    ] {
+        assert_eq!(
+            server.call(Method::PUT, path, Some(&team), Some(invalid)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(server.admin(Method::GET, path, None).await.1, view(20, 10, 60));
+
+    let (one, two) = tokio::join!(
+        server.call(Method::PUT, path, Some(&team), Some(values(12, 8))),
+        server.call(Method::PUT, path, Some(&team), Some(values(44, 3))),
+    );
+    assert_eq!(one, (StatusCode::OK, view(12, 8, 60)));
+    assert_eq!(two, (StatusCode::OK, view(44, 3, 60)));
+    let latest = server.admin(Method::GET, path, None).await.1;
+    assert!(latest == one.1 || latest == two.1);
+
+    for (planned, extra) in [(32, 0), (25, 15), (25, 15)] {
+        assert_eq!(
+            server.call(Method::PUT, path, Some(&team), Some(values(planned, extra))).await,
+            (StatusCode::OK, view(planned, extra, 60))
+        );
+    }
+    // Simulate a new process with a lower ceiling. A temporary ceiling must
+    // not overwrite the saved preference if the operator raises it again.
+    let mut restarted = app(pool);
+    for (ceiling, planned, extra) in [(34, 25, 9), (18, 18, 0), (60, 25, 15)] {
+        set_ceiling(&mut restarted, ceiling);
+        assert_eq!(
+            restarted.admin(Method::GET, path, None).await,
+            (StatusCode::OK, view(planned, extra, ceiling))
+        );
+    }
 }
 
 /// The options for a passkey for the holder of `token`: `{ceremony, options}`.
@@ -4790,7 +4860,9 @@ async fn a_family_names_its_tutor_and_the_agent_is_told(pool: PgPool) {
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else(pool: PgPool) {
-    let app = app(pool);
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).session_minutes = 60;
+    app.router = http::router(app.state.clone());
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
     let note = "Le gusta que le hablen de dinosaurios";
@@ -4814,6 +4886,9 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
 
     // The agent's job gets its token and the family's note with the room.
     let dispatch = app.dispatched(&session);
+    assert_eq!(dispatch["primary_pace"], json!({"planned_minutes": 20, "limit_minutes": 30}));
+    assert_eq!(session["expiresInSeconds"], 1800);
+    assert_eq!(session["optionalSeconds"], 600);
     let agent = dispatch["platform_token"].as_str().unwrap().to_string();
     assert_eq!(
         (dispatch["audience"].as_str(), dispatch["tutor_persona_note"].as_str()),
@@ -4837,6 +4912,64 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
         assert!(!readable.to_string().contains(kept), "{kept} is in the token: {readable}");
         assert!(!session.to_string().contains(kept), "{kept} is in the answer: {session}");
     }
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let path = "/v1/admin/settings/primary-pace";
+    let change = |plan, extra| Some(json!({ "planned_minutes": plan, "extra_minutes": extra }));
+    assert_eq!(app.admin(Method::PUT, path, change(14, 4)).await.0, StatusCode::OK);
+    let (first, token) = engine_session(&app, &child, fractions("homework")).await;
+    let id = first["session_id"].as_str().unwrap();
+    let status_path = format!("/v1/sessions/{id}");
+    assert_eq!(first["expiresInSeconds"], 18 * 60);
+    assert_eq!(first["optionalSeconds"], 4 * 60);
+
+    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(app.admin(Method::PUT, path, change(9, 0)).await.0, StatusCode::OK);
+    let state = app.admin(Method::GET, &status_path, None).await.1;
+    assert!(state["can_resume"].as_bool().unwrap());
+    assert!((17 * 60..=18 * 60).contains(&state["remaining_seconds"].as_i64().unwrap()));
+    assert_eq!(app.dispatched(&first)["primary_pace"], json!({"planned_minutes":14, "limit_minutes":18}));
+    let stored: (i32, i32, Value) = sqlx::query_as(
+        "select planned_minutes, limit_minutes, engine_start from sessions where id = $1::uuid",
+    )
+    .bind(id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!((stored.0, stored.1), (14, 18));
+    assert_eq!(stored.2["planned_minutes"], 14);
+    assert_eq!(stored.2["minutes"], 18);
+
+    let (next, _) = engine_session(&app, &child, fractions("homework")).await;
+    assert_eq!(app.dispatched(&next)["primary_pace"], json!({"planned_minutes":9, "limit_minutes":9}));
+    assert_eq!(next["expiresInSeconds"], 9 * 60);
+    assert_eq!(next["optionalSeconds"], 0);
+
+    // Secondary, unknown-grade and operator rooms continue to follow their deployment setting.
+    for grade in [Some("S2"), None] {
+        sqlx::query("update children set grade = $1 where id = $2::uuid")
+            .bind(grade)
+            .bind(&child)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+        let (room, _) = engine_session(&app, &child, fractions("homework")).await;
+        assert!(app.dispatched(&room)["primary_pace"].is_null());
+        assert_eq!(room["expiresInSeconds"], app.state.config.session_minutes * 60);
+    }
+    // Legacy rooms, created before migration 0028, still use the deployment deadline.
+    sqlx::query("update sessions set planned_minutes = null, limit_minutes = null where id = $1::uuid")
+        .bind(id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let legacy = app.admin(Method::GET, &status_path, None).await.1;
+    assert!((19 * 60..=20 * 60).contains(&legacy["remaining_seconds"].as_i64().unwrap()));
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]

@@ -25,6 +25,21 @@ def test_reads_a_complete_environment_with_defaults():
     assert settings.tts_voice is None
 
 
+@pytest.mark.parametrize(
+    ("worker_limit", "primary_limit", "expected"),
+    [(None, None, 15), (None, 90, 90), ("", 1, 1), ("12", 90, 12), ("25", None, 25)],
+)
+def test_only_primary_sessions_inherit_the_platform_limit_when_the_worker_has_none(
+    worker_limit, primary_limit, expected
+):
+    env = (
+        COMPLETE if worker_limit is None else {**COMPLETE, "AULE_SESSION_MAX_MINUTES": worker_limit}
+    )
+    assert (
+        Settings.from_env(env, primary_limit_minutes=primary_limit).session_max_minutes == expected
+    )
+
+
 def test_reports_every_problem_at_once():
     with pytest.raises(ConfigError) as error:
         Settings.from_env(
