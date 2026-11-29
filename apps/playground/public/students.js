@@ -100,24 +100,67 @@ export function editingStudent() {
   return editing;
 }
 
-// What is kept about a student, to inspect or forget in their settings.
-async function showKnown(student) {
-  const section = $("known");
-  section.hidden = true;
-  $("memories").replaceChildren();
-  let known;
-  try {
-    known = await call("api/student/known", { student_id: student.id });
-  } catch {
-    return;
-  }
-  // The editor may have moved on to another student while this was on its way.
-  if (editing?.id !== student.id) return;
+let knownRequest = 0;
+let refreshMemoryPage = null;
+
+// The cursor stack holds ordering positions only. Each visit reads current rows
+// so that deleting an observation also picks up any changes to its group.
+async function showKnown(student, before = null, previous = [], notice = "") {
+  const request = ++knownRequest;
+  const current = () => editing === student && knownRequest === request;
+  refreshMemoryPage = (message) => showKnown(student, before, previous, message);
+  const move = (cursor, history) => {
+    $("known-title").focus();
+    return showKnown(student, cursor, history);
+  };
   $("known-title").textContent = t("editor.known_title", { name: student.name });
-  const worked = known.mastered + known.practising;
-  let progress = worked ? count("editor.mastered", known.mastered, { practising: known.practising }) : t("editor.no_exercises");
-  if (known.next.length) progress += ` ${t("editor.coming", { skills: known.next.join(", ") })}`;
-  $("progress-known").textContent = progress;
+  $("known").hidden = false;
+  $("memories").replaceChildren();
+  $("memory-status").textContent = notice;
+  for (const id of ["memory-older", "memory-newer", "memory-retry"]) {
+    $(id).hidden = true;
+    $(id).onclick = null;
+  }
+  const newer = () => move(previous.at(-1), previous.slice(0, -1));
+  if (previous.length) {
+    $("memory-newer").hidden = false;
+    $("memory-newer").onclick = newer;
+  }
+  let known;
+  if (!before) {
+    $("progress-known").textContent = "";
+    try {
+      known = await call("api/student/known", { student_id: student.id });
+    } catch {
+      // Summaries or progress may be unavailable while memory management still works.
+    }
+    if (!current()) return;
+    if (known) {
+      const worked = known.mastered + known.practising;
+      let progress = worked ? count("editor.mastered", known.mastered, { practising: known.practising }) : t("editor.no_exercises");
+      if (known.next.length) progress += ` ${t("editor.coming", { skills: known.next.join(", ") })}`;
+      $("progress-known").textContent = progress;
+    }
+  }
+  if (!known) {
+    try {
+      known = await call("api/student/memories", { student_id: student.id, ...(before ? { before } : {}) });
+    } catch {
+      if (!current()) return;
+      $("memory-status").textContent = [notice, t("editor.memories_failed")].filter(Boolean).join(" ");
+      $("memory-retry").hidden = false;
+      $("memory-retry").onclick = () => showKnown(student, before, previous, notice);
+      return;
+    }
+  }
+  if (!current()) return;
+  if (!known.memories.length && previous.length) {
+    return showKnown(student, previous.at(-1), previous.slice(0, -1), notice);
+  }
+  if (known.memoryNext) {
+    $("memory-older").hidden = false;
+    $("memory-older").onclick = () => move(known.memoryNext, [...previous, before]);
+  }
   const groups = new Map();
   for (const memory of known.memories) {
     const item = document.createElement("li");
@@ -129,10 +172,13 @@ async function showKnown(student) {
       forget.disabled = true;
       try {
         await call("api/student/forget", { student_id: student.id, memory_id: memory.id });
-        if (editing?.id === student.id) await showKnown(student);
+        // Another removal or a page change may have completed in the meantime.
+        if (editing === student) await refreshMemoryPage?.(t("editor.forgotten"));
       } catch {
-        forget.disabled = false;
-        say(t("editor.forget_failed"));
+        if (current()) {
+          forget.disabled = false;
+          say(t("editor.forget_failed"));
+        }
       }
     });
     const text = document.createElement("span");
@@ -161,7 +207,6 @@ async function showKnown(student) {
     none.textContent = t("editor.no_memories", { name: student.name });
     $("memories").append(none);
   }
-  section.hidden = false;
 }
 
 function fill(student, subjects) {
@@ -227,6 +272,7 @@ export function openEditor(student, subjects, finished) {
 /** Forgets the student being edited and empties the editor, as on signing out. */
 export function clearEditor() {
   editing = null;
+  refreshMemoryPage = null;
   done = () => {};
   $("editor-title").textContent = "";
   // The question names the student («¿Qué eres de …?»), and the two lists hold
@@ -239,6 +285,8 @@ export function clearEditor() {
   $("student-language").value = "es";
   $("student-remembers").checked = false;
   $("student-transcripts").checked = false;
+  for (const id of ["memory-older", "memory-newer", "memory-retry"]) $(id).onclick = null;
+  $("memory-status").textContent = "";
   $("known-title").textContent = "";
   $("progress-known").textContent = "";
   $("known").hidden = true;
@@ -247,6 +295,7 @@ export function clearEditor() {
 function close(result) {
   const finished = done;
   editing = null;
+  refreshMemoryPage = null;
   done = () => {};
   finished(result);
 }

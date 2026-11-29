@@ -19,14 +19,14 @@
 use chrono::{DateTime, Duration, Utc};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr, EntityTrait, PaginatorTrait, QueryFilter,
+    QueryOrder, QuerySelect, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{child, session_review};
+use crate::entity::{memory, session_review};
 use crate::families::current_consent;
 use crate::supervisor::StoredBrief;
 
@@ -67,31 +67,36 @@ pub(crate) async fn find(
 }
 
 /// Keeps the plan that follows a session's review, in place of any other of
-/// the child's. `with_memory` says whether the child's memories were read to
-/// write it: the plan is kept only if that is still what the guardian allows.
+/// the child's. `source_memories` is present when the family allowed memory
+/// and contains the observations used before the supervisor was called.
 /// The check is made under the child's lock, as memory writes are, so taking
 /// the consent back either removes the plan or stops it from being kept.
-pub(crate) async fn keep(
+pub async fn keep(
     db: &DatabaseConnection,
     child_id: Uuid,
     session_id: Uuid,
     key: String,
     brief: StoredBrief,
-    with_memory: bool,
+    source_memories: Option<&[crate::memory::Memory]>,
     now: DateTime<Utc>,
 ) -> Result<(), DbErr> {
     let kept = serde_json::to_value(Kept { key, brief, written_at: now })
         .map_err(|error| DbErr::Custom(error.to_string()))?;
     let txn = db.begin().await?;
-    let child = child::Entity::find_by_id(child_id)
-        .select_only()
-        .column(child::Column::Id)
-        .lock_exclusive()
-        .into_tuple::<Uuid>()
-        .one(&txn)
-        .await?;
-    if child.is_none() || current_consent(&txn, child_id).await?["memory"] != with_memory {
+    if !crate::memory::lock_child(&txn, child_id).await?
+        || current_consent(&txn, child_id).await?["memory"] != source_memories.is_some()
+    {
         return Ok(());
+    }
+    if let Some(read) = source_memories.filter(|read| !read.is_empty()) {
+        let still_present = memory::Entity::find()
+            .filter(memory::Column::ChildId.eq(child_id))
+            .filter(memory::Column::Id.is_in(read.iter().map(|memory| memory.id)))
+            .count(&txn)
+            .await?;
+        if still_present != read.len() as u64 {
+            return Ok(());
+        }
     }
     forget(&txn, child_id).await?;
     session_review::Entity::update_many()
