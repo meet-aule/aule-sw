@@ -2255,6 +2255,7 @@ async fn only_staff_can_set_primary_pace_and_the_saved_pair_survives_a_restart(p
     };
     set_ceiling(&mut server, 60);
     let path = "/v1/admin/settings/primary-pace";
+    server.sign_in("team@example.org", "Team").await;
     let team = team_token(&server, "team@example.org").await;
     let family = server.sign_in("family@example.org", "Family").await;
     let values = |planned, extra| json!({"planned_minutes": planned, "extra_minutes": extra});
