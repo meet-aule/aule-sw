@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Board, BOARD_RPC, registerBoard } from "../public/board.js";
+import { Board, BOARD_RPC, perimeterWidths, registerBoard } from "../public/board.js";
 import { renderVisual } from "../public/visuals.js";
 
 const examples = JSON.parse(readFileSync(new URL("../../../contracts/board/lesson.v1.example.json", import.meta.url)));
+
+test("an adjustable rectangle accepts only integer widths that keep both sides within fifty units", () => {
+  const board = new Board({ visible: () => true, language: () => "en", paint() {} });
+  const initial = { kind: "perimeter", startWidth: 48, startHeight: 30, width: 48, height: 30, unit: "cm" };
+  board.replace(initial);
+  assert.deepEqual(perimeterWidths(initial), { min: 28, max: 50 });
+  for (const width of [27, 28.5, 51, NaN]) board.adjustWidth(width);
+  assert.deepEqual(board.view().scene, initial);
+  board.adjustWidth(28);
+  assert.deepEqual(board.view().scene, { ...initial, width: 28, height: 50 });
+  board.adjustWidth(50);
+  assert.deepEqual(board.view().scene, { ...initial, width: 50, height: 28 });
+  assert.deepEqual(perimeterWidths({ startWidth: 1, startHeight: 1 }), { min: 1, max: 1 });
+});
 
 function tab(language = "es") {
   let markup = "", visible = true, canApply = true;

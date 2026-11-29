@@ -1274,7 +1274,13 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   const at = (id) => stage.indexOf(`id="${id}"`);
   assert.ok(at("tutor") > 0 && at("tutor") < at("board") && at("board") < at("camera-view"), "face, board, camera");
   assert.ok(at("camera") > at("camera-view"), "the video is in the camera's view");
-  assert.match(stage, /<figure id="board" class="board" hidden aria-live="polite"><\/figure>/, "the board starts empty");
+  const emptyBoard = stage.match(/<figure id="board" class="board" hidden aria-live="polite">([\s\S]*?)<\/figure>/)?.[1];
+  assert.ok(emptyBoard, "the session board starts hidden");
+  assert.match(emptyBoard, /<div id="board-drawing"><\/div>/, "there is no initial drawing");
+  assert.match(emptyBoard, /id="board-adjust"[^>]*hidden/, "no exercise controls appear until a tutor requests them");
+  assert.match(emptyBoard, /<p id="board-narration" hidden><\/p>/);
+  assert.match(bodyOf(scripts["app.js"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\);/);
+  assert.doesNotMatch(bodyOf(scripts["app.js"], "teardown"), /\$\("board"\)\.replaceChildren\(/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
   assert.match(stage, /<div class="camera-view" id="camera-view" hidden>/);
   assert.match(stage, /<p id="tutor-state" class="tile-state" role="status">/);

@@ -96,6 +96,18 @@
         {
           "type": "object", "additionalProperties": false,
           "properties": {
+            "kind": { "const": "perimeter" },
+            "startWidth": { "type": "integer", "minimum": 1, "maximum": 50 },
+            "startHeight": { "type": "integer", "minimum": 1, "maximum": 50 },
+            "width": { "type": "integer", "minimum": 1, "maximum": 50 },
+            "height": { "type": "integer", "minimum": 1, "maximum": 50 },
+            "unit": { "enum": ["cm", "m"] }
+          },
+          "required": ["kind", "startWidth", "startHeight", "width", "height", "unit"]
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "properties": {
             "kind": { "const": "diagram" },
             "items": { "type": "array", "maxItems": 8, "items": { "$ref": "diagram-item.v1.schema.json" } },
             "mark": { "type": "string", "pattern": "^d[1-8]$" }

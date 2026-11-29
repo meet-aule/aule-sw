@@ -71,7 +71,7 @@ test("playback starts at the first step, changes pace immediately, pauses and di
 
 test("a card can be reviewed while its original live surface stays with the engine", () => {
   const history = new BoardHistory(() => {});
-  const card = { visual: { kind: "exercise", lines: ["2 + 2"] }, garden: null, scene: null, point: null };
+  const card = { visual: { kind: "exercise", lines: ["2 + 2"] }, scene: null, point: null };
   history.record(card, false);
   history.record(card, false);
   assert.equal(history.steps.length, 1);
@@ -112,4 +112,29 @@ test("a question resumes the reviewed tutor drawing, leaves engine exercises rea
   assert.equal(board.handle({ ...change, expect: beforeSpeaking.revision }).applied, false);
   assert.equal(board.handle({ ...change, expect: board.view().revision }).applied, true);
   assert.equal(board.view().scene.mark, "left");
+});
+
+test("adjusting a perimeter step preserves its fence across drawing, review, interruption and another design", () => {
+  const history = new BoardHistory(() => {});
+  let board;
+  board = new Board({
+    visible: () => true, canApply: () => true, language: () => "es", paint() {},
+    reviewed: () => history.selected,
+    changed() { history.record({ visual: board.visual, scene: board.scene, point: null, editable: true }); },
+    resume() { history.selected = null; history.live = null; },
+  });
+  const first = { kind: "perimeter", startWidth: 2, startHeight: 8, width: 2, height: 8, unit: "m" };
+  board.replace(first);
+  const pending = board.view().revision;
+  board.adjustWidth(3);
+  assert.deepEqual(board.view().scene, { ...first, width: 3, height: 7 });
+  assert.equal(board.handle({ expect: pending, scene: first }).applied, false);
+  assert.deepEqual(history.steps.map(s => s.visual.width), [2, 3]);
+  history.move(-1);
+  board.adjustWidth(4);
+  assert.deepEqual(board.view().scene, first);
+  board.ask();
+  board.adjustWidth(4);
+  assert.deepEqual(board.view().scene, { ...first, width: 4, height: 6 });
+  assert.deepEqual(history.steps.map(s => s.visual.width), [2, 3, 2, 4]);
 });

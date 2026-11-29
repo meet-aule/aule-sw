@@ -50,7 +50,7 @@ class Screen:
             self.scene = request["scene"]
             self.point_at(self.point if request["keepPoint"] else None)
         view = {"scene": self.scene, "point": self.point, "revision": self.revision}
-        return json.dumps({"applied": accepted, "view": view, "diagrams": True})
+        return json.dumps({"applied": accepted, "view": view, "diagrams": True, "perimeter": True})
 
 
 async def test_draw_label_mark_and_erase_on_the_same_acknowledged_diagram():
@@ -523,6 +523,51 @@ async def test_a_spoken_pizza_example_is_drawn_before_the_voice(phrase, count):
     async for chunk in tutor._said(speech(), [], lambda *args: None):
         assert chunk == phrase and screen.actions == 1
     assert screen.actions == 1
+
+
+@pytest.mark.parametrize("language,width,height,unit", [("es", 2, 8, "m"), ("en", 13, 3, "cm")])
+async def test_an_equal_perimeter_comparison_follows_the_learners_dimensions(
+    language, width, height, unit
+):
+    screen = Screen()
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(*[ALLOW] * 7),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    assert await hear(tutor, Session(), "A rectangle")
+    step = {"action": "compare_rectangles", "width": width, "height": height, "unit": unit}
+    show = tool(tutor, "show")
+    await show({"kind": "board_step", "change": step})
+    assert screen.scene == {
+        "kind": "perimeter",
+        "startWidth": width,
+        "startHeight": height,
+        "width": width,
+        "height": height,
+        "unit": unit,
+    }
+    screen.scene = {**screen.scene, "width": width + 1, "height": height - 1}
+    screen.point_at(None)
+    assert await hear(tutor, Session(), "I moved the width")
+    assert f"Current learner design {width + 1} × {height - 1} {unit}" in tutor._prompt().notes
+    assert f"Original dimensions {width} × {height} {unit}" in tutor._prompt().notes
+    assert f"fixed perimeter of {2 * (width + height)} {unit}" in tutor._prompt().notes
+    await show({"kind": "board_step", "change": step})
+    assert screen.scene["width"] == width + 1
+
+
+def test_a_comparison_requires_a_capable_peer_and_the_same_perimeter():
+    step = LESSONS["equal_perimeters"][0]["step"]
+    with pytest.raises(ValueError):
+        board.View(str(uuid4()), None, None).advance(step)
+    scene = LESSONS["equal_perimeters"][0]["scene"]
+    view = {"revision": str(uuid4()), "point": None, "scene": scene}
+    assert board.View.read(view, perimeter=True)
+    for invalid in [{"width": 0, "height": 10}, {"height": 4}, {"unit": "km"}, {"width": 51}]:
+        assert board.View.read({**view, "scene": {**scene, **invalid}}, perimeter=True) is None
+    assert board.View.read({**view, "point": "r1c1"}, perimeter=True) is None
 
 
 def test_garden_view_reads_only_consistent_measurements_in_metres():

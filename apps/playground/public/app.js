@@ -1045,6 +1045,8 @@ function renderBoardFrame(frame, reviewing, drawing) {
   if (!adjust.hidden) {
     const { min, max } = perimeterWidths(visual);
     const slider = $("board-width"), value = `${visual.width} ${visual.unit}`;
+    adjust.lang = sessionLanguage();
+    adjust.querySelector("span").textContent = wordsIn(adjust.lang, "session.board_width");
     slider.min = min;
     slider.max = max;
     slider.value = visual.width;
@@ -2158,7 +2160,7 @@ function teardown({ quiet = false } = {}) {
   leaving.disconnect();
   forgetVoice();
   $("audio").replaceChildren();
-  $("board").replaceChildren();
+  $("board-drawing").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
   lastExercise = null;

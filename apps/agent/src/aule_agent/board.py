@@ -29,7 +29,10 @@ RULE = (
 TOOL_HELP = (
     ' Interactive example: {"kind":"board_step","change":{"action":"start_bars",'
     '"numerator":1,"denominator":2}} draws the first row. add_bar takes the same numbers. '
-    "start_rectangle takes width and height in cm. mark takes part: top, right, bottom, left, "
+    "start_rectangle takes width and height in cm. For an exercise asking the learner to change "
+    "a rectangle's dimensions while keeping its perimeter, use compare_rectangles with the "
+    "exercise's original width, height and unit (cm or m). The learner adjusts the second design. "
+    "mark takes part: top, right, bottom, left, "
     "or r2c3 for row 2 cell 3 counting from the left. On a screen that supports diagrams, "
     'draw related items in one step with {"action":"draw","items":[{"part":"d1","shape":"arrow",'
     '"points":[[10,50],[70,50]]}]}. Coordinates are percentages from top left. Use two points '
@@ -135,7 +138,7 @@ def validator(name: str) -> Draft202012Validator:
 
 
 def has_part(scene: dict | None, part: str) -> bool:
-    if not scene or scene["kind"] == "garden":
+    if not scene or scene["kind"] in ("garden", "perimeter"):
         return False
     if scene["kind"] == "rectangle":
         return part in ("top", "right", "bottom", "left")
@@ -155,19 +158,35 @@ class View:
     point: str | None
     diagrams: bool = False
     confirmed_labels: tuple[tuple[str, str], ...] = ()
+    perimeter: bool = False
 
     @classmethod
     def acknowledged(cls, result: dict, *, labels: tuple[tuple[str, str], ...] = ()) -> View | None:
-        return cls.read(result.get("view"), diagrams=result.get("diagrams") is True, labels=labels)
+        return cls.read(
+            result.get("view"),
+            diagrams=result.get("diagrams") is True,
+            perimeter=result.get("perimeter") is True,
+            labels=labels,
+        )
 
     @classmethod
     def read(
-        cls, raw: object, *, diagrams: bool = False, labels: tuple[tuple[str, str], ...] = ()
+        cls,
+        raw: object,
+        *,
+        diagrams: bool = False,
+        perimeter: bool = False,
+        labels: tuple[tuple[str, str], ...] = (),
     ) -> View | None:
         if not isinstance(raw, dict) or not validator("view").is_valid(raw):
             return None
         scene, point = raw["scene"], raw["point"]
         if scene:
+            if scene["kind"] == "perimeter" and (
+                not perimeter
+                or scene["width"] + scene["height"] != scene["startWidth"] + scene["startHeight"]
+            ):
+                return None
             if scene["kind"] == "diagram":
                 parts = [item["part"] for item in scene["items"]]
                 if not diagrams or len(set(parts)) != len(parts):
@@ -183,7 +202,7 @@ class View:
                 return None
         if point and not has_part(scene, point):
             return None
-        return cls(raw["revision"], scene, point, diagrams, labels)
+        return cls(raw["revision"], scene, point, diagrams, labels, perimeter)
 
     @property
     def note(self) -> str:
@@ -191,10 +210,20 @@ class View:
 
     def describe(self, *, explain: bool) -> str:
         if self.scene is None:
-            return "Interactive board available. No progressive drawing is visible." + (
-                " Drawing diagrams is supported." if self.diagrams else ""
+            return (
+                "Interactive board available. No progressive drawing is visible."
+                + (" Drawing diagrams is supported." if self.diagrams else "")
+                + (" Equal-perimeter comparisons are supported." if self.perimeter else "")
             )
         scene = self.scene
+        if scene["kind"] == "perimeter":
+            unit = scene["unit"]
+            perimeter = 2 * (scene["startWidth"] + scene["startHeight"])
+            return (
+                f"Two rectangles with a fixed perimeter of {perimeter} {unit}. "
+                f"Original dimensions {scene['startWidth']} × {scene['startHeight']} {unit}. "
+                f"Current learner design {scene['width']} × {scene['height']} {unit}."
+            )
         if scene["kind"] == "diagram":
             # Identifiers, shapes and coordinates are validated before reaching the prompt.
             # Only label text previously authored, moderated and acknowledged in this room
@@ -336,6 +365,25 @@ class View:
         if not isinstance(step, dict) or not validator("step").is_valid(step):
             raise ValueError("Use an action with its required numbers or the visible part to mark.")
         action = step["action"]
+        if action == "compare_rectangles":
+            if not self.perimeter:
+                raise ValueError("This screen cannot adjust rectangles. Use a static visual.")
+            width, height, unit = step["width"], step["height"], step["unit"]
+            if (
+                self.scene
+                and self.scene["kind"] == "perimeter"
+                and (self.scene["startWidth"], self.scene["startHeight"], self.scene["unit"])
+                == (width, height, unit)
+            ):
+                return self.scene
+            return {
+                "kind": "perimeter",
+                "startWidth": width,
+                "startHeight": height,
+                "width": width,
+                "height": height,
+                "unit": unit,
+            }
         if action in ("draw", "erase"):
             if not self.diagrams:
                 raise ValueError("This screen cannot draw diagram items. Use an ordinary visual.")
