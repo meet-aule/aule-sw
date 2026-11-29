@@ -216,6 +216,12 @@ importers:
         specifier: ^5.9.0
         version: 5.9.3
 
+  apps/playground/evals/board:
+    dependencies:
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
+
   contracts:
     devDependencies:
       ajv:
@@ -299,6 +305,11 @@ packages:
   machina@7.0.1:
     resolution: {integrity: sha512-0Xkgs8NeBvO2hW6bjJT8ewLWrMfh1haMPstaghpASWjXkLjRhtDiaJG1Kb7mslaOHxZYxpH7PIjpmirRVYbMMA==}
     engines: {node: '>=22.22'}
+
+  playwright-core@1.65.1:
+    resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   require-from-string@2.0.2:
     resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
@@ -411,6 +422,8 @@ snapshots:
   loglevel@1.9.2: {}
 
   machina@7.0.1: {}
+
+  playwright-core@1.65.1: {}
 
   require-from-string@2.0.2: {}
 

@@ -1,0 +1,20 @@
+// Runs in the browser via Playwright. Return only the state needed by the scorer.
+export function readTurn(prompt) {
+  const rows = [...document.querySelectorAll('#transcript li')];
+  const index = rows.findLastIndex(r => r.dataset.who === 'you' && r.textContent === prompt);
+  const reply = index >= 0 && rows.slice(index + 1).some(r => r.dataset.who === 'tutor' && r.textContent.trim());
+  const lines = [];
+  for (const [group, svg] of [...document.querySelectorAll('#board svg')].entries()) {
+    for (const t of svg.querySelectorAll('text')) {
+      if (!t.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !t.getBoundingClientRect().width) continue;
+      const i = t.textContent.search(/\S/);
+      if (i < 0 || t.firstChild?.nodeType !== Node.TEXT_NODE || i >= t.firstChild.length) continue;
+      const range = document.createRange();
+      range.setStart(t.firstChild, i);
+      range.setEnd(t.firstChild, i + 1);
+      const glyph = range.getBoundingClientRect();
+      if (glyph.width > 0) lines.push({text:t.textContent, x:glyph.x, y:glyph.y, charWidth:glyph.width, group});
+    }
+  }
+  return {reply, lines};
+}
