@@ -14,7 +14,7 @@ fn setup(goal: Goal) -> Setup {
         today: NaiveDate::from_ymd_opt(2026, 11, 14).unwrap(),
         goal,
         due: NaiveDate::from_ymd_opt(2026, 11, 19),
-        start: Start { minutes: 90, kept: Kept::default(), minute: Some(16 * 60) },
+        start: Start { minutes: 90, planned_minutes: None, kept: Kept::default(), minute: Some(16 * 60) },
     }
 }
 
@@ -1273,10 +1273,19 @@ fn length_and_breaks(minutes: u32) -> (u64, usize, bool) {
 }
 
 #[test]
+fn primary_engine_uses_the_saved_target_and_extension_even_for_short_lessons() {
+    for (planned, limit) in [(1, 1), (12, 16), (75, 90)] {
+        let config = settings(limit, Some(planned));
+        assert_eq!((config.sesion_recomendada_min, config.sesion_maxima_min), (planned, limit));
+        assert!(config.sesion_minima_min <= planned);
+    }
+}
+
+#[test]
 fn the_engines_session_is_as_long_as_the_platforms() {
     // Inside what the engine's rules allow: 30 minutes to an hour and a half.
     for (platform, engine) in [(1, 30), (20, 30), (30, 30), (45, 45), (60, 60), (90, 90), (120, 90)] {
-        let settings = settings(platform);
+        let settings = settings(platform, None);
         assert_eq!(settings.sesion_maxima_min, engine, "{platform}");
         assert!(settings.sesion_recomendada_min <= settings.sesion_maxima_min);
     }

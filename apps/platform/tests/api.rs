@@ -4915,6 +4915,64 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let path = "/v1/admin/settings/primary-pace";
+    let change = |plan, extra| Some(json!({ "planned_minutes": plan, "extra_minutes": extra }));
+    assert_eq!(app.admin(Method::PUT, path, change(14, 4)).await.0, StatusCode::OK);
+    let (first, token) = engine_session(&app, &child, fractions("homework")).await;
+    let id = first["session_id"].as_str().unwrap();
+    let status_path = format!("/v1/sessions/{id}");
+    assert_eq!(first["expiresInSeconds"], 18 * 60);
+    assert_eq!(first["optionalSeconds"], 4 * 60);
+
+    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(app.admin(Method::PUT, path, change(9, 0)).await.0, StatusCode::OK);
+    let state = app.admin(Method::GET, &status_path, None).await.1;
+    assert!(state["can_resume"].as_bool().unwrap());
+    assert!((17 * 60..=18 * 60).contains(&state["remaining_seconds"].as_i64().unwrap()));
+    assert_eq!(app.dispatched(&first)["primary_pace"], json!({"planned_minutes":14, "limit_minutes":18}));
+    let stored: (i32, i32, Value) = sqlx::query_as(
+        "select planned_minutes, limit_minutes, engine_start from sessions where id = $1::uuid",
+    )
+    .bind(id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!((stored.0, stored.1), (14, 18));
+    assert_eq!(stored.2["planned_minutes"], 14);
+    assert_eq!(stored.2["minutes"], 18);
+
+    let (next, _) = engine_session(&app, &child, fractions("homework")).await;
+    assert_eq!(app.dispatched(&next)["primary_pace"], json!({"planned_minutes":9, "limit_minutes":9}));
+    assert_eq!(next["expiresInSeconds"], 9 * 60);
+    assert_eq!(next["optionalSeconds"], 0);
+
+    // Secondary, unknown-grade and operator rooms continue to follow their deployment setting.
+    for grade in [Some("S2"), None] {
+        sqlx::query("update children set grade = $1 where id = $2::uuid")
+            .bind(grade)
+            .bind(&child)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+        let (room, _) = engine_session(&app, &child, fractions("homework")).await;
+        assert!(app.dispatched(&room)["primary_pace"].is_null());
+        assert_eq!(room["expiresInSeconds"], app.state.config.session_minutes * 60);
+    }
+    // Legacy rooms, created before migration 0028, still use the deployment deadline.
+    sqlx::query("update sessions set planned_minutes = null, limit_minutes = null where id = $1::uuid")
+        .bind(id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let legacy = app.admin(Method::GET, &status_path, None).await.1;
+    assert!((19 * 60..=20 * 60).contains(&legacy["remaining_seconds"].as_i64().unwrap()));
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_room_livekit_cannot_open_is_no_session(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
