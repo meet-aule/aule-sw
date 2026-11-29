@@ -27,17 +27,27 @@ the platform update. Missing days show a dash. These are operation totals;
 the separate weekly cohorts show unique families, those with a student
 profile, and those reaching a ten-minute tutoring session across sign-in methods.
 
+The fraction follow-up tracks each student's first exercise graded by the fraction
+engine in the displayed weeks. Among students whose nine-day window has ended,
+the panel shows follow-up coverage and the share of assessed students who earned
+full credit on the first new, open-response exercise for that skill in another
+session, 6 to <9 days after the initial attempt. A new bank ID means no earlier
+graded attempt for that student. The panel shows missing and pending follow-ups
+separately. This observational rate measures documented performance in the bank
+and cannot attribute a change in learning to the tutor.
+
 ## Routes
 
 | Method | Path | Needs | What it does |
 |---|---|---|---|
 | GET, HEAD | `/` | nothing | «Resumen»: the panel moved from the playground, less its families table: the 14 days, the pilot, how many families |
+| GET, HEAD | `/tutoring` | nothing | «Tutorías»: planned primary-school minutes and optional extra time |
 | GET, HEAD | `/live` | nothing | «En vivo»: who is in a session now, and whether a deploy can go |
 | GET, HEAD | `/families` | nothing | «Familias»: the families, with search and filters |
 | GET, HEAD | `/family?id=<uuid>` | nothing | One family's page |
 | GET, HEAD | `/passkeys` | nothing | «Passkeys»: the team member's own, to create and delete |
 | GET, HEAD | `/signin` | nothing | The sign-in page |
-| GET, HEAD | `/style.css`, `/admin.js`, `/live.js`, `/families.js`, `/family.js`, `/passkeys.js`, `/credential.js`, `/common.js`, `/labels.js`, `/pilot.js`, `/signin.js`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's) |
+| GET, HEAD | `/style.css`, `/admin.js`, `/tutoring.js`, `/live.js`, `/families.js`, `/family.js`, `/passkeys.js`, `/credential.js`, `/common.js`, `/labels.js`, `/pilot.js`, `/signin.js`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's) |
 | GET, HEAD | `/healthz` | nothing | `{"ok":true,"version":"0.0.1","commit":"abc123456789"}` |
 | GET, HEAD | `/robots.txt` | nothing | Disallows everything |
 | POST | `/api/signin/start` | the write rules | `{email}`: a code by mail, for a team address only. Always `202 {"sent":true}` |
@@ -45,6 +55,8 @@ profile, and those reaching a ten-minute tutoring session across sign-in methods
 | POST | `/api/signin/passkey/start` | the write rules | The platform's `POST /v1/auth/team/passkey/options`: `200 {publicKey}` for the browser's picker, the same for everyone, and the ceremony in its own cookie |
 | POST | `/api/signin/passkey/finish` | the write rules, 16 KB | `{credential}`: the platform's `POST /v1/auth/team/passkey/verify`, with the ceremony from its cookie. `200 {"signed_in":true}` and the cookie, or `403 {"error":"passkey_failed"}`; the ceremony's cookie is cleared whatever the answer |
 | POST | `/api/signout` | the write rules | Ends the session, with or without one: `200 {"signed_in":false}` |
+| GET | `/api/settings/primary-pace` | a session | The platform’s effective primary-school timing and deployment ceiling in minutes |
+| POST | `/api/settings/primary-pace/save` | a session, the write rules | Forwards `planned_minutes` and `extra_minutes` to `PUT /v1/admin/settings/primary-pace`. Zero extra minutes disables the extension. The setting applies to future sessions. |
 | GET | `/api/build` | a session | `{admin: {version, commit}, platform: {version, commit}}` |
 | GET | `/api/metrics/daily` | a session | The platform's `GET /v1/metrics/daily?days=14` |
 | GET | `/api/metrics/weekly` | a session | The platform's `GET /v1/metrics/weekly?weeks=12` |
@@ -73,6 +85,18 @@ refusals come back in the console's words, never in the platform's: 400, 404,
 **No redirects.** No answer carries a `Location`. A page's script sends a
 signed-out visitor to the fixed path `/signin`, and a sign-in goes to `/`; no
 address to go back to is ever taken from a request.
+
+## Paid family costs
+
+The overview also reports median and 90th-percentile estimated USD service cost
+per paying family over the last 30 days. Each family with an approved tutoring
+payment linked to a paid entitlement overlapping the window counts once. The
+sample includes only families whose child sessions started in paid time and
+all have final agent usage and a completed review. A family with no sessions
+in paid time contributes zero. Coverage reports all eligible families, inactive
+families, and measured sessions out of those started. Estimates apply the
+existing daily list rates to recorded usage. Infrastructure and unrecorded
+provider charges are outside this measure.
 
 ## En vivo
 

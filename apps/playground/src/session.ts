@@ -16,6 +16,8 @@ export type Session = {
   room: string;
   agentName: string;
   expiresInSeconds: number;
+  /** Part of the ceiling available only if the pupil asks to finish the exercise. */
+  optionalSeconds?: number;
   engine?: boolean;
 };
 

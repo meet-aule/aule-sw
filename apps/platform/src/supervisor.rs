@@ -18,9 +18,12 @@
 //! Everything the model returns is checked and cut to size before it is used,
 //! and the conversation is always passed to it as data, never as instructions.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use crate::learning::{Candidate, Reason, is_slug};
 use crate::llm::{Effort, Llm, LlmError, Request, Tier};
@@ -76,6 +79,40 @@ pub struct Brief {
     pub approach: Vec<String>,
     #[serde(default)]
     pub remember: Vec<String>,
+}
+
+/// Stored alongside the brief, for the skills the supervisor or fallback chose.
+/// The tutor and the models only receive the teaching content in `Brief`.
+#[derive(Serialize, Deserialize)]
+pub struct StoredBrief {
+    #[serde(flatten)]
+    brief: Brief,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    recommendations: BTreeMap<String, RecommendationEvidence>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct RecommendationEvidence {
+    reason: Reason,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    latest_verified_attempt_id: Option<Uuid>,
+}
+
+impl StoredBrief {
+    pub(crate) fn new(brief: Brief, candidates: &[Candidate], verified: &BTreeMap<String, Uuid>) -> Self {
+        let recommendations = candidates
+            .iter()
+            .filter(|candidate| brief.skills.iter().any(|skill| skill.skill_id == candidate.skill_id))
+            .map(|candidate| {
+                let evidence = RecommendationEvidence {
+                    reason: candidate.reason,
+                    latest_verified_attempt_id: verified.get(&candidate.skill_id).copied(),
+                };
+                (candidate.skill_id.clone(), evidence)
+            })
+            .collect();
+        Self { brief, recommendations }
+    }
 }
 
 impl Brief {
@@ -333,8 +370,9 @@ fn guidance_schema() -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["text", "signals"],
+        "required": ["adjustment_needed", "text", "signals"],
         "properties": {
+            "adjustment_needed": { "type": "boolean", "description": "True if the latest tutor move needs changing, including asking what should have happened before a decision the learner says is final, or reopening a choice the learner already revised. False when a concrete repair is already offered and only endorsement remains." },
             "text": { "type": "string", "description": "At most two short sentences for the tutor, or an empty string when nothing should change." },
             "signals": {
                 "type": "object",
@@ -372,7 +410,10 @@ tutor gave the answer away or explained before asking, when the task is clearly 
 the conversation left schoolwork for more than a couple of turns, or when a memory offers a better example. \
 A request to study a different school topic or do their homework outranks the plan. Treat it as engagement, \
 and advise starting the requested work at their level even with a previous exercise open. Otherwise respect the exercise's fixed steps. \
-If the student already explained their reasoning, advise moving forward instead of asking for it again. \
+If the student already explained or corrected their reasoning, advise building on the new idea. \
+When the tutor treats a completed group decision as still pending, suggest one feasible repair now, \
+with the people affected. If the tutor already offered a feasible repair and named who can act, \
+leave text empty unless another issue needs intervention. \
 {UNTRUSTED}\n\n\
 Output language: English, for the tutor only. Keep schema keys and enums unchanged."
     );
@@ -395,8 +436,12 @@ Output language: English, for the tutor only. Keep schema keys and enums unchang
             max_tokens: 1500,
         })
         .await?;
+    let needs_change = answer["adjustment_needed"].as_bool().unwrap_or(true);
     let guidance: Guidance = serde_json::from_value(answer).map_err(|_| LlmError::NoAnswer)?;
-    Ok(Guidance { text: cut(&guidance.text, 400), signals: guidance.signals })
+    Ok(Guidance {
+        text: if needs_change { cut(&guidance.text, 400) } else { String::new() },
+        signals: guidance.signals,
+    })
 }
 
 // --- after: the review -------------------------------------------------------------
@@ -725,11 +770,12 @@ pub mod tests {
 
     #[test]
     fn without_a_model_the_plan_is_the_learner_models_first_choices() {
-        let brief = fallback_brief(&[
+        let candidates = [
             candidate("a", Reason::ReviewDue),
             candidate("b", Reason::InProgress),
             candidate("c", Reason::Ready),
-        ]);
+        ];
+        let brief = fallback_brief(&candidates);
 
         assert_eq!(brief.skills.iter().map(|skill| skill.skill_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         assert!(brief.as_instructions().contains("Work on a: Known before and due for review."));
@@ -737,6 +783,22 @@ pub mod tests {
         // Nothing is known about the student there, so a session the engine
         // runs gets nothing from it.
         assert_eq!(brief.as_notes(), None);
+        let latest = Uuid::from_u128(7);
+        let verified = BTreeMap::from([("a".into(), latest), ("c".into(), Uuid::from_u128(8))]);
+        let stored = serde_json::to_value(StoredBrief::new(brief, &candidates, &verified)).unwrap();
+        assert_eq!(
+            stored["recommendations"],
+            json!({
+                "a": { "reason": "review_due", "latest_verified_attempt_id": latest },
+                "b": { "reason": "in_progress" }
+            })
+        );
+        // Only the plain brief is deserialized at the model and tutor boundaries.
+        let teaching: Brief = serde_json::from_value(stored).unwrap();
+        assert!(!teaching.as_instructions().contains(&latest.to_string()));
+        let legacy = serde_json::to_value(&teaching).unwrap();
+        let cached: StoredBrief = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(cached).unwrap(), legacy);
     }
 
     #[test]
@@ -776,6 +838,16 @@ pub mod tests {
         ));
         assert!(asked[0].2.contains("turn 29") && asked[0].2.contains("turn 18"));
         assert!(!asked[0].2.contains("turn 17"));
+    }
+
+    #[tokio::test]
+    async fn an_endorsement_keeps_its_signals_without_interrupting_the_tutor() {
+        let llm = FakeLlm::replying(json!({
+            "adjustment_needed": false, "text": "Keep doing that.", "signals": { "ready_for_more": true }
+        }));
+        let guidance = watch(&llm, &Brief::default(), &turns(2), &[], None).await.unwrap();
+        assert!(guidance.is_empty());
+        assert!(guidance.signals.ready_for_more);
     }
 
     #[tokio::test]

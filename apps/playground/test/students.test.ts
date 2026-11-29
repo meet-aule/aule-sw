@@ -89,6 +89,9 @@ const platform = createServer(async (request, response) => {
       memories: [{ id: MEMORY, kind: "preference", content: "Le gusta el fútbol.", created_at: "2026-11-15T10:00:00Z" }],
     });
   }
+  if (path === `/v1/children/${LIAM}/memories?limit=20&groups=true&before=older%2Bpage`) {
+    return answer(200, { memories: [{ id: MEMORY, content: "Un recuerdo anterior." }], next: null });
+  }
   if (path === `/v1/children/${LIAM}/reviews`) {
     if (failReviews) return answer(503, { error: { message: "unavailable" } });
     return answer(200, {
@@ -409,6 +412,16 @@ test("what is kept about a student is short enough to read, and one memory can b
     auth: `Bearer ${TOKEN}`,
     body: null,
   });
+});
+
+test("older memories use the guardian's cookie and do not depend on reviews", async () => {
+  const body = { student_id: LIAM, before: "older+page" };
+  assert.equal((await post("student/memories", body, null)).status, 401);
+  assert.equal((await post("student/memories", { ...body, before: {} })).status, 400);
+  const page = await post("student/memories", body);
+  assert.deepEqual(await page.json(), { memories: [{ id: MEMORY, text: "Un recuerdo anterior." }] });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].auth, `Bearer ${TOKEN}`);
 });
 
 test("a student's latest sessions are facts the page can show, and nothing else the platform sent", async () => {

@@ -48,6 +48,7 @@ from . import answers, asking, board, choices, closing, comparison, drill, farew
 from .greetings import greeting as written_greeting
 from .homework import Reading
 from .observability import TURN, new_turn
+from .pace import requests_extension
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
 from .providers import EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, MEANWHILE, REPLIES, reply
@@ -192,7 +193,8 @@ class _Turn:
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
-    request_code: bool = False
+    request_display: bool = False
+    written_rectangle: tuple[int, int, str] | None = None
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1027,6 +1029,7 @@ class Tutor(Agent):
         # The student's turn now. Before the first nothing was stopped.
         self._turn = _Turn(passed=True)
         self._board = board_exchange
+        self._diagram_labels: tuple[tuple[str, str], ...] = ()
         # The open exercise the tutor stepped off with a pose the checker did not
         # take (not arithmetic it can check, or a call that failed): the tutor
         # asks something else, and the exercise stays open behind it.
@@ -1233,6 +1236,7 @@ class Tutor(Agent):
         # model cannot answer any more; set by the worker, which owns the
         # session's pace and its platform.
         self.on_goodbye: Callable[[], None] | None = None
+        self.accept_extension: Callable[[str], bool] | None = None
         self.on_unavailable: Callable[[], None] | None = None
         # What hears that the student finished a turn, spoken or typed, before
         # anything is decided about it: the pace counts it as their being
@@ -1244,6 +1248,18 @@ class Tutor(Agent):
         if self.on_goodbye is None or not farewell.said_goodbye(text):
             return False
         self.on_goodbye()
+        return True
+
+    async def _session_choice(self, text: str) -> bool:
+        if self._goodbye(text):
+            return True
+        if self.accept_extension is None or not self.accept_extension(text):
+            return False
+        await self.session.say(
+            reply("primary_finish_exercise", self._language),
+            add_to_chat_ctx=True,
+            allow_interruptions=True,
+        )
         return True
 
     @property
@@ -1274,7 +1290,7 @@ class Tutor(Agent):
             if turn is self._turn and not turn.board_interrupted:
                 turn.board_read = True
                 turn.board_legacy = result.get("unsupported") is True
-                turn.view = board.View.read(result.get("view"))
+                turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
 
     def board_interrupted(self) -> None:
         if self._board:
@@ -1288,7 +1304,7 @@ class Tutor(Agent):
         if code:
             logger.info("code board sent", extra={"turn": TURN.get()})
         result = await board.exchange(self._board, {"expect": revision, "replace": visual})
-        turn.view = board.View.read(result.get("view"))
+        turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
         applied = result.get("applied") is True and turn.view is not None
         if code:
             applied = applied and turn.view is not None and turn.view.revision != revision
@@ -1296,32 +1312,6 @@ class Tutor(Agent):
                 "code board acknowledgement", extra={"turn": TURN.get(), "applied": applied}
             )
         return applied
-
-    async def _illustrate_pizza(self, turn: _Turn, count: int) -> None:
-        view = turn.view
-        if (
-            not view
-            or turn is not self._turn
-            or not turn.passed
-            or turn.board_interrupted
-            or turn.board_used
-        ):
-            return
-        scene = view.scene
-        if scene and scene["kind"] == "circles" and any(d == count for _, d in scene["rows"]):
-            return
-        turn.board_used = True
-        drawing = {"kind": "circles", "rows": [[0, count]]}
-        if not (await self._gates.spoken(board.View(view.revision, drawing, None).note)).allowed:
-            return
-        if turn is self._turn and not turn.board_interrupted:
-            await self._replace_board(
-                turn,
-                {
-                    "kind": "fraction_circle",
-                    "fractions": [{"numerator": 0, "denominator": count, "labelled": False}],
-                },
-            )
 
     async def _board_step(self, turn: _Turn, arguments: dict[str, object]) -> str:
         wait = "Keep the visible drawing. Ask one question and wait for the learner."
@@ -1336,12 +1326,17 @@ class Tutor(Agent):
             return "Use only kind and change."
         step = arguments["change"]
         try:
-            scene = view.advance(step)
+            scene = view.advance(step, written=turn.written_rectangle)
         except ValueError as error:
             return str(error)
         # Reserve before yielding: LiveKit can run two tool calls concurrently.
         turn.board_used = True
-        if not (await self._gates.spoken(board.View(view.revision, scene, None).note)).allowed:
+        visible = board.View(view.revision, scene, None).note
+        if scene["kind"] == "diagram":
+            visible += "\n" + "\n".join(
+                item["label"] for item in scene["items"] if item["shape"] == "text"
+            )
+        if not (await self._gates.spoken(visible)).allowed:
             return "Drawing withheld. Continue by voice."
         if turn is not self._turn or turn.board_interrupted:
             return wait
@@ -1354,7 +1349,7 @@ class Tutor(Agent):
                 "keepPoint": step["action"] in ("mark", "add_bar"),
             },
         )
-        turn.view = board.View.read(result.get("view"))
+        turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
         if turn is not self._turn or turn.board_interrupted:
             return wait
         if not turn.view:
@@ -1365,6 +1360,14 @@ class Tutor(Agent):
             or turn.view.scene != scene
         ):
             return f"Drawing changed before this step. {turn.view.note} {wait}"
+        if step["action"] == "draw":
+            # Reviewed steps can refer to an earlier label. Keep only recently confirmed
+            # labels for this room, including ones since erased from the live surface.
+            authored = [
+                (item["part"], item["label"]) for item in step["items"] if item["shape"] == "text"
+            ]
+            self._diagram_labels = tuple(dict.fromkeys((*self._diagram_labels, *authored)))[-64:]
+            turn.view = replace(turn.view, confirmed_labels=self._diagram_labels)
         self._drew = True
         return f"{turn.view.note} {wait}"
 
@@ -1392,11 +1395,13 @@ class Tutor(Agent):
         leaves the turn as before.
         """
         turn.passed = True
-        turn.request_code = bool(
+        if turn.view and turn.view.perimeter:
+            turn.written_rectangle = board.written_rectangle(words)
+        turn.request_display = bool(
             turn.view
             and turn.board_help == "explain"
             and (self._checker is None or self._checker.exercise is None)
-            and board.requests_code(words)
+            and board.requests_display(words)
         )
         if turn.view and turn.board_help != "off":
             turn.board_reply = turn.view.reference_reply(
@@ -1878,7 +1883,7 @@ class Tutor(Agent):
             if self._given_up:
                 # The model cannot answer any more and the session is closing.
                 raise StopResponse()
-            if self._goodbye(new_message.text_content or ""):
+            if await self._session_choice(new_message.text_content or ""):
                 raise StopResponse()
             await self._read_board(turn)
             if await self._scripted(new_message.text_content or ""):
@@ -1937,7 +1942,7 @@ class Tutor(Agent):
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
             return None
-        if self._goodbye(text):
+        if await self._session_choice(text):
             return None
         await self._read_board(turn)
         if await self._scripted(text):
@@ -2133,7 +2138,12 @@ class Tutor(Agent):
         self._drop_early_reply()
         if not self._asks_early or self._engine is not None or self._given_up:
             return
+        # A clear exit needs only the input gates and the fixed farewell.
+        if self.on_goodbye is not None and farewell.said_goodbye(new_message.text_content or ""):
+            return
         if self._checker is not None and self._checker.exercise is not None:
+            return
+        if self.accept_extension is not None and requests_extension(new_message.text_content or ""):
             return
         chat_ctx = turn_ctx.copy()
         chat_ctx.insert(new_message)
@@ -2373,14 +2383,14 @@ class Tutor(Agent):
                     if turn is self._turn and not turn.board_interrupted:
                         yield chunk
             return
-        if turn.request_code:
+        if turn.request_display:
             # Only the first step chooses the drawing tool. The next step can speak.
-            turn.request_code = False
+            turn.request_display = False
             if turn is self._turn and not turn.board_interrupted and not turn.board_used:
                 if any(tool.id == "show" for tool in tools) and (
                     model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto")
                 ):
-                    logger.info("code board selected", extra={"turn": TURN.get()})
+                    logger.info("requested board selected", extra={"turn": TURN.get()})
                     model_settings = ModelSettings(
                         tool_choice={"type": "function", "function": {"name": "show"}}
                     )
@@ -2506,15 +2516,6 @@ class Tutor(Agent):
         # activity is over and its rules ask the model for one.
         engine_goes_on = self._engine is not None and not self._script_over
         unclosed = self._unclosed if engine_goes_on else None
-        turn = self._turn_answered()
-        partition = None
-
-        def approved(written: str) -> None:
-            nonlocal partition
-            self._question_approved(written)
-            if turn.view and turn.board_help == "explain" and not turn.board_used:
-                partition = board.pizza_partition(written)
-
         if tools or self._gates.checks_spoken or unclosed is not None:
             # Buffering costs the time to the first word, so it is only paid
             # when there is a gate to wait for or a tool whose step must be
@@ -2527,16 +2528,13 @@ class Tutor(Agent):
                 took=took,
                 ahead=self._ahead,
                 tool_began=tool_began,
-                approved=approved,
+                approved=self._question_approved,
                 kept=unclosed,
             )
         started = time.monotonic()
         chars, called = 0, []
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             async for chunk in stream:
-                if partition is not None:
-                    count, partition = partition, None
-                    await self._illustrate_pizza(turn, count)
                 chars += len(_text_of(chunk))
                 delta = getattr(chunk, "delta", None)
                 called += [call.name for call in (delta.tool_calls if delta else None) or []]
