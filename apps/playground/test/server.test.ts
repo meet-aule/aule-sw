@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { connect, type AddressInfo } from "node:net";
 import { createServer, type Server } from "node:http";
 import { after, before, test } from "node:test";
@@ -105,6 +106,29 @@ test("the family guide is served in Spanish and in English as a page", async () 
     assert.match(page, /href="style\.css\?v=[0-9a-f]{12}"/);
     assert.doesNotMatch(page, /\{\{(version|commit)\}\}/);
   }
+});
+
+test("documentation has a public address, translated assets, deep links and a working visual example", async () => {
+  for (const path of ["/docs", "/docs/", "/playground/docs/"]) {
+    const response = await fetch(new URL(path + "?lang=en", base), { redirect: "manual" });
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get("location"), "/playground/docs?lang=en");
+  }
+  const response = await fetch(base + "/docs?lang=en");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const page = await response.text();
+  for (const names of ["docs.css", "docs.js", "language.js"]) {
+    const asset = page.match(new RegExp(`(?:href|src)="(${names.replace(".", "\\.")}\\?v=[0-9a-f]{12})"`));
+    assert.ok(asset, names);
+    assert.equal((await fetch(base + "/" + asset[1])).status, 200);
+  }
+  for (const [, id] of page.matchAll(/href="#([a-z-]+)"/g)) assert.ok(page.includes(`id="${id}"`), id);
+  const example = await readFile(new URL("../../../contracts/visuals/examples/fraction_bars.json", import.meta.url), "utf8");
+  const snippet = page.match(/<pre><code>([\s\S]+?)<\/code><\/pre>/);
+  assert.ok(snippet);
+  assert.deepEqual(JSON.parse(snippet[1]), JSON.parse(example));
 });
 
 test("the pictures of the old Andean page are gone, and the icons stay", async () => {
