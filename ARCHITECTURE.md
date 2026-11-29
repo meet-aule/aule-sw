@@ -34,6 +34,27 @@ The platform is one crate that runs as two processes, `serve` (the API) and `wor
 
 A store (checkout, subscriptions, invoices) is not part of this repository. It talks to the platform only through events such as `order.paid`, so you can run Aule without one.
 
+## Teaching boundaries
+
+Trace a learner's answer across the system to decide where a change belongs.
+
+| Responsibility | Owner | Boundary |
+| --- | --- | --- |
+| Curriculum and authored content | `curriculum/` and `engine/crates/contenido/` | Describe skills, prerequisites, tasks and hints. A new lesson that uses an existing interaction can reuse the same session flow and screen. |
+| Teaching and assessment rules | `engine/crates/aule-core/` for authored sessions, `apps/platform/src/practice/` for tutor-generated practice | Given the exercise, earlier attempts and the current answer, decide what happens next. Test these decisions with ordinary values, without a room, database or language model. |
+| Session coordination and evidence | `apps/platform/` | Authenticate the actor, load session state, call the appropriate rules and persist the outcome. A checked answer, a teacher's correction and a supervisor's inference have different meanings for the learner model. |
+| Conversation | `apps/agent/` | Interpret the learner's turn, run the safety checks and explain the next step. A change of voice or provider should leave the grading criteria intact. |
+| Learner and staff interfaces | `apps/playground/` and `apps/admin/` | Render the platform's data and send the user's actions back. The shared screen reports visible state through a [versioned contract](contracts/board/view.v1.schema.json). |
+
+The Rust platform imports the session engine. The engine receives its inputs from
+the caller and can run without the platform. Cross-process clients use the platform
+API and the [versioned messages](contracts/README.md). PostgreSQL, LiveKit and model
+providers are integrated at those boundaries.
+
+One boundary still needs work. A supervisor's review can currently contribute an
+attempt to the learner model. Keep the source of evidence explicit when changing
+that path, and test how each source affects the reported progress.
+
 ## How a session thinks
 
 Three things decide what happens in a session, and only one of them is in the conversation.

@@ -24,11 +24,11 @@ A tutor for children should not stop working when a company changes its plans. S
 
 ## How to design a lesson
 
-Start with something a learner should be able to do independently. For example, can
-they design a second rectangular garden with the same 20 m of fencing and explain
-why it works? A playground or a football pitch can use the same rectangle. A new
-story belongs in lesson content. A new representation earns its place when the
-learner needs to do or express something the existing ones cannot capture.
+Start with something a learner should be able to explain or do independently.
+A teacher can change the topic, wording or context through lesson content.
+Extend a representation when learners need a new way to reason or express an
+answer. The system-wide [teaching boundaries](ARCHITECTURE.md#teaching-boundaries)
+describe who owns progression, evidence, conversation and presentation.
 
 | Where a change belongs | What to design and check |
 | --- | --- |
