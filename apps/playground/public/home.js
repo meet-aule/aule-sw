@@ -186,31 +186,105 @@ function sayLines(item) {
   list.hidden = lines.length === 0;
 }
 
-// Disclosure navigation keeps ordinary Tab order for its links and for the forms inside.
+// The landing's mouse preview can be pinned with a click. Touch and keyboard
+// toggle the same native details; a payment return may also open it directly.
 const homeMenu = $("home-menu");
-homeMenu.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !homeMenu.open) return;
-  const disclosure = event.target.closest("details[open]");
-  if (!disclosure) return;
-  event.stopPropagation();
-  disclosure.open = false;
-  disclosure.querySelector("summary").focus();
+const menuToggle = $("home-menu-toggle");
+const menuPanel = homeMenu.querySelector("nav");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const canHover = matchMedia("(any-hover: hover)");
+let hoverPreview = false;
+let mouseInside = false;
+let leaveTimer;
+let menuAnimation;
+
+function settleMenu(open) {
+  clearTimeout(leaveTimer);
+  menuAnimation?.cancel();
+  menuAnimation = undefined;
+  menuPanel.inert = false;
+  homeMenu.open = open;
+  if (!open) {
+    hoverPreview = false;
+    for (const detail of homeMenu.querySelectorAll("details[open]")) detail.open = false;
+  }
+}
+
+function showMenu(open) {
+  clearTimeout(leaveTimer);
+  // Keep the panel rendered and inert throughout a close. A returning pointer
+  // can reverse that close starting from the currently visible position.
+  if (open === (homeMenu.open && !menuPanel.inert)) return;
+  if (reducedMotion.matches || typeof menuPanel.animate !== "function") {
+    settleMenu(open);
+    return;
+  }
+  const style = getComputedStyle(menuPanel);
+  const from = homeMenu.open ? { opacity: style.opacity, transform: style.transform }
+    : { opacity: 0, transform: "translateY(-6px)" };
+  menuAnimation?.cancel();
+  homeMenu.open = true;
+  menuPanel.inert = !open;
+  menuAnimation = menuPanel.animate([
+    from, { opacity: open ? 1 : 0, transform: open ? "translateY(0)" : "translateY(-6px)" },
+  ], { duration: open ? 480 : 280, easing: "cubic-bezier(0.22, 0.61, 0.36, 1)", fill: "both" });
+  menuAnimation.onfinish = () => settleMenu(open);
+}
+
+homeMenu.addEventListener("pointerenter", (event) => {
+  if (event.pointerType !== "mouse" || !canHover.matches) return;
+  mouseInside = true;
+  clearTimeout(leaveTimer);
+  if (!homeMenu.open || menuPanel.inert) {
+    hoverPreview = true;
+    showMenu(true);
+  }
 });
-$("home-docs").addEventListener("click", () => {
-  homeMenu.open = false;
-  $("home-menu-toggle").focus();
+homeMenu.addEventListener("pointerleave", (event) => {
+  if (event.pointerType !== "mouse") return;
+  mouseInside = false;
+  if (hoverPreview && !homeMenu.contains(document.activeElement)) leaveTimer = setTimeout(() => showMenu(false), 180);
+});
+menuToggle.addEventListener("click", (event) => {
+  event.preventDefault();
+  const pin = hoverPreview && event.detail > 0;
+  hoverPreview = false;
+  showMenu(pin || !homeMenu.open || menuPanel.inert);
+});
+homeMenu.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  const detail = event.target.closest("details[open]");
+  if (!detail || detail === homeMenu) return;
+  event.stopPropagation();
+  event.preventDefault();
+  detail.open = false;
+  detail.querySelector("summary").focus();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !homeMenu.open || menuPanel.inert) return;
+  event.preventDefault();
+  const returnFocus = mouseInside || homeMenu.contains(document.activeElement);
+  showMenu(false);
+  if (returnFocus) menuToggle.focus();
+});
+homeMenu.addEventListener("click", (event) => {
+  const link = event.target.closest("a[href]");
+  if (!link) return;
+  showMenu(false);
+  if (link.target === "_blank") menuToggle.focus();
 });
 homeMenu.addEventListener("focusout", (event) => {
-  if (event.relatedTarget && !homeMenu.contains(event.relatedTarget)) homeMenu.open = false;
+  if (!mouseInside && !homeMenu.contains(event.relatedTarget)) showMenu(false);
 });
-document.addEventListener("pointerdown", (event) => {
-  if (homeMenu.open && !homeMenu.contains(event.target)) homeMenu.open = false;
+function closeOutsideMenu(event) {
+  if (!homeMenu.contains(event.target)) showMenu(false);
+}
+document.addEventListener("pointerdown", closeOutsideMenu);
+document.addEventListener("focusin", closeOutsideMenu);
+reducedMotion.addEventListener("change", () => {
+  if (reducedMotion.matches && menuAnimation) settleMenu(!menuPanel.inert);
 });
-homeMenu.addEventListener("toggle", () => {
-  if (homeMenu.open) return;
-  for (const disclosure of homeMenu.querySelectorAll("details[open]")) disclosure.open = false;
-});
-onHide("home", () => { homeMenu.open = false; });
+onHide("home", () => { mouseInside = false; settleMenu(false); });
 
 function drawHome() {
   const account = getAccount();
