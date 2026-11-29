@@ -508,7 +508,16 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     let key = planning.inputs().key();
     let (brief, written) = plan_from(state, session_id, &planning).await;
     if written {
-        ahead::keep(&state.db, child.id, session_id, key, brief, use_memory, now).await?;
+        ahead::keep(
+            &state.db,
+            child.id,
+            session_id,
+            key,
+            brief,
+            use_memory.then_some(planning.memories.as_slice()),
+            now,
+        )
+        .await?;
     }
     Ok(())
 }

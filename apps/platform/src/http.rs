@@ -212,6 +212,7 @@ async fn record_correction(
 struct MemoryQuery {
     #[serde(default)]
     groups: bool,
+    before: Option<String>,
     #[serde(default)]
     query: String,
     #[serde(default)]
@@ -227,11 +228,21 @@ async fn child_memories(
 ) -> ApiResult<Json<Value>> {
     child_for(&state.db, &caller, child_id).await?;
     let limit = params.limit.unwrap_or(20).clamp(1, 100);
-    let memories = if params.groups && params.query.is_empty() {
-        memory::family_groups(&state.db, child_id, limit).await?
-    } else {
-        memory::recall(&state.db, state.embedder.as_deref(), child_id, &params.query, limit).await?
-    };
+    if params.groups && params.query.is_empty() {
+        let before = params
+            .before
+            .map(|cursor| {
+                cursor
+                    .split_once('~')
+                    .and_then(|(at, id)| Some((at.parse().ok()?, id.parse().ok()?)))
+                    .ok_or_else(|| ApiError::bad_request("invalid memory cursor"))
+            })
+            .transpose()?;
+        let page = memory::family_groups(&state.db, child_id, limit, before).await?;
+        return Ok(Json(json!(page)));
+    }
+    let memories =
+        memory::recall(&state.db, state.embedder.as_deref(), child_id, &params.query, limit).await?;
     Ok(Json(json!({ "memories": memories })))
 }
 

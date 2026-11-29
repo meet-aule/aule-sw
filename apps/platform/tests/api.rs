@@ -855,6 +855,11 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
     hold_session(&app, &child, &none).await;
     assert_eq!((briefs_asked(&app), app.count(kept).await), (2, 1));
 
+    let inputs = aule_platform::memory::latest(&app.state.db, child.parse().unwrap(), 8).await.unwrap();
+    let session = sqlx::query_scalar("select session_id from session_reviews where next_brief is not null")
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap();
     // A guardian deletes one memory: the plan may have it in it, and goes.
     let (_, memories) = app.admin(Method::GET, &format!("/v1/children/{child}/memories"), None).await;
     let one = memories["memories"][0]["id"].as_str().unwrap();
@@ -862,6 +867,20 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
         app.admin(Method::DELETE, &format!("/v1/children/{child}/memories/{one}"), None).await.0,
         StatusCode::NO_CONTENT
     );
+    assert_eq!(app.count(kept).await, 0);
+    // A plan already being written when the guardian deleted its source must
+    // not put that observation back on disk after the delete has committed.
+    aule_platform::ahead::keep(
+        &app.state.db,
+        child.parse().unwrap(),
+        session,
+        "stale".into(),
+        Default::default(),
+        Some(&inputs),
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
     assert_eq!(app.count(kept).await, 0);
     hold_session(&app, &child, &none).await;
     assert_eq!((briefs_asked(&app), app.count(kept).await), (4, 1), "planned at its start, and ahead again");
@@ -6307,11 +6326,57 @@ async fn daily_compaction_keeps_related_details_and_prunes_only_copies(pool: PgP
     }
     assert_eq!(app.count("select count(*) from jobs where kind='compact_memories'").await, 1);
     assert!(jobs::work_once(&app.state).await.unwrap());
-    let groups = family_groups(&app.state.db, id, 1).await.unwrap();
+    let groups = family_groups(&app.state.db, id, 1, None).await.unwrap().memories;
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].related_to, None);
     assert_eq!(groups[1].related_to, Some(groups[0].id));
     assert_eq!(latest(&app.state.db, id, 4).await.unwrap().len(), 1);
     assert!(aule_platform::memory::forget(&app.state.db, id, groups[0].id).await.unwrap());
     assert_eq!(latest(&app.state.db, id, 4).await.unwrap()[0].id, groups[1].id);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn guardian_can_reach_older_memory_groups_after_the_cursor_row_is_deleted(pool: PgPool) {
+    let app = app(pool.clone());
+    let child = app.child().await;
+    let id: uuid::Uuid = child.parse().unwrap();
+    let ids: Vec<uuid::Uuid> = (1..=5).map(uuid::Uuid::from_u128).collect();
+    for record in &ids {
+        sqlx::query("insert into memories(id, child_id, kind, content, created_at) values ($1,$2,'fact','Sample','2026-01-01T00:00:00Z')")
+            .bind(record).bind(id).execute(&pool).await.unwrap();
+    }
+    sqlx::query("update memories set related_to = $1 where id = $2")
+        .bind(ids[3])
+        .bind(ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let path = format!("/v1/children/{child}/memories?groups=true&limit=2");
+    let (status, first) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let found = |page: &Value| {
+        page["memories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().parse::<uuid::Uuid>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found(&first), [ids[4], ids[3], ids[0]]);
+    let mut url = reqwest::Url::parse(&format!("http://localhost{path}")).unwrap();
+    url.query_pairs_mut().append_pair("before", first["next"].as_str().unwrap());
+    let second_path = format!("{}?{}", url.path(), url.query().unwrap());
+    let other = app.sign_in("other-family@example.org", "Other").await;
+    assert_eq!(app.call(Method::GET, &second_path, Some(&other), None).await.0, StatusCode::NOT_FOUND);
+    let (_, last) = app.admin(Method::GET, &second_path, None).await;
+    assert_eq!(found(&last), [ids[2], ids[1]]);
+    assert!(last["next"].is_null());
+    assert_eq!(
+        app.admin(Method::DELETE, &format!("/v1/children/{child}/memories/{}", ids[3]), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, second) = app.admin(Method::GET, &second_path, None).await;
+    assert_eq!(found(&second), [ids[2], ids[1]]);
+    assert!(second["next"].is_string(), "the deleted root's related observation is now individually visible");
+    assert_eq!(app.admin(Method::GET, &format!("{path}&before=bad"), None).await.0, StatusCode::BAD_REQUEST);
 }
