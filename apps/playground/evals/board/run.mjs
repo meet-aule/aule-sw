@@ -4,10 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { readTurn } from './observe.mjs';
+import { personalSocial, plain, followsUp } from './personal-social.mjs';
 import { cases, matches } from './cases.mjs';
 
+const personal = process.argv.includes('--personal-social');
+const queue = personal ? personalSocial : cases;
 if (!process.argv.includes('--live')) {
-  console.log('Dry run. Cases:', cases.map(c => c.id).join(', '));
+  console.log('Dry run. Cases:', queue.map(c => c.id).join(', '));
   process.exit(0);
 }
 const env = process.env;
@@ -29,22 +32,36 @@ async function observe(page, turn) {
   let reply = false;
   let board = false;
   let sawBoardText = false;
+  let followUp = null;
+  let lastAnswer = '';
+  let changedAt = Date.now();
   do {
     const state = await page.evaluate(readTurn, turn.prompt);
     reply ||= state.reply;
     sawBoardText ||= state.lines.length > 0;
-    board = matches(state.lines, turn);
-    if (reply && board) break;
+    if (personal) {
+      const visible = plain(state.lines.map(line => line.text).join(' ')).replace(/\s+/g, ' ');
+      board = turn.labels ? turn.labels.every(label => visible.includes(plain(label))) : null;
+      followUp = turn.followUp ? followsUp(turn.followUp, state.answer) : null;
+      if (state.answer !== lastAnswer) {
+        lastAnswer = state.answer;
+        changedAt = Date.now();
+      }
+      if (reply && board !== false && followUp !== false && Date.now() - changedAt >= 3500) break;
+    } else {
+      board = matches(state.lines, turn);
+      if (reply && board) break;
+    }
     await page.waitForTimeout(500);
   } while (Date.now() < until);
-  return {reply, board, sawBoardText};
+  return personal ? {reply, board, sawBoardText, followUp} : {reply, board, sawBoardText};
 }
 const browser = await chromium.launch({
   executablePath: env.AULE_EVAL_BROWSER,
   args: ['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required'],
 });
 try {
-  for (const fixture of cases) {
+  for (const fixture of queue) {
     const result = {id: fixture.id, status:'error', turns:[], closed:false};
     results.push(result);
     let room, ctx, stage = 'provision';
@@ -74,7 +91,7 @@ try {
       await page.waitForTimeout(1200);
       stage = 'turn';
       for (const turn of fixture.turns) result.turns.push(await observe(page, turn));
-      result.status = result.turns.every(t => t.reply && t.board) ? 'pass' : 'fail';
+      result.status = result.turns.every(t => t.reply && t.board !== false && t.followUp !== false) ? 'pass' : 'fail';
     } catch { result.failedStage = stage; }
     finally {
       if (room) {
