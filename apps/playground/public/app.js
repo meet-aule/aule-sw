@@ -7,7 +7,6 @@
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.js";
 import { TOPIC as VISUAL_TOPIC, renderVisual } from "./visuals.js";
-import { gardenBoard } from "./garden.js";
 import { Board, BOARD_RPC, registerBoard } from "./board.js";
 import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, keyOf, restores } from "./choices.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
@@ -749,7 +748,6 @@ function presentCard(card) {
  * shows Aule again.
  */
 function boardToCard(card) {
-  garden.close();
   progressiveBoard?.reset();
   $("board").hidden = true;
   boardShows = null;
@@ -908,7 +906,6 @@ let lastExercise = null;
 // What the board shows: a drawing's kind, or null when empty.
 let boardShows = null;
 let progressiveBoard = null;
-const garden = gardenBoard($, sessionLanguage, () => progressiveBoard?.interrupt());
 $("board").addEventListener("click", event => progressiveBoard?.select(event));
 $("board").addEventListener("keydown", event => progressiveBoard?.select(event));
 
@@ -924,16 +921,9 @@ function draw(visual) {
 }
 
 function paintBoard(visual, options) {
-  const element = $("board-drawing");
+  const element = $("board");
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset.part : null;
-  if (visual.kind === "garden") {
-    element.replaceChildren();
-    garden.open(visual.title);
-  } else {
-    const drawing = renderVisual(visual, options);
-    garden.close();
-    element.innerHTML = drawing;
-  }
+  element.innerHTML = renderVisual(visual, options);
   if (options) {
     const hint = document.createElement("figcaption");
     hint.textContent = words("board_hint", options.language);
@@ -1504,7 +1494,7 @@ async function join(session, { resumed = false } = {}) {
 
   const connectedRoom = room;
   const surface = new Board({
-    activity: garden.scene, element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
+    element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
     canApply: () => !talking && (manualTurns || !connectedRoom.localParticipant.isSpeaking),
     visible: () => room === connectedRoom && !connectionLost && !document.hidden &&
       current() === "session" && $("camera-view").hidden,
@@ -2030,7 +2020,7 @@ function teardown({ quiet = false } = {}) {
   leaving.disconnect();
   forgetVoice();
   $("audio").replaceChildren();
-  $("board-drawing").replaceChildren();
+  $("board").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
   lastExercise = null;
@@ -2047,7 +2037,6 @@ function teardown({ quiet = false } = {}) {
  * end screen never shows it, and a new or resumed session starts its own.
  */
 function forgetWords() {
-  garden.close();
   $("transcript").replaceChildren();
   choicesNow = null;
   choicesDrawn = "";

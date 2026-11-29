@@ -4144,21 +4144,6 @@ html[data-screen="session-end"] .site-footer a:first-child {
   html[data-screen="session-end"] .site-footer a:first-child { background: none; font-size: 1rem; }
 }
 
-#board-drawing { display: contents; }
-.stage[data-shows="drawing"] > .board:has(#garden:not([hidden])) { display: block; overflow-y: auto; }
-#garden { padding: clamp(12px, 2vw, 20px); color: var(--ink); }
-#garden h2 { margin: 0; font-family: var(--serif); }
-#garden svg {
-  display: block; width: 100%; max-height: 200px;
-  background-color: #fffcf6;
-  background-image: linear-gradient(#bd856122 1px, transparent 1px), linear-gradient(90deg,#bd856122 1px, transparent 1px);
-  background-size: 22px 22px;
-  border-radius: 8px; fill: #6b3e2d;
-}
-#garden input { width: 100%; accent-color: #974c32; }
-#garden-options { display: flex; flex-wrap: wrap; gap: 6px; }
-#garden button[aria-pressed="true"] { background: #89482f; color: white; }
-#garden-feedback:empty { display: none; }
 /* Keep the board, writing and voice controls within reach on short portrait phones. */
 @media (max-width: 559px) and (max-height: 700px) {
   .screen[data-screen="session"] {

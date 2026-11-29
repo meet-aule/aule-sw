@@ -37,7 +37,7 @@ export default {
     talk: "Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece el botón para hablar, mantenlo pulsado mientras explicas tu idea.",
     type: "Puedes escribir en el chat durante la tutoría. Desplázate hacia arriba para releer una respuesta y usa el enlace al último mensaje para seguir la conversación.",
     board: "Pizarra y cuaderno",
-    draw: "Cuando Aule dibuje fracciones, toca una parte de la figura y pregunta por ella. En la actividad del huerto puedes cambiar el ancho y comparar cómo varía el área con la misma cantidad de cerca.",
+    draw: "Cuando Aule dibuje fracciones, toca una parte de la figura y pregunta por ella.",
     photo: "Para consultar un ejercicio en papel, elige «Mostrar mi tarea». Encuadra la página en la vista previa y pulsa «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.",
     practice: "Abrir una actividad de fracciones",
     progress: "Resúmenes del estudiante",
@@ -704,8 +704,6 @@ export default {
   // could not start, the exercise card's own words around the engine's, the
   // engine's route, and the two switches under the stage.
   session: {
-    garden_title: "Diseña el huerto del cole",
-    garden_width: "Ancho del huerto",
 
     tap_again: "Espera un momento y vuelve a pulsar el botón.",
     back: "Volver",
