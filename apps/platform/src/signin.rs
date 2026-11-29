@@ -103,7 +103,10 @@ pub async fn start(State(state): State<AppState>, Input(body): Input<StartInput>
     let email = normalized_email(&body.email)?;
     let mailer = state.mailer.as_ref().ok_or(ApiError::Unavailable("sign-in needs mail to be configured"))?;
     let language = body.language.as_deref().unwrap_or("es");
-    send_code(&state, mailer.as_ref(), &email, &email, |code| texts(language, code)).await?;
+    let sent = send_code(&state, mailer.as_ref(), &email, &email, |code| texts(language, code)).await?;
+    if sent && !state.config.admin_emails.contains(&email) {
+        count_email_access(&state, EmailAccess::Issued).await;
+    }
     // The same answer whether a code was sent, the limit was reached, or the
     // address is new.
     Ok(StatusCode::NO_CONTENT)
@@ -111,14 +114,14 @@ pub async fn start(State(state): State<AppState>, Input(body): Input<StartInput>
 
 /// Keeps a new code under `key` and mails it to `to`, unless `key` has had its
 /// codes for this hour: then nothing is sent, and the caller answers the same.
-/// The code's hash is tied to `key`.
+/// Returns true when the mail provider accepted the message.
 async fn send_code(
     state: &AppState,
     mailer: &dyn Mailer,
     key: &str,
     to: &str,
     texts: impl FnOnce(&str) -> (String, String),
-) -> ApiResult<()> {
+) -> ApiResult<bool> {
     let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
 
     // One statement decides whether this key may get another code now.
@@ -147,7 +150,34 @@ async fn send_code(
             return Err(ApiError::Unavailable("the code could not be sent; try again later"));
         }
     }
-    Ok(())
+    Ok(allowed.is_some())
+}
+
+enum EmailAccess {
+    Issued,
+    Redeemed,
+}
+
+/// The sign-in already succeeded. A reporting error must not make the family repeat it.
+async fn count_email_access(state: &AppState, outcome: EmailAccess) {
+    let (issued, redeemed) = match outcome {
+        EmailAccess::Issued => (1_i64, 0_i64),
+        EmailAccess::Redeemed => (0_i64, 1_i64),
+    };
+    let result = state
+        .db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "insert into family_access_days (day, issued, redeemed)
+         values (((now() at time zone 'UTC') + make_interval(mins => $1))::date, $2, $3)
+         on conflict (day) do update set issued = family_access_days.issued + excluded.issued,
+                                         redeemed = family_access_days.redeemed + excluded.redeemed",
+            [state.config.timezone_offset_minutes.into(), issued.into(), redeemed.into()],
+        ))
+        .await;
+    if result.is_err() {
+        tracing::warn!("a daily family sign-in total could not be updated");
+    }
 }
 
 fn wrong_code() -> ApiError {
@@ -210,6 +240,9 @@ pub async fn verify(
         enter(&txn, &email, body.name.as_deref(), body.language.as_deref(), body.source.as_deref()).await?;
     login_code::Entity::delete_by_id(email.clone()).exec(&txn).await?;
     txn.commit().await?;
+    if !state.config.admin_emails.contains(&email) {
+        count_email_access(&state, EmailAccess::Redeemed).await;
+    }
     Ok(Json(account))
 }
 

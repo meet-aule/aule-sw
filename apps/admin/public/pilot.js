@@ -8,7 +8,7 @@
  * number that takes time comes with the families whose time for it is over:
  * `repeated` and `paying` out of `week1_over`, `week4` out of `week4_over`.
  */
-const COUNTS = ["families", "started", "week1_over", "repeated", "week4_over", "week4", "paying"];
+const COUNTS = ["families", "with_profile", "started", "week1_over", "repeated", "week4_over", "week4", "paying"];
 
 const zero = () => Object.fromEntries(COUNTS.map((name) => [name, 0]));
 

@@ -293,6 +293,17 @@ written by hand, and a required column on a table that has rows needs a default.
 When an entity leaves out a unique key the table has, the sync would drop it:
 the command then writes nothing and the test fails, both naming it, and the fix
 is `#[sea_orm(unique)]` on the entity.
+Migration 0026 creates `family_access_days`, one local date and two counts.
+The staff daily metrics expose them as `email_access.issued` (the mail service
+accepted a family code) and `redeemed` (the code opened a session). Both count
+operations on the day they succeed, including resends and returning families.
+There is no sign-in history to backfill and no email or identity in this table.
+Weekly cohorts expose `with_profile` from the existing family and student tables.
+Platform and worker images both need to know this migration when restarting.
+For a rollback to 0025, back up the totals and, with both processes stopped,
+drop `family_access_days` and remove migration 26 from `_sqlx_migrations`
+in a single transaction before restarting the previous images.
+
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.
 

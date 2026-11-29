@@ -19,7 +19,7 @@ const line = (week, source, families, started, week1_over, repeated, week4_over,
 
 const COHORTS = [
   line("2026-11-23", "pucp", 1, 0, 0, 0, 0, 0, 0),
-  line("2026-11-23", null, 2, 1, 0, 0, 0, 0, 0),
+  { ...line("2026-11-23", null, 2, 1, 0, 0, 0, 0, 0), with_profile: 2 },
   line("2026-11-23", "cesar", 3, 2, 1, 1, 0, 0, 0),
   line("2026-10-26", "cesar", 4, 3, 4, 2, 3, 2, 1),
   line("2026-11-02", null, 1, 1, 1, 1, 0, 0, 0),
@@ -31,7 +31,7 @@ test("each week adds up its links, newest first, with the links by name and the 
     weeks.map((week) => week.week),
     ["2026-11-23", "2026-11-02", "2026-10-26"],
   );
-  assert.deepEqual(weeks[0].total, { families: 6, started: 3, week1_over: 1, repeated: 1, week4_over: 0, week4: 0, paying: 0 });
+  assert.deepEqual(weeks[0].total, { families: 6, with_profile: 2, started: 3, week1_over: 1, repeated: 1, week4_over: 0, week4: 0, paying: 0 });
   assert.deepEqual(
     weeks[0].sources.map((one) => [one.source, one.families]),
     [
@@ -40,7 +40,7 @@ test("each week adds up its links, newest first, with the links by name and the 
       [null, 2],
     ],
   );
-  assert.deepEqual(weeks[2].total, { families: 4, started: 3, week1_over: 4, repeated: 2, week4_over: 3, week4: 2, paying: 1 });
+  assert.deepEqual(weeks[2].total, { families: 4, with_profile: 0, started: 3, week1_over: 4, repeated: 2, week4_over: 3, week4: 2, paying: 1 });
 });
 
 test("a week whose families all came without a link has no lines under its total", () => {
@@ -64,7 +64,7 @@ test("a line that is not what the platform sends counts as nothing", () => {
   assert.deepEqual(byWeek(null), []);
   assert.deepEqual(byWeek([{ source: "cesar", families: 2 }]), [], "no week");
   const [week] = byWeek([{ week: "2026-11-23", source: 7, families: "2", started: 1.5, paying: 1 }]);
-  assert.deepEqual(week.total, { families: 0, started: 0, week1_over: 0, repeated: 0, week4_over: 0, week4: 0, paying: 1 });
+  assert.deepEqual(week.total, { families: 0, with_profile: 0, started: 0, week1_over: 0, repeated: 0, week4_over: 0, week4: 0, paying: 1 });
   assert.deepEqual(week.sources, [], "a source that is not text is no link");
   assert.deepEqual(bySource(undefined), []);
 });

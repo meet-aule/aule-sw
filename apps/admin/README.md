@@ -20,6 +20,13 @@ cuy alone, a bolder drawing of it at a tab's size: `public/aule-logo.svg` and
 `public/icon.svg`, copies of the playground's (`apps/playground/FIGMA.md`,
 D49). The console is on paper only, so it has no logo for a dark background.
 
+The overview counts family email codes accepted by the mail provider and codes
+successfully redeemed, by the local day of each action. Resends count again.
+Neither team addresses nor team-console codes count. Collection starts with
+the platform update. Missing days show a dash. These are operation totals;
+the separate weekly cohorts show unique families, those with a student
+profile, and those reaching a ten-minute tutoring session across sign-in methods.
+
 ## Routes
 
 | Method | Path | Needs | What it does |

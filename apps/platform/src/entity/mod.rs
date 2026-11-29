@@ -12,6 +12,7 @@ pub mod correction;
 pub mod device;
 pub mod device_claim;
 pub mod family;
+pub mod family_access_day;
 pub mod firmware;
 pub mod guardian;
 pub mod guardian_child;
@@ -41,6 +42,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
     sea_orm::Schema::new(sea_orm::DbBackend::Postgres)
         .builder()
         .register(family::Entity)
+        .register(family_access_day::Entity)
         .register(guardian::Entity)
         .register(child::Entity)
         .register(guardian_child::Entity)

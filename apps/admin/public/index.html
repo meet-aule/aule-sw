@@ -37,11 +37,14 @@
         <div class="scroll">
           <table>
             <thead>
-              <tr><th>Día</th><th>Sesiones</th><th>Alumnos</th><th>Minutos</th><th>Costo (USD)</th><th>Costo por hora</th></tr>
+              <tr><th>Día</th><th>Códigos enviados</th><th>Accesos con código</th><th>Sesiones</th><th>Alumnos</th><th>Minutos</th><th>Costo (USD)</th><th>Costo por hora</th></tr>
             </thead>
             <tbody id="days"></tbody>
           </table>
         </div>
+        <p class="lead">Cada reenvío aceptado por el servicio de correo cuenta como otro código. Cada acceso cuenta
+          una verificación exitosa el día en que ocurrió. Se excluyen las cuentas del equipo.
+          Un guion indica que no hay actividad de acceso registrada para ese día.</p>
       </section>
 
       <!-- The pilot's four numbers per week of sign-up and per link (admin.js, pilot.js). -->
@@ -58,7 +61,7 @@
           <table class="pilot">
             <thead>
               <tr>
-                <th>Semana</th><th>Enlace</th><th>Familias</th><th>Empezaron</th><th>Volvieron</th>
+                <th>Semana</th><th>Enlace</th><th>Familias</th><th>Con alumno</th><th>Empezaron</th><th>Volvieron</th>
                 <th>Activas en la 4.ª semana</th><th>Pagan</th>
               </tr>
             </thead>
@@ -70,7 +73,7 @@
           <table class="pilot">
             <thead>
               <tr>
-                <th>Enlace</th><th>Familias</th><th>Empezaron</th><th>Volvieron</th>
+                <th>Enlace</th><th>Familias</th><th>Con alumno</th><th>Empezaron</th><th>Volvieron</th>
                 <th>Activas en la 4.ª semana</th><th>Pagan</th>
               </tr>
             </thead>
@@ -78,6 +81,7 @@
           </table>
         </div>
         <ul class="notes">
+          <li><b>Con alumno:</b> familias que tienen al menos un perfil de alumno.</li>
           <li><b>Empezaron:</b> tuvieron una sesión de 10 minutos o más, de todas las familias de la fila.</li>
           <li>
             <b>Volvieron:</b> 3 sesiones o más en los 7 días desde su primera sesión, de las familias que ya terminaron
