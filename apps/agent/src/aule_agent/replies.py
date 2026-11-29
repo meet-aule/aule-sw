@@ -84,8 +84,8 @@ REPLIES: dict[str, dict[str, str]] = {
     },
     # The student said goodbye first.
     "farewell": {
-        "es": "¡Chau! Gracias por la sesión de hoy. Nos vemos pronto.",
-        "en": "Bye! Thanks for today's session. See you soon.",
+        "es": "Terminamos aquí. ¡Chau!",
+        "en": "We’ll stop here. Bye!",
     },
     "goodbye": {
         "es": "Se nos acabó el tiempo por hoy. ¡Buen trabajo! Hasta la próxima.",

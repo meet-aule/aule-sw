@@ -1,58 +1,50 @@
-"""Whether the student just said goodbye.
+"""Recognize a student's own goodbye or request to end the session.
 
-A child who says "chau" expects the tutor to say it back and leave, not to
-carry on with the lesson. Only a clear goodbye counts, in a short turn: "me voy
-a equivocar" is not one, and neither is a story that happens to have "adiós" in
-it. Leaving counts only as the last thing said.
+Match the whole utterance. A goodbye in a story, an exercise they want to
+finish or a break they want to take must stay with the tutor.
 """
 
+import re
 import unicodedata
 
-# A turn longer than this is about something else.
-MAX_WORDS = 12
-
-WORDS = {"chau", "chao", "chaito", "chaucito", "adios", "bye", "bai", "goodbye", "byebye"}
-PHRASES = (
-    "hasta luego",
-    "hasta manana",
-    "hasta la proxima",
-    "hasta pronto",
-    "nos vemos",
-    "see you",
-    "see ya",
+# A courtesy alone leaves the session open.
+COURTESY = (
+    r"(?:aule|ok(?:ay)?|bueno|listo|ya|gracias(?: por (?:todo|la ayuda))?|por favor"
+    r"|thanks|thank you|please|well)"
 )
-LEAVING = (
-    "me voy",
-    "ya me voy",
-    "me tengo que ir",
-    "tengo que irme",
-    "me voy a dormir",
-    "me voy a comer",
-    "me voy a cenar",
-    "me voy a almorzar",
-    "i have to go",
-    "i gotta go",
-    "i need to go",
-    "im leaving",
-    "i am leaving",
-    "im going now",
+GOODBYE = (
+    r"chau|chao|chaito|chaucito|adios|bye(?: bye| for now)?|bai|goodbye|byebye"
+    r"|hasta (?:luego|manana|la proxima|pronto)|nos vemos(?: luego| manana)?"
+    r"|see (?:you|ya)(?: later| tomorrow| soon| next time)?"
+    r"|me voy(?: a (?:dormir|comer|cenar|almorzar))?|me tengo que ir|tengo que irme|quiero irme"
+    r"|i (?:have|need) to go|i gotta go|(?:im|i am) (?:leaving|going now)"
 )
-
-
-def _plain(text: str) -> list[str]:
-    """Lower case, no accents, letters and digits only, as words."""
-    unaccented = unicodedata.normalize("NFKD", text.lower())
-    letters = "".join(c if c.isalnum() else " " for c in unaccented if not unicodedata.combining(c))
-    return letters.split()
+SESSION_REQUEST_ES = (
+    r"(?:(?:quiero|quisiera|podemos|puedes) (?:terminar|acabar|cerrar)|terminemos|termina|cerremos)"
+    r" (?:la|esta) (?:sesion|clase|tutoria)(?: ahora| por hoy)?"
+    r"|(?:no quiero (?:seguir|continuar)|quiero (?:terminar|parar)|paremos|terminemos)"
+    r" (?:hoy|por hoy|aqui)"
+    r"|no quiero (?:seguir|continuar) (?:con |en )?(?:la|esta) (?:sesion|clase|tutoria)"
+    r"|(?:podemos dejarlo|dejemoslo) (?:aqui(?: por hoy)?|por hoy)"
+)
+SESSION_REQUEST_EN = (
+    r"(?:i want to |id like to |i would like to |can we |can you |lets )?(?:end|stop|finish)"
+    r" (?:the|this|my) (?:session|lesson|class)(?: now| for today)?"
+    r"|(?:i want to stop|can we stop|lets stop"
+    r"|i (?:dont|do not) want to (?:continue|keep going))"
+    r" (?:here|today|for today)"
+)
+INTENT = rf"(?:{GOODBYE}|{SESSION_REQUEST_ES}|{SESSION_REQUEST_EN})"
+# A student can give their final answer and then sign off in the same turn.
+NUMERIC_ANSWER = r"(?:me salio|me dio|i got|my answer is) [0-9]+(?: [0-9]+)?"
+TURN = re.compile(rf"(?:{NUMERIC_ANSWER} )?(?:{COURTESY} )*{INTENT}(?: (?:{COURTESY}|{INTENT}))*")
 
 
 def said_goodbye(text: str) -> bool:
-    words = _plain(text)
-    if not words or len(words) > MAX_WORDS:
+    text = re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold())
+    if any(mark in text for mark in "\"'“”‘’«»"):
         return False
-    if any(word in WORDS for word in words):
-        return True
-    said = f" {' '.join(words)} "
-    if any(f" {phrase} " in said for phrase in PHRASES):
-        return True
-    return any(said.endswith(f" {leaving} ") for leaving in LEAVING)
+    decomposed = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
+    words = " ".join(re.findall(r"[^\W_]+", plain))
+    return TURN.fullmatch(words) is not None
