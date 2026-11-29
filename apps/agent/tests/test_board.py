@@ -510,11 +510,15 @@ async def test_invalid_code_can_be_corrected_in_the_same_turn_before_the_one_dra
         ("Explain the code on the board.", False),
         ("No muestres el código en la pizarra.", False),
         ("Escribe una oración en la pizarra.", False),
+        ("Muestra estas opciones en la pizarra: A y B.", True),
+        ("Please write both choices on the board.", True),
+        ("¿Qué opciones hay en la pizarra?", False),
+        ("Explica las alternativas sin usar la pizarra.", False),
         ("La pizarra está lista. Escribe un programa.", False),
     ],
 )
-def test_only_direct_code_board_requests_select_the_drawing_tool(words, requested):
-    assert board.requests_code(words) == requested
+def test_only_direct_supported_board_requests_select_the_drawing_tool(words, requested):
+    assert board.requests_display(words) == requested
 
 
 async def test_a_gated_code_request_selects_show_once_then_releases_the_model():
