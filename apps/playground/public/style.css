@@ -4104,3 +4104,60 @@ html[data-screen="session-end"] .site-footer a:first-child {
 }
 
 #garden-toggle { align-self: flex-start; color: #89482f; border: 1px solid var(--copper); }
+
+/* Keep the board, writing and voice controls within reach on short portrait phones. */
+@media (max-width: 559px) and (max-height: 700px) {
+  .screen[data-screen="session"] {
+    gap: 4px;
+    padding: 4px 10px max(6px, env(safe-area-inset-bottom));
+  }
+  .session-title { min-height: 44px; }
+  .session-body, .session-main { gap: 4px; }
+  .session-main { overflow-y: auto; }
+  #garden-toggle { min-height: 44px; padding-inline: 10px; font-size: 14px; }
+  .work > .stage[data-shows="drawing"] {
+    height: clamp(158px, 31dvh, 208px);
+    min-height: 144px;
+  }
+  .work > .stage[data-shows="camera"] {
+    height: min(32dvh, 208px);
+    min-height: 125px;
+  }
+  .camera-aim { font-size: 15px; line-height: 1.25; }
+  .session-actions .ink-button.send, .session-actions .ink-link {
+    min-height: 44px;
+    min-width: 88px;
+    font-size: 16px;
+  }
+  .session-actions .ink-button.send::before { inset: 0; }
+  .stage[data-shows="drawing"] .tutor, .stage[data-shows="camera"] .tutor {
+    padding: 2px 8px;
+  }
+  .stage[data-shows="drawing"] .mascot, .stage[data-shows="camera"] .mascot,
+  .stage[data-shows="drawing"] .orb, .stage[data-shows="camera"] .orb {
+    width: 32px; height: 32px;
+  }
+  .board figcaption { padding: 2px 6px; }
+  .work > #garden {
+    flex: 0 1 auto;
+    max-height: 36dvh;
+    min-height: 80px;
+    overflow-y: auto;
+  }
+  .session-chat { min-height: 180px; }
+  main.push-to-talk .screen[data-screen="session"],
+  main.push-to-talk.coached .screen[data-screen="session"] {
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  main.push-to-talk .screen[data-screen="session"]::after { content: none; }
+  main.push-to-talk .talk, main.push-to-talk .talk-coach:not(:empty) {
+    position: static;
+    margin: 0;
+  }
+  main.push-to-talk .talk { position: relative; inset: auto; order: 2; min-height: 48px; padding: 4px 10px; font-size: 16px; }
+  main.push-to-talk .talk-coach:not(:empty) {
+    order: 1;
+    padding: 3px 8px;
+    font-size: 14px;
+  }
+}
