@@ -27,6 +27,16 @@ the platform update. Missing days show a dash. These are operation totals;
 the separate weekly cohorts show unique families, those with a student
 profile, and those reaching a ten-minute tutoring session across sign-in methods.
 
+The overview also reports median and 90th-percentile estimated USD service cost
+per paying family over the last 30 days. Each family with an approved tutoring
+payment linked to a paid entitlement overlapping the window counts once. The
+sample includes only families whose child sessions started in paid time and
+all have final agent usage and a completed review. A family with no sessions
+in paid time contributes zero. Coverage reports all eligible families, inactive
+families, and measured sessions out of those started. Estimates apply the
+existing daily list rates to recorded usage. Infrastructure and unrecorded
+provider charges are outside this measure.
+
 ## Routes
 
 | Method | Path | Needs | What it does |
