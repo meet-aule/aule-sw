@@ -1,0 +1,92 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { writeFile } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { readTurn } from './observe.mjs';
+import { cases, matches } from './cases.mjs';
+
+if (!process.argv.includes('--live')) {
+  console.log('Dry run. Cases:', cases.map(c => c.id).join(', '));
+  process.exit(0);
+}
+const env = process.env;
+const target = new URL(env.AULE_EVAL_PLAYGROUND_URL);
+const startedAt = new Date().toISOString();
+const output = env.AULE_EVAL_REPORT || 'board-' + Date.now() + '.json';
+const results = [];
+const execute = promisify(execFile);
+async function broker(action, id) {
+  const command = env.AULE_EVAL_SESSION_BROKER || process.execPath;
+  const args = env.AULE_EVAL_SESSION_BROKER ? [] : [fileURLToPath(new URL('./broker.mjs', import.meta.url))];
+  const { stdout } = await execute(command, [...args, action, ...(id ? [id] : [])], { timeout: 30000 });
+  if (action === 'create') return JSON.parse(stdout);
+}
+async function observe(page, turn) {
+  await page.locator('#typed').fill(turn.prompt);
+  await page.locator('#type-send').click();
+  const until = Date.now() + 35000;
+  let reply = false;
+  let board = false;
+  let sawBoardText = false;
+  do {
+    const state = await page.evaluate(readTurn, turn.prompt);
+    reply ||= state.reply;
+    sawBoardText ||= state.lines.length > 0;
+    board = matches(state.lines, turn);
+    if (reply && board) break;
+    await page.waitForTimeout(500);
+  } while (Date.now() < until);
+  return {reply, board, sawBoardText};
+}
+const browser = await chromium.launch({
+  executablePath: env.AULE_EVAL_BROWSER,
+  args: ['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required'],
+});
+try {
+  for (const fixture of cases) {
+    const result = {id: fixture.id, status:'error', turns:[], closed:false};
+    results.push(result);
+    let room, ctx, stage = 'provision';
+    const start = Date.now();
+    try {
+      room = await broker('create');
+      stage = 'lobby';
+      ctx = await browser.newContext({locale:'es-PE',permissions:['microphone']});
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(15000);
+      await page.route('**/api/**', async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== target.origin) return route.continue();
+        let data = {available:false};
+        if (url.href === new URL('api/account', target).href) data = {signed_in:true,team:false,students:[{id:'synthetic',name:'Prueba',language:'es'}]};
+        if (url.href === new URL('api/session', target).href && route.request().method() === 'POST') data = room;
+        await route.fulfill({json:data});
+      });
+      await page.goto(target.href, {waitUntil:'domcontentloaded'});
+      await page.locator('.student-go').first().click();
+      await page.locator('#join:enabled').waitFor();
+      await page.waitForTimeout(1300);
+      if (await page.locator('#lobby-mic').getAttribute('aria-pressed') === 'true') await page.locator('#lobby-mic').click();
+      await page.locator('#join').click();
+      stage = 'connect';
+      await page.waitForFunction(() => document.querySelector('#tutor')?.dataset.state === 'listening', null, {timeout:60000});
+      await page.waitForTimeout(1200);
+      stage = 'turn';
+      for (const turn of fixture.turns) result.turns.push(await observe(page, turn));
+      result.status = result.turns.every(t => t.reply && t.board) ? 'pass' : 'fail';
+    } catch { result.failedStage = stage; }
+    finally {
+      if (room) {
+        try { await broker('end', room.session_id); result.closed = true; }
+        catch { result.status = 'error'; result.failedStage = 'cleanup'; }
+      }
+      await ctx?.close();
+    }
+    result.elapsedMs = Date.now() - start;
+    await writeFile(output, JSON.stringify({startedAt, results}, null, 2) + '\n');
+    console.log(result.id, result.status, JSON.stringify(result.turns));
+    if (result.failedStage === 'cleanup') break;
+  }
+} finally { await browser.close(); }
+if (results.some(r => r.status !== 'pass')) process.exitCode = 1;
