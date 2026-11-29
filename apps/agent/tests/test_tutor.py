@@ -359,26 +359,6 @@ async def test_a_goodbye_closes_the_session_instead_of_reaching_the_model():
     assert not hasattr(session, "replies_to")
 
 
-@pytest.mark.parametrize("path", ["spoken", "typed"])
-@pytest.mark.parametrize("allowed", [True, False])
-async def test_extension_requests_use_the_input_gates_and_never_become_answers(path, allowed):
-    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW if allowed else HAZARD))
-    session, choices = Session(), []
-
-    def accept(text):
-        choices.append(text)
-        return True
-
-    tutor.accept_extension = accept
-    if path == "spoken":
-        assert not await hear(tutor, session, "seguir un poco")
-    else:
-        await type_to(tutor, session, "seguir un poco")
-    assert choices == (["seguir un poco"] if allowed else [])
-    assert not hasattr(session, "replies_to")
-    assert len(session.said) == 1
-
-
 async def test_a_typed_message_is_judged_like_a_spoken_one_before_the_model_sees_it():
     gates, session = ScriptedGates(ALLOW), Session()
 
@@ -2810,3 +2790,23 @@ async def test_an_early_reply_that_failed_is_asked_again_as_a_new_request():
 )
 def test_only_a_refused_key_no_credit_or_no_permission_gives_the_model_up_at_once(error, cause):
     assert why_unanswerable(error) == cause
+
+
+@pytest.mark.parametrize("path", ["spoken", "typed"])
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_extension_requests_use_the_input_gates_and_never_become_answers(path, allowed):
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW if allowed else HAZARD))
+    session, choices = Session(), []
+
+    def accept(text):
+        choices.append(text)
+        return True
+
+    tutor.accept_extension = accept
+    if path == "spoken":
+        assert not await hear(tutor, session, "seguir un poco")
+    else:
+        await type_to(tutor, session, "seguir un poco")
+    assert choices == (["seguir un poco"] if allowed else [])
+    assert not hasattr(session, "replies_to")
+    assert len(session.said) == 1
