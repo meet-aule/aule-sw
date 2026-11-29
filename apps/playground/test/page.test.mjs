@@ -377,7 +377,8 @@ test("the family guide is a page of its own, in Spanish and in English, with the
     assert.doesNotMatch(page, /<script\b/, lang);
     assert.doesNotMatch(page, /\sstyle="|\son[a-z]+="/, lang);
     assert.match(page, /href="https:\/\/meetaule\.com\/legal\/privacy"/, `${lang} links the privacy policy`);
-    assert.match(page, /href="mailto:admin@meetaule\.com"/, lang);
+    const afterTrial = page.match(/<section id="(?:seguir|continue)"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(afterTrial, /href="mailto:admin@meetaule\.com"/, lang);
     assert.match(page, /class="primary" href="\.\/"/, `${lang} leads into Aule`);
   }
   assert.match(guides.es, /href="guide" hreflang="en"/);
@@ -412,15 +413,24 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
     "S/59 al mes",
     "3 sesiones cada 7 días",
     "7 días gratis desde la primera sesión, una sesión al día, sin tarjeta",
-    "escríbenos a admin@meetaule.com y te activamos el plan",
-    "Todavía no se puede pagar desde la app",
+    "abre «Mi plan y mis pagos» para ver tus opciones",
+    "Si aparece «Continuar a Mercado Pago»",
     "Un lugar tranquilo",
     "Audífonos, si quieres: son opcionales",
   ]) {
     assert.ok(es.includes(words), words);
   }
   const en = text(guides.en);
-  for (const words of ["The Aule plan", "S/59 a month", "3 sessions in any 7 days", "7 days free from the first session", "admin@meetaule.com", "A quiet place", "Headphones, if you like"]) {
+  for (const words of [
+    "The Aule plan",
+    "S/59 a month",
+    "3 sessions in any 7 days",
+    "7 days free from the first session",
+    "select “My plan and payments”",
+    "If you see “Continue to Mercado Pago”",
+    "A quiet place",
+    "Headphones, if you like",
+  ]) {
     assert.ok(en.includes(words), words);
   }
   // Privacy says what Aule itself does with the audio and the video; the
@@ -439,7 +449,12 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   const app = scripts["app.js"];
   assert.match(bodyOf(app, "startError"), /if \(body\.error === "plan_limit"\) return PLAN_LIMITS\.includes\(body\.reason\) \? t\(`plan\.limit_\$\{body\.reason\}`\) : undefined;/);
-  assert.equal(es.plan.limit_trial_over, "Tu prueba gratis de 7 días terminó. Para seguir, escríbenos a admin@meetaule.com y te activamos el plan Aule.");
+  for (const words of [es, en]) {
+    assert.match(words.plan.limit_trial_over, /7[ -]/);
+    assert.ok(words.plan.limit_trial_over.includes(words.billing.title));
+    assert.ok(words.billing.unavailable.includes(words.docs.families));
+    assert.ok(words.billing.unavailable.includes(words.home.docs));
+  }
   assert.match(es.plan.limit_week_used, /^Ya usaste las sesiones del plan Aule de estos 7 días\./);
   for (const words of [es, en]) assert.doesNotMatch(Object.values(words.plan).join(" "), /Suscríbete|suscribirte|por semana|[Ss]ubscri|per week/);
   const notice = html.match(/<div id="cookies"[\s\S]*?<\/div>/)?.[0] ?? "";
