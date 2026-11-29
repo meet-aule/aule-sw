@@ -45,6 +45,18 @@ function showOverview(metrics) {
       return line;
     }),
   );
+  const costs = metrics.paid_family_costs_30d;
+  if (costs) {
+    const dollars = (value) => typeof value === "number" ? `USD ${money(value)}` : "—";
+    $("paid-cost-figures").replaceChildren(
+      figure("mediana por familia", dollars(costs.median_usd)),
+      figure("percentil 90 por familia", dollars(costs.p90_usd)),
+    );
+    $("paid-cost-coverage").textContent = costs.families
+      ? `La muestra incluye ${costs.complete_families} de ${costs.families} familias (${costs.no_sessions} sin sesiones). Se registró el uso de ${costs.measured_sessions} de ${costs.sessions} sesiones.`
+      : "Aún no hay familias con un pago de tutoría confirmado en este período.";
+    $("paid-costs").hidden = false;
+  }
   $("overview").hidden = false;
 }
 

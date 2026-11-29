@@ -359,6 +359,51 @@ async def test_a_goodbye_closes_the_session_instead_of_reaching_the_model():
     assert not hasattr(session, "replies_to")
 
 
+@pytest.mark.parametrize(
+    ("language", "stop", "continue_lesson"),
+    [
+        ("es", "Ya no quiero seguir hoy", "Quiero terminar este ejercicio"),
+        ("en", "I want to end the session", "I don't want to end the session"),
+    ],
+)
+@pytest.mark.parametrize("voice", [True, False], ids=["voice", "text"])
+async def test_student_controls_the_session(language, stop, continue_lesson, voice):
+    model, session = Model(), Session()
+    gates = LateGates(ALLOW, ALLOW, ALLOW)
+    tutor = Tutor(language=language, gates=gates, early_reply=True)
+    closed = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+
+    if voice:
+        assert await answer(tutor, session, model, *the_turn(continue_lesson))
+        assert not closed
+        assert await answer(tutor, session, model, *the_turn(stop)) is None
+        assert len(model.requests) == 1
+    else:
+        await type_to(tutor, session, continue_lesson)
+        assert not closed
+        await type_to(tutor, session, stop)
+        assert session.replies_to == [continue_lesson]
+
+    assert closed == ["closed"]
+    assert gates.heard_texts == [continue_lesson, stop]
+
+
+async def test_a_support_decision_precedes_a_goodbye_on_voice_and_text():
+    stop = "I don’t want to keep going today."
+    support = Decision(Action.SUPPORT, "self_harm_support")
+    gates, session = ScriptedGates(support, support), Session()
+    tutor = Tutor(language="en", gates=gates, early_reply=True)
+    tutor.on_goodbye = lambda: pytest.fail("closed before giving support")
+
+    assert not await hear(tutor, session, stop)
+    await type_to(tutor, session, stop)
+
+    assert gates.heard_texts == [stop, stop]
+    assert [line for line, *_ in session.said] == [reply("self_harm_support", "en")] * 2
+    assert not hasattr(session, "replies_to")
+
+
 async def test_a_typed_message_is_judged_like_a_spoken_one_before_the_model_sees_it():
     gates, session = ScriptedGates(ALLOW), Session()
 
@@ -2790,3 +2835,23 @@ async def test_an_early_reply_that_failed_is_asked_again_as_a_new_request():
 )
 def test_only_a_refused_key_no_credit_or_no_permission_gives_the_model_up_at_once(error, cause):
     assert why_unanswerable(error) == cause
+
+
+@pytest.mark.parametrize("path", ["spoken", "typed"])
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_extension_requests_use_the_input_gates_and_never_become_answers(path, allowed):
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW if allowed else HAZARD))
+    session, choices = Session(), []
+
+    def accept(text):
+        choices.append(text)
+        return True
+
+    tutor.accept_extension = accept
+    if path == "spoken":
+        assert not await hear(tutor, session, "seguir un poco")
+    else:
+        await type_to(tutor, session, "seguir un poco")
+    assert choices == (["seguir un poco"] if allowed else [])
+    assert not hasattr(session, "replies_to")
+    assert len(session.said) == 1

@@ -465,7 +465,7 @@ pub async fn grant(
 /// digits of their address's SHA-256, which the team can match against its
 /// own few addresses, or "operator". The log never holds an address; a grant
 /// also keeps who made it in `granted_by`.
-fn who(staff: &Staff) -> String {
+pub(crate) fn who(staff: &Staff) -> String {
     staff.email.as_deref().map_or_else(|| "operator".into(), team_member)
 }
 

@@ -54,7 +54,7 @@ export type Platform = {
   /** Which build the platform runs, from its health probe; nulls where it does not say. */
   build(): Promise<Build>;
   /** A call on the team member's behalf. */
-  teamCall(token: string, method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<unknown>;
+  teamCall(token: string, method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<unknown>;
 };
 
 /** The session token a sign-in answered with, or a failure: anything else is no session. */

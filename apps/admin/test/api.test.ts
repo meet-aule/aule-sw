@@ -61,6 +61,35 @@ test("each read is the one platform call it stands for, made with the team membe
   }
 });
 
+test("only the staff token and the two editable minutes reach primary settings", async () => {
+  const target = "/v1/admin/settings/primary-pace";
+  const path = "/api/settings/primary-pace";
+  const policy = { planned_minutes: 24, extra_minutes: 0, ceiling_minutes: 45 };
+  const from = platform.heard.length;
+  platform.once(`GET ${target}`, { status: 200, body: policy });
+  assert.deepEqual(await answer(await get(`${path}?target=elsewhere`)), [200, policy]);
+  platform.once(`PUT ${target}`, { status: 200, body: policy });
+  assert.deepEqual(await answer(await post(`${path}/save`, { ...policy, ceiling_minutes: 999 })), [200, policy]);
+  assert.deepEqual(heardSince(from), [
+    ["GET", target, `Bearer ${token}`, null],
+    ["PUT", target, `Bearer ${token}`, { planned_minutes: 24, extra_minutes: 0 }],
+  ]);
+  const calls = platform.heard.length;
+  for (const [planned_minutes, extra_minutes] of [[0, 0], [10.2, 1], ["24", 1], [24, -1], [24, null]]) {
+    assert.equal((await post(`${path}/save`, { planned_minutes, extra_minutes })).status, 400);
+  }
+  assert.equal((await fetch(`${base}${path}`)).status, 401);
+  assert.equal((await write(base, `${path}/save`, { planned_minutes: 10, extra_minutes: 0 })).status, 401);
+  const crossSite = await fetch(`${base}${path}/save`, {
+    method: "POST", headers: { Cookie: cookie, Origin: "https://foreign.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ planned_minutes: 10, extra_minutes: 0 }),
+  });
+  assert.equal(crossSite.status, 403);
+  assert.equal(platform.heard.length, calls);
+  platform.once(`PUT ${target}`, { status: 400 });
+  assert.deepEqual(await answer(await post(`${path}/save`, { planned_minutes: 44, extra_minutes: 2 })), [400, { error: "bad_request" }]);
+});
+
 const CURSOR = `1795619045123456_${FAMILY}`;
 
 test("the families' search, link, plan and page reach the platform checked, written again, and alone", async () => {

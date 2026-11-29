@@ -4,6 +4,8 @@
 //! duration. No name, no id of a child and nothing anybody said is read or
 //! returned.
 
+mod paid_family_costs;
+
 use axum::Json;
 use axum::extract::{Query, State};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, Statement};
@@ -62,7 +64,7 @@ fn model_price(model: &str) -> (f64, f64) {
 }
 
 /// Tokens of one model, split the way they are billed.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 pub struct Tokens {
     pub input: f64,
     pub cache_read: f64,
@@ -77,6 +79,15 @@ pub fn tokens_cost(model: &str, tokens: Tokens) -> f64 {
         + tokens.cache_write * input * CACHE_WRITE
         + tokens.output * output)
         / 1e6
+}
+
+/// List-price costs for the tutor, audio transcription and synthesized speech.
+fn agent_costs(tokens: Tokens, heard_seconds: f64, spoken_chars: f64) -> (f64, f64, f64) {
+    (
+        tokens_cost(TUTOR_MODEL, tokens),
+        heard_seconds / 60.0 * SPEECH_TO_TEXT_PER_MINUTE,
+        spoken_chars / 1e6 * VOICE_PER_MILLION_CHARACTERS,
+    )
 }
 
 /// Dollars, to the cent. A sum of nothing is -0.0 in floating point; it is shown as 0.
@@ -149,9 +160,8 @@ async fn costs(db: &DatabaseConnection, days: i32, offset: i32) -> Result<Map<St
         let output: f64 = row.try_get("", "output")?;
         let heard: f64 = row.try_get("", "heard")?;
         let spoken: f64 = row.try_get("", "spoken")?;
-        let tutor = tokens_cost(TUTOR_MODEL, Tokens { input, cache_read, cache_write, output });
-        let speech_to_text = heard / 60.0 * SPEECH_TO_TEXT_PER_MINUTE;
-        let voice = spoken / 1e6 * VOICE_PER_MILLION_CHARACTERS;
+        let (tutor, speech_to_text, voice) =
+            agent_costs(Tokens { input, cache_read, cache_write, output }, heard, spoken);
         let supervisor: f64 = supervisors
             .iter()
             .filter(|row| row.0 == day)
@@ -299,7 +309,10 @@ pub async fn daily(
             Ok(day)
         })
         .collect::<Result<_, DbErr>>()?;
-    Ok(Json(json!({ "timezone_offset_minutes": offset, "days": days })))
+    let family_costs = paid_family_costs::summary(&state.db, &state.config.admin_emails.join(",")).await?;
+    Ok(Json(
+        json!({ "timezone_offset_minutes": offset, "days": days, "paid_family_costs_30d": family_costs }),
+    ))
 }
 
 // The pilot's four numbers ---------------------------------------------------------

@@ -18,6 +18,29 @@ so name it, or no service (which rebuilds them all), only when no session is ope
 
 The alerts are in `infra/watch`.
 
+## Daily operations handoff
+
+In the team's private operations notes, record the primary operator, the
+alternate who can take over, their coverage times, and who to contact if a
+check fails or either operator lacks access. At each handoff, record the UTC
+time, failed checks, who owns the next action and when they will check again.
+Keep names, contact details and access information in the private notes.
+
+| Check | What the incoming operator verifies |
+|---|---|
+| Open tutoring sessions | Open **En vivo** in the team console and refresh. Record the count only. Before restarting a tutoring service, confirm `select count(*) from sessions where status <> 'ended'` is zero. Defer the restart if the result is unavailable or positive. |
+| Inside and outside observations | With existing read access, check the contents and modification time of `~/.local/state/aule/watch.failing.observed` on the primary as the watch user and `~/.local/state/aule/watch-outside.failing.observed` on the outside host as its watch user. Both update every five minutes. A fresh blank observation means its checks passed. Escalate a stale or missing observation or a named failure using the [watch guide](../watch/README.md). |
+| Restore and offsite copy | On the primary, read the epoch in `/home/aule-admin/.local/state/aule/restore.ok`. A successful [weekly restore](#weekly-restore) must be less than eight days old. On the offsite host, as the watch user, run `python3 ~/.local/lib/aule/offsite-health.py check /var/tmp/aule-backup-health/latest.json`. Exit zero confirms the [copy's integrity and freshness](#offsite-copy-health) were verified within 26 hours. Escalate failures or a missing or future restore stamp. |
+
+For the handoff rehearsal, the alternate runs
+`bash infra/server/test-restore-check.sh` from the repository root on a
+disposable Linux host with Docker. CI runs the same command in **Platform
+(Rust) → Restore a synthetic backup and reject invalid SQL**. The fixture
+creates a synthetic pgvector database, restores it, then checks that invalid
+SQL removes the success stamp and both runs clean up their test containers.
+Record the operator, date, commit and result privately after the alternate
+completes the rehearsal. A green CI run records the automated exercise.
+
 ## Team console
 
 The team's console (`apps/admin`, compose service `admin`) answers at
