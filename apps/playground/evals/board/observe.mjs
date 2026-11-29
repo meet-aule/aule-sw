@@ -2,7 +2,8 @@
 export function readTurn(prompt) {
   const rows = [...document.querySelectorAll('#transcript li')];
   const index = rows.findLastIndex(r => r.dataset.who === 'you' && r.textContent === prompt);
-  const reply = index >= 0 && rows.slice(index + 1).some(r => r.dataset.who === 'tutor' && r.textContent.trim());
+  const answer = index < 0 ? '' : rows.slice(index + 1).filter(r => r.dataset.who === 'tutor')
+    .map(r => r.textContent.trim()).join(' ').trim();
   const lines = [];
   for (const [group, svg] of [...document.querySelectorAll('#board svg')].entries()) {
     for (const t of svg.querySelectorAll('text')) {
@@ -16,5 +17,5 @@ export function readTurn(prompt) {
       if (glyph.width > 0) lines.push({text:t.textContent, x:glyph.x, y:glyph.y, charWidth:glyph.width, group});
     }
   }
-  return {reply, lines};
+  return {reply: Boolean(answer), answer, lines};
 }

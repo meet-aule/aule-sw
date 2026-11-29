@@ -35,3 +35,5 @@ FROM sessions
 WHERE audience = 'child'
   AND started_at >= now() - interval '7 days';
 ```
+
+Select the fourth-grade Personal Social suite with `node run.mjs --personal-social` (add `--live` to run). It opens two synthetic rooms for five turns about sharing a ball and repairing a classroom vote. The first turn of each case checks the requested board labels. Later turns require a reply and the final turn also checks a narrow Spanish language signal for shared opportunity or a concrete repair. A null check means it was not requested on that turn. Synonyms can miss and mere mentions can match. Interpret this signal separately from pedagogical quality. Only booleans are written to the report.
