@@ -97,6 +97,7 @@ const STATIC: Record<string, { file: string | URL; type: string }> = {
   "/screens.js": { file: new URL("screens.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/onboarding.js": { file: new URL("onboarding.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/billing.js": { file: new URL("billing.js", publicDir), type: "text/javascript; charset=utf-8" },
+  "/home-menu.js": { file: new URL("home-menu.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/home.js": { file: new URL("home.js", publicDir), type: "text/javascript; charset=utf-8" },
   // The fixed words for a session that can be resumed or has ended.
   "/session-messages.js": { file: new URL("session-messages.js", publicDir), type: "text/javascript; charset=utf-8" },
@@ -257,6 +258,7 @@ const OWN_SCRIPTS = new Set([
   "/screens.js",
   "/onboarding.js",
   "/home.js",
+  "/home-menu.js",
   "/billing.js",
   "/session-messages.js",
   "/first-steps.js",
