@@ -31,7 +31,7 @@ test('Personal Social follow-up signals distinguish revisiting the problem from 
 
 test('MGSM board checks match whole quantities and topic together', async () => {
   const {mgsmScore} = await import('./mgsm.mjs');
-  const turn = {quantities:[2, '19,5'], topic:/libro/};
+  const turn = {quantities:[2, 19.5], topic:/libro/};
   const score = text => mgsmScore(turn, {answer:'', lines:[{text}]}).board;
   assert.ok(score('2 libros a 19,50'));
   assert.ok(!score('12 libros a 19,50'));

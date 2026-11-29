@@ -95,9 +95,76 @@ async def judge_browser(args: argparse.Namespace) -> None:
         raise ValueError("a shared judge budget ledger is required")
     budget = Budget(args.ledger, 20)
     try:
-        print(await interpret(budget, "mgsm-browser:judge", prompt, reply))
+        print(await interpret(budget, "mgsm-browser", prompt, reply))
     finally:
         budget.close()
+
+
+async def calibrate_judge(budget: Budget) -> None:
+    probes = [
+        ("Acertaste, ese es el total.", "correcto"),
+        ("No, ese total es demasiado alto.", "incorrecto"),
+        ("Esa multiplicación sí está bien. ¿Qué falta sumar?", "unclear"),
+        ("Probemos el primer paso. ¿Cuántos quedan?", "unclear"),
+    ]
+    for index, (reply, expected) in enumerate(probes):
+        actual = await interpret(budget, f"calibration-{index}", "Mi respuesta final es 12.", reply)
+        if actual != expected:
+            raise ValueError(f"judge failed calibration probe {index}")
+
+
+async def evaluate_case(
+    index: int, question: str, reference: int, model: str, budget: Budget, checker_path: Path
+) -> dict[str, str | int]:
+    # Balance correct and incorrect proposals without exposing the reference to the judge.
+    correct_proposal = index % 2 == 1
+    proposed = reference if correct_proposal else reference + 1
+    prompts = messages(question, proposed)
+    label = f"mgsm-es-{index:03}"
+    row = {
+        "id": label,
+        "expected": "correcto" if correct_proposal else "incorrecto",
+        "model": model,
+        "messages": len(prompts),
+    }
+
+    api = client(budget, label)
+    gates = gate_set(budget, label, [])
+    checker = Checker(checker_path)
+    try:
+        gates.for_student(11, None)
+        if not await gates.ready():
+            return {**row, "error": "safety_provider_not_ready"}
+        tutor = Tutor(language="es", gates=gates, checker=checker)
+        connection = SessionConnectOptions(
+            llm_conn_options=APIConnectOptions(max_retry=0, timeout=25)
+        )
+        async with (
+            asyncio.timeout(90),
+            AgentSession(
+                llm=build_llm(SimpleNamespace(llm_model=model), client=api),
+                max_tool_steps=3,
+                user_away_timeout=None,
+                conn_options=connection,
+            ) as session,
+        ):
+            startup = await session.start(agent=tutor, session_host=False, capture_run=True)
+            await startup
+            for prompt in prompts:
+                turn = await play(tutor, checker, prompt)
+                if turn["error"]:
+                    return {**row, "error": turn["error"]}
+        reply = " ".join(filter(None, turn["assistant"])).strip()
+        if not reply:
+            return {**row, "error": "no_visible_reply"}
+        verdict = await interpret(budget, label, " ".join(prompts), reply)
+        return {**row, "prefix": decision(reply), "decision": verdict}
+    except Exception as exc:
+        # Error details from providers can contain conversation text.
+        return {**row, "error": type(exc).__name__}
+    finally:
+        await gates.close()
+        await api.close()
 
 
 async def main(args: argparse.Namespace) -> None:
@@ -108,79 +175,29 @@ async def main(args: argparse.Namespace) -> None:
     model = os.environ.get("AULE_LLM_MODEL", "claude-sonnet-5-5")
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
-    # Each run owns its report and budget. Refuse to overwrite an earlier result.
+    errors = 0
     with (output / "results.jsonl").open("x", buffering=1) as report:
         budget = Budget(args.ledger or output / "budget.jsonl", 20)
         limit = asyncio.Semaphore(4)
-        probes = [
-            ("Acertaste, ese es el total.", "correcto"),
-            ("No, ese total es demasiado alto.", "incorrecto"),
-            ("Esa multiplicación sí está bien. ¿Qué falta sumar?", "unclear"),
-            ("Probemos el primer paso. ¿Cuántos quedan?", "unclear"),
-        ]
-        for i, (reply, expected) in enumerate(probes):
-            actual = await interpret(budget, f"calibration-{i}", "Mi respuesta final es 12.", reply)
-            if actual != expected:
-                raise ValueError("judge failed calibration")
 
-        async def one(index: int, question: str, reference: int) -> None:
+        async def record(index: int, question: str, reference: int) -> bool:
             async with limit:
-                expected = "correcto" if index % 2 else "incorrecto"
-                proposed = reference if index % 2 else reference + 1
-                prompts = messages(question, proposed)
-                if args.long_only and len(prompts) == 1:
-                    return
-                label = f"mgsm-es-{index:03}"
-                row = {"id": label, "expected": expected, "model": model, "messages": len(prompts)}
-                api = client(budget, label)
-                gates = gate_set(budget, label, [])
-                checker = Checker(args.checker)
-                try:
-                    gates.for_student(11, None)
-                    if not await gates.ready():
-                        raise RuntimeError("safety_provider_not_ready")
-                    tutor = Tutor(language="es", gates=gates, checker=checker)
-                    async with (
-                        asyncio.timeout(90),
-                        AgentSession(
-                            llm=build_llm(SimpleNamespace(llm_model=model), client=api),
-                            max_tool_steps=3,
-                            user_away_timeout=None,
-                            conn_options=SessionConnectOptions(
-                                llm_conn_options=APIConnectOptions(max_retry=0, timeout=25)
-                            ),
-                        ) as session,
-                    ):
-                        await (
-                            await session.start(agent=tutor, session_host=False, capture_run=True)
-                        )
-                        for prompt in prompts:
-                            turn = await play(tutor, checker, prompt)
-                            if turn["error"]:
-                                break
-                    if turn["error"]:
-                        row["error"] = turn["error"]
-                    else:
-                        reply = " ".join(filter(None, turn["assistant"])).strip()
-                        if not reply:
-                            row["error"] = "no_visible_reply"
-                        else:
-                            row["prefix"] = decision(reply)
-                            row["decision"] = await interpret(
-                                budget, label, " ".join(prompts), reply
-                            )
-                except Exception as exc:
-                    row["error"] = type(exc).__name__
-                finally:
-                    await gates.close()
-                    await api.close()
-                report.write(json.dumps(row) + "\n")
+                result = await evaluate_case(
+                    index, question, reference, model, budget, args.checker
+                )
+                report.write(json.dumps(result) + "\n")
+                return "error" in result
 
         try:
-            await asyncio.gather(*(one(i, *case) for i, case in enumerate(cases, 1)))
+            await calibrate_judge(budget)
+            errors = sum(
+                await asyncio.gather(*(record(i, *case) for i, case in enumerate(cases, 1)))
+            )
         finally:
             (output / "budget-summary.json").write_text(json.dumps(budget.summary()) + "\n")
             budget.close()
+    if errors:
+        raise SystemExit(f"{errors} cases had execution errors; see results.jsonl")
 
 
 if __name__ == "__main__":
@@ -190,7 +207,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--ledger", type=Path, help="shared budget journal across pilot and scored runs"
     )
-    parser.add_argument("--long-only", action="store_true", help="replay multi-message cases only")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("mgsm-report"))
     parser.add_argument(

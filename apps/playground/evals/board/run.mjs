@@ -11,7 +11,9 @@ import { mgsmCases, mgsmScore } from './mgsm.mjs';
 const mgsm = process.argv.includes('--mgsm');
 const personal = process.argv.includes('--personal-social');
 if (mgsm && personal) throw Error('Choose a single suite');
-const suite = mgsm ? mgsmCases(process.env.AULE_EVAL_MGSM_TSV) : personal ? personalSocial : cases;
+let suite = cases;
+if (personal) suite = personalSocial;
+if (mgsm) suite = mgsmCases(process.env.AULE_EVAL_MGSM_TSV);
 const caseId = process.env.AULE_EVAL_CASE;
 const queue = caseId ? suite.filter(testCase => testCase.id === caseId) : suite;
 if (!queue.length) throw Error('Unknown case ID');
@@ -62,23 +64,21 @@ async function observe(page, turn, problem) {
     const state = await page.evaluate(readTurn, turn.prompt);
     reply ||= state.reply;
     sawBoardText ||= state.lines.length > 0;
+    if (state.answer !== lastAnswer) {
+      lastAnswer = state.answer;
+      changedAt = Date.now();
+    }
+    const settled = reply && Date.now() - changedAt >= 3500;
     if (mgsm) {
       criteria = mgsmScore(turn, state);
-      if (state.answer !== lastAnswer) {
-        lastAnswer = state.answer;
-        changedAt = Date.now();
-      }
-      const settled = reply && Date.now() - changedAt >= 3500;
-      if (settled && (Object.values(criteria).every(Boolean) || (turn.verdict && env.AULE_EVAL_MGSM_JUDGE))) break;
+      // The meaning-based judge can read any settled final reply, including a paraphrase.
+      const readyToJudge = turn.verdict && env.AULE_EVAL_MGSM_JUDGE;
+      if (settled && (readyToJudge || Object.values(criteria).every(Boolean))) break;
     } else if (personal) {
       const visible = plain(state.lines.map(line => line.text).join(' ')).replace(/\s+/g, ' ');
       board = turn.labels ? turn.labels.every(label => visible.includes(plain(label))) : null;
       followUp = turn.followUp ? followsUp(turn.followUp, state.answer) : null;
-      if (state.answer !== lastAnswer) {
-        lastAnswer = state.answer;
-        changedAt = Date.now();
-      }
-      if (reply && board !== false && followUp !== false && Date.now() - changedAt >= 3500) break;
+      if (settled && board !== false && followUp !== false) break;
     } else {
       board = matches(state.lines, turn);
       if (reply && board) break;
@@ -126,8 +126,14 @@ try {
       await page.waitForFunction(() => document.querySelector('#tutor')?.dataset.state === 'listening', null, {timeout:60000});
       await page.waitForTimeout(1200);
       stage = 'turn';
-      for (const turn of fixture.turns) result.turns.push(await observe(page, turn, fixture.turns[0].prompt));
-      result.status = result.turns.every(t => t.reply && t.board !== false && t.followUp !== false && t.acceptedReference !== false) ? 'pass' : 'fail';
+      const problem = fixture.turns[0].prompt;
+      for (const turn of fixture.turns) {
+        result.turns.push(await observe(page, turn, problem));
+      }
+      const passed = result.turns.every(turn =>
+        turn.reply && turn.board !== false && turn.followUp !== false && turn.acceptedReference !== false
+      );
+      result.status = passed ? 'pass' : 'fail';
     } catch { result.failedStage = stage; }
     finally {
       if (room) {
