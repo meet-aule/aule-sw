@@ -651,36 +651,36 @@
         </div>
       </section>
 
-      <!-- Figma: web-only, after A04 (190:891); built from Campo/Línea · Aparato 191:1333, Botón/Negro 190:834 -->
+      <!-- Figma: web-only, after A04 (190:891); Campo/Línea · Aparato 191:1333 in the web notebook, with Botón/Principal 160:1392 -->
       <section class="screen" data-screen="a04-details" data-surface="ink" hidden aria-labelledby="a04-details-title">
-        <form class="ink-frame" id="details-form" novalidate autocomplete="off">
-          <div class="ink-body">
-            <div class="ink-head">
+        <div class="ink-frame purpose-page">
+          <div class="purpose-nav">
+            <button type="button" class="ink-link" id="a04-details-back" data-back>Volver</button>
+            <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
+          </div>
+          <form class="purpose-sheet" id="details-form" novalidate autocomplete="off">
+            <header class="purpose-heading">
               <h2 class="ink-title" id="a04-details-title" tabindex="-1"></h2>
-              <button type="button" class="ink-link" id="a04-details-back" data-back>Volver</button>
-            </div>
-            <p class="ink-text" id="a04-details-line">Si quieres, cuéntale a Aule de qué se trata.</p>
-            <div class="ink-fields">
-              <div class="ink-field">
+              <p id="a04-details-line">Si quieres, cuéntale a Aule de qué se trata.</p>
+            </header>
+            <div class="activity-fields">
+              <div class="field">
                 <label for="subject" id="subject-label">Asignatura</label>
                 <select id="subject"></select>
               </div>
-              <div class="ink-field" id="due-line">
+              <div class="field" id="due-line">
                 <label for="due" id="due-label">¿Para cuándo es? <span class="optional">(opcional)</span></label>
                 <input id="due" type="date" />
               </div>
-              <div class="ink-field wide">
+              <div class="field">
                 <label for="topic" id="topic-label">Tema <span class="optional">(opcional)</span></label>
                 <textarea id="topic" rows="2" maxlength="200" placeholder="Ej.: fracciones, triángulos"></textarea>
               </div>
             </div>
-            <p class="ink-note" id="subject-note" hidden>Aquí Aule te ayuda con lo que traigas.</p>
-          </div>
-          <div class="ink-foot">
-            <span></span>
-            <button type="submit" class="ink-button" id="details-next">Seguir</button>
-          </div>
-        </form>
+            <p id="subject-note" hidden>Aquí Aule te ayuda con lo que traigas.</p>
+            <button type="submit" class="primary" id="details-next">Seguir</button>
+          </form>
+        </div>
       </section>
 
       <!-- Figma: A05 Antes de empezar · Aparato 190:899 / · Silenciado 190:1005 -->
