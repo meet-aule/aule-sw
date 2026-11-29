@@ -34,6 +34,27 @@ The platform is one crate that runs as two processes, `serve` (the API) and `wor
 
 A store (checkout, subscriptions, invoices) is not part of this repository. It talks to the platform only through events such as `order.paid`, so you can run Aule without one.
 
+## Teaching boundaries
+
+Trace a learner's answer across the system to decide where a change belongs.
+
+| Responsibility | Owner | Boundary |
+| --- | --- | --- |
+| Curriculum and authored content | `curriculum/` and `engine/crates/contenido/` | Describe skills, prerequisites, tasks and hints. A new lesson that uses an existing interaction can reuse the same session flow and screen. |
+| Teaching and assessment rules | `engine/crates/aule-core/` for authored sessions, `apps/platform/src/practice/` for tutor-generated practice | Given the exercise, earlier attempts and the current answer, decide what happens next. Test these decisions with ordinary values, without a room, database or language model. |
+| Session coordination and evidence | `apps/platform/` | Authenticate the actor, load session state, call the appropriate rules and persist the outcome. A checked answer, a teacher's correction and a supervisor's inference have different meanings for the learner model. |
+| Conversation | `apps/agent/` | Interpret the learner's turn, run the safety checks and explain the next step. A change of voice or provider should leave the grading criteria intact. |
+| Learner and staff interfaces | `apps/playground/` and `apps/admin/` | Render the platform's data and send the user's actions back. The shared screen reports visible state through a [versioned contract](contracts/board/view.v1.schema.json). |
+
+The Rust platform imports the session engine. The engine receives its inputs from
+the caller and can run without the platform. Cross-process clients use the platform
+API and the [versioned messages](contracts/README.md). PostgreSQL, LiveKit and model
+providers are integrated at those boundaries.
+
+A supervisor's review can inform the next conversation. The learner model updates
+mastery from checked attempts and explicit corrections. The platform records where
+a checked attempt came from so a plan can refer back to its evidence.
+
 ## How a session thinks
 
 Three things decide what happens in a session, and only one of them is in the conversation.
@@ -48,7 +69,7 @@ Three things decide what happens in a session, and only one of them is in the co
 |---|---|---|
 | Before | Writes a brief from the learner model's candidates, the child's profile and their memories: what to work on, how to start, what to keep in mind | None: it is written ahead, right after the review of the session before, and a session that asks for the same takes it. Otherwise it is written while the person connects, and the tutor starts with the child's profile and gets the brief with its first turns. In a session the engine runs, the tutor reads only what the brief says about the child: there is no plan to follow there |
 | During | Reads each turn after it happened, with the memories closest to what the child just said, and may write guidance for the tutor's next turns. Not in a session the engine runs, where the engine decides the tutor's next step | None: the agent reports turns in the background and never waits. Guidance arrives one turn late by design |
-| After | Reviews the session into evidence for the learner model, memories, a note for the guardian and fixed-category flags, and then writes the brief for the child's next session | None: both are jobs in the worker |
+| After | Reviews the session to suggest next steps, memories, a note for the guardian and fixed-category flags. The next brief can cite the platform's checked attempts | None: both are jobs in the worker |
 
 Everything the supervisor returns is validated and cut to size before it is used, a skill it invents is dropped from a plan, and the conversation reaches it as data, never as instructions.
 
