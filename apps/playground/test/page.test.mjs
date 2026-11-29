@@ -247,10 +247,10 @@ test("focus on paper is a solid copper outline, which forced colours keep", () =
   assert.doesNotMatch(css, /box-shadow: 0 0 0 3px/, "no ring drawn as a shadow");
 });
 
-test("A04 · Detalles' day keeps the black ring on its calendar button, where the field is only :focus-within", () => {
-  const ring = rules(css).find(([selector]) => selector.includes('.ink-field input[type="date"]:focus-within'));
+test("A04 · Detalles' day keeps the notebook focus ring on its calendar button, where the field is only :focus-within", () => {
+  const ring = rules(css).find(([selector]) => selector.includes('.activity-fields input[type="date"]:focus-within'));
   assert.ok(ring, "the date field has a :focus-within ring");
-  assert.match(ring[1], /outline: 3px solid var\(--device-ink\)/);
+  assert.match(ring[1], /outline: 3px solid var\(--focus\)/);
 });
 
 test("a toggle that is off is drawn as a control, not as a disabled button", () => {
@@ -747,7 +747,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   assert.equal(starts.length, 19);
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
-    assert.equal(wordmarks(screen).length, surface === "paper" || id === "a04" ? 1 : 0, id);
+    assert.equal(wordmarks(screen).length, surface === "paper" || ["a04", "a04-details"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
   for (const guide of Object.values(guides)) {

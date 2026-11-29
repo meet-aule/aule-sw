@@ -228,7 +228,7 @@ test("on a student's screens, a word the page does not name is one of the studen
   for (const id of INK) {
     assert.ok(section(id), id);
     for (const text of unnamed(section(id))) {
-      if (id === "a04" && text === "Aule") continue; // The logo keeps its name in every language.
+      if (["a04", "a04-details"].includes(id) && text === "Aule") continue; // The logo keeps its name in every language.
       // «(opcional)» stands inside its label, which the script writes whole.
       const key = studentKey(text) ?? studentKey(text.replace(/\s*\(opcional\)$/, ""));
       assert.ok(key, `${id}: «${text}» is not one of the student's words`);
