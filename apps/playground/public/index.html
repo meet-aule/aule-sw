@@ -787,7 +787,6 @@
           <div class="session-main">
             <!-- Left: Aule on its stage, what can be done under it, and the exercise in hand. -->
             <div class="work">
-                <button type="button" class="compact" id="garden-toggle" aria-expanded="false" aria-controls="garden" data-i18n="session.garden_open">Abrir pizarra · Huerto</button>
               <!-- Figma: web-only state of the session: the stage, Aule's face or what Aule draws with the face in a corner,
                    or the camera while the child shows their work (D30, D31). -->
               <div class="stage" id="stage" data-shows="face">
@@ -801,25 +800,56 @@
                   <div class="orb" aria-hidden="true"></div>
                   <p id="tutor-state" class="tile-state" role="status">Esperando a Aule…</p>
                 </div>
-                <figure id="board" class="board" hidden aria-live="polite"></figure>
+                <figure id="board" class="board" hidden aria-live="polite">
+                  <div id="board-drawing"></div>
+                  <label id="board-adjust" for="board-width" hidden>
+                    <span data-i18n="session.board_width">Ancho</span>
+                    <input type="range" id="board-width" min="1" max="50" step="1">
+                    <output id="board-width-value" for="board-width"></output>
+                  </label>
+                  <p id="board-narration" hidden></p>
+                </figure>
                 <!-- What the camera sees while the child aims at their work. It stays on this device until «Listo». -->
                 <div class="camera-view" id="camera-view" hidden>
                   <video id="camera" autoplay muted playsinline></video>
                 </div>
               </div>
-              <section id="garden" hidden aria-labelledby="garden-title">
-                <h2 id="garden-title" data-i18n="session.garden_title">Diseña el huerto del cole</h2>
-                <p id="garden-task"></p>
-                <svg viewBox="0 0 310 165" role="img" aria-labelledby="garden-size"><g id="garden-layer"></g></svg>
-                <p id="garden-size" aria-live="polite"></p>
-                <label><span data-i18n="session.garden_width">Ancho del huerto</span>
-                  <input type="range" id="garden-width" min="1" max="5" value="2" step="1">
-                </label>
-                <p id="garden-question"></p>
-                <div id="garden-options"></div>
-                <p id="garden-feedback" role="status"></p>
-                <button type="button" class="compact" id="garden-next"></button>
-              </section>
+              <div class="board-controls" id="board-controls" role="group" aria-label="Repasar la pizarra"
+                   data-i18n-attr="aria-label:session.board_controls" hidden>
+                <span id="board-position" aria-live="off"></span>
+                <button type="button" id="board-prev" aria-label="Paso anterior" title="Paso anterior"
+                        data-i18n-attr="aria-label:session.board_previous title:session.board_previous">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg>
+                </button>
+                <button type="button" id="board-toggle" aria-label="Reproducir" data-i18n-attr="aria-label:session.board_play">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path class="board-play-icon" d="m8 5 11 7-11 7z"/>
+                    <path class="board-pause-icon" d="M8 5v14m8-14v14"/>
+                  </svg>
+                  <span id="board-toggle-label" data-i18n="session.board_play">Reproducir</span>
+                </button>
+                <button type="button" id="board-next" aria-label="Paso siguiente" title="Paso siguiente"
+                        data-i18n-attr="aria-label:session.board_next title:session.board_next">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></svg>
+                </button>
+                <select id="board-speed" aria-label="Velocidad de reproducción" title="Velocidad de reproducción"
+                        data-i18n-attr="aria-label:session.board_speed title:session.board_speed">
+                  <option value="0.5" data-i18n="session.board_speed_half">0,5×</option>
+                  <option value="1" selected data-i18n="session.board_speed_normal">1×</option>
+                  <option value="2" data-i18n="session.board_speed_double">2×</option>
+                </select>
+                <button type="button" id="board-live" data-i18n="session.board_live" hidden>Volver al directo</button>
+                <button type="button" id="board-expand" aria-controls="board-focus" aria-expanded="false"
+                        aria-label="Ampliar la pizarra" title="Ampliar la pizarra"
+                        data-i18n-attr="aria-label:session.board_expand title:session.board_expand">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
+                </button>
+                <button type="button" id="board-print" aria-label="Imprimir o guardar en PDF" title="Imprimir o guardar en PDF"
+                        data-i18n-attr="aria-label:session.board_print title:session.board_print">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7z"/><path d="M16 11h1"/></svg>
+                </button>
+              </div>
+              <dialog id="board-focus" aria-label="Pizarra ampliada" data-i18n-attr="aria-label:session.board_expanded"></dialog>
               <div class="session-actions">
                 <button type="button" class="compact" id="enable-playback" hidden></button>
                 <!-- Figma: Botón/Compacto 191:1396 with Ícono/videocam 191:1407, once the tutor is ready; with a tutor

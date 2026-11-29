@@ -215,3 +215,29 @@ test("code preserves indentation, division and literal markup at a shared left m
   assert.match(svg, />if 1\/2 &lt; 1:</);
   assert.match(svg, />    print\(&#39;&lt;ok&gt;&#39;\)</);
 });
+test("the learner compares rectangles at one scale while width and height exchange units", () => {
+  const view = { kind: "perimeter", startWidth: 2, startHeight: 8, width: 4, height: 6, unit: "m" };
+  for (const [language, original, current] of [["en", "First design", "Your design"], ["es", "Primer diseño", "Tu diseño"]]) {
+    const svg = renderVisual(view, { language });
+    assert.ok(svg.includes(`aria-label="${original}: 2 × 8 m"`));
+    assert.ok(svg.includes(`aria-label="${current}: 4 × 6 m"`));
+    assert.match(svg, />P = 20 m</);
+    const boxes = [...svg.matchAll(/<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)"/g)];
+    assert.equal(boxes.length, 2);
+    const unit = Number(boxes[0][1]) / 2;
+    assert.equal(Number(boxes[0][2]), unit * 8);
+    assert.equal(Number(boxes[1][1]), unit * 4);
+    assert.equal(Number(boxes[1][2]), unit * 6);
+    assert.doesNotMatch(svg, /m²/);
+  }
+  assert.match(renderVisual({ ...view, startWidth: 45, startHeight: 3, width: 28, height: 20, unit: "cm" }), />P = 96 cm</);
+  const extremes = renderVisual({ kind: "perimeter", startWidth: 50, startHeight: 1, width: 1, height: 50, unit: "cm" });
+  const rightLabels = [...extremes.matchAll(/<text x="([^"]+)"[^>]*font-size="([^"]+)"[^>]*text-anchor="start">([^<]+)<\/text>/g)];
+  assert.equal(rightLabels.length, 2);
+  rightLabels.forEach(([, x, size, label], panel) => {
+    assert.ok(Number(size) * 320 / 800 >= 13);
+    assert.ok(Number(x) + label.length * Number(size) * 0.58 <= (panel + 1) * 400);
+  });
+  assert.throws(() => renderVisual({ ...view, height: 5 }), /perimeter/);
+  assert.throws(() => renderVisual({ ...view, unit: "other" }), /perimeter/);
+});
