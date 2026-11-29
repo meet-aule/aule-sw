@@ -42,8 +42,9 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   for (const trace of ["border-image", "--iron", "--parchment", ".dancers", "@keyframes jig", "signin-mascot"]) {
     assert.ok(!css.includes(trace), trace);
   }
-  // Pixels are back in one place only: Aule's face (face.test.mjs).
-  assert.equal(css.split("pixelated").length - 1, 1);
+  // Pixel rendering is reserved for the session mascot and the lobby's reading cuy.
+  assert.equal(css.split("pixelated").length - 1, 2);
+  assert.match(css, /#a05-title::after \{[^}]*cuy-read\.png[^}]*image-rendering: pixelated;/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*image-rendering: pixelated;/);
   assert.ok(!/class="dancers"|signin-tabs|signin-mascot/.test(html));
   assert.match(html, /<link rel="icon" href="icon\.svg"/);
