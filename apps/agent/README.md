@@ -91,7 +91,9 @@ Each call to the model is laid out for that cache just before it is sent (`provi
 
 ## When a primary session ends
 
-For pupils in grades P1–P6, the platform plans up to 20 minutes. When the configured ceiling leaves extra time, the tutor gives two minutes’ notice. Saying or typing “seguir un poco” or “keep going” gives the pupil time to finish the exercise, up to ten more minutes within the ceiling. Silence ends the session at the planned time. The Playground clock counts down the plan and shows extra elapsed time with a plus sign.
+For pupils in grades P1–P6, the team sets the planned minutes and optional extra minutes in the admin panel. The platform sends the two deadlines when it opens the room. These settings apply to new sessions. The agent respects its own `AULE_SESSION_MAX_MINUTES` ceiling as well.
+
+When extra time is available, the tutor offers it two minutes before the planned stop, or halfway through a plan shorter than four minutes. A pupil can say or type “seguir un poco” or “keep going” to finish the exercise. Silence ends the session at the planned time. Setting extra time to zero disables the offer. The Playground clock counts down the plan and shows extra elapsed time with a plus sign.
 
 ## When the model fails
 
@@ -344,7 +346,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `AULE_TTS_VOICE` | Optional voice id |
 | `AULE_LLM_MODEL` | Default `claude-sonnet-5-5`. `claude-haiku-5-5` is also set up to speak, with its thinking off; production keeps the default |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
-| `AULE_SESSION_MAX_MINUTES` | Default 15 |
+| `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |
 | `AULE_AGENT_NAME` | Default `aule-tutor` |
 | `AULE_PLATFORM_URL` | Optional. Where the [platform](../platform/README.md) is; without it the tutor has no memory of the student |
 | `AULE_EARLY_REPLY` | `1` asks the model for a turn's reply while the input gates still judge the turn, so the two waits overlap. Default: the model is asked once both gates let the turn through, as before. Not to be turned on before the maintainer changes AGENTS.md: see [Who it talks to](#who-it-talks-to) |

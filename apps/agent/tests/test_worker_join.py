@@ -5,6 +5,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from livekit import rtc
@@ -176,7 +177,7 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         posthog_api_key=None,
         posthog_host=None,
     )
-    monkeypatch.setattr(worker, "Settings", SimpleNamespace(from_env=lambda: settings))
+    monkeypatch.setattr(worker, "Settings", SimpleNamespace(from_env=lambda **_: settings))
     monkeypatch.setattr(
         worker, "build_gates", lambda settings, report=None, observer=None: Gates(happened)
     )
@@ -230,12 +231,18 @@ async def test_a_room_closed_before_anyone_came_ends_the_job_and_frees_the_famil
     if not linked:
         monkeypatch.delenv("AULE_PLATFORM_URL")
     ctx = Job(happened)
+    metadata = json.loads(ctx.job.metadata)
+    metadata["primary_pace"] = {"planned_minutes": 25, "limit_minutes": 42}
+    ctx.job.metadata = json.dumps(metadata)
+    read_settings = Mock(wraps=worker.Settings.from_env)
+    monkeypatch.setattr(worker.Settings, "from_env", read_settings)
     entrypoint = asyncio.create_task(worker.entrypoint(ctx))
     await waiting_for_someone(ctx)
 
     happened.append("the room closed")
     ctx.room.emit("connection_state_changed", rtc.ConnectionState.CONN_DISCONNECTED)
     await asyncio.wait_for(entrypoint, timeout=5)
+    read_settings.assert_called_once_with(primary_limit_minutes=42 if linked else None)
 
     # No start, no session, no greeting. The platform is only told the session
     # is over, so the family is not kept waiting for it to time out.
