@@ -31,7 +31,7 @@ Aule's face: that is still the pixel cuy. FIGMA.md D49.
 
 ### The shared lesson board
 
-The tutor, the exercise engine and the interactive garden share the session stage. In the garden the student can compare two rectangles at the same scale, adjust the width while keeping the perimeter fixed, and predict which rectangle has more planting space. The tutor can read the student's measurements and prediction. On the same surface the tutor can build diagrams with text, equations, lines, arrows, boxes, ellipses and strokes, then highlight, edit or erase individual objects. A student can point at an object with a tap or a keyboard.
+The tutor and the exercise engine share the session stage. For a perimeter problem the tutor supplies the initial dimensions and unit. The student can compare two rectangles at the same scale and adjust the width while keeping the perimeter fixed. The tutor sees the dimensions the student selected. For example, a student working on a garden with 20 metres of fence can compare 2 × 8 m with 3 × 7 m and discuss which offers more planting space. The same surface supports text, equations, lines, arrows, boxes, ellipses and strokes. The tutor can highlight, edit or erase individual objects, and the student can point to them by tapping or using the keyboard.
 
 The controls below the drawing step backward and forward, play or pause at three speeds, return to the live lesson, enlarge the mounted board, or print the retained steps with their tutor captions. Incoming steps keep arriving during review. Asking about an earlier editable drawing lets the tutor continue from that drawing. Reviewing a graded exercise preserves its live grading state.
 

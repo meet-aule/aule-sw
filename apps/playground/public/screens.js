@@ -275,8 +275,6 @@ document.addEventListener(
     if (SCREENS[showing]?.surface === "ink" && now - shownAt < (SETTLE_MS[showing] ?? INK_SETTLE_MS)) {
       const repeatTap = pointer && lastTap && lastTap.screen !== showing && now - lastTap.at < SETTLE_MS.a05
         && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
-      const gardenControl = showing === "session" && event.target.closest?.("#garden");
-      if (gardenControl && !repeatTap) return;
       if (showing !== "a05" || (repeatTap && !event.target.closest?.("#mic-retry"))) {
         event.preventDefault();
         event.stopImmediatePropagation();

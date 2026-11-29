@@ -140,7 +140,7 @@ test("the page's own modules import each other without a cycle, as the plan draw
   // Aule's face, the cuy and its pixels, is data and arithmetic: the session's page is all that takes them.
   assert.deepEqual(graph["cuy.js"], []);
   assert.deepEqual(graph["pixels.js"], []);
-  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "garden.js", "home.js", "i18n.js", "pixels.js", "screens.js", "session-messages.js", "visuals.js"]);
+  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "pixels.js", "screens.js", "session-messages.js", "visuals.js"]);
   // The answers to tap are drawn from what the tutor sent, with the words they are handed.
   assert.deepEqual(graph["choices.js"], []);
   // And none, followed through, comes back to itself.
@@ -310,8 +310,7 @@ test("a session's words go with it: the conversation, the card and anything half
   // Every field the session has is emptied, so one added later is too or this fails.
   const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
   const fields = [...session.matchAll(/<(?:input|textarea)\b[^>]*\bid="([^"]+)"/g)].map(([, id]) => id).sort();
-  assert.match(forget, /garden\.close\(\)/);
-  assert.deepEqual(fields, ["answer-text", "explanation-text", "garden-width", "typed"]);
+  assert.deepEqual(fields, ["answer-text", "board-width", "explanation-text", "typed"]);
   assert.match(forget, /for \(const id of \["typed", "answer-text", "explanation-text"\]\) \$\(id\)\.value = "";/);
   // Every way a session ends closes it through teardown(), and signing out forgets too,
   // with what A04 · Detalles held (its subject is the child's default one).
@@ -1275,8 +1274,8 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   const at = (id) => stage.indexOf(`id="${id}"`);
   assert.ok(at("tutor") > 0 && at("tutor") < at("board") && at("board") < at("camera-view"), "face, board, camera");
   assert.ok(at("camera") > at("camera-view"), "the video is in the camera's view");
-  assert.match(stage, /<figure id="board" class="board" hidden aria-live="polite">[^]*?<section id="garden" hidden[^]*?<\/figure>/, "the garden is content of the session board");
-  assert.doesNotMatch(session, /id="garden-toggle"/);
+  assert.match(stage, /<figure id="board" class="board" hidden aria-live="polite"><\/figure>/, "the board starts empty");
+  assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
   assert.match(stage, /<div class="camera-view" id="camera-view" hidden>/);
   assert.match(stage, /<p id="tutor-state" class="tile-state" role="status">/);
   // The camera tile, its sentence, the empty board's sentence and the ink sentence are gone.

@@ -802,19 +802,11 @@
                 </div>
                 <figure id="board" class="board" hidden aria-live="polite">
                   <div id="board-drawing"></div>
-                  <section id="garden" hidden aria-labelledby="garden-title">
-                    <h2 id="garden-title" data-i18n="session.garden_title">Diseña el huerto del cole</h2>
-                    <p id="garden-task"></p>
-                    <svg viewBox="0 0 410 150" role="img" aria-labelledby="garden-size" aria-describedby="garden-task"><g id="garden-layer"></g></svg>
-                    <label class="garden-adjust"><span data-i18n="session.garden_width">Ancho del huerto</span>
-                      <output id="garden-size" for="garden-width" aria-live="off"></output>
-                      <input type="range" id="garden-width" min="1" max="5" value="2" step="1">
-                    </label>
-                    <p id="garden-question"></p>
-                    <div id="garden-options"></div>
-                    <p id="garden-feedback" role="status"></p>
-                    <button type="button" class="compact" id="garden-next"></button>
-                  </section>
+                  <label id="board-adjust" for="board-width" hidden>
+                    <span data-i18n="session.board_width">Ancho</span>
+                    <input type="range" id="board-width" min="1" max="50" step="1">
+                    <output id="board-width-value" for="board-width"></output>
+                  </label>
                   <p id="board-narration" hidden></p>
                 </figure>
                 <!-- What the camera sees while the child aims at their work. It stays on this device until «Listo». -->

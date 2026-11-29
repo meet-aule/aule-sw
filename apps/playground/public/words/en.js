@@ -30,7 +30,8 @@ export default {
     talk: "To ask for a hint, tell Aule what you tried and where you got stuck. If you see the talk button, hold it while you explain your idea.",
     type: "You can type in the chat during the session. Scroll up to reread an answer, then use the link to the latest message to catch up.",
     board: "Board and notebook",
-    draw: "When Aule draws fractions, select part of the figure and ask about it. In the garden activity, change the width to see how the area changes with the same length of fencing.",
+    draw: "When Aule draws a figure, select the part you want to ask about. If you are comparing two rectangles, move the width slider to see how the shape changes with the same perimeter.",
+    board_review: "Use the arrows below the board to revisit a step. You can enlarge it, play the explanation or ask Aule about that drawing. To save the steps and their explanations, choose the print button before ending the session.",
     photo: "To ask about an exercise on paper, choose “Show my homework”. Frame the page in the preview and select “Done” when you want to show it to Aule. “Cancel” closes the camera.",
     practice: "Open a fraction activity",
     progress: "Student summaries",
@@ -636,8 +637,9 @@ export default {
   },
 
   session: {
-    garden_title: "Design the school garden",
-    garden_width: "Garden width",
+    board_width: "Width",
+    board_original_rectangle: "First design",
+    board_current_rectangle: "Your design",
     board_controls: "Review the board",
     board_previous: "Previous step",
     board_next: "Next step",
@@ -654,10 +656,6 @@ export default {
     board_expanded: "Expanded board",
     board_shrink: "Back to the session",
     board_notes: "Board notes",
-    board_garden_comparison: "With {fence} m of fence, the first garden measures 2 × {base} m. The new design measures {width} × {height} m.",
-    board_prediction_first: "Prediction: the first garden has more space.",
-    board_prediction_current: "Prediction: my design has more space.",
-    board_prediction_equal: "Prediction: both have the same space.",
 
     tap_again: "Wait a moment and press the button again.",
     back: "Back",

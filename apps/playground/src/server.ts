@@ -115,8 +115,6 @@ const OWN_SCRIPTS = new Set([
   "/board-history.js",
   "/board-focus.js",
   "/board-print.js",
-  "/widget-player.js",
-  "/garden.js",
   "/choices.js",
   "/cuy.js",
   "/pixels.js",

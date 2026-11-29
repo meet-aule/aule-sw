@@ -9,7 +9,18 @@ export function changedDiagramParts(scene, previousScene) {
     JSON.stringify(item) !== JSON.stringify(previous.find(old => old.part === item.part))).map(item => item.part);
 }
 
+// The opposite side changes by the same amount, keeping both lengths in the
+// range the tutor can draw (one through fifty units).
+export function perimeterWidths({ startWidth, startHeight }) {
+  const sum = startWidth + startHeight;
+  return { min: Math.max(1, sum - 50), max: Math.min(50, sum - 1) };
+}
+
 function sceneOf(visual) {
+  if (visual.kind === "perimeter") {
+    const { kind, startWidth, startHeight, width, height, unit } = visual;
+    return { kind, startWidth, startHeight, width, height, unit };
+  }
   if (visual.kind === "diagram") return visual;
   if (visual.kind === "rectangle" && visual.unit === "cm" &&
       [visual.width, visual.height].every(n => Number.isInteger(n) && n > 0 && n <= 50)) {
@@ -25,7 +36,7 @@ function sceneOf(visual) {
 }
 
 function visualOf(scene, existing) {
-  if (scene.kind === "diagram") return scene;
+  if (scene.kind === "diagram" || scene.kind === "perimeter") return scene;
   if (scene.kind === "rectangle") return { ...existing, kind: "rectangle", width: scene.width, height: scene.height, unit: "cm" };
   return {
     ...existing, kind: scene.kind === "circles" ? "fraction_circle" : "fraction_bars", fractions: scene.rows.map(([numerator, denominator], i) =>
@@ -34,11 +45,10 @@ function visualOf(scene, existing) {
 }
 
 export class Board {
-  constructor({ element, visible, canApply, paint, language, display, activity = () => null, reviewed = () => null, changed = () => {}, pause = () => {}, resume = () => {} }) {
+  constructor({ element, visible, canApply, paint, language, display, reviewed = () => null, changed = () => {}, pause = () => {}, resume = () => {} }) {
     this.element = element;
     this.visible = visible;
     this.canApply = canApply;
-    this.activity = activity;
     this.reviewed = reviewed;
     this.changed = changed;
     this.pause = pause;
@@ -74,7 +84,7 @@ export class Board {
     if (!frame?.editable || !this.visible()) return;
     this.resume(frame);
     this.visual = frame.visual;
-    this.scene = frame.garden ? null : frame.scene;
+    this.scene = frame.scene;
     this.point = frame.point;
     this.changed();
   }
@@ -102,12 +112,19 @@ export class Board {
     this.changed();
   }
 
+  adjustWidth(width) {
+    const scene = this.scene;
+    if (scene?.kind !== "perimeter" || !this.visible() || this.reviewed() || !Number.isInteger(width)) return;
+    const { min, max } = perimeterWidths(scene);
+    if (width < min || width > max || width === scene.width) return;
+    this.replace({ ...scene, width, height: scene.startWidth + scene.startHeight - width });
+  }
+
   view() {
     if (!this.visible()) return null;
     const frame = this.reviewed();
     if (frame) return { revision: this.revision, scene: frame.scene, point: frame.point };
-    const activity = this.activity();
-    return { revision: this.revision, scene: activity ?? this.scene, point: activity ? null : this.point };
+    return { revision: this.revision, scene: this.scene, point: this.point };
   }
 
   handle(message) {
@@ -118,7 +135,6 @@ export class Board {
       this.display(message.replace);
       return { applied: true, view: this.view() };
     }
-    if (this.activity() && message.keepPoint) return { applied: false, view: this.view() };
     const scene = message.scene;
     const visual = visualOf(scene, message.keepPoint ? this.visual : null);
     const point = message.keepPoint ? this.point : null;
@@ -153,6 +169,6 @@ export class Board {
 export function registerBoard(room, board, isTutor) {
   room.localParticipant.registerRpcMethod(BOARD_RPC, async ({ callerIdentity, payload }) => {
     if (!isTutor(callerIdentity) || payload.length > 8192) return "{}";
-    return JSON.stringify({ ...board.handle(JSON.parse(payload)), diagrams: true });
+    return JSON.stringify({ ...board.handle(JSON.parse(payload)), diagrams: true, perimeter: true });
   });
 }

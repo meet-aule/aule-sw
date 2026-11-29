@@ -123,7 +123,6 @@ function cardPage() {
   const functions = ["shownAs", "posedCard", "aulePosed", "showCard", "presentCard", "boardToCard", "cardOwn", "displayVisual", "onVisual"].map(source);
   const page = runInNewContext(
     `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
-    const garden = { close() {}, paint() {} };
     const boardHistory = { selected: null, live: null, record() {} };
     let progressiveBoard = null, inkMode = false, lastExercise = null, boardShows = null;
     ${constant("plain")}

@@ -10,8 +10,7 @@ import { TOPIC as VISUAL_TOPIC, renderVisual } from "./visuals.js";
 import { setupBoardFocus } from "./board-focus.js";
 import { BoardHistory } from "./board-history.js";
 import { clearBoardPrint, printBoardSteps } from "./board-print.js";
-import { gardenBoard } from "./garden.js";
-import { Board, BOARD_RPC, changedDiagramParts, registerBoard } from "./board.js";
+import { Board, BOARD_RPC, changedDiagramParts, perimeterWidths, registerBoard } from "./board.js";
 import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, keyOf, restores } from "./choices.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
@@ -768,11 +767,10 @@ function presentCard(card) {
  * shows Aule again.
  */
 function boardToCard(card) {
-  garden.close();
   progressiveBoard?.reset();
   boardHistory.live = null;
   if (!boardHistory.selected) {
-    garden.paint(null);
+    $("board-adjust").hidden = true;
     $("board-drawing").replaceChildren();
     $("board").hidden = true;
   }
@@ -794,7 +792,7 @@ function boardToCard(card) {
     const visual = card.visual?.kind === "exercise" ? card.visual : {
       kind: "exercise", title: card.title, lines: [card.statement],
     };
-    boardHistory.record({ visual, options: undefined, garden: null, scene: null, point: null }, false);
+    boardHistory.record({ visual, options: undefined, scene: null, point: null }, false);
   }
 }
 
@@ -944,20 +942,17 @@ let progressiveBoard = null;
 let engineBoard = false;
 const boardFocus = setupBoardFocus($, sessionLanguage);
 const boardHistory = new BoardHistory(updateBoardPlayback);
-const garden = gardenBoard($, sessionLanguage, () => {
-  progressiveBoard?.interrupt();
-  if (!progressiveBoard?.visual) return;
-  paintBoard(progressiveBoard.visual, progressiveBoard.options());
-  rememberBoard();
+$("board-width").addEventListener("input", event => {
+  if (!engineBoard) progressiveBoard?.adjustWidth(Number(event.target.value));
 });
+
 function rememberBoard() {
   const board = progressiveBoard;
   if (!board?.visual) return;
-  const activity = garden.scene();
   boardHistory.record({
-    visual: board.visual, options: board.options(), garden: activity,
-    scene: activity ?? board.scene, point: activity ? null : board.point,
-    editable: !engineBoard && Boolean(activity ?? board.scene),
+    visual: board.visual, options: board.options(),
+    scene: board.scene, point: board.point,
+    editable: !engineBoard && Boolean(board.scene),
   });
 }
 
@@ -999,7 +994,7 @@ function updateBoardPlayback(repaint) {
     const frame = selected ?? live;
     if (frame) renderBoardFrame(frame, Boolean(selected));
     else {
-      garden.paint(null);
+      $("board-adjust").hidden = true;
       $("board-drawing").replaceChildren();
       $("board").hidden = true;
     }
@@ -1030,11 +1025,9 @@ function draw(visual) {
 function paintBoard(visual, options) {
   // Validate even while reviewing. Incoming drawings advance live history,
   // independently of the historical frame the student is reading.
-  const drawing = visual.kind === "garden" ? null : renderVisual(visual, options);
-  if (visual.kind === "garden") garden.open();
-  else garden.close();
+  const drawing = renderVisual(visual, visual.kind === "perimeter" ? { language: sessionLanguage() } : options);
   boardShows = visual.kind;
-  if (!boardHistory.selected) renderBoardFrame({ visual, options, garden: garden.scene() }, false, drawing);
+  if (!boardHistory.selected) renderBoardFrame({ visual, options }, false, drawing);
   showStage();
 }
 
@@ -1043,18 +1036,28 @@ function renderBoardFrame(frame, reviewing, drawing) {
   const options = reviewing && visual.kind === "diagram" ? {
     ...frame.options, language: sessionLanguage(),
     drawParts: changedDiagramParts(visual, boardHistory.steps[boardHistory.index - 1]?.scene),
-  } : frame.options;
+  } : visual.kind === "perimeter" ? { language: sessionLanguage() } : frame.options;
   const element = $("board-drawing");
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset.part : null;
-  garden.paint(frame.garden, visual.title, reviewing);
-  if (frame.garden) element.replaceChildren();
-  else element.innerHTML = drawing ?? renderVisual(visual, options);
+  element.innerHTML = drawing ?? renderVisual(visual, options);
+  const adjust = $("board-adjust");
+  adjust.hidden = visual.kind !== "perimeter" || reviewing || engineBoard;
+  if (!adjust.hidden) {
+    const { min, max } = perimeterWidths(visual);
+    const slider = $("board-width"), value = `${visual.width} ${visual.unit}`;
+    slider.min = min;
+    slider.max = max;
+    slider.value = visual.width;
+    slider.disabled = min === max;
+    slider.setAttribute("aria-valuetext", value);
+    $("board-width-value").value = value;
+  }
   if (reviewing) {
     for (const part of element.querySelectorAll("[data-part]")) {
       part.setAttribute("tabindex", "-1");
       part.setAttribute("aria-disabled", "true");
     }
-  } else if (options) {
+  } else if (options && visual.kind !== "perimeter") {
     const hint = document.createElement("figcaption");
     hint.textContent = words("board_hint", options.language);
     element.append(hint);
@@ -1622,13 +1625,12 @@ async function join(session, { resumed = false } = {}) {
   const connectedRoom = room;
   engineBoard = session.engine === true;
   const surface = new Board({
-    activity: garden.scene, element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
+    element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
     reviewed: () => boardHistory.selected, changed: rememberBoard,
     pause: () => { if (boardHistory.timer != null) boardHistory.toggle(); },
     resume: frame => {
       boardHistory.selected = null;
       boardHistory.live = null;
-      garden.restore(frame.garden);
       paintBoard(frame.visual, frame.options);
     },
     canApply: () => !talking && (manualTurns || !connectedRoom.localParticipant.isSpeaking),
@@ -2156,7 +2158,7 @@ function teardown({ quiet = false } = {}) {
   leaving.disconnect();
   forgetVoice();
   $("audio").replaceChildren();
-  $("board-drawing").replaceChildren();
+  $("board").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
   lastExercise = null;
@@ -2177,8 +2179,10 @@ function forgetWords() {
   boardHistory.reset();
   updateBoardPlayback(false);
   clearBoardPrint();
-  garden.close();
-  garden.paint(null);
+  $("board-adjust").hidden = true;
+  $("board-width").value = $("board-width").min;
+  $("board-width").removeAttribute("aria-valuetext");
+  $("board-width-value").value = "";
   $("transcript").replaceChildren();
   choicesNow = null;
   choicesDrawn = "";

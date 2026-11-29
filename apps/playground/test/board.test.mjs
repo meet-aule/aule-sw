@@ -144,23 +144,3 @@ test("a pizza drawn by the tutor reports the exact slice that was selected", asy
   assert.deepEqual(scene, {kind: "circles", rows: [[0,4]]});
   assert.equal(point, "r1c3");
 });
-
-test("a learner's garden edit invalidates a pending replacement, and the next drawing takes its place", () => {
-  let garden = null;
-  const board = new Board({
-    visible: () => true, canApply: () => true, language: () => "es",
-    activity: () => garden,
-    paint: visual => { garden = visual.kind === "garden" ? {kind: "garden", width: 2, height: 8, fence: 20, prediction: null} : null; },
-    display: visual => board.replace(visual),
-  });
-  board.replace({kind: "garden"});
-  const before = board.view();
-  garden = {...garden, width: 3, height: 7};
-  board.interrupt();
-  const next = {kind: "exercise", lines: ["2 + 3"]};
-  assert.equal(board.handle({expect: before.revision, replace: next}).applied, false);
-  assert.equal(board.view().scene.width, 3);
-  assert.equal(board.handle({expect: board.view().revision, replace: next}).applied, true);
-  assert.equal(board.view().scene, null);
-  assert.deepEqual(board.visual, next);
-});
