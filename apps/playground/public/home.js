@@ -9,7 +9,7 @@ import "./billing.js";
 
 import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.js";
 import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, planLine } from "./steps.js";
-import { back, current, getAccount, go, landing, need, onAccount, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
+import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
 import { languageOf, words } from "./first-steps.js";
 import { homeWords, sessionLine } from "./summaries.js";
 import { openSummaries } from "./reviews.js";
@@ -186,6 +186,32 @@ function sayLines(item) {
   list.hidden = lines.length === 0;
 }
 
+// Disclosure navigation keeps ordinary Tab order for its links and for the forms inside.
+const homeMenu = $("home-menu");
+homeMenu.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !homeMenu.open) return;
+  const disclosure = event.target.closest("details[open]");
+  if (!disclosure) return;
+  event.stopPropagation();
+  disclosure.open = false;
+  disclosure.querySelector("summary").focus();
+});
+$("home-docs").addEventListener("click", () => {
+  homeMenu.open = false;
+  $("home-menu-toggle").focus();
+});
+homeMenu.addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !homeMenu.contains(event.relatedTarget)) homeMenu.open = false;
+});
+document.addEventListener("pointerdown", (event) => {
+  if (homeMenu.open && !homeMenu.contains(event.target)) homeMenu.open = false;
+});
+homeMenu.addEventListener("toggle", () => {
+  if (homeMenu.open) return;
+  for (const disclosure of homeMenu.querySelectorAll("details[open]")) disclosure.open = false;
+});
+onHide("home", () => { homeMenu.open = false; });
+
 function drawHome() {
   const account = getAccount();
   if (account.signed_in !== true) return;
@@ -196,6 +222,7 @@ function drawHome() {
   $("plan-line").textContent = plan.text;
   $("plan-line").hidden = !plan.text;
   $("team-panel").hidden = account.team !== true;
+  $("home-docs").href = `docs?lang=${language()}`;
   const students = account.students ?? [];
   $("student-list").replaceChildren(...students.map((student) => row(student, plan.open)));
   $("student-list").hidden = students.length === 0;

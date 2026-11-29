@@ -105,6 +105,9 @@ const STATIC: Record<string, { file: string | URL; type: string }> = {
   // The lines the family's home says about each student's latest sessions.
   "/summaries.js": { file: new URL("summaries.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/reviews.js": { file: new URL("reviews.js", publicDir), type: "text/javascript; charset=utf-8" },
+  "/docs": { file: new URL("docs.html", publicDir), type: "text/html; charset=utf-8" },
+  "/docs.css": { file: new URL("docs.css", publicDir), type: "text/css; charset=utf-8" },
+  "/docs.js": { file: new URL("docs.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/resources": { file: new URL("resources.html", publicDir), type: "text/html; charset=utf-8" },
   "/resources.js": { file: new URL("resources.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/teaching-resources.js": { file: new URL("teaching-resources.js", publicDir), type: "text/javascript; charset=utf-8" },
@@ -259,6 +262,7 @@ const OWN_SCRIPTS = new Set([
   "/first-steps.js",
   "/summaries.js",
   "/reviews.js",
+  "/docs.js",
   "/resources.js",
   "/teaching-resources.js",
   "/practice-intent.js",
@@ -279,7 +283,7 @@ const OWN_SCRIPTS = new Set([
 // kept until they sign in.
 const LINKED_PAGES = new Set(["/", "/guia", "/guide"]);
 // Pages reached from an address typed or shared by hand (see the redirects).
-const TYPED_PAGES = ["/guia", "/guide", "/resources"];
+const TYPED_PAGES = ["/guia", "/guide", "/resources", "/docs"];
 // The team's panel moved to its own console (apps/admin). Its old address
 // sends the team there: a fixed address, never one taken from the request.
 const TEAM_CONSOLE = "https://admin.meetaule.com/";

@@ -412,7 +412,54 @@
       <section class="screen" data-screen="home" data-surface="paper" hidden aria-labelledby="home-title">
         <div class="frame">
           <header class="screen-head">
-            <div class="head-row"><p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p></div>
+            <div class="head-row">
+              <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
+              <details class="home-menu" id="home-menu">
+                <summary id="home-menu-toggle" data-i18n="home.menu">Menú</summary>
+                <nav class="home-menu-panel" aria-labelledby="home-menu-toggle">
+                  <div class="home-menu-group">
+                    <a class="link" href="resources" data-i18n="resources.title">Actividades de fracciones</a>
+                    <a class="link" id="home-docs" href="docs" target="_blank" rel="noopener noreferrer"><span data-i18n="home.docs">Documentación</span><span class="new-tab-mark" aria-hidden="true"></span> <span class="sr-only" data-i18n="home.new_tab">(se abre en otra pestaña)</span></a>
+                  </div>
+                  <div class="home-menu-group">
+                    <details class="account" id="billing-panel">
+                      <summary class="link" data-i18n="billing.title">Mi plan y mis pagos</summary>
+                      <p class="small-help" id="billing-state" role="status" aria-live="polite"></p>
+                      <div id="billing-offer" hidden>
+                        <p data-i18n="billing.offer">S/59 al mes · 3 sesiones por semana.</p>
+                        <label><input type="checkbox" id="billing-consent" /> <span data-i18n="billing.consent">Autorizo la renovación automática de S/59 cada mes. Puedo cancelarla desde mi cuenta.</span></label>
+                        <button class="primary" type="button" id="billing-subscribe" data-i18n="billing.subscribe">Continuar a Mercado Pago</button>
+                      </div>
+                      <button class="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">Cancelar renovación</button>
+                      <button class="link" type="button" id="billing-refresh" data-i18n="billing.refresh">Actualizar pagos</button>
+                      <ul id="billing-devices"></ul>
+                      <ul id="billing-history" aria-label="Pagos" data-i18n-attr="aria-label:billing.history"></ul>
+                    </details>
+                    <!-- The account: what is kept, and how to remove it. -->
+                    <details class="account" id="account">
+                      <summary class="link" data-i18n="account.summary">Mi cuenta y mis datos</summary>
+                      <p class="small-help" data-i18n="account.kept">Guardamos tu nombre y tu correo, y de cada alumno lo que tú decidas al configurarlo. No guardamos audio ni video.</p>
+                      <form id="erase" class="erase" novalidate autocomplete="off">
+                        <div class="field">
+                          <label for="erase-email" data-i18n="account.erase_label">Para borrar tu cuenta y los datos de aprendizaje, escribe tu correo. Los registros de pagos y entregas se conservan por separado.</label>
+                          <input id="erase-email" type="email" autocomplete="off" aria-describedby="erase-error" />
+                        </div>
+                        <button type="submit" class="primary danger" data-i18n="account.erase">Borrar mi cuenta</button>
+                        <p class="small-help" data-i18n="account.no_undo">No se puede deshacer.</p>
+                        <p class="message" id="erase-error" data-tone="error" role="alert" hidden></p>
+                      </form>
+                      <!-- The build, for a report to the team: the name and numbers only (src/build.ts). -->
+                      <p class="build">{{build}}</p>
+                    </details>
+                    <a class="link" id="team-panel" href="https://admin.meetaule.com/" hidden data-i18n="account.team">Panel del equipo</a>
+                    <div class="language" data-language hidden></div>
+                  </div>
+                  <div class="home-menu-group">
+                    <button type="button" class="link" id="sign-out" data-i18n="account.sign_out">Salir de la cuenta</button>
+                  </div>
+                </nav>
+              </details>
+            </div>
             <ol class="progress plain" aria-hidden="true"></ol>
           </header>
           <div class="screen-body">
@@ -429,41 +476,6 @@
               <ul class="student-list" id="student-list" aria-label="Tus alumnos" data-i18n-attr="aria-label:home.students"></ul>
               <p class="question-help" id="no-students" hidden data-i18n="home.none">Todavía no hay alumnos en tu cuenta. Agrega al primero para empezar.</p>
               <button type="button" class="link" id="add-student" data-i18n="home.add">+ Agregar un alumno</button>
-            </div>
-            <div class="account-links">
-              <a class="link" href="resources" data-i18n="resources.title">Actividades de fracciones</a>
-              <details class="account" id="billing-panel">
-                <summary class="link" data-i18n="billing.title">Mi plan y mis pagos</summary>
-                <p class="small-help" id="billing-state" role="status" aria-live="polite"></p>
-                <div id="billing-offer" hidden>
-                  <p data-i18n="billing.offer">S/59 al mes · 3 sesiones por semana.</p>
-                  <label><input type="checkbox" id="billing-consent" /> <span data-i18n="billing.consent">Autorizo la renovación automática de S/59 cada mes. Puedo cancelarla desde mi cuenta.</span></label>
-                  <button class="primary" type="button" id="billing-subscribe" data-i18n="billing.subscribe">Continuar a Mercado Pago</button>
-                </div>
-                <button class="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">Cancelar renovación</button>
-                <button class="link" type="button" id="billing-refresh" data-i18n="billing.refresh">Actualizar pagos</button>
-                <ul id="billing-devices"></ul>
-                <ul id="billing-history" aria-label="Pagos" data-i18n-attr="aria-label:billing.history"></ul>
-              </details>
-              <!-- The account: what is kept, and how to remove it. -->
-              <details class="account" id="account">
-                <summary class="link" data-i18n="account.summary">Mi cuenta y mis datos</summary>
-                <p class="small-help" data-i18n="account.kept">Guardamos tu nombre y tu correo, y de cada alumno lo que tú decidas al configurarlo. No guardamos audio ni video.</p>
-                <form id="erase" class="erase" novalidate autocomplete="off">
-                  <div class="field">
-                    <label for="erase-email" data-i18n="account.erase_label">Para borrar tu cuenta y los datos de aprendizaje, escribe tu correo. Los registros de pagos y entregas se conservan por separado.</label>
-                    <input id="erase-email" type="email" autocomplete="off" />
-                  </div>
-                  <button type="submit" class="primary danger" data-i18n="account.erase">Borrar mi cuenta</button>
-                  <p class="small-help" data-i18n="account.no_undo">No se puede deshacer.</p>
-                </form>
-                <!-- The build, for a report to the team: the name and numbers only (src/build.ts). -->
-                <p class="build">{{build}}</p>
-              </details>
-              <button type="button" class="link" id="sign-out" data-i18n="account.sign_out">Salir de la cuenta</button>
-              <a class="link" id="team-panel" href="https://admin.meetaule.com/" hidden data-i18n="account.team">Panel del equipo</a>
-              <!-- The language picker again, among the account's own links. -->
-              <div class="language" data-language hidden></div>
             </div>
           </div>
           <div class="screen-foot">
