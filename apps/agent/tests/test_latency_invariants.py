@@ -1261,11 +1261,10 @@ VERDICTS = {
             opinion.JEV_QUESTION,
         ],
     ),
-    # Changed on purpose: the line said when the platform does not take what
-    # a photo of the homework showed ("homework_unreachable"). No gate's
-    # verdict changed.
+    # The primary wrap-up also applies to one-minute plans, so the fixed offer
+    # in both languages no longer promises an exact interval before closing.
     "replies": (
-        "b625a5a855c26414f36fc1de5ada674cc17107a67b8020064a132cc9b8e340fe",
+        "ae3f2f95dd6048f468605b71c046c9eaabd1be0344e78a7aee47db3e9f0fc03c",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,

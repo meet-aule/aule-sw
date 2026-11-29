@@ -7,14 +7,16 @@
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.js";
 import { TOPIC as VISUAL_TOPIC, renderVisual } from "./visuals.js";
-import { gardenBoard } from "./garden.js";
-import { Board, BOARD_RPC, registerBoard } from "./board.js";
+import { setupBoardFocus } from "./board-focus.js";
+import { BoardHistory } from "./board-history.js";
+import { clearBoardPrint, printBoardSteps } from "./board-print.js";
+import { Board, BOARD_RPC, changedDiagramParts, perimeterWidths, registerBoard } from "./board.js";
 import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, keyOf, restores } from "./choices.js";
-import { endedMessage, languageOf, recoveryMessage } from "./session-messages.js";
+import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
 import { pixelate } from "./pixels.js";
-import { count, t } from "./i18n.js";
+import { count, t, wordsIn } from "./i18n.js";
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, createLocalVideoTrack } = LivekitClient;
 
@@ -488,11 +490,11 @@ function nameRound(button, key) {
   button.lang = language;
 }
 
-function startClock(seconds) {
+function startClock(seconds, optionalSeconds) {
   const endsAt = Date.now() + seconds * 1000;
   const tick = () => {
     const left = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
-    $("clock").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    $("clock").textContent = sessionClock(left, optionalSeconds);
     if (left === 0) finishSession(endedMessage("budget_reached", sessionRequest()?.language));
   };
   tick();
@@ -515,7 +517,9 @@ function showHeldLines() {
   });
 }
 
-async function onTranscription(reader, participant) {
+async function onTranscription(reader, participant, isTutor) {
+  const sourceRoom = room;
+  const stepAtStart = boardHistory.steps.at(-1);
   const attributes = reader.info.attributes ?? {};
   const id = attributes["lk.segment_id"] ?? reader.info.id;
   const local = room?.localParticipant;
@@ -540,13 +544,27 @@ async function onTranscription(reader, participant) {
   // The person's speech arrives as whole revisions; the tutor's as increments.
   let text = "";
   for await (const chunk of reader) {
+    if (room !== sourceRoom) return;
     text += chunk;
     line.textContent = text;
     if (heldLines.includes(line)) showHeldLines();
     followTranscript();
   }
+  if (room !== sourceRoom) return;
   // Aule saying an exercise's statement poses it, for the card that waits for it (D40).
+  const beforePosed = boardHistory.steps.at(-1);
   if (!mine) aulePosed(`words:${plain(text)}`);
+  // The publisher can also transcribe a student's audio track. Only attach a
+  // completed tutor segment from this room to a lesson step.
+  const track = attributes["lk.transcribed_track_id"];
+  const speaker = room?.remoteParticipants.get(participant.identity);
+  if (!mine && isTutor(participant.identity) && attributes["lk.transcription_final"] !== "false" &&
+      (!track || [...speaker.trackPublications.values()].some(publication => publication.trackSid === track)) &&
+      !line.dataset.captioned) {
+    const currentStep = boardHistory.steps.at(-1);
+    boardHistory.narrate(beforePosed !== currentStep ? currentStep : stepAtStart ?? currentStep, text);
+    line.dataset.captioned = "true";
+  }
 }
 
 // The page stays where the person left it; only the conversation's own column
@@ -750,9 +768,15 @@ function presentCard(card) {
  */
 function boardToCard(card) {
   progressiveBoard?.reset();
-  $("board").hidden = true;
+  boardHistory.live = null;
+  if (!boardHistory.selected) {
+    $("board-adjust").hidden = true;
+    $("board-drawing").replaceChildren();
+    $("board").hidden = true;
+  }
   boardShows = null;
   showStage();
+  updateBoardPlayback(false);
   if (card.visual?.kind === "exercise") lastExercise = card.visual;
   if (card.visual && (card.visual.kind !== "exercise" || inkMode)) {
     try {
@@ -762,6 +786,14 @@ function boardToCard(card) {
     }
   }
   if (inkMode) showInk();
+  // The card already displays its problem live. It is still a step the student
+  // can revisit with the other drawings when the engine moves on.
+  if (!boardShows && card.statement) {
+    const visual = card.visual?.kind === "exercise" ? card.visual : {
+      kind: "exercise", title: card.title, lines: [card.statement],
+    };
+    boardHistory.record({ visual, options: undefined, scene: null, point: null }, false);
+  }
 }
 
 $("answer").addEventListener("submit", async (event) => {
@@ -769,7 +801,7 @@ $("answer").addEventListener("submit", async (event) => {
   const id = sessionId;
   const written = $("answer-text").value.trim();
   if (!id || !written) return;
-  progressiveBoard?.interrupt();
+  progressiveBoard?.suspend();
   $("answer-send").disabled = true;
   showMessage("");
   try {
@@ -875,7 +907,7 @@ function restoreChoices(carried) {
 async function sendTyped(text, who) {
   const sending = room;
   if (!text || !sending) return false;
-  progressiveBoard?.interrupt();
+  progressiveBoard?.ask();
   try {
     await sending.localParticipant.sendText(text, { topic: CHAT_TOPIC });
     // The session ended while the message was on its way: its words went with it.
@@ -907,7 +939,75 @@ let lastExercise = null;
 // What the board shows: a drawing's kind, or null when empty.
 let boardShows = null;
 let progressiveBoard = null;
-const garden = gardenBoard($, sessionLanguage, () => progressiveBoard?.interrupt());
+let engineBoard = false;
+const boardFocus = setupBoardFocus($, sessionLanguage);
+const boardHistory = new BoardHistory(updateBoardPlayback);
+$("board-width").addEventListener("input", event => {
+  if (!engineBoard) progressiveBoard?.adjustWidth(Number(event.target.value));
+});
+
+function rememberBoard() {
+  const board = progressiveBoard;
+  if (!board?.visual) return;
+  boardHistory.record({
+    visual: board.visual, options: board.options(),
+    scene: board.scene, point: board.point,
+    editable: !engineBoard && Boolean(board.scene),
+  });
+}
+
+function updateBoardPlayback(repaint) {
+  const { steps, selected, live, index, timer, speed } = boardHistory;
+  const language = sessionLanguage();
+  const label = (name, values) => wordsIn(language, `session.board_${name}`, values);
+  $("board-controls").hidden = !steps.length;
+  $("board-controls").lang = language;
+  $("board-controls").setAttribute("aria-label", label("controls"));
+  $("board-focus").setAttribute("aria-label", label("expanded"));
+  $("board-focus").lang = language;
+  const expand = $("board-focus").open ? "shrink" : "expand";
+  for (const [id, key] of [["board-prev", "previous"], ["board-next", "next"], ["board-expand", expand], ["board-speed", "speed"], ["board-print", "print"]]) {
+    $(id).setAttribute("aria-label", label(key));
+    $(id).title = label(key);
+  }
+  $("board-live").textContent = label("live");
+  for (const option of $("board-speed").options) {
+    const speedKey = { "0.5": "speed_half", "1": "speed_normal", "2": "speed_double" }[option.value];
+    option.textContent = label(speedKey);
+  }
+  $("board-prev").disabled = index < 1 && !(steps.length && !live && !selected);
+  $("board-next").disabled = !selected || index >= steps.length - 1;
+  $("board-toggle").disabled = steps.length < 2;
+  const action = label(timer == null ? "play" : "pause");
+  $("board-toggle-label").textContent = action;
+  $("board-toggle").dataset.playing = String(timer != null);
+  $("board-toggle").setAttribute("aria-label", action);
+  $("board-toggle").title = action;
+  $("board-live").disabled = !selected;
+  $("board-live").hidden = !selected;
+  $("board-speed").value = String(speed);
+  $("board-position").textContent = steps.length ? label("position", { step: index + 1, total: steps.length }) : "";
+  $("board-narration").textContent = selected?.narration || "";
+  $("board-narration").hidden = !selected?.narration;
+  if (repaint) {
+    progressiveBoard?.interrupt();
+    const frame = selected ?? live;
+    if (frame) renderBoardFrame(frame, Boolean(selected));
+    else {
+      $("board-adjust").hidden = true;
+      $("board-drawing").replaceChildren();
+      $("board").hidden = true;
+    }
+    showStage();
+  }
+}
+
+$("board-prev").addEventListener("click", () => boardHistory.move(!boardHistory.live && !boardHistory.selected ? 0 : -1));
+$("board-next").addEventListener("click", () => boardHistory.move(1));
+$("board-toggle").addEventListener("click", () => boardHistory.toggle());
+$("board-live").addEventListener("click", () => boardHistory.follow());
+$("board-speed").addEventListener("change", event => boardHistory.setSpeed(Number(event.target.value)));
+$("board-print").addEventListener("click", () => printBoardSteps(boardHistory.steps, sessionLanguage()));
 $("board").addEventListener("click", event => progressiveBoard?.select(event));
 $("board").addEventListener("keydown", event => progressiveBoard?.select(event));
 
@@ -923,24 +1023,54 @@ function draw(visual) {
 }
 
 function paintBoard(visual, options) {
-  const element = $("board");
+  // Validate even while reviewing. Incoming drawings advance live history,
+  // independently of the historical frame the student is reading.
+  const drawing = renderVisual(visual, visual.kind === "perimeter" ? { language: sessionLanguage() } : options);
+  boardShows = visual.kind;
+  if (!boardHistory.selected) renderBoardFrame({ visual, options }, false, drawing);
+  showStage();
+}
+
+function renderBoardFrame(frame, reviewing, drawing) {
+  const { visual } = frame;
+  const options = reviewing && visual.kind === "diagram" ? {
+    ...frame.options, language: sessionLanguage(),
+    drawParts: changedDiagramParts(visual, boardHistory.steps[boardHistory.index - 1]?.scene),
+  } : visual.kind === "perimeter" ? { language: sessionLanguage() } : frame.options;
+  const element = $("board-drawing");
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset.part : null;
-  element.innerHTML = renderVisual(visual, options);
-  if (options) {
+  element.innerHTML = drawing ?? renderVisual(visual, options);
+  const adjust = $("board-adjust");
+  adjust.hidden = visual.kind !== "perimeter" || reviewing || engineBoard;
+  if (!adjust.hidden) {
+    const { min, max } = perimeterWidths(visual);
+    const slider = $("board-width"), value = `${visual.width} ${visual.unit}`;
+    adjust.lang = sessionLanguage();
+    adjust.querySelector("span").textContent = wordsIn(adjust.lang, "session.board_width");
+    slider.min = min;
+    slider.max = max;
+    slider.value = visual.width;
+    slider.disabled = min === max;
+    slider.setAttribute("aria-valuetext", value);
+    $("board-width-value").value = value;
+  }
+  if (reviewing) {
+    for (const part of element.querySelectorAll("[data-part]")) {
+      part.setAttribute("tabindex", "-1");
+      part.setAttribute("aria-disabled", "true");
+    }
+  } else if (options && visual.kind !== "perimeter") {
     const hint = document.createElement("figcaption");
     hint.textContent = words("board_hint", options.language);
     element.append(hint);
     if (focused) element.querySelector(`[data-part="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
   $("board").hidden = false;
-  boardShows = visual.kind;
-  // The panel flashes when it redraws.
   $("board").classList.remove("redraw");
-  if (!options) {
+  if (!options && !reviewing) {
     void $("board").offsetWidth;
     $("board").classList.add("redraw");
   }
-  showStage();
 }
 
 // The team's ink screen, on an empty board: the exercise in hand, when there is one.
@@ -1004,7 +1134,7 @@ function watchTutor(participant) {
 async function showConnection(lost) {
   const connectedRoom = room;
   if (lost) {
-    progressiveBoard?.interrupt();
+    progressiveBoard?.suspend();
     connectionLost = true;
     turnGeneration += 1;
     // Mute locally before any RPC: a signalling outage need not stop media.
@@ -1148,7 +1278,7 @@ function turn(method) {
 async function startTalking() {
   if (!room || !manualTurns || talking || !wanted.mic || !tutorReady || !tutorIdentity || connectionLost || closingTurn) return;
   const speaking = room;
-  progressiveBoard?.interrupt();
+  progressiveBoard?.ask();
   const generation = ++turnGeneration;
   talking = true;
   heldAt = performance.now();
@@ -1495,8 +1625,16 @@ async function join(session, { resumed = false } = {}) {
   });
 
   const connectedRoom = room;
+  engineBoard = session.engine === true;
   const surface = new Board({
-    activity: garden.scene, element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
+    element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
+    reviewed: () => boardHistory.selected, changed: rememberBoard,
+    pause: () => { if (boardHistory.timer != null) boardHistory.toggle(); },
+    resume: frame => {
+      boardHistory.selected = null;
+      boardHistory.live = null;
+      paintBoard(frame.visual, frame.options);
+    },
     canApply: () => !talking && (manualTurns || !connectedRoom.localParticipant.isSpeaking),
     visible: () => room === connectedRoom && !connectionLost && !document.hidden &&
       current() === "session" && $("camera-view").hidden,
@@ -1513,7 +1651,7 @@ async function join(session, { resumed = false } = {}) {
     })
     .on(RoomEvent.ActiveSpeakersChanged, participants => {
       const speaking = participants.some(p => p.identity === connectedRoom.localParticipant.identity);
-      if (!manualTurns && speaking && !localSpeaking) surface.interrupt();
+      if (room === connectedRoom && !manualTurns && speaking && !localSpeaking) surface.ask();
       localSpeaking = speaking;
     })
     .on(RoomEvent.ParticipantConnected, watchTutor)
@@ -1544,7 +1682,7 @@ async function join(session, { resumed = false } = {}) {
       explainClose(id, LOST.has(reason));
     });
   room.registerTextStreamHandler(TRANSCRIPTION_TOPIC, (reader, participant) => {
-    onTranscription(reader, participant).catch(() => undefined);
+    onTranscription(reader, participant, isTutor).catch(() => undefined);
   });
 
   room.registerTextStreamHandler(VISUAL_TOPIC, (reader, participant) => {
@@ -1569,7 +1707,7 @@ async function join(session, { resumed = false } = {}) {
   showIntro();
   room.remoteParticipants.forEach(watchTutor);
   sessionId = session.session_id ?? null;
-  startClock(session.expiresInSeconds);
+  startClock(session.expiresInSeconds, session.optionalSeconds);
   if (session.session_id && session.engine === true) followSteps(session.session_id, resumed);
   // A15: «La sesión empezó.» (A16 on a first run), with the microphone as A05
   // left it, at the session's own address (screenAddress).
@@ -1817,7 +1955,7 @@ function askAgain() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  progressiveBoard?.interrupt();
+  progressiveBoard?.suspend();
   if (document.visibilityState === "visible") askAgain();
 });
 
@@ -2022,7 +2160,7 @@ function teardown({ quiet = false } = {}) {
   leaving.disconnect();
   forgetVoice();
   $("audio").replaceChildren();
-  $("board").replaceChildren();
+  $("board-drawing").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
   lastExercise = null;
@@ -2039,7 +2177,14 @@ function teardown({ quiet = false } = {}) {
  * end screen never shows it, and a new or resumed session starts its own.
  */
 function forgetWords() {
-  garden.close();
+  boardFocus.close();
+  boardHistory.reset();
+  updateBoardPlayback(false);
+  clearBoardPrint();
+  $("board-adjust").hidden = true;
+  $("board-width").value = $("board-width").min;
+  $("board-width").removeAttribute("aria-valuetext");
+  $("board-width-value").value = "";
   $("transcript").replaceChildren();
   choicesNow = null;
   choicesDrawn = "";
