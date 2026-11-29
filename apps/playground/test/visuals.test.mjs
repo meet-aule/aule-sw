@@ -231,6 +231,13 @@ test("the learner compares rectangles at one scale while width and height exchan
     assert.doesNotMatch(svg, /m²/);
   }
   assert.match(renderVisual({ ...view, startWidth: 45, startHeight: 3, width: 28, height: 20, unit: "cm" }), />P = 96 cm</);
+  const extremes = renderVisual({ kind: "perimeter", startWidth: 50, startHeight: 1, width: 1, height: 50, unit: "cm" });
+  const rightLabels = [...extremes.matchAll(/<text x="([^"]+)"[^>]*font-size="([^"]+)"[^>]*text-anchor="start">([^<]+)<\/text>/g)];
+  assert.equal(rightLabels.length, 2);
+  rightLabels.forEach(([, x, size, label], panel) => {
+    assert.ok(Number(size) * 320 / 800 >= 13);
+    assert.ok(Number(x) + label.length * Number(size) * 0.58 <= (panel + 1) * 400);
+  });
   assert.throws(() => renderVisual({ ...view, height: 5 }), /perimeter/);
   assert.throws(() => renderVisual({ ...view, unit: "other" }), /perimeter/);
 });

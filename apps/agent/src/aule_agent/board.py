@@ -21,7 +21,8 @@ RPC = "aule.board.v1"
 Exchange = Callable[[dict[str, Any]], Awaitable[str]]
 RULE = (
     "Build the current explanation one visible step at a time with show(kind=board_step, "
-    "change=...). Use bars or rectangles for their exercises. Draw, label, mark or erase "
+    "change=...). When a learner wants to move a rectangle's width under a fixed perimeter, "
+    "choose board_step with change.action=compare_rectangles. Draw, label, mark or erase "
     "an item for a diagram. Ask one question and wait. Leave the drawing visible for feedback. "
     "A confirmed tap identifies exactly what 'this' means. Name that part and explain it before "
     "asking a teaching question. Follow the exercise's hint rules. Never draw its answer."
@@ -29,9 +30,9 @@ RULE = (
 TOOL_HELP = (
     ' Interactive example: {"kind":"board_step","change":{"action":"start_bars",'
     '"numerator":1,"denominator":2}} draws the first row. add_bar takes the same numbers. '
-    "start_rectangle takes width and height in cm. For an exercise asking the learner to change "
-    "a rectangle's dimensions while keeping its perimeter, use compare_rectangles with the "
-    "exercise's original width, height and unit (cm or m). The learner adjusts the second design. "
+    "start_rectangle takes width and height in cm. For adjustable equal-perimeter designs use "
+    '{"kind":"board_step","change":{"action":"compare_rectangles","width":7,"height":3,'
+    '"unit":"cm"}} with the actual starting width, height and unit (cm or m) of the exercise. '
     "mark takes part: top, right, bottom, left, "
     "or r2c3 for row 2 cell 3 counting from the left. On a screen that supports diagrams, "
     'draw related items in one step with {"action":"draw","items":[{"part":"d1","shape":"arrow",'
