@@ -74,6 +74,16 @@ REPLIES: dict[str, dict[str, str]] = {
     },
     # The clock. Said in a quiet moment, never over a reply: a session does not
     # end without a warning.
+    "primary_wrap_up": {
+        "es": "Ya casi terminamos por hoy. Si quieres terminar este ejercicio, "
+        "di «seguir un poco».",
+        "en": "We're nearly done for today. If you'd like to finish this exercise, "
+        "say “keep going”.",
+    },
+    "primary_finish_exercise": {
+        "es": "De acuerdo, terminemos este ejercicio. Puedes parar cuando quieras.",
+        "en": "Okay, let's finish this exercise. You can stop whenever you like.",
+    },
     "five_minutes_left": {
         "es": "Nos quedan cinco minutos. Terminemos esto con calma.",
         "en": "We have five minutes left. Let's finish this without rushing.",

@@ -46,9 +46,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::auth::{Agent, Caller, Input as Body, Session};
-use crate::entity::{attempt, child, guardian, session as session_row, session_engine_input};
+use crate::entity::{child, guardian, session as session_row, session_engine_input};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{child_for, find_child};
+use crate::learning::CheckedItem;
 use crate::state::AppState;
 
 /// The subject, as families name it, of the bank compiled into the binary.
@@ -127,6 +128,47 @@ pub enum Goal {
     Explore,
 }
 
+/// A mention in an exclusion is not a request to start the exercise bank.
+fn requests_bank_topic(topic: &str, bank_topic: &str) -> bool {
+    let plural = texto::normalizar(bank_topic);
+    let singular = plural.strip_suffix("es").unwrap_or(&plural);
+    let mut requested = false;
+    for clause in topic.split(['.', ',', ';', ':', '!', '?']) {
+        let words = texto::normalizar(clause);
+        let mut excluded = false;
+        let mut previous = "";
+        for word in words.split_whitespace() {
+            if word == plural
+                || word == singular
+                || matches!(word, "fraccionario" | "fraccionaria" | "fraccionarios" | "fraccionarias")
+            {
+                if excluded || previous == "no" || previous == "ni" {
+                    return false;
+                }
+                requested = true;
+            }
+            excluded |= matches!(word, "sin" | "excepto" | "salvo" | "evitar" | "excluir")
+                || (previous == "no"
+                    && matches!(
+                        word,
+                        "quiero"
+                            | "queremos"
+                            | "uses"
+                            | "usar"
+                            | "incluir"
+                            | "estudiar"
+                            | "practicar"
+                            | "las"
+                            | "la"
+                            | "con"
+                            | "sobre"
+                    ));
+            previous = word;
+        }
+    }
+    requested
+}
+
 /// The objective as the engine can run it, or nothing when the bank does not
 /// cover it: today the bank is fractions in mathematics, in Spanish.
 pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<NaiveDate>)> {
@@ -138,9 +180,7 @@ pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<N
     if objective["subject"].as_str().is_some_and(|subject| subject != BANK_SUBJECT) {
         return None;
     }
-    // "Fracciones equivalentes" and "suma de fracciones" are both the bank's topic.
-    let stem: String = texto::normalizar(&bank.tema).chars().take(7).collect();
-    if !texto::normalizar(objective["topic"].as_str()?).contains(&stem) {
+    if !requests_bank_topic(objective["topic"].as_str()?, &bank.tema) {
         return None;
     }
     let goal = match objective["kind"].as_str()? {
@@ -228,6 +268,9 @@ impl StartAt {
 pub struct Start {
     /// The platform's session length, in minutes.
     pub minutes: u32,
+    /// Primary-school target selected when this room was opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_minutes: Option<u32>,
     #[serde(default)]
     pub kept: Kept,
     /// The minute of the day the session was opened where the family lives
@@ -237,17 +280,21 @@ pub struct Start {
     pub minute: Option<u16>,
 }
 
-/// The engine's shortest and longest session (SES-01: 30 minutes to an hour
-/// and a half). The platform's length is brought inside them.
-const ENGINE_MINUTES: std::ops::RangeInclusive<u32> = 30..=90;
+/// The engine's upper bound, including a primary pupil's optional extension.
+pub(crate) const MAX_SESSION_MINUTES: u32 = 90;
+// Standard sessions and archived sessions use the original SES-01 range.
+const ENGINE_MINUTES: std::ops::RangeInclusive<u32> = 30..=MAX_SESSION_MINUTES;
 
 /// The engine's settings with its session as long as the platform's. The
 /// engine closes at its longest session and gives a break at 30 and 60
 /// minutes only when the session is longer than that, so both follow.
-fn settings(minutes: u32) -> aule_core::config::Config {
+fn settings(minutes: u32, planned: Option<u32>) -> aule_core::config::Config {
     let mut settings = aule_core::config::Config::default();
-    settings.sesion_maxima_min = minutes.clamp(*ENGINE_MINUTES.start(), *ENGINE_MINUTES.end());
-    settings.sesion_recomendada_min = settings.sesion_recomendada_min.min(settings.sesion_maxima_min);
+    let minimum = if planned.is_some() { 1 } else { *ENGINE_MINUTES.start() };
+    settings.sesion_maxima_min = minutes.clamp(minimum, MAX_SESSION_MINUTES);
+    settings.sesion_recomendada_min =
+        planned.unwrap_or(settings.sesion_recomendada_min).clamp(1, settings.sesion_maxima_min);
+    settings.sesion_minima_min = settings.sesion_minima_min.min(settings.sesion_recomendada_min);
     settings
 }
 
@@ -285,7 +332,13 @@ fn engine(setup: &Setup, bank: Arc<Banco>, clock: Clock) -> Motor {
             Vec::new()
         }
     };
-    Motor::new(settings(setup.start.minutes), bank, Arc::new(clock), profile, objectives)
+    Motor::new(
+        settings(setup.start.minutes, setup.start.planned_minutes),
+        bank,
+        Arc::new(clock),
+        profile,
+        objectives,
+    )
 }
 
 /// The platform's own copy of what can go into the engine, so what is stored
@@ -310,6 +363,10 @@ pub enum Input {
         wrong_form: bool,
         explained: Option<bool>,
         unreadable: bool,
+        /// Every new grade records whether it closed an exercise. Only older
+        /// inputs consult the replayed rules to decide if they counted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<GradeResult>,
     },
     Help,
     Tired,
@@ -479,18 +536,26 @@ struct Held {
     said: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradeResult {
+    Open,
+    Closed(Box<Outcome>),
+}
+
 /// An exercise the engine closed, for the learner model.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     /// The exercise's id in the bank.
     pub exercise: String,
-    pub skill: Option<&'static str>,
+    pub skill: Option<String>,
     /// One of a few options, which can be right by chance.
     pub choice: bool,
     /// 1 solved at the first try without help, 0.5 solved after a wrong
     /// answer or a hint, 0 not solved.
     pub credit: f64,
     pub at_ms: u64,
+    pub checked_item: Option<CheckedItem>,
 }
 
 /// The exercise being worked on, and what it has cost so far.
@@ -498,6 +563,7 @@ struct Working {
     exercise: String,
     wrong: u32,
     helped: bool,
+    hints: i32,
 }
 
 /// What an exercise of the bank practises, as a skill of the curriculum
@@ -682,7 +748,7 @@ impl Engine {
     pub fn replay(setup: Setup, bank: Arc<Banco>, records: &[Record]) -> Self {
         let mut engine = Self::new(setup, bank);
         for record in records {
-            engine.feed(record.at_ms, &record.input);
+            engine.feed(record.at_ms, &record.input, false);
         }
         engine.stored = records.len();
         engine
@@ -722,12 +788,15 @@ impl Engine {
 
     /// Hands one input to the engine. Replaying goes through here too, so
     /// everything an input changes must happen in this function.
-    fn feed(&mut self, at_ms: u64, input: &Input) -> Vec<Mensaje> {
+    fn feed(&mut self, at_ms: u64, input: &Input, live: bool) -> Vec<Mensaje> {
         self.at(at_ms);
         let (exercise, stage) = (self.motor.ejercicio_actual(), self.motor.actividad());
         let messages = self.hand(input);
-        if let Some(exercise) = exercise {
-            self.note(input, &exercise, &stage, &messages);
+        if let Input::Graded { outcome: Some(GradeResult::Closed(outcome)), .. } = input {
+            self.outcomes.push((**outcome).clone());
+            self.working = None;
+        } else if let Some(exercise) = exercise {
+            self.note(input, &exercise, &stage, &messages, live);
         }
         messages
     }
@@ -735,10 +804,10 @@ impl Engine {
     /// Keeps what the engine's grading says about the exercise on the screen.
     /// The screening and the simulated exam take one answer per question;
     /// elsewhere an exercise stays until it is solved or the engine leaves it.
-    fn note(&mut self, input: &Input, exercise: &Ejercicio, stage: &str, messages: &[Mensaje]) {
+    fn note(&mut self, input: &Input, exercise: &Ejercicio, stage: &str, messages: &[Mensaje], live: bool) {
         let one_answer = stage.starts_with("tamizaje") || stage.starts_with("simulacion");
         if self.working.as_ref().is_none_or(|working| working.exercise != exercise.id) {
-            self.working = Some(Working { exercise: exercise.id.clone(), wrong: 0, helped: false });
+            self.working = Some(Working { exercise: exercise.id.clone(), wrong: 0, helped: false, hints: 0 });
         }
         let Some(working) = self.working.as_mut() else { return };
         let credit = match input {
@@ -769,15 +838,28 @@ impl Engine {
             }
             _ => None,
         };
-        if let Some(credit) = credit {
+        if let Some(credit) = credit
+            && !matches!(input, Input::Graded { outcome: Some(GradeResult::Open), .. })
+        {
+            // The bank item contains only authored material. Capture it at grading time.
+            let checked_item = if live {
+                serde_json::to_vec(exercise)
+                    .ok()
+                    .map(|content| CheckedItem::new(&content, "fraction-engine-v1", working.hints))
+            } else {
+                None
+            };
             self.outcomes.push(Outcome {
                 exercise: exercise.id.clone(),
-                skill: skill_of(exercise),
+                skill: skill_of(exercise).map(str::to_owned),
                 choice: !exercise.opciones.is_empty(),
                 credit,
                 at_ms: self.last_ms,
+                checked_item,
             });
             self.working = None;
+        } else if messages.iter().any(|message| message.clase == Clase::Pista) {
+            working.hints = working.hints.saturating_add(1);
         }
     }
 
@@ -790,7 +872,7 @@ impl Engine {
                 Entrada::Comenzar
             }
             Input::Text { text } => Entrada::Texto(text),
-            Input::Graded { read, correct, wrong_form, explained, unreadable } => {
+            Input::Graded { read, correct, wrong_form, explained, unreadable, .. } => {
                 self.held = None;
                 Entrada::Calificada(Calificacion {
                     respuesta_leida: read,
@@ -821,8 +903,15 @@ impl Engine {
         self.motor.entrada(entry)
     }
 
-    fn apply(&mut self, at_ms: u64, input: Input) -> Vec<Mensaje> {
-        let messages = self.feed(at_ms, &input);
+    fn apply(&mut self, at_ms: u64, mut input: Input) -> Vec<Mensaje> {
+        let completed = self.outcomes.len();
+        let messages = self.feed(at_ms, &input, true);
+        if let Input::Graded { outcome, .. } = &mut input {
+            *outcome = Some(match self.outcomes.get(completed) {
+                Some(graded) => GradeResult::Closed(Box::new(graded.clone())),
+                None => GradeResult::Open,
+            });
+        }
         self.unsaved.push(Record { at_ms: self.last_ms, input });
         messages
     }
@@ -840,7 +929,7 @@ impl Engine {
     /// exercises. Kept as an input only when it did something.
     fn tick(&mut self, at_ms: u64, out: &mut Vec<Line>) {
         let before = self.motor.actividad();
-        let messages = self.feed(at_ms, &Input::Tick);
+        let messages = self.feed(at_ms, &Input::Tick, true);
         if !messages.is_empty() || self.motor.actividad() != before {
             self.unsaved.push(Record { at_ms: self.last_ms, input: Input::Tick });
         }
@@ -1386,7 +1475,7 @@ fn graded(
     explained: Option<bool>,
     unreadable: bool,
 ) -> Input {
-    Input::Graded { read, correct, wrong_form, explained, unreadable }
+    Input::Graded { read, correct, wrong_form, explained, unreadable, outcome: None }
 }
 
 // ----------------------------------------------------------------- storage
@@ -1447,8 +1536,7 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
     let start: Option<Start> =
         stored.and_then(|row| row.engine_start).and_then(|start| serde_json::from_value(start).ok());
     // A session from before this was stored started from nothing, at the engine's own length.
-    let start =
-        start.unwrap_or(Start { minutes: *ENGINE_MINUTES.end(), kept: Kept::default(), minute: None });
+    let start = start.unwrap_or(Start { minutes: MAX_SESSION_MINUTES, ..Start::default() });
     Ok(Setup {
         student: child.nickname,
         interests: child.interests,
@@ -1612,6 +1700,7 @@ pub async fn start_for(
     db: &impl sea_orm::ConnectionTrait,
     child_id: Uuid,
     minutes: u32,
+    planned_minutes: Option<u32>,
     minute: u16,
 ) -> Result<Value, sea_orm::DbErr> {
     let kept: Option<Value> = child::Entity::find_by_id(child_id)
@@ -1622,12 +1711,17 @@ pub async fn start_for(
         .await?
         .flatten();
     let kept: Kept = kept.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default();
-    start_from(kept, minutes, minute)
+    start_from(kept, minutes, planned_minutes, minute)
 }
 
 /// What an engine session starts from, given what is kept about the child.
-pub fn start_from(kept: Kept, minutes: u32, minute: u16) -> Result<Value, sea_orm::DbErr> {
-    serde_json::to_value(Start { minutes, kept, minute: Some(minute) })
+pub fn start_from(
+    kept: Kept,
+    minutes: u32,
+    planned_minutes: Option<u32>,
+    minute: u16,
+) -> Result<Value, sea_orm::DbErr> {
+    serde_json::to_value(Start { minutes, planned_minutes, kept, minute: Some(minute) })
         .map_err(|error| sea_orm::DbErr::Custom(error.to_string()))
 }
 
@@ -1671,7 +1765,8 @@ pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<S
         .outcomes()
         .iter()
         .filter_map(|outcome| {
-            let skill = outcome.skill.filter(|skill| catalog.iter().any(|known| known == skill))?;
+            let skill =
+                outcome.skill.as_deref().filter(|skill| catalog.iter().any(|known| known == skill))?;
             Some(crate::learning::NewAttempt {
                 skill_id: skill.to_string(),
                 question_id: Some(outcome.exercise.clone()),
@@ -1679,15 +1774,11 @@ pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<S
                 credit: Some(outcome.credit),
                 choice: outcome.choice,
                 at: Some(live.anchor + Duration::milliseconds(outcome.at_ms as i64)),
+                checked_item: outcome.checked_item.clone(),
+                session_exercise_id: None,
             })
         })
         .collect();
-    // A second run replaces what the first one wrote.
-    attempt::Entity::delete_many()
-        .filter(attempt::Column::SessionId.eq(session.id))
-        .filter(attempt::Column::Source.eq("engine"))
-        .exec(&state.db)
-        .await?;
     crate::learning::record(&state.db, child_id, Some(session.id), "engine", &attempts, Utc::now()).await?;
     Ok(live.engine.report())
 }

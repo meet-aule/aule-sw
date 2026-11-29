@@ -43,8 +43,10 @@ in order, are:
    hints, and the engine owns its exercise and grading.
 7. When the session requests the progressive board, the screen policy permits one visual step per
    learner turn. The current turn's notes describe the screen's acknowledged
-   drawing, tutor mark and selected cell or side. Only validated numbers and
-   part IDs reach these notes. Tapping a part makes no model request. Generic
+   drawing, tutor mark and selected part. Diagram notes include validated
+   geometry and tutor-authored labels previously moderated and confirmed in this room.
+   A drawing step may group related objects before the next learner question.
+   Tapping a part makes no model request. Generic
    questions about the selected part get a short, gated explanation derived
    directly from the drawing. In unrestricted practice, fraction drawings include their exact
    reduced values so the tutor can recognize equivalent answers. When one whole is visible and

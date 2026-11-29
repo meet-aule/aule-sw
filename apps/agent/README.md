@@ -89,6 +89,12 @@ unused.
 
 Each call to the model is laid out for that cache just before it is sent (`providers.layout`, around the plugin's own client). The cache is a prefix match over tools, system prompt and messages, in that order, so the system prompt is two marked blocks, the rules (the same for every session of their kind) and the student's part (what is known of them, the plan and the tone, the same all session but for a late plan), and the history, which only grows, is marked where the newest turn ends and where the previous request ended. What changes between turns, the supervisor's guidance and the engine's rules for talk, is read for each request and sent last with the output-language rule after it, unmarked and not kept: at the end of the system prompt, or after the history with `AULE_NOTES_AFTER_HISTORY`. Either way the language rule is the last instruction of every request ([PROMPTS.md](PROMPTS.md)). The tutor still holds the whole prompt as its instructions, updated on every change; a reply is asked with them as they are when it is asked, so a turn whose rules the engine has just changed is answered within them. `tool_choice` is the same on every call, since a change of it drops the cached history.
 
+## When a primary session ends
+
+For pupils in grades P1–P6, the team sets the planned minutes and optional extra minutes in the admin panel. The platform sends the two deadlines when it opens the room. These settings apply to new sessions. The agent respects its own `AULE_SESSION_MAX_MINUTES` ceiling as well.
+
+When extra time is available, the tutor offers it two minutes before the planned stop, or halfway through a plan shorter than four minutes. A pupil can say or type “seguir un poco” or “keep going” to finish the exercise. Silence ends the session at the planned time. Setting extra time to zero disables the offer. The Playground clock counts down the plan and shows extra elapsed time with a plus sign.
+
 ## When the model fails
 
 A turn the gates let through is never left in silence. When a request for the tutor's reply fails, or is not over within 15 seconds (a hung request is otherwise waited for through each of LiveKit's tries), the student hears a fixed line ("Dame un momentito, se me enredaron las ideas.") and the request is made once more. When that fails too, or at once when the provider refuses the key, the account has no credit left or may not use the model, the student hears a fixed goodbye, the platform records `provider_error` and the session ends. The log then says `tutor model unavailable`, once, as a warning, with the error's type, its HTTP status and why (`authentication`, `billing`, `permission` or `in_a_row`), and nothing of what was said or of what the provider wrote. A step is held whole until it is over, so nothing of a failed one was heard, and a retried reply passes the output gate like any other.
@@ -340,7 +346,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `AULE_TTS_VOICE` | Optional voice id |
 | `AULE_LLM_MODEL` | Default `claude-sonnet-5-5`. `claude-haiku-5-5` is also set up to speak, with its thinking off; production keeps the default |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
-| `AULE_SESSION_MAX_MINUTES` | Default 15 |
+| `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |
 | `AULE_AGENT_NAME` | Default `aule-tutor` |
 | `AULE_PLATFORM_URL` | Optional. Where the [platform](../platform/README.md) is; without it the tutor has no memory of the student |
 | `AULE_EARLY_REPLY` | `1` asks the model for a turn's reply while the input gates still judge the turn, so the two waits overlap. Default: the model is asked once both gates let the turn through, as before. Not to be turned on before the maintainer changes AGENTS.md: see [Who it talks to](#who-it-talks-to) |

@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { FAMILY_READ, PASSKEY_WRITE, READS, WRITE, apiRoutes } from "./api.ts";
+import { FAMILY_READ, PASSKEY_WRITE, PRIMARY_PACE, READS, WRITE, apiRoutes } from "./api.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { VERSION, stamps } from "./build.ts";
 import { ConfigError, isLoopback, readSettings, type Settings } from "./config.ts";
@@ -34,6 +34,8 @@ const SCRIPT = "text/javascript; charset=utf-8";
 const STATIC: Record<string, AssetSource> = {
   "/": { file: new URL("index.html", publicDir), type: HTML },
   "/signin": { file: new URL("signin.html", publicDir), type: HTML },
+  "/tutoring": { file: new URL("tutoring.html", publicDir), type: HTML },
+  "/tutoring.js": { file: new URL("tutoring.js", publicDir), type: SCRIPT },
   "/live": { file: new URL("live.html", publicDir), type: HTML },
   "/orders": { file: new URL("orders.html", publicDir), type: HTML },
   "/orders.js": { file: new URL("orders.js", publicDir), type: SCRIPT },
@@ -63,6 +65,7 @@ const STATIC: Record<string, AssetSource> = {
 // The pages' own scripts: their imports of each other get the fingerprinted addresses.
 const OWN_SCRIPTS = new Set([
   "/admin.js",
+  "/tutoring.js",
   "/live.js",
   "/families.js",
   "/orders.js",
@@ -259,12 +262,13 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
       return api.read(path, url.searchParams, request, response, token);
     }
     const write = WRITE.exec(path);
-    if (write) {
+    if (write || path === `${PRIMARY_PACE}/save`) {
       if (method !== "POST") return notAllowed(response, "POST");
       const body = await writeBody(request, response, path);
       if (!body) return;
       const token = sessions.tokenFor(request);
       if (!token) return reply(response, 401, { error: "signed_out" });
+      if (!write) return api.savePace(request, response, token, body);
       return api.write(write[1]!, write[2]!, request, response, token, body);
     }
     const passkey = PASSKEY_WRITE.exec(path);

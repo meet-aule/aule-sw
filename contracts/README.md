@@ -60,6 +60,20 @@ The agent and Playground regression tests exercise the same fixtures,
 including an interruption before moderation finishes and a stale delivery
 after a new press.
 
+Screens advertise diagram support in the board RPC acknowledgement. A `draw` step
+can add or revise up to eight named objects in one change. Each object's points
+use percentages from the top-left corner of the drawing area. For example, a
+tutor can draw an axis, add its label and trace a curve, then mark or erase an
+object by its stable ID. The item schema covers text, lines, arrows, rectangles,
+ellipses and polylines. Confirmation includes the current objects and selected
+part. A public visual on the legacy stream retains its existing schema.
+
+Screens that acknowledge `perimeter` can receive `compare_rectangles` with the
+original width, height and unit from the exercise. Both designs use the same
+drawing scale. Changing the second width sets its height to the original sum
+of the sides minus that width. The tutor receives the original and current
+dimensions when the student asks a follow-up.
+
 ### Other visuals
 
 `visuals/visual.v1.schema.json` describes what the tutor can put on the student's screen: the statement of an exercise, fraction bars, a number line, an array of dots, a table, a bar chart or a rectangle with its sides. It is a description, not a picture. The agent's `show` tool takes exactly this shape, checks it and sends it to the room on the text-stream topic `aule.visual`; each screen draws it itself, in black on white, so it costs nothing to render and works on e-ink. A bar or a circle has its fraction written next to it unless the fraction says `labelled: false`, for when the fraction is what the student has to find. A new kind needs its example here, a drawing in every screen that shows visuals, and a line in the tool's description.

@@ -10,7 +10,7 @@ RUN apt-get update \
 WORKDIR /src
 COPY engine/Cargo.toml ./engine/
 COPY engine/crates ./engine/crates
-COPY apps/platform/Cargo.toml apps/platform/Cargo.lock ./apps/platform/
+COPY apps/platform/Cargo.toml apps/platform/Cargo.lock apps/platform/build.rs ./apps/platform/
 COPY apps/platform/src ./apps/platform/src
 COPY apps/platform/migrations ./apps/platform/migrations
 COPY apps/platform/examples ./apps/platform/examples

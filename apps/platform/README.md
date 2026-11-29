@@ -190,6 +190,8 @@ delete their rows in `team_passkeys`.
 | `GET /v1/admin/families/{id}` | One family's page: its name, link and sign-up date; its guardians (name, address, language, how they get notices; 10 at most, oldest first); its children (nickname, age from the year of birth, grade, and for `voice`, `transcripts` and `memory` the current answer, `granted`, with when and how it was given: `at` and `source`, null when never answered; 20 at most); its plan now (`standing`), its `trial` (from the first session that counts, whatever the plan now), every plan it has had, paid or granted, with the note and who on the team granted it (`granted_by`, null for the operator's token; 50 at most, newest first: a grant the team ended shows the days it ran); and its `sessions`: how many `started`, the latest start, and how many are `open`. Never a child's notes, interests or tutor, the id of a guardian or a child, who recorded a consent, a card's token, or anything said in a session. 404 for a family that is not there |
 | `GET /v1/admin/families/{id}/sessions` | Its sessions, newest first, started or not: when, `seconds` (null for one that never started or that the housekeeping closed), `status`, `end_reason`, `engine`, `via` (`web` or `device`), the child's nickname and the audience. 20 to a page, or `limit` from 1 to 50; `before`, the `next` of the page before, goes on. No id, room, token, objective or anything said |
 | `GET /v1/admin/families/{id}/notices` | The notices it was sent, newest first: `kind`, when, about which child, and when they were read, mailed and pushed; never their words. Paged like its sessions |
+| `GET /v1/admin/settings/primary-pace` | Team timing for new primary sessions. Returns `planned_minutes`, `extra_minutes` and the installed `ceiling_minutes`. The initial preference is 20 minutes plus 10 optional minutes, capped to that ceiling. The ceiling is the lowest of the platform limit, the explicitly configured agent limit and the exercise engine's 90-minute maximum. |
+| `PUT /v1/admin/settings/primary-pace` | Save both whole-minute values together. Planned time must be positive and their sum must fit the ceiling. An extension of zero disables the offer. Returns the settings that took effect. |
 | `GET /v1/admin/sessions/open` | Who is in a session now, newest first: the family and its id, the child's nickname (null for the operator's own tests), `status` (`created` while starting, `active`), when it was made and started, `engine`, `via` and `overdue`: open longer than the session's length and 50 minutes more (`overdue_after_minutes`), so more likely stuck than running; the housekeeping closes it after 3 hours. `open`, `starting` and `overdue` count every open session, the team's tests too; the list stops at 100 (`more`). Before a deploy that restarts the playground or the agent, `open` should be 0 |
 | `POST /v1/admin/families/{id}/grant` | Gives the family the plan for `days` (1 to 366) from now, with an optional `note` of up to 500 characters. Records who on the team granted it |
 | `DELETE /v1/admin/families/{id}/grant` | Ends what the team granted, from now. A paid plan is not touched |
@@ -304,6 +306,27 @@ For a rollback to 0025, back up the totals and, with both processes stopped,
 drop `family_access_days` and remove migration 26 from `_sqlx_migrations`
 in a single transaction before restarting the previous images.
 
+Migration 0027 creates `primary_pace_settings`. The first staff edit writes the single row.
+A temporary reduction of the installation ceiling clips the values returned to callers.
+Raising the ceiling restores the saved preference.
+
+Migration 0028 records the session's planned and maximum minutes when its room opens. Changing the
+team setting affects primary pupils in new rooms. The agent dispatch, exercise engine, planner,
+browser clock and subsequent status reads for an existing room use its saved budget. Older
+sessions with empty duration columns use the original deployment limit. Roll out the agent that
+understands configurable durations together with the platform, then enable edits in the team console.
+
+Migration 0029 adds optional provenance to checked attempts. The tutor records a unique link
+to the session exercise, its issued hint count, the SHA-256 of the required form and posed
+expression, and the checking algorithm revision. The engine snapshots the bank item's SHA-256,
+checking algorithm revision and issued hint count when it grades the item. Replaying its inputs
+preserves that grade. Bump the evaluator revision when grading semantics change. A count of zero
+describes checker-issued hints only. An observed answer disclosure is kept on the tutor's linked
+exercise. Historical, imported, guardian-reported and supervisor-inferred rows keep these fields
+empty. The snapshot adds no words from a student. To revert past 0029, stop the platform and
+worker, back up these fields, drop the four new columns on `attempts` and remove migration 29
+from `_sqlx_migrations` in one transaction before starting the previous images.
+
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.
 
@@ -325,6 +348,8 @@ cargo run --release --example skill_model_eval -- answers.tsv
 
 The supervisor takes several seconds to write a session's plan, and the tutor does not wait for it: it greets with the student's profile and gets the plan with the answer to its first turns. So that the plan is there from the first word, it is written ahead.
 
+For each selected skill proposed by the learner model, the stored brief records the recommendation reason and the latest checked attempt for that skill in the history used to plan, if one existed. A cached plan keeps this original reference when served. Earlier briefs have no reference. Internal attempt identifiers stay in the stored brief and are omitted from tutor prompts and the API response.
+
 - **When:** the review of a session queues a second job, `plan_ahead`. It writes the plan for the child's next session, for what the family asked this time, and keeps it with the review (`session_reviews.next_brief`). One plan is kept for a child: the one that follows the latest review.
 - **Which session takes it:** a kept plan answers one question and carries its key, a hash of the supervisor's instructions and of all it reads to plan: the student, the objective, the skills the learner model offers and the reason for each, the memories and the step the last review suggested. A session that would ask the same question takes the plan, within the first moments of its start, and the supervisor is not asked. The learner model's probabilities and the order they put the skills in are left out of the key: they move a little every day while the question stays.
 - **Otherwise** the plan is written at the session's start, as it always was. That happens when the family asks for something else, when a review has become due or the learner model offers other skills, when the profile or the memories changed, when the plan has waited 7 days, and at a child's first session.
@@ -343,7 +368,9 @@ The tutor does not decide whether an answer is right, and while an exercise is o
 4. **Stuck is allowed.** After that the exercise is worked out together (only then is the answer given to the tutor), the idea is taught again and practice starts over.
 5. **Enough is enough.** Three exercises solved in a row, each from a different angle, and the skill is done for the session.
 
-Each closed exercise on a skill of the curriculum is recorded for the learner model: full credit when solved at the first try, half when it needed hints, none when it had to be worked out together. The review does not add its own reading for those skills.
+The learner model records each closed exercise on a curriculum skill. An unaided first-try solution earns full credit. A solution after a wrong answer, a recorded hint, or an observed disclosure of the answer earns half credit. Working it out together earns zero. Each new checked attempt identifies the exercise and evaluator revision and counts hints issued by the exercise system. In conversation, a tutor disclosure can leave the hint count at zero. The attempt links to the stored exercise, which separately records whether the student's first try was right. Grading uses disclosures already recorded when the answer is checked. A tutor turn received at the same time can be missed, and later turns do not change the grade.
+
+The skills endpoint breaks down the attempts used by the model by their source. The session engine and the in-session exercise checker grade answers directly. Families can also report an answer and operators can import one. The supervisor's retrospective interpretation stays available for reviewing the session. It contributes no attempt, ability update or practice date to the learner model, and new reviews leave question and skill difficulty unchanged. Historical attempts retain their original difficulty snapshots and previously calibrated difficulty values can reflect earlier reviews. The exercise revision and hint count on older rows remain unknown.
 
 What it does not check: anything that is not arithmetic on whole numbers, fractions and decimals (comparisons, word problems that are not reduced to an operation, geometry). The tutor carries on unchecked for those.
 

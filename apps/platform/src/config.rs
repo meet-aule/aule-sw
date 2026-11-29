@@ -16,6 +16,7 @@ pub struct Config {
     pub livekit: Option<LiveKit>,
     pub agent_name: String,
     pub session_minutes: u32,
+    pub agent_max_minutes: Option<u32>,
     /// Minutes of work after which a break is offered.
     pub break_every_minutes: u32,
     /// Hours a transcript is kept when the guardian agreed to keep it.
@@ -186,6 +187,13 @@ fn passkey_origin(text: &str) -> Option<Url> {
 }
 
 impl Config {
+    /// A duration edited in the team console must work with both tutoring modes.
+    pub fn primary_ceiling_minutes(&self) -> u32 {
+        self.session_minutes
+            .min(self.agent_max_minutes.unwrap_or(self.session_minutes))
+            .min(crate::engine::MAX_SESSION_MINUTES)
+    }
+
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_map(&std::env::vars().collect())
     }
@@ -221,6 +229,8 @@ impl Config {
             }
         };
         let session_minutes = whole("AULE_SESSION_MINUTES", 20, 1, 120);
+        let agent_max_minutes =
+            get("AULE_SESSION_MAX_MINUTES").map(|_| whole("AULE_SESSION_MAX_MINUTES", 120, 1, 120));
         let break_every_minutes = whole("AULE_BREAK_EVERY_MINUTES", 30, 5, 120);
         let transcript_hours = whole("AULE_TRANSCRIPT_HOURS", 24, 1, 24);
         let engine_homework = whole("AULE_ENGINE_HOMEWORK", 0, 0, 1) as u8;
@@ -535,6 +545,7 @@ impl Config {
             livekit,
             agent_name: get("AULE_AGENT_NAME").unwrap_or("aule-tutor").to_string(),
             session_minutes,
+            agent_max_minutes,
             break_every_minutes,
             transcript_hours,
             engine_homework,
@@ -569,6 +580,18 @@ mod tests {
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect()
+    }
+
+    #[test]
+    fn primary_settings_only_offer_durations_supported_by_the_deployment() {
+        let mut env = complete();
+        assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 20);
+        env.insert("AULE_SESSION_MINUTES".into(), "120".into());
+        assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 90);
+        env.insert("AULE_SESSION_MAX_MINUTES".into(), "45".into());
+        assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 45);
+        env.insert("AULE_SESSION_MINUTES".into(), "12".into());
+        assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 12);
     }
 
     #[test]
