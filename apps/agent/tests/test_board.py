@@ -483,61 +483,48 @@ async def test_a_card_submission_can_draw_after_an_interrupted_voice_turn():
 @pytest.mark.parametrize(
     "phrase",
     [
+        "Una pizza dividida en cuatro porciones.",
         "Dejemos la pizza. Divide el texto en cuatro partes.",
-        "Dejemos la pizza y divide el texto en cuatro partes.",
-        "A pizza and a cake cut into six slices.",
-        "No dividas la pizza en cuatro partes. Mejor analiza el texto.",
-        "Would you cut a pizza into six slices or eight slices?",
-        "Una pizza en tres partes y otra pizza en ocho partes.",
     ],
 )
-def test_only_a_count_attached_to_the_pizza_can_change_the_board(phrase):
-    assert board.pizza_partition(phrase) is None
-
-
-@pytest.mark.parametrize(
-    "phrase,count",
-    [
-        ("Una pizza dividida en cuatro porciones iguales.", 4),
-        ("A pizza cut into 6 equal slices.", 6),
-    ],
-)
-async def test_a_spoken_pizza_example_is_drawn_before_the_voice(phrase, count):
-    screen = Screen()
-
-    async def exchange(request):
-        if "replace" in request:
-            assert request["expect"] == screen.revision
-            assert request["replace"] == {
-                "kind": "fraction_circle",
-                "fractions": [
-                    {"numerator": 0, "denominator": count, "labelled": False},
-                ],
-            }
-            screen.scene = {"kind": "circles", "rows": [[0, count]]}
-            screen.point_at(None)
-            screen.actions += 1
-        return (
-            await screen.exchange({"read": True})
-            if "replace" not in request
-            else json.dumps(
+async def test_spoken_words_leave_the_current_drawing_until_show_is_called(phrase):
+    before, after = str(uuid4()), str(uuid4())
+    existing = LESSONS["perimeter"][0]["scene"]
+    exchange = AsyncMock(
+        side_effect=[
+            json.dumps({"view": {"revision": before, "point": None, "scene": existing}}),
+            json.dumps(
                 {
                     "applied": True,
-                    "view": {"scene": screen.scene, "revision": screen.revision, "point": None},
+                    "view": {
+                        "revision": after,
+                        "point": None,
+                        "scene": {"kind": "circles", "rows": [[0, 4]]},
+                    },
                 }
-            )
-        )
-
-    gates = ScriptedGates(ALLOW, ALLOW, ALLOW)
-    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+            ),
+        ]
+    )
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(ALLOW, ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=exchange,
+    )
     assert await hear(tutor, Session(), "Quiero otro ejemplo.")
 
     async def speech():
         yield phrase
 
-    async for chunk in tutor._said(speech(), [], lambda *args: None):
-        assert chunk == phrase and screen.actions == 1
-    assert screen.actions == 1
+    assert [chunk async for chunk in tutor._said(speech(), [], lambda *args: None)] == [phrase]
+    assert exchange.await_count == 1
+    visual = {
+        "kind": "fraction_circle",
+        "fractions": [{"numerator": 0, "denominator": 4, "labelled": False}],
+    }
+    await tool(tutor, "show")(visual)
+    assert exchange.await_count == 2
+    assert exchange.await_args.args[0] == {"expect": before, "replace": visual}
 
 
 @pytest.mark.parametrize("language,width,height,unit", [("es", 2, 8, "m"), ("en", 13, 3, "cm")])
