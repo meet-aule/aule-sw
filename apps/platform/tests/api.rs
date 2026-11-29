@@ -4790,7 +4790,9 @@ async fn a_family_names_its_tutor_and_the_agent_is_told(pool: PgPool) {
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else(pool: PgPool) {
-    let app = app(pool);
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).session_minutes = 60;
+    app.router = http::router(app.state.clone());
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
     let note = "Le gusta que le hablen de dinosaurios";
@@ -4814,6 +4816,9 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
 
     // The agent's job gets its token and the family's note with the room.
     let dispatch = app.dispatched(&session);
+    assert_eq!(dispatch["primary_pace"], json!({"planned_minutes": 20, "limit_minutes": 30}));
+    assert_eq!(session["expiresInSeconds"], 1800);
+    assert_eq!(session["optionalSeconds"], 600);
     let agent = dispatch["platform_token"].as_str().unwrap().to_string();
     assert_eq!(
         (dispatch["audience"].as_str(), dispatch["tutor_persona_note"].as_str()),

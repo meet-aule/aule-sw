@@ -14,7 +14,7 @@ test("encrypted tickets survive restart, belong to one sign-in and keep the orig
   let now = 0;
   const settings = readSettings(COMPLETE);
   const store = new RecoveryTickets(settings, () => now);
-  const ticket = store.remember("guardian", "student", SESSION);
+  const ticket = store.remember("guardian", "student", { ...SESSION, optionalSeconds: 120 });
   assert.match(ticket, /^v1\.[A-Za-z0-9_-]+$/);
   assert.ok(recoveryCookie(ticket, "/session", 900).length < 4096);
   assert.equal(store.get(ticket, "other"), null);
@@ -22,6 +22,7 @@ test("encrypted tickets survive restart, belong to one sign-in and keep the orig
   const restarted = new RecoveryTickets(settings, () => now);
   assert.equal(restarted.get(ticket, "guardian")?.expires, 600_000);
   assert.equal(restarted.get(ticket, "guardian")?.session.room, SESSION.room);
+  assert.equal(restarted.get(ticket, "guardian")?.session.optionalSeconds, 120);
   now = 600_001;
   assert.ok(restarted.get(ticket, "guardian"), "retain lifecycle briefly to explain expiry");
   now = 900_000;

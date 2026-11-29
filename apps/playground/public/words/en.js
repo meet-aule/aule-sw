@@ -565,7 +565,7 @@ export default {
     camera_busy_help: "A grown-up can close it and tap “Show my homework” again.",
     camera_unseen: "Bring your homework closer to the camera and try again.",
     end_session: "End",
-    clock_label: "Time left",
+    clock_label: "Session clock",
     type_label: "Message for Aule",
     type_placeholder: "Write to Aule…",
     send: "Send",

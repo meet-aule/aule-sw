@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import latency_harness as harness
 import pytest
@@ -10,6 +11,7 @@ from aule_agent.pace import (
     IDLE_CLOSE_SECONDS,
     QUIET_TIMEOUT_SECONDS,
     Pace,
+    PrimaryPace,
     says_tired,
     warning,
 )
@@ -47,7 +49,7 @@ class Session:
         self.closed_at = self.time.now
 
 
-def pace(minutes=60, break_minutes=5, taken=None):
+def pace(minutes=60, break_minutes=5, taken=None, primary=None):
     time = Time()
     session = Session(time)
     made = Pace(
@@ -56,6 +58,7 @@ def pace(minutes=60, break_minutes=5, taken=None):
         max_minutes=minutes,
         break_minutes=break_minutes,
         taken=taken,
+        primary=primary,
         clock=time.clock,
         sleep=time.sleep,
     )
@@ -94,6 +97,74 @@ async def test_a_session_is_warned_and_then_said_goodbye_to_and_closed():
     ]
     assert session.closed_at == 60 * 60.0
     assert made.minutes() == 60
+
+
+@pytest.mark.parametrize(
+    ("response", "end"),
+    [
+        (None, 20),
+        ("Sí", 20),
+        ("No quiero seguir un poco", 20),
+        ("¡Seguir un poco!", 30),
+        ("Keep going.", 30),
+    ],
+)
+async def test_primary_sessions_end_at_the_plan_unless_the_student_opts_in(response, end):
+    made, session, time = pace(primary=PrimaryPace(20, 30))
+    assert not made.accept_extension("seguir un poco")
+    say = session.say
+
+    async def answer_offer(text, **kwargs):
+        await say(text, **kwargs)
+        if text == line("primary_wrap_up") and response:
+            assert made.accept_extension(response) is (end == 30)
+            if end == 30:
+                assert made.accept_extension(response)  # The deadline stays fixed.
+
+    session.say = answer_offer
+    await made.run()
+    assert session.said[0][:2] == (18 * 60, line("primary_wrap_up"))
+    assert time.now == session.closed_at == end * 60
+    assert not made.accept_extension("seguir un poco")
+
+
+async def test_a_voice_outage_during_the_warning_or_goodbye_cannot_leave_the_room_open():
+    made, session, _ = pace(primary=PrimaryPace(20, 30))
+
+    async def unavailable(*args, **kwargs):
+        raise RuntimeError("unavailable")
+
+    session.say = unavailable
+    with pytest.raises(RuntimeError, match="unavailable"):
+        await made.run()
+    assert session.closed_at == 20 * 60
+    assert not made.accept_extension("seguir un poco")
+
+
+async def test_the_agents_own_shorter_limit_wins_without_an_extension_offer():
+    made, session, _ = pace(minutes=12, primary=PrimaryPace(20, 30))
+    await made.run()
+    assert session.closed_at == 12 * 60
+    assert session.said[0][1] == line("five_minutes_left")
+
+
+def test_primary_pace_requires_a_valid_child_dispatch():
+    valid = {"planned_minutes": 20, "limit_minutes": 30}
+
+    def meta(who, pace):
+        return json.dumps({"audience": who, "primary_pace": pace})
+
+    assert PrimaryPace.from_dispatch(meta("child", valid)) == PrimaryPace(20, 30)
+    for data in (
+        "",
+        "bad",
+        "[]",
+        meta("operator", valid),
+        meta("child", None),
+        meta("child", dict(valid, planned_minutes=True)),
+        meta("child", dict(valid, limit_minutes=5)),
+    ):
+        assert PrimaryPace.from_dispatch(data) is None
 
 
 async def test_a_session_too_short_for_a_warning_still_gets_its_goodbye():

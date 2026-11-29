@@ -16,7 +16,7 @@ use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -291,12 +291,21 @@ pub async fn open_session(
     // agent's token and the family's note reach the agent's job and nobody
     // else. The person's own token is only a key to the room.
     let tutor = crate::families::tutor(child.as_ref());
+    let primary_pace = if audience == "child" {
+        PrimaryPace::for_grade(
+            child.as_ref().and_then(|child| child.grade.as_deref()),
+            state.config.session_minutes,
+        )
+    } else {
+        None
+    };
     let dispatch_metadata = json!({
         "audience": audience,
         "language": language,
         "session_id": session_id,
         "platform_token": agent_token,
         "progressive_board": progressive_board,
+        "primary_pace": primary_pace,
         "tutor_name": tutor["name"],
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],
@@ -325,9 +334,9 @@ pub async fn open_session(
         });
     }
 
-    // The session lasts `session_minutes`; the room's token outlives it by a
-    // few minutes so the goodbye is never cut by an expired token.
-    let session_seconds = i64::from(state.config.session_minutes) * 60;
+    // The token outlives the ceiling, so it does not cut off the goodbye.
+    let session_seconds =
+        i64::from(primary_pace.map_or(state.config.session_minutes, |pace| pace.limit_minutes)) * 60;
     let ttl_seconds = session_seconds + TOKEN_GRACE_SECONDS;
     let token = room_token(
         livekit,
@@ -347,8 +356,23 @@ pub async fn open_session(
         "agentName": state.config.agent_name,
         // What a clock on the page counts down: the session, not the token.
         "expiresInSeconds": session_seconds,
+        "optionalSeconds": primary_pace.map_or(0, |pace| (pace.limit_minutes - pace.planned_minutes) * 60),
         "engine": runs_engine,
     }))
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct PrimaryPace {
+    planned_minutes: u32,
+    limit_minutes: u32,
+}
+
+impl PrimaryPace {
+    fn for_grade(grade: Option<&str>, ceiling: u32) -> Option<Self> {
+        let grade = grade?;
+        (grade.starts_with('P') && learning::is_grade(grade))
+            .then_some(Self { planned_minutes: ceiling.min(20), limit_minutes: ceiling.min(30) })
+    }
 }
 
 /// What a session's plan is made from, as read for one child.
@@ -421,7 +445,8 @@ async fn planning_for(
         memories,
         last_next_step,
         objective,
-        minutes: state.config.session_minutes,
+        minutes: PrimaryPace::for_grade(child.grade.as_deref(), state.config.session_minutes)
+            .map_or(state.config.session_minutes, |pace| pace.planned_minutes),
     })
 }
 
@@ -1322,4 +1347,26 @@ pub async fn supervisor_view(
     Ok(Json(json!({
         "status": status, "brief": brief, "guidance": guidance, "review": review, "exercises": exercises,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PrimaryPace;
+
+    #[test]
+    fn primary_plans_and_optional_finishing_time_respect_the_ceiling() {
+        for (grade, max, expected) in [
+            (Some("P1"), 60, Some((20, 30))),
+            (Some("P6"), 25, Some((20, 25))),
+            (Some("P4"), 12, Some((12, 12))),
+            (Some("S1"), 60, None),
+            (Some("P7"), 60, None),
+            (None, 60, None),
+        ] {
+            assert_eq!(
+                PrimaryPace::for_grade(grade, max).map(|p| (p.planned_minutes, p.limit_minutes)),
+                expected
+            );
+        }
+    }
 }

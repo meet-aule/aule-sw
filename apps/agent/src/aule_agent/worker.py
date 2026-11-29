@@ -33,7 +33,7 @@ from .config import LANGUAGES, ConfigError, Settings, build_commit
 from .homework import HomeworkReader
 from .logs import keep_personal_fields_out
 from .observability import Observability
-from .pace import Pace, says_tired
+from .pace import Pace, PrimaryPace, says_tired
 from .platform import HOMEWORK_CAPABILITY, Platform, platform_session
 from .providers import build_llm, build_stt, build_tts
 from .reconnect import ReconnectGrace
@@ -565,6 +565,7 @@ async def entrypoint(ctx: JobContext) -> None:
         max_minutes=settings.session_max_minutes,
         break_minutes=settings.break_minutes,
         taken=break_taken,
+        primary=PrimaryPace.from_dispatch(ctx.job.metadata),
     )
     tasks = [asyncio.create_task(pace.run()), asyncio.create_task(pace.watch())]
     asides: set[asyncio.Task[None]] = set()
@@ -577,6 +578,7 @@ async def entrypoint(ctx: JobContext) -> None:
         task.add_done_callback(asides.discard)
 
     tutor.on_goodbye = goodbye
+    tutor.accept_extension = pace.accept_extension
     # Every turn the student finishes says they are there: one the engine
     # answers or a gate stops is never added to the conversation, where
     # ``back_from_a_break`` hears of the rest.

@@ -359,6 +359,26 @@ async def test_a_goodbye_closes_the_session_instead_of_reaching_the_model():
     assert not hasattr(session, "replies_to")
 
 
+@pytest.mark.parametrize("path", ["spoken", "typed"])
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_extension_requests_use_the_input_gates_and_never_become_answers(path, allowed):
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW if allowed else HAZARD))
+    session, choices = Session(), []
+
+    def accept(text):
+        choices.append(text)
+        return True
+
+    tutor.accept_extension = accept
+    if path == "spoken":
+        assert not await hear(tutor, session, "seguir un poco")
+    else:
+        await type_to(tutor, session, "seguir un poco")
+    assert choices == (["seguir un poco"] if allowed else [])
+    assert not hasattr(session, "replies_to")
+    assert len(session.said) == 1
+
+
 async def test_a_typed_message_is_judged_like_a_spoken_one_before_the_model_sees_it():
     gates, session = ScriptedGates(ALLOW), Session()
 

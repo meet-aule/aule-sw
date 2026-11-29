@@ -8,11 +8,13 @@ the student is not talking, never over either of them.
 
 import asyncio
 import itertools
+import json
 import logging
 import re
 import time
 import unicodedata
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from .replies import BREAKS, RESTS, reply
@@ -50,6 +52,45 @@ _TIRED = re.compile(
 )
 
 
+@dataclass(frozen=True)
+class PrimaryPace:
+    planned_minutes: int
+    limit_minutes: int
+
+    @classmethod
+    def from_dispatch(cls, metadata: str) -> "PrimaryPace | None":
+        try:
+            data = json.loads(metadata or "{}")
+        except ValueError:
+            return None
+        if not isinstance(data, dict) or data.get("audience") != "child":
+            return None
+        pace = data.get("primary_pace")
+        if not isinstance(pace, dict):
+            return None
+        target, limit = pace.get("planned_minutes"), pace.get("limit_minutes")
+        if (
+            type(target) is int
+            and type(limit) is int
+            and 0 < limit <= 30
+            and target == min(20, limit)
+        ):
+            return cls(target, limit)
+        return None
+
+
+def requests_extension(text: str) -> bool:
+    words = " ".join(re.findall(r"[^\W_]+", text.casefold()))
+    return words in {
+        "seguir un poco",
+        "quiero seguir un poco",
+        "quiero terminar este ejercicio",
+        "keep going a little",
+        "keep going",
+        "i want to finish this exercise",
+    }
+
+
 def warning(max_minutes: int) -> tuple[int, str] | None:
     """How many minutes before the end the warning is said, and its line."""
     if max_minutes >= SHORT_SESSION_MINUTES:
@@ -76,14 +117,21 @@ class Pace:
         *,
         max_minutes: int,
         break_minutes: int,
+        primary: PrimaryPace | None = None,
         taken: Callable[[int], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._session = session
         self._language = language
-        self._max_seconds = max_minutes * 60.0
-        self._warning = warning(max_minutes)
+        limit = min(max_minutes, primary.limit_minutes) if primary else max_minutes
+        planned = min(limit, primary.planned_minutes) if primary else limit
+        self._planned_seconds = planned * 60.0
+        self._max_seconds = limit * 60.0
+        self._can_extend = planned < limit
+        self._extension_offered = False
+        self._extended = False
+        self._warning = (2, "primary_wrap_up") if self._can_extend else warning(planned)
         self._break_seconds = break_minutes * 60.0
         self._taken = taken
         self._clock = clock
@@ -109,17 +157,50 @@ class Pace:
         """How long the session has lasted."""
         return (self._clock() - self._started) / 60.0
 
+    def accept_extension(self, text: str) -> bool:
+        elapsed = self._clock() - self._started
+        if not requests_extension(text):
+            return False
+        if self._extended:
+            # A repeated message is still a time choice, never an exercise answer.
+            return elapsed < self._max_seconds
+        if not self._extension_offered or elapsed >= self._planned_seconds:
+            return False
+        self._extended = True
+        return True
+
     async def run(self) -> None:
         """Says that the end is near, then the goodbye, and closes the session."""
         if self._warning is not None:
             before, line = self._warning
-            await self._sleep(self._max_seconds - before * 60.0)
+            await self._sleep(max(0.0, self._planned_seconds - before * 60.0))
             # It joins the conversation: the tutor knows there is little time left.
-            await self._say(line, remembered=True)
-        await self._sleep(max(0.0, self._max_seconds - (self._clock() - self._started)))
+            await self._warn(line)
+        await self._sleep(max(0.0, self._planned_seconds - (self._clock() - self._started)))
+        self._extension_offered = False
+        if self._extended:
+            if self._max_seconds - self._planned_seconds > 120:
+                await self._sleep(
+                    max(0.0, self._max_seconds - 120 - (self._clock() - self._started))
+                )
+                if self.closed_after_goodbye or self.closed_for_inactivity:
+                    return
+                await self._warn("two_minutes_left")
+            await self._sleep(max(0.0, self._max_seconds - (self._clock() - self._started)))
+        if self.closed_after_goodbye or self.closed_for_inactivity:
+            return
         self.closed_for_time = True
-        await self._say("goodbye", remembered=False)
-        self._session.shutdown()
+        try:
+            await self._say("goodbye", remembered=False)
+        finally:
+            self._session.shutdown()
+
+    async def _warn(self, line: str) -> None:
+        try:
+            await self._say(line, remembered=True)
+        except Exception:
+            self._extension_offered = False
+            logger.warning("session time warning could not play")
 
     async def farewell(self) -> None:
         """The student said goodbye: the tutor says it back and the session closes."""
@@ -227,6 +308,8 @@ class Pace:
 
     async def _say(self, line: str, *, remembered: bool, interruptible: bool = False) -> None:
         await self._quiet()
+        if line == "primary_wrap_up":
+            self._extension_offered = True
         await self._session.say(
             reply(line, self._language),
             add_to_chat_ctx=remembered,

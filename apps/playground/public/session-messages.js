@@ -33,3 +33,10 @@ export const RECOVERY_KEYS = keysOf("recovery");
 export function recoveryMessage(key, language = SOURCE) {
   return wordsIn(language, `recovery.${key}`) || wordsIn(language, "recovery.failed");
 }
+
+/** Count down to the planned stop, then show how long the pupil has chosen to continue. */
+export function sessionClock(remaining, optionalSeconds = 0) {
+  const planned = remaining - optionalSeconds;
+  const seconds = Math.abs(planned);
+  return `${planned < 0 ? "+" : ""}${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}

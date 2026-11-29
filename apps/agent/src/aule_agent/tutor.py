@@ -48,6 +48,7 @@ from . import answers, asking, board, choices, closing, comparison, drill, farew
 from .greetings import greeting as written_greeting
 from .homework import Reading
 from .observability import TURN, new_turn
+from .pace import requests_extension
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
 from .providers import EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, MEANWHILE, REPLIES, reply
@@ -1233,6 +1234,7 @@ class Tutor(Agent):
         # model cannot answer any more; set by the worker, which owns the
         # session's pace and its platform.
         self.on_goodbye: Callable[[], None] | None = None
+        self.accept_extension: Callable[[str], bool] | None = None
         self.on_unavailable: Callable[[], None] | None = None
         # What hears that the student finished a turn, spoken or typed, before
         # anything is decided about it: the pace counts it as their being
@@ -1244,6 +1246,18 @@ class Tutor(Agent):
         if self.on_goodbye is None or not farewell.said_goodbye(text):
             return False
         self.on_goodbye()
+        return True
+
+    async def _session_choice(self, text: str) -> bool:
+        if self._goodbye(text):
+            return True
+        if self.accept_extension is None or not self.accept_extension(text):
+            return False
+        await self.session.say(
+            reply("primary_finish_exercise", self._language),
+            add_to_chat_ctx=True,
+            allow_interruptions=True,
+        )
         return True
 
     @property
@@ -1878,7 +1892,7 @@ class Tutor(Agent):
             if self._given_up:
                 # The model cannot answer any more and the session is closing.
                 raise StopResponse()
-            if self._goodbye(new_message.text_content or ""):
+            if await self._session_choice(new_message.text_content or ""):
                 raise StopResponse()
             await self._read_board(turn)
             if await self._scripted(new_message.text_content or ""):
@@ -1937,7 +1951,7 @@ class Tutor(Agent):
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
             return None
-        if self._goodbye(text):
+        if await self._session_choice(text):
             return None
         await self._read_board(turn)
         if await self._scripted(text):
@@ -2134,6 +2148,8 @@ class Tutor(Agent):
         if not self._asks_early or self._engine is not None or self._given_up:
             return
         if self._checker is not None and self._checker.exercise is not None:
+            return
+        if self.accept_extension is not None and requests_extension(new_message.text_content or ""):
             return
         chat_ctx = turn_ctx.copy()
         chat_ctx.insert(new_message)

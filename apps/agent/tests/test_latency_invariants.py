@@ -1265,7 +1265,7 @@ VERDICTS = {
     # a photo of the homework showed ("homework_unreachable"). No gate's
     # verdict changed.
     "replies": (
-        "b625a5a855c26414f36fc1de5ada674cc17107a67b8020064a132cc9b8e340fe",
+        "16e678d00f1860e06c4704e28c4dd0b5b3b2294c5b0d671804c0484d51c77619",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,
