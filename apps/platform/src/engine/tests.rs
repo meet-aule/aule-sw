@@ -1152,7 +1152,9 @@ fn every_graded_exercise_is_evidence_for_the_learner_model() {
 
     let mut revised_bank = (*bank().unwrap()).clone();
     for item in &mut revised_bank.niveles[0].tamizaje {
-        item.enunciado.push('?');
+        item.criterio_explicacion = None;
+        item.claves_explicacion.clear();
+        item.minimo_claves = 0;
     }
     let after_release = Engine::replay(setup(Goal::Homework), Arc::new(revised_bank), &student.records);
     assert_eq!(
@@ -1160,6 +1162,20 @@ fn every_graded_exercise_is_evidence_for_the_learner_model() {
         rebuilt.outcomes(),
         "a later bank release cannot regrade a captured outcome"
     );
+
+    // This old decision left a readable screening answer open. Today's rules
+    // close that question after one grade; only the recorded decision counts.
+    let mut previous = student.records.clone();
+    let first_closed = previous
+        .iter()
+        .position(|record| {
+            matches!(record.input, Input::Graded { outcome: Some(GradeResult::Closed(_)), .. })
+        })
+        .unwrap();
+    previous.truncate(first_closed + 1);
+    let Input::Graded { outcome, .. } = &mut previous[first_closed].input else { unreachable!() };
+    *outcome = Some(GradeResult::Open);
+    assert!(Engine::replay(setup(Goal::Homework), bank().unwrap(), &previous).outcomes().is_empty());
 
     // Inputs written before provenance was captured still grade, with unknown revisions.
     for record in &mut student.records {

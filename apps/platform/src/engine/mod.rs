@@ -324,10 +324,10 @@ pub enum Input {
         wrong_form: bool,
         explained: Option<bool>,
         unreadable: bool,
-        /// Captured when the live checker closes a bank item. Older records
-        /// replay as before, without attributing today's revision to them.
+        /// Every new grade records whether it closed an exercise. Only older
+        /// inputs consult the replayed rules to decide if they counted.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        outcome: Option<Box<Outcome>>,
+        outcome: Option<GradeResult>,
     },
     Help,
     Tired,
@@ -495,6 +495,13 @@ impl Turn {
 struct Held {
     card: String,
     said: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradeResult {
+    Open,
+    Closed(Box<Outcome>),
 }
 
 /// An exercise the engine closed, for the learner model.
@@ -746,7 +753,7 @@ impl Engine {
         self.at(at_ms);
         let (exercise, stage) = (self.motor.ejercicio_actual(), self.motor.actividad());
         let messages = self.hand(input);
-        if let Input::Graded { outcome: Some(outcome), .. } = input {
+        if let Input::Graded { outcome: Some(GradeResult::Closed(outcome)), .. } = input {
             self.outcomes.push((**outcome).clone());
             self.working = None;
         } else if let Some(exercise) = exercise {
@@ -792,7 +799,9 @@ impl Engine {
             }
             _ => None,
         };
-        if let Some(credit) = credit {
+        if let Some(credit) = credit
+            && !matches!(input, Input::Graded { outcome: Some(GradeResult::Open), .. })
+        {
             // The bank item contains only authored material. Capture it at grading time.
             let checked_item = if live {
                 serde_json::to_vec(exercise)
@@ -858,8 +867,11 @@ impl Engine {
     fn apply(&mut self, at_ms: u64, mut input: Input) -> Vec<Mensaje> {
         let completed = self.outcomes.len();
         let messages = self.feed(at_ms, &input, true);
-        if let (Some(graded), Input::Graded { outcome, .. }) = (self.outcomes.get(completed), &mut input) {
-            *outcome = Some(Box::new(graded.clone()));
+        if let Input::Graded { outcome, .. } = &mut input {
+            *outcome = Some(match self.outcomes.get(completed) {
+                Some(graded) => GradeResult::Closed(Box::new(graded.clone())),
+                None => GradeResult::Open,
+            });
         }
         self.unsaved.push(Record { at_ms: self.last_ms, input });
         messages
