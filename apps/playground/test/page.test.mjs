@@ -3,6 +3,7 @@
 // module cycle, motion for those who asked for less) is checked here.
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
+import { posix, sep } from "node:path";
 import { test } from "node:test";
 
 import es from "../public/words/es.js";
@@ -14,7 +15,9 @@ const read = (name) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const guides = { es: await read("guia.html"), en: await read("guide.html") };
-const ownScripts = ["app.js", "students.js", "signin.js", "steps.js", "screens.js", "onboarding.js", "home.js", "billing.js", "home-menu.js", "practice-intent.js", "teaching-resources.js", "session-messages.js", "first-steps.js", "summaries.js", "reviews.js", "visuals.js", "garden.js", "widget-player.js", "board.js", "choices.js", "cuy.js", "pixels.js", "i18n.js", "language.js", "words/es.js", "words/en.js"];
+const ownScripts = (await readdir(pub, { recursive: true }))
+  .filter((name) => name.endsWith(".js"))
+  .map((name) => name.split(sep).join("/"));
 const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await read(name)])));
 
 /** The body of every block that starts with `opening`, braces and all. */
@@ -105,7 +108,10 @@ test("no inline script and no style attribute in the page, so the policy stays s
 
 test("the page's own modules import each other without a cycle, as the plan draws them", () => {
   const graph = Object.fromEntries(
-    Object.entries(scripts).map(([name, text]) => [name, [...text.matchAll(/\bfrom\s+"\.\/([\w/-]+\.js)"/g)].map(([, dep]) => dep)]),
+    Object.entries(scripts).map(([name, source]) => {
+      const imports = [...source.matchAll(/\b(?:from|import)\s+["'](\.\.?\/[^"'\s]+\.js)["']/g)];
+      return [name, imports.map(([, path]) => posix.join(posix.dirname(name), path))];
+    }),
   );
   // The page's words: one file a language, which i18n.js alone reads; whoever says a word asks it.
   assert.deepEqual(graph["words/es.js"], []);
@@ -144,7 +150,8 @@ test("the page's own modules import each other without a cycle, as the plan draw
     assert.ok(!visiting.has(name), `a cycle: ${[...path, name].join(" → ")}`);
     if (done.has(name)) return;
     visiting.add(name);
-    for (const dep of graph[name] ?? []) walk(dep, [...path, name]);
+    assert.ok(Object.hasOwn(graph, name), `missing module: ${[...path, name].join(" → ")}`);
+    for (const dep of graph[name]) walk(dep, [...path, name]);
     visiting.delete(name);
     done.add(name);
   };
