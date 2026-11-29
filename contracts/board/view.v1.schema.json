@@ -80,6 +80,18 @@
             "width",
             "height"
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "garden" },
+            "width": { "type": "integer", "minimum": 1, "maximum": 6 },
+            "height": { "type": "integer", "minimum": 1, "maximum": 11 },
+            "fence": { "enum": [20, 24] },
+            "prediction": { "enum": [null, "first", "current", "equal"] }
+          },
+          "required": ["kind", "width", "height", "fence", "prediction"]
         }
       ]
     },

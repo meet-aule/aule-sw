@@ -25,10 +25,11 @@ function visualOf(scene, existing) {
 }
 
 export class Board {
-  constructor({ element, visible, canApply, paint, language, display }) {
+  constructor({ element, visible, canApply, paint, language, display, activity = () => null }) {
     this.element = element;
     this.visible = visible;
     this.canApply = canApply;
+    this.activity = activity;
     this.display = display;
     this.paint = paint;
     this.language = language;
@@ -69,13 +70,13 @@ export class Board {
   }
 
   view() {
-    return this.visible() ? { revision: this.revision, scene: this.scene, point: this.point } : null;
+    return this.visible() ? { revision: this.revision, scene: this.activity() ?? this.scene, point: this.activity() ? null : this.point } : null;
   }
 
   handle(message) {
     this.enable();
     if (message.read === true) return { view: this.view() };
-    if (!this.visible() || !this.canApply() || message.expect !== this.revision) return { applied: false, view: this.view() };
+    if (this.activity() || !this.visible() || !this.canApply() || message.expect !== this.revision) return { applied: false, view: this.view() };
     if (message.replace) {
       this.display(message.replace);
       return { applied: true, view: this.view() };

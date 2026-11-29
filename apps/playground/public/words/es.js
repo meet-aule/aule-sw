@@ -663,6 +663,11 @@ export default {
   // could not start, the exercise card's own words around the engine's, the
   // engine's route, and the two switches under the stage.
   session: {
+    garden_title: "Diseña el huerto del cole",
+    garden_width: "Ancho del huerto",
+    garden_open: "Abrir pizarra · Huerto",
+    garden_close: "Cerrar pizarra del huerto",
+
     tap_again: "Espera un momento y vuelve a pulsar el botón.",
     back: "Volver",
     daily_limit: "Ya usaste las sesiones de hoy. Vuelve mañana.",

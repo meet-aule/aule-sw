@@ -7,6 +7,7 @@
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.js";
 import { TOPIC as VISUAL_TOPIC, renderVisual } from "./visuals.js";
+import { gardenBoard } from "./garden.js";
 import { Board, BOARD_RPC, registerBoard } from "./board.js";
 import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, keyOf, restores } from "./choices.js";
 import { endedMessage, languageOf, recoveryMessage } from "./session-messages.js";
@@ -906,6 +907,7 @@ let lastExercise = null;
 // What the board shows: a drawing's kind, or null when empty.
 let boardShows = null;
 let progressiveBoard = null;
+const garden = gardenBoard($, sessionLanguage, () => progressiveBoard?.interrupt());
 $("board").addEventListener("click", event => progressiveBoard?.select(event));
 $("board").addEventListener("keydown", event => progressiveBoard?.select(event));
 
@@ -1494,7 +1496,7 @@ async function join(session, { resumed = false } = {}) {
 
   const connectedRoom = room;
   const surface = new Board({
-    element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
+    activity: garden.scene, element: $("board"), paint: paintBoard, language: sessionLanguage, display: displayVisual,
     canApply: () => !talking && (manualTurns || !connectedRoom.localParticipant.isSpeaking),
     visible: () => room === connectedRoom && !connectionLost && !document.hidden &&
       current() === "session" && $("camera-view").hidden,
@@ -2037,6 +2039,7 @@ function teardown({ quiet = false } = {}) {
  * end screen never shows it, and a new or resumed session starts its own.
  */
 function forgetWords() {
+  garden.close();
   $("transcript").replaceChildren();
   choicesNow = null;
   choicesDrawn = "";
