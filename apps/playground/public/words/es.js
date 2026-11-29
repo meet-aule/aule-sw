@@ -11,6 +11,10 @@
 
 export default {
   docs: {
+    search: "Buscar en la documentación",
+    close_search: "Cerrar búsqueda",
+    search_topic: "Busca un tema…",
+    search_empty: "Ningún tema coincide con tu búsqueda.",
     copy: "Copiar página",
     copied: "Página copiada.",
     copy_error: "Selecciona y copia el texto de la página manualmente.",

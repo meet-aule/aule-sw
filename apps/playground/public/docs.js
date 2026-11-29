@@ -85,3 +85,76 @@ document.getElementById("docs-copy").addEventListener("click", async () => {
     copyStatus.textContent = t("docs.copy_error");
   }
 });
+
+// Build results from the translated navigation and article currently on screen.
+// Queries stay in the document, and links keep the language chosen by the reader.
+const searchDialog = document.getElementById("docs-search");
+const searchButton = document.getElementById("docs-search-trigger");
+const searchInput = document.getElementById("docs-query");
+const results = document.getElementById("docs-results");
+
+function normalizeSearch(value) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function showSearchResults() {
+  const terms = normalizeSearch(searchInput.value).trim().split(/\s+/).filter(Boolean);
+  results.replaceChildren();
+  for (const link of document.querySelectorAll(".docs-navigation nav a")) {
+    const section = link.hash ? document.getElementById(link.hash.slice(1))?.closest("section") : null;
+    const searchable = normalizeSearch(link.textContent + " " + (section?.textContent ?? ""));
+    if (!terms.every((term) => searchable.includes(term))) continue;
+    const row = document.createElement("li");
+    const hit = document.createElement("a");
+    hit.href = link.href;
+    hit.textContent = link.textContent;
+    row.append(hit);
+    results.append(row);
+  }
+  document.getElementById("docs-search-empty").hidden = results.childElementCount > 0;
+}
+
+function openSearch() {
+  if (searchDialog.open) return;
+  searchInput.value = "";
+  showSearchResults();
+  searchDialog.showModal();
+  searchInput.focus();
+}
+
+searchButton.hidden = false;
+document.getElementById("docs-shortcut").textContent = /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+searchButton.addEventListener("click", openSearch);
+searchInput.addEventListener("input", showSearchResults);
+document.getElementById("docs-search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  results.querySelector("a")?.click();
+});
+searchDialog.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  // Search fields can consume Escape to clear their text before the dialog sees it.
+  event.preventDefault();
+  event.stopPropagation();
+  searchDialog.close();
+});
+searchDialog.querySelector(".docs-search-close").addEventListener("click", () => searchDialog.close());
+results.addEventListener("click", (event) => {
+  const hit = event.target.closest("a");
+  if (!hit || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  searchDialog.close();
+  if (hit.hash && hit.pathname === location.pathname) {
+    requestAnimationFrame(() => document.getElementById(hit.hash.slice(1))?.focus({ preventScroll: true }));
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  openSearch();
+});
+searchDialog.addEventListener("click", (event) => {
+  if (event.target !== searchDialog) return;
+  const bounds = searchDialog.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+    searchDialog.close();
+  }
+});

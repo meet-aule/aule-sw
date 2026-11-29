@@ -4,6 +4,10 @@
 
 export default {
   docs: {
+    search: "Search the docs",
+    close_search: "Close search",
+    search_topic: "Search for a topic…",
+    search_empty: "No topics match your search.",
     copy: "Copy page",
     copied: "Page copied.",
     copy_error: "Select and copy the page text manually.",

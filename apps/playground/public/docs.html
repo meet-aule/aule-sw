@@ -19,6 +19,11 @@
           <span data-i18n="docs.brand">Documentación</span>
           <span class="docs-brand-short" aria-hidden="true">Docs</span>
         </a>
+        <button type="button" class="docs-search-trigger" id="docs-search-trigger" aria-haspopup="dialog" aria-controls="docs-search" data-i18n-attr="aria-label:docs.search" hidden>
+          <span class="docs-search-icon" aria-hidden="true"></span>
+          <span class="docs-search-label" data-i18n="docs.search">Buscar en la documentación</span>
+          <kbd id="docs-shortcut" aria-hidden="true"></kbd>
+        </button>
         <div class="docs-header-actions">
           <div class="language" data-language hidden></div>
           <a class="docs-home" href="./" data-docs-link><span data-i18n="docs.home">Abrir Aule</span><span aria-hidden="true">→</span></a>
@@ -96,6 +101,17 @@
         </section>
       </main>
     </div>
+    <dialog class="docs-search-dialog" id="docs-search" aria-labelledby="docs-search-title">
+      <div class="docs-search-heading">
+        <h2 id="docs-search-title" data-i18n="docs.search">Buscar en la documentación</h2>
+        <button type="button" class="docs-search-close" data-i18n-attr="aria-label:docs.close_search" aria-label="Cerrar búsqueda">×</button>
+      </div>
+      <form role="search" id="docs-search-form">
+        <input type="search" id="docs-query" autocomplete="off" aria-labelledby="docs-search-title" aria-controls="docs-results" placeholder="Busca un tema…" data-i18n-attr="placeholder:docs.search_topic" />
+      </form>
+      <ul id="docs-results"></ul>
+      <p id="docs-search-empty" role="status" data-i18n="docs.search_empty" hidden>Ningún tema coincide con tu búsqueda.</p>
+    </dialog>
     <script type="module" src="language.js"></script>
     <script type="module" src="docs.js"></script>
   </body>
