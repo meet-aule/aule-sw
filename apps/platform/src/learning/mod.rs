@@ -3,6 +3,7 @@
 //! the difficulty of questions calibrated, and picks what to work on next.
 
 pub mod skill_model;
+pub use skill_model::replay;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,12 +14,13 @@ use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter, QueryOrder,
     QuerySelect, Statement, TransactionTrait,
 };
+use serde::de::{IntoDeserializer, value::Error as ValueError};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::{attempt, correction, item_difficulty, skill};
 use crate::error::{ApiError, ApiResult};
-use skill_model::{Correction, LearnerModel, Params, SkillTrace, TraceAttempt, TraceRequest, TraceResponse};
+use skill_model::{AttemptSource, Correction, Params, SkillTrace, TraceAttempt, TraceRequest, TraceResponse};
 
 /// Skill and question ids are slugs, so one coming from a language model can
 /// be checked before it is stored.
@@ -60,12 +62,22 @@ impl NewAttempt {
     }
 }
 
+struct History {
+    attempts: Vec<TraceAttempt>,
+    corrections: Vec<Correction>,
+    latest_checked: BTreeMap<String, Uuid>,
+}
+
 async fn history(
     db: &impl ConnectionTrait,
     child_id: Uuid,
-) -> Result<(Vec<TraceAttempt>, Vec<Correction>), sea_orm::DbErr> {
-    let attempts = attempt::Entity::find()
+    now: DateTime<Utc>,
+) -> Result<History, sea_orm::DbErr> {
+    let rows = attempt::Entity::find()
         .filter(attempt::Column::ChildId.eq(child_id))
+        .filter(attempt::Column::At.lte(now))
+        // A review is stored alongside answers but cannot displace one at the history limit.
+        .filter(attempt::Column::Source.ne("review"))
         .order_by_asc(attempt::Column::At)
         .order_by_asc(attempt::Column::Id)
         .limit(skill_model::MAX_ATTEMPTS as u64)
@@ -73,62 +85,55 @@ async fn history(
         .await?;
     let corrections = correction::Entity::find()
         .filter(correction::Column::ChildId.eq(child_id))
+        .filter(correction::Column::At.lte(now))
         .order_by_asc(correction::Column::At)
         .order_by_asc(correction::Column::Id)
         .limit(skill_model::MAX_CORRECTIONS as u64)
         .all(db)
         .await?;
-    Ok((
-        attempts
-            .into_iter()
-            .map(|row| TraceAttempt {
-                skill_id: row.skill_id,
-                question_id: row.question_id,
-                correct: row.correct,
-                credit: row.credit,
-                at: row.at,
-                choice: row.choice,
-                difficulty: row.difficulty,
-            })
-            .collect(),
-        corrections
-            .into_iter()
-            .map(|row| Correction { skill_id: row.skill_id, at: row.at, level: row.level })
-            .collect(),
-    ))
+    let mut latest_checked = BTreeMap::new();
+    let mut attempts = Vec::with_capacity(rows.len());
+    for row in rows {
+        let source = AttemptSource::deserialize(row.source.into_deserializer())
+            .map_err(|error: ValueError| sea_orm::DbErr::Type(error.to_string()))?;
+        if matches!(source, AttemptSource::Tutor | AttemptSource::Engine) {
+            latest_checked.insert(row.skill_id.clone(), row.id);
+        }
+        attempts.push(TraceAttempt {
+            source: Some(source),
+            skill_id: row.skill_id,
+            question_id: row.question_id,
+            correct: row.correct,
+            credit: row.credit,
+            at: row.at,
+            choice: row.choice,
+            difficulty: row.difficulty,
+        });
+    }
+    let corrections = corrections
+        .into_iter()
+        .map(|row| Correction { skill_id: row.skill_id, at: row.at, level: row.level })
+        .collect();
+    Ok(History { attempts, corrections, latest_checked })
 }
 
-/// The model after the child's whole history, in the same order
-/// [`skill_model::trace`] replays it: by time, attempts before corrections.
-pub fn replay(attempts: &[TraceAttempt], corrections: &[Correction], params: Params) -> LearnerModel {
-    enum Event<'a> {
-        Attempt(&'a TraceAttempt),
-        Correction(&'a Correction),
-    }
-    let mut events: Vec<(DateTime<Utc>, u8, Event)> = attempts
-        .iter()
-        .map(|attempt| (attempt.at, 0, Event::Attempt(attempt)))
-        .chain(corrections.iter().map(|correction| (correction.at, 1, Event::Correction(correction))))
-        .collect();
-    events.sort_by_key(|(at, kind, _)| (*at, *kind));
-
-    let mut model = LearnerModel::new(params);
-    for (at, _, event) in events {
-        match event {
-            Event::Attempt(attempt) => {
-                let credit = attempt.credit.unwrap_or(if attempt.correct { 1.0 } else { 0.0 });
-                model.observe(
-                    &attempt.skill_id,
-                    attempt.difficulty.unwrap_or(0.0),
-                    attempt.choice,
-                    credit,
-                    at,
-                );
-            }
-            Event::Correction(correction) => model.correct(&correction.skill_id, correction.level, at),
-        }
-    }
-    model
+/// What the child knows, with the latest checked attempt per skill from those same rows.
+pub async fn trace_for_planning(
+    db: &DatabaseConnection,
+    child_id: Uuid,
+    now: DateTime<Utc>,
+) -> ApiResult<(TraceResponse, BTreeMap<String, Uuid>)> {
+    let txn = db.begin().await?;
+    let History { attempts, corrections, latest_checked } = history(&txn, child_id, now).await?;
+    txn.commit().await?;
+    let trace = skill_model::trace(&TraceRequest {
+        now: Some(now),
+        attempts,
+        corrections,
+        params: Params::default(),
+    })
+    .map_err(ApiError::Internal)?;
+    Ok((trace, latest_checked))
 }
 
 /// What the child knows now.
@@ -137,11 +142,7 @@ pub async fn trace_child(
     child_id: Uuid,
     now: DateTime<Utc>,
 ) -> ApiResult<TraceResponse> {
-    let txn = db.begin().await?;
-    let (attempts, corrections) = history(&txn, child_id).await?;
-    txn.commit().await?;
-    skill_model::trace(&TraceRequest { now: Some(now), attempts, corrections, params: Params::default() })
-        .map_err(ApiError::Internal)
+    Ok(trace_for_planning(db, child_id, now).await?.0)
 }
 
 /// Reads the calibrated difficulty of a skill or question, locking its row so
@@ -194,8 +195,8 @@ pub async fn record(
         [child_id.into()],
     ))
     .await?;
-    let (past, corrections) = history(&txn, child_id).await?;
-    let mut model = replay(&past, &corrections, params);
+    let past = history(&txn, child_id, now).await?;
+    let mut model = replay(&past.attempts, &past.corrections, params);
 
     for (at, attempt) in &ordered {
         let (skill_value, skill_answers) = locked_difficulty(&txn, &attempt.skill_id, "").await?;
@@ -325,7 +326,7 @@ pub fn is_grade(grade: &str) -> bool {
 }
 
 /// Why a skill is worth working on in the next session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     /// Known, and about to be forgotten.
@@ -543,6 +544,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, correct)| TraceAttempt {
+                source: None,
                 skill_id: skill.into(),
                 question_id: None,
                 correct: *correct,

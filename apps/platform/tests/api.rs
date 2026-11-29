@@ -578,6 +578,7 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
     let (_, after) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
     assert_eq!(after["skills"][0]["skill_id"], "add");
     assert_eq!(after["skills"][0]["attempts"], 8);
+    assert_eq!(after["skills"][0]["attempts_by_source"], json!({ "import": 8 }));
     assert!(after["skills"][0]["p_now"].as_f64().unwrap() > 0.5);
     assert!(after["ability"].as_f64().unwrap() > 0.0);
     // Questions everyone gets right become easier than average.
@@ -637,6 +638,40 @@ async fn families_can_distinguish_reported_answers_from_checked_exercises(pool: 
         0,
         "a correct answer from a report has no observed grader or hint count"
     );
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_plan_links_the_latest_checked_attempt_in_its_own_trace(pool: PgPool) {
+    let app = app(pool);
+    let child = uuid::Uuid::parse_str(&app.child().await).unwrap();
+    let now = chrono::DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z").unwrap().to_utc();
+    for (id, skill, source, day) in [
+        (1, "a", "review", -1),
+        (2, "a", "tutor", 0),
+        (3, "a", "engine", 0),
+        (4, "a", "import", 0),
+        (5, "b", "guardian", 0),
+        (6, "a", "engine", 1),
+    ] {
+        sqlx::query("insert into attempts (id, child_id, skill_id, source, at, correct) values ($1, $2, $3, $4, $5, true)")
+            .bind(uuid::Uuid::from_u128(id))
+            .bind(child)
+            .bind(skill)
+            .bind(source)
+            .bind(now + chrono::TimeDelta::days(day))
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    }
+    let (trace, links) =
+        aule_platform::learning::trace_for_planning(&app.state.db, child, now).await.unwrap();
+    assert_eq!(trace.skills.len(), 2);
+    assert_eq!(trace.skills[0].attempts, 3);
+    assert_eq!(
+        serde_json::to_value(&trace.skills[0].attempts_by_source).unwrap(),
+        json!({"engine": 1, "import": 1, "tutor": 1})
+    );
+    assert_eq!(links.into_iter().collect::<Vec<_>>(), [("a".into(), uuid::Uuid::from_u128(3))]);
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -740,8 +775,9 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     assert_eq!(app.count("select count(*) from jobs where done_at is not null").await, 2);
 
     let (_, skills) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
-    assert_eq!(skills["skills"][0]["skill_id"], "fractions.add");
-    assert_eq!(skills["skills"][0]["attempts"], 2);
+    assert_eq!(skills["skills"], json!([]), "a conversation review is not a graded exercise");
+    assert_eq!(app.count("select count(*) from attempts where source = 'review'").await, 2);
+    assert_eq!(app.count("select count(*) from item_difficulty").await, 0);
     let (_, reviews) = app.admin(Method::GET, &format!("/v1/children/{child}/reviews"), None).await;
     assert_eq!(reviews["reviews"][0]["flags"], json!(["struggling"]));
     assert_eq!(reviews["reviews"][0]["session_id"], session.as_str());
