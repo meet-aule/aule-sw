@@ -1664,6 +1664,10 @@ html[data-screen="p03"] .entry-picture.ready {
   background: var(--menu-paper);
 }
 .home-menu-group { display: grid; gap: 4px; }
+.home-menu-group > .danger {
+  --menu-ink: var(--danger);
+  --menu-active: var(--danger);
+}
 .home-menu-group > .link,
 .home-menu-panel summary.link {
   display: flex;
