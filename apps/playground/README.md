@@ -53,6 +53,11 @@ D49) and still show the wordmark as it was.
 
 ### Languages
 
+The public documentation at `<base path>/docs` opens independently of a family account.
+It covers the first session, the conversation and board, student summaries and the
+fraction-bar JSON example from `contracts/visuals`. Section fragments are shared by both
+languages, including `docs?lang=en#developers` for the English technical reference.
+
 The page is in Spanish or English. Every word it says is in `public/words/`, one file a language with the same groups and keys (`es.js` is the source, and what a missing key falls back to); `public/i18n.js` says them, with `{name}` places and the language's own plural forms, and writes dates and numbers in its locale. The markup of `index.html` holds the Spanish, as what shows if the scripts fail, and names each element's key in `data-i18n` (an attribute's in `data-i18n-attr`). FIGMA.md D48.
 
 - **Which language shows.** `public/language.js`, the page's first script, settles it before any screen shows: `?lang=en` in the address (a link from the landing), then the language picked before in this browser, then the first of the browser's own languages the page has, then Spanish. The address keeps `?lang=` through the page's own steps; GitHub's, Apple's and Facebook's sign-in come back to the bare address, so the language is kept as the person leaves for them.
