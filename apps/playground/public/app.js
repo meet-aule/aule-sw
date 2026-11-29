@@ -4,6 +4,7 @@
 // empezó, or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
 // a drawing or the camera takes while it shows (D30, D31).
 
+import { LobbyEntry, connectFromLobby } from "./lobby-entry.js";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.js";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.js";
@@ -152,6 +153,7 @@ let recoverable = null;
 // A pending or unavailable microphone still allows a typed session.
 let mediaReady = false;
 let joiningLobby = false;
+const lobbyEntry = new LobbyEntry();
 // The language a session's words are in: the student's, when the page has
 // words in it, else Spanish, the page's own.
 const sessionLanguage = () => languageOf(sessionRequest()?.language);
@@ -215,10 +217,15 @@ function showRecoverable(answer) {
 
 async function offerRecovery() {
   const student = sessionRequest()?.student_id;
-  showRecoverable(undefined);
+  const visit = lobbyShown;
+  // A second visit may still be waiting for its first resume to settle. Keep
+  // the action the student chose; resume itself rechecks the session on the server.
+  const known = recoverable?.student_id === student ? recoverable : undefined;
+  showRecoverable(known);
   // An answer for another student, or one that comes after A05 was left, is not shown.
-  const stale = () => student !== sessionRequest()?.student_id || room || joiningLobby || current() !== "a05";
+  const stale = () => visit !== lobbyShown || student !== sessionRequest()?.student_id || room || joiningLobby || current() !== "a05";
   // An attempt Aule did not arrive at is not offered to carry on while it closes.
+  await lobbyEntry.settled;
   await closing();
   if (stale()) return;
   try {
@@ -238,13 +245,12 @@ async function offerRecovery() {
       }
       return;
     }
+    showRecoverable(null);
   } catch {
     if (stale()) return;
+    showRecoverable(known ?? null);
     write($("recovery-note"), recoveryText("check_failed"));
   }
-  // None to carry on, or no way to know: the session page's own address.
-  recoverable = null;
-  readdress();
 }
 
 /**
@@ -858,10 +864,10 @@ function closeChoices() {
  * that line, as the conversation's newest item. A tap is the student's turn,
  * sent as typed words are (sendTyped), and written in the conversation as theirs.
  */
-async function onChoices(reader) {
+async function onChoices(reader, sourceRoom = room) {
   try {
     const offered = choicesOf(JSON.parse(await reader.readAll()));
-    if (!offered || !room) return;
+    if (!offered || !sourceRoom || room !== sourceRoom) return;
     // Already drawn from the step and still to be answered: not drawn twice.
     if (choicesNow?.open && choicesDrawn === keyOf(offered)) return;
     drawChoices(offered);
@@ -1590,7 +1596,7 @@ async function showWork() {
   }
 }
 
-async function join(session, { resumed = false } = {}) {
+async function join(session, signal, { resumed = false } = {}) {
   // The clock shows once the tutor is in, counting to the same deadline: it may
   // come in while the room connects.
   tutorCame = false;
@@ -1622,6 +1628,9 @@ async function join(session, { resumed = false } = {}) {
   });
 
   const connectedRoom = room;
+  const inRoom = handler => (...args) => {
+    if (room === connectedRoom) return handler(...args);
+  };
   engineBoard = session.engine === true;
   const surface = new Board({
     paint: paintBoard, language: sessionLanguage, display: displayVisual,
@@ -1651,26 +1660,26 @@ async function join(session, { resumed = false } = {}) {
       if (room === connectedRoom && !manualTurns && speaking && !localSpeaking) surface.ask();
       localSpeaking = speaking;
     })
-    .on(RoomEvent.ParticipantConnected, watchTutor)
-    .on(RoomEvent.ParticipantAttributesChanged, (_changed, participant) => watchTutor(participant))
-    .on(RoomEvent.ParticipantDisconnected, (participant) => {
+    .on(RoomEvent.ParticipantConnected, inRoom(watchTutor))
+    .on(RoomEvent.ParticipantAttributesChanged, inRoom((_changed, participant) => watchTutor(participant)))
+    .on(RoomEvent.ParticipantDisconnected, inRoom((participant) => {
       if (participant.kind === ParticipantKind.AGENT) setTutorState("left");
-    })
-    .on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+    }))
+    .on(RoomEvent.TrackSubscribed, inRoom((track, _publication, participant) => {
       if (track.kind !== Track.Kind.Audio) return;
       $("audio").append(track.attach());
       if (participant?.kind === ParticipantKind.AGENT) followVoice(track);
-    })
-    .on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
+    }))
+    .on(RoomEvent.TrackUnsubscribed, inRoom((track, _publication, participant) => {
       track.detach().forEach((el) => el.remove());
       if (track.kind === Track.Kind.Audio && participant?.kind === ParticipantKind.AGENT) forgetVoice();
-    })
-    .on(RoomEvent.LocalTrackPublished, showCamera)
-    .on(RoomEvent.TrackMuted, showCamera)
-    .on(RoomEvent.TrackUnmuted, showCamera)
-    .on(RoomEvent.Reconnecting, () => showConnection(true))
-    .on(RoomEvent.SignalReconnecting, () => showConnection(true))
-    .on(RoomEvent.Reconnected, () => showConnection(false))
+    }))
+    .on(RoomEvent.LocalTrackPublished, inRoom(showCamera))
+    .on(RoomEvent.TrackMuted, inRoom(showCamera))
+    .on(RoomEvent.TrackUnmuted, inRoom(showCamera))
+    .on(RoomEvent.Reconnecting, inRoom(() => showConnection(true)))
+    .on(RoomEvent.SignalReconnecting, inRoom(() => showConnection(true)))
+    .on(RoomEvent.Reconnected, inRoom(() => showConnection(false)))
     .on(RoomEvent.Disconnected, (reason) => {
       if (room !== connectedRoom) return;
       const id = sessionId;
@@ -1679,6 +1688,7 @@ async function join(session, { resumed = false } = {}) {
       explainClose(id, LOST.has(reason));
     });
   room.registerTextStreamHandler(TRANSCRIPTION_TOPIC, (reader, participant) => {
+    if (room !== connectedRoom) return;
     onTranscription(reader, participant, isTutor).catch(() => undefined);
   });
 
@@ -1687,17 +1697,12 @@ async function join(session, { resumed = false } = {}) {
   });
 
   room.registerTextStreamHandler(CHOICES_TOPIC, (reader) => {
-    onChoices(reader);
+    onChoices(reader, connectedRoom);
   });
 
-  await room.connect(session.serverUrl, session.token);
-  try {
-    await room.startAudio();
-  } catch (error) {
-    if (error.name !== "NotAllowedError") throw error;
-    // Safari may need a fresh gesture after the network round trip to join.
-    $("enable-playback").hidden = false;
-  }
+  const playback = await connectFromLobby(connectedRoom, session, signal);
+  if (signal.aborted || room !== connectedRoom) return;
+  if (playback === "needs-gesture") $("enable-playback").hidden = false;
   setTutorState("waiting");
   // Until the tutor is in, after a while, the page says Aule did not arrive.
   tutorTimer = setTimeout(tutorMissing, TUTOR_WAIT_MS);
@@ -1708,11 +1713,17 @@ async function join(session, { resumed = false } = {}) {
   if (session.session_id && session.engine === true) followSteps(session.session_id, resumed);
   // A15: «La sesión empezó.» (A16 on a first run), with the microphone as A05
   // left it, at the session's own address (screenAddress).
+  recoverable = null;
   go("session");
   if (inkMode) showInk();
   play(hello);
 
-  await syncMicrophone();
+  try {
+    await syncMicrophone();
+  } catch (error) {
+    if (room === connectedRoom) throw error;
+  }
+  if (room !== connectedRoom) return;
   nameRound($("mic"), "mic_label");
   $("mic").disabled = false;
   setRound($("mic"), wanted.mic);
@@ -1976,8 +1987,12 @@ onShow("a05", () => {
   openLobby();
   offerRecovery();
 });
-onHide("a05", () => {
+onHide("a05", (next) => {
   lobbyShown += 1;
+  if (next !== "session") {
+    lobbyEntry.cancel();
+    if (room) teardown({ quiet: true });
+  }
   mediaReady = false;
   micTrouble = null;
   stopPreview();
@@ -2245,6 +2260,7 @@ onShow("home", () => {
 onAccount((account) => {
   if (account.signed_in === true) return;
   ended = null;
+  recoverable = null;
   forgetWords();
 });
 
@@ -2356,8 +2372,7 @@ $("sound-test").addEventListener("click", () => {
 // which closes the open session first. An A05 reached past A04 (a session a
 // reload left open, or one that closed since) has not asked what a new
 // session is for: A04 asks it, in A05's place, before any session is asked for.
-async function startSession() {
-  readySounds();
+async function startSession(signal) {
   $("transcript").replaceChildren();
   following = true;
   lines.clear();
@@ -2366,9 +2381,10 @@ async function startSession() {
       await sessionAction("end", { session_id: recoverable.session_id });
     } catch (error) {
       // Still on A05: what went wrong is said here, and either way can be tried again.
-      showMessage(error.message, "error", sessionLanguage());
+      if (!signal.aborted) showMessage(error.message, "error", sessionLanguage());
       return;
     }
+    if (signal.aborted) return;
     showRecoverable(null);
   }
   if (!purposeAsked()) return go("a04", { replace: true });
@@ -2376,11 +2392,14 @@ async function startSession() {
   // no other session until it has. If that takes a moment, A05's status line
   // says so, so the disabled buttons are not a silent wait.
   const note = $("recovery-note");
-  const waiting = setTimeout(() => write(note, recoveryText("checking_title")), CLOSING_NOTE_MS);
+  const waiting = setTimeout(() => {
+    if (!signal.aborted) write(note, recoveryText("checking_title"));
+  }, CLOSING_NOTE_MS);
   await closing();
   clearTimeout(waiting);
+  if (signal.aborted) return;
   if (note.textContent === recoveryText("checking_title")) write(note, "");
-  if (current() !== "a05") return;
+  let createdId;
   try {
     const response = await fetch("api/session", {
       method: "POST",
@@ -2391,13 +2410,18 @@ async function startSession() {
     if (!response.ok) {
       throw new Error(startError(body) ?? body.message ?? t("session.start_failed"));
     }
+    createdId = body.session_id;
+    if (signal.aborted) return;
     // The room opens the devices itself, with what was chosen here.
     stopPreview();
-    await join(body);
+    await join(body, signal);
   } catch (error) {
+    if (signal.aborted) return;
     joinFailed(
       error?.name === "NotAllowedError" ? t("session.mic_blocked") : (error?.message ?? t("session.start_failed")),
     );
+  } finally {
+    if (signal.aborted && createdId) await sessionAction("end", { session_id: createdId }).catch(() => {});
   }
 }
 
@@ -2406,6 +2430,7 @@ async function startSession() {
 async function runLobbyAction(action) {
   if (joiningLobby || current() !== "a05") return;
   const shown = lobbyShown;
+  readySounds();
   joiningLobby = true;
   ++lobbyAsked;
   if (!mediaReady) wanted.mic = false;
@@ -2414,7 +2439,7 @@ async function runLobbyAction(action) {
   showMessage("");
   writeWords($("join-status"), "joining");
   try {
-    await action();
+    await lobbyEntry.run(action);
   } finally {
     if (shown === lobbyShown) {
       joiningLobby = false;
@@ -2429,18 +2454,18 @@ $("restart").addEventListener("click", () => runLobbyAction(startSession));
 
 // «Seguir con la sesión»: the same room, its tutor and the time that was left.
 $("resume").addEventListener("click", () => runLobbyAction(resumeSession));
-async function resumeSession() {
+async function resumeSession(signal) {
   if (!recoverable || room) return;
-  readySounds();
   let session;
   try {
     session = await sessionAction("resume", {
       session_id: recoverable.session_id, student_id: sessionRequest()?.student_id,
     });
   } catch (error) {
-    showMessage(error?.message ?? recoveryText("failed"), "error", sessionLanguage());
+    if (!signal.aborted) showMessage(error?.message ?? recoveryText("failed"), "error", sessionLanguage());
     return;
   }
+  if (signal.aborted) return;
   // It ended in the meantime: the end screen says why.
   if (!session.token) {
     showRecoverable(null);
@@ -2453,8 +2478,9 @@ async function resumeSession() {
   lines.clear();
   following = true;
   try {
-    await join(session, { resumed: true });
+    await join(session, signal, { resumed: true });
   } catch (error) {
+    if (signal.aborted) return;
     if (error?.name === "NotAllowedError") joinFailed(t("session.mic_blocked"));
     else joinFailed(recoveryText("failed"), sessionLanguage());
   }

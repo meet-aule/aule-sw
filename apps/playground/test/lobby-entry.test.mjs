@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { LobbyEntry, connectFromLobby } from "../public/lobby-entry.js";
 import { words, micProblem } from "../public/first-steps.js";
 import { recoveryMessage } from "../public/session-messages.js";
 
 const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
-const handlers = ["askMicrophone", "showLobbyActions", "runLobbyAction", "watchTutor"].map(name => {
+const handlers = ["askMicrophone", "showLobbyActions", "runLobbyAction", "watchTutor", "startSession", "resumeSession", "offerRecovery"].map(name => {
   const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`));
   assert.ok(source, name);
   return source[0];
@@ -20,7 +21,7 @@ function lobby() {
       if (!elements.has(id)) elements.set(id, {});
       return elements.get(id);
     },
-    showMessage() {}, current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,
+    lobbyEntry: new LobbyEntry(), readySounds() {}, showMessage() {}, current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,
     wanted: { mic: true }, mediaReady: false, micTrouble: null, preview: null,
     checkLine: null, check: null, meter: null, micProblem,
     navigator: { mediaDevices: { getUserMedia: () => permission.promise } },
@@ -34,7 +35,7 @@ function lobby() {
     setTutorState() {}, usePhotos() {}, showTalk() {}, syncMicrophone() {},
   };
   const actions = runInNewContext(
-    handlers + "\nfunction showPreview() { showLobbyActions(); }\n({ askMicrophone, runLobbyAction, watchTutor })", state,
+    handlers + "\nfunction showPreview() { showLobbyActions(); }\n({ askMicrophone, runLobbyAction, watchTutor, startSession, resumeSession, offerRecovery })", state,
   );
   return { state, permission, ...actions };
 }
@@ -82,5 +83,86 @@ test("denying capture allows typing and granting permission keeps the voice path
     readyTutor(watchTutor);
     assert.equal(entered, true);
     assert.equal(state.wanted.mic, granted);
+  }
+});
+
+test("Back drains the abandoned request before a second visit can enter", async () => {
+  for (const resumed of [false, true]) {
+    const { state, runLobbyAction, startSession, resumeSession } = lobby();
+    const posted = Promise.withResolvers();
+    const reply = Promise.withResolvers();
+    const events = [];
+    const session = { session_id: "first", token: "fixture" };
+    Object.assign(state, {
+      following: false, lines: new Set(), purposeAsked: () => true,
+      recoverable: resumed ? session : null, sessionRequest: () => ({ student_id: "fixture" }),
+      closing: async () => {}, setTimeout, CLOSING_NOTE_MS: 300, stopPreview() {},
+      fetch: async () => {
+        posted.resolve();
+        return { ok: true, json: () => reply.promise };
+      },
+      sessionAction: async (action, { session_id }) => {
+        if (action === "end") return events.push("ended " + session_id);
+        assert.equal(action, "resume");
+        posted.resolve();
+        return reply.promise;
+      },
+      join: async () => assert.fail("the abandoned room opened"),
+    });
+    state.$("transcript").replaceChildren = () => {};
+    const first = runLobbyAction(resumed ? resumeSession : startSession);
+    await posted.promise;
+    state.lobbyShown += 1;
+    state.lobbyEntry.cancel();
+    state.joiningLobby = false;
+    const next = runLobbyAction(() => events.push("next"));
+    assert.deepEqual(events, []);
+    reply.resolve(session);
+    await Promise.all([first, next]);
+    assert.deepEqual(events, resumed ? ["next"] : ["ended first", "next"]);
+  }
+});
+
+test("Back while connecting or unlocking audio releases the next entry even if the SDK is slow", async () => {
+  for (const stage of ["connect", "audio"]) {
+    const gate = Promise.withResolvers();
+    const waiting = Promise.withResolvers();
+    const controller = new AbortController();
+    let audioCalls = 0;
+    const room = {
+      async connect() {
+        if (stage === "connect") { waiting.resolve(); await gate.promise; }
+      },
+      async startAudio() {
+        audioCalls++;
+        if (stage === "audio") { waiting.resolve(); await gate.promise; }
+      },
+    };
+    const result = connectFromLobby(room, {}, controller.signal);
+    await waiting.promise;
+    controller.abort();
+    assert.equal(await result, "cancelled");
+    gate.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(audioCalls, stage === "connect" ? 0 : 1);
+  }
+});
+
+test("a second visit keeps Resume for the same student while checking recovery", async () => {
+  for (const student of ["first", "another"]) {
+    const { state, offerRecovery } = lobby();
+    const pending = Promise.withResolvers();
+    const previous = { student_id: "first", session_id: "session" };
+    Object.assign(state, {
+      recoverable: previous, closing: async () => {},
+      sessionRequest: () => ({ student_id: student }),
+      showRecoverable(answer) { state.recoverable = answer; },
+      fetch: async () => ({ ok: true, json: () => pending.promise }),
+    });
+    const check = offerRecovery();
+    assert.equal(state.recoverable, student === "first" ? previous : undefined);
+    pending.resolve({ available: false });
+    await check;
+    assert.equal(state.recoverable, null);
   }
 });

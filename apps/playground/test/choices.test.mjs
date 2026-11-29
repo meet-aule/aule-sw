@@ -368,7 +368,7 @@ test("any new line of the conversation closes them, and a session's end forgets 
   const opened = transcription.indexOf("if (!line) {");
   const closed = transcription.indexOf("closeChoices();");
   assert.ok(opened !== -1 && opened < closed && closed < transcription.indexOf('line = document.createElement("li");'));
-  assert.match(source("join"), /room\.registerTextStreamHandler\(CHOICES_TOPIC, \(reader\) => \{\s*onChoices\(reader\);\s*\}\);/);
+  assert.match(source("join"), /room\.registerTextStreamHandler\(CHOICES_TOPIC, \(reader\) => \{\s*onChoices\(reader, connectedRoom\);\s*\}\);/);
   assert.match(source("forgetWords"), /choicesNow = null;/);
   // The student's own line closes them only once it was sent.
   const typed = source("sendTyped");

@@ -124,7 +124,7 @@ function page(address, recovery = { available: false }) {
       window: { scrollTo() {} },
       call: answer,
       fetch: async () => ({ ok: true, json: answer }),
-      closing: async () => undefined,
+      closing: async () => undefined, lobbyShown: 1, lobbyEntry: { settled: Promise.resolve() },
       sessionRequest: () => ({ student_id: "k1" }),
       $: () => ({}),
       write() {},
