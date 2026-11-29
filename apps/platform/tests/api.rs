@@ -563,9 +563,12 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
     assert_eq!(before["next"][0]["skill_id"], "add");
     assert_eq!(before["next"].as_array().unwrap().len(), 1, "mult waits for add");
 
-    let attempts: Vec<Value> = (0..8)
+    let mut attempts: Vec<Value> = (0..8)
         .map(|n| json!({ "skill_id": "add", "question_id": format!("q{}", n % 2), "correct": true }))
         .collect();
+    attempts[0]["checked_item"] =
+        json!({"item_revision": "claimed", "evaluator_revision": "claimed", "hints": 0});
+    attempts[0]["session_exercise_id"] = json!(99);
     let (status, body) = app
         .admin(
             Method::POST,
@@ -575,6 +578,7 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
         .await;
     assert_eq!((status, &body["recorded"]), (StatusCode::CREATED, &json!(8)));
 
+    assert_eq!(app.count("select count(*) from attempts where item_revision is not null or hints is not null or evaluator_revision is not null or session_exercise_id is not null").await, 0);
     let (_, after) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
     assert_eq!(after["skills"][0]["skill_id"], "add");
     assert_eq!(after["skills"][0]["attempts"], 8);
@@ -5185,7 +5189,10 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
 
     pose("1/4 + 1/4").await;
     // A probe accepts the right amount however it is written.
-    let (_, second) = answer("me da dos cuartos").await;
+    let (one, two) = tokio::join!(answer("me da dos cuartos"), answer("me da dos cuartos"));
+    let (saved, retry) = if one.0 == StatusCode::OK { (one, two) } else { (two, one) };
+    assert_eq!((saved.0, retry.0), (StatusCode::OK, StatusCode::CONFLICT));
+    let second = saved.1;
     assert_eq!(
         (second["verdict"].as_str(), second["stage"].as_str(), second["next"].as_str()),
         (Some("correct"), Some("practice"), Some("teach"))
@@ -5291,6 +5298,24 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         "solved outright"
     );
     assert_eq!(app.count("select count(*) from attempts where source = 'tutor' and credit = 0.5").await, 1);
+
+    let provenance: Vec<(i64, i32, String, String)> = sqlx::query_as(
+        "select x.id, a.hints, a.item_revision, a.evaluator_revision from attempts a
+         join session_exercises x on x.id = a.session_exercise_id and x.session_id = a.session_id
+         where a.hints = x.hints order by x.id",
+    )
+    .fetch_all(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(provenance.len(), 5);
+    assert_eq!(provenance[0].0, first["exercise"].as_i64().unwrap());
+    assert_eq!(provenance[0].1, 0);
+    assert_eq!(provenance[2].0, third["exercise"].as_i64().unwrap());
+    assert_eq!(provenance[2].1, 2);
+    assert!(
+        provenance.iter().all(|(_, _, revision, grader)| revision.len() == 64 && grader == "arithmetic-v1")
+    );
+    assert_ne!(provenance[0].2, provenance[1].2);
 
     // The review's reading of the same skill is left out: the checks already counted.
     assert_eq!(
@@ -5934,7 +5959,40 @@ async fn an_engine_session_leaves_the_level_and_its_evidence_and_the_next_one_st
     first.answers(true).await;
     app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await;
     assert_eq!(app.count("select count(*) from children where engine_profile is not null").await, 0);
+    use sea_orm::EntityTrait;
+    let finished =
+        aule_platform::entity::session::Entity::find_by_id(first.session.parse::<uuid::Uuid>().unwrap())
+            .one(&app.state.db)
+            .await
+            .unwrap()
+            .unwrap()
+            .into();
+    let (one, two) = tokio::join!(
+        aule_platform::engine::conclude(&app.state, &finished),
+        aule_platform::engine::conclude(&app.state, &finished),
+    );
+    assert!(one.unwrap().is_some() && two.unwrap().is_some());
+    let saved_ids = || {
+        sqlx::query_scalar::<_, uuid::Uuid>("select id from attempts order by id").fetch_all(&app.state.pool)
+    };
+    let ids = saved_ids().await.unwrap();
+    assert_eq!(ids.len(), 7);
     assert!(jobs::work_once(&app.state).await.unwrap());
+
+    assert_eq!(saved_ids().await.unwrap(), ids, "review retries retain the original attempt ids");
+    assert_eq!(
+        app.count("select sum(answers)::bigint from item_difficulty where question_id <> ''").await,
+        7,
+        "retries calibrate each bank item once"
+    );
+    assert_eq!(
+        app.count(
+            "select count(*) from attempts where session_exercise_id is null and hints >= 0
+                   and length(item_revision) = 64 and evaluator_revision = 'fraction-engine-v1'"
+        )
+        .await,
+        7
+    );
 
     // What is kept on the child: levels and ids, not names and not words.
     let kept: Value =

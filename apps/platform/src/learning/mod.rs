@@ -12,10 +12,11 @@ use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Statement, TransactionTrait,
+    QuerySelect, Statement, TransactionSession, TransactionTrait,
 };
 use serde::de::{IntoDeserializer, value::Error as ValueError};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::entity::{attempt, correction, item_difficulty, skill};
@@ -29,6 +30,25 @@ pub fn is_slug(id: &str) -> bool {
     id.len() <= 80
         && chars.next().is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Facts from the checking code. Never accepted from a client or the supervisor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckedItem {
+    pub item_revision: String,
+    pub evaluator_revision: String,
+    /// Hint steps issued before the exercise closed.
+    pub hints: i32,
+}
+
+impl CheckedItem {
+    pub fn new(content: &[u8], evaluator_revision: &str, hints: i32) -> Self {
+        Self {
+            item_revision: hex::encode(Sha256::digest(content)),
+            evaluator_revision: evaluator_revision.to_owned(),
+            hints,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -45,6 +65,10 @@ pub struct NewAttempt {
     pub choice: bool,
     #[serde(default)]
     pub at: Option<DateTime<Utc>>,
+    #[serde(skip)]
+    pub(crate) checked_item: Option<CheckedItem>,
+    #[serde(skip)]
+    pub(crate) session_exercise_id: Option<i64>,
 }
 
 impl NewAttempt {
@@ -172,7 +196,7 @@ async fn locked_difficulty(
 /// signal, the difficulty of the question and of its skill: an answer most
 /// children get wrong becomes a harder question for everyone.
 pub async fn record(
-    db: &DatabaseConnection,
+    db: &impl TransactionTrait,
     child_id: Uuid,
     session_id: Option<Uuid>,
     source: &str,
@@ -195,21 +219,60 @@ pub async fn record(
         [child_id.into()],
     ))
     .await?;
-    let past = history(&txn, child_id, now).await?;
-    let mut model = replay(&past.attempts, &past.corrections, params);
+    // A finished engine session produces one immutable batch. A review can retry,
+    // including concurrently, after the attempt transaction has already committed.
+    if source == "engine"
+        && let Some(session_id) = session_id
+        && attempt::Entity::find()
+            .filter(attempt::Column::ChildId.eq(child_id))
+            .filter(attempt::Column::SessionId.eq(session_id))
+            .filter(attempt::Column::Source.eq("engine"))
+            .one(&txn)
+            .await?
+            .is_some()
+    {
+        txn.commit().await?;
+        return Ok(0);
+    }
+    let mut model = if source == "review" {
+        None
+    } else {
+        let past = history(&txn, child_id, now).await?;
+        Some(replay(&past.attempts, &past.corrections, params))
+    };
 
     for (at, attempt) in &ordered {
-        let (skill_value, skill_answers) = locked_difficulty(&txn, &attempt.skill_id, "").await?;
-        let question = match attempt.question_id.as_deref() {
-            Some(question_id) => {
-                Some((question_id, locked_difficulty(&txn, &attempt.skill_id, question_id).await?))
+        let mut difficulty = None;
+        if let Some(model) = &mut model {
+            let (skill_value, skill_answers) = locked_difficulty(&txn, &attempt.skill_id, "").await?;
+            let mut value = skill_value;
+            let mut updates = vec![("", skill_value, skill_answers)];
+            if let Some(question_id) = attempt.question_id.as_deref() {
+                let (question_value, answers) =
+                    locked_difficulty(&txn, &attempt.skill_id, question_id).await?;
+                value += question_value;
+                updates.push((question_id, question_value, answers));
             }
-            None => None,
-        };
-        let difficulty = skill_value + question.map_or(0.0, |(_, (value, _))| value);
-        let credit = attempt.credit.unwrap_or(if attempt.correct { 1.0 } else { 0.0 });
-        let signal = model.observe(&attempt.skill_id, difficulty, attempt.choice, credit, *at);
-
+            difficulty = Some(value);
+            let credit = attempt.credit.unwrap_or(if attempt.correct { 1.0 } else { 0.0 });
+            let signal = model.observe(&attempt.skill_id, value, attempt.choice, credit, *at);
+            for (question_id, value, answers) in updates {
+                item_difficulty::Entity::update_many()
+                    .col_expr(
+                        item_difficulty::Column::Value,
+                        Expr::value(params.item_update(value, answers.max(0) as u32, signal)),
+                    )
+                    .col_expr(
+                        item_difficulty::Column::Answers,
+                        sea_orm::sea_query::ExprTrait::add(Expr::col(item_difficulty::Column::Answers), 1),
+                    )
+                    .filter(item_difficulty::Column::SkillId.eq(&attempt.skill_id))
+                    .filter(item_difficulty::Column::QuestionId.eq(question_id))
+                    .exec(&txn)
+                    .await?;
+            }
+        }
+        let item = attempt.checked_item.as_ref();
         attempt::Entity::insert(attempt::ActiveModel {
             id: Set(Uuid::now_v7()),
             child_id: Set(child_id),
@@ -219,33 +282,17 @@ pub async fn record(
             correct: Set(attempt.correct),
             credit: Set(attempt.credit),
             choice: Set(attempt.choice),
-            difficulty: Set(Some(difficulty)),
+            difficulty: Set(difficulty),
+            session_exercise_id: Set(attempt.session_exercise_id),
+            item_revision: Set(item.map(|i| i.item_revision.clone())),
+            evaluator_revision: Set(item.map(|i| i.evaluator_revision.clone())),
+            hints: Set(item.map(|i| i.hints)),
             source: Set(source.to_string()),
             at: Set(*at),
             ..Default::default()
         })
         .exec_without_returning(&txn)
         .await?;
-
-        let mut updates = vec![("", skill_value, skill_answers)];
-        if let Some((question_id, (value, answers))) = question {
-            updates.push((question_id, value, answers));
-        }
-        for (question_id, value, answers) in updates {
-            item_difficulty::Entity::update_many()
-                .col_expr(
-                    item_difficulty::Column::Value,
-                    Expr::value(params.item_update(value, answers.max(0) as u32, signal)),
-                )
-                .col_expr(
-                    item_difficulty::Column::Answers,
-                    sea_orm::sea_query::ExprTrait::add(Expr::col(item_difficulty::Column::Answers), 1),
-                )
-                .filter(item_difficulty::Column::SkillId.eq(&attempt.skill_id))
-                .filter(item_difficulty::Column::QuestionId.eq(question_id))
-                .exec(&txn)
-                .await?;
-        }
     }
     txn.commit().await?;
     Ok(ordered.len())

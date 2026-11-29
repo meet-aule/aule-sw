@@ -46,9 +46,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::auth::{Agent, Caller, Input as Body, Session};
-use crate::entity::{attempt, child, guardian, session as session_row, session_engine_input};
+use crate::entity::{child, guardian, session as session_row, session_engine_input};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{child_for, find_child};
+use crate::learning::CheckedItem;
 use crate::state::AppState;
 
 /// The subject, as families name it, of the bank compiled into the binary.
@@ -323,6 +324,10 @@ pub enum Input {
         wrong_form: bool,
         explained: Option<bool>,
         unreadable: bool,
+        /// Captured when the live checker closes a bank item. Older records
+        /// replay as before, without attributing today's revision to them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<Box<Outcome>>,
     },
     Help,
     Tired,
@@ -493,17 +498,18 @@ struct Held {
 }
 
 /// An exercise the engine closed, for the learner model.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     /// The exercise's id in the bank.
     pub exercise: String,
-    pub skill: Option<&'static str>,
+    pub skill: Option<String>,
     /// One of a few options, which can be right by chance.
     pub choice: bool,
     /// 1 solved at the first try without help, 0.5 solved after a wrong
     /// answer or a hint, 0 not solved.
     pub credit: f64,
     pub at_ms: u64,
+    pub checked_item: Option<CheckedItem>,
 }
 
 /// The exercise being worked on, and what it has cost so far.
@@ -511,6 +517,7 @@ struct Working {
     exercise: String,
     wrong: u32,
     helped: bool,
+    hints: i32,
 }
 
 /// What an exercise of the bank practises, as a skill of the curriculum
@@ -695,7 +702,7 @@ impl Engine {
     pub fn replay(setup: Setup, bank: Arc<Banco>, records: &[Record]) -> Self {
         let mut engine = Self::new(setup, bank);
         for record in records {
-            engine.feed(record.at_ms, &record.input);
+            engine.feed(record.at_ms, &record.input, false);
         }
         engine.stored = records.len();
         engine
@@ -735,12 +742,15 @@ impl Engine {
 
     /// Hands one input to the engine. Replaying goes through here too, so
     /// everything an input changes must happen in this function.
-    fn feed(&mut self, at_ms: u64, input: &Input) -> Vec<Mensaje> {
+    fn feed(&mut self, at_ms: u64, input: &Input, live: bool) -> Vec<Mensaje> {
         self.at(at_ms);
         let (exercise, stage) = (self.motor.ejercicio_actual(), self.motor.actividad());
         let messages = self.hand(input);
-        if let Some(exercise) = exercise {
-            self.note(input, &exercise, &stage, &messages);
+        if let Input::Graded { outcome: Some(outcome), .. } = input {
+            self.outcomes.push((**outcome).clone());
+            self.working = None;
+        } else if let Some(exercise) = exercise {
+            self.note(input, &exercise, &stage, &messages, live);
         }
         messages
     }
@@ -748,10 +758,10 @@ impl Engine {
     /// Keeps what the engine's grading says about the exercise on the screen.
     /// The screening and the simulated exam take one answer per question;
     /// elsewhere an exercise stays until it is solved or the engine leaves it.
-    fn note(&mut self, input: &Input, exercise: &Ejercicio, stage: &str, messages: &[Mensaje]) {
+    fn note(&mut self, input: &Input, exercise: &Ejercicio, stage: &str, messages: &[Mensaje], live: bool) {
         let one_answer = stage.starts_with("tamizaje") || stage.starts_with("simulacion");
         if self.working.as_ref().is_none_or(|working| working.exercise != exercise.id) {
-            self.working = Some(Working { exercise: exercise.id.clone(), wrong: 0, helped: false });
+            self.working = Some(Working { exercise: exercise.id.clone(), wrong: 0, helped: false, hints: 0 });
         }
         let Some(working) = self.working.as_mut() else { return };
         let credit = match input {
@@ -783,14 +793,25 @@ impl Engine {
             _ => None,
         };
         if let Some(credit) = credit {
+            // The bank item contains only authored material. Capture it at grading time.
+            let checked_item = if live {
+                serde_json::to_vec(exercise)
+                    .ok()
+                    .map(|content| CheckedItem::new(&content, "fraction-engine-v1", working.hints))
+            } else {
+                None
+            };
             self.outcomes.push(Outcome {
                 exercise: exercise.id.clone(),
-                skill: skill_of(exercise),
+                skill: skill_of(exercise).map(str::to_owned),
                 choice: !exercise.opciones.is_empty(),
                 credit,
                 at_ms: self.last_ms,
+                checked_item,
             });
             self.working = None;
+        } else if messages.iter().any(|message| message.clase == Clase::Pista) {
+            working.hints = working.hints.saturating_add(1);
         }
     }
 
@@ -803,7 +824,7 @@ impl Engine {
                 Entrada::Comenzar
             }
             Input::Text { text } => Entrada::Texto(text),
-            Input::Graded { read, correct, wrong_form, explained, unreadable } => {
+            Input::Graded { read, correct, wrong_form, explained, unreadable, .. } => {
                 self.held = None;
                 Entrada::Calificada(Calificacion {
                     respuesta_leida: read,
@@ -834,8 +855,12 @@ impl Engine {
         self.motor.entrada(entry)
     }
 
-    fn apply(&mut self, at_ms: u64, input: Input) -> Vec<Mensaje> {
-        let messages = self.feed(at_ms, &input);
+    fn apply(&mut self, at_ms: u64, mut input: Input) -> Vec<Mensaje> {
+        let completed = self.outcomes.len();
+        let messages = self.feed(at_ms, &input, true);
+        if let (Some(graded), Input::Graded { outcome, .. }) = (self.outcomes.get(completed), &mut input) {
+            *outcome = Some(Box::new(graded.clone()));
+        }
         self.unsaved.push(Record { at_ms: self.last_ms, input });
         messages
     }
@@ -853,7 +878,7 @@ impl Engine {
     /// exercises. Kept as an input only when it did something.
     fn tick(&mut self, at_ms: u64, out: &mut Vec<Line>) {
         let before = self.motor.actividad();
-        let messages = self.feed(at_ms, &Input::Tick);
+        let messages = self.feed(at_ms, &Input::Tick, true);
         if !messages.is_empty() || self.motor.actividad() != before {
             self.unsaved.push(Record { at_ms: self.last_ms, input: Input::Tick });
         }
@@ -1399,7 +1424,7 @@ fn graded(
     explained: Option<bool>,
     unreadable: bool,
 ) -> Input {
-    Input::Graded { read, correct, wrong_form, explained, unreadable }
+    Input::Graded { read, correct, wrong_form, explained, unreadable, outcome: None }
 }
 
 // ----------------------------------------------------------------- storage
@@ -1689,7 +1714,8 @@ pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<S
         .outcomes()
         .iter()
         .filter_map(|outcome| {
-            let skill = outcome.skill.filter(|skill| catalog.iter().any(|known| known == skill))?;
+            let skill =
+                outcome.skill.as_deref().filter(|skill| catalog.iter().any(|known| known == skill))?;
             Some(crate::learning::NewAttempt {
                 skill_id: skill.to_string(),
                 question_id: Some(outcome.exercise.clone()),
@@ -1697,15 +1723,11 @@ pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<S
                 credit: Some(outcome.credit),
                 choice: outcome.choice,
                 at: Some(live.anchor + Duration::milliseconds(outcome.at_ms as i64)),
+                checked_item: outcome.checked_item.clone(),
+                session_exercise_id: None,
             })
         })
         .collect();
-    // A second run replaces what the first one wrote.
-    attempt::Entity::delete_many()
-        .filter(attempt::Column::SessionId.eq(session.id))
-        .filter(attempt::Column::Source.eq("engine"))
-        .exec(&state.db)
-        .await?;
     crate::learning::record(&state.db, child_id, Some(session.id), "engine", &attempts, Utc::now()).await?;
     Ok(live.engine.report())
 }

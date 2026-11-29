@@ -1273,6 +1273,8 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
                 credit: item.credit,
                 choice: false,
                 at: Some(at),
+                checked_item: None,
+                session_exercise_id: None,
             })
             .collect();
         learning::record(&state.db, child_id, Some(session.id), "review", &attempts, now).await?;

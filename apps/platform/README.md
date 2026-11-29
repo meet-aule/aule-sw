@@ -316,6 +316,17 @@ browser clock and subsequent status reads for an existing room use its saved bud
 sessions with empty duration columns use the original deployment limit. Roll out the agent that
 understands configurable durations together with the platform, then enable edits in the team console.
 
+Migration 0029 adds optional provenance to checked attempts. The tutor records a unique link
+to the session exercise, its issued hint count, the SHA-256 of the required form and posed
+expression, and the checking algorithm revision. The engine snapshots the bank item's SHA-256,
+checking algorithm revision and issued hint count when it grades the item. Replaying its inputs
+preserves that grade. Bump the evaluator revision when grading semantics change. A count of zero
+describes checker-issued hints only. An observed answer disclosure is kept on the tutor's linked
+exercise. Historical, imported, guardian-reported and supervisor-inferred rows keep these fields
+empty. The snapshot adds no words from a student. To revert past 0029, stop the platform and
+worker, back up these fields, drop the four new columns on `attempts` and remove migration 29
+from `_sqlx_migrations` in one transaction before starting the previous images.
+
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.
 
