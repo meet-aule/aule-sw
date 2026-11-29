@@ -1311,32 +1311,6 @@ class Tutor(Agent):
             )
         return applied
 
-    async def _illustrate_pizza(self, turn: _Turn, count: int) -> None:
-        view = turn.view
-        if (
-            not view
-            or turn is not self._turn
-            or not turn.passed
-            or turn.board_interrupted
-            or turn.board_used
-        ):
-            return
-        scene = view.scene
-        if scene and scene["kind"] == "circles" and any(d == count for _, d in scene["rows"]):
-            return
-        turn.board_used = True
-        drawing = {"kind": "circles", "rows": [[0, count]]}
-        if not (await self._gates.spoken(board.View(view.revision, drawing, None).note)).allowed:
-            return
-        if turn is self._turn and not turn.board_interrupted:
-            await self._replace_board(
-                turn,
-                {
-                    "kind": "fraction_circle",
-                    "fractions": [{"numerator": 0, "denominator": count, "labelled": False}],
-                },
-            )
-
     async def _board_step(self, turn: _Turn, arguments: dict[str, object]) -> str:
         wait = "Keep the visible drawing. Ask one question and wait for the learner."
         if turn is not self._turn or turn.board_interrupted or turn.board_used or not turn.passed:
@@ -2522,15 +2496,6 @@ class Tutor(Agent):
         # activity is over and its rules ask the model for one.
         engine_goes_on = self._engine is not None and not self._script_over
         unclosed = self._unclosed if engine_goes_on else None
-        turn = self._turn_answered()
-        partition = None
-
-        def approved(written: str) -> None:
-            nonlocal partition
-            self._question_approved(written)
-            if turn.view and turn.board_help == "explain" and not turn.board_used:
-                partition = board.pizza_partition(written)
-
         if tools or self._gates.checks_spoken or unclosed is not None:
             # Buffering costs the time to the first word, so it is only paid
             # when there is a gate to wait for or a tool whose step must be
@@ -2543,16 +2508,13 @@ class Tutor(Agent):
                 took=took,
                 ahead=self._ahead,
                 tool_began=tool_began,
-                approved=approved,
+                approved=self._question_approved,
                 kept=unclosed,
             )
         started = time.monotonic()
         chars, called = 0, []
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             async for chunk in stream:
-                if partition is not None:
-                    count, partition = partition, None
-                    await self._illustrate_pizza(turn, count)
                 chars += len(_text_of(chunk))
                 delta = getattr(chunk, "delta", None)
                 called += [call.name for call in (delta.tool_calls if delta else None) or []]

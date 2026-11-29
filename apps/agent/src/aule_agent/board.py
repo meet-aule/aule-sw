@@ -86,44 +86,6 @@ SIDES_ES = {"top": "superior", "right": "derecho", "bottom": "inferior", "left":
 OPPOSITE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 
 
-# A spoken pizza example can reach the voice without a show call. Only draw an
-# explicitly stated partition, with no shaded answer or text from the conversation.
-SLICE_COUNTS = {
-    word: count
-    for count, pair in enumerate(
-        zip(
-            "dos tres cuatro cinco seis siete ocho nueve diez once doce".split(),
-            "two three four five six seven eight nine ten eleven twelve".split(),
-            strict=True,
-        ),
-        start=2,
-    )
-    for word in pair
-}
-PIZZA_PARTITION = re.compile(
-    r"\bpizza\s+(?:(?:(?:esta |se )?(?:cortada|dividida|partida|repartida|divide)\s+)?en"
-    r"|(?:(?:(?:is|was) )?(?:cut|sliced|split|divided)\s+)?into|tiene|has|con|with)\s+"
-    r"(" + "|".join(SLICE_COUNTS) + r"|1[0-2]|[2-9])\s+(?:equal\s+)?"
-    r"(?:porciones|partes|pedazos|rebanadas|tajadas|slices|pieces|parts)\b"
-)
-
-
-def pizza_partition(text: str) -> int | None:
-    counts = set()
-    for clause in re.split(r"[.!?;:]", plain(text)):
-        for match in PIZZA_PARTITION.finditer(clause):
-            # A rejected example or a choice of partitions is not a drawing instruction.
-            if re.search(
-                r"\b(?:no|nunca|not|never|don't|don’t|without|sin)\b", clause[: match.start()]
-            ):
-                continue
-            if re.match(r"\s+(?:o|or)\b", clause[match.end() :]):
-                return None
-            word = match[1]
-            counts.add(int(word) if word.isdigit() else SLICE_COUNTS[word])
-    return counts.pop() if len(counts) == 1 else None
-
-
 @cache
 def validator(name: str) -> Draft202012Validator:
     path = contracts_dir() / "board" / f"{name}.v1.schema.json"
