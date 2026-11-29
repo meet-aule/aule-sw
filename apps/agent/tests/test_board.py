@@ -474,3 +474,26 @@ def test_garden_view_reads_only_consistent_measurements_in_metres():
     assert view and "4 × 6 m" in view.note and "pending" in view.note
     assert board.View.read({**raw, "point": "top"}) is None
     assert board.View.read({**raw, "scene": {**scene, "fence": 24}}) is None
+
+
+async def test_invalid_code_can_be_corrected_in_the_same_turn_before_the_one_drawing_is_sent():
+    before, after = str(uuid4()), str(uuid4())
+    exchange = AsyncMock(
+        side_effect=[
+            json.dumps({"view": {"revision": before, "scene": None, "point": None}}),
+            json.dumps(
+                {"applied": True, "view": {"revision": after, "scene": None, "point": None}}
+            ),
+        ]
+    )
+    tutor = Tutor(
+        language="es", gates=ScriptedGates(ALLOW, ALLOW), show=AsyncMock(), board_exchange=exchange
+    )
+    assert await hear(tutor, Session(), "Muestra el código.")
+    show = tool(tutor, "show")
+    assert "Not shown" in await show({"kind": "code"})
+    source = {"kind": "code", "lines": ["if True:", "    print(7)"]}
+    await show(source)
+    assert exchange.await_args.args[0] == {"expect": before, "replace": source}
+    assert "wait" in await show(source)
+    assert exchange.await_count == 2

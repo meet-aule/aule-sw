@@ -12,6 +12,7 @@
     "kind": {
       "enum": [
         "exercise",
+        "code",
         "fraction_bars",
         "fraction_circle",
         "number_line",
@@ -40,7 +41,7 @@
         "minLength": 1,
         "maxLength": 60
       },
-      "description": "exercise: the statement, one short line each. Write numbers and operations with symbols here (3/4 + 1/4 = ?)."
+      "description": "exercise: symbolic statement; code: literal source, one line per item with indentation."
     },
     "fractions": {
       "type": "array",
@@ -342,7 +343,7 @@
       "if": {
         "properties": {
           "kind": {
-            "const": "exercise"
+            "enum": ["exercise", "code"]
           }
         },
         "required": [

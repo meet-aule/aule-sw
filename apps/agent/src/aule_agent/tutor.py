@@ -47,7 +47,7 @@ from livekit.agents.voice.generation import (
 from . import answers, asking, board, choices, closing, comparison, drill, farewell, visuals
 from .greetings import greeting as written_greeting
 from .homework import Reading
-from .observability import new_turn
+from .observability import TURN, new_turn
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
 from .providers import EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, MEANWHILE, REPLIES, reply
@@ -1046,6 +1046,8 @@ class Tutor(Agent):
             @function_tool(raw_schema=visuals.tool_schema(progressive=self._board is not None))
             async def show_tool(raw_arguments: dict[str, object]) -> str:
                 send = show
+                if raw_arguments.get("kind") == "code":
+                    logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:
                     turn = self._turn_answered()
                     if raw_arguments.get("kind") == "board_step":
@@ -1070,13 +1072,13 @@ class Tutor(Agent):
                             return await self._board_step(
                                 turn, {"kind": "board_step", "change": change}
                             )
-                    if turn.view:
-                        turn.board_used = True
 
                     async def guarded(visual: dict) -> bool | None:
-                        if turn is not self._turn or turn.board_interrupted:
+                        if turn is not self._turn or turn.board_interrupted or turn.board_used:
                             return False
                         if turn.view:
+                            # Validation and the output gate succeeded. Reserve before sending.
+                            turn.board_used = True
                             return await self._replace_board(turn, visual)
                         if not turn.board_legacy:
                             return False
@@ -1280,11 +1282,19 @@ class Tutor(Agent):
 
     async def _replace_board(self, turn: _Turn, visual: dict) -> bool:
         assert self._board and turn.view
-        result = await board.exchange(
-            self._board, {"expect": turn.view.revision, "replace": visual}
-        )
+        revision = turn.view.revision
+        code = visual.get("kind") == "code"
+        if code:
+            logger.info("code board sent", extra={"turn": TURN.get()})
+        result = await board.exchange(self._board, {"expect": revision, "replace": visual})
         turn.view = board.View.read(result.get("view"))
-        return result.get("applied") is True and turn.view is not None
+        applied = result.get("applied") is True and turn.view is not None
+        if code:
+            applied = applied and turn.view is not None and turn.view.revision != revision
+            logger.info(
+                "code board acknowledgement", extra={"turn": TURN.get(), "applied": applied}
+            )
+        return applied
 
     async def _illustrate_pizza(self, turn: _Turn, count: int) -> None:
         view = turn.view

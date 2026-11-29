@@ -206,3 +206,12 @@ test("a polygon is built from equal sides, three lengths or corners, and drawn t
   assert.throws(() => renderVisual({ kind: "polygon", sides: [1, 2, 10] }), /do not make a triangle/);
   assert.throws(() => renderVisual({ kind: "polygon", points: [[0, 0], [1, 0], [2, 0]] }), /do not make a shape/);
 });
+
+test("code preserves indentation, division and literal markup at a shared left margin", () => {
+  const svg = renderVisual({kind:"code", lines:["if 1/2 < 1:", "    print('<ok>')"]});
+  assert.equal(count(svg, "line"), 0);
+  assert.equal(svg.match(/<text x="32"/g)?.length, 2);
+  assert.equal(svg.match(/style="white-space:pre"/g)?.length, 2);
+  assert.match(svg, />if 1\/2 &lt; 1:</);
+  assert.match(svg, />    print\(&#39;&lt;ok&gt;&#39;\)</);
+});
