@@ -146,6 +146,11 @@ async def test_every_applicable_block_reaches_the_provider_after_every_update(
                 sent = "\n\n".join(block["text"] for block in wire["system"])
                 assert sent == tutor.instructions == tutor._instructions_now()
                 assert sent.count(INSTRUCTIONS) == 1
+                assert "AI tutor" in sent
+                assert (
+                    "Never seek secrecy or exclusivity, or pressure them to stay or return." in sent
+                )
+                assert "encourage talking to someone they trust" in sent
                 assert sent.count(persona_notes(persona)) == 1
                 assert sent.count(response_language(language)) == 1
                 assert sent.endswith(response_language(language))

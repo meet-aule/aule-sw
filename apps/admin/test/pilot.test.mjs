@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bySource, byWeek, childFigures, outOf, share, weekLabel, zoneLabel } from "../public/pilot.js";
+import { bySource, byWeek, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "../public/pilot.js";
 
 const line = (week, source, families, started, week1_over, repeated, week4_over, week4, paying) => ({
   week,
@@ -134,4 +134,13 @@ test("the median is written with Peru's decimal comma and one decimal", () => {
   assert.equal(median(0), "0,0");
   assert.equal(median(Number.NaN), "—");
   assert.equal(median(-1), "—");
+});
+
+test("the fraction result shows assessed students, their coverage and the two reasons for missing results", () => {
+  const figures = (data) => transferFigures(data).map(([, value]) => value);
+  assert.deepEqual(figures({ eligible: 4, assessed: 3, independent: 1, without_followup: 1, pending: 2 }),
+    ["1 de 3 (33 %)", "3 de 4 (75 %)", "1", "2"]);
+  assert.deepEqual(figures({ eligible: 2, assessed: 0, independent: 0, without_followup: 2, pending: 1 }),
+    ["—", "0 de 2 (0 %)", "2", "1"]);
+  assert.deepEqual(figures(undefined), [], "older platform");
 });

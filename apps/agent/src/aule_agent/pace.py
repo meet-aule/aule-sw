@@ -214,8 +214,10 @@ class Pace:
             return
         self.closed_after_goodbye = True
         logger.info("closed after a goodbye", extra={"minutes": round(self.minutes(), 1)})
-        await self._say("farewell", remembered=False)
-        self._session.shutdown()
+        try:
+            await self._say("farewell", remembered=False)
+        finally:
+            self._session.shutdown()
 
     async def take_a_break(self) -> None:
         """Proposes one short activity away from the work and lets the student go.

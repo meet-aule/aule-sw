@@ -2138,6 +2138,9 @@ class Tutor(Agent):
         self._drop_early_reply()
         if not self._asks_early or self._engine is not None or self._given_up:
             return
+        # A clear exit needs only the input gates and the fixed farewell.
+        if self.on_goodbye is not None and farewell.said_goodbye(new_message.text_content or ""):
+            return
         if self._checker is not None and self._checker.exercise is not None:
             return
         if self.accept_extension is not None and requests_extension(new_message.text_content or ""):
