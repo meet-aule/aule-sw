@@ -13,7 +13,7 @@ COURTESY = (
     r"|thanks|thank you|please|well)"
 )
 GOODBYE = (
-    r"chau|chao|chaito|chaucito|adios|bye(?: bye| for now)?|bai|goodbye|byebye"
+    r"chau|chao|chaito|chaucito|adios|bye(?: for now)?|bai|goodbye|byebye"
     r"|hasta (?:luego|manana|la proxima|pronto)|nos vemos(?: luego| manana)?"
     r"|see (?:you|ya)(?: later| tomorrow| soon| next time)?"
     r"|me voy(?: a (?:dormir|comer|cenar|almorzar))?|me tengo que ir|tengo que irme|quiero irme"
