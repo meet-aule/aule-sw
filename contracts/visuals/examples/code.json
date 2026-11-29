@@ -1,0 +1,4 @@
+{
+  "kind": "code",
+  "lines": ["if total > 0:", "    print(total / 2)"]
+}

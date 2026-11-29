@@ -108,6 +108,18 @@ function exercise(v, top) {
   return lines.map((raw, i) => inlineMath(W / 2, first + i * gap, raw, size)).join("");
 }
 
+// Source lines share an origin and a fixed character width so indentation and
+// operators remain literal, even in an example with a deliberate mistake.
+function code(v, top) {
+  const lines = v.lines.map(raw => raw.replace(/\t/g, "    "));
+  const size = Math.min(36, (W - 64) / (Math.max(1, ...lines.map(raw => raw.length)) * 0.62));
+  const gap = size * 1.55;
+  const first = top + (H - top - gap * (lines.length - 1)) / 2;
+  return lines.map((raw, i) =>
+    `<text x="32" y="${first + i * gap}" font-family="monospace" font-size="${size}" style="white-space:pre">${escape(raw)}</text>`
+  ).join("");
+}
+
 // Transparent hit areas share the exact geometry of the ink underneath them.
 // The light and dark outlines remain legible over either a filled or an empty cell.
 function target(id, label, shape, board) {
@@ -494,6 +506,7 @@ function contour(v, top) {
 
 const KINDS = {
   exercise,
+  code,
   fraction_bars: fractionBars,
   fraction_circle: fractionCircle,
   number_line: numberLine,
