@@ -49,12 +49,12 @@ class Session:
         self.closed_at = self.time.now
 
 
-def pace(minutes=60, break_minutes=5, taken=None, primary=None):
+def pace(minutes=60, break_minutes=5, taken=None, primary=None, language="es"):
     time = Time()
     session = Session(time)
     made = Pace(
         session,
-        "es",
+        language,
         max_minutes=minutes,
         break_minutes=break_minutes,
         taken=taken,
@@ -148,6 +148,53 @@ async def test_the_agents_own_shorter_limit_wins_without_an_extension_offer():
     assert session.said[0][1] == line("five_minutes_left")
 
 
+@pytest.mark.parametrize(
+    ("planned", "limit", "agent_limit", "language", "utterance", "offered_at", "closed_at"),
+    [
+        (1, 6, 60, "es", "seguir un poco", 30, 6),
+        (2, 3, 60, "en", None, 60, 2),
+        (12, 19, 15, "en", "keep going", 10 * 60, 15),
+        (45, 120, 120, "es", None, 43 * 60, 45),
+        (45, 120, 120, "en", "keep going", 43 * 60, 120),
+        (1, 1, 60, "es", None, None, 1),
+        (19, 19, 60, "en", None, None, 19),
+    ],
+)
+async def test_follows_the_dispatched_plan_and_extension(
+    planned, limit, agent_limit, language, utterance, offered_at, closed_at
+):
+    metadata = json.dumps(
+        {"audience": "child", "primary_pace": {"planned_minutes": planned, "limit_minutes": limit}}
+    )
+    plan = PrimaryPace.from_dispatch(metadata)
+    assert plan == PrimaryPace(planned, limit)
+    made, session, _ = pace(minutes=agent_limit, primary=plan, language=language)
+    offer = REPLIES["primary_wrap_up"][language]
+    say = session.say
+
+    async def answer(text, **kwargs):
+        await say(text, **kwargs)
+        if text == offer and utterance:
+            assert made.accept_extension(utterance)
+
+    session.say = answer
+    await made.run()
+    assert [at for at, text, *_ in session.said if text == offer] == (
+        [] if offered_at is None else [offered_at]
+    )
+    assert session.closed_at == closed_at * 60
+    assert session.said[-1][1] == REPLIES["goodbye"][language]
+
+
+async def test_a_delayed_offer_does_not_ask_to_extend_a_session_that_has_already_ended():
+    made, session, time = pace(primary=PrimaryPace(1, 3))
+    session.agent_state = "speaking"
+    time.now = 40
+    await made.run()
+    assert [text for _, text, *_ in session.said] == [line("goodbye")]
+    assert not made.accept_extension("seguir un poco")
+
+
 def test_primary_pace_requires_a_valid_child_dispatch():
     valid = {"planned_minutes": 20, "limit_minutes": 30}
 
@@ -162,6 +209,11 @@ def test_primary_pace_requires_a_valid_child_dispatch():
         meta("operator", valid),
         meta("child", None),
         meta("child", dict(valid, planned_minutes=True)),
+        meta("child", dict(valid, limit_minutes=True)),
+        meta("child", dict(valid, planned_minutes=0)),
+        meta("child", dict(valid, limit_minutes=121)),
+        meta("child", dict(valid, planned_minutes="25")),
+        meta("child", dict(valid, limit_minutes=25.5)),
         meta("child", dict(valid, limit_minutes=5)),
     ):
         assert PrimaryPace.from_dispatch(data) is None

@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from .config import MAX_SESSION_MINUTES
 from .replies import BREAKS, RESTS, reply
 
 logger = logging.getLogger("aule.agent.pace")
@@ -72,8 +73,7 @@ class PrimaryPace:
         if (
             type(target) is int
             and type(limit) is int
-            and 0 < limit <= 30
-            and target == min(20, limit)
+            and 1 <= target <= limit <= MAX_SESSION_MINUTES
         ):
             return cls(target, limit)
         return None
@@ -128,10 +128,14 @@ class Pace:
         planned = min(limit, primary.planned_minutes) if primary else limit
         self._planned_seconds = planned * 60.0
         self._max_seconds = limit * 60.0
-        self._can_extend = planned < limit
         self._extension_offered = False
         self._extended = False
-        self._warning = (2, "primary_wrap_up") if self._can_extend else warning(planned)
+        # On a very short plan, give the pupil a turn before offering extra time.
+        self._warning = (
+            (min(SHORT_WARNING_MINUTES, planned / 2), "primary_wrap_up")
+            if planned < limit
+            else warning(planned)
+        )
         self._break_seconds = break_minutes * 60.0
         self._taken = taken
         self._clock = clock
@@ -173,7 +177,9 @@ class Pace:
         """Says that the end is near, then the goodbye, and closes the session."""
         if self._warning is not None:
             before, line = self._warning
-            await self._sleep(max(0.0, self._planned_seconds - before * 60.0))
+            await self._sleep(
+                max(0.0, self._planned_seconds - before * 60.0 - (self._clock() - self._started))
+            )
             # It joins the conversation: the tutor knows there is little time left.
             await self._warn(line)
         await self._sleep(max(0.0, self._planned_seconds - (self._clock() - self._started)))
@@ -309,6 +315,8 @@ class Pace:
     async def _say(self, line: str, *, remembered: bool, interruptible: bool = False) -> None:
         await self._quiet()
         if line == "primary_wrap_up":
+            if self._clock() - self._started >= self._planned_seconds:
+                return
             self._extension_offered = True
         await self._session.say(
             reply(line, self._language),

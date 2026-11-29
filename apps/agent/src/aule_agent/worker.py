@@ -412,7 +412,9 @@ async def admit(
 async def entrypoint(ctx: JobContext) -> None:
     # Again for a handler added since the process started.
     keep_personal_fields_out()
-    settings = Settings.from_env()
+    linked = platform_session(ctx.job.metadata)
+    primary = PrimaryPace.from_dispatch(ctx.job.metadata) if linked else None
+    settings = Settings.from_env(primary_limit_minutes=primary.limit_minutes if primary else None)
     observer = Observability.configured(settings)
     if observer is not None:
         ctx.add_shutdown_callback(observer.close)
@@ -425,7 +427,6 @@ async def entrypoint(ctx: JobContext) -> None:
     # It is told that the agent reads a photo of the homework. Whether this
     # session's screen has a camera to show one with is the platform's to
     # know, not a matter of the talk button: the web page has both.
-    linked = platform_session(ctx.job.metadata)
     platform = (
         Platform(
             linked,
@@ -565,7 +566,7 @@ async def entrypoint(ctx: JobContext) -> None:
         max_minutes=settings.session_max_minutes,
         break_minutes=settings.break_minutes,
         taken=break_taken,
-        primary=PrimaryPace.from_dispatch(ctx.job.metadata),
+        primary=primary,
     )
     tasks = [asyncio.create_task(pace.run()), asyncio.create_task(pace.watch())]
     asides: set[asyncio.Task[None]] = set()
