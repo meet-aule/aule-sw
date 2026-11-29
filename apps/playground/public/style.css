@@ -4144,15 +4144,9 @@ html[data-screen="session-end"] .site-footer a:first-child {
   html[data-screen="session-end"] .site-footer a:first-child { background: none; font-size: 1rem; }
 }
 
-.work:has(#garden:not([hidden])) > .stage:not([data-shows="camera"]),
-.work:has(.stage[data-shows="camera"]) > #garden { display: none; }
-#garden {
-  padding: clamp(14px, 3vw, 26px);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: #fcf8f0;
-  color: #50372d;
-}
+#board-drawing { display: contents; }
+.stage[data-shows="drawing"] > .board:has(#garden:not([hidden])) { display: block; overflow-y: auto; }
+#garden { padding: clamp(12px, 2vw, 20px); color: var(--ink); }
 #garden h2 { margin: 0; font-family: var(--serif); }
 #garden svg {
   display: block; width: 100%; max-height: 200px;
@@ -4165,13 +4159,6 @@ html[data-screen="session-end"] .site-footer a:first-child {
 #garden-options { display: flex; flex-wrap: wrap; gap: 6px; }
 #garden button[aria-pressed="true"] { background: #89482f; color: white; }
 #garden-feedback:empty { display: none; }
-#garden-toggle::before {
-  content: ""; width: 22px; height: 22px; display: inline-block;
-  background: url("notebook.svg") center / contain no-repeat; vertical-align: middle; margin-right: 6px;
-}
-
-#garden-toggle { align-self: flex-start; color: #89482f; border: 1px solid var(--copper); }
-
 /* Keep the board, writing and voice controls within reach on short portrait phones. */
 @media (max-width: 559px) and (max-height: 700px) {
   .screen[data-screen="session"] {
@@ -4181,7 +4168,6 @@ html[data-screen="session-end"] .site-footer a:first-child {
   .session-title { min-height: 44px; }
   .session-body, .session-main { gap: 4px; }
   .session-main { overflow-y: auto; }
-  #garden-toggle { min-height: 44px; padding-inline: 10px; font-size: 14px; }
   .work > .stage[data-shows="drawing"] {
     height: clamp(158px, 31dvh, 208px);
     min-height: 144px;
@@ -4205,12 +4191,6 @@ html[data-screen="session-end"] .site-footer a:first-child {
     width: 32px; height: 32px;
   }
   .board figcaption { padding: 2px 6px; }
-  .work > #garden {
-    flex: 0 1 auto;
-    max-height: 36dvh;
-    min-height: 80px;
-    overflow-y: auto;
-  }
   .session-chat { min-height: 180px; }
   main.push-to-talk .screen[data-screen="session"],
   main.push-to-talk.coached .screen[data-screen="session"] {

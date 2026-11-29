@@ -515,6 +515,7 @@ const KINDS = {
   table,
   bar_chart: barChart,
   rectangle,
+  garden: (_, top) => rectangle({ width: 8, height: 2, unit: "m" }, top),
   polygon,
   clock,
   contour,
