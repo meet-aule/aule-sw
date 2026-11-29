@@ -31,8 +31,6 @@ use crate::families::current_consent;
 pub const DIMENSIONS: usize = 1024;
 pub const KINDS: [&str; 5] = ["fact", "preference", "struggle", "success", "summary"];
 pub const MAX_CONTENT_CHARS: usize = 600;
-/// Cosine distance under which a new memory repeats one the child already has.
-const SAME_MEMORY_DISTANCE: f64 = 0.08;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MemoryError {
@@ -108,6 +106,8 @@ impl Embedder for HttpEmbedder {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Memory {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub related_to: Option<Uuid>,
     pub id: Uuid,
     pub kind: String,
     pub content: String,
@@ -116,7 +116,13 @@ pub struct Memory {
 
 impl From<memory::Model> for Memory {
     fn from(row: memory::Model) -> Self {
-        Self { id: row.id, kind: row.kind, content: row.content, created_at: row.created_at }
+        Self {
+            related_to: row.related_to,
+            id: row.id,
+            kind: row.kind,
+            content: row.content,
+            created_at: row.created_at,
+        }
     }
 }
 
@@ -196,20 +202,16 @@ pub async fn remember(
     let mut stored = 0;
     for (index, new) in memories.iter().enumerate() {
         let vector = embeddings.as_ref().map(|all| PgVector::from(all[index].clone()));
-        if let Some(vector) = &vector {
-            let nearest = txn
-                .query_one_raw(Statement::from_sql_and_values(
-                    DbBackend::Postgres,
-                    "select min(embedding <=> $2) as nearest from memories where child_id = $1 and embedding is not null",
-                    [child_id.into(), vector.clone().into()],
-                ))
-                .await?
-                .map(|row| row.try_get::<Option<f64>>("", "nearest"))
-                .transpose()?
-                .flatten();
-            if nearest.is_some_and(|distance| distance < SAME_MEMORY_DISTANCE) {
-                continue;
-            }
+        let duplicate = txn
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "select 1 from memories where child_id = $1 and kind = $2
+             and memory_text_key(content) = memory_text_key($3) limit 1",
+                [child_id.into(), new.kind.clone().into(), new.content.clone().into()],
+            ))
+            .await?;
+        if duplicate.is_some() {
+            continue;
         }
         memory::Entity::insert(memory::ActiveModel {
             id: Set(Uuid::now_v7()),
@@ -243,8 +245,10 @@ pub async fn recall(
                 let closest = memory::Entity::find()
                     .from_raw_sql(Statement::from_sql_and_values(
                         DbBackend::Postgres,
-                        "select * from memories where child_id = $1 and embedding is not null
-                         order by embedding <=> $2 limit $3",
+                        "select * from (select distinct on (coalesce(related_to,id)) * from memories
+                         where child_id = $1 and embedding is not null
+                         order by coalesce(related_to,id), embedding <=> $2, id) representatives
+                         order by embedding <=> $2, id limit $3",
                         [child_id.into(), PgVector::from(vectors[0].clone()).into(), limit.into()],
                     ))
                     .all(db)
@@ -257,6 +261,23 @@ pub async fn recall(
     latest(db, child_id, limit).await
 }
 
+/// All the individually forgettable observations in the most recent groups.
+pub async fn family_groups(
+    db: &DatabaseConnection,
+    child_id: Uuid,
+    limit: i64,
+) -> Result<Vec<Memory>, sea_orm::DbErr> {
+    let rows = memory::Entity::find().from_raw_sql(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "select m.* from (select id, created_at from memories where child_id = $1 and related_to is null
+         order by created_at desc, id desc limit $2) root
+         join memories m on coalesce(m.related_to,m.id) = root.id and m.child_id = $1
+         order by root.created_at desc, root.id desc, (m.related_to is null) desc, m.created_at desc, m.id desc",
+        [child_id.into(), limit.into()],
+    )).all(db).await?;
+    Ok(rows.into_iter().map(Memory::from).collect())
+}
+
 pub async fn latest(
     db: &DatabaseConnection,
     child_id: Uuid,
@@ -264,6 +285,7 @@ pub async fn latest(
 ) -> Result<Vec<Memory>, sea_orm::DbErr> {
     let rows = memory::Entity::find()
         .filter(memory::Column::ChildId.eq(child_id))
+        .filter(memory::Column::RelatedTo.is_null())
         .order_by_desc(memory::Column::CreatedAt)
         .limit(limit.max(0) as u64)
         .all(db)

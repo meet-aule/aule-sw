@@ -71,6 +71,18 @@ async fn run(state: &AppState, kind: &str, payload: &Value) -> Result<(), String
             .ok_or_else(|| format!("{kind} needs session_id"))
     };
     let done = match kind {
+        "compact_memories" => {
+            let child_id: Uuid = payload["child_id"]
+                .as_str()
+                .and_then(|id| id.parse().ok())
+                .ok_or("compact_memories needs child_id")?;
+            sqlx::query("select compact_child_memories($1)")
+                .bind(child_id)
+                .execute(&state.pool)
+                .await
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         REVIEW_SESSION => sessions::review_session(state, session_id()?).await,
         PLAN_AHEAD => sessions::plan_ahead(state, session_id()?).await,
         crate::billing::RECONCILE => crate::billing::reconcile(state, payload).await,
@@ -175,6 +187,11 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
     ] {
         db.execute_raw(Statement::from_string(DbBackend::Postgres, expired)).await?;
     }
+    db.execute_raw(Statement::from_string(DbBackend::Postgres,
+        "insert into jobs(kind,payload)
+         select 'compact_memories', jsonb_build_object('child_id',child_id,'day',(now() at time zone 'UTC')::date)
+         from memories group by child_id having count(*) > 1 on conflict do nothing"
+    )).await?;
     Ok(())
 }
 

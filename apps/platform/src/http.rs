@@ -211,6 +211,8 @@ async fn record_correction(
 #[derive(Deserialize)]
 struct MemoryQuery {
     #[serde(default)]
+    groups: bool,
+    #[serde(default)]
     query: String,
     #[serde(default)]
     limit: Option<i64>,
@@ -225,8 +227,11 @@ async fn child_memories(
 ) -> ApiResult<Json<Value>> {
     child_for(&state.db, &caller, child_id).await?;
     let limit = params.limit.unwrap_or(20).clamp(1, 100);
-    let memories =
-        memory::recall(&state.db, state.embedder.as_deref(), child_id, &params.query, limit).await?;
+    let memories = if params.groups && params.query.is_empty() {
+        memory::family_groups(&state.db, child_id, limit).await?
+    } else {
+        memory::recall(&state.db, state.embedder.as_deref(), child_id, &params.query, limit).await?
+    };
     Ok(Json(json!({ "memories": memories })))
 }
 

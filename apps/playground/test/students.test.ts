@@ -84,7 +84,7 @@ const platform = createServer(async (request, response) => {
       ],
     });
   }
-  if (path === `/v1/children/${LIAM}/memories?limit=20`) {
+  if (path === `/v1/children/${LIAM}/memories?limit=20&groups=true`) {
     return answer(200, {
       memories: [{ id: MEMORY, kind: "preference", content: "Le gusta el fútbol.", created_at: "2026-11-15T10:00:00Z" }],
     });

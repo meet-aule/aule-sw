@@ -369,6 +369,7 @@ export default {
     mastered_other: "Has mastered {n} skills and is practising {practising}.",
     no_exercises: "There are no solved exercises yet.",
     coming: "Coming up: {skills}.",
+    related_memories: "Related observations",
     forget: "Forget",
     forget_failed: "It could not be forgotten. Try again.",
     no_memories: "Aule does not remember anything about {name} yet.",

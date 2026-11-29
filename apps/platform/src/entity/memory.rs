@@ -13,6 +13,7 @@ pub struct Model {
     pub session_id: Option<Uuid>,
     pub kind: String,
     pub content: String,
+    pub related_to: Option<Uuid>,
     #[sea_orm(column_type = "Vector(Some(1024))")]
     pub embedding: Option<PgVector>,
     pub created_at: DateTimeUtc,
