@@ -33,8 +33,6 @@ TOOL_HELP = (
 )
 
 
-# A direct request to put source code or a set of choices on the board. Other schoolwork,
-# assessment turns and questions about code keep the ordinary tool choice.
 def requests_display(words: str) -> bool:
     text = plain(words)
     programming = re.search(
@@ -46,7 +44,10 @@ def requests_display(words: str) -> bool:
         if not re.search(r"\b(?:pizarra|whiteboard|board)\b", clause):
             continue
         if not programming and not re.search(
-            r"\b(?:opciones|alternativas|options|choices)\b", clause
+            r"\b(?:opciones|alternativas|options|choices|rectangulo|rectangle|triangulo|triangle|"
+            r"ecuacion|equation|sucesion|sequence|terminos|terms|pistas|clues)\b"
+            r"|\b(?:datos del problema|problem data|given values)\b",
+            clause,
         ):
             continue
         if re.search(
@@ -58,7 +59,7 @@ def requests_display(words: str) -> bool:
         if re.search(
             r"(?:^|,)\s*¿?\s*(?:por favor[,]? |please )?(?:puedes |podrias |can you |could you )?"
             r"(?:pon(?:er)?|mostrar|muestra(?:me)?|escrib(?:e|ir)|actualiz(?:a|ar)|"
-            r"show|put|write|update|display)\b",
+            r"dibuja(?:r)?|draw|show|put|write|update|display)\b",
             clause,
         ):
             return True
