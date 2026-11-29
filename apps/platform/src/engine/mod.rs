@@ -127,6 +127,47 @@ pub enum Goal {
     Explore,
 }
 
+/// A mention in an exclusion is not a request to start the exercise bank.
+fn requests_bank_topic(topic: &str, bank_topic: &str) -> bool {
+    let plural = texto::normalizar(bank_topic);
+    let singular = plural.strip_suffix("es").unwrap_or(&plural);
+    let mut requested = false;
+    for clause in topic.split(['.', ',', ';', ':', '!', '?']) {
+        let words = texto::normalizar(clause);
+        let mut excluded = false;
+        let mut previous = "";
+        for word in words.split_whitespace() {
+            if word == plural
+                || word == singular
+                || matches!(word, "fraccionario" | "fraccionaria" | "fraccionarios" | "fraccionarias")
+            {
+                if excluded || previous == "no" || previous == "ni" {
+                    return false;
+                }
+                requested = true;
+            }
+            excluded |= matches!(word, "sin" | "excepto" | "salvo" | "evitar" | "excluir")
+                || (previous == "no"
+                    && matches!(
+                        word,
+                        "quiero"
+                            | "queremos"
+                            | "uses"
+                            | "usar"
+                            | "incluir"
+                            | "estudiar"
+                            | "practicar"
+                            | "las"
+                            | "la"
+                            | "con"
+                            | "sobre"
+                    ));
+            previous = word;
+        }
+    }
+    requested
+}
+
 /// The objective as the engine can run it, or nothing when the bank does not
 /// cover it: today the bank is fractions in mathematics, in Spanish.
 pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<NaiveDate>)> {
@@ -138,9 +179,7 @@ pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<N
     if objective["subject"].as_str().is_some_and(|subject| subject != BANK_SUBJECT) {
         return None;
     }
-    // "Fracciones equivalentes" and "suma de fracciones" are both the bank's topic.
-    let stem: String = texto::normalizar(&bank.tema).chars().take(7).collect();
-    if !texto::normalizar(objective["topic"].as_str()?).contains(&stem) {
+    if !requests_bank_topic(objective["topic"].as_str()?, &bank.tema) {
         return None;
     }
     let goal = match objective["kind"].as_str()? {
