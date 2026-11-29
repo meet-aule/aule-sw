@@ -18,9 +18,12 @@
 //! Everything the model returns is checked and cut to size before it is used,
 //! and the conversation is always passed to it as data, never as instructions.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use crate::learning::{Candidate, Reason, is_slug};
 use crate::llm::{Effort, Llm, LlmError, Request, Tier};
@@ -76,6 +79,40 @@ pub struct Brief {
     pub approach: Vec<String>,
     #[serde(default)]
     pub remember: Vec<String>,
+}
+
+/// Stored alongside the brief, for the skills the supervisor or fallback chose.
+/// The tutor and the models only receive the teaching content in `Brief`.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct StoredBrief {
+    #[serde(flatten)]
+    brief: Brief,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    recommendations: BTreeMap<String, RecommendationEvidence>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct RecommendationEvidence {
+    reason: Reason,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    latest_verified_attempt_id: Option<Uuid>,
+}
+
+impl StoredBrief {
+    pub(crate) fn new(brief: Brief, candidates: &[Candidate], verified: &BTreeMap<String, Uuid>) -> Self {
+        let recommendations = candidates
+            .iter()
+            .filter(|candidate| brief.skills.iter().any(|skill| skill.skill_id == candidate.skill_id))
+            .map(|candidate| {
+                let evidence = RecommendationEvidence {
+                    reason: candidate.reason,
+                    latest_verified_attempt_id: verified.get(&candidate.skill_id).copied(),
+                };
+                (candidate.skill_id.clone(), evidence)
+            })
+            .collect();
+        Self { brief, recommendations }
+    }
 }
 
 impl Brief {
@@ -733,11 +770,12 @@ pub mod tests {
 
     #[test]
     fn without_a_model_the_plan_is_the_learner_models_first_choices() {
-        let brief = fallback_brief(&[
+        let candidates = [
             candidate("a", Reason::ReviewDue),
             candidate("b", Reason::InProgress),
             candidate("c", Reason::Ready),
-        ]);
+        ];
+        let brief = fallback_brief(&candidates);
 
         assert_eq!(brief.skills.iter().map(|skill| skill.skill_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         assert!(brief.as_instructions().contains("Work on a: Known before and due for review."));
@@ -745,6 +783,22 @@ pub mod tests {
         // Nothing is known about the student there, so a session the engine
         // runs gets nothing from it.
         assert_eq!(brief.as_notes(), None);
+        let latest = Uuid::from_u128(7);
+        let verified = BTreeMap::from([("a".into(), latest), ("c".into(), Uuid::from_u128(8))]);
+        let stored = serde_json::to_value(StoredBrief::new(brief, &candidates, &verified)).unwrap();
+        assert_eq!(
+            stored["recommendations"],
+            json!({
+                "a": { "reason": "review_due", "latest_verified_attempt_id": latest },
+                "b": { "reason": "in_progress" }
+            })
+        );
+        // Only the plain brief is deserialized at the model and tutor boundaries.
+        let teaching: Brief = serde_json::from_value(stored).unwrap();
+        assert!(!teaching.as_instructions().contains(&latest.to_string()));
+        let legacy = serde_json::to_value(&teaching).unwrap();
+        let cached: StoredBrief = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(cached).unwrap(), legacy);
     }
 
     #[test]

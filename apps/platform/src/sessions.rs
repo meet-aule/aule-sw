@@ -4,6 +4,8 @@
 //! A session exists from the moment its token is issued. Everything the agent
 //! later says about it is checked against the token of that one session.
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -29,7 +31,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, child_for, current_consent, find_child};
 use crate::livekit::{NewRoom, RoomToken, room_token};
 use crate::state::AppState;
-use crate::supervisor::{self, Brief, ChildContext, PlanInputs, Turn};
+use crate::supervisor::{self, Brief, ChildContext, PlanInputs, StoredBrief, Turn};
 use crate::{ahead, engine, events, jobs, learning, llm, memory, primary_pace};
 
 pub const AUDIENCES: [&str; 2] = ["child", "operator"];
@@ -390,6 +392,7 @@ impl PrimaryPace {
 struct Planning {
     child: ChildContext,
     candidates: Vec<learning::Candidate>,
+    verified: BTreeMap<String, Uuid>,
     memories: Vec<memory::Memory>,
     last_next_step: Option<String>,
     objective: Option<Value>,
@@ -418,7 +421,7 @@ async fn planning_for(
     now: DateTime<Utc>,
     minutes: u32,
 ) -> ApiResult<Planning> {
-    let trace = learning::trace_child(&state.db, child.id, now).await?;
+    let (trace, verified) = learning::trace_for_planning(&state.db, child.id, now).await?;
     let catalog = learning::catalog(&state.db).await?;
     // What the family asked for comes first; the learner model's own choices follow.
     let topic = objective.as_ref().and_then(|objective| objective["topic"].as_str()).unwrap_or_default();
@@ -451,24 +454,36 @@ async fn planning_for(
             .await?
             .flatten()
     };
-    Ok(Planning { child: child.context(now), candidates, memories, last_next_step, objective, minutes })
+    Ok(Planning {
+        child: child.context(now),
+        candidates,
+        verified,
+        memories,
+        last_next_step,
+        objective,
+        minutes,
+    })
 }
 
 /// The plan for what was read: the supervisor's or, without a supervisor or
 /// when it fails, the learner model's own first choices. Says whether the
 /// supervisor wrote it. Its cost is counted with the session given.
-async fn plan_from(state: &AppState, session_id: Uuid, planning: &Planning) -> (Brief, bool) {
-    let Some(llm) = &state.llm else {
-        return (supervisor::fallback_brief(&planning.candidates), false);
-    };
-    let inputs = planning.inputs();
-    match llm::SESSION.scope(session_id, supervisor::plan(llm.as_ref(), &inputs)).await {
-        Ok(brief) => (brief, true),
-        Err(error) => {
-            tracing::warn!(%session_id, %error, "planning fell back to the learner model");
-            (supervisor::fallback_brief(&planning.candidates), false)
+async fn plan_from(state: &AppState, session_id: Uuid, planning: &Planning) -> (StoredBrief, bool) {
+    let brief = if let Some(llm) = &state.llm {
+        let inputs = planning.inputs();
+        match llm::SESSION.scope(session_id, supervisor::plan(llm.as_ref(), &inputs)).await {
+            Ok(brief) => Some(brief),
+            Err(error) => {
+                tracing::warn!(%session_id, %error, "planning fell back to the learner model");
+                None
+            }
         }
-    }
+    } else {
+        None
+    };
+    let written = brief.is_some();
+    let brief = brief.unwrap_or_else(|| supervisor::fallback_brief(&planning.candidates));
+    (StoredBrief::new(brief, &planning.candidates, &planning.verified), written)
 }
 
 /// What the family said the session is for, if it did.
@@ -1258,6 +1273,8 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
                 credit: item.credit,
                 choice: false,
                 at: Some(at),
+                checked_item: None,
+                session_exercise_id: None,
             })
             .collect();
         learning::record(&state.db, child_id, Some(session.id), "review", &attempts, now).await?;
