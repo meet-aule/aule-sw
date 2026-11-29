@@ -27,6 +27,15 @@ the platform update. Missing days show a dash. These are operation totals;
 the separate weekly cohorts show unique families, those with a student
 profile, and those reaching a ten-minute tutoring session across sign-in methods.
 
+The fraction follow-up tracks each student's first exercise graded by the fraction
+engine in the displayed weeks. Among students whose nine-day window has ended,
+the panel shows follow-up coverage and the share of assessed students who earned
+full credit on the first new, open-response exercise for that skill in another
+session, 6 to <9 days after the initial attempt. A new bank ID means no earlier
+graded attempt for that student. The panel shows missing and pending follow-ups
+separately. This observational rate measures documented performance in the bank
+and cannot attribute a change in learning to the tutor.
+
 ## Routes
 
 | Method | Path | Needs | What it does |

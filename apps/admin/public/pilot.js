@@ -110,6 +110,17 @@ export function childFigures(weekly) {
   ];
 }
 
+/** Students without a qualifying exercise by day nine have their own count. */
+export function transferFigures(transfer) {
+  if (!transfer) return [];
+  return [
+    ["resolvieron al primer intento sin pista registrada, entre los evaluados", outOf(transfer.independent, transfer.assessed)],
+    ["evaluados, entre los alumnos con el plazo cumplido", outOf(transfer.assessed, transfer.eligible)],
+    ["sin ejercicio de seguimiento al vencer el plazo", String(transfer.without_followup)],
+    ["aún dentro del plazo", String(transfer.pending)],
+  ];
+}
+
 /** Where the platform's weeks start and end: Peru's time, or the offset it was set to. */
 export function zoneLabel(offsetMinutes) {
   if (offsetMinutes === -300 || !Number.isInteger(offsetMinutes)) return "en hora de Perú";

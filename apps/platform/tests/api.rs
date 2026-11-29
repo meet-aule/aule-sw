@@ -4009,6 +4009,90 @@ async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn fraction_transfer_counts_one_open_response_per_student_after_a_full_window(pool: PgPool) {
+    let app = app(pool);
+    let team = app.sign_in("team@example.org", "Team").await;
+    let account = app.sign_in("family@example.org", "Family").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&account), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&team), None).await;
+    let staff_family = me["family_id"].as_str().unwrap();
+
+    const ADD: &str = "fracciones.sumar-igual-denominador";
+    const SUB: &str = "fracciones.restar-igual-denominador";
+    // Times within each synthetic session are offsets from its start.
+    let attempt = async |session: &str,
+                         minute: i32,
+                         skill: &str,
+                         item: &str,
+                         credit: f64,
+                         choice: bool,
+                         source: &str| {
+        sqlx::query(
+            "insert into attempts (id, child_id, session_id, skill_id, question_id, at, correct, credit, choice, source)
+             select gen_random_uuid(), child_id, id, $3, $4, started_at + make_interval(mins => $2),
+                    $5 > 0::float8, $5, $6, $7 from sessions where id = $1::uuid"
+        ).bind(session).bind(minute).bind(skill).bind(item).bind(credit).bind(choice).bind(source)
+            .execute(&app.state.pool).await.unwrap();
+    };
+
+    // An intervening practice records B. Repeating A or B a week later, selecting an
+    // option, a different skill, and the supervisor's grading all precede the actual probe.
+    let child = app.child_of(family).await;
+    let anchor = app.past_session(&child, "15 days", 20).await;
+    attempt(&anchor, 0, ADD, "n3-e01", 0.5, false, "engine").await;
+    let early = app.past_session(&child, "12 days", 20).await;
+    attempt(&early, 0, ADD, "n3-s1", 1.0, false, "engine").await;
+    let next = app.past_session(&child, "8 days", 20).await;
+    for (minute, skill, item, credit, choice, source) in [
+        (0, ADD, "n3-e01", 0.0, false, "engine"),
+        (1, ADD, "n3-s1", 0.0, false, "engine"),
+        (2, SUB, "n3-e03", 0.0, false, "engine"),
+        (3, ADD, "n3-e07", 0.0, true, "engine"),
+        (4, ADD, "ev-3", 0.0, false, "review"),
+        (5, ADD, "n3-e05", 1.0, false, "engine"),
+    ] {
+        attempt(&next, minute, skill, item, credit, choice, source).await;
+    }
+    // Two siblings with an observed first probe: later success cannot replace an assisted or failed try.
+    for credit in [0.5, 0.0] {
+        let child = app.child_of(family).await;
+        let first = app.past_session(&child, "14 days", 20).await;
+        attempt(&first, 0, ADD, "n3-e01", 1.0, false, "engine").await;
+        let next = app.past_session(&child, "7 days", 20).await;
+        attempt(&next, 0, ADD, "n3-e05", credit, false, "engine").await;
+        attempt(&next, 2, ADD, "n3-s1", 1.0, false, "engine").await;
+    }
+    // A different skill on day 7 and a matching one on day 9 leave a mature student unassessed.
+    let child = app.child_of(family).await;
+    let first = app.past_session(&child, "22 days", 20).await;
+    attempt(&first, 0, ADD, "n3-e01", 0.0, false, "engine").await;
+    let next = app.past_session(&child, "15 days", 20).await;
+    attempt(&next, 0, SUB, "n3-e03", 1.0, false, "engine").await;
+    let late = app.past_session(&child, "13 days", 20).await;
+    attempt(&late, 0, ADD, "n3-e05", 1.0, false, "engine").await;
+    // A student with a shorter window, a team member, and a student whose first
+    // evidence predates the reporting period even though they returned this week.
+    for (family_id, ago) in [(family, "3 days"), (staff_family, "20 days"), (family, "140 days")] {
+        let child = app.child_of(family_id).await;
+        let first = app.past_session(&child, ago, 20).await;
+        attempt(&first, 0, ADD, "n3-e01", 1.0, false, "engine").await;
+        if ago == "140 days" {
+            let next = app.past_session(&child, "1 day", 20).await;
+            attempt(&next, 0, ADD, "n3-e05", 1.0, false, "engine").await;
+        }
+    }
+    let (status, metrics) = app.call(Method::GET, "/v1/metrics/weekly", Some(&team), None).await;
+    assert_eq!(status, StatusCode::OK, "{metrics}");
+    assert_eq!(
+        metrics["fraction_transfer"],
+        json!({
+            "eligible": 4, "assessed": 3, "independent": 1, "without_followup": 1, "pending": 1
+        })
+    );
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
