@@ -112,8 +112,6 @@ const OWN_SCRIPTS = new Set([
   "/words/en.js",
   "/visuals.js",
   "/board.js",
-  "/widget-player.js",
-  "/garden.js",
   "/choices.js",
   "/cuy.js",
   "/pixels.js",

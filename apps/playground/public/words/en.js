@@ -30,7 +30,7 @@ export default {
     talk: "To ask for a hint, tell Aule what you tried and where you got stuck. If you see the talk button, hold it while you explain your idea.",
     type: "You can type in the chat during the session. Scroll up to reread an answer, then use the link to the latest message to catch up.",
     board: "Board and notebook",
-    draw: "When Aule draws fractions, select part of the figure and ask about it. In the garden activity, change the width to see how the area changes with the same length of fencing.",
+    draw: "When Aule draws fractions, select part of the figure and ask about it.",
     photo: "To ask about an exercise on paper, choose “Show my homework”. Frame the page in the preview and select “Done” when you want to show it to Aule. “Cancel” closes the camera.",
     practice: "Open a fraction activity",
     progress: "Student summaries",
@@ -631,8 +631,6 @@ export default {
   },
 
   session: {
-    garden_title: "Design the school garden",
-    garden_width: "Garden width",
 
     tap_again: "Wait a moment and press the button again.",
     back: "Back",

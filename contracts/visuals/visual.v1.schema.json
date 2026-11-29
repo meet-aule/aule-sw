@@ -21,7 +21,6 @@
         "table",
         "bar_chart",
         "rectangle",
-        "garden",
         "polygon",
         "clock",
         "contour"
@@ -340,10 +339,6 @@
     }
   },
   "allOf": [
-    {
-      "if": { "properties": { "kind": { "const": "garden" } } },
-      "then": { "propertyNames": { "enum": ["kind", "title"] } }
-    },
     {
       "if": {
         "properties": {

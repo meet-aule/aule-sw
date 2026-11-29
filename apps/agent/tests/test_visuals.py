@@ -82,6 +82,7 @@ def test_the_tool_is_the_contract():
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
+    assert "garden" not in kinds
     assert set(kinds) == set(contract["kind"]["enum"]) - set(visuals.DRAWN_BY_THE_AGENT)
     assert tool["parameters"]["required"] == ["kind"]
     # The model's API refuses these at the top of a tool's schema.
