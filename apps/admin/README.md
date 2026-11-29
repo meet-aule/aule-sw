@@ -77,6 +77,18 @@ refusals come back in the console's words, never in the platform's: 400, 404,
 signed-out visitor to the fixed path `/signin`, and a sign-in goes to `/`; no
 address to go back to is ever taken from a request.
 
+## Paid family costs
+
+The overview also reports median and 90th-percentile estimated USD service cost
+per paying family over the last 30 days. Each family with an approved tutoring
+payment linked to a paid entitlement overlapping the window counts once. The
+sample includes only families whose child sessions started in paid time and
+all have final agent usage and a completed review. A family with no sessions
+in paid time contributes zero. Coverage reports all eligible families, inactive
+families, and measured sessions out of those started. Estimates apply the
+existing daily list rates to recorded usage. Infrastructure and unrecorded
+provider charges are outside this measure.
+
 ## En vivo
 
 `/live` lists who is in a session now: the family, whose name links to its page,

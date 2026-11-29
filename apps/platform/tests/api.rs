@@ -4426,6 +4426,119 @@ fn assert_nothing_said(answer: &Value, tokens: &[&str]) {
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn confirmed_plan_costs_use_complete_families_and_show_measurement_coverage(pool: PgPool) {
+    let app = app(pool);
+    let report = async || {
+        let (status, data) = app.admin(Method::GET, "/v1/metrics/daily?days=1", None).await;
+        assert_eq!(status, StatusCode::OK, "{data}");
+        data["paid_family_costs_30d"].clone()
+    };
+    assert_eq!(
+        report().await,
+        json!({
+            "families": 0, "complete_families": 0, "no_sessions": 0, "sessions": 0,
+            "measured_sessions": 0, "median_usd": null, "p90_usd": null
+        })
+    );
+
+    let family = async |email: &str| {
+        let token = app.sign_in(email, "Adult").await;
+        let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;
+        me["family_id"].as_str().unwrap().to_owned()
+    };
+    let receipt = async |family_id: &str, kind: &str, status: &str, plan: &str| {
+        sqlx::query("with entitlement as (
+              insert into subscriptions (id, family_id, plan, starts_at, ends_at)
+              values (gen_random_uuid(), $1::uuid, $4, now() - interval '16 days', now() + interval '14 days')
+              returning id
+            ), checkout as (
+              insert into billing_checkouts (id, family_id, kind, amount_cents, quantity, included_months,
+                  currency, language, buyer, status, created_at, updated_at)
+              values (gen_random_uuid(), $1::uuid, $2, 5900, 1, 0, 'PEN', 'es', '{}', 'approved', now(), now())
+              returning id
+            )
+            insert into billing_payments (id, checkout_id, access_id, status, amount_cents, currency, approved_at, updated_at)
+            select gen_random_uuid()::text, checkout.id, entitlement.id, $3, 5900, 'PEN', now() - interval '16 days', now()
+            from checkout, entitlement")
+            .bind(family_id).bind(kind).bind(status).bind(plan).execute(&app.state.pool).await.unwrap();
+    };
+    let complete = json!({
+        "input_tokens": 3000000, "cached_input_tokens": 1000000, "cache_write_tokens": 1000000,
+        "output_tokens": 100000, "tts_chars": 1000, "stt_seconds": 60
+    });
+    let record = async |session: &str, counts: &Value| {
+        sqlx::query("update sessions set agent_metrics = $2, reviewed_at = now() where id = $1::uuid")
+            .bind(session)
+            .bind(counts)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    };
+
+    let paid = family("one@example.org").await;
+    // Overlapping entitlements do not duplicate the family, its session or platform calls.
+    for _ in 0..2 {
+        receipt(&paid, "plan", "approved", "paid").await;
+    }
+    let child = app.child_of(&paid).await;
+    let session = app.past_session(&child, "1 day", 10).await;
+    record(&session, &complete).await;
+    // Usage from two different model tiers must be priced separately.
+    sqlx::query(
+        "insert into session_model_usage (session_id, model, input_tokens, output_tokens)
+                 values ($1::uuid, 'claude-haiku', 0, 1000000), ($1::uuid, 'claude-sonnet', 1000000, 0)",
+    )
+    .bind(&session)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    app.past_session(&child, "20 days", 20).await; // before the paid days
+    app.past_session(&child, "32 days", 20).await;
+    let operator = app.past_session(&child, "3 days", 20).await;
+    sqlx::query("update sessions set audience = 'operator' where id = $1::uuid")
+        .bind(operator)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    // Real inactivity costs zero. A missing report or pending review must not.
+    let idle = family("idle@example.org").await;
+    receipt(&idle, "plan", "approved", "paid").await;
+    let partial = family("partial@example.org").await;
+    receipt(&partial, "plan", "approved", "paid").await;
+    let child = app.child_of(&partial).await;
+    app.past_session(&child, "2 days", 20).await;
+    record(&app.past_session(&child, "4 days", 20).await, &complete).await;
+    let mut old = complete.clone();
+    old.as_object_mut().unwrap().remove("tts_chars");
+    record(&app.past_session(&child, "6 days", 20).await, &old).await;
+    let pending = app.past_session(&child, "5 days", 20).await;
+    sqlx::query("update sessions set agent_metrics = $2 where id = $1::uuid")
+        .bind(pending)
+        .bind(&complete)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let excluded = family("other@example.org").await;
+    for (kind, status, plan) in
+        [("plan", "refunded", "paid"), ("device", "approved", "paid"), ("plan", "approved", "granted")]
+    {
+        receipt(&excluded, kind, status, plan).await;
+    }
+    receipt(&family("team@example.org").await, "plan", "approved", "paid").await;
+    // Documented tutor = 5.7, audio = 0.0077, speech = 0.015, platform = 2.5.
+    // Two complete families have costs of 0 and 8.2227 USD.
+    assert_eq!(
+        report().await,
+        json!({
+            "families": 3, "complete_families": 2, "no_sessions": 1, "sessions": 5,
+            "measured_sessions": 2, "median_usd": 4.11, "p90_usd": 7.4
+        })
+    );
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn the_team_sees_who_is_in_a_session_and_nothing_said(pool: PgPool) {
     let app = app(pool);
     let team = app.sign_in("team@example.org", "Equipo").await;
