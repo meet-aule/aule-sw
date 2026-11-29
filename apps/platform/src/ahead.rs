@@ -71,7 +71,7 @@ pub(crate) async fn find(
 /// and contains the observations used before the supervisor was called.
 /// The check is made under the child's lock, as memory writes are, so taking
 /// the consent back either removes the plan or stops it from being kept.
-pub(crate) async fn keep(
+pub async fn keep(
     db: &DatabaseConnection,
     child_id: Uuid,
     session_id: Uuid,

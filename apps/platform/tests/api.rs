@@ -983,10 +983,12 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
     assert_eq!((briefs_asked(&app), app.count(kept).await), (2, 1));
 
     let inputs = aule_platform::memory::latest(&app.state.db, child.parse().unwrap(), 8).await.unwrap();
-    let session = sqlx::query_scalar("select session_id from session_reviews where next_brief is not null")
-        .fetch_one(&app.state.pool)
-        .await
-        .unwrap();
+    let (session, stored): (uuid::Uuid, Value) = sqlx::query_as(
+        "select session_id, next_brief->'brief' from session_reviews where next_brief is not null",
+    )
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
     // A guardian deletes one memory: the plan may have it in it, and goes.
     let (_, memories) = app.admin(Method::GET, &format!("/v1/children/{child}/memories"), None).await;
     let one = memories["memories"][0]["id"].as_str().unwrap();
@@ -1002,7 +1004,7 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
         child.parse().unwrap(),
         session,
         "stale".into(),
-        Default::default(),
+        serde_json::from_value(stored).unwrap(),
         Some(&inputs),
         chrono::Utc::now(),
     )

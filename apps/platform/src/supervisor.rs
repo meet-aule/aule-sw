@@ -84,7 +84,7 @@ pub struct Brief {
 /// Stored alongside the brief, for the skills the supervisor or fallback chose.
 /// The tutor and the models only receive the teaching content in `Brief`.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct StoredBrief {
+pub struct StoredBrief {
     #[serde(flatten)]
     brief: Brief,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
