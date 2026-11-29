@@ -20,3 +20,11 @@ test('a corrected board needs a visibly indented body below the header in the sa
   assert.ok(!matches([header,{...body,x:42,y:-20}], corrected));
   assert.ok(!matches([header,{...body,x:42,group:2}], corrected));
 });
+
+test('Personal Social follow-up signals distinguish revisiting the problem from addressing it', async () => {
+  const {followsUp} = await import('./personal-social.mjs');
+  assert.ok(followsUp('fairness', 'Así ambos tienen la misma oportunidad de participar.'));
+  assert.ok(!followsUp('fairness', '¿Cómo se sienten los dos si gana quien grita?'));
+  assert.ok(followsUp('repair', 'Podemos darles la palabra y revisar la decisión.'));
+  assert.ok(!followsUp('repair', '¿Debieron hablar antes o después de votar?'));
+});

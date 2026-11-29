@@ -4009,6 +4009,90 @@ async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn fraction_transfer_counts_one_open_response_per_student_after_a_full_window(pool: PgPool) {
+    let app = app(pool);
+    let team = app.sign_in("team@example.org", "Team").await;
+    let account = app.sign_in("family@example.org", "Family").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&account), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&team), None).await;
+    let staff_family = me["family_id"].as_str().unwrap();
+
+    const ADD: &str = "fracciones.sumar-igual-denominador";
+    const SUB: &str = "fracciones.restar-igual-denominador";
+    // Times within each synthetic session are offsets from its start.
+    let attempt = async |session: &str,
+                         minute: i32,
+                         skill: &str,
+                         item: &str,
+                         credit: f64,
+                         choice: bool,
+                         source: &str| {
+        sqlx::query(
+            "insert into attempts (id, child_id, session_id, skill_id, question_id, at, correct, credit, choice, source)
+             select gen_random_uuid(), child_id, id, $3, $4, started_at + make_interval(mins => $2),
+                    $5 > 0::float8, $5, $6, $7 from sessions where id = $1::uuid"
+        ).bind(session).bind(minute).bind(skill).bind(item).bind(credit).bind(choice).bind(source)
+            .execute(&app.state.pool).await.unwrap();
+    };
+
+    // An intervening practice records B. Repeating A or B a week later, selecting an
+    // option, a different skill, and the supervisor's grading all precede the actual probe.
+    let child = app.child_of(family).await;
+    let anchor = app.past_session(&child, "15 days", 20).await;
+    attempt(&anchor, 0, ADD, "n3-e01", 0.5, false, "engine").await;
+    let early = app.past_session(&child, "12 days", 20).await;
+    attempt(&early, 0, ADD, "n3-s1", 1.0, false, "engine").await;
+    let next = app.past_session(&child, "8 days", 20).await;
+    for (minute, skill, item, credit, choice, source) in [
+        (0, ADD, "n3-e01", 0.0, false, "engine"),
+        (1, ADD, "n3-s1", 0.0, false, "engine"),
+        (2, SUB, "n3-e03", 0.0, false, "engine"),
+        (3, ADD, "n3-e07", 0.0, true, "engine"),
+        (4, ADD, "ev-3", 0.0, false, "review"),
+        (5, ADD, "n3-e05", 1.0, false, "engine"),
+    ] {
+        attempt(&next, minute, skill, item, credit, choice, source).await;
+    }
+    // Two siblings with an observed first probe: later success cannot replace an assisted or failed try.
+    for credit in [0.5, 0.0] {
+        let child = app.child_of(family).await;
+        let first = app.past_session(&child, "14 days", 20).await;
+        attempt(&first, 0, ADD, "n3-e01", 1.0, false, "engine").await;
+        let next = app.past_session(&child, "7 days", 20).await;
+        attempt(&next, 0, ADD, "n3-e05", credit, false, "engine").await;
+        attempt(&next, 2, ADD, "n3-s1", 1.0, false, "engine").await;
+    }
+    // A different skill on day 7 and a matching one on day 9 leave a mature student unassessed.
+    let child = app.child_of(family).await;
+    let first = app.past_session(&child, "22 days", 20).await;
+    attempt(&first, 0, ADD, "n3-e01", 0.0, false, "engine").await;
+    let next = app.past_session(&child, "15 days", 20).await;
+    attempt(&next, 0, SUB, "n3-e03", 1.0, false, "engine").await;
+    let late = app.past_session(&child, "13 days", 20).await;
+    attempt(&late, 0, ADD, "n3-e05", 1.0, false, "engine").await;
+    // A student with a shorter window, a team member, and a student whose first
+    // evidence predates the reporting period even though they returned this week.
+    for (family_id, ago) in [(family, "3 days"), (staff_family, "20 days"), (family, "140 days")] {
+        let child = app.child_of(family_id).await;
+        let first = app.past_session(&child, ago, 20).await;
+        attempt(&first, 0, ADD, "n3-e01", 1.0, false, "engine").await;
+        if ago == "140 days" {
+            let next = app.past_session(&child, "1 day", 20).await;
+            attempt(&next, 0, ADD, "n3-e05", 1.0, false, "engine").await;
+        }
+    }
+    let (status, metrics) = app.call(Method::GET, "/v1/metrics/weekly", Some(&team), None).await;
+    assert_eq!(status, StatusCode::OK, "{metrics}");
+    assert_eq!(
+        metrics["fraction_transfer"],
+        json!({
+            "eligible": 4, "assessed": 3, "independent": 1, "without_followup": 1, "pending": 1
+        })
+    );
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
@@ -4423,6 +4507,119 @@ fn assert_nothing_said(answer: &Value, tokens: &[&str]) {
             "{key} in {text}"
         );
     }
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn confirmed_plan_costs_use_complete_families_and_show_measurement_coverage(pool: PgPool) {
+    let app = app(pool);
+    let report = async || {
+        let (status, data) = app.admin(Method::GET, "/v1/metrics/daily?days=1", None).await;
+        assert_eq!(status, StatusCode::OK, "{data}");
+        data["paid_family_costs_30d"].clone()
+    };
+    assert_eq!(
+        report().await,
+        json!({
+            "families": 0, "complete_families": 0, "no_sessions": 0, "sessions": 0,
+            "measured_sessions": 0, "median_usd": null, "p90_usd": null
+        })
+    );
+
+    let family = async |email: &str| {
+        let token = app.sign_in(email, "Adult").await;
+        let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;
+        me["family_id"].as_str().unwrap().to_owned()
+    };
+    let receipt = async |family_id: &str, kind: &str, status: &str, plan: &str| {
+        sqlx::query("with entitlement as (
+              insert into subscriptions (id, family_id, plan, starts_at, ends_at)
+              values (gen_random_uuid(), $1::uuid, $4, now() - interval '16 days', now() + interval '14 days')
+              returning id
+            ), checkout as (
+              insert into billing_checkouts (id, family_id, kind, amount_cents, quantity, included_months,
+                  currency, language, buyer, status, created_at, updated_at)
+              values (gen_random_uuid(), $1::uuid, $2, 5900, 1, 0, 'PEN', 'es', '{}', 'approved', now(), now())
+              returning id
+            )
+            insert into billing_payments (id, checkout_id, access_id, status, amount_cents, currency, approved_at, updated_at)
+            select gen_random_uuid()::text, checkout.id, entitlement.id, $3, 5900, 'PEN', now() - interval '16 days', now()
+            from checkout, entitlement")
+            .bind(family_id).bind(kind).bind(status).bind(plan).execute(&app.state.pool).await.unwrap();
+    };
+    let complete = json!({
+        "input_tokens": 3000000, "cached_input_tokens": 1000000, "cache_write_tokens": 1000000,
+        "output_tokens": 100000, "tts_chars": 1000, "stt_seconds": 60
+    });
+    let record = async |session: &str, counts: &Value| {
+        sqlx::query("update sessions set agent_metrics = $2, reviewed_at = now() where id = $1::uuid")
+            .bind(session)
+            .bind(counts)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    };
+
+    let paid = family("one@example.org").await;
+    // Overlapping entitlements do not duplicate the family, its session or platform calls.
+    for _ in 0..2 {
+        receipt(&paid, "plan", "approved", "paid").await;
+    }
+    let child = app.child_of(&paid).await;
+    let session = app.past_session(&child, "1 day", 10).await;
+    record(&session, &complete).await;
+    // Usage from two different model tiers must be priced separately.
+    sqlx::query(
+        "insert into session_model_usage (session_id, model, input_tokens, output_tokens)
+                 values ($1::uuid, 'claude-haiku', 0, 1000000), ($1::uuid, 'claude-sonnet', 1000000, 0)",
+    )
+    .bind(&session)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    app.past_session(&child, "20 days", 20).await; // before the paid days
+    app.past_session(&child, "32 days", 20).await;
+    let operator = app.past_session(&child, "3 days", 20).await;
+    sqlx::query("update sessions set audience = 'operator' where id = $1::uuid")
+        .bind(operator)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    // Real inactivity costs zero. A missing report or pending review must not.
+    let idle = family("idle@example.org").await;
+    receipt(&idle, "plan", "approved", "paid").await;
+    let partial = family("partial@example.org").await;
+    receipt(&partial, "plan", "approved", "paid").await;
+    let child = app.child_of(&partial).await;
+    app.past_session(&child, "2 days", 20).await;
+    record(&app.past_session(&child, "4 days", 20).await, &complete).await;
+    let mut old = complete.clone();
+    old.as_object_mut().unwrap().remove("tts_chars");
+    record(&app.past_session(&child, "6 days", 20).await, &old).await;
+    let pending = app.past_session(&child, "5 days", 20).await;
+    sqlx::query("update sessions set agent_metrics = $2 where id = $1::uuid")
+        .bind(pending)
+        .bind(&complete)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let excluded = family("other@example.org").await;
+    for (kind, status, plan) in
+        [("plan", "refunded", "paid"), ("device", "approved", "paid"), ("plan", "approved", "granted")]
+    {
+        receipt(&excluded, kind, status, plan).await;
+    }
+    receipt(&family("team@example.org").await, "plan", "approved", "paid").await;
+    // Documented tutor = 5.7, audio = 0.0077, speech = 0.015, platform = 2.5.
+    // Two complete families have costs of 0 and 8.2227 USD.
+    assert_eq!(
+        report().await,
+        json!({
+            "families": 3, "complete_families": 2, "no_sessions": 1, "sessions": 5,
+            "measured_sessions": 2, "median_usd": 4.11, "p90_usd": 7.4
+        })
+    );
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]

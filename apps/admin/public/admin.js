@@ -4,7 +4,7 @@
 // decides who is on the team on every call.
 
 import { $, cell, get, say, signOutButton } from "./common.js";
-import { byWeek, bySource, childFigures, outOf, share, weekLabel, zoneLabel } from "./pilot.js";
+import { byWeek, bySource, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "./pilot.js";
 
 // How many families there are, from the families list's count.
 let familiesTotal = null;
@@ -45,6 +45,18 @@ function showOverview(metrics) {
       return line;
     }),
   );
+  const costs = metrics.paid_family_costs_30d;
+  if (costs) {
+    const dollars = (value) => typeof value === "number" ? `USD ${money(value)}` : "—";
+    $("paid-cost-figures").replaceChildren(
+      figure("mediana por familia", dollars(costs.median_usd)),
+      figure("percentil 90 por familia", dollars(costs.p90_usd)),
+    );
+    $("paid-cost-coverage").textContent = costs.families
+      ? `La muestra incluye ${costs.complete_families} de ${costs.families} familias (${costs.no_sessions} sin sesiones). Se registró el uso de ${costs.measured_sessions} de ${costs.sessions} sesiones.`
+      : "Aún no hay familias con un pago de tutoría confirmado en este período.";
+    $("paid-costs").hidden = false;
+  }
   $("overview").hidden = false;
 }
 
@@ -69,6 +81,9 @@ function showPilot(weekly) {
   $("pilot-zone").textContent = zoneLabel(weekly.timezone_offset_minutes);
   // The children back within a week, and how much a child talks in a session.
   $("pilot-figures").replaceChildren(...childFigures(weekly).map(([label, value]) => figure(label, value)));
+  const transfer = transferFigures(weekly.fraction_transfer);
+  $("transfer-figures").replaceChildren(...transfer.map(([label, value]) => figure(label, value)));
+  $("fraction-transfer").hidden = transfer.length === 0;
   $("weeks").replaceChildren(
     ...byWeek(cohorts).flatMap((week) => {
       // A week whose families all came the same way names it on its own line.

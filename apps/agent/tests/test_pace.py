@@ -399,6 +399,19 @@ async def test_a_goodbye_is_said_back_once_and_closes_the_session():
     assert session.closed_at is not None and made.closed_after_goodbye
 
 
+async def test_farewell_still_closes_when_the_voice_fails(monkeypatch):
+    made, session, _ = pace()
+
+    async def unavailable(*_args, **_kwargs):
+        raise RuntimeError("voice unavailable")
+
+    monkeypatch.setattr(session, "say", unavailable)
+    with pytest.raises(RuntimeError, match="voice unavailable"):
+        await made.farewell()
+
+    assert made.closed_after_goodbye and session.closed_at is not None
+
+
 # --- A tired student ---------------------------------------------------------
 
 

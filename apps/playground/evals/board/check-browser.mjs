@@ -28,6 +28,7 @@ try {
   });
   const changed = await inspect();
   assert.equal(changed.reply, true);
+  assert.equal(changed.answer, 'Current reply');
   assert.equal(matches(changed.lines, corrected), true);
   await page.locator('#board').evaluate(el => { el.hidden = true; });
   assert.deepEqual((await inspect()).lines, []);
