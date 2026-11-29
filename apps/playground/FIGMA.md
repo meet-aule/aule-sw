@@ -146,7 +146,7 @@ Focus: on paper, every control's `:focus-visible` is Opción/Grande · Foco's ri
 | `--device-radius` | 12 px | radio/tecla `VariableID:90:699` |
 | `--device-card-radius` | 20 px | radio/cuadro `VariableID:90:698` |
 | `--serif` | Source Serif 4 (`fonts/serif.woff2`, `@fontsource-variable/source-serif-4` 5.3.1) | titles, and Aule's name where the logo cannot be drawn |
-| `--hand` | Caveat 600 (`fonts/caveat-semibold-latin.woff2`, the brand site's file, with `fonts/OFL-caveat.txt`) | the entry's eyebrow, as the brand site's eyebrows (D46) |
+| `--hand` | Caveat 600 (`fonts/caveat-semibold-latin.woff2`, the brand site's file, with `fonts/OFL-caveat.txt`) | the entry’s eyebrow and the family and student greetings, as on the brand site (D46) |
 | `--sans` | Inter (`fonts/sans.woff2`, `@fontsource-variable/inter` 5.3.0, latin subset; `fonts/sans-italic.woff2` only for the device fields' examples) | everything else |
 
 | Role | Paper | Ink (from 800 px; four fifths of it on a phone) |
