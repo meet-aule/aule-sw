@@ -665,6 +665,19 @@ test("when Aule does not arrive the page says so and offers to try again; a sess
   assert.ok(offer.indexOf("await closing();") !== -1 && offer.indexOf("await closing();") < offer.indexOf('fetch("api/session/recovery")'));
 });
 
+test("the family's secondary actions are in one header disclosure, outside the student list", () => {
+  const home = html.slice(html.indexOf('data-screen="home"'), html.indexOf('data-screen="summaries"'));
+  const header = home.slice(0, home.indexOf("</header>"));
+  const menu = header.match(/<details class="home-menu" id="home-menu">([\s\S]+?)<\/nav>/)?.[1];
+  assert.ok(menu, "the top bar starts closed");
+  for (const item of ['href="resources"', 'id="billing-panel"', 'id="account"', 'id="sign-out"', 'id="team-panel"', 'data-language', 'id="home-docs"']) {
+    assert.ok(menu.includes(item), item);
+    assert.ok(!home.slice(header.length).includes(item), item);
+  }
+  assert.match(menu, /id="home-docs" href="docs" target="_blank" rel="noopener noreferrer"/);
+  assert.match(menu, /data-i18n="home.new_tab"/);
+});
+
 test("the home reads the family's account again each time it shows", () => {
   const home = scripts["home.js"];
   assert.match(blocks(home, 'onShow("home"')[0], /\breadAgain\(\)\.then\(/);

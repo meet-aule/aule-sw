@@ -279,6 +279,9 @@ export default {
 
   // The family's home, and a student's row on it.
   home: {
+    menu: "Menú",
+    docs: "Documentación",
+    new_tab: "(se abre en otra pestaña)",
     title: "¿Quién va a estudiar hoy?",
     students: "Tus alumnos",
     none: "Todavía no hay alumnos en tu cuenta. Agrega al primero para empezar.",

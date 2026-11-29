@@ -257,6 +257,9 @@ export default {
   },
 
   home: {
+    menu: "Menu",
+    docs: "Documentation",
+    new_tab: "(opens in a new tab)",
     title: "Who is studying today?",
     students: "Your students",
     none: "There are no students in your account yet. Add the first one to get started.",

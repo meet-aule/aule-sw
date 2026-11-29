@@ -1588,22 +1588,88 @@ html[data-screen="p03"] .entry-picture.ready {
   padding-block: 12px;
 }
 
-.account-links {
+/* The family uses the same header as the other paper screens. Keep longer settings
+   inside a scrollable surface, clear of the cookie notice even on a short phone. */
+@media (min-width: 768px) {
+  .screen[data-screen="home"]:not([hidden]) { align-items: start; padding-top: 32px; }
+}
+.home-menu { position: relative; }
+#home-menu-toggle {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 12px 24px;
-  margin-top: 8px;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 15px/1.25 var(--sans);
+  cursor: pointer;
 }
-
-/* Open, the account's details take the whole row, and the form sits under its summary. */
-.account[open] {
-  flex-basis: 100%;
+.home-menu summary::-webkit-details-marker { display: none; }
+#home-menu-toggle::after,
+.home-menu .account > summary::after,
+.home-menu .language summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: -3px 2px 0 auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
 }
-
-.account[open] > :not(summary) {
-  margin-top: 12px;
+.home-menu[open] > summary::after,
+.home-menu details[open] > summary::after { transform: translateY(3px) rotate(225deg); }
+.home-menu-panel {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(330px, calc(100vw - 48px));
+  max-height: calc(100vh - var(--notice-room) - 100px);
+  max-height: calc(100dvh - var(--notice-room) - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgb(60 45 26 / 12%);
 }
+.home-menu-group { padding-block: 4px; }
+.home-menu-group + .home-menu-group { border-top: 1px solid var(--line); }
+.home-menu-group > .link,
+.home-menu-panel summary.link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+.home-menu-group > .link:hover,
+.home-menu-panel summary:hover,
+.home-menu-panel details[open] > summary,
+#home-menu-toggle:hover,
+.home-menu[open] > #home-menu-toggle { background: var(--picked); }
+.home-menu .new-tab-mark { margin-left: auto; color: var(--muted); }
+.home-menu .new-tab-mark::after { content: "↗"; }
+.home-menu .language summary .sr-only { position: static; width: auto; height: auto; clip: auto; }
+.home-menu .language ul { position: static; padding: 2px 8px 6px; border: 0; }
+.home-menu .account[open] { padding-bottom: 12px; }
+.home-menu .account[open] > :not(summary) { margin: 12px 8px 0; }
+.home-menu .account ul { padding-inline-start: 18px; }
+.home-menu .account ul:empty { display: none; }
+#billing-offer { display: grid; gap: 12px; }
+#billing-offer label { line-height: 1.45; }
+#billing-offer input { accent-color: var(--copper); }
+.home-menu .message { margin: 0; }
 
 .erase {
   display: grid;

@@ -5,6 +5,7 @@ import { language, locale, onLanguage, t } from "./i18n.js";
 
 let state = null;
 let busy = false;
+let refreshOnOpen = false;
 let generation = 0;
 function message(key) { $("billing-state").textContent = t(`billing.${key}`); }
 function draw() {
@@ -61,7 +62,10 @@ async function act(action, body = {}) {
   } catch { if (request === generation) message("error"); }
   finally { busy = false; buttons.forEach((b) => { b.disabled = false; }); }
 }
-$("billing-panel").addEventListener("toggle", () => { if ($("billing-panel").open) read(); });
+$("billing-panel").addEventListener("toggle", () => {
+  if ($("billing-panel").open) read(refreshOnOpen);
+  refreshOnOpen = false;
+});
 $("billing-refresh").addEventListener("click", async () => { await read(true); setTimeout(() => { if (current() === "home") read(); }, 2500); });
 $("billing-subscribe").addEventListener("click", () => {
   if (!$("billing-consent").checked) { message("accept"); return; }
@@ -69,8 +73,20 @@ $("billing-subscribe").addEventListener("click", () => {
 });
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
 onShow("home", () => {
-  if (new URLSearchParams(location.search).get("billing") === "return") $("billing-panel").open = true;
-  if ($("billing-panel").open) read(true);
+  if (new URLSearchParams(location.search).get("billing") === "return") {
+    $("home-menu").open = true;
+    if (!$("billing-panel").open) {
+      // The toggle does the refresh; a second read could paint pre-checkout state over it.
+      refreshOnOpen = true;
+      $("billing-panel").open = true;
+    } else {
+      read(true);
+    }
+    // The router focuses the home title after showing the screen.
+    queueMicrotask(() => { if (current() === "home") $("billing-panel").querySelector("summary").focus(); });
+  } else if ($("billing-panel").open) {
+    read(true);
+  }
 });
 onAccount(() => { if (getAccount().signed_in !== true) { generation++; state = null; $("billing-history").replaceChildren(); $("billing-devices").replaceChildren(); $("billing-consent").checked = false; $("billing-panel").open = false; } });
 onLanguage(draw);
