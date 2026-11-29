@@ -101,6 +101,7 @@ const OWN_SCRIPTS = new Set([
   "/billing.js",
   "/session-messages.js",
   "/first-steps.js",
+  "/lobby-entry.js",
   "/summaries.js",
   "/reviews.js",
   "/docs.js",
