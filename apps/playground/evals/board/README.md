@@ -37,3 +37,14 @@ WHERE audience = 'child'
 ```
 
 Select the fourth-grade Personal Social suite with `node run.mjs --personal-social` (add `--live` to run). It opens two synthetic rooms for five turns about sharing a ball and repairing a classroom vote. The first turn of each case checks the requested board labels. Later turns require a reply and the final turn also checks a narrow Spanish language signal for shared opportunity or a concrete repair. A null check means it was not requested on that turn. Synonyms can miss and mere mentions can match. Interpret this signal separately from pedagogical quality. Only booleans are written to the report.
+
+For Spanish MGSM, point `AULE_EVAL_MGSM_TSV` at the pinned TSV described in
+the [text evaluation](../../../agent/evals/pedagogy/README.md#spanish-mgsm-answer-checking)
+and run `node run.mjs --mgsm`, adding `--live` to create rooms. The 20 cases
+use source rows 1, 13, …, 229. Row 145 is paraphrased to fit the input limit.
+Each tests three turns: topic and specified numeric data in visible board
+text, a topic-linked question or action after a wrong answer, and a reply
+starting with “Correcto” after the reference answer. These are narrow signals.
+A valid paraphrase, quantities written in words or a different verdict format
+can miss. Each check remains visible in the report. Set `AULE_EVAL_CASE` to
+one case ID to reproduce it. Cite Shi et al., MGSM (CC BY 4.0) when reusing.

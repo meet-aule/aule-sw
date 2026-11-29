@@ -7,8 +7,15 @@ import { readTurn } from './observe.mjs';
 import { personalSocial, plain, followsUp } from './personal-social.mjs';
 import { cases, matches } from './cases.mjs';
 
+import { mgsmCases, mgsmScore } from './mgsm.mjs';
+
+const mgsm = process.argv.includes('--mgsm');
 const personal = process.argv.includes('--personal-social');
-const queue = personal ? personalSocial : cases;
+if (mgsm && personal) throw Error('Choose a single suite');
+const suite = mgsm ? mgsmCases(process.env.AULE_EVAL_MGSM_TSV) : personal ? personalSocial : cases;
+const caseId = process.env.AULE_EVAL_CASE;
+const queue = caseId ? suite.filter(testCase => testCase.id === caseId) : suite;
+if (!queue.length) throw Error('Unknown case ID');
 if (!process.argv.includes('--live')) {
   console.log('Dry run. Cases:', queue.map(c => c.id).join(', '));
   process.exit(0);
@@ -29,6 +36,7 @@ async function observe(page, turn) {
   await page.locator('#typed').fill(turn.prompt);
   await page.locator('#type-send').click();
   const until = Date.now() + 35000;
+  let criteria = {};
   let reply = false;
   let board = false;
   let sawBoardText = false;
@@ -39,7 +47,11 @@ async function observe(page, turn) {
     const state = await page.evaluate(readTurn, turn.prompt);
     reply ||= state.reply;
     sawBoardText ||= state.lines.length > 0;
-    if (personal) {
+    if (mgsm) {
+      criteria = mgsmScore(turn, state);
+      if (reply && Object.values(criteria).every(Boolean) && state.answer === lastAnswer && Date.now() - changedAt >= 3500) break;
+      if (state.answer !== lastAnswer) { lastAnswer = state.answer; changedAt = Date.now(); }
+    } else if (personal) {
       const visible = plain(state.lines.map(line => line.text).join(' ')).replace(/\s+/g, ' ');
       board = turn.labels ? turn.labels.every(label => visible.includes(plain(label))) : null;
       followUp = turn.followUp ? followsUp(turn.followUp, state.answer) : null;
@@ -54,6 +66,7 @@ async function observe(page, turn) {
     }
     await page.waitForTimeout(500);
   } while (Date.now() < until);
+  if (mgsm) return {reply, ...criteria};
   return personal ? {reply, board, sawBoardText, followUp} : {reply, board, sawBoardText};
 }
 const browser = await chromium.launch({
@@ -91,7 +104,7 @@ try {
       await page.waitForTimeout(1200);
       stage = 'turn';
       for (const turn of fixture.turns) result.turns.push(await observe(page, turn));
-      result.status = result.turns.every(t => t.reply && t.board !== false && t.followUp !== false) ? 'pass' : 'fail';
+      result.status = result.turns.every(t => t.reply && t.board !== false && t.followUp !== false && t.acceptedReference !== false) ? 'pass' : 'fail';
     } catch { result.failedStage = stage; }
     finally {
       if (room) {

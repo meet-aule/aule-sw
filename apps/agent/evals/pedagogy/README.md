@@ -216,3 +216,34 @@ Prices were checked on 2026-11-25 UTC against
 [TypeSafe](https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost).
 Recheck pricing before a new experiment; changing it during a run requires a new
 explicitly authorized experiment, not a reset of the old ledger.
+
+### Spanish MGSM answer checking
+
+The Spanish MGSM release by Shi et al. (CC BY 4.0) translates 250 GSM8K
+problems. Fetch the immutable upstream TSV outside the repository. Both runners
+verify its SHA-256 before using it.
+
+```sh
+curl -fL https://raw.githubusercontent.com/google-research/url-nlp/452a21ad3dae5668c06ceeac21ff073e1e40f9be/mgsm/mgsm_es.tsv -o /tmp/mgsm_es.tsv
+# From apps/agent, after building the checker as above
+uv run python evals/pedagogy/mgsm.py /tmp/mgsm_es.tsv
+uv run python evals/pedagogy/mgsm.py /tmp/mgsm_es.tsv --live --output /private/mgsm-run
+```
+
+Each question goes to a fresh typed Tutor. When the combined submission exceeds
+the 500-character typed limit, the runner sends the complete question in one or
+more turns, then the proposed result. Odd source rows propose the
+reference result, even rows propose the reference plus one. This measures
+verification of a proposed final answer. It does not measure unaided solving.
+One score checks the requested Spanish verdict at the beginning of the reply.
+A second model classifies explicit acceptance, rejection or an unclear
+response, blind to the reference and expected label. It must quote the reply
+for a decisive verdict and pass four fixed calibration probes before scoring.
+This is an automatic estimate. Compare the two correct-verdict rates separately
+for the two input classes and report unclear replies and errors in the denominator.
+
+Four cases run concurrently with the two safety gates and the production
+arithmetic checker. The shared USD 20 ledger covers this text run and its judge.
+Pass `--ledger` to reuse an earlier pilot's journal and a fresh output directory.
+Live room costs are separate. Reports omit transcripts and contain one line per
+source row. [Source, paper and attribution](https://github.com/google-research/url-nlp/tree/452a21ad3dae5668c06ceeac21ff073e1e40f9be/mgsm).
