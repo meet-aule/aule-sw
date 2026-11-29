@@ -47,7 +47,7 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 4,
-      "description": "fraction_bars (one bar per fraction) or fraction_circle (each drawn as a pie): the fractions to show.",
+      "description": "Fractions to compare with equal-sized wholes. Each bar or circle represents one whole, partitioned into denominator equal parts.",
       "items": {
         "type": "object",
         "required": [
