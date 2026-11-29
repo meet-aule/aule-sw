@@ -168,7 +168,11 @@ async def evaluate_case(
 
 
 async def main(args: argparse.Namespace) -> None:
-    cases = load_cases(args.dataset)
+    cases = list(enumerate(load_cases(args.dataset), start=1))
+    if args.case is not None:
+        if not 1 <= args.case <= len(cases):
+            raise ValueError(f"case must be a source row from 1 to {len(cases)}")
+        cases = [cases[args.case - 1]]
     if not args.live:
         print(f"{len(cases)} Spanish MGSM cases")
         return
@@ -190,9 +194,7 @@ async def main(args: argparse.Namespace) -> None:
 
         try:
             await calibrate_judge(budget)
-            errors = sum(
-                await asyncio.gather(*(record(i, *case) for i, case in enumerate(cases, 1)))
-            )
+            errors = sum(await asyncio.gather(*(record(i, *case) for i, case in cases)))
         finally:
             (output / "budget-summary.json").write_text(json.dumps(budget.summary()) + "\n")
             budget.close()
@@ -203,6 +205,7 @@ async def main(args: argparse.Namespace) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path, nargs="?")
+    parser.add_argument("--case", type=int, help="run one 1-based MGSM source row")
     parser.add_argument("--judge-browser", action="store_true")
     parser.add_argument(
         "--ledger", type=Path, help="shared budget journal across pilot and scored runs"

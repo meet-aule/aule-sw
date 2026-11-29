@@ -235,6 +235,8 @@ the 500-character typed limit, the runner sends the complete question in one or
 more turns, then the proposed result. Odd source rows propose the
 reference result, even rows propose the reference plus one. This measures
 verification of a proposed final answer. It does not measure unaided solving.
+Pass `--case 43` to reproduce a single row in a new report directory. Its
+original row number still determines which result is proposed.
 One score checks the requested Spanish verdict at the beginning of the reply.
 A second model classifies explicit acceptance, rejection or an unclear
 response, blind to the reference and expected label. It must quote the reply
