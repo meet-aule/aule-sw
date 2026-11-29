@@ -162,6 +162,18 @@ async fn storage_allowed(
     }
 }
 
+/// Serializes changes to memories, consent, and their derived plan for this child.
+pub(crate) async fn lock_child(db: &impl ConnectionTrait, child_id: Uuid) -> Result<bool, sea_orm::DbErr> {
+    Ok(child::Entity::find_by_id(child_id)
+        .select_only()
+        .column(child::Column::Id)
+        .lock_exclusive()
+        .into_tuple::<Uuid>()
+        .one(db)
+        .await?
+        .is_some())
+}
+
 /// Stores the memories of a session and returns how many were new. A memory
 /// that repeats one the child already has is skipped.
 pub async fn remember(
@@ -189,14 +201,7 @@ pub async fn remember(
     // Never hold the child lock while waiting for the embedding provider.
     // Recheck after it returns, serialized with consent changes.
     let txn = db.begin().await?;
-    let child = child::Entity::find_by_id(child_id)
-        .select_only()
-        .column(child::Column::Id)
-        .lock_exclusive()
-        .into_tuple::<Uuid>()
-        .one(&txn)
-        .await?;
-    if child.is_none() || !storage_allowed(&txn, child_id, session_id).await? {
+    if !lock_child(&txn, child_id).await? || !storage_allowed(&txn, child_id, session_id).await? {
         return Ok(0);
     }
     let mut stored = 0;
@@ -261,21 +266,42 @@ pub async fn recall(
     latest(db, child_id, limit).await
 }
 
-/// All the individually forgettable observations in the most recent groups.
+/// All observations belonging to each group on this page. The cursor describes
+/// the root's ordering values and still works if a guardian deletes that root.
+#[derive(Serialize)]
+pub struct FamilyPage {
+    pub memories: Vec<Memory>,
+    pub next: Option<String>,
+}
+
 pub async fn family_groups(
     db: &DatabaseConnection,
     child_id: Uuid,
     limit: i64,
-) -> Result<Vec<Memory>, sea_orm::DbErr> {
+    before: Option<(DateTime<Utc>, Uuid)>,
+) -> Result<FamilyPage, sea_orm::DbErr> {
+    let limit = limit.clamp(1, 100);
+    let (at, id) = before.unzip();
     let rows = memory::Entity::find().from_raw_sql(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "select m.* from (select id, created_at from memories where child_id = $1 and related_to is null
-         order by created_at desc, id desc limit $2) root
+         and ($3::timestamptz is null or (created_at, id) < ($3, $4::uuid))
+         order by created_at desc, id desc limit $2 + 1) root
          join memories m on coalesce(m.related_to,m.id) = root.id and m.child_id = $1
          order by root.created_at desc, root.id desc, (m.related_to is null) desc, m.created_at desc, m.id desc",
-        [child_id.into(), limit.into()],
+        [child_id.into(), limit.into(), at.into(), id.into()],
     )).all(db).await?;
-    Ok(rows.into_iter().map(Memory::from).collect())
+    let mut roots = rows.iter().enumerate().filter(|(_, row)| row.related_to.is_none());
+    if let Some((_, last)) = roots.nth(limit as usize - 1)
+        && let Some((end, _)) = roots.next()
+    {
+        let next = format!("{}~{}", last.created_at.to_rfc3339(), last.id);
+        return Ok(FamilyPage {
+            memories: rows.into_iter().take(end).map(Memory::from).collect(),
+            next: Some(next),
+        });
+    }
+    Ok(FamilyPage { memories: rows.into_iter().map(Memory::from).collect(), next: None })
 }
 
 pub async fn latest(
@@ -298,18 +324,22 @@ pub async fn forget(
     child_id: Uuid,
     memory_id: Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
+    let txn = db.begin().await?;
+    if !lock_child(&txn, child_id).await? {
+        return Ok(false);
+    }
     let deleted = memory::Entity::delete_many()
         .filter(memory::Column::Id.eq(memory_id))
         .filter(memory::Column::ChildId.eq(child_id))
-        .exec(db)
+        .exec(&txn)
         .await?;
     if deleted.rows_affected == 0 {
         return Ok(false);
     }
-    // The plan written ahead for the next session may have it in it. One
-    // being written at this moment is not found here, and is never used: its
-    // key names the memories it was made from, and they are no longer these.
-    crate::ahead::forget(db, child_id).await?;
+    // Remove the derived plan in the same commit. An in-flight replacement
+    // rechecks its source memories while holding this same lock.
+    crate::ahead::forget(&txn, child_id).await?;
+    txn.commit().await?;
     Ok(true)
 }
 

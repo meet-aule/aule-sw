@@ -3,6 +3,7 @@
 //! the difficulty of questions calibrated, and picks what to work on next.
 
 pub mod skill_model;
+pub use skill_model::replay;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,14 +12,16 @@ use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Statement, TransactionTrait,
+    QuerySelect, Statement, TransactionSession, TransactionTrait,
 };
+use serde::de::{IntoDeserializer, value::Error as ValueError};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::entity::{attempt, correction, item_difficulty, skill};
 use crate::error::{ApiError, ApiResult};
-use skill_model::{Correction, LearnerModel, Params, SkillTrace, TraceAttempt, TraceRequest, TraceResponse};
+use skill_model::{AttemptSource, Correction, Params, SkillTrace, TraceAttempt, TraceRequest, TraceResponse};
 
 /// Skill and question ids are slugs, so one coming from a language model can
 /// be checked before it is stored.
@@ -27,6 +30,25 @@ pub fn is_slug(id: &str) -> bool {
     id.len() <= 80
         && chars.next().is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Facts from the checking code. Never accepted from a client or the supervisor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckedItem {
+    pub item_revision: String,
+    pub evaluator_revision: String,
+    /// Hint steps issued before the exercise closed.
+    pub hints: i32,
+}
+
+impl CheckedItem {
+    pub fn new(content: &[u8], evaluator_revision: &str, hints: i32) -> Self {
+        Self {
+            item_revision: hex::encode(Sha256::digest(content)),
+            evaluator_revision: evaluator_revision.to_owned(),
+            hints,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -43,6 +65,10 @@ pub struct NewAttempt {
     pub choice: bool,
     #[serde(default)]
     pub at: Option<DateTime<Utc>>,
+    #[serde(skip)]
+    pub(crate) checked_item: Option<CheckedItem>,
+    #[serde(skip)]
+    pub(crate) session_exercise_id: Option<i64>,
 }
 
 impl NewAttempt {
@@ -60,12 +86,22 @@ impl NewAttempt {
     }
 }
 
+struct History {
+    attempts: Vec<TraceAttempt>,
+    corrections: Vec<Correction>,
+    latest_checked: BTreeMap<String, Uuid>,
+}
+
 async fn history(
     db: &impl ConnectionTrait,
     child_id: Uuid,
-) -> Result<(Vec<TraceAttempt>, Vec<Correction>), sea_orm::DbErr> {
-    let attempts = attempt::Entity::find()
+    now: DateTime<Utc>,
+) -> Result<History, sea_orm::DbErr> {
+    let rows = attempt::Entity::find()
         .filter(attempt::Column::ChildId.eq(child_id))
+        .filter(attempt::Column::At.lte(now))
+        // A review is stored alongside answers but cannot displace one at the history limit.
+        .filter(attempt::Column::Source.ne("review"))
         .order_by_asc(attempt::Column::At)
         .order_by_asc(attempt::Column::Id)
         .limit(skill_model::MAX_ATTEMPTS as u64)
@@ -73,62 +109,55 @@ async fn history(
         .await?;
     let corrections = correction::Entity::find()
         .filter(correction::Column::ChildId.eq(child_id))
+        .filter(correction::Column::At.lte(now))
         .order_by_asc(correction::Column::At)
         .order_by_asc(correction::Column::Id)
         .limit(skill_model::MAX_CORRECTIONS as u64)
         .all(db)
         .await?;
-    Ok((
-        attempts
-            .into_iter()
-            .map(|row| TraceAttempt {
-                skill_id: row.skill_id,
-                question_id: row.question_id,
-                correct: row.correct,
-                credit: row.credit,
-                at: row.at,
-                choice: row.choice,
-                difficulty: row.difficulty,
-            })
-            .collect(),
-        corrections
-            .into_iter()
-            .map(|row| Correction { skill_id: row.skill_id, at: row.at, level: row.level })
-            .collect(),
-    ))
+    let mut latest_checked = BTreeMap::new();
+    let mut attempts = Vec::with_capacity(rows.len());
+    for row in rows {
+        let source = AttemptSource::deserialize(row.source.into_deserializer())
+            .map_err(|error: ValueError| sea_orm::DbErr::Type(error.to_string()))?;
+        if matches!(source, AttemptSource::Tutor | AttemptSource::Engine) {
+            latest_checked.insert(row.skill_id.clone(), row.id);
+        }
+        attempts.push(TraceAttempt {
+            source: Some(source),
+            skill_id: row.skill_id,
+            question_id: row.question_id,
+            correct: row.correct,
+            credit: row.credit,
+            at: row.at,
+            choice: row.choice,
+            difficulty: row.difficulty,
+        });
+    }
+    let corrections = corrections
+        .into_iter()
+        .map(|row| Correction { skill_id: row.skill_id, at: row.at, level: row.level })
+        .collect();
+    Ok(History { attempts, corrections, latest_checked })
 }
 
-/// The model after the child's whole history, in the same order
-/// [`skill_model::trace`] replays it: by time, attempts before corrections.
-pub fn replay(attempts: &[TraceAttempt], corrections: &[Correction], params: Params) -> LearnerModel {
-    enum Event<'a> {
-        Attempt(&'a TraceAttempt),
-        Correction(&'a Correction),
-    }
-    let mut events: Vec<(DateTime<Utc>, u8, Event)> = attempts
-        .iter()
-        .map(|attempt| (attempt.at, 0, Event::Attempt(attempt)))
-        .chain(corrections.iter().map(|correction| (correction.at, 1, Event::Correction(correction))))
-        .collect();
-    events.sort_by_key(|(at, kind, _)| (*at, *kind));
-
-    let mut model = LearnerModel::new(params);
-    for (at, _, event) in events {
-        match event {
-            Event::Attempt(attempt) => {
-                let credit = attempt.credit.unwrap_or(if attempt.correct { 1.0 } else { 0.0 });
-                model.observe(
-                    &attempt.skill_id,
-                    attempt.difficulty.unwrap_or(0.0),
-                    attempt.choice,
-                    credit,
-                    at,
-                );
-            }
-            Event::Correction(correction) => model.correct(&correction.skill_id, correction.level, at),
-        }
-    }
-    model
+/// What the child knows, with the latest checked attempt per skill from those same rows.
+pub async fn trace_for_planning(
+    db: &DatabaseConnection,
+    child_id: Uuid,
+    now: DateTime<Utc>,
+) -> ApiResult<(TraceResponse, BTreeMap<String, Uuid>)> {
+    let txn = db.begin().await?;
+    let History { attempts, corrections, latest_checked } = history(&txn, child_id, now).await?;
+    txn.commit().await?;
+    let trace = skill_model::trace(&TraceRequest {
+        now: Some(now),
+        attempts,
+        corrections,
+        params: Params::default(),
+    })
+    .map_err(ApiError::Internal)?;
+    Ok((trace, latest_checked))
 }
 
 /// What the child knows now.
@@ -137,11 +166,7 @@ pub async fn trace_child(
     child_id: Uuid,
     now: DateTime<Utc>,
 ) -> ApiResult<TraceResponse> {
-    let txn = db.begin().await?;
-    let (attempts, corrections) = history(&txn, child_id).await?;
-    txn.commit().await?;
-    skill_model::trace(&TraceRequest { now: Some(now), attempts, corrections, params: Params::default() })
-        .map_err(ApiError::Internal)
+    Ok(trace_for_planning(db, child_id, now).await?.0)
 }
 
 /// Reads the calibrated difficulty of a skill or question, locking its row so
@@ -167,11 +192,10 @@ async fn locked_difficulty(
     Ok((row.value, row.answers))
 }
 
-/// Records answers. Each one moves the child's model and, with the same
-/// signal, the difficulty of the question and of its skill: an answer most
-/// children get wrong becomes a harder question for everyone.
+/// Records checked and reported answers and uses them to calibrate item and
+/// skill difficulty. Supervisor reviews are retained for the session record.
 pub async fn record(
-    db: &DatabaseConnection,
+    db: &impl TransactionTrait,
     child_id: Uuid,
     session_id: Option<Uuid>,
     source: &str,
@@ -194,21 +218,60 @@ pub async fn record(
         [child_id.into()],
     ))
     .await?;
-    let (past, corrections) = history(&txn, child_id).await?;
-    let mut model = replay(&past, &corrections, params);
+    // A finished engine session produces one immutable batch. A review can retry,
+    // including concurrently, after the attempt transaction has already committed.
+    if source == "engine"
+        && let Some(session_id) = session_id
+        && attempt::Entity::find()
+            .filter(attempt::Column::ChildId.eq(child_id))
+            .filter(attempt::Column::SessionId.eq(session_id))
+            .filter(attempt::Column::Source.eq("engine"))
+            .one(&txn)
+            .await?
+            .is_some()
+    {
+        txn.commit().await?;
+        return Ok(0);
+    }
+    let mut model = if source == "review" {
+        None
+    } else {
+        let past = history(&txn, child_id, now).await?;
+        Some(replay(&past.attempts, &past.corrections, params))
+    };
 
     for (at, attempt) in &ordered {
-        let (skill_value, skill_answers) = locked_difficulty(&txn, &attempt.skill_id, "").await?;
-        let question = match attempt.question_id.as_deref() {
-            Some(question_id) => {
-                Some((question_id, locked_difficulty(&txn, &attempt.skill_id, question_id).await?))
+        let mut difficulty = None;
+        if let Some(model) = &mut model {
+            let (skill_value, skill_answers) = locked_difficulty(&txn, &attempt.skill_id, "").await?;
+            let mut value = skill_value;
+            let mut updates = vec![("", skill_value, skill_answers)];
+            if let Some(question_id) = attempt.question_id.as_deref() {
+                let (question_value, answers) =
+                    locked_difficulty(&txn, &attempt.skill_id, question_id).await?;
+                value += question_value;
+                updates.push((question_id, question_value, answers));
             }
-            None => None,
-        };
-        let difficulty = skill_value + question.map_or(0.0, |(_, (value, _))| value);
-        let credit = attempt.credit.unwrap_or(if attempt.correct { 1.0 } else { 0.0 });
-        let signal = model.observe(&attempt.skill_id, difficulty, attempt.choice, credit, *at);
-
+            difficulty = Some(value);
+            let credit = attempt.credit.unwrap_or(if attempt.correct { 1.0 } else { 0.0 });
+            let signal = model.observe(&attempt.skill_id, value, attempt.choice, credit, *at);
+            for (question_id, value, answers) in updates {
+                item_difficulty::Entity::update_many()
+                    .col_expr(
+                        item_difficulty::Column::Value,
+                        Expr::value(params.item_update(value, answers.max(0) as u32, signal)),
+                    )
+                    .col_expr(
+                        item_difficulty::Column::Answers,
+                        sea_orm::sea_query::ExprTrait::add(Expr::col(item_difficulty::Column::Answers), 1),
+                    )
+                    .filter(item_difficulty::Column::SkillId.eq(&attempt.skill_id))
+                    .filter(item_difficulty::Column::QuestionId.eq(question_id))
+                    .exec(&txn)
+                    .await?;
+            }
+        }
+        let item = attempt.checked_item.as_ref();
         attempt::Entity::insert(attempt::ActiveModel {
             id: Set(Uuid::now_v7()),
             child_id: Set(child_id),
@@ -218,33 +281,17 @@ pub async fn record(
             correct: Set(attempt.correct),
             credit: Set(attempt.credit),
             choice: Set(attempt.choice),
-            difficulty: Set(Some(difficulty)),
+            difficulty: Set(difficulty),
+            session_exercise_id: Set(attempt.session_exercise_id),
+            item_revision: Set(item.map(|i| i.item_revision.clone())),
+            evaluator_revision: Set(item.map(|i| i.evaluator_revision.clone())),
+            hints: Set(item.map(|i| i.hints)),
             source: Set(source.to_string()),
             at: Set(*at),
             ..Default::default()
         })
         .exec_without_returning(&txn)
         .await?;
-
-        let mut updates = vec![("", skill_value, skill_answers)];
-        if let Some((question_id, (value, answers))) = question {
-            updates.push((question_id, value, answers));
-        }
-        for (question_id, value, answers) in updates {
-            item_difficulty::Entity::update_many()
-                .col_expr(
-                    item_difficulty::Column::Value,
-                    Expr::value(params.item_update(value, answers.max(0) as u32, signal)),
-                )
-                .col_expr(
-                    item_difficulty::Column::Answers,
-                    sea_orm::sea_query::ExprTrait::add(Expr::col(item_difficulty::Column::Answers), 1),
-                )
-                .filter(item_difficulty::Column::SkillId.eq(&attempt.skill_id))
-                .filter(item_difficulty::Column::QuestionId.eq(question_id))
-                .exec(&txn)
-                .await?;
-        }
     }
     txn.commit().await?;
     Ok(ordered.len())
@@ -325,7 +372,7 @@ pub fn is_grade(grade: &str) -> bool {
 }
 
 /// Why a skill is worth working on in the next session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     /// Known, and about to be forgotten.
@@ -543,6 +590,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, correct)| TraceAttempt {
+                source: None,
                 skill_id: skill.into(),
                 question_id: None,
                 correct: *correct,

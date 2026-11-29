@@ -32,6 +32,7 @@ PHYSICAL_SAFETY_KEY = "TYPESAFE_API_KEY"
 LIVEKIT_KEYS = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
 
 LANGUAGES = ("es", "en")
+MAX_SESSION_MINUTES = 120
 
 # AI observability (``observability``) sends to PostHog's EU ingestion, where
 # Aule's project is, with the project's token, which can only send events.
@@ -98,7 +99,9 @@ class Settings:
         return bool(self.openai_api_key and self.typesafe_api_key)
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
+    def from_env(
+        cls, env: Mapping[str, str] | None = None, *, primary_limit_minutes: int | None = None
+    ) -> "Settings":
         env = os.environ if env is None else env
 
         def get(name: str, default: str = "") -> str:
@@ -132,10 +135,13 @@ class Settings:
         if language not in LANGUAGES:
             problems.append(f"AULE_LANGUAGE must be one of: {', '.join(LANGUAGES)}")
 
-        raw_minutes = get("AULE_SESSION_MAX_MINUTES", "15")
+        default_minutes = 15 if primary_limit_minutes is None else primary_limit_minutes
+        raw_minutes = get("AULE_SESSION_MAX_MINUTES", str(default_minutes))
         minutes = int(raw_minutes) if raw_minutes.isdecimal() else 0
-        if not 1 <= minutes <= 120:
-            problems.append("AULE_SESSION_MAX_MINUTES must be a whole number from 1 to 120")
+        if not 1 <= minutes <= MAX_SESSION_MINUTES:
+            problems.append(
+                f"AULE_SESSION_MAX_MINUTES must be a whole number from 1 to {MAX_SESSION_MINUTES}"
+            )
 
         raw_break = get("AULE_BREAK_MINUTES", "5")
         break_minutes = int(raw_break) if raw_break.isdecimal() else 0

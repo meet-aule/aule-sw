@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ENDINGS, RECOVERY_KEYS, endedMessage, languageOf, recoveryMessage } from "../public/session-messages.js";
+import { sessionClock, ENDINGS, RECOVERY_KEYS, endedMessage, languageOf, recoveryMessage } from "../public/session-messages.js";
 
 test("unknown provider details and prototype keys never become a lifecycle message", () => {
   for (const input of ["secret provider exception", "__proto__", "constructor", null, undefined]) {
@@ -80,4 +80,12 @@ test("a line on the child's screen is one sentence, here as in first-steps.js (D
   for (const key of RECOVERY_KEYS) {
     if (!["missing_title"].includes(key)) assert.notEqual(recoveryMessage(key, "es"), recoveryMessage(key, "en"), key);
   }
+});
+
+test("the clock counts down to the primary plan even after a reload, then shows extra time", () => {
+  assert.equal(sessionClock(1800, 600), "20:00");
+  assert.equal(sessionClock(601, 600), "0:01");
+  assert.equal(sessionClock(600, 600), "0:00");
+  assert.equal(sessionClock(542, 600), "+0:58");
+  assert.equal(sessionClock(605), "10:05");
 });

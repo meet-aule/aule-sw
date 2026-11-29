@@ -23,6 +23,7 @@ pub mod login_code;
 pub mod memory;
 pub mod notice;
 pub mod outbox;
+pub mod primary_pace_setting;
 pub mod push_token;
 pub mod session;
 pub mod session_brief;
@@ -67,6 +68,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(login_code::Entity)
         .register(guardian_session::Entity)
         .register(notice::Entity)
+        .register(primary_pace_setting::Entity)
         .register(push_token::Entity)
         .register(session_model_usage::Entity)
         .register(session_engine_input::Entity)

@@ -14,13 +14,13 @@ const scripts = Object.fromEntries(await Promise.all(files.filter((name) => name
 const css = await read("style.css");
 
 test("the console has its pages and their scripts, and nothing else of the playground's", () => {
-  assert.deepEqual(Object.keys(pages).sort(), ["families.html", "family.html", "index.html", "live.html", "orders.html", "passkeys.html", "signin.html"]);
+  assert.deepEqual(Object.keys(pages).sort(), ["families.html", "family.html", "index.html", "live.html", "orders.html", "passkeys.html", "signin.html", "tutoring.html"]);
   assert.deepEqual(Object.keys(scripts).sort(), [
-    "admin.js", "common.js", "credential.js", "families.js", "family.js", "labels.js", "live.js", "orders.js", "passkeys.js", "pilot.js", "signin.js",
+    "admin.js", "common.js", "credential.js", "families.js", "family.js", "labels.js", "live.js", "orders.js", "passkeys.js", "pilot.js", "signin.js", "tutoring.js",
   ]);
   assert.deepEqual(files.sort(), [
     "admin.js", "aule-logo.svg", "common.js", "credential.js", "families.html", "families.js", "family.html", "family.js", "icon.svg", "index.html",
-    "labels.js", "live.html", "live.js", "orders.html", "orders.js", "passkeys.html", "passkeys.js", "pilot.js", "signin.html", "signin.js", "style.css",
+    "labels.js", "live.html", "live.js", "orders.html", "orders.js", "passkeys.html", "passkeys.js", "pilot.js", "signin.html", "signin.js", "style.css", "tutoring.html", "tutoring.js",
   ]);
 });
 
@@ -28,6 +28,7 @@ test("the console has its pages and their scripts, and nothing else of the playg
 const NAVIGATION = [
   ["/", "index.html", "Resumen"],
   ["/live", "live.html", "En vivo"],
+  ["/tutoring", "tutoring.html", "Tutorías"],
   ["/families", "families.html", "Familias"],
   ["/orders", "orders.html", "Pedidos"],
   ["/passkeys", "passkeys.html", "Passkeys"],
@@ -50,6 +51,7 @@ test("no inline script, style or handler in any page, and exactly one module of 
     assert.match(html, /<html lang="es">/, name);
   }
   assert.match(pages["index.html"], /src="admin\.js"/);
+  assert.match(pages["tutoring.html"], /src="tutoring\.js"/);
   assert.match(pages["live.html"], /src="live\.js"/);
   assert.match(pages["families.html"], /src="families\.js"/);
   assert.match(pages["family.html"], /src="family\.js"/);
@@ -108,7 +110,7 @@ test("a page sends people only to the console's fixed addresses, and never to on
   assert.match(scripts["common.js"], /if \(typeof id !== "string" \|\| !FAMILY_ID\.test\(id\)\) return document\.createTextNode\(text\);\s*const link = document\.createElement\("a"\);\s*link\.href = `\/family\?id=\$\{id\}`;/);
   // Signed out on any data call, a page goes to the sign-in; signed in, the sign-in goes to the overview.
   assert.match(scripts["common.js"], /if \(response\.status !== 401 && response\.status !== 403\) return false;\s*location\.replace\("\/signin"\);/);
-  for (const name of ["admin.js", "live.js", "families.js", "family.js", "orders.js", "passkeys.js"]) {
+  for (const name of ["admin.js", "live.js", "families.js", "family.js", "orders.js", "passkeys.js", "tutoring.js"]) {
     assert.doesNotMatch(scripts[name], /\bfetch\(/, `${name} asks the API only through common.js`);
   }
   assert.match(scripts["signin.js"], /if \(status === 200\) return location\.replace\("\/"\);/);
@@ -132,6 +134,7 @@ test("every element a script looks for is in its page", () => {
   for (const [script, page] of [
     ["admin.js", "index.html"],
     ["live.js", "live.html"],
+    ["tutoring.js", "tutoring.html"],
     ["families.js", "families.html"],
     ["family.js", "family.html"],
     ["passkeys.js", "passkeys.html"],

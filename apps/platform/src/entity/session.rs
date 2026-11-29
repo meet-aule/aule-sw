@@ -14,6 +14,8 @@ pub struct Model {
     pub room: String,
     pub language: String,
     pub status: String,
+    pub planned_minutes: Option<i32>,
+    pub limit_minutes: Option<i32>,
     #[sea_orm(unique)]
     pub agent_token_hash: String,
     pub keep_transcript: bool,

@@ -14,7 +14,7 @@ fn setup(goal: Goal) -> Setup {
         today: NaiveDate::from_ymd_opt(2026, 11, 14).unwrap(),
         goal,
         due: NaiveDate::from_ymd_opt(2026, 11, 19),
-        start: Start { minutes: 90, kept: Kept::default(), minute: Some(16 * 60) },
+        start: Start { minutes: 90, planned_minutes: None, kept: Kept::default(), minute: Some(16 * 60) },
     }
 }
 
@@ -483,16 +483,13 @@ fn a_spoken_answer_is_split_into_the_number_and_how_it_was_worked_out() {
     let mut student = in_screening();
     let turn = student.says("tres octavos porque el ocho es el total de partes y tres las pintadas");
     assert_eq!(student.at(), "tamizaje:2", "{turn:?}");
-    assert_eq!(
-        student.records.last().unwrap().input,
+    assert!(matches!(
+        &student.records.last().unwrap().input,
         Input::Graded {
-            read: Some("3/8".into()),
-            correct: true,
-            wrong_form: false,
-            explained: Some(true),
-            unreadable: false
-        }
-    );
+            read: Some(read), correct: true, wrong_form: false, explained: Some(true),
+            unreadable: false, outcome: Some(_),
+        } if read == "3/8"
+    ));
     // The screening says thanks and moves on: never whether it was right.
     let said = said_by_tutor(&turn);
     assert!(said.contains("Gracias") && !said.contains("bien") && !said.contains("correct"), "{said}");
@@ -968,6 +965,22 @@ fn only_what_the_bank_covers_is_run_by_the_engine() {
         goal(Some(&objective("explore", Value::Null, json!("fracción"))), "es"),
         Some((Goal::Explore, due))
     );
+    for topic in [
+        "Álgebra sin fracciones",
+        "infracciones de tránsito",
+        "Geometría, no quiero trabajar con fracciones",
+        "Todo excepto la fracción",
+        "Quiero álgebra, no las fracciones",
+    ] {
+        assert_eq!(goal(Some(&objective("explore", math.clone(), json!(topic))), "es"), None, "{topic}");
+    }
+    for topic in ["Fracciones sin calculadora", "No entiendo las fracciones", "Números fraccionarios"] {
+        assert_eq!(
+            goal(Some(&objective("explore", math.clone(), json!(topic))), "es"),
+            Some((Goal::Explore, due)),
+            "{topic}"
+        );
+    }
     // No date is fine: the engine asks the student for it.
     let undated = json!({ "kind": "homework", "subject": "matematica", "topic": "fracciones", "due": null });
     assert_eq!(goal(Some(&undated), "es"), Some((Goal::Homework, None)));
@@ -1108,8 +1121,11 @@ fn every_graded_exercise_is_evidence_for_the_learner_model() {
     let credits: Vec<(&str, f64)> =
         student.engine.outcomes().iter().map(|outcome| (outcome.exercise.as_str(), outcome.credit)).collect();
     assert_eq!(credits, [("n1-t1", 1.0), ("n2-t1", 0.0), ("n3-t1", 0.0), ("n4-t1", 1.0), ("n5-t1", 1.0)]);
-    assert_eq!(student.engine.outcomes()[0].skill, Some("fracciones.concepto-numerador-y-denominador"));
-    assert_eq!(student.engine.outcomes()[4].skill, Some("fracciones.fraccion-de-una-cantidad"));
+    assert_eq!(
+        student.engine.outcomes()[0].skill.as_deref(),
+        Some("fracciones.concepto-numerador-y-denominador")
+    );
+    assert_eq!(student.engine.outcomes()[4].skill.as_deref(), Some("fracciones.fraccion-de-una-cantidad"));
 
     // Practice: full credit at the first try, half after a wrong answer or a hint.
     student.until("etapa2:2");
@@ -1127,6 +1143,9 @@ fn every_graded_exercise_is_evidence_for_the_learner_model() {
     let practice: Vec<f64> =
         student.engine.outcomes()[before..].iter().map(|outcome| outcome.credit).collect();
     assert_eq!(practice, [1.0, 0.5, 0.5, 1.0]);
+    let hints = |n: usize| student.engine.outcomes()[before + n].checked_item.as_ref().unwrap().hints;
+    assert_eq!(hints(0), 0);
+    assert!(hints(2) >= 1, "the requested hint was issued");
     assert!(student.engine.outcomes()[before..].iter().all(|outcome| outcome.skill.is_some()));
     assert!(student.engine.outcomes().iter().any(|outcome| outcome.choice));
 
@@ -1146,6 +1165,43 @@ fn every_graded_exercise_is_evidence_for_the_learner_model() {
     // A rebuilt engine has the same evidence, so it can be recorded from the stored inputs.
     let rebuilt = Engine::replay(setup(Goal::Homework), bank().unwrap(), &student.records);
     assert_eq!(rebuilt.outcomes(), student.engine.outcomes());
+
+    let mut revised_bank = (*bank().unwrap()).clone();
+    for item in &mut revised_bank.niveles[0].tamizaje {
+        item.criterio_explicacion = None;
+        item.claves_explicacion.clear();
+        item.minimo_claves = 0;
+    }
+    let after_release = Engine::replay(setup(Goal::Homework), Arc::new(revised_bank), &student.records);
+    assert_eq!(
+        after_release.outcomes(),
+        rebuilt.outcomes(),
+        "a later bank release cannot regrade a captured outcome"
+    );
+
+    // This old decision left a readable screening answer open. Today's rules
+    // close that question after one grade; only the recorded decision counts.
+    let mut previous = student.records.clone();
+    let first_closed = previous
+        .iter()
+        .position(|record| {
+            matches!(record.input, Input::Graded { outcome: Some(GradeResult::Closed(_)), .. })
+        })
+        .unwrap();
+    previous.truncate(first_closed + 1);
+    let Input::Graded { outcome, .. } = &mut previous[first_closed].input else { unreachable!() };
+    *outcome = Some(GradeResult::Open);
+    assert!(Engine::replay(setup(Goal::Homework), bank().unwrap(), &previous).outcomes().is_empty());
+
+    // Inputs written before provenance was captured still grade, with unknown revisions.
+    for record in &mut student.records {
+        if let Input::Graded { outcome, .. } = &mut record.input {
+            *outcome = None;
+        }
+    }
+    let legacy = Engine::replay(setup(Goal::Homework), bank().unwrap(), &student.records);
+    assert_eq!(legacy.outcomes().len(), rebuilt.outcomes().len());
+    assert!(legacy.outcomes().iter().all(|outcome| outcome.checked_item.is_none()));
 }
 
 #[test]
@@ -1273,10 +1329,19 @@ fn length_and_breaks(minutes: u32) -> (u64, usize, bool) {
 }
 
 #[test]
+fn primary_engine_uses_the_saved_target_and_extension_even_for_short_lessons() {
+    for (planned, limit) in [(1, 1), (12, 16), (75, 90)] {
+        let config = settings(limit, Some(planned));
+        assert_eq!((config.sesion_recomendada_min, config.sesion_maxima_min), (planned, limit));
+        assert!(config.sesion_minima_min <= planned);
+    }
+}
+
+#[test]
 fn the_engines_session_is_as_long_as_the_platforms() {
     // Inside what the engine's rules allow: 30 minutes to an hour and a half.
     for (platform, engine) in [(1, 30), (20, 30), (30, 30), (45, 45), (60, 60), (90, 90), (120, 90)] {
-        let settings = settings(platform);
+        let settings = settings(platform, None);
         assert_eq!(settings.sesion_maxima_min, engine, "{platform}");
         assert!(settings.sesion_recomendada_min <= settings.sesion_maxima_min);
     }
