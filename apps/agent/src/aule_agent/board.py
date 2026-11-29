@@ -100,18 +100,18 @@ SLICE_COUNTS = {
     )
     for word in pair
 }
-PARTITION = re.compile(
-    r"\b(" + "|".join(SLICE_COUNTS) + r"|1[0-2]|[2-9])\s+(?:equal\s+)?"
+PIZZA_PARTITION = re.compile(
+    r"\bpizza\s+(?:(?:(?:esta |se )?(?:cortada|dividida|partida|repartida|divide)\s+)?en"
+    r"|(?:(?:(?:is|was) )?(?:cut|sliced|split|divided)\s+)?into|tiene|has|con|with)\s+"
+    r"(" + "|".join(SLICE_COUNTS) + r"|1[0-2]|[2-9])\s+(?:equal\s+)?"
     r"(?:porciones|partes|pedazos|rebanadas|tajadas|slices|pieces|parts)\b"
 )
 
 
 def pizza_partition(text: str) -> int | None:
-    spoken = plain(text)
-    if not re.search(r"\bpizzas?\b", spoken):
-        return None
     counts = {
-        int(word) if word.isdigit() else SLICE_COUNTS[word] for word in PARTITION.findall(spoken)
+        int(word) if word.isdigit() else SLICE_COUNTS[word]
+        for word in PIZZA_PARTITION.findall(plain(text))
     }
     return counts.pop() if len(counts) == 1 else None
 

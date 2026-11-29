@@ -423,6 +423,19 @@ async def test_a_card_submission_can_draw_after_an_interrupted_voice_turn():
 
 
 @pytest.mark.parametrize(
+    "phrase",
+    [
+        "Dejemos la pizza. Divide el texto en cuatro partes.",
+        "Dejemos la pizza y divide el texto en cuatro partes.",
+        "A pizza and a cake cut into six slices.",
+        "Una pizza en tres partes y otra pizza en ocho partes.",
+    ],
+)
+def test_only_a_count_attached_to_the_pizza_can_change_the_board(phrase):
+    assert board.pizza_partition(phrase) is None
+
+
+@pytest.mark.parametrize(
     "phrase,count",
     [
         ("Una pizza dividida en cuatro porciones iguales.", 4),

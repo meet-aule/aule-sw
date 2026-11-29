@@ -968,6 +968,21 @@ fn only_what_the_bank_covers_is_run_by_the_engine() {
         goal(Some(&objective("explore", Value::Null, json!("fracción"))), "es"),
         Some((Goal::Explore, due))
     );
+    for topic in [
+        "Álgebra sin fracciones",
+        "infracciones de tránsito",
+        "Geometría, no quiero trabajar con fracciones",
+        "Todo excepto la fracción",
+    ] {
+        assert_eq!(goal(Some(&objective("explore", math.clone(), json!(topic))), "es"), None, "{topic}");
+    }
+    for topic in ["Fracciones sin calculadora", "No entiendo las fracciones", "Números fraccionarios"] {
+        assert_eq!(
+            goal(Some(&objective("explore", math.clone(), json!(topic))), "es"),
+            Some((Goal::Explore, due)),
+            "{topic}"
+        );
+    }
     // No date is fine: the engine asks the student for it.
     let undated = json!({ "kind": "homework", "subject": "matematica", "topic": "fracciones", "due": null });
     assert_eq!(goal(Some(&undated), "es"), Some((Goal::Homework, None)));
