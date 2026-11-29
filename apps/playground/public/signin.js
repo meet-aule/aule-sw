@@ -566,10 +566,16 @@ onShow("p15", () => {
 
 // --- Signing out and erasing --------------------------------------------------
 
+function eraseError(text) {
+  $("erase-error").textContent = text;
+  $("erase-error").hidden = !text;
+}
+
 async function signedOut(message) {
   // Nothing typed while signed in stays in a hidden field: the address, the one to erase with.
   forgetAddress();
   $("erase-email").value = "";
+  eraseError("");
   const account = await call("api/account").catch(() => ({ signed_in: false }));
   // Each module forgets what it drew about the family before the first question shows.
   setAccount(account);
@@ -584,18 +590,18 @@ $("sign-out").addEventListener("click", async () => {
 
 $("erase").addEventListener("submit", async (event) => {
   event.preventDefault();
-  say("");
+  eraseError("");
   // No address, or not one: said here, before the question that cannot be undone.
   if (!EMAIL.test($("erase-email").value.trim())) {
     $("erase-email").focus();
-    return say(t("account.erase_email"));
+    return eraseError(t("account.erase_email"));
   }
   const sure = window.confirm(t("account.erase_confirm"));
   if (!sure) return;
   try {
     await call("api/account/erase", { email: $("erase-email").value });
   } catch (error) {
-    return say(t(error?.message === "wrong_email" ? "account.erase_wrong" : "account.erase_failed"));
+    return eraseError(t(error?.message === "wrong_email" ? "account.erase_wrong" : "account.erase_failed"));
   }
   $("erase-email").value = "";
   // The account is gone: this browser no longer greets it as coming back.
