@@ -37,7 +37,7 @@ from livekit.agents import (
     tts,
     utils,
 )
-from livekit.agents.types import USERDATA_TIMED_TRANSCRIPT
+from livekit.agents.types import NOT_GIVEN, USERDATA_TIMED_TRANSCRIPT
 from livekit.agents.voice import SpeechHandle
 from livekit.agents.voice.generation import (
     INSTRUCTIONS_MESSAGE_ID,
@@ -192,6 +192,7 @@ class _Turn:
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
+    request_code: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1391,6 +1392,12 @@ class Tutor(Agent):
         leaves the turn as before.
         """
         turn.passed = True
+        turn.request_code = bool(
+            turn.view
+            and turn.board_help == "explain"
+            and (self._checker is None or self._checker.exercise is None)
+            and board.requests_code(words)
+        )
         if turn.view and turn.board_help != "off":
             turn.board_reply = turn.view.reference_reply(
                 words, self._language, identify_only=turn.board_help == "identify"
@@ -2366,6 +2373,17 @@ class Tutor(Agent):
                     if turn is self._turn and not turn.board_interrupted:
                         yield chunk
             return
+        if turn.request_code:
+            # Only the first step chooses the drawing tool. The next step can speak.
+            turn.request_code = False
+            if turn is self._turn and not turn.board_interrupted and not turn.board_used:
+                if any(tool.id == "show" for tool in tools) and (
+                    model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto")
+                ):
+                    logger.info("code board selected", extra={"turn": TURN.get()})
+                    model_settings = ModelSettings(
+                        tool_choice={"type": "function", "function": {"name": "show"}}
+                    )
         # Read by the model's client as the request is laid out (``providers``),
         # with the instructions as they are now.
         REQUEST.set(prompt)
