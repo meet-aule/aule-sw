@@ -239,7 +239,8 @@ pub struct Start {
 
 /// The engine's shortest and longest session (SES-01: 30 minutes to an hour
 /// and a half). The platform's length is brought inside them.
-const ENGINE_MINUTES: std::ops::RangeInclusive<u32> = 30..=90;
+pub(crate) const MAX_SESSION_MINUTES: u32 = 90;
+const ENGINE_MINUTES: std::ops::RangeInclusive<u32> = 30..=MAX_SESSION_MINUTES;
 
 /// The engine's settings with its session as long as the platform's. The
 /// engine closes at its longest session and gives a break at 30 and 60

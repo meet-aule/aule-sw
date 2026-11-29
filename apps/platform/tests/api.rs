@@ -227,6 +227,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         }),
         agent_name: "aule-tutor".into(),
         session_minutes: 20,
+        agent_max_minutes: None,
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
