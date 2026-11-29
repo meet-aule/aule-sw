@@ -21,7 +21,7 @@ function gardenOps({ width, height }) {
 }
 
 export function gardenBoard($, language, changed) {
-  const panel = $("garden"), toggle = $("garden-toggle"), slider = $("garden-width");
+  const panel = $("garden"), slider = $("garden-width");
   const draw = widgetPlayer($("garden-layer"), gardenOps);
   let fence = 20, prediction = null;
   const choose = (es, en) => language() === "en" ? en : es;
@@ -68,14 +68,12 @@ export function gardenBoard($, language, changed) {
     changed();
   }
   function close() {
+    if (panel.hidden) return;
     panel.hidden = true;
     prediction = null;
     fence = 20;
     slider.value = 2;
     for (const id of ["garden-feedback", "garden-size", "garden-task", "garden-question"]) $(id).textContent = "";
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.dataset.i18n = "session.garden_open";
-    toggle.textContent = choose("Abrir pizarra · Huerto", "Open board · Garden");
     $("garden-options").replaceChildren();
     changed();
   }
@@ -86,16 +84,13 @@ export function gardenBoard($, language, changed) {
     slider.value = 2;
     render();
   }
-  toggle.onclick = () => {
-    if (!panel.hidden) { close(); return; }
+  function open(title) {
+    $("garden-title").textContent = title || choose("Diseña el huerto del cole", "Design the school garden");
+    if (!panel.hidden) return;
     panel.hidden = false;
-    toggle.setAttribute("aria-expanded", "true");
-    toggle.dataset.i18n = "session.garden_close";
-    toggle.textContent = choose("Cerrar pizarra del huerto", "Close garden board");
     start(20);
-    slider.focus();
-  };
+  }
   slider.oninput = () => { prediction = null; render(); };
   $("garden-next").onclick = () => { start(fence === 20 ? 24 : 20); slider.focus(); };
-  return { scene, close };
+  return { scene, open, close };
 }

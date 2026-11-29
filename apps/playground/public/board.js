@@ -76,11 +76,12 @@ export class Board {
   handle(message) {
     this.enable();
     if (message.read === true) return { view: this.view() };
-    if (this.activity() || !this.visible() || !this.canApply() || message.expect !== this.revision) return { applied: false, view: this.view() };
+    if (!this.visible() || !this.canApply() || message.expect !== this.revision) return { applied: false, view: this.view() };
     if (message.replace) {
       this.display(message.replace);
       return { applied: true, view: this.view() };
     }
+    if (this.activity() && message.keepPoint) return { applied: false, view: this.view() };
     const scene = message.scene;
     const visual = visualOf(scene, message.keepPoint ? this.visual : null);
     const point = message.keepPoint ? this.point : null;

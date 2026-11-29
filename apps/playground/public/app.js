@@ -749,6 +749,7 @@ function presentCard(card) {
  * shows Aule again.
  */
 function boardToCard(card) {
+  garden.close();
   progressiveBoard?.reset();
   $("board").hidden = true;
   boardShows = null;
@@ -923,9 +924,16 @@ function draw(visual) {
 }
 
 function paintBoard(visual, options) {
-  const element = $("board");
+  const element = $("board-drawing");
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset.part : null;
-  element.innerHTML = renderVisual(visual, options);
+  if (visual.kind === "garden") {
+    element.replaceChildren();
+    garden.open(visual.title);
+  } else {
+    const drawing = renderVisual(visual, options);
+    garden.close();
+    element.innerHTML = drawing;
+  }
   if (options) {
     const hint = document.createElement("figcaption");
     hint.textContent = words("board_hint", options.language);
@@ -2022,7 +2030,7 @@ function teardown({ quiet = false } = {}) {
   leaving.disconnect();
   forgetVoice();
   $("audio").replaceChildren();
-  $("board").replaceChildren();
+  $("board-drawing").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
   lastExercise = null;

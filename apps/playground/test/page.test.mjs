@@ -1275,7 +1275,8 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   const at = (id) => stage.indexOf(`id="${id}"`);
   assert.ok(at("tutor") > 0 && at("tutor") < at("board") && at("board") < at("camera-view"), "face, board, camera");
   assert.ok(at("camera") > at("camera-view"), "the video is in the camera's view");
-  assert.match(stage, /<figure id="board" class="board" hidden aria-live="polite"><\/figure>/, "no device class in the markup");
+  assert.match(stage, /<figure id="board" class="board" hidden aria-live="polite">[^]*?<section id="garden" hidden[^]*?<\/figure>/, "the garden is content of the session board");
+  assert.doesNotMatch(session, /id="garden-toggle"/);
   assert.match(stage, /<div class="camera-view" id="camera-view" hidden>/);
   assert.match(stage, /<p id="tutor-state" class="tile-state" role="status">/);
   // The camera tile, its sentence, the empty board's sentence and the ink sentence are gone.
