@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -133,12 +133,18 @@ test("without the right version a file is checked every time, and a match is a 3
 });
 
 test("every first-party module dependency is served at one fingerprinted address", async () => {
-  const html = await (await fetch(`${base}/`)).text();
-  const pending = [...html.matchAll(/<script[^>]*type="module"[^>]*src="([^"]+)"/g)].map(([, path]) => path!);
+  const pending: URL[] = [];
+  for (const page of ["/", "/docs", "/resources"]) {
+    const response = await fetch(base + page);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    for (const [, path] of html.matchAll(/<script[^>]*type="module"[^>]*src="([^"]+)"/g)) {
+      pending.push(new URL(path!, response.url));
+    }
+  }
   const visited = new Map<string, string>();
   while (pending.length) {
-    const path = pending.pop()!;
-    const url = new URL(path, `${base}/`);
+    const url = pending.pop()!;
     const hash = url.searchParams.get("v");
     assert.match(hash ?? "", /^[0-9a-f]{12}$/, `${url.pathname} has a fingerprint`);
     if (visited.has(url.pathname)) {
@@ -149,13 +155,17 @@ test("every first-party module dependency is served at one fingerprinted address
     const response = await fetch(url);
     assert.equal(response.status, 200, url.pathname);
     assert.match(response.headers.get("content-type") ?? "", /javascript/);
+    assert.equal(response.headers.get("cache-control"), YEAR, url.pathname);
     const body = await response.text();
     assert.equal(fingerprint(Buffer.from(body)), hash, url.pathname);
-    for (const [, dependency] of body.matchAll(/\bfrom\s+"(\.\/[^"\s]+\.js(?:\?[^"\s]*)?)"/g)) {
-      pending.push(dependency!);
+    for (const [, dependency] of body.matchAll(/\b(?:from|import)\s+["'](\.\.?\/[^"'\s]+\.js(?:\?[^"'\s]*)?)["']/g)) {
+      pending.push(new URL(dependency!, url));
     }
   }
   assert.ok(visited.has(new URL(`${base}/reviews.js`).pathname), "the summaries screen is reachable from the page");
+  for (const file of await readdir(new URL("../public/words/", import.meta.url))) {
+    assert.ok(visited.has(new URL(`${base}/words/${file}`).pathname), `${file} is reachable from the page`);
+  }
 });
 
 test("a page is never kept, not even asked for at its own hash", async () => {
