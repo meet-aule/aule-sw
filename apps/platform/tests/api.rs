@@ -871,6 +871,66 @@ async fn a_plan_written_ahead_serves_the_session_that_asks_for_the_same(pool: Pg
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_cached_plan_keeps_the_checked_attempt_seen_when_it_was_written(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    app.admin(
+        Method::PUT,
+        "/v1/skills",
+        Some(
+            json!({ "skills": [{ "id": "fractions.add", "subject": "math", "name": "Suma de fracciones" }] }),
+        ),
+    )
+    .await;
+    let objective = fractions("homework");
+    hold_session(&app, &child, &objective).await;
+    let (previous_session, kept): (uuid::Uuid, Value) =
+        sqlx::query_as("select session_id, next_brief from session_reviews where next_brief is not null")
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        kept["brief"]["recommendations"]["fractions.add"],
+        json!({ "reason": "asked" }),
+        "a model's review of the session supplies no checked answer"
+    );
+
+    let checked_attempt = || {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "insert into attempts (id, child_id, session_id, skill_id, correct, credit, source, at)
+         values (gen_random_uuid(), $1::uuid, $2, 'fractions.add', false, 0, 'tutor', now()) returning id",
+        )
+        .bind(&child)
+        .bind(previous_session)
+        .fetch_one(&app.state.pool)
+    };
+    let first = checked_attempt().await.unwrap();
+    aule_platform::sessions::plan_ahead(&app.state, previous_session).await.unwrap();
+    let later = checked_attempt().await.unwrap();
+    let before = briefs_asked(&app);
+    hold_session(&app, &child, &objective).await;
+    assert_eq!(briefs_asked(&app), before + 1, "only the following plan was written again");
+
+    let (session, served, next): (uuid::Uuid, Value, Value) = sqlx::query_as(
+        "select b.session_id, b.brief, r.next_brief from session_briefs b
+         join session_reviews r using (session_id) where b.session_id <> $1",
+    )
+    .bind(previous_session)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        served["recommendations"]["fractions.add"],
+        json!({ "reason": "asked", "latest_verified_attempt_id": first })
+    );
+    assert_eq!(next["brief"]["recommendations"]["fractions.add"]["latest_verified_attempt_id"], json!(later));
+    let (_, view) = app.admin(Method::GET, &format!("/v1/sessions/{session}/supervisor"), None).await;
+    assert_eq!(view["brief"]["skills"][0]["skill_id"], "fractions.add");
+    assert!(view["brief"].get("recommendations").is_none());
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;

@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use crate::entity::{child, session_review};
 use crate::families::current_consent;
-use crate::supervisor::Brief;
+use crate::supervisor::StoredBrief;
 
 /// Days a kept plan may wait for its session. The learner model's numbers
 /// move with the days, and after this long the plan is better written again.
@@ -38,17 +38,17 @@ const DAYS: i64 = 7;
 #[derive(Serialize, Deserialize)]
 struct Kept {
     key: String,
-    brief: Brief,
+    brief: StoredBrief,
     written_at: DateTime<Utc>,
 }
 
 /// The plan kept for the child, if it answers the question with this key.
-pub async fn find(
+pub(crate) async fn find(
     db: &DatabaseConnection,
     child_id: Uuid,
     key: &str,
     now: DateTime<Utc>,
-) -> Result<Option<Brief>, DbErr> {
+) -> Result<Option<StoredBrief>, DbErr> {
     let kept: Option<Value> = session_review::Entity::find()
         .filter(session_review::Column::ChildId.eq(child_id))
         .filter(session_review::Column::NextBrief.is_not_null())
@@ -71,12 +71,12 @@ pub async fn find(
 /// write it: the plan is kept only if that is still what the guardian allows.
 /// The check is made under the child's lock, as memory writes are, so taking
 /// the consent back either removes the plan or stops it from being kept.
-pub async fn keep(
+pub(crate) async fn keep(
     db: &DatabaseConnection,
     child_id: Uuid,
     session_id: Uuid,
     key: String,
-    brief: Brief,
+    brief: StoredBrief,
     with_memory: bool,
     now: DateTime<Utc>,
 ) -> Result<(), DbErr> {
