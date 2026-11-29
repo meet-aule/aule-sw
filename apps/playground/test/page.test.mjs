@@ -911,6 +911,18 @@ test("the small print says that continuing is with Aule's privacy policy known, 
   assert.match(html, /<a class="link" href="https:\/\/meetaule\.com\/legal\/privacy" target="_blank" rel="noopener" data-i18n="consent\.privacy">Política de privacidad<\/a>/);
 });
 
+test("family and student greetings use the landing's handwriting and the footer contains only navigation", () => {
+  assert.match(html, /class="question-step greeting" id="hello"/);
+  assert.match(html, /class="ink-text greeting" id="a04-hello"/);
+  assert.match(css, /\.question \.greeting,\s*\.purpose-heading \.greeting,\s*\.entry \.question-step \{\s*font: 600 22px\/1\.3 var\(--hand\)/);
+  for (const page of [html, ...Object.values(guides)]) {
+    const footer = page.match(/<footer class="site-footer">([\s\S]*?)<\/footer>/)?.[1];
+    assert.ok(footer);
+    assert.doesNotMatch(footer, /mailto:|admin@meetaule\.com/);
+    assert.match(footer, /libro-de-reclamaciones/);
+  }
+});
+
 test("the entry's type is the brand site's: its eyebrow in handwriting, its serif statement, its button's Inter", () => {
   const rule = (selector) => rules(css).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
   assert.match(css, /--hand: "Caveat", var\(--sans\);/);
@@ -1045,7 +1057,7 @@ test("a child's screen says one short sentence an element, and what only an adul
   assert.ok(a05.indexOf('id="check-status"') < a05.indexOf('id="check-help"') && a05.indexOf('id="check-help"') < a05.indexOf('id="mic-retry"'));
   assert.match(bodyOf(scripts["app.js"], "showCheck"), /writeWords\(\$\("check-help"\), micTrouble \? `\$\{micTrouble\}_help` : ""\);/);
   // A04's title is César's question again, with the greeting over it; A04 · Detalles' note and the card's are one sentence.
-  assert.match(html, /<p class="ink-text" id="a04-hello"><\/p>\s*<h2 class="ink-title" id="a04-title" tabindex="-1">¿Qué hacemos hoy\?<\/h2>/);
+  assert.match(html, /<p class="ink-text greeting" id="a04-hello"><\/p>\s*<h2 class="ink-title" id="a04-title" tabindex="-1">¿Qué hacemos hoy\?<\/h2>/);
   assert.match(html, /id="subject-note" hidden>Aquí Aule te ayuda con lo que traigas\.<\/p>/);
   assert.match(html, /<p class="note" data-i18n="session\.answer_also">También puedes decirlo o mostrar tu cuaderno\.<\/p>/);
 });
