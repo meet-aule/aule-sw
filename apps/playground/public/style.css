@@ -1602,8 +1602,10 @@ html[data-screen="p03"] .entry-picture.ready {
   --menu-paper: #e8e6dc;
   --menu-ink: #30302e;
   --menu-active: #141413;
+  --menu-width: min(248px, calc(100vw - 48px));
   position: relative;
 }
+.home-menu:has(.account[open]) { --menu-width: min(360px, calc(100vw - 48px)); }
 #home-menu-toggle {
   display: grid;
   place-items: center;
@@ -1640,7 +1642,7 @@ html[data-screen="p03"] .entry-picture.ready {
   z-index: 4;
   top: 100%;
   right: 0;
-  width: min(248px, calc(100vw - 48px));
+  width: var(--menu-width);
   height: 13px;
 }
 .home-menu-panel {
@@ -1650,7 +1652,7 @@ html[data-screen="p03"] .entry-picture.ready {
   z-index: 5;
   top: calc(100% + 12px);
   right: 0;
-  width: min(248px, calc(100vw - 48px));
+  width: var(--menu-width);
   max-height: calc(100vh - var(--notice-room) - 100px);
   max-height: calc(100dvh - var(--notice-room) - 100px);
   overflow-y: auto;
@@ -1661,7 +1663,6 @@ html[data-screen="p03"] .entry-picture.ready {
   border-radius: 16px;
   background: var(--menu-paper);
 }
-.home-menu-panel:has(.account[open]) { width: min(360px, calc(100vw - 48px)); }
 .home-menu-group { display: grid; gap: 4px; }
 .home-menu-group > .link,
 .home-menu-panel summary.link {
@@ -2466,10 +2467,6 @@ html[data-screen="a04"] body { min-height: 100dvh; color: #482e25; background: v
 
 .round-toggle.round-88 {
   --size: 88px;
-}
-
-.round-toggle.round-64 {
-  --size: 64px;
 }
 
 .round-text {

@@ -3,6 +3,7 @@
 // module cycle, motion for those who asked for less) is checked here.
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
+import { posix, sep } from "node:path";
 import { test } from "node:test";
 
 import es from "../public/words/es.js";
@@ -14,7 +15,9 @@ const read = (name) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const guides = { es: await read("guia.html"), en: await read("guide.html") };
-const ownScripts = ["app.js", "students.js", "signin.js", "steps.js", "screens.js", "onboarding.js", "home.js", "practice-intent.js", "teaching-resources.js", "session-messages.js", "first-steps.js", "summaries.js", "reviews.js", "visuals.js", "garden.js", "widget-player.js", "board.js", "choices.js", "cuy.js", "pixels.js", "i18n.js", "language.js", "words/es.js", "words/en.js"];
+const ownScripts = (await readdir(pub, { recursive: true }))
+  .filter((name) => name.endsWith(".js"))
+  .map((name) => name.split(sep).join("/"));
 const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await read(name)])));
 
 /** The body of every block that starts with `opening`, braces and all. */
@@ -105,7 +108,10 @@ test("no inline script and no style attribute in the page, so the policy stays s
 
 test("the page's own modules import each other without a cycle, as the plan draws them", () => {
   const graph = Object.fromEntries(
-    Object.entries(scripts).map(([name, text]) => [name, [...text.matchAll(/\bfrom\s+"\.\/([\w/-]+\.js)"/g)].map(([, dep]) => dep)]),
+    Object.entries(scripts).map(([name, source]) => {
+      const imports = [...source.matchAll(/\b(?:from|import)\s+["'](\.\.?\/[^"'\s]+\.js)["']/g)];
+      return [name, imports.map(([, path]) => posix.join(posix.dirname(name), path))];
+    }),
   );
   // The page's words: one file a language, which i18n.js alone reads; whoever says a word asks it.
   assert.deepEqual(graph["words/es.js"], []);
@@ -127,7 +133,9 @@ test("the page's own modules import each other without a cycle, as the plan draw
   assert.deepEqual([...graph["signin.js"]].sort(), ["i18n.js", "screens.js", "steps.js", "students.js"]);
   // The name screen hands the browser to the child as the home does (home.js handOff).
   assert.deepEqual([...graph["onboarding.js"]].sort(), ["home.js", "i18n.js", "screens.js", "steps.js", "students.js"]);
-  assert.deepEqual([...graph["home.js"]].sort(), ["first-steps.js", "i18n.js", "practice-intent.js", "reviews.js", "screens.js", "steps.js", "students.js", "summaries.js"]);
+  assert.deepEqual(graph["home-menu.js"], []);
+  assert.deepEqual([...graph["billing.js"]].sort(), ["i18n.js", "screens.js", "students.js"]);
+  assert.deepEqual([...graph["home.js"]].sort(), ["billing.js", "first-steps.js", "home-menu.js", "i18n.js", "practice-intent.js", "reviews.js", "screens.js", "steps.js", "students.js", "summaries.js"]);
   assert.deepEqual(graph["practice-intent.js"], ["teaching-resources.js"]);
   // Aule's face, the cuy and its pixels, is data and arithmetic: the session's page is all that takes them.
   assert.deepEqual(graph["cuy.js"], []);
@@ -142,7 +150,8 @@ test("the page's own modules import each other without a cycle, as the plan draw
     assert.ok(!visiting.has(name), `a cycle: ${[...path, name].join(" → ")}`);
     if (done.has(name)) return;
     visiting.add(name);
-    for (const dep of graph[name] ?? []) walk(dep, [...path, name]);
+    assert.ok(Object.hasOwn(graph, name), `missing module: ${[...path, name].join(" → ")}`);
+    for (const dep of graph[name]) walk(dep, [...path, name]);
     visiting.delete(name);
     done.add(name);
   };
@@ -368,7 +377,8 @@ test("the family guide is a page of its own, in Spanish and in English, with the
     assert.doesNotMatch(page, /<script\b/, lang);
     assert.doesNotMatch(page, /\sstyle="|\son[a-z]+="/, lang);
     assert.match(page, /href="https:\/\/meetaule\.com\/legal\/privacy"/, `${lang} links the privacy policy`);
-    assert.match(page, /href="mailto:admin@meetaule\.com"/, lang);
+    const afterTrial = page.match(/<section id="(?:seguir|continue)"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(afterTrial, /href="mailto:admin@meetaule\.com"/, lang);
     assert.match(page, /class="primary" href="\.\/"/, `${lang} leads into Aule`);
   }
   assert.match(guides.es, /href="guide" hreflang="en"/);
@@ -403,15 +413,24 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
     "S/59 al mes",
     "3 sesiones cada 7 días",
     "7 días gratis desde la primera sesión, una sesión al día, sin tarjeta",
-    "escríbenos a admin@meetaule.com y te activamos el plan",
-    "Todavía no se puede pagar desde la app",
+    "abre «Mi plan y mis pagos» para ver tus opciones",
+    "Si aparece «Continuar a Mercado Pago»",
     "Un lugar tranquilo",
     "Audífonos, si quieres: son opcionales",
   ]) {
     assert.ok(es.includes(words), words);
   }
   const en = text(guides.en);
-  for (const words of ["The Aule plan", "S/59 a month", "3 sessions in any 7 days", "7 days free from the first session", "admin@meetaule.com", "A quiet place", "Headphones, if you like"]) {
+  for (const words of [
+    "The Aule plan",
+    "S/59 a month",
+    "3 sessions in any 7 days",
+    "7 days free from the first session",
+    "select “My plan and payments”",
+    "If you see “Continue to Mercado Pago”",
+    "A quiet place",
+    "Headphones, if you like",
+  ]) {
     assert.ok(en.includes(words), words);
   }
   // Privacy says what Aule itself does with the audio and the video; the
@@ -430,7 +449,12 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   const app = scripts["app.js"];
   assert.match(bodyOf(app, "startError"), /if \(body\.error === "plan_limit"\) return PLAN_LIMITS\.includes\(body\.reason\) \? t\(`plan\.limit_\$\{body\.reason\}`\) : undefined;/);
-  assert.equal(es.plan.limit_trial_over, "Tu prueba gratis de 7 días terminó. Para seguir, escríbenos a admin@meetaule.com y te activamos el plan Aule.");
+  for (const words of [es, en]) {
+    assert.match(words.plan.limit_trial_over, /7[ -]/);
+    assert.ok(words.plan.limit_trial_over.includes(words.billing.title));
+    assert.ok(words.billing.unavailable.includes(words.docs.families));
+    assert.ok(words.billing.unavailable.includes(words.home.docs));
+  }
   assert.match(es.plan.limit_week_used, /^Ya usaste las sesiones del plan Aule de estos 7 días\./);
   for (const words of [es, en]) assert.doesNotMatch(Object.values(words.plan).join(" "), /Suscríbete|suscribirte|por semana|[Ss]ubscri|per week/);
   const notice = html.match(/<div id="cookies"[\s\S]*?<\/div>/)?.[0] ?? "";

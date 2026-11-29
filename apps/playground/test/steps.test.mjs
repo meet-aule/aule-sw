@@ -175,7 +175,7 @@ test("the plan line says the plan in its own words: «el plan Aule», S/59 al me
     text: "Tu prueba: 7 días gratis desde la primera sesión, una sesión al día, sin tarjeta.",
     open: true,
   });
-  // Paid or activated by the team after writing in, it is the same plan: nobody can pay in the app yet.
+  // Paid subscriptions and access granted by the team have the same rolling allowance.
   for (const kind of ["paid", "granted"]) {
     const line = planLine({ plan: kind, ends_at: "2026-12-20T12:00:00Z", left: 2, allowed: 3, price }, "es", now);
     assert.equal(line.open, true);
@@ -185,9 +185,8 @@ test("the plan line says the plan in its own words: «el plan Aule», S/59 al me
   const used = planLine({ plan: "granted", ends_at: "2026-12-20T12:00:00Z", left: 0, allowed: 3, price }, "es", now);
   assert.equal(used.open, false);
   assert.match(used.text, /ya usaste las 3 sesiones de estos 7 días; cada una vuelve a los 7 días de usarla\.$/);
-  // After the trial: how to go on, the way it works today.
   assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, price }, "es", now), {
-    text: "Tu prueba gratis terminó. Para seguir, escríbenos a admin@meetaule.com y te activamos el plan Aule: S/59 al mes, 3 sesiones cada 7 días. Todavía no se puede pagar desde la app.",
+    text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
     open: false,
   });
   assert.doesNotMatch(planLine({ plan: "none", left: 0 }).text, /suscrib|por semana|pronto/i);

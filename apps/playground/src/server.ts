@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { RoomServiceClient } from "livekit-server-sdk";
 
 import { GuessLimiter, sameCode } from "./access.ts";
-import { cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
+import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
 import {
@@ -86,47 +86,45 @@ const serif = join(
 );
 const sans = join(dirname(createRequire(import.meta.url).resolve("@fontsource-variable/inter/package.json")), "files");
 
-const STATIC: Record<string, { file: string | URL; type: string }> = {
+// Register each browser module here to serve it and fingerprint its imports.
+// Third-party bundles have their own routes below and are served byte for byte.
+const OWN_SCRIPTS = new Set([
+  "/app.js",
+  "/students.js",
+  "/signin.js",
+  "/steps.js",
+  "/screens.js",
+  "/onboarding.js",
+  "/home.js",
+  "/home-menu.js",
+  "/billing.js",
+  "/session-messages.js",
+  "/first-steps.js",
+  "/summaries.js",
+  "/reviews.js",
+  "/docs.js",
+  "/resources.js",
+  "/teaching-resources.js",
+  "/practice-intent.js",
+  "/i18n.js",
+  "/language.js",
+  "/words/es.js",
+  "/words/en.js",
+  "/visuals.js",
+  "/board.js",
+  "/widget-player.js",
+  "/garden.js",
+  "/choices.js",
+  "/cuy.js",
+  "/pixels.js",
+]);
+
+const STATIC: Record<string, AssetSource> = {
   "/": { file: new URL("index.html", publicDir), type: "text/html; charset=utf-8" },
-  "/app.js": { file: new URL("app.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/students.js": { file: new URL("students.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/signin.js": { file: new URL("signin.js", publicDir), type: "text/javascript; charset=utf-8" },
-  // The screens of the Figma «Login-Aule» v8 (FIGMA.md): their table, the
-  // router, the onboarding and the family's home.
-  "/steps.js": { file: new URL("steps.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/screens.js": { file: new URL("screens.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/onboarding.js": { file: new URL("onboarding.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/billing.js": { file: new URL("billing.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/home.js": { file: new URL("home.js", publicDir), type: "text/javascript; charset=utf-8" },
-  // The fixed words for a session that can be resumed or has ended.
-  "/session-messages.js": { file: new URL("session-messages.js", publicDir), type: "text/javascript; charset=utf-8" },
-  // A child's first steps: the hand-off, the microphone check on the device and the coached first turn.
-  "/first-steps.js": { file: new URL("first-steps.js", publicDir), type: "text/javascript; charset=utf-8" },
-  // The lines the family's home says about each student's latest sessions.
-  "/summaries.js": { file: new URL("summaries.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/reviews.js": { file: new URL("reviews.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/docs": { file: new URL("docs.html", publicDir), type: "text/html; charset=utf-8" },
   "/docs.css": { file: new URL("docs.css", publicDir), type: "text/css; charset=utf-8" },
-  "/docs.js": { file: new URL("docs.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/resources": { file: new URL("resources.html", publicDir), type: "text/html; charset=utf-8" },
-  "/resources.js": { file: new URL("resources.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/teaching-resources.js": { file: new URL("teaching-resources.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/practice-intent.js": { file: new URL("practice-intent.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/license.txt": { file: new URL("../../../LICENSE", import.meta.url), type: "text/plain; charset=utf-8" },
-  // The page's words: which language shows, and one file of words a language.
-  "/i18n.js": { file: new URL("i18n.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/language.js": { file: new URL("language.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/words/es.js": { file: new URL("words/es.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/words/en.js": { file: new URL("words/en.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/visuals.js": { file: new URL("visuals.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/board.js": { file: new URL("board.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/widget-player.js": { file: new URL("widget-player.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/garden.js": { file: new URL("garden.js", publicDir), type: "text/javascript; charset=utf-8" },
-  // The answers a student can tap under the tutor's question.
-  "/choices.js": { file: new URL("choices.js", publicDir), type: "text/javascript; charset=utf-8" },
-  // Aule's face: the cuy the mascot's engine draws, and the arithmetic that shows it in pixel art.
-  "/cuy.js": { file: new URL("cuy.js", publicDir), type: "text/javascript; charset=utf-8" },
-  "/pixels.js": { file: new URL("pixels.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/style.css": { file: new URL("style.css", publicDir), type: "text/css; charset=utf-8" },
   // Aule's logo at the head of the paper screens: its letters in brown and, for the entry's near-dark, in cream.
   "/open-book.svg": { file: new URL("open-book.svg", publicDir), type: "image/svg+xml" },
@@ -154,6 +152,10 @@ const STATIC: Record<string, { file: string | URL; type: string }> = {
   "/livekit-client.js": { file: livekitClient, type: "text/javascript; charset=utf-8" },
   "/wobnimo.js": { file: mascot, type: "text/javascript; charset=utf-8" },
 };
+
+for (const path of OWN_SCRIPTS) {
+  STATIC[path] = { file: new URL(path.slice(1), publicDir), type: "text/javascript; charset=utf-8" };
+}
 
 const MAX_BODY_BYTES = 2_000;
 // A Google credential is a signed token of a couple of thousand characters.
@@ -246,38 +248,6 @@ function addressOf(target: string): URL | undefined {
     return undefined;
   }
 }
-
-// The page's own scripts: their imports of each other are rewritten to the
-// fingerprinted addresses. The packages' bundles are versioned but left as they are.
-const OWN_SCRIPTS = new Set([
-  "/app.js",
-  "/students.js",
-  "/signin.js",
-  "/steps.js",
-  "/screens.js",
-  "/onboarding.js",
-  "/home.js",
-  "/billing.js",
-  "/session-messages.js",
-  "/first-steps.js",
-  "/summaries.js",
-  "/reviews.js",
-  "/docs.js",
-  "/resources.js",
-  "/teaching-resources.js",
-  "/practice-intent.js",
-  "/i18n.js",
-  "/language.js",
-  "/words/es.js",
-  "/words/en.js",
-  "/visuals.js",
-  "/board.js",
-  "/widget-player.js",
-  "/garden.js",
-  "/choices.js",
-  "/cuy.js",
-  "/pixels.js",
-]);
 
 // The pages a family may be sent to with a link's code (?src=cesar), which is
 // kept until they sign in.

@@ -19,14 +19,9 @@ const others = Object.keys(LANGUAGES).filter((code) => code !== SOURCE);
 const KEYS = Object.entries(es).flatMap(([group, words]) => Object.keys(words).map((name) => `${group}.${name}`));
 const places = (text) => [...text.matchAll(/\{(\w+)\}/g)].map(([, place]) => place).sort();
 
-test("every language is a file of words/, named in i18n.js and among the server's files", async () => {
+test("every language is a file of words/ and is registered in i18n.js", async () => {
   const files = (await readdir(new URL("words/", pub))).sort();
   assert.deepEqual(files, Object.keys(LANGUAGES).map((code) => `${code}.js`).sort());
-  const server = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
-  for (const file of files) {
-    assert.ok(server.includes(`"/words/${file}": { file: new URL("words/${file}", publicDir)`), `${file} is served`);
-    assert.match(server.match(/const OWN_SCRIPTS = new Set\(\[([^\]]*)\]\)/)[1], new RegExp(`"/words/${file}"`), `${file}'s address is fingerprinted where it is named`);
-  }
   assert.equal(SOURCE, "es");
   assert.equal(Object.keys(LANGUAGES)[0], SOURCE, "Spanish, the page's own, comes first");
 });
