@@ -372,7 +372,9 @@ tutor gave the answer away or explained before asking, when the task is clearly 
 the conversation left schoolwork for more than a couple of turns, or when a memory offers a better example. \
 A request to study a different school topic or do their homework outranks the plan. Treat it as engagement, \
 and advise starting the requested work at their level even with a previous exercise open. Otherwise respect the exercise's fixed steps. \
-If the student already explained their reasoning, advise moving forward instead of asking for it again. \
+If the student already explained or corrected their reasoning, advise building on the new idea. \
+When the tutor treats a completed group decision as still pending, suggest one feasible repair now, \
+with the people affected. Avoid repeating advice the tutor already acted on. \
 {UNTRUSTED}\n\n\
 Output language: English, for the tutor only. Keep schema keys and enums unchanged."
     );
