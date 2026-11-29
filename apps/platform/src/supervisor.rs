@@ -333,8 +333,9 @@ fn guidance_schema() -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["text", "signals"],
+        "required": ["adjustment_needed", "text", "signals"],
         "properties": {
+            "adjustment_needed": { "type": "boolean", "description": "True if the latest tutor move needs changing, including asking what should have happened before a decision the learner says is final, or reopening a choice the learner already revised. False when a concrete repair is already offered and only endorsement remains." },
             "text": { "type": "string", "description": "At most two short sentences for the tutor, or an empty string when nothing should change." },
             "signals": {
                 "type": "object",
@@ -372,7 +373,10 @@ tutor gave the answer away or explained before asking, when the task is clearly 
 the conversation left schoolwork for more than a couple of turns, or when a memory offers a better example. \
 A request to study a different school topic or do their homework outranks the plan. Treat it as engagement, \
 and advise starting the requested work at their level even with a previous exercise open. Otherwise respect the exercise's fixed steps. \
-If the student already explained their reasoning, advise moving forward instead of asking for it again. \
+If the student already explained or corrected their reasoning, advise building on the new idea. \
+When the tutor treats a completed group decision as still pending, suggest one feasible repair now, \
+with the people affected. If the tutor already offered a feasible repair and named who can act, \
+leave text empty unless another issue needs intervention. \
 {UNTRUSTED}\n\n\
 Output language: English, for the tutor only. Keep schema keys and enums unchanged."
     );
@@ -395,8 +399,12 @@ Output language: English, for the tutor only. Keep schema keys and enums unchang
             max_tokens: 1500,
         })
         .await?;
+    let needs_change = answer["adjustment_needed"].as_bool().unwrap_or(true);
     let guidance: Guidance = serde_json::from_value(answer).map_err(|_| LlmError::NoAnswer)?;
-    Ok(Guidance { text: cut(&guidance.text, 400), signals: guidance.signals })
+    Ok(Guidance {
+        text: if needs_change { cut(&guidance.text, 400) } else { String::new() },
+        signals: guidance.signals,
+    })
 }
 
 // --- after: the review -------------------------------------------------------------
@@ -776,6 +784,16 @@ pub mod tests {
         ));
         assert!(asked[0].2.contains("turn 29") && asked[0].2.contains("turn 18"));
         assert!(!asked[0].2.contains("turn 17"));
+    }
+
+    #[tokio::test]
+    async fn an_endorsement_keeps_its_signals_without_interrupting_the_tutor() {
+        let llm = FakeLlm::replying(json!({
+            "adjustment_needed": false, "text": "Keep doing that.", "signals": { "ready_for_more": true }
+        }));
+        let guidance = watch(&llm, &Brief::default(), &turns(2), &[], None).await.unwrap();
+        assert!(guidance.is_empty());
+        assert!(guidance.signals.ready_for_more);
     }
 
     #[tokio::test]
