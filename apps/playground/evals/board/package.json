@@ -1,0 +1,11 @@
+{
+  "name": "@aule/board-eval",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  },
+  "scripts": {
+    "test": "node --test cases.test.mjs"
+  }
+}
