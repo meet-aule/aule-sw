@@ -973,6 +973,7 @@ fn only_what_the_bank_covers_is_run_by_the_engine() {
         "infracciones de tránsito",
         "Geometría, no quiero trabajar con fracciones",
         "Todo excepto la fracción",
+        "Quiero álgebra, no las fracciones",
     ] {
         assert_eq!(goal(Some(&objective("explore", math.clone(), json!(topic))), "es"), None, "{topic}");
     }

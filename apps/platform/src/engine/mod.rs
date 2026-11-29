@@ -150,7 +150,17 @@ fn requests_bank_topic(topic: &str, bank_topic: &str) -> bool {
                 || (previous == "no"
                     && matches!(
                         word,
-                        "quiero" | "queremos" | "uses" | "usar" | "incluir" | "estudiar" | "practicar"
+                        "quiero"
+                            | "queremos"
+                            | "uses"
+                            | "usar"
+                            | "incluir"
+                            | "estudiar"
+                            | "practicar"
+                            | "las"
+                            | "la"
+                            | "con"
+                            | "sobre"
                     ));
             previous = word;
         }

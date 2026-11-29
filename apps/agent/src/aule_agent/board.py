@@ -109,10 +109,18 @@ PIZZA_PARTITION = re.compile(
 
 
 def pizza_partition(text: str) -> int | None:
-    counts = {
-        int(word) if word.isdigit() else SLICE_COUNTS[word]
-        for word in PIZZA_PARTITION.findall(plain(text))
-    }
+    counts = set()
+    for clause in re.split(r"[.!?;:]", plain(text)):
+        for match in PIZZA_PARTITION.finditer(clause):
+            # A rejected example or a choice of partitions is not a drawing instruction.
+            if re.search(
+                r"\b(?:no|nunca|not|never|don't|don’t|without|sin)\b", clause[: match.start()]
+            ):
+                continue
+            if re.match(r"\s+(?:o|or)\b", clause[match.end() :]):
+                return None
+            word = match[1]
+            counts.add(int(word) if word.isdigit() else SLICE_COUNTS[word])
     return counts.pop() if len(counts) == 1 else None
 
 
