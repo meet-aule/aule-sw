@@ -2287,6 +2287,15 @@ async fn only_staff_can_set_primary_pace_and_the_saved_pair_survives_a_restart(p
     }
     assert_eq!(server.admin(Method::GET, path, None).await.1, view(20, 10, 60));
 
+    let (one, two) = tokio::join!(
+        server.call(Method::PUT, path, Some(&team), Some(values(12, 8))),
+        server.call(Method::PUT, path, Some(&team), Some(values(44, 3))),
+    );
+    assert_eq!(one, (StatusCode::OK, view(12, 8, 60)));
+    assert_eq!(two, (StatusCode::OK, view(44, 3, 60)));
+    let latest = server.admin(Method::GET, path, None).await.1;
+    assert!(latest == one.1 || latest == two.1);
+
     for (planned, extra) in [(32, 0), (25, 15), (25, 15)] {
         assert_eq!(
             server.call(Method::PUT, path, Some(&team), Some(values(planned, extra))).await,
