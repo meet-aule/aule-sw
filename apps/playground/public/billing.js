@@ -1,8 +1,9 @@
 // The guardian's billing controls. Provider redirects never stand in for a receipt.
 import { $, call } from "./students.js";
-import { current, getAccount, onAccount, onShow } from "./screens.js";
+import { current, getAccount, onAccount } from "./screens.js";
 import { language, locale, onLanguage, t } from "./i18n.js";
 
+const panel = $("billing-panel");
 let state = null;
 let busy = false;
 let refreshOnOpen = false;
@@ -47,7 +48,7 @@ async function act(action, body = {}) {
   if (busy) return;
   busy = true;
   const request = generation;
-  const buttons = [...$("billing-panel").querySelectorAll("button")];
+  const buttons = [...panel.querySelectorAll("button")];
   buttons.forEach((b) => { b.disabled = true; });
   message("checking");
   try {
@@ -62,8 +63,8 @@ async function act(action, body = {}) {
   } catch { if (request === generation) message("error"); }
   finally { busy = false; buttons.forEach((b) => { b.disabled = false; }); }
 }
-$("billing-panel").addEventListener("toggle", () => {
-  if ($("billing-panel").open) read(refreshOnOpen);
+panel.addEventListener("toggle", () => {
+  if (panel.open) read(refreshOnOpen);
   refreshOnOpen = false;
 });
 $("billing-refresh").addEventListener("click", async () => { await read(true); setTimeout(() => { if (current() === "home") read(); }, 2500); });
@@ -72,25 +73,25 @@ $("billing-subscribe").addEventListener("click", () => {
   act("subscribe", { accept_recurring: true });
 });
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
-onShow("home", () => {
+export function showBilling(openMenu) {
   if (new URLSearchParams(location.search).get("billing") === "return") {
     // The router focuses the home title after showing the screen. Open and
     // focus billing together so that intermediate focus cannot dismiss it.
     queueMicrotask(() => {
       if (current() !== "home") return;
-      $("home-menu").open = true;
-      if (!$("billing-panel").open) {
+      openMenu();
+      if (!panel.open) {
         // The toggle refreshes once; retain the result of that read.
         refreshOnOpen = true;
-        $("billing-panel").open = true;
+        panel.open = true;
       } else {
         read(true);
       }
-      $("billing-panel").querySelector("summary").focus();
+      panel.querySelector("summary").focus();
     });
-  } else if ($("billing-panel").open) {
+  } else if (panel.open) {
     read(true);
   }
-});
-onAccount(() => { if (getAccount().signed_in !== true) { generation++; state = null; $("billing-history").replaceChildren(); $("billing-devices").replaceChildren(); $("billing-consent").checked = false; $("billing-panel").open = false; } });
+}
+onAccount(() => { if (getAccount().signed_in !== true) { generation++; state = null; $("billing-history").replaceChildren(); $("billing-devices").replaceChildren(); $("billing-consent").checked = false; panel.open = false; } });
 onLanguage(draw);

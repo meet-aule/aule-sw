@@ -14,7 +14,7 @@ const read = (name) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const guides = { es: await read("guia.html"), en: await read("guide.html") };
-const ownScripts = ["app.js", "students.js", "signin.js", "steps.js", "screens.js", "onboarding.js", "home.js", "practice-intent.js", "teaching-resources.js", "session-messages.js", "first-steps.js", "summaries.js", "reviews.js", "visuals.js", "garden.js", "widget-player.js", "board.js", "choices.js", "cuy.js", "pixels.js", "i18n.js", "language.js", "words/es.js", "words/en.js"];
+const ownScripts = ["app.js", "students.js", "signin.js", "steps.js", "screens.js", "onboarding.js", "home.js", "billing.js", "home-menu.js", "practice-intent.js", "teaching-resources.js", "session-messages.js", "first-steps.js", "summaries.js", "reviews.js", "visuals.js", "garden.js", "widget-player.js", "board.js", "choices.js", "cuy.js", "pixels.js", "i18n.js", "language.js", "words/es.js", "words/en.js"];
 const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await read(name)])));
 
 /** The body of every block that starts with `opening`, braces and all. */
@@ -127,7 +127,9 @@ test("the page's own modules import each other without a cycle, as the plan draw
   assert.deepEqual([...graph["signin.js"]].sort(), ["i18n.js", "screens.js", "steps.js", "students.js"]);
   // The name screen hands the browser to the child as the home does (home.js handOff).
   assert.deepEqual([...graph["onboarding.js"]].sort(), ["home.js", "i18n.js", "screens.js", "steps.js", "students.js"]);
-  assert.deepEqual([...graph["home.js"]].sort(), ["first-steps.js", "i18n.js", "practice-intent.js", "reviews.js", "screens.js", "steps.js", "students.js", "summaries.js"]);
+  assert.deepEqual(graph["home-menu.js"], []);
+  assert.deepEqual([...graph["billing.js"]].sort(), ["i18n.js", "screens.js", "students.js"]);
+  assert.deepEqual([...graph["home.js"]].sort(), ["billing.js", "first-steps.js", "home-menu.js", "i18n.js", "practice-intent.js", "reviews.js", "screens.js", "steps.js", "students.js", "summaries.js"]);
   assert.deepEqual(graph["practice-intent.js"], ["teaching-resources.js"]);
   // Aule's face, the cuy and its pixels, is data and arithmetic: the session's page is all that takes them.
   assert.deepEqual(graph["cuy.js"], []);

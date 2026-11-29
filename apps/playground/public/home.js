@@ -5,8 +5,8 @@
 // 190:891). The session itself is app.js's; this builds the request it is
 // asked with, and says whether it is the student's first run.
 
-import "./billing.js";
-
+import { showBilling } from "./billing.js";
+import { bindHomeMenu } from "./home-menu.js";
 import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.js";
 import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, planLine } from "./steps.js";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
@@ -186,105 +186,8 @@ function sayLines(item) {
   list.hidden = lines.length === 0;
 }
 
-// The landing's mouse preview can be pinned with a click. Touch and keyboard
-// toggle the same native details; a payment return may also open it directly.
-const homeMenu = $("home-menu");
-const menuToggle = $("home-menu-toggle");
-const menuPanel = homeMenu.querySelector("nav");
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const canHover = matchMedia("(any-hover: hover)");
-let hoverPreview = false;
-let mouseInside = false;
-let leaveTimer;
-let menuAnimation;
-
-function settleMenu(open) {
-  clearTimeout(leaveTimer);
-  menuAnimation?.cancel();
-  menuAnimation = undefined;
-  menuPanel.inert = false;
-  homeMenu.open = open;
-  if (!open) {
-    hoverPreview = false;
-    for (const detail of homeMenu.querySelectorAll("details[open]")) detail.open = false;
-  }
-}
-
-function showMenu(open) {
-  clearTimeout(leaveTimer);
-  // Keep the panel rendered and inert throughout a close. A returning pointer
-  // can reverse that close starting from the currently visible position.
-  if (open === (homeMenu.open && !menuPanel.inert)) return;
-  if (reducedMotion.matches || typeof menuPanel.animate !== "function") {
-    settleMenu(open);
-    return;
-  }
-  const style = getComputedStyle(menuPanel);
-  const from = homeMenu.open ? { opacity: style.opacity, transform: style.transform }
-    : { opacity: 0, transform: "translateY(-6px)" };
-  menuAnimation?.cancel();
-  homeMenu.open = true;
-  menuPanel.inert = !open;
-  menuAnimation = menuPanel.animate([
-    from, { opacity: open ? 1 : 0, transform: open ? "translateY(0)" : "translateY(-6px)" },
-  ], { duration: open ? 480 : 280, easing: "cubic-bezier(0.22, 0.61, 0.36, 1)", fill: "both" });
-  menuAnimation.onfinish = () => settleMenu(open);
-}
-
-homeMenu.addEventListener("pointerenter", (event) => {
-  if (event.pointerType !== "mouse" || !canHover.matches) return;
-  mouseInside = true;
-  clearTimeout(leaveTimer);
-  if (!homeMenu.open || menuPanel.inert) {
-    hoverPreview = true;
-    showMenu(true);
-  }
-});
-homeMenu.addEventListener("pointerleave", (event) => {
-  if (event.pointerType !== "mouse") return;
-  mouseInside = false;
-  if (hoverPreview && !homeMenu.contains(document.activeElement)) leaveTimer = setTimeout(() => showMenu(false), 180);
-});
-menuToggle.addEventListener("click", (event) => {
-  event.preventDefault();
-  const pin = hoverPreview && event.detail > 0;
-  hoverPreview = false;
-  showMenu(pin || !homeMenu.open || menuPanel.inert);
-});
-homeMenu.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
-  const detail = event.target.closest("details[open]");
-  if (!detail || detail === homeMenu) return;
-  event.stopPropagation();
-  event.preventDefault();
-  detail.open = false;
-  detail.querySelector("summary").focus();
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !homeMenu.open || menuPanel.inert) return;
-  event.preventDefault();
-  const returnFocus = mouseInside || homeMenu.contains(document.activeElement);
-  showMenu(false);
-  if (returnFocus) menuToggle.focus();
-});
-homeMenu.addEventListener("click", (event) => {
-  const link = event.target.closest("a[href]");
-  if (!link) return;
-  showMenu(false);
-  if (link.target === "_blank") menuToggle.focus();
-});
-homeMenu.addEventListener("focusout", (event) => {
-  if (!mouseInside && !homeMenu.contains(event.relatedTarget)) showMenu(false);
-});
-function closeOutsideMenu(event) {
-  if (!homeMenu.contains(event.target)) showMenu(false);
-}
-document.addEventListener("pointerdown", closeOutsideMenu);
-document.addEventListener("focusin", closeOutsideMenu);
-reducedMotion.addEventListener("change", () => {
-  if (reducedMotion.matches && menuAnimation) settleMenu(!menuPanel.inert);
-});
-onHide("home", () => { mouseInside = false; settleMenu(false); });
+const menu = bindHomeMenu($("home-menu"));
+onHide("home", menu.reset);
 
 function drawHome() {
   const account = getAccount();
@@ -306,6 +209,7 @@ function drawHome() {
 }
 
 onShow("home", () => {
+  showBilling(menu.open);
   chosen = null;
   offeredSheet = null;
   usingSheet = false;
