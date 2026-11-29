@@ -4161,3 +4161,58 @@ html[data-screen="session-end"] .site-footer a:first-child {
     font-size: 14px;
   }
 }
+
+/* The pre-session check uses a shared rail for controls and a column for all instructions. */
+.screen[data-screen="a05"] {
+  --control: clamp(44px, 7vw, 56px);
+  --gutter: clamp(12px, 3vw, 22px);
+}
+.screen[data-screen="a05"] .ink-frame {
+  max-width: 760px;
+  margin-inline: auto;
+  min-height: auto;
+  padding: clamp(20px, 5vw, 44px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+#a05-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font: 600 clamp(1.75rem, 4vw, 2.5rem)/1.14 var(--serif);
+}
+#a05-title::after {
+  content: "";
+  flex: 0 0 48px;
+  height: 48px;
+  background: url("cuy-read.png") left center / 200% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.screen[data-screen="a05"] .ink-body { gap: 12px; }
+.screen[data-screen="a05"] .ink-text { font: 400 1.125rem/1.5 var(--sans); }
+.screen[data-screen="a05"] .device-rows { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.screen[data-screen="a05"] .device-row,
+.screen[data-screen="a05"] .mic-check {
+  display: grid;
+  grid-template-columns: var(--control) minmax(0, 1fr);
+  gap: 8px var(--gutter);
+  align-items: start;
+}
+.screen[data-screen="a05"] .device-row {
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--line);
+}
+.screen[data-screen="a05"] .round-toggle { --size: var(--control); margin: 0; }
+.screen[data-screen="a05"] .device-says { width: auto; gap: 6px; }
+.screen[data-screen="a05"] .round-text { font: 600 1.125rem/1.4 var(--sans); }
+.screen[data-screen="a05"] :is(.device-note, .level-line, .check-status) {
+  font: 400 1rem/1.5 var(--sans);
+}
+.screen[data-screen="a05"] .level { width: min(100%, 270px); height: 10px; border: 1px solid var(--line); }
+.screen[data-screen="a05"] .level span { background: var(--copper); }
+.screen[data-screen="a05"] .mic-check { grid-column: 1 / -1; margin: 0; align-items: center; }
+.screen[data-screen="a05"] .check-face { width: 36px; height: 36px; justify-self: center; }
+.screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
+.screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
