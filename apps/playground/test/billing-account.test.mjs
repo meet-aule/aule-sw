@@ -1,0 +1,155 @@
+// Run the page's billing handlers against delayed responses in one shared
+// tab. Every account, device and payment here is a local fixture.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+const source = (await readFile(new URL("../public/billing.js", import.meta.url), "utf8"))
+  .replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
+
+function element() {
+  const handlers = new Map();
+  return {
+    children: [], disabled: false, textContent: "",
+    addEventListener(name, handler) { handlers.set(name, handler); },
+    fire(name) { return handlers.get(name)(); },
+    replaceChildren(...items) { this.children = items; },
+  };
+}
+
+function page() {
+  const fields = new Map();
+  const $ = (id) => {
+    if (!fields.has(id)) fields.set(id, element());
+    return fields.get(id);
+  };
+  const buttons = ["billing-subscribe", "billing-refresh", "billing-cancel"].map($);
+  const panel = $("billing-panel");
+  panel.querySelectorAll = () => buttons;
+  panel.querySelector = () => ({ focus() {} });
+  $("billing-offer").hidden = $("billing-cancel").hidden = true;
+  const calls = [];
+  let account = { signed_in: true, name: "First fixture" };
+  let accountChanged;
+  const redirects = [];
+  const showBilling = runInNewContext(source + "\nshowBilling", {
+    $, current: () => "home", getAccount: () => account, onAccount: (watch) => { accountChanged = watch; },
+    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key) => key,
+    call(path) {
+      const response = Promise.withResolvers();
+      calls.push({ path, ...response });
+      return response.promise;
+    },
+    document: { createElement: element },
+    window: { confirm: () => true, location: { assign: (url) => redirects.push(url) } },
+    setTimeout, clearTimeout, queueMicrotask, URL, URLSearchParams, location: { search: "?billing=return" },
+  });
+  function signOut() { account = { signed_in: false }; accountChanged(account); }
+  function signIn() { account = { signed_in: true, name: "Second fixture" }; accountChanged(account); }
+  function openPanel() { panel.open = true; panel.fire("toggle"); }
+  return { $, calls, redirects, showBilling, signIn, signOut, openPanel };
+}
+
+const previous = {
+  available: true, subscription: { status: "pending" },
+  payments: [{ amount_cents: 5900, currency: "PEN", status: "approved" }],
+  devices: [{ activated_at: "2026-01-01" }],
+};
+// Finish the async billing handlers, including continuations across the VM.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a new family sees no old billing while its read is pending, even after a late refresh", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { $, calls, signIn, signOut, openPanel } = page();
+  openPanel();
+  calls[0].resolve(previous);
+  await settle();
+  assert.equal($("billing-state").textContent, "billing.pending");
+  assert.equal($("billing-offer").hidden, false);
+  assert.equal($("billing-cancel").hidden, false);
+  assert.equal($("billing-history").children.length, 1);
+  assert.equal($("billing-devices").children.length, 1);
+  $("billing-consent").checked = true;
+  const refreshing = $("billing-refresh").fire("click");
+  signOut();
+  assert.equal($("billing-panel").open, false);
+  signIn();
+  openPanel();
+  calls[1].resolve(previous);
+  await refreshing;
+  context.mock.timers.tick(3000);
+  assert.equal($("billing-state").textContent, "");
+  assert.equal($("billing-offer").hidden, true);
+  assert.equal($("billing-cancel").hidden, true);
+  assert.equal($("billing-consent").checked, false);
+  assert.deepEqual($("billing-history").children, []);
+  assert.deepEqual($("billing-devices").children, []);
+  assert.deepEqual(calls.map(({ path }) => path), ["api/billing", "api/billing/refresh", "api/billing"]);
+  calls[2].resolve({ available: false });
+  await settle();
+  assert.equal($("billing-state").textContent, "billing.unavailable");
+});
+
+test("sign-out cancels an already scheduled reread and a queued payment return", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { $, calls, signIn, signOut, showBilling } = page();
+  const refreshing = $("billing-refresh").fire("click");
+  calls[0].resolve(previous);
+  await refreshing;
+  let reopened = false;
+  showBilling(() => { reopened = true; });
+  signOut();
+  signIn();
+  await settle();
+  context.mock.timers.tick(3000);
+  assert.equal(reopened, false);
+  assert.equal(calls.length, 1);
+});
+
+test("an old checkout cannot redirect or unlock a new family's pending action", async () => {
+  const { $, calls, redirects, signIn, signOut, openPanel } = page();
+  async function offer() {
+    openPanel();
+    calls.at(-1).resolve({ available: true });
+    await settle();
+    assert.equal($("billing-offer").hidden, false);
+    $("billing-consent").checked = true;
+  }
+  await offer();
+  $("billing-subscribe").fire("click");
+  assert.equal($("billing-refresh").disabled, true);
+  signOut();
+  assert.equal($("billing-refresh").disabled, false);
+  signIn();
+  await offer();
+  $("billing-subscribe").fire("click");
+  const checkouts = calls.filter(({ path }) => path === "api/billing/subscribe");
+  assert.equal(checkouts.length, 2);
+  checkouts[0].resolve({ checkout_url: "https://sandbox.mercadopago.com.pe/old-fixture" });
+  await settle();
+  assert.deepEqual(redirects, []);
+  assert.equal($("billing-refresh").disabled, true);
+  checkouts[1].reject(new Error("fixture failure"));
+  await settle();
+  assert.equal($("billing-refresh").disabled, false);
+  assert.equal($("billing-state").textContent, "billing.error");
+});
+
+test("a scheduled read for the same family preserves its own checkout response", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { $, calls, redirects } = page();
+  const refreshing = $("billing-refresh").fire("click");
+  calls[0].resolve({ available: true });
+  await refreshing;
+  $("billing-consent").checked = true;
+  $("billing-subscribe").fire("click");
+  context.mock.timers.tick(2500);
+  assert.deepEqual(calls.map(({ path }) => path), ["api/billing/refresh", "api/billing/subscribe", "api/billing"]);
+  calls[2].resolve({ available: true });
+  await settle();
+  const checkout = "https://sandbox.mercadopago.com.pe/current-fixture";
+  calls[1].resolve({ checkout_url: checkout });
+  await settle();
+  assert.deepEqual(redirects, [checkout]);
+});
