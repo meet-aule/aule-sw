@@ -193,7 +193,7 @@ class _Turn:
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
-    request_code: bool = False
+    request_display: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1406,11 +1406,11 @@ class Tutor(Agent):
         leaves the turn as before.
         """
         turn.passed = True
-        turn.request_code = bool(
+        turn.request_display = bool(
             turn.view
             and turn.board_help == "explain"
             and (self._checker is None or self._checker.exercise is None)
-            and board.requests_code(words)
+            and board.requests_display(words)
         )
         if turn.view and turn.board_help != "off":
             turn.board_reply = turn.view.reference_reply(
@@ -2389,14 +2389,14 @@ class Tutor(Agent):
                     if turn is self._turn and not turn.board_interrupted:
                         yield chunk
             return
-        if turn.request_code:
+        if turn.request_display:
             # Only the first step chooses the drawing tool. The next step can speak.
-            turn.request_code = False
+            turn.request_display = False
             if turn is self._turn and not turn.board_interrupted and not turn.board_used:
                 if any(tool.id == "show" for tool in tools) and (
                     model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto")
                 ):
-                    logger.info("code board selected", extra={"turn": TURN.get()})
+                    logger.info("requested board selected", extra={"turn": TURN.get()})
                     model_settings = ModelSettings(
                         tool_choice={"type": "function", "function": {"name": "show"}}
                     )
