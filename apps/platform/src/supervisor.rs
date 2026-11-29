@@ -374,7 +374,8 @@ A request to study a different school topic or do their homework outranks the pl
 and advise starting the requested work at their level even with a previous exercise open. Otherwise respect the exercise's fixed steps. \
 If the student already explained or corrected their reasoning, advise building on the new idea. \
 When the tutor treats a completed group decision as still pending, suggest one feasible repair now, \
-with the people affected. Avoid repeating advice the tutor already acted on. \
+with the people affected. If the tutor already offered a feasible repair and named who can act, \
+leave text empty unless another issue needs intervention. \
 {UNTRUSTED}\n\n\
 Output language: English, for the tutor only. Keep schema keys and enums unchanged."
     );
