@@ -125,6 +125,13 @@ async fn older_attempts_keep_their_identity_and_unknown_grading_details(pool: Pg
     .await
     .unwrap();
     assert!(preserved);
+
+    let partial = sqlx::query("update attempts set hints = 0 where id = $1")
+        .bind(attempt_id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert_eq!(partial.as_database_error().and_then(|e| e.constraint()), Some("attempts_checked_item"));
 }
 
 #[sqlx::test(migrations = false)]
