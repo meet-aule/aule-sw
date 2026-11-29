@@ -75,6 +75,42 @@ test("a fully shaded pizza keeps each cut visible and its outer rim intact", () 
   assert.doesNotMatch(svg, /<text /);
 });
 
+test("improper fractions show each whole and the remaining shaded parts at the same scale", () => {
+  for (const kind of ["fraction_bars", "fraction_circle"]) {
+    const fractions = [5, 3, 8, 0].map(numerator => ({ numerator, denominator: 4, labelled: false }));
+    const svg = renderVisual({ kind, fractions });
+    const bars = kind === "fraction_bars";
+    const parts = [...svg.matchAll(bars ? /<rect x="[^"]+" [^>]*fill="(#111|#fff)"\/>/g : /<path d="M [^>]+ Z" fill="(#111|#fff)"/g)]
+      .map(match => match[1]);
+    const fillPerWhole = [];
+    for (let i = 0; i < parts.length; i += 4) {
+      fillPerWhole.push(parts.slice(i, i + 4).filter(fill => fill === "#111").length);
+    }
+    assert.deepEqual(fillPerWhole, [4, 1, 3, 4, 4, 0], kind);
+    const sizes = [...svg.matchAll(bars
+      ? /<rect [^>]*width="([^"]+)" height="([^"]+)" fill="none"/g
+      : /<circle [^>]*r="([^"]+)" fill="none"/g)].map(match => match.slice(1).join(","));
+    assert.equal(sizes.length, 6, kind);
+    assert.equal(new Set(sizes).size, 1, kind);
+    assert.doesNotMatch(svg, /<text /, kind);
+  }
+});
+
+test("the largest fraction draws twenty-four distinct whole units with one caption", () => {
+  const fractions = [{ numerator: 24, denominator: 1, label: "A" }];
+  for (const kind of ["fraction_bars", "fraction_circle"]) {
+    const svg = renderVisual({ kind, fractions });
+    const positions = [...svg.matchAll(kind === "fraction_bars"
+      ? /<rect x="([^"]+)" y="([^"]+)" width="[^"]+" height="[^"]+" fill="#111"/g
+      : /<circle cx="([^"]+)" cy="([^"]+)" r="[^"]+" fill="#111"/g)]
+      .map(match => match.slice(1).join(","));
+    assert.equal(positions.length, 24, kind);
+    assert.equal(new Set(positions).size, 24, kind);
+    assert.equal(count(svg, "text"), 1, kind);
+    assert.match(svg, />A</, kind);
+  }
+});
+
 test("an array draws rows times columns dots", () => {
   assert.equal(count(renderVisual({ kind: "dot_array", rows: 3, columns: 4 }), "circle"), 12);
   assert.equal(count(renderVisual({ kind: "dot_array", rows: 12, columns: 12 }), "circle"), 144);
