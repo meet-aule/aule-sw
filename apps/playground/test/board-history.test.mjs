@@ -19,7 +19,7 @@ test("review reads the visible step while live visuals arrive, and returning liv
     visible: () => true, canApply: () => true, language: () => "es",
     paint: visual => { if (!history.selected) drawn = visual; },
     reviewed: () => history.selected,
-    changed: () => history.record({ visual: board.visual, scene: board.scene, point: board.point, options: board.options() }),
+    changed: () => history.record(board.frame(true)),
   });
   board.enable();
   board.replace(rectangle(1));
@@ -90,7 +90,7 @@ test("a question resumes the reviewed tutor drawing, leaves engine exercises rea
     visible: () => true, canApply: () => true, language: () => "es", paint() {},
     reviewed: () => history.selected,
     changed() {
-      history.record({ visual: board.visual, scene: board.scene, point: board.point, options: board.options(), editable });
+      history.record(board.frame(editable));
     },
     resume() { history.selected = null; history.live = null; },
   });
@@ -120,7 +120,7 @@ test("adjusting a perimeter step preserves its fence across drawing, review, int
   board = new Board({
     visible: () => true, canApply: () => true, language: () => "es", paint() {},
     reviewed: () => history.selected,
-    changed() { history.record({ visual: board.visual, scene: board.scene, point: null, editable: true }); },
+    changed() { history.record(board.frame(true)); },
     resume() { history.selected = null; history.live = null; },
   });
   const first = { kind: "perimeter", startWidth: 2, startHeight: 8, width: 2, height: 8, unit: "m" };

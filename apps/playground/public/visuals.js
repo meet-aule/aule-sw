@@ -3,6 +3,7 @@
 // model and no state, so a drawing appears the moment the tutor asks for it.
 // Black on white only: the same descriptions go to an e-ink screen.
 
+import { validPerimeter } from "./board-scene.js";
 import { wordsIn } from "./i18n.js";
 
 export const TOPIC = "aule.visual";
@@ -369,10 +370,7 @@ function rectangle(v, top, board) {
 
 function perimeter(v, top, board) {
   const { startWidth, startHeight, width, height, unit } = v;
-  if (![startWidth, startHeight, width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 50) ||
-      !["cm", "m"].includes(unit) || startWidth + startHeight !== width + height) {
-    throw new Error("Invalid equal-perimeter comparison");
-  }
+  if (!validPerimeter(v)) throw new Error("Invalid equal-perimeter comparison");
   const language = board?.language;
   const bottom = H - 100;
   const sideRoom = 112;
@@ -589,6 +587,19 @@ const KINDS = {
   clock,
   contour,
 };
+
+/** A rendered part accepts a mouse click or keyboard activation. */
+export function selectVisualPart(event, board) {
+  if (event.type === "keydown" && event.key !== "Enter" && event.key !== " ") return;
+  const part = event.target.closest?.("[data-part]");
+  const element = event.currentTarget;
+  if (!part || !element.contains(part) || !board?.selectPart(part.dataset.part)) return;
+  event.preventDefault();
+  // Space on a drawing must not also start push-to-talk.
+  if (event.type === "keydown") event.stopPropagation();
+  element.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+  part.setAttribute("aria-pressed", "true");
+}
 
 /** The visual as an SVG document. Throws on a kind it does not know. */
 export function renderVisual(visual, board = undefined) {
