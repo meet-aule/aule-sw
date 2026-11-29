@@ -32,7 +32,8 @@ TOOL_HELP = (
     '"numerator":1,"denominator":2}} draws the first row. add_bar takes the same numbers. '
     "start_rectangle takes width and height in cm. For adjustable equal-perimeter designs use "
     '{"kind":"board_step","change":{"action":"compare_rectangles","width":7,"height":3,'
-    '"unit":"cm"}} with the actual starting width, height and unit (cm or m) of the exercise. '
+    '"unit":"cm"}} with the actual starting sides and unit. Read an unlabeled A × B as '
+    "width A and height B, preserving the exercise's written order. "
     "mark takes part: top, right, bottom, left, "
     "or r2c3 for row 2 cell 3 counting from the left. On a screen that supports diagrams, "
     'draw related items in one step with {"action":"draw","items":[{"part":"d1","shape":"arrow",'
@@ -123,6 +124,31 @@ def pizza_partition(text: str) -> int | None:
         int(word) if word.isdigit() else SLICE_COUNTS[word] for word in PARTITION.findall(spoken)
     }
     return counts.pop() if len(counts) == 1 else None
+
+
+def written_rectangle(words: str) -> tuple[int, int, str] | None:
+    """One unlabelled pair such as '2 × 8 m', in the order the learner wrote it."""
+    words = words.lower()
+    pairs = list(re.finditer(r"(?<![\w.,+−-])(\d{1,2})\s*[×x]\s*(\d{1,2})\s*(cm|m)\b", words))
+    if len(pairs) != 1:
+        return None
+    pair = pairs[0]
+    before = re.split(r"[.!?;\n]", words[: pair.start()])[-1]
+    after = re.split(r"[.!?;\n]", words[pair.end() :])[0]
+    if re.search(
+        r"\b(ancho|ancha|alto|alta|altura|largo|larga|width|wide|height|high|length|long)\b",
+        before + " " + after,
+    ):
+        return None
+    return int(pair[1]), int(pair[2]), pair[3]
+
+
+def ordered_sides(
+    width: int, height: int, unit: str, written: tuple[int, int, str] | None
+) -> tuple[int, int]:
+    if written == (height, width, unit):
+        return height, width
+    return width, height
 
 
 @cache
@@ -362,14 +388,15 @@ class View:
                     why = "La barra entera está sin pintar."
         return line if identify_only else f"{line} {why}"
 
-    def advance(self, step: object) -> dict:
+    def advance(self, step: object, *, written: tuple[int, int, str] | None = None) -> dict:
         if not isinstance(step, dict) or not validator("step").is_valid(step):
             raise ValueError("Use an action with its required numbers or the visible part to mark.")
         action = step["action"]
         if action == "compare_rectangles":
             if not self.perimeter:
                 raise ValueError("This screen cannot adjust rectangles. Use a static visual.")
-            width, height, unit = step["width"], step["height"], step["unit"]
+            unit = step["unit"]
+            width, height = ordered_sides(step["width"], step["height"], unit, written)
             if (
                 self.scene
                 and self.scene["kind"] == "perimeter"

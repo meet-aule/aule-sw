@@ -570,6 +570,48 @@ def test_a_comparison_requires_a_capable_peer_and_the_same_perimeter():
     assert board.View.read({**view, "point": "r1c1"}, perimeter=True) is None
 
 
+@pytest.mark.parametrize(
+    "language,words",
+    [
+        (
+            "es",
+            "Tienes 20 m de cerca. El primer huerto mide 2 × 8 m. "
+            "Mueve el ancho para diseñar otro.",
+        ),
+        (
+            "en",
+            "You have 20 m of fencing. The first garden measures 2 × 8 m. "
+            "Move the width to design another.",
+        ),
+    ],
+)
+async def test_a_written_pair_keeps_its_width_when_the_model_transposes_it(language, words):
+    screen = Screen()
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    assert await hear(tutor, Session(), words)
+    await tool(tutor, "show")(
+        {
+            "kind": "board_step",
+            "change": {"action": "compare_rectangles", "width": 8, "height": 2, "unit": "m"},
+        }
+    )
+    assert (screen.scene["startWidth"], screen.scene["startHeight"]) == (2, 8)
+
+
+def test_named_ambiguous_and_unrelated_measurements_keep_their_declared_axes():
+    for words in ("Height 2 × 8 m wide.", "3 × 6 cm or 2 × 8 cm?", "2.5 × 8 m", "2 × 8"):
+        assert board.written_rectangle(words) is None
+    written = board.written_rectangle("5 × 12 cm")
+    assert board.ordered_sides(10, 7, "cm", written) == (10, 7)
+    assert board.ordered_sides(12, 5, "m", written) == (12, 5)
+    assert board.ordered_sides(12, 5, "cm", written) == (5, 12)
+
+
 def test_garden_view_reads_only_consistent_measurements_in_metres():
     scene = {"kind": "garden", "width": 4, "height": 6, "fence": 20, "prediction": None}
     raw = {"scene": scene, "point": None, "revision": str(uuid4())}

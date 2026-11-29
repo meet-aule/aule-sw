@@ -194,6 +194,7 @@ class _Turn:
     board_interrupted: bool = False
     board_used: bool = False
     request_display: bool = False
+    written_rectangle: tuple[int, int, str] | None = None
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1351,7 +1352,7 @@ class Tutor(Agent):
             return "Use only kind and change."
         step = arguments["change"]
         try:
-            scene = view.advance(step)
+            scene = view.advance(step, written=turn.written_rectangle)
         except ValueError as error:
             return str(error)
         # Reserve before yielding: LiveKit can run two tool calls concurrently.
@@ -1420,6 +1421,8 @@ class Tutor(Agent):
         leaves the turn as before.
         """
         turn.passed = True
+        if turn.view and turn.view.perimeter:
+            turn.written_rectangle = board.written_rectangle(words)
         turn.request_display = bool(
             turn.view
             and turn.board_help == "explain"
