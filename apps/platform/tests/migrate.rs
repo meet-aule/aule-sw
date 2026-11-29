@@ -97,6 +97,44 @@ async fn the_servers_database_becomes_the_baseline_without_changing(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
+async fn older_attempts_keep_their_identity_and_unknown_grading_details(pool: PgPool) {
+    as_before(&pool, 16).await;
+    let attempt_id: uuid::Uuid = sqlx::query_scalar(
+        "with child as (
+             insert into children (id, family_id, nickname)
+             select gen_random_uuid(), id, 'Test' from families returning id
+         )
+         insert into attempts (id, child_id, skill_id, question_id, correct, credit, source, at)
+         select gen_random_uuid(), id, 'add', 'sum-two', true, 0.5, 'engine', now() from child
+         returning id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    migrate(&pool).await.unwrap();
+
+    let preserved: bool = sqlx::query_scalar(
+        "select question_id = 'sum-two' and credit = 0.5 and source = 'engine'
+                and session_exercise_id is null and item_revision is null
+                and evaluator_revision is null and hints is null
+         from attempts where id = $1",
+    )
+    .bind(attempt_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(preserved);
+
+    let partial = sqlx::query("update attempts set hints = 0 where id = $1")
+        .bind(attempt_id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert_eq!(partial.as_database_error().and_then(|e| e.constraint()), Some("attempts_checked_item"));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_backup_older_than_migration_16_is_refused_with_the_way_to_restore_it(pool: PgPool) {
     as_before(&pool, 7).await;
 

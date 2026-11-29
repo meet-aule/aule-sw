@@ -316,6 +316,17 @@ browser clock and subsequent status reads for an existing room use its saved bud
 sessions with empty duration columns use the original deployment limit. Roll out the agent that
 understands configurable durations together with the platform, then enable edits in the team console.
 
+Migration 0029 adds optional provenance to checked attempts. The tutor records a unique link
+to the session exercise, its issued hint count, the SHA-256 of the required form and posed
+expression, and the checking algorithm revision. The engine snapshots the bank item's SHA-256,
+checking algorithm revision and issued hint count when it grades the item. Replaying its inputs
+preserves that grade. Bump the evaluator revision when grading semantics change. A count of zero
+describes checker-issued hints only. An observed answer disclosure is kept on the tutor's linked
+exercise. Historical, imported, guardian-reported and supervisor-inferred rows keep these fields
+empty. The snapshot adds no words from a student. To revert past 0029, stop the platform and
+worker, back up these fields, drop the four new columns on `attempts` and remove migration 29
+from `_sqlx_migrations` in one transaction before starting the previous images.
+
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.
 
@@ -337,6 +348,8 @@ cargo run --release --example skill_model_eval -- answers.tsv
 
 The supervisor takes several seconds to write a session's plan, and the tutor does not wait for it: it greets with the student's profile and gets the plan with the answer to its first turns. So that the plan is there from the first word, it is written ahead.
 
+For each selected skill proposed by the learner model, the stored brief records the recommendation reason and the latest checked attempt for that skill in the history used to plan, if one existed. A cached plan keeps this original reference when served. Earlier briefs have no reference. Internal attempt identifiers stay in the stored brief and are omitted from tutor prompts and the API response.
+
 - **When:** the review of a session queues a second job, `plan_ahead`. It writes the plan for the child's next session, for what the family asked this time, and keeps it with the review (`session_reviews.next_brief`). One plan is kept for a child: the one that follows the latest review.
 - **Which session takes it:** a kept plan answers one question and carries its key, a hash of the supervisor's instructions and of all it reads to plan: the student, the objective, the skills the learner model offers and the reason for each, the memories and the step the last review suggested. A session that would ask the same question takes the plan, within the first moments of its start, and the supervisor is not asked. The learner model's probabilities and the order they put the skills in are left out of the key: they move a little every day while the question stays.
 - **Otherwise** the plan is written at the session's start, as it always was. That happens when the family asks for something else, when a review has become due or the learner model offers other skills, when the profile or the memories changed, when the plan has waited 7 days, and at a child's first session.
@@ -355,7 +368,9 @@ The tutor does not decide whether an answer is right, and while an exercise is o
 4. **Stuck is allowed.** After that the exercise is worked out together (only then is the answer given to the tutor), the idea is taught again and practice starts over.
 5. **Enough is enough.** Three exercises solved in a row, each from a different angle, and the skill is done for the session.
 
-Each closed exercise on a skill of the curriculum is recorded for the learner model: full credit when solved at the first try, half when it needed hints, none when it had to be worked out together. The review does not add its own reading for those skills.
+The learner model records each closed exercise on a curriculum skill. An unaided first-try solution earns full credit. A solution after a wrong answer, a recorded hint, or an observed disclosure of the answer earns half credit. Working it out together earns zero. Each new checked attempt identifies the exercise and evaluator revision and counts hints issued by the exercise system. In conversation, a tutor disclosure can leave the hint count at zero. The attempt links to the stored exercise, which separately records whether the student's first try was right. Grading uses disclosures already recorded when the answer is checked. A tutor turn received at the same time can be missed, and later turns do not change the grade.
+
+The skills endpoint breaks down the attempts used by the model by their source. The session engine and the in-session exercise checker grade answers directly. Families can also report an answer and operators can import one. The supervisor's retrospective interpretation stays available for reviewing the session. It contributes no attempt, ability update or practice date to the learner model, and new reviews leave question and skill difficulty unchanged. Historical attempts retain their original difficulty snapshots and previously calibrated difficulty values can reflect earlier reviews. The exercise revision and hint count on older rows remain unknown.
 
 What it does not check: anything that is not arithmetic on whole numbers, fractions and decimals (comparisons, word problems that are not reduced to an operation, geometry). The tutor carries on unchecked for those.
 

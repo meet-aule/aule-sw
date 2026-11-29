@@ -204,6 +204,7 @@ pub struct SkillState {
     /// Attempts plus the weight of the latest correction.
     pub evidence: f64,
     pub attempts: u32,
+    attempts_by_source: BTreeMap<AttemptSource, u32>,
     pub half_life: f64,
     pub last_at: Option<DateTime<Utc>>,
     pub corrected: bool,
@@ -262,6 +263,18 @@ impl LearnerModel {
         credit: f64,
         at: DateTime<Utc>,
     ) -> f64 {
+        self.observe_from(skill, difficulty, choice, credit, at, None)
+    }
+
+    fn observe_from(
+        &mut self,
+        skill: &str,
+        difficulty: f64,
+        choice: bool,
+        credit: f64,
+        at: DateTime<Utc>,
+        source: Option<AttemptSource>,
+    ) -> f64 {
         let params = self.params;
         let solved = sigmoid(self.logit_at(skill, difficulty, at));
         let guess = params.guess(choice);
@@ -275,6 +288,7 @@ impl LearnerModel {
             offset: 0.0,
             evidence: 0.0,
             attempts: 0,
+            attempts_by_source: BTreeMap::new(),
             half_life: params.half_life_init_days,
             last_at: None,
             corrected: false,
@@ -290,6 +304,9 @@ impl LearnerModel {
         }
         state.evidence += 1.0;
         state.attempts += 1;
+        if let Some(source) = source {
+            *state.attempts_by_source.entry(source).or_default() += 1;
+        }
         // An attempt dated before the last one does not rewind the memory.
         state.last_at = Some(state.last_at.map_or(at, |last| last.max(at)));
         signal
@@ -306,6 +323,7 @@ impl LearnerModel {
             offset,
             evidence: 0.0,
             attempts: 0,
+            attempts_by_source: BTreeMap::new(),
             half_life: params.half_life_init_days,
             last_at: None,
             corrected: true,
@@ -393,8 +411,24 @@ impl Calibration {
     }
 }
 
+/// The values stored by the platform. Tutor and engine exercises are checked by
+/// code; guardian and import are reported answers. A review is the supervisor's
+/// interpretation of a conversation and cannot grade or calibrate an exercise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttemptSource {
+    Tutor,
+    Engine,
+    Guardian,
+    Import,
+    Review,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct TraceAttempt {
+    /// Older answer-only datasets did not declare a source.
+    #[serde(default)]
+    pub source: Option<AttemptSource>,
     pub skill_id: String,
     #[serde(default)]
     pub question_id: Option<String>,
@@ -439,6 +473,8 @@ pub struct TraceRequest {
 pub struct SkillTrace {
     pub skill_id: String,
     pub attempts: u32,
+    /// Contributing answers by declared source. Legacy unlabelled answers only count in `attempts`.
+    pub attempts_by_source: BTreeMap<AttemptSource, u32>,
     /// Expected success on an average question, just reviewed and without guessing.
     pub p_known: f64,
     /// The same now and in 7 days, with the accumulated forgetting.
@@ -487,25 +523,29 @@ fn validate(request: &TraceRequest) -> Result<(), String> {
     Ok(())
 }
 
-/// State of the student after replaying their history. `Err` carries a
-/// message for a 400 response.
-pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
-    validate(request)?;
-    let params = request.params;
-    let now = request.now.unwrap_or_else(Utc::now);
+/// Rebuild the learner state used to calibrate the next answer.
+pub fn replay(attempts: &[TraceAttempt], corrections: &[Correction], params: Params) -> LearnerModel {
+    replay_through(attempts, corrections, params, None)
+}
 
+fn replay_through(
+    attempts: &[TraceAttempt],
+    corrections: &[Correction],
+    params: Params,
+    until: Option<DateTime<Utc>>,
+) -> LearnerModel {
     // Stable timeline: by date and, on equal dates, attempts before
     // corrections and in input order.
     enum Event<'a> {
         Attempt(&'a TraceAttempt),
         Correction(&'a Correction),
     }
-    let mut events: Vec<(DateTime<Utc>, u8, Event)> = request
-        .attempts
+    let mut events: Vec<(DateTime<Utc>, u8, Event)> = attempts
         .iter()
+        .filter(|attempt| attempt.source != Some(AttemptSource::Review))
         .map(|attempt| (attempt.at, 0, Event::Attempt(attempt)))
-        .chain(request.corrections.iter().map(|correction| (correction.at, 1, Event::Correction(correction))))
-        .filter(|(at, _, _)| *at <= now)
+        .chain(corrections.iter().map(|correction| (correction.at, 1, Event::Correction(correction))))
+        .filter(|(at, _, _)| until.is_none_or(|end| *at <= end))
         .collect();
     events.sort_by_key(|(at, kind, _)| (*at, *kind));
 
@@ -514,18 +554,29 @@ pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
         match event {
             Event::Attempt(attempt) => {
                 let credit = attempt.credit.unwrap_or(if attempt.correct { 1.0 } else { 0.0 });
-                model.observe(
+                model.observe_from(
                     &attempt.skill_id,
                     attempt.difficulty.unwrap_or(0.0),
                     attempt.choice,
                     credit,
                     at,
+                    attempt.source,
                 );
             }
             Event::Correction(correction) => model.correct(&correction.skill_id, correction.level, at),
         }
     }
 
+    model
+}
+
+/// State of the student after replaying their history. `Err` carries a
+/// message for a 400 response.
+pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
+    validate(request)?;
+    let params = request.params;
+    let now = request.now.unwrap_or_else(Utc::now);
+    let model = replay_through(&request.attempts, &request.corrections, params, Some(now));
     let week = now + TimeDelta::days(7);
     let skills = model
         .skills
@@ -540,6 +591,7 @@ pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
             SkillTrace {
                 skill_id: skill_id.clone(),
                 attempts: state.attempts,
+                attempts_by_source: state.attempts_by_source.clone(),
                 p_known: round4(sigmoid(model.known_logit(state))),
                 p_now: round4(p_now),
                 p_7d: round4(sigmoid(model.logit_at(skill_id, 0.0, week))),
@@ -565,6 +617,7 @@ mod tests {
 
     fn attempt(skill_id: &str, day: u32, minute: u32, correct: bool) -> TraceAttempt {
         TraceAttempt {
+            source: None,
             skill_id: skill_id.to_string(),
             question_id: None,
             correct,
@@ -581,6 +634,36 @@ mod tests {
 
     fn skill<'a>(response: &'a TraceResponse, id: &str) -> &'a SkillTrace {
         response.skills.iter().find(|skill| skill.skill_id == id).unwrap()
+    }
+
+    #[test]
+    fn supervisor_interpretations_cannot_grade_practice_or_influence_another_skill() {
+        let mut observed = request(Vec::new(), at(15, 0));
+        for (minute, source) in
+            [AttemptSource::Engine, AttemptSource::Tutor, AttemptSource::Guardian, AttemptSource::Import]
+                .into_iter()
+                .enumerate()
+        {
+            let mut answer = attempt("a", 1, minute as u32, true);
+            answer.source = Some(source);
+            observed.attempts.push(answer);
+        }
+        observed.attempts.push(attempt("a", 2, 0, false)); // legacy answer with no source
+        observed.corrections.push(Correction { skill_id: "b".into(), at: at(1, 0), level: 0.9 });
+        let expected = trace(&observed).unwrap();
+        assert_eq!(skill(&expected, "a").attempts, 5);
+        assert_eq!(
+            serde_json::to_value(&skill(&expected, "a").attempts_by_source).unwrap(),
+            serde_json::json!({"engine": 1, "tutor": 1, "guardian": 1, "import": 1})
+        );
+        for (index, skill_id) in ["a", "b", "c"].into_iter().cycle().take(24).enumerate() {
+            let mut review = attempt(skill_id, 10, index as u32, index % 2 == 0);
+            review.source = Some(AttemptSource::Review);
+            observed.attempts.push(review);
+        }
+        let actual = trace(&observed).unwrap();
+        assert_eq!(actual.ability, expected.ability);
+        assert_eq!(actual.skills, expected.skills);
     }
 
     #[test]
