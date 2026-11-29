@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import sys
 import textwrap
 from pathlib import Path
 from types import SimpleNamespace
@@ -82,6 +83,21 @@ def parse_verdict(raw: str, reply: str) -> str:
     if value != "unclear" and (not evidence.strip() or evidence not in reply):
         raise ValueError("unsupported judge verdict")
     return value
+
+
+async def judge_browser(args: argparse.Namespace) -> None:
+    # The trusted browser worker sends a single synthetic turn over stdin.
+    data = json.load(sys.stdin)
+    prompt, reply = data["prompt"], data["reply"]
+    if not all(isinstance(v, str) and 0 < len(v) <= 4000 for v in (prompt, reply)):
+        raise ValueError("invalid synthetic evaluation turn")
+    if not args.ledger:
+        raise ValueError("a shared judge budget ledger is required")
+    budget = Budget(args.ledger, 20)
+    try:
+        print(await interpret(budget, "mgsm-browser:judge", prompt, reply))
+    finally:
+        budget.close()
 
 
 async def main(args: argparse.Namespace) -> None:
@@ -169,7 +185,8 @@ async def main(args: argparse.Namespace) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset", type=Path)
+    parser.add_argument("dataset", type=Path, nargs="?")
+    parser.add_argument("--judge-browser", action="store_true")
     parser.add_argument(
         "--ledger", type=Path, help="shared budget journal across pilot and scored runs"
     )
@@ -182,4 +199,12 @@ if __name__ == "__main__":
         default=Path(__file__).resolve().parent / "checker/target/debug/aule-eval-checker",
     )
     logging.basicConfig(level=logging.ERROR)
-    asyncio.run(main(parser.parse_args()))
+    args = parser.parse_args()
+    if args.judge_browser:
+        if not args.live:
+            parser.error("browser judging requires --live")
+        asyncio.run(judge_browser(args))
+    elif args.dataset:
+        asyncio.run(main(args))
+    else:
+        parser.error("provide the Spanish MGSM TSV")

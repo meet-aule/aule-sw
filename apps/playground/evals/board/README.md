@@ -48,3 +48,11 @@ starting with “Correcto” after the reference answer. These are narrow signal
 A valid paraphrase, quantities written in words or a different verdict format
 can miss. Each check remains visible in the report. Set `AULE_EVAL_CASE` to
 one case ID to reproduce it. Cite Shi et al., MGSM (CC BY 4.0) when reusing.
+
+For a meaning-based final check, set `AULE_EVAL_MGSM_JUDGE` to a trusted
+executable wrapping `mgsm.py --live --judge-browser --ledger PATH` in the
+agent environment. Calibrate first with the text evaluation and use its same
+ledger. The runner sends only the synthetic question, proposed result and reply
+over stdin, and expects one of `correcto`, `incorrecto`, `unclear`. The
+report retains the label and the separate prefix signal. An unavailable judge
+is an error. Raw replies are never written to the browser report.
