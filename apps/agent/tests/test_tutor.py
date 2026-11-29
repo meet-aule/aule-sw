@@ -408,6 +408,18 @@ async def test_a_typed_message_waits_for_each_line_that_cannot_be_cut_and_still_
     assert [said[0] for said in session.said] == [reply("redirect", "es")]
 
 
+@pytest.mark.parametrize("protected", [True, False])
+async def test_a_stalled_playout_does_not_swallow_a_typed_turn(protected):
+    gates, session = ScriptedGates(ALLOW), Session()
+    session.current_speech = Endless(session, allow_interruptions=not protected)
+    if not protected:
+        session.interrupt = asyncio.Event().wait
+    with patch("aule_agent.tutor.UNCUT_WAIT_SECONDS", 0.01):
+        await asyncio.wait_for(type_to(Tutor(language="es", gates=gates), session, "visitan"), 1)
+    assert gates.heard_texts == ["visitan"]
+    assert session.replies_to == ["visitan"]
+
+
 async def test_a_line_that_may_be_cut_is_cut_at_once_for_a_typed_message():
     gates, session = ScriptedGates(ALLOW), Session()
     speaking = Speaking(session, allow_interruptions=True)

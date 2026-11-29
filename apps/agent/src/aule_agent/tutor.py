@@ -1916,7 +1916,7 @@ class Tutor(Agent):
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
         turn = self._starts_a_turn()
-        await self._interrupt()
+        await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
             return None
@@ -2061,15 +2061,15 @@ class Tutor(Agent):
             async with asyncio.timeout(HOMEWORK_WAIT_SECONDS):
                 await told.wait()
 
-    async def _interrupt(self, wait: float | None = None) -> None:
+    async def _interrupt(self, *, wait: float) -> None:
         """Stops what the tutor is saying, once it may be stopped.
 
         A line said with ``allow_interruptions=False`` (a gate's reply,
         "unavailable", pace's lines) cannot be cut: interrupting it raises, and
         the message typed or the work shown that asked for it would be lost,
         though the page already shows it as sent. Such a line is heard to its
-        end first, and so is the next if it is another. After ``wait`` seconds
-        of such lines nothing is cut: what comes next is queued behind them.
+        end first, and so is the next if it is another. The same deadline covers the acknowledgement
+        from an interruptible turn. A new reply can be queued when playout stalls.
         """
         try:
             async with asyncio.timeout(wait):
@@ -2079,9 +2079,9 @@ class Tutor(Agent):
                     and not speech.allow_interruptions
                 ):
                     await speech.wait_for_playout()
+                await self.session.interrupt()
         except TimeoutError:
             return
-        await self.session.interrupt()
 
     def _frame_for(self, chat_ctx: llm.ChatContext) -> rtc.VideoFrame | None:
         """The image that goes with this turn, if any: what the student just
