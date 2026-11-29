@@ -118,6 +118,7 @@ async function showKnown(student) {
   let progress = worked ? count("editor.mastered", known.mastered, { practising: known.practising }) : t("editor.no_exercises");
   if (known.next.length) progress += ` ${t("editor.coming", { skills: known.next.join(", ") })}`;
   $("progress-known").textContent = progress;
+  const groups = new Map();
   for (const memory of known.memories) {
     const item = document.createElement("li");
     const forget = document.createElement("button");
@@ -128,7 +129,7 @@ async function showKnown(student) {
       forget.disabled = true;
       try {
         await call("api/student/forget", { student_id: student.id, memory_id: memory.id });
-        item.remove();
+        if (editing?.id === student.id) await showKnown(student);
       } catch {
         forget.disabled = false;
         say(t("editor.forget_failed"));
@@ -137,7 +138,22 @@ async function showKnown(student) {
     const text = document.createElement("span");
     text.textContent = memory.text;
     item.append(text, forget);
-    $("memories").append(item);
+    const root = groups.get(memory.relatedTo);
+    if (root) {
+      let list = root.querySelector("details ul");
+      if (!list) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = t("editor.related_memories");
+        list = document.createElement("ul");
+        details.append(summary, list);
+        root.append(details);
+      }
+      list.append(item);
+    } else {
+      groups.set(memory.id, item);
+      $("memories").append(item);
+    }
   }
   if (!known.memories.length) {
     const none = document.createElement("li");

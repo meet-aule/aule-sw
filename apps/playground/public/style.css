@@ -1887,6 +1887,9 @@ html[data-screen="p03"] .entry-picture.ready {
   font: 400 14px/1.4 var(--sans);
 }
 
+.known li details { grid-column: 1 / -1; padding-inline-start: 12px; }
+.known summary { cursor: pointer; color: var(--muted); }
+
 .known li.none {
   border-bottom: 0;
   color: var(--muted);
