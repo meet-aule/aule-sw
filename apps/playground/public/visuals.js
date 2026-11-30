@@ -4,6 +4,7 @@
 // Black on white only: the same descriptions go to an e-ink screen.
 
 import { validPerimeter } from "./board-scene.js";
+import { exerciseChoices } from "./choices.js";
 import { wordsIn } from "./i18n.js";
 
 export const TOPIC = "aule.visual";
@@ -95,7 +96,9 @@ function inlineMath(x, y, raw, size) {
 }
 
 function exercise(v, top) {
-  const lines = v.lines;
+  // Printed and historical boards keep the choices as readable text.
+  const question = v.options && exerciseChoices(v);
+  const lines = question ? [...question.lines, ...question.choices.options] : v.lines;
   const base = lines.length <= 2 ? 44 : lines.length <= 4 ? 32 : 26;
   // One size for every line, shrunk until the widest fits — stacked fractions
   // measured too — so the statement reads as one block and nothing is cut off.
@@ -103,7 +106,7 @@ function exercise(v, top) {
     ...lines.map((raw) => runs(raw).reduce((sum, run) => sum + runWidth(run, base), 0)),
     1,
   );
-  const size = Math.round(Math.min(base, (base * (W - 40)) / widest) * 10) / 10;
+  const size = Math.round(Math.min(base, (base * (W - 40)) / widest, (H - top - 20) / (1.6 * lines.length)) * 10) / 10;
   const gap = size * 1.6;
   const first = top + (H - top - gap * (lines.length - 1)) / 2;
   return lines.map((raw, i) => inlineMath(W / 2, first + i * gap, raw, size)).join("");

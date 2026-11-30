@@ -8,7 +8,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { TOPIC, choicesItem, choicesOf, keyOf, restores, turnOf } from "../public/choices.js";
+import { TOPIC, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../public/choices.js";
+import { renderVisual } from "../public/visuals.js";
 import { words } from "../public/first-steps.js";
 
 const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
@@ -39,6 +40,10 @@ function element(tagName) {
       delete this.attributes[name];
     },
     append(...nodes) {
+      for (const node of nodes) {
+        if (node.parentNode) node.parentNode.children = node.parentNode.children.filter(child => child !== node);
+        node.parentNode = this;
+      }
       this.children.push(...nodes);
     },
     addEventListener(type, listener) {
@@ -95,6 +100,34 @@ test("what the tutor sends is drawn only when it follows the contract", () => {
   ]) {
     assert.equal(choicesOf(wrong), null, JSON.stringify(wrong));
   }
+});
+
+test("a live exercise can offer structured or explicitly labelled choices without treating steps as answers", () => {
+  const options = ["Escuchar al grupo", "Decide una persona"];
+  const lines = ["¿A qué jugamos?"];
+  const expected = { choices: { options, multiple: false }, lines };
+  const legacy = { kind: "exercise", lines: [...lines, "Opción A: Escuchar al grupo", "Opción B: Decide una persona"] };
+  assert.deepEqual(exerciseChoices(legacy), expected);
+  assert.deepEqual(exerciseChoices({ kind: "exercise", lines, options }), expected);
+  assert.deepEqual(exerciseChoices({ ...legacy, options }), expected);
+  assert.deepEqual(exerciseChoices({kind: "exercise", lines: [...lines, ...options], options}), expected);
+  assert.deepEqual(exerciseChoices({ kind: "exercise", lines: ["Option A: Yes", "Option B: No"] }).choices.options, ["Yes", "No"]);
+  assert.deepEqual(exerciseChoices({kind: "exercise", lines: ["A) Escuchar al grupo", "B) Decide una persona"]}).choices.options, options);
+  assert.deepEqual(exerciseChoices({kind: "exercise", lines: ["Opción 1: Escuchar al grupo", "Opción 2: Decide una persona"]}).choices.options, options);
+  for (const other of [
+    { kind: "exercise", lines: ["1. Escuchar", "2. Votar"] },
+    { kind: "exercise", lines: [...legacy.lines, "Explica las dos opciones."] },
+    { kind: "exercise", lines: ["Opción A: Sí", "Opción C: No"] },
+    { kind: "exercise", lines: ["Opción A: Sí", "Opción A: Sí"] },
+    { kind: "exercise", lines, options: ["Sí", "Sí"] },
+    { kind: "code", lines: legacy.lines },
+  ]) assert.equal(exerciseChoices(other), null);
+  const history = renderVisual({ kind: "exercise", lines, options });
+  for (const label of [...lines, ...options]) assert.ok(history.includes(label), label);
+  const full = renderVisual({kind: "exercise", title: "Quiz", lines: Array(6).fill("Question"), options: ["A", "B", "C", "D"]});
+  const baselines = [...full.matchAll(/<text x="[^"]+" y="([\d.]+)" font-size="([\d.]+)"/g)].slice(1);
+  assert.equal(baselines.length, 10);
+  assert.ok(baselines.every(([,y,size]) => Number(y) - Number(size) >= 48 && Number(y) + Number(size) * 0.3 < 480));
 });
 
 test("one answer is a tap: its words are the turn, and then nothing can be pressed (D44)", async () => {
@@ -229,11 +262,15 @@ function page({ fails = false } = {}) {
     document,
     choicesOf,
     choicesItem,
+    exerciseChoices,
     keyOf,
     restores,
     words,
     CHAT_TOPIC: "lk.chat",
     choicesNow: null,
+    boardQuestion: null,
+    answeredChatOffer: null,
+    engineBoard: false,
     choicesDrawn: "",
     stepChoices: { key: "", looks: 0 },
     room: {
@@ -249,7 +286,7 @@ function page({ fails = false } = {}) {
     followTranscript: () => {},
     showMessage: (text) => messages.push(text),
   };
-  const functions = ["item", "closeChoices", "onChoices", "drawChoices", "restoreChoices", "sendTyped"];
+  const functions = ["item", "closeChoices", "onChoices", "choiceControls", "drawChoices", "restoreChoices", "prepareBoardQuestion", "nextTutorQuestion", "sendTyped"];
   runInNewContext(functions.map(source).join("\n"), context);
   const offer = (value) => context.onChoices({ readAll: async () => (typeof value === "string" ? value : JSON.stringify(value)) });
   return { context, transcript, tutor, sent, messages, offer };
@@ -269,6 +306,67 @@ test("the page puts what the tutor offered under its line, and a tap is the stud
   assert.deepEqual([line.textContent, line.dataset.who, line.dataset.name], ["Respiración del globo", "you", "Tú"]);
   assert.equal(context.choicesNow, null);
   assert.ok(buttons.every((button) => button.disabled));
+});
+
+test("a board and chat offer share one set of controls in either arrival order", async () => {
+  const options = ["Escuchar", "Decide una persona"];
+  const visual = { kind: "exercise", lines: ["¿Cómo decidimos?"], options };
+  for (const boardFirst of [true, false]) {
+    const { context, transcript, sent, offer } = page();
+    if (!boardFirst) await offer({ options });
+    context.prepareBoardQuestion(visual);
+    await offer({ options });
+    assert.equal(transcript.children.length, 0);
+    const board = context.boardQuestion;
+    const buttons = board.controls.item.children[0].children;
+    buttons[1].click();
+    buttons[1].click();
+    await settle();
+    assert.deepEqual(sent, [["Decide una persona", "lk.chat"]]);
+    assert.equal(transcript.children[0].textContent, "Decide una persona");
+    await offer({ options });
+    context.prepareBoardQuestion(visual);
+    assert.equal(context.boardQuestion, board);
+    assert.ok(buttons.every(button => button.disabled));
+    // The same labels may be offered again after the tutor takes its next turn.
+    context.nextTutorQuestion();
+    await offer({ options });
+    context.prepareBoardQuestion({ ...visual, lines: ["¿Y ahora?"] });
+    assert.equal(transcript.children.length, 1);
+    assert.equal(context.boardQuestion.controls.open, true);
+    assert.notEqual(context.boardQuestion, board);
+  }
+});
+
+test("a closed or historical board cannot answer again, and an engine card keeps its grading path", () => {
+  const { context } = page();
+  const visual = { kind: "exercise", lines: ["Choose", "Option A: One", "Option B: Two"] };
+  context.prepareBoardQuestion(visual);
+  const first = context.boardQuestion;
+  context.prepareBoardQuestion({ kind: "exercise", lines: ["Another question"] });
+  assert.equal(first.controls.closed, true);
+  assert.equal(context.boardQuestion, null);
+  context.engineBoard = true;
+  context.prepareBoardQuestion(visual);
+  assert.equal(context.boardQuestion, null);
+  assert.match(source("renderBoardFrame"), /if \(!reviewing && boardQuestion\)/);
+});
+
+test("a late board reuses an already answered chat offer, and a new question can reuse the same labels", async () => {
+  const { context, transcript, sent, offer } = page();
+  const options = ["Yes", "No"];
+  const visual = { kind: "exercise", lines: ["Agree?"], options };
+  await offer({ options });
+  transcript.children[0].children[0].children[1].click();
+  await settle();
+  await offer({ options });
+  context.prepareBoardQuestion(visual);
+  assert.ok(context.boardQuestion.controls.closed);
+  assert.deepEqual(sent, [["No", "lk.chat"]]);
+  assert.equal(transcript.children.length, 1);
+  context.nextTutorQuestion();
+  context.prepareBoardQuestion(visual);
+  assert.ok(context.boardQuestion.controls.open);
 });
 
 test("newer answers to tap close the ones before, and what is not choices is not drawn", async () => {

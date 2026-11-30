@@ -126,10 +126,25 @@ async def test_a_visual_that_cannot_be_drawn_is_not_shown_and_the_model_is_told_
 async def test_text_the_gate_stops_never_reaches_the_screen():
     gate, screen = Gate(allowed=False), Screen()
 
-    answer = await present({"kind": "exercise", "lines": ["something unkind"]}, gate, screen)
+    visual = {
+        "kind": "exercise",
+        "lines": ["What would you say?"],
+        "options": ["Something helpful", "Something unkind"],
+    }
+    answer = await present(visual, gate, screen)
 
     assert answer == "Not shown: that text cannot be put on the screen."
+    assert gate.asked == ["What would you say? Something helpful Something unkind"]
     assert screen.shown == []
+
+
+async def test_an_older_screen_asks_for_a_shorter_question_before_dropping_any_line_or_answer():
+    screen = Screen()
+    visual = {"kind": "exercise", "lines": ["1", "2", "3", "4", "5"], "options": ["A", "B"]}
+    assert "shorten" in await present(visual, Gate(), screen)
+    assert screen.shown == []
+    assert await present(visual, Gate(), screen, exercise_options=True) == SHOWN
+    assert screen.shown == [visual]
 
 
 def test_the_tutor_only_talks_about_a_screen_when_there_is_one():

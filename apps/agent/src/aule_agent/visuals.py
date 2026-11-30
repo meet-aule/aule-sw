@@ -19,22 +19,18 @@ from .events import contracts_dir
 TOPIC = "aule.visual"
 
 DESCRIPTION = (
-    "Show something on the student's screen while you keep talking. Use it for each new exercise "
-    "or example. Each call replaces what was on the screen. Never show the answer "
-    "to what you are asking, and do not draw the "
-    "part of a diagram that gives it away (for 8 + 6 on a number line, mark 8 only). Kinds: "
-    "code needs lines (literal source with indentation, one string per line); "
-    "exercise needs lines; fraction_bars and fraction_circle (equal slices) need fractions; "
-    "number_line needs "
-    "from, to and step (marks and jumps are optional); dot_array needs rows and columns; "
-    "counters needs groups (each a count and a fill, solid or open, for a bag of things); "
+    "Replace the drawing on the student's screen. Use it for each new exercise or example. "
+    "Never reveal the answer, even in a diagram (for 8 + 6 on a number line, mark 8 only). "
+    "code needs lines of literal, indented source. For exercise, put the question in lines "
+    "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
+    "lines. "
+    "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
+    "(marks and jumps optional); dot_array needs rows and columns; counters needs groups "
+    "(count and fill, solid or open); "
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
-    "polygon draws any straight-sided shape and needs exactly one of: regular (how many "
-    "equal sides: 6 is a hexagon; side is their length), sides (a triangle from three "
-    "lengths: base, left, right) or points (the corners in order, for a trapezoid or any "
-    "other shape); labels can replace a length with ? or a name; clock draws a clock face "
-    "and needs hour (1 to 12; minute is optional). "
-    "title is optional for every kind."
+    "polygon needs exactly one of regular (number of equal sides, side is their length), "
+    "sides (triangle lengths: base, left, right) or points (corners in order). "
+    "Labels may replace a length with ? or a name. clock needs hour (1–12), minute optional."
 )
 
 
@@ -92,7 +88,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     parameters = {
         key: value
         for key, value in whole.items()
-        if not key.startswith("$") and key not in ("allOf", "properties")
+        if not key.startswith("$") and key not in ("allOf", "properties", "description", "title")
     }
     parameters["properties"] = properties
     return {"name": "show", "description": description, "parameters": parameters}

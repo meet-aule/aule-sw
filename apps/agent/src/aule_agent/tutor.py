@@ -7,6 +7,7 @@ import itertools
 import json
 import logging
 import re
+import string
 import time
 from collections.abc import (
     AsyncGenerator,
@@ -960,7 +961,11 @@ def _check_pair(said: str, told: str) -> list[llm.ChatItem]:
 
 
 async def present(
-    visual: object, gates: Gates, show: Callable[[dict[str, Any]], Awaitable[bool | None]]
+    visual: object,
+    gates: Gates,
+    show: Callable[[dict[str, Any]], Awaitable[bool | None]],
+    *,
+    exercise_options: bool = False,
 ) -> str:
     """Puts a visual on the student's screen, if it can be drawn and may be read.
 
@@ -975,6 +980,16 @@ async def present(
     # What is read on the screen passes the same gate as what is spoken.
     if not (await gates.spoken(visuals.text_of(visual))).allowed:
         return "Not shown: that text cannot be put on the screen."
+    if "options" in visual and not exercise_options:
+        # A screen that has not advertised buttons can still display every answer.
+        visual = visual.copy()
+        labels = [
+            f"{string.ascii_uppercase[i]}) {label}" for i, label in enumerate(visual.pop("options"))
+        ]
+        lines = [*visual["lines"], *labels]
+        if len(lines) > visuals.schema()["properties"]["lines"]["maxItems"]:
+            return "Not shown: shorten the question so its lines and options fit on this screen."
+        visual["lines"] = lines
     if await show(visual) is False:
         return "Screen did not confirm the drawing. Continue from the last confirmed view."
     return SHOWN
@@ -1050,10 +1065,12 @@ class Tutor(Agent):
             @function_tool(raw_schema=visuals.tool_schema(progressive=self._board is not None))
             async def show_tool(raw_arguments: dict[str, object]) -> str:
                 send = show
+                exercise_options = False
                 if raw_arguments.get("kind") == "code":
                     logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:
                     turn = self._turn_answered()
+                    exercise_options = bool(turn.view and turn.view.exercise_options)
                     if raw_arguments.get("kind") == "board_step":
                         return await self._board_step(turn, raw_arguments)
                     if turn.board_interrupted or turn.board_used or turn is not self._turn:
@@ -1089,7 +1106,7 @@ class Tutor(Agent):
                         return await show(visual)
 
                     send = guarded
-                told = await present(raw_arguments, gates, send)
+                told = await present(raw_arguments, gates, send, exercise_options=exercise_options)
                 self._drew = self._drew or told == SHOWN
                 return told
 

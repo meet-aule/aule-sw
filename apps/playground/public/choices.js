@@ -28,6 +28,24 @@ export function choicesOf(value) {
 /** What tells one set of choices from another: the same options offered the same way. */
 export const keyOf = (choices) => (choices ? JSON.stringify([choices.options, choices.multiple]) : "");
 
+/** Interactive exercise choices, including older boards that explicitly labelled A, B, ... in their last lines. */
+export function exerciseChoices(visual) {
+  if (visual?.kind !== "exercise" || !Array.isArray(visual.lines)) return null;
+  const { lines } = visual;
+  const marked = lines.map(line => /^(?:(?:opci[oó]n|option)\s+([a-d1-4])\s*[:.)]|([a-d])\))\s*(.+)$/iu.exec(line.trim()));
+  const first = marked.findIndex(match => match && ["1", "A"].includes((match[1] ?? match[2]).toUpperCase()));
+  const sequence = marked[first]?.[1] === "1" ? "1234" : "ABCD";
+  const labelled = first < 0 ? [] : marked.slice(first).map((match, i) =>
+    match && (match[1] ?? match[2]).toUpperCase() === sequence[i] ? match[3].trim() : null);
+  const choices = choicesOf({ options: visual.options ?? labelled });
+  if (!choices || choices.options.length < 2) return null;
+  // A newer tutor may keep the labels in its lines as well as declaring its options.
+  const repeated = labelled.length === choices.options.length && labelled.every((label, i) => label === choices.options[i]);
+  const tail = lines.slice(-choices.options.length);
+  const unlabelled = tail.length === choices.options.length && tail.every((line, i) => line.trim() === choices.options[i]);
+  return { choices, lines: repeated || unlabelled ? lines.slice(0, -choices.options.length) : lines };
+}
+
 /**
  * Whether the answers to tap that the engine's step carries are drawn from it.
  * The tutor sends them once it has said its question, but a page that was
@@ -134,9 +152,13 @@ export function choicesItem(document, choices, { language, say, send }) {
 
   return {
     item,
+    key: keyOf(choices),
     /** Whether a tap can still answer. */
     get open() {
       return state === "open";
+    },
+    get closed() {
+      return state === "closed";
     },
     /** The conversation moved on: the buttons stay to be read, and cannot be pressed. */
     close() {

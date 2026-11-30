@@ -333,6 +333,31 @@ async def test_only_an_explicitly_older_screen_receives_the_legacy_visual_stream
     assert sent.await_count == int(legacy)
 
 
+@pytest.mark.parametrize("peer", ["buttons", "older-board", "no-rpc"])
+async def test_exercise_answers_are_readable_on_every_screen(peer):
+    visual = {"kind": "exercise", "lines": ["¿Qué hacemos?"], "options": ["Escuchar", "Votar"]}
+    old_visual = {"kind": "exercise", "lines": ["¿Qué hacemos?", "A) Escuchar", "B) Votar"]}
+    capability = {"exerciseOptions": True} if peer == "buttons" else {}
+    view = {"revision": str(uuid4()), "scene": None, "point": None}
+    exchange = AsyncMock(return_value=json.dumps({"view": view, **capability, "applied": True}))
+    sent = AsyncMock(return_value=None)
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=sent,
+        board_exchange=None if peer == "no-rpc" else exchange,
+    )
+    assert await hear(tutor, Session(), "¿Cómo decidimos?")
+    await tool(tutor, "show")(visual)
+    if peer == "no-rpc":
+        sent.assert_awaited_once_with(old_visual)
+    else:
+        assert exchange.await_args.args[0]["replace"] == (
+            visual if peer == "buttons" else old_visual
+        )
+    assert visual["lines"] == ["¿Qué hacemos?"] and len(visual["options"]) == 2
+
+
 @pytest.mark.parametrize("permission", ["identify", "off"])
 async def test_the_engine_controls_board_help_in_an_assessment_or_break(permission):
     screen = Screen()
