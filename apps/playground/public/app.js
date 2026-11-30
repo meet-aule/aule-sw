@@ -14,7 +14,7 @@ import { clearBoardPrint, printBoardSteps } from "./board-print.js";
 import { Board } from "./board.js";
 import { changedDiagramParts, perimeterWidths } from "./board-scene.js";
 import { BOARD_RPC, registerBoard } from "./board-rpc.js";
-import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, keyOf, restores } from "./choices.js";
+import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
@@ -426,6 +426,7 @@ customElements.whenDefined("wobnimo-mascot").then(() => {
  * Each is written only when it changes, so the status is said once.
  */
 function setTutorState(state = $("tutor").dataset.state) {
+  if (state === "thinking") nextTutorQuestion();
   $("tutor").dataset.state = state;
   const line = $("tutor-state");
   if (state === "missing") {
@@ -541,6 +542,8 @@ async function onTranscription(reader, participant, isTutor) {
   if (!line) {
     // The conversation moves on: what Aule offered to tap before cannot be pressed now.
     closeChoices();
+    if (mine) boardQuestion?.controls.close();
+    else nextTutorQuestion();
     line = document.createElement("li");
     line.dataset.who = mine ? "you" : "tutor";
     line.dataset.name = mine ? words("you", sessionLanguage()) : "Aule";
@@ -775,6 +778,8 @@ function presentCard(card) {
  * shows Aule again.
  */
 function boardToCard(card) {
+  boardQuestion?.controls.close();
+  boardQuestion = null;
   progressiveBoard?.reset();
   boardHistory.live = null;
   if (!boardHistory.selected) {
@@ -852,6 +857,16 @@ function item(text) {
 let choicesNow = null;
 let choicesDrawn = "";
 let stepChoices = { key: "", looks: 0 };
+// Independent of playback: revisiting a drawing must never reopen an answered question.
+let boardQuestion = null;
+let answeredChatOffer = null;
+
+// A duplicate on the other room channel belongs to the previous question until
+// the tutor starts its next reply. The same options can be offered again then.
+function nextTutorQuestion() {
+  answeredChatOffer = null;
+  if (boardQuestion?.controls.closed) boardQuestion.current = false;
+}
 
 /** The conversation moved on: what Aule offered to tap stays to be read, and cannot be pressed. */
 function closeChoices() {
@@ -869,22 +884,33 @@ async function onChoices(reader, sourceRoom = room) {
     const offered = choicesOf(JSON.parse(await reader.readAll()));
     if (!offered || !sourceRoom || room !== sourceRoom) return;
     // Already drawn from the step and still to be answered: not drawn twice.
-    if (choicesNow?.open && choicesDrawn === keyOf(offered)) return;
+    const key = keyOf(offered);
+    const boardKey = boardOfferKey(offered);
+    if (answeredChatOffer?.boardKey === boardKey || (boardQuestion?.current && boardQuestion.offerKey === boardKey) ||
+        (choicesNow && !choicesNow.closed && choicesNow.key === key)) return;
     drawChoices(offered);
   } catch {
     // What this page cannot read is skipped: the answer can still be said or typed.
   }
 }
 
-/** Draws `offered` under the conversation's last line, in place of what was offered before. */
-function drawChoices(offered) {
-  closeChoices();
+function choiceControls(offered) {
   const language = sessionLanguage();
-  choicesNow = choicesItem(document, offered, {
+  return choicesItem(document, offered, {
     language,
     say: (key) => words(key, language),
     send: (text) => sendTyped(text, "you"),
   });
+}
+
+function drawChoices(offered) {
+  closeChoices();
+  answeredChatOffer = null;
+  if (boardQuestion) {
+    boardQuestion.controls.close();
+    boardQuestion.current = false;
+  }
+  choicesNow = choiceControls(offered);
   choicesDrawn = keyOf(offered);
   $("transcript").append(choicesNow.item);
   followTranscript();
@@ -902,7 +928,8 @@ function restoreChoices(carried) {
   // No question waits: the next one is new, even with the same answers.
   if (!key) choicesDrawn = "";
   const state = $("tutor").dataset.state;
-  if (room && restores({ key, looks: stepChoices.looks, showing: Boolean(choicesNow), drawn: choicesDrawn, state })) {
+  if (room && !(boardQuestion?.current && boardOfferKey(offered) === boardQuestion.offerKey) &&
+      restores({ key, looks: stepChoices.looks, showing: Boolean(choicesNow), drawn: choicesDrawn, state })) {
     drawChoices(offered);
   }
 }
@@ -915,6 +942,8 @@ function restoreChoices(carried) {
 async function sendTyped(text, who) {
   const sending = room;
   if (!text || !sending) return false;
+  const transcriptOffer = choicesNow;
+  const boardOffer = boardQuestion;
   progressiveBoard?.ask();
   try {
     await sending.localParticipant.sendText(text, { topic: CHAT_TOPIC });
@@ -924,7 +953,11 @@ async function sendTyped(text, who) {
     const line = item(text);
     line.dataset.who = "you";
     line.dataset.name = words(who, sessionLanguage());
-    closeChoices();
+    if (transcriptOffer === choicesNow) {
+      if (transcriptOffer) answeredChatOffer = transcriptOffer;
+      closeChoices();
+    }
+    boardOffer?.controls.close();
     $("transcript").append(line);
     // Their own message: back to the end, wherever they had scrolled to.
     followTranscript(true);
@@ -1029,9 +1062,46 @@ function paintBoard(visual, options) {
   // Validate even while reviewing. Incoming drawings advance live history,
   // independently of the historical frame the student is reading.
   const drawing = renderVisual(visual, visual.kind === "perimeter" ? { language: sessionLanguage() } : options);
+  prepareBoardQuestion(visual);
   boardShows = visual.kind;
   if (!boardHistory.selected) renderBoardFrame({ visual, options }, false, drawing);
   showStage();
+}
+
+/** Mount a single set of native buttons for a live tutor question. Graded cards keep their answer form. */
+function prepareBoardQuestion(visual) {
+  const question = !engineBoard && room && exerciseChoices(visual);
+  const key = question && JSON.stringify(visual);
+  if (boardQuestion?.current && boardQuestion.key === key) return;
+  boardQuestion?.controls.close();
+  boardQuestion = null;
+  if (!question) return;
+  const offerKey = boardOfferKey(question.choices);
+  // An offer can arrive on either room channel first. Move the same controls,
+  // including any pending tap, from the conversation onto the board.
+  const chatControls = choicesNow?.boardKey === offerKey ? choicesNow : null;
+  const answered = answeredChatOffer?.boardKey === offerKey ? answeredChatOffer : null;
+  const controls = chatControls ?? answered ?? choiceControls(question.choices);
+  if (chatControls || answered) controls.useBoardLabels(question.choices.options);
+  if (controls !== choicesNow) closeChoices();
+  choicesNow = null;
+  const card = document.createElement("section");
+  card.className = "board-question";
+  card.lang = sessionLanguage();
+  if (visual.title) {
+    const heading = document.createElement("h3");
+    heading.textContent = visual.title;
+    card.append(heading);
+  }
+  for (const line of question.lines) {
+    const prompt = document.createElement("p");
+    prompt.textContent = line;
+    card.append(prompt);
+  }
+  const list = document.createElement("ul");
+  list.append(controls.item);
+  card.append(list);
+  boardQuestion = { key, offerKey, controls, card, current: true };
 }
 
 function renderBoardFrame(frame, reviewing, drawing) {
@@ -1042,7 +1112,9 @@ function renderBoardFrame(frame, reviewing, drawing) {
   } : visual.kind === "perimeter" ? { language: sessionLanguage() } : frame.options;
   const element = $("board-drawing");
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset.part : null;
-  element.innerHTML = drawing ?? renderVisual(visual, options);
+  if (!reviewing && boardQuestion) {
+    if (element.firstElementChild !== boardQuestion.card) element.replaceChildren(boardQuestion.card);
+  } else element.innerHTML = drawing ?? renderVisual(visual, options);
   const adjust = $("board-adjust");
   adjust.hidden = visual.kind !== "perimeter" || reviewing || engineBoard;
   if (!adjust.hidden) {
@@ -1649,7 +1721,7 @@ async function join(session, signal, { resumed = false } = {}) {
   const isTutor = identity => room === connectedRoom &&
     connectedRoom.remoteParticipants.get(identity)?.kind === ParticipantKind.AGENT &&
     (!tutorIdentity || identity === tutorIdentity);
-  registerBoard(connectedRoom, surface, isTutor);
+  registerBoard(connectedRoom, surface, isTutor, { exerciseOptions: !engineBoard });
   let localSpeaking = false;
   room
     .on(RoomEvent.AudioPlaybackStatusChanged, () => {
@@ -2198,6 +2270,9 @@ function forgetWords() {
   $("board-width").removeAttribute("aria-valuetext");
   $("board-width-value").value = "";
   $("transcript").replaceChildren();
+  boardQuestion?.controls.close();
+  boardQuestion = null;
+  answeredChatOffer = null;
   choicesNow = null;
   choicesDrawn = "";
   stepChoices = { key: "", looks: 0 };

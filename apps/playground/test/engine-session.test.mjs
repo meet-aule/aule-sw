@@ -124,7 +124,7 @@ function cardPage() {
   const page = runInNewContext(
     `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
     const boardHistory = { selected: null, live: null, record() {} };
-    let progressiveBoard = null, inkMode = false, lastExercise = null, boardShows = null;
+    let progressiveBoard = null, boardQuestion = null, inkMode = false, lastExercise = null, boardShows = null;
     ${constant("plain")}
     ${constant("LATELY_KEPT")}
     function showStage() {}
@@ -167,10 +167,11 @@ test("lesson captions accept a completed tutor segment and leave student audio, 
     },
     document: { createElement() { return { dataset: {} }; } },
     $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
+    boardQuestion: null, answeredChatOffer: null,
     closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed() {}, plain: s => s,
     boardHistory: { steps: [live], narrate: (step, text) => captions.push([step, text]) },
   };
-  const transcribe = runInNewContext(`${source("onTranscription")}\nonTranscription`, app);
+  const transcribe = runInNewContext(`${source("nextTutorQuestion")}\n${source("onTranscription")}\nonTranscription`, app);
   async function say(identity, sid, text, final = "true") {
     const reader = {
       info: { id: text, attributes: { "lk.transcribed_track_id": sid, "lk.transcription_final": final } },

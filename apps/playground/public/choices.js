@@ -28,6 +28,38 @@ export function choicesOf(value) {
 /** What tells one set of choices from another: the same options offered the same way. */
 export const keyOf = (choices) => (choices ? JSON.stringify([choices.options, choices.multiple]) : "");
 
+/** Older tutors can prefix a complete, ordered list with "Option A:", "Opción 1:" or "A)". */
+function labelledTail(lines) {
+  const marked = lines.map(line => /^(?:(?:opci[oó]n|option)\s+([a-d1-4])\s*[:.)]|([a-d])\))\s*(.+)$/iu.exec(line.trim()));
+  const first = marked.findIndex(match => match && ["1", "A"].includes((match[1] ?? match[2]).toUpperCase()));
+  if (first < 0) return null;
+  const sequence = marked[first]?.[1] === "1" ? "1234" : "ABCD";
+  const labels = marked.slice(first).map((match, i) =>
+    match && (match[1] ?? match[2]).toUpperCase() === sequence[i] ? match[3].trim() : null);
+  return labels.length >= 2 && labels.every(Boolean) ? { first, labels } : null;
+}
+
+/** The same board and chat offer can differ only in how their alternatives are numbered. */
+export function boardOfferKey(choices) {
+  if (!choices) return "";
+  const tail = labelledTail(choices.options);
+  return keyOf(tail?.first === 0 ? { ...choices, options: tail.labels } : choices);
+}
+
+/** Interactive exercise choices, including older boards that explicitly labelled their last lines. */
+export function exerciseChoices(visual) {
+  if (visual?.kind !== "exercise" || !Array.isArray(visual.lines)) return null;
+  const { lines } = visual;
+  const labelled = labelledTail(lines)?.labels;
+  const choices = choicesOf({ options: visual.options ?? labelled });
+  if (!choices || choices.options.length < 2) return null;
+  // A newer tutor may keep the labels in its lines as well as declaring its options.
+  const repeated = labelled?.length === choices.options.length && labelled.every((label, i) => label === choices.options[i]);
+  const tail = lines.slice(-choices.options.length);
+  const unlabelled = tail.length === choices.options.length && tail.every((line, i) => line.trim() === choices.options[i]);
+  return { choices, lines: repeated || unlabelled ? lines.slice(0, -choices.options.length) : lines };
+}
+
 /**
  * Whether the answers to tap that the engine's step carries are drawn from it.
  * The tutor sends them once it has said its question, but a page that was
@@ -69,13 +101,14 @@ export function choicesItem(document, choices, { language, say, send }) {
   let state = "open";
   let done = null;
 
-  const buttons = choices.options.map((option) => {
+  let labels = choices.options;
+  const buttons = labels.map((option, i) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "choice-option";
     button.textContent = option;
     if (choices.multiple) button.setAttribute("aria-pressed", "false");
-    button.addEventListener("click", () => (choices.multiple ? toggle(option, button) : answer(new Set([option]))));
+    button.addEventListener("click", () => (choices.multiple ? toggle(option, button) : answer(new Set([labels[i]]))));
     return button;
   });
   group.append(...buttons);
@@ -116,8 +149,8 @@ export function choicesItem(document, choices, { language, say, send }) {
     state = "sending";
     lock();
     // What was chosen stays marked, as a tile of A04 does.
-    buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(chosen.has(choices.options[i]))));
-    const sent = await send(turnOf(choices.options, chosen));
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(chosen.has(labels[i]))));
+    const sent = await send(turnOf(labels, chosen));
     if (sent || state !== "sending") {
       state = "closed";
       return;
@@ -134,9 +167,19 @@ export function choicesItem(document, choices, { language, say, send }) {
 
   return {
     item,
+    key: keyOf(choices),
+    boardKey: boardOfferKey(choices),
+    /** Moving a matching single-choice offer onto its board uses the board's exact wording. */
+    useBoardLabels(options) {
+      labels = options;
+      buttons.forEach((button, i) => { button.textContent = options[i]; });
+    },
     /** Whether a tap can still answer. */
     get open() {
       return state === "open";
+    },
+    get closed() {
+      return state === "closed";
     },
     /** The conversation moved on: the buttons stay to be read, and cannot be pressed. */
     close() {

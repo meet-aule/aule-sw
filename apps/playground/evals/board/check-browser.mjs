@@ -30,8 +30,12 @@ try {
   assert.equal(changed.reply, true);
   assert.equal(changed.answer, 'Current reply');
   assert.equal(matches(changed.lines, corrected), true);
+  await page.locator('#board').evaluate(el => el.insertAdjacentHTML('beforeend',
+    '<div id="board-drawing"><button class="choice-option">First</button><button class="choice-option" hidden>Second</button></div>'));
+  assert.deepEqual((await inspect()).options, ['First']);
   await page.locator('#board').evaluate(el => { el.hidden = true; });
   assert.deepEqual((await inspect()).lines, []);
+  assert.deepEqual((await inspect()).options, []);
   console.log('Browser controls passed');
 } finally {
   await browser.close();

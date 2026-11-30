@@ -26,8 +26,18 @@ async function broker(action, id) {
   if (action === 'create') return JSON.parse(stdout);
 }
 async function observe(page, turn) {
-  await page.locator('#typed').fill(turn.prompt);
-  await page.locator('#type-send').click();
+  if (turn.tap) {
+    const option = page.locator('#board-drawing').getByRole('button', {name:turn.tap, exact:true});
+    try {
+      await option.tap({timeout:5000});
+    } catch (error) {
+      if (error.name !== 'TimeoutError') throw error;
+      return {reply:false, tapped:false, board:null, sawBoardText:false, followUp:null};
+    }
+  } else {
+    await page.locator('#typed').fill(turn.prompt);
+    await page.locator('#type-send').click();
+  }
   const until = Date.now() + 35000;
   let reply = false;
   let board = false;
@@ -36,11 +46,11 @@ async function observe(page, turn) {
   let lastAnswer = '';
   let changedAt = Date.now();
   do {
-    const state = await page.evaluate(readTurn, turn.prompt);
+    const state = await page.evaluate(readTurn, turn.tap ?? turn.prompt);
     reply ||= state.reply;
-    sawBoardText ||= state.lines.length > 0;
+    sawBoardText ||= state.lines.length > 0 || state.options.length > 0;
     if (personal) {
-      const visible = plain(state.lines.map(line => line.text).join(' ')).replace(/\s+/g, ' ');
+      const visible = plain([...state.lines.map(line => line.text), ...state.options].join(' ')).replace(/\s+/g, ' ');
       board = turn.labels ? turn.labels.every(label => visible.includes(plain(label))) : null;
       followUp = turn.followUp ? followsUp(turn.followUp, state.answer) : null;
       if (state.answer !== lastAnswer) {
@@ -54,6 +64,7 @@ async function observe(page, turn) {
     }
     await page.waitForTimeout(500);
   } while (Date.now() < until);
+  if (turn.tap) return {reply, tapped:true, board, sawBoardText, followUp};
   return personal ? {reply, board, sawBoardText, followUp} : {reply, board, sawBoardText};
 }
 const browser = await chromium.launch({
@@ -69,7 +80,7 @@ try {
     try {
       room = await broker('create');
       stage = 'lobby';
-      ctx = await browser.newContext({locale:'es-PE',permissions:['microphone']});
+      ctx = await browser.newContext({locale:'es-PE',hasTouch:personal,permissions:['microphone']});
       const page = await ctx.newPage();
       page.setDefaultTimeout(15000);
       await page.route('**/api/**', async route => {

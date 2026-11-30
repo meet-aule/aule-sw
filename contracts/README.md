@@ -80,4 +80,6 @@ dimensions when the student asks a follow-up.
 
 ## Choices
 
+An `exercise` visual can carry one question in `lines` and two to four single-answer labels in `options`. A Playground that supports buttons advertises `exerciseOptions: true` in the board acknowledgement. Tapping a label sends its text as one learner turn through the same input path as the chat. On an older screen, the agent includes the labels in the exercise lines so the learner can still read and answer them.
+
 `choices/choices.v1.schema.json` describes the answers a student can tap under the question the tutor has just asked: one to four short options, and `multiple` when several may be marked and sent together. The session engine offers its own (its questions with known answers, and an exercise's options); the tutor's model offers them with its `offer_choices` tool, which takes two to four, and they pass the gate on what the tutor says before any screen gets them. The agent sends them to the room on the text-stream topic `aule.choices` once the question has been said, and the screen draws them under that line. A tapped option is the student's turn: the screen sends its words as a typed message, so it passes the input gates like anything typed; several marked go as one turn, joined by commas («1/2, 2/4»).
