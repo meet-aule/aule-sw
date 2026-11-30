@@ -267,3 +267,17 @@ test("the account is erased only with the address typed again, and the cookie go
   assert.match(response.headers.get("set-cookie") ?? "", /^aule_guardian=; Max-Age=0;/);
   assert.deepEqual(seen.at(-1)?.body, { confirm_email: "ana@example.org" });
 });
+
+test("a start the platform refused is not one of the day's sessions, however many are refused", () => {
+  const limit = new DailyLimit(1, () => Date.UTC(2026, 10, 30, 15));
+  const token = "ab".repeat(32);
+  for (let refused = 0; refused < 10; refused += 1) {
+    assert.equal(limit.take(token), true, `attempt ${refused + 1}`);
+    limit.undo(token);
+  }
+  // Nothing to undo is nothing undone: the count never goes below none.
+  limit.undo(token);
+  limit.undo("cd".repeat(32));
+  assert.equal(limit.take(token), true);
+  assert.equal(limit.take(token), false, "the day's one session, once it is opened");
+});

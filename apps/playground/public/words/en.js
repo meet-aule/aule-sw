@@ -331,7 +331,7 @@ export default {
 
   plan: {
     team: "Aule team: unlimited sessions.",
-    free: "Free access: unlimited sessions.",
+    free: "Free access: sessions cost nothing.",
     trial_new: "Your trial: 7 days free from the first session, one session a day, no card.",
     trial_open_one: "Free trial: you have {n} day left, and today's session is still yours.",
     trial_open_other: "Free trial: you have {n} days left, and today's session is still yours.",
@@ -342,6 +342,7 @@ export default {
     used: "The Aule plan until {date}: you have used the {allowed} sessions of these 7 days; each one comes back 7 days after you use it.",
     over: "Your free trial has ended. The Aule plan costs S/{price} a month and includes {sessions} sessions in any 7 days. Open “My plan and payments” in the menu to see your options.",
     limit_trial_day_used: "You have already used today's session of your free trial. Come back tomorrow.",
+    limit_free_day_used: "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.",
     limit_week_used: "You have used the Aule plan's sessions for these 7 days. Each one comes back 7 days after you use it.",
     limit_trial_over: "Your 7-day free trial has ended. Return to the family home and open “My plan and payments” in the menu to see your options.",
   },
@@ -642,6 +643,7 @@ export default {
     session_active: "Your session is open in another tab; carry on from there.",
     session_changed: "This session changed in another tab; go back and come in again.",
     recovery_unavailable: "We could not check your session; try again in a moment.",
+    service_full: "Aule is full right now; try again in a few minutes.",
     missing_title: "Aule couldn't make it",
     tutor_missing: "It's not your fault.",
     no_tutor: "Aule didn't make it to this session, so it doesn't count.",

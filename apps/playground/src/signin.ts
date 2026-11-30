@@ -105,6 +105,16 @@ export class DailyLimit {
   }
 
   /**
+   * Takes back the session `take` just counted for this sign-in: one the
+   * platform refused to open, so nothing was made and nothing was spent. It
+   * undoes only that count, so it needs no limit of its own.
+   */
+  undo(token: string): void {
+    const entry = this.#used.get(this.#key(token));
+    if (entry && entry.day === this.#today() && entry.count > 0) entry.count -= 1;
+  }
+
+  /**
    * Gives back one of today's sessions of this sign-in: one its tutor never
    * started, which cost no speech or model time. At most as many a day as the
    * day allows, so starting and closing sessions at once cannot go on forever.

@@ -360,7 +360,8 @@ export default {
   // the landing and the family guide say them.
   plan: {
     team: "Equipo de Aule: sesiones sin límite.",
-    free: "Acceso gratuito: sesiones sin límite.",
+    // Says what free access is, not how many sessions: the service may set a ceiling a day.
+    free: "Acceso gratuito: las sesiones no tienen costo.",
     trial_new: "Tu prueba: 7 días gratis desde la primera sesión, una sesión al día, sin tarjeta.",
     trial_open_one: "Prueba gratis: te queda {n} día, y hoy tienes tu sesión.",
     trial_open_other: "Prueba gratis: te quedan {n} días, y hoy tienes tu sesión.",
@@ -371,6 +372,8 @@ export default {
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {sessions} sesiones cada 7 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
     limit_trial_day_used: "Hoy ya usaste la sesión de tu prueba gratis. Vuelve mañana.",
+    // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
+    limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba gratis de 7 días terminó. Vuelve al inicio de la familia y abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
   },
@@ -712,6 +715,8 @@ export default {
     session_active: "Tu sesión está abierta en otra pestaña; sigue desde allí.",
     session_changed: "Esta sesión cambió en otra pestaña; vuelve atrás y entra otra vez.",
     recovery_unavailable: "No pudimos revisar tu sesión; inténtalo en un momento.",
+    // Every place is taken (the service's ceiling): said on A05, which stays as it was.
+    service_full: "Aule está lleno en este momento; prueba otra vez en unos minutos.",
     // The session while Aule does not arrive: its title, the line under it (with
     // «Intentar otra vez»), and the end screen of a session it never came to.
     missing_title: "Aule no pudo llegar",

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RoomServiceClient } from "livekit-server-sdk";
 
-import { GuessLimiter, ownOrigin, sameCode } from "./access.ts";
+import { clientNamer, GuessLimiter, ownOrigin, sameCode } from "./access.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
@@ -266,6 +266,9 @@ const TEAM_CONSOLE = "https://admin.meetaule.com/";
 // The family app's way to the platform (passthrough.ts).
 const APP_API = "/api/v1/";
 
+// How long a family is told to wait when every place is taken, where the platform did not say.
+const FULL_RETRY_SECONDS = 120;
+
 /**
  * Whether the platform said it has no such student, or nothing of theirs by
  * that id. It says the same of another family's student as of nobody's, and so
@@ -289,6 +292,7 @@ export function createPlayground(
   const assets = keptUntilEdited(publicDir, () => loadAssets(STATIC, OWN_SCRIPTS, stamps(settings.commit)));
   const assetFor = async (path: string) => (await assets.get()).get(path);
   const limiter = new GuessLimiter();
+  const clientName = clientNamer(settings);
   const daily = new DailyLimit(settings.dailySessions);
   const recoveries = new RecoveryTickets(settings);
 
@@ -472,8 +476,12 @@ export function createPlayground(
       const email = typeof body.email === "string" ? body.email.trim() : "";
       if (!EMAIL.test(email) || email.length > 254) return json(response, 400, { error: "bad_email" });
       try {
-        await emailCode(settings, email, language);
+        await emailCode(settings, email, language, clientName(request));
       } catch (error) {
+        // The client has had its hour's codes, whatever addresses it wrote: the
+        // platform counts them by the name sent with the request. Said as the
+        // edge says its own limit, which the page has words for.
+        if (error instanceof PlatformError && error.status === 429) return json(response, 429, { error: "too_many_attempts" });
         if (error instanceof PlatformError && error.status < 500) return json(response, 400, { error: "bad_email" });
         throw error;
       }
@@ -600,6 +608,18 @@ export function createPlayground(
       // The family's plan has no session left now; the platform says which limit.
       if (error instanceof PlatformError && error.status === 402) {
         return json(response, 402, { error: "plan_limit", reason: error.message });
+      }
+      // Every place is taken: nothing was opened, so this attempt is not one of
+      // the day's sessions, however many times the family tries, and the page
+      // is told how long to wait before the same request can be sent again.
+      if (error instanceof PlatformError && error.status === 503 && error.code === "service_full") {
+        if (!settings.freeAccess) daily.undo(token);
+        response.writeHead(503, {
+          ...headers,
+          "Retry-After": String(error.retryAfter ?? FULL_RETRY_SECONDS),
+          "Content-Type": "application/json; charset=utf-8",
+        });
+        return response.end(JSON.stringify({ error: "service_full" }));
       }
       if (unknownHere(error)) return json(response, 404, { error: "not_found" });
       throw error;

@@ -48,6 +48,13 @@ async function page(request, url, path, env) {
     const locale = speechLocaleByCountry.get(request.cf?.country);
     if (locale) headers.set("X-Aule-Speech-Locale", locale);
   }
+  // Who asks, for the server's and the platform's own limits: the address
+  // Cloudflare saw, set over whatever the request carried. Cloudflare refuses a
+  // visitor's request that brings a CF-Connecting-IP of its own (error 1000),
+  // and gives every other zone's Worker one shared address.
+  const client = request.headers.get("cf-connecting-ip");
+  if (client) headers.set("X-Aule-Client-IP", client);
+  else headers.delete("X-Aule-Client-IP");
   stripAnalyticsCookies(headers);
   return toServer(request, url, headers, env, INSIDE);
 }

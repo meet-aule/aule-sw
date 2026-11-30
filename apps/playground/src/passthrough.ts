@@ -11,7 +11,7 @@
 
 import type { IncomingMessage } from "node:http";
 
-import { sameCode } from "./access.ts";
+import { fromThisMachine, sameCode } from "./access.ts";
 import { userAgent } from "./build.ts";
 import type { Settings } from "./config.ts";
 import { isSessionToken } from "./signin.ts";
@@ -165,8 +165,7 @@ export function appApi(settings: Settings, limits: Limits = LIMITS) {
     // machine too, through the tunnel its Worker uses, and what tells the
     // app's from them is the credential below, which that Worker takes out of
     // everything it forwards for a browser (infra/edge/src/playground.js).
-    const peer = request.socket.remoteAddress;
-    if (peer !== "127.0.0.1" && peer !== "::1" && peer !== "::ffff:127.0.0.1") return NOT_FOUND;
+    if (!fromThisMachine(request.socket.remoteAddress)) return NOT_FOUND;
     const proof = request.headers["x-aule-mobile-origin"];
     if (!settings.mobileOriginSecret || typeof proof !== "string" || !sameCode(proof, settings.mobileOriginSecret)) return NOT_FOUND;
     const platform = settings.platform;

@@ -19,9 +19,12 @@ const PUBLIC = "https://playground.meetaule.com";
 // Stands in for the platform: it answers anything, so a request that got as
 // far as the app's API shows as one it was asked.
 const reached = [];
+// Who each sign-in code was asked for, as the platform was told, and with whose token.
+const named = [];
 const platform = createServer(async (request, response) => {
   for await (const _ of request) { /* drain */ }
   reached.push(`${request.method} ${request.url}`);
+  if (request.url === "/v1/auth/start") named.push({ client: request.headers["x-aule-client"], authorization: request.headers.authorization });
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end('{"guardian":{"name":"Ana"},"family_id":"f","children":[]}');
 });
@@ -53,7 +56,7 @@ before(async () => {
   own = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => { server.close(); platform.close(); });
-beforeEach(() => { reached.length = 0; tunnel.asked.length = 0; });
+beforeEach(() => { reached.length = 0; named.length = 0; tunnel.asked.length = 0; });
 
 // The Worker as deployed for the change-over, with no setting for the app's
 // API: what it sends that way is refused at the edge, so anything the platform
@@ -130,4 +133,30 @@ test("nothing the page's Worker sends through the tunnel reaches the app's API, 
   }
   assert.deepEqual(reached, [], "the platform was never asked");
   assert.ok(tunnel.asked.length > 0, "and some of these did go through the tunnel, to be refused by the server");
+});
+
+test("a sign-in code asked for through the Worker names its client to the platform by the address Cloudflare saw, and by nothing a browser can write", async () => {
+  const ask = (client, more = {}) => visit("/session/api/signin/email/start", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...more, ...(client ? { "cf-connecting-ip": client } : {}) },
+    body: JSON.stringify({ email: "familia@example.test", language: "es" }),
+  });
+  // What a browser might add to pass for another client, or to name itself to the platform.
+  const forged = { "x-aule-client-ip": "198.51.100.66", "x-aule-client": "f".repeat(64), "x-forwarded-for": "198.51.100.66", "x-real-ip": "198.51.100.66" };
+  for (const answer of [await ask("203.0.113.9"), await ask("203.0.113.9", forged), await ask("198.51.100.66"), await ask(null, forged)]) {
+    assert.equal(answer.status, 200);
+    assert.deepEqual(await answer.json(), { sent: true });
+  }
+  assert.equal(named.length, 4);
+  const [plain, withForged, other, unknown] = named;
+  assert.match(plain.client, /^[0-9a-f]{64}$/);
+  // The operator's token is the server's own, and is what lets the platform read the name.
+  assert.equal(plain.authorization, "Bearer operator");
+  // The forged headers changed nothing: still the client Cloudflare saw, and not the name the browser wrote.
+  assert.equal(withForged.client, plain.client);
+  assert.notEqual(plain.client, "f".repeat(64));
+  // The client the forgery named is a different one when it really asks.
+  assert.notEqual(other.client, plain.client);
+  // With no address from Cloudflare, nobody is named, whatever the request says.
+  assert.equal(unknown.client, undefined);
 });

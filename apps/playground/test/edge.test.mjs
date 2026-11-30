@@ -796,3 +796,34 @@ test("once ORIGIN_URL is gone the tunnel is the only way: a write goes as it arr
   assert.equal(send.mock.callCount(), 0);
   assert.equal(logged.mock.callCount(), 0);
 });
+
+test("the page's Worker passes on the client address Cloudflare saw, over whatever the request carried, on either way to the server", async (t) => {
+  const direct = directly(t);
+  const forged = { "x-aule-client-ip": "198.51.100.66", "x-forwarded-for": "198.51.100.66", "x-real-ip": "198.51.100.66" };
+  const env = { ORIGIN_URL: "http://origin.invalid:8090" };
+  for (const [client, passed] of [
+    ["203.0.113.9", "203.0.113.9"],
+    ["2001:db8:1:2:abcd::1", "2001:db8:1:2:abcd::1"],
+    // With no address from Cloudflare none goes on: never the one the request named.
+    [null, null],
+  ]) {
+    const request = () => new Request("https://playground.meetaule.com/session/api/signin/email/start", {
+      method: "POST",
+      headers: { ...forged, "content-type": "application/json", ...(client ? { "cf-connecting-ip": client } : {}) },
+      body: "{}",
+    });
+    const through = tunnel();
+    await playground.fetch(request(), { ...env, ORIGIN: through });
+    await playground.fetch(request(), env);
+    assert.equal(through.asked[0].request.headers.get("x-aule-client-ip"), passed, `through the tunnel: ${client}`);
+    assert.equal(direct.at(-1).headers.get("x-aule-client-ip"), passed, `over ORIGIN_URL: ${client}`);
+  }
+  // The app's API has its own way and its own headers: nothing is added there.
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    sent.push([...init.headers.keys()].sort());
+    return new Response(null, { status: 204 });
+  });
+  await playground.fetch(new Request(MOBILE + "/auth/start", { method: "POST", headers: { ...forged, "cf-connecting-ip": "203.0.113.9", "content-type": "application/json" }, body: "{}" }), MOBILE_ENV);
+  assert.deepEqual(sent, [["content-type", "x-aule-mobile-origin"]]);
+});
