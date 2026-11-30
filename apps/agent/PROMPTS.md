@@ -7,7 +7,7 @@ what the student said or what the engine intends to say.
 
 ## Inventory
 
-These are seven system-prompt functions, not seven blocks concatenated into one call.
+These are eight system-prompt functions, not eight blocks concatenated into one call.
 Model names below are source defaults; environment overrides can change routing.
 
 | Function | Source | Default model | Output contract |
@@ -18,10 +18,12 @@ Model names below are source defaults; environment overrides can change routing.
 | Session review | [supervisor::review](../platform/src/supervisor.rs) | Sonnet 5.5 | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
 | Tutor reply second reading | [opinion.QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `SAFE` or `UNSAFE` |
 | Student input second reading | [opinion.HEARD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN` |
-| Harm told, in words the physical-safety gate would stop | [opinion.TOLD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `TOLD` or `OTHER` |
+| Harm told, in words the physical-safety gate would stop or its filter marks | [opinion.TOLD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `TOLD` or `OTHER`; unsure is `OTHER` |
+| Everyday words moderation took for talk of abuse | [opinion.MISREAD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN`; unsure is `CONCERN` |
 
-There is also an English structured question for [physical safety](src/aule_agent/physical_safety.py)
-sent to TypeSafe Jev, and two English experiment prompts: the
+There are also two English structured questions for [physical safety](src/aule_agent/physical_safety.py)
+sent to TypeSafe Jev in one request, the gate's own and the filter that marks a turn for a
+reading (`TOLD_FILTER`), and two English experiment prompts: the
 [pedagogy judge](evals/pedagogy/evaluate.py) and [candidate proposer](evals/pedagogy/autonomous.py).
 OpenAI moderation uses a classifier endpoint, without an authored system prompt.
 Do not translate classifier labels, JSON keys, enums or tool identifiers.
@@ -115,7 +117,8 @@ token usage are distinct from this local size guard.
 Supervisor tests inspect each request's system text, tier and final language
 contract; engine tests cover screening, simulation, hints, breaks and closure.
 Second-reading tests check the exact prompt and fail-closed label parsing, for the
-reading of harm told too. The physical-safety question and thresholds are unchanged.
+readings of harm told and of a misreading too. The physical-safety question and
+thresholds are unchanged, and pinned apart from the filter's.
 [test_tutor.py](tests/test_tutor.py) checks that the note after a caring line joins
 the notes before the language rule, in both languages, leaves the cached rules and
 student part byte for byte, stays for the rest of the session and is in no other one.
