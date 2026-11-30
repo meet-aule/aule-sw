@@ -113,6 +113,8 @@ def test_english_is_read_the_same_way(words, history, number):
         ("Creo que le quedan 5/8. ¿O le quedan 4/8?", [PIZZA]),
         ("Creo que le quedan 5/8 porque de 6/8 quedan 5/8.", [PIZZA]),
         ("Creo que le quedan 5/8. Mi respuesta es 4/8.", [PIZZA]),
+        # A number taken back is not graded, and neither is the one after it.
+        ("Creo que le quedan 4/8, no, 5/8.", [PIZZA]),
         # Not an amount of what the story counts.
         ("Creo que le quedan 5 días para su cumpleaños.", [PIZZA]),
         ("Creo que nos quedan 10 minutos de clase.", [PIZZA]),
