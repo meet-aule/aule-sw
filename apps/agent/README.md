@@ -196,6 +196,21 @@ attempt, so it goes only after every gate let the turn through. The logs carry
 how the turn was read and how long the check took: never the words, nor the
 checker's answer.
 
+### A spoken correction in a homework problem
+
+For a Spanish subtraction story, the homework checker takes the last clearly
+stated remainder in a correction such as “Tengo ocho canicas y regalé tres.
+Creo que me quedan seis… no, cinco. ¿Está bien?”. The independent solver sees
+the story and the question; the platform compares its result with five.
+Alternatives (“seis o cinco”) and changes of unit stay outside this shortcut.
+
+To check this on a release, use a synthetic operator room and the same story
+twice. First say “creo que me quedan seis”; expect a hint. Then pause briefly
+after “seis”, say “no, cinco” before releasing the microphone, and expect
+confirmation on that turn. Check the final transcription and the spoken reply
+separately. The voice-path regression test also checks the value sent to the
+verifier. Use synthetic speech for replay and keep learner audio out of reports.
+
 ### The learner's own arithmetic
 
 A child who brings a computation has no exercise open: the platform refuses an
