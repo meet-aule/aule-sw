@@ -7,6 +7,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>` |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps the ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
+| `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
 | `aule-restore-check.sh` | `/etc/aule/aule-restore-check.sh` | Weekly restore of a new backup into a temporary database |
 | `backup-tests.sh` | (run from the Mac with the key) | Backup and restore tests |
@@ -30,7 +31,7 @@ Keep names, contact details and access information in the private notes.
 |---|---|
 | Open tutoring sessions | Open **En vivo** in the team console and refresh. Record the count only. Before restarting a tutoring service, confirm `select count(*) from sessions where status <> 'ended'` is zero. Defer the restart if the result is unavailable or positive. |
 | Inside and outside observations | With existing read access, check the contents and modification time of `~/.local/state/aule/watch.failing.observed` on the primary as the watch user and `~/.local/state/aule/watch-outside.failing.observed` on the outside host as its watch user. Both update every five minutes. A fresh blank observation means its checks passed. Escalate a stale or missing observation or a named failure using the [watch guide](../watch/README.md). |
-| Restore and offsite copy | On the primary, read the epoch in `/home/aule-admin/.local/state/aule/restore.ok`. A successful [weekly restore](#weekly-restore) must be less than eight days old. On the offsite host, as the watch user, run `python3 ~/.local/lib/aule/offsite-health.py check /var/tmp/aule-backup-health/latest.json`. Exit zero confirms the [copy's integrity and freshness](#offsite-copy-health) were verified within 26 hours. Escalate failures or a missing or future restore stamp. |
+| Restore and offsite copy | On the primary, read the epoch in `/home/aule-admin/.local/state/aule/restore.ok`. A successful [weekly restore](#weekly-restore) must be less than eight days old. On the offsite host, as the watch user, run `python3 ~/.local/lib/aule/offsite-health.py check /var/tmp/aule-backup-health/latest.json`. Exit zero confirms the [copy's integrity and freshness](#offsite-copy-health) were verified within 26 hours. Escalate failures or a missing or future restore stamp. Beside the restore stamp, `backup-fetch.ok` holds the epoch of the [home server's last fetch](#the-home-servers-fetch): less than 26 hours old, or that host is not coming for the backups. |
 
 For the handoff rehearsal, the alternate runs
 `bash infra/server/test-restore-check.sh` from the repository root on a
@@ -181,6 +182,77 @@ Until step 8, no playground rebuild: built from a checkout with the console in
 it, the playground loses the old panel at once. Rolling the platform back takes
 the console down with it, since the console needs the platform's routes for
 the team.
+
+## The home server's fetch
+
+The home server copies the backups to itself every night
+([Offsite copy health](#offsite-copy-health)): rsync over SSH, as `aule-admin`,
+with a key of its own that can do one thing. Its line in
+`/home/aule-admin/.ssh/authorized_keys` ties it to one command and takes
+everything else away (`restrict`: no terminal, no forwarding):
+
+```
+command="/etc/aule/aule-backup-fetch.sh",restrict ssh-ed25519 <the key> <a comment>
+```
+
+`aule-backup-fetch.sh` starts `/usr/bin/rrsync -ro /var/lib/aule/backups/aule-sw`,
+which is what the key was tied to before it: rrsync still decides what the key
+may ask for, so it reads the backup folder and nothing else, and writes nowhere.
+The script takes no argument and gives rrsync nothing of the client's; both
+paths are written in it. It then notes the time, as one epoch and nothing else,
+in `/home/aule-admin/.local/state/aule/backup-fetch.ok` (mode 600, in a folder
+only `aule-admin` enters), and only for a fetch that ran:
+
+- rsync asked to read and ended without an error. A request rrsync refused (a
+  write, a path outside the folder, a command that is not rsync) or a fetch cut
+  off halfway leaves the earlier time as it was.
+- Not a connection test (`ssh … true`, which rrsync answers with success) and
+  not a dry run (`rsync -n`): neither copies anything.
+- The time is written after the fetch has ended, and the script ends with
+  rsync's own result. If it cannot be written (no folder, a full disk), the
+  fetch has already worked and the client hears nothing of it.
+
+The home server is also what watches this server from outside, and when it is
+off nothing there can say so. A night without a fetch is the one sign of it
+that reaches this server, so the watch here reads that time and mails the team
+when it is 26 hours old or missing (`infra/watch`). It learns of it up to 26
+hours late, since the fetch is nightly.
+
+Install the script first and check it as the user the key logs in as, then
+change the key's one line, keeping the file as it was:
+
+```sh
+# On the server, with the script copied to /tmp
+sudo install -o root -g aule-admin -m 750 /tmp/aule-backup-fetch.sh /etc/aule/aule-backup-fetch.sh
+# 0, and no time is written: rrsync answers a connection test, which is not a fetch
+sudo -u aule-admin env SSH_ORIGINAL_COMMAND=true /etc/aule/aule-backup-fetch.sh; echo $?
+sudo -u aule-admin cp -p /home/aule-admin/.ssh/authorized_keys /home/aule-admin/.ssh/authorized_keys.before-fetch-note
+sudo -u aule-admin sed -i 's|^command="/usr/bin/rrsync -ro /var/lib/aule/backups/aule-sw",restrict |command="/etc/aule/aule-backup-fetch.sh",restrict |' /home/aule-admin/.ssh/authorized_keys
+# 1: the key's line, and only it, names the script
+sudo grep -c '^command="/etc/aule/aule-backup-fetch.sh",restrict ' /home/aule-admin/.ssh/authorized_keys
+```
+
+Then run the nightly copy once from the home server (`~/bin/aule-offsite-backup.sh`,
+as its pull user). It must end as before, and here
+`sudo cat /home/aule-admin/.local/state/aule/backup-fetch.ok` must hold the
+time it ended (`date -d @<that number>`). Install the watch that reads it only
+after that, or its check alerts from the first run.
+
+To go back, put the previous watch back first (or it alerts 26 hours after the
+last noted fetch), then the key's line:
+
+```sh
+sudo -u aule-admin sed -i 's|^command="/etc/aule/aule-backup-fetch.sh",restrict |command="/usr/bin/rrsync -ro /var/lib/aule/backups/aule-sw",restrict |' /home/aule-admin/.ssh/authorized_keys
+```
+
+The script and the noted time can stay: nothing else reads them.
+
+Test without a server or a key (the fetch with a real rsync runs where `rrsync`
+is installed):
+
+```sh
+python3 -m unittest discover -s infra/server -p 'test_backup_fetch.py' -v
+```
 
 ## Offsite copy health
 
