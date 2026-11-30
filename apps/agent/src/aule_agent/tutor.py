@@ -1665,7 +1665,9 @@ class Tutor(Agent):
                             )
                         return homework_math.feedback(None, "", self._language)
                     self._homework_solution = replace(cached, reviewed=True)
-                return homework_math.feedback(correct, solution.hint, self._language)
+                return homework_math.feedback(
+                    correct, solution.hint, self._language, explains_answer=proposed.explains_answer
+                )
         except Exception as error:
             logger.warning(
                 "homework verification unavailable", extra={"error": type(error).__name__}
