@@ -318,6 +318,127 @@ async fn billing_device_price_coverage_free_reservation_and_redemption_are_enfor
     assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 0);
 }
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_device_order_keeps_the_version_of_the_terms_that_were_accepted(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let place = |body: Value| app.call(Method::POST, "/v1/store/orders", Some(STORE), Some(body));
+    let kept = async |id: Uuid| checkout::Entity::find_by_id(id).one(&app.state.db).await.unwrap();
+
+    // An older store sends no version: its order is taken, and reads as before.
+    let before = Uuid::new_v4();
+    assert_eq!(place(order(before)).await.0, StatusCode::OK);
+    let offer = kept(before).await.unwrap().buyer["offer"].clone();
+    assert_eq!(offer["terms_accepted"], true);
+    assert!(offer.get("terms_version").is_none(), "{offer}");
+
+    // What is not a date is refused, and no order is made of it.
+    for odd in [
+        json!("v2"),
+        json!("2026-11-31"),
+        json!("2026-1-5"),
+        json!("20261130"),
+        json!(" 2026-11-30"),
+        json!("2026-11-30T00:00:00Z"),
+        json!(20261130),
+        json!(""),
+    ] {
+        let id = Uuid::new_v4();
+        let mut body = order(id);
+        body["terms_version"] = odd.clone();
+        assert_eq!(place(body).await.0, StatusCode::BAD_REQUEST, "{odd}");
+        assert!(kept(id).await.is_none(), "{odd}");
+    }
+
+    // The Terms' date is kept with the offer the buyer accepted.
+    let id = Uuid::new_v4();
+    let mut body = order(id);
+    body["terms_version"] = json!("2026-11-30");
+    let (status, placed) = place(body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{placed}");
+    assert_eq!(kept(id).await.unwrap().buyer["offer"]["terms_version"], "2026-11-30");
+    // Sent again it is the same order; with other Terms, the key is taken.
+    assert_eq!(place(body.clone()).await, (StatusCode::OK, placed));
+    body["terms_version"] = json!("2026-12-01");
+    assert_eq!(place(body).await.0, StatusCode::CONFLICT);
+}
+fn sheet() -> Value {
+    json!({"tipoDocumento":"DNI","numeroDocumento":"12345678","nombres":"Test","apellidos":"Buyer","email":"buyer@example.org","telefono":"999999999","direccion":"Test street 123","departamento":"Lima","tipoReclamo":"reclamo","producto":"Aule","monto":"S/ 100","descripcion":"The device did not arrive within the time promised.","pedido":"","menorEdad":false,"tutorNombres":"","tutorApellidos":"","tutorDocumento":""})
+}
+fn complaint(id: Uuid) -> Value {
+    json!({"id":id,"language":"es","sheet":sheet()})
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_complaints_book_keeps_each_sheet_under_the_next_number_of_its_year(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let file = |token: &'static str, body: Value| {
+        app.call(Method::POST, "/v1/store/complaints", Some(token), Some(body))
+    };
+    // The year where the company is, as the platform's settings have it.
+    let year = (Utc::now() + chrono::Duration::minutes(-300)).year();
+
+    // Only the store files a sheet, with its own token.
+    assert_eq!(file(ADMIN, complaint(Uuid::new_v4())).await.0, StatusCode::UNAUTHORIZED);
+    let unsigned = app.call(Method::POST, "/v1/store/complaints", None, Some(complaint(Uuid::new_v4())));
+    assert_eq!(unsigned.await.0, StatusCode::UNAUTHORIZED);
+    // A sheet that is not the form's is refused by the name of its field, and never kept.
+    let mut short = complaint(Uuid::new_v4());
+    short["sheet"]["descripcion"] = json!("corto");
+    let (status, refused) = file(STORE, short).await;
+    assert_eq!(
+        (status, refused["error"]["message"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("sheet.descripcion is missing or not valid"))
+    );
+    assert_eq!(app.count("select count(*) from complaints").await, 0);
+
+    // The year's first sheet, and its retry: one sheet, one number.
+    let first = Uuid::new_v4();
+    let (status, kept) = file(STORE, complaint(first)).await;
+    assert_eq!(status, StatusCode::CREATED, "{kept}");
+    assert_eq!(kept["number"], format!("LR-{year}-000001"));
+    assert_eq!(kept["id"], first.to_string());
+    assert_eq!(file(STORE, complaint(first)).await, (StatusCode::OK, kept.clone()));
+    // The same key with another sheet is refused: a kept sheet is not replaced.
+    let mut other = complaint(first);
+    other["sheet"]["descripcion"] = json!("Something else than the first one said.");
+    assert_eq!(file(STORE, other).await.0, StatusCode::CONFLICT);
+    assert_eq!(app.count("select count(*) from complaints").await, 1);
+
+    // Sheets filed at once take the next numbers, each its own.
+    let filed = tokio::join!(
+        file(STORE, complaint(Uuid::new_v4())),
+        file(STORE, complaint(Uuid::new_v4())),
+        file(STORE, complaint(Uuid::new_v4()))
+    );
+    let mut numbers = Vec::new();
+    for (status, body) in [filed.0, filed.1, filed.2] {
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        numbers.push(body["number"].as_str().unwrap().to_string());
+    }
+    numbers.sort();
+    assert_eq!(
+        numbers,
+        [format!("LR-{year}-000002"), format!("LR-{year}-000003"), format!("LR-{year}-000004")]
+    );
+
+    // What is kept is the form's fields, the language and the moment.
+    let (fields, language): (Value, String) =
+        sqlx::query_as("select sheet, language from complaints where id = $1")
+            .bind(first)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!((fields, language.as_str()), (sheet(), "es"));
+    // A new year starts at one again.
+    sqlx::query(
+        "update complaints set year = year - 1,
+                               number = 'LR-' || (year - 1)::text || '-' || lpad(seq::text, 6, '0')",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    let (_, new_year) = file(STORE, complaint(Uuid::new_v4())).await;
+    assert_eq!(new_year["number"], format!("LR-{year}-000001"));
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn billing_reconciliation_finds_a_payment_without_a_webhook(pool: PgPool) {
     let (app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;

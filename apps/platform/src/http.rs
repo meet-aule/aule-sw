@@ -75,6 +75,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/store/orders", post(crate::billing::device_order))
         .route("/v1/store/order", get(crate::billing::order_status))
         .route(
+            "/v1/store/complaints",
+            post(crate::complaints::store).layer(DefaultBodyLimit::max(crate::complaints::BODY_BYTES)),
+        )
+        .route(
             "/v1/admin/settings/primary-pace",
             get(crate::primary_pace::get).put(crate::primary_pace::update),
         )
