@@ -5,7 +5,8 @@
 // typed words do (`send`), so they pass its input gates like anything typed.
 // Where several may be marked, «Listo» sends them as one turn, joined by
 // commas, in the order they were offered. Once answered, or once the
-// conversation has moved on, the buttons stay to be read and cannot be pressed.
+// conversation has moved on, the buttons cannot be pressed: the page takes them
+// out of the conversation, and on the board they stay to be read (app.js).
 // Nothing here reaches the network by itself, and nothing is kept.
 
 export const TOPIC = "aule.choices";
@@ -181,7 +182,7 @@ export function choicesItem(document, choices, { language, say, send }) {
     get closed() {
       return state === "closed";
     },
-    /** The conversation moved on: the buttons stay to be read, and cannot be pressed. */
+    /** The conversation moved on: the buttons cannot be pressed. */
     close() {
       state = "closed";
       lock();

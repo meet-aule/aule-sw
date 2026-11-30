@@ -46,6 +46,13 @@ function element(tagName) {
       }
       this.children.push(...nodes);
     },
+    remove() {
+      if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+      this.parentNode = null;
+    },
+    contains(node) {
+      return node === this || this.children.some((child) => child.contains(node));
+    },
     addEventListener(type, listener) {
       (listeners[type] ??= []).push(listener);
     },
@@ -261,7 +268,8 @@ function page({ fails = false } = {}) {
   const revealed = [];
   const context = {
     progressiveBoard: null,
-    document,
+    // Its own, so one test's keyboard place is not another's.
+    document: { createElement: element, activeElement: null },
     choicesOf,
     choicesItem,
     boardOfferKey,
@@ -308,9 +316,12 @@ test("the page puts what the tutor offered under its line, and a tap is the stud
   await settle();
   // Sent as typed words are, word for word, and written in the conversation as the student's.
   assert.deepEqual(sent, [["Respiración del globo", "lk.chat"]]);
-  const line = transcript.children[1];
+  // Answered, the buttons leave the conversation: the student's own line says what was chosen.
+  assert.equal(transcript.children.length, 1);
+  const [line] = transcript.children;
   assert.deepEqual([line.textContent, line.dataset.who, line.dataset.name], ["Respiración del globo", "you", "Tú"]);
   assert.equal(context.choicesNow, null);
+  // Nothing of them can be pressed, wherever they are kept.
   assert.ok(buttons.every((button) => button.disabled));
 });
 
@@ -427,19 +438,54 @@ test("a late board reuses an already answered chat offer, and a new question can
 test("newer answers to tap close the ones before, and what is not choices is not drawn", async () => {
   const { context, transcript, sent, offer } = page();
   await offer({ options: ["Sí"] });
+  const [first] = transcript.children;
   await offer({ options: ["1/2", "2/4"], multiple: true });
-  const [first, second] = transcript.children;
+  // The ones before are gone from the conversation, not left under an older question, and
+  // cannot be pressed: one «Sí» is never mistaken for another.
+  assert.equal(transcript.children.length, 1);
+  const [second] = transcript.children;
+  assert.notEqual(second, first);
   assert.ok(first.children[0].children.every((button) => button.disabled));
   assert.ok(second.children.find((child) => child.className === "choices-options").children.every((button) => !button.disabled));
   await offer({ options: ["Sí", "Sí"] });
   await offer("not json");
-  assert.equal(transcript.children.length, 2);
-  // A typed message is the student's turn too: it closes them.
+  assert.equal(transcript.children.length, 1);
+  // A typed message is the student's turn too: it closes them, and they go.
   assert.equal(await context.sendTyped("ya sé", "you_typed"), true);
   assert.deepEqual(sent, [["ya sé", "lk.chat"]]);
-  assert.equal(transcript.children[2].dataset.name, "Tú (escrito)");
+  assert.deepEqual(transcript.children.map((child) => child.dataset.name), ["Tú (escrito)"]);
   assert.equal(context.choicesNow, null);
   assert.ok(second.children.find((child) => child.className === "choices-options").children.every((button) => button.disabled));
+});
+
+test("answers taken to the board stay there once answered, and the keyboard's place is not lost with those that go", async () => {
+  const options = ["Escuchar", "Decide una persona"];
+  const { context, transcript, offer } = page();
+  // In the conversation first, then on the board with their exercise: the same buttons.
+  await offer({ options });
+  const [inConversation] = transcript.children;
+  context.prepareBoardQuestion({ kind: "exercise", lines: ["¿Cómo decidimos?"], options });
+  assert.equal(transcript.children.length, 0);
+  const onBoard = context.boardQuestion.controls.item;
+  assert.equal(onBoard, inConversation);
+  const list = onBoard.parentNode;
+  onBoard.children[0].children[0].click();
+  await settle();
+  assert.equal(onBoard.parentNode, list, "on the board they stay to be read");
+  assert.ok(onBoard.children[0].children.every((button) => button.disabled));
+  // The keyboard was on an answer in the conversation when it moved on: its place goes to the
+  // conversation itself, not to nowhere.
+  context.nextTutorQuestion();
+  await offer({ options: ["Sí", "No"] });
+  const [again] = transcript.children.filter((child) => child.className === "choices");
+  context.document.activeElement = again.children[0].children[1];
+  let focused = null;
+  transcript.focus = (how) => {
+    focused = how;
+  };
+  context.closeChoices();
+  assert.equal(again.parentNode, null);
+  assert.equal(focused?.preventScroll, true);
 });
 
 test("answers the step carries are drawn from it only when the tutor's message never came", () => {
@@ -482,20 +528,23 @@ test("after a reload the page draws the waiting question's answers from the step
   buttons[1].click();
   await settle();
   assert.deepEqual(sent, [["Respiración del globo", "lk.chat"]]);
-  // Until the engine has heard the answer its step still carries them: not drawn again.
+  // Answered, they left the conversation. Until the engine has heard the answer its step still
+  // carries them: not drawn again.
+  const drawn = () => transcript.children.filter((child) => child.className === "choices").length;
+  assert.equal(drawn(), 0);
   context.restoreChoices(carried);
   context.restoreChoices(carried);
-  assert.equal(transcript.children.filter((child) => child.className === "choices").length, 1);
+  assert.equal(drawn(), 0);
   // Once no question waits, the same answers asked again are a new question.
   context.restoreChoices(undefined);
   context.restoreChoices(carried);
   context.restoreChoices(carried);
-  assert.equal(transcript.children.filter((child) => child.className === "choices").length, 2);
+  assert.equal(drawn(), 1);
   // What is not choices is never drawn.
   context.restoreChoices(undefined);
   context.restoreChoices({ options: ["Sí", "Sí"] });
   context.restoreChoices({ options: ["Sí", "Sí"] });
-  assert.equal(transcript.children.filter((child) => child.className === "choices").length, 2);
+  assert.equal(drawn(), 1);
 });
 
 test("the step is asked for its answers to tap on every look, and a session's end forgets them", () => {
