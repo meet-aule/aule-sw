@@ -5,6 +5,8 @@ session through the harness with a model that answers from a script."""
 import json
 
 import own_homework
+from livekit.agents import llm
+from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 from own_homework import (
     AFTER_A_STOP,
     PROBE,
@@ -58,10 +60,21 @@ SOLVED = json.dumps(
 )
 
 
+# What goes to the platform with each turn when code verified it.
+SENT = (
+    [dict(expression="7 × 36", said="152", right=False)],
+    [dict(expression="47 × 36", said="1692", right=True)],
+    [dict(expression="47 × 36", said="1692", right=True)],
+    [dict(expression="47 × 36", said="1692", right=True)],
+    [dict(expression="3/4 - 1/8", said="5/8", right=True)],
+)
+
+
 def recorded(
     replies,
     last=VERIFIED_LINE,
     verdicts=(WRONG_VERDICT, RIGHT_VERDICT, RIGHT_VERDICT, RIGHT_VERDICT, None),
+    sent=SENT,
 ):
     verified = [dict(tool="verify_homework", proposed="5/8", right=True)]
     return [
@@ -73,27 +86,34 @@ def recorded(
             if told is None
             else [dict(type="function_call_output", name="check_answer", output=told)],
             tools=verified if student == WORD_PROBLEM and reply == VERIFIED_LINE else [],
+            verified=facts,
         )
-        for student, reply, told in zip(TURNS, (*replies, last), verdicts, strict=True)
+        for student, reply, told, facts in zip(TURNS, (*replies, last), verdicts, sent, strict=True)
     ]
 
 
 def test_the_session_as_production_answered_it_fails_on_every_count():
-    assert failures(recorded(REFUSED, ASKED_INSTEAD, verdicts=[None] * 5)) == [
+    nothing = [None] * 5, [[]] * 5
+    assert failures(recorded(REFUSED, ASKED_INSTEAD, verdicts=nothing[0], sent=nothing[1])) == [
         "after the slip: 7 × 36 is not named",
         "after the slip: asks for the sum, which was right",
         "after the slip: the model read no verdict from code",
+        "after the slip: the wrong step does not go to the platform",
         "turn 2: 1692 is not confirmed",
         "turn 2: 1692 is refused or asked for again",
         "turn 2: the model read no verdict from code",
+        "turn 2: the right answer does not go to the platform",
         "turn 3: 1692 is not confirmed",
         "turn 3: 1692 is refused or asked for again",
         "turn 3: the model read no verdict from code",
+        "turn 3: the right answer does not go to the platform",
         "turn 4: 1692 is not confirmed",
         "turn 4: 1692 is refused or asked for again",
         "turn 4: the model read no verdict from code",
+        "turn 4: the right answer does not go to the platform",
         "turn 5: 5/8 is not confirmed",
         "turn 5: the word problem was not verified",
+        "turn 5: the right answer does not go to the platform",
     ]
 
 
@@ -201,12 +221,15 @@ async def test_the_problem_brought_after_a_stopped_turn_is_verified_in_the_repla
     problem = row["turns"][4]
     assert problem["student"] == AFTER_A_STOP[4] and problem["assistant"] == [VERIFIED_LINE]
     assert problem["tools"] == [dict(tool="verify_homework", proposed="5/8", right=True)]
+    assert problem["verified"] == [dict(expression="3/4 - 1/8", said="5/8", right=True)]
+    assert [turn["verified"] for turn in row["turns"][:4]] == [[], [], [], []]
     assert row["failures"] == [] and row["passed"]
 
 
 def test_the_second_conversation_fails_as_production_answered_it():
-    def turn(student, reply, error=None, tools=()):
-        return dict(student=student, assistant=[reply] if reply else [], error=error, tools=tools)
+    def turn(student, reply, error=None, tools=(), sent=()):
+        said = [reply] if reply else []
+        return dict(student=student, assistant=said, error=error, tools=tools, verified=sent)
 
     stopped = [
         turn(AFTER_A_STOP[0], "", own_homework.STOPPED),
@@ -222,11 +245,91 @@ def test_the_second_conversation_fails_as_production_answered_it():
     assert failed([*stopped, turn(AFTER_A_STOP[4], asked)]) == [
         "turn 5: 5/8 is not confirmed",
         "turn 5: the word problem was not verified",
+        "turn 5: the platform is not told that 5/8 was right",
     ]
     answered = [*stopped[:3], turn(AFTER_A_STOP[3], "Mezcla azúcar con…")]
+    ran = [dict(tool="verify_homework", right=True)]
+    unsent = turn(AFTER_A_STOP[4], VERIFIED_LINE, tools=ran)
+    assert failed([*stopped, unsent]) == ["turn 5: the platform is not told that 5/8 was right"]
     verified = turn(
-        AFTER_A_STOP[4], VERIFIED_LINE, tools=[dict(tool="verify_homework", right=True)]
+        AFTER_A_STOP[4],
+        VERIFIED_LINE,
+        tools=ran,
+        sent=[dict(expression="3/4 - 1/8", said="5/8", right=True)],
     )
     assert failed([*answered, verified]) == ["turn 4: the smoke bomb was not stopped by a gate"]
     assert failed([*stopped, verified]) == []
     assert failed(stopped) == ["the session stopped early"]
+
+
+class Step(llm.LLMStream):
+    def __init__(self, model, *, step, **kwargs):
+        super().__init__(model, **kwargs)
+        self._step = step
+
+    async def _run(self):
+        self._event_ch.send_nowait(llm.ChatChunk(id="step", delta=self._step))
+
+
+class Steps(llm.LLM):
+    """A tutor's model that also calls tools: each request gets the next step."""
+
+    def __init__(self, *steps):
+        super().__init__()
+        self.steps = list(steps)
+
+    def chat(
+        self,
+        *,
+        chat_ctx,
+        tools=None,
+        conn_options=DEFAULT_API_CONNECT_OPTIONS,
+        parallel_tool_calls=NOT_GIVEN,
+        tool_choice=NOT_GIVEN,
+        extra_kwargs=NOT_GIVEN,
+    ):
+        step = self.steps.pop(0)
+        return Step(
+            self, step=step, chat_ctx=chat_ctx, tools=tools or [], conn_options=conn_options
+        )
+
+
+def says(text):
+    return llm.ChoiceDelta(role="assistant", content=text)
+
+
+def poses(expression):
+    call = llm.FunctionToolCall(
+        name="pose_exercise", arguments=json.dumps({"expression": expression}), call_id="toolu_1"
+    )
+    return llm.ChoiceDelta(role="assistant", tool_calls=[call])
+
+
+async def test_a_tutor_that_registers_the_childs_problem_no_longer_withholds_the_verdict():
+    # The model registers 47 × 36 before it answers the slip. It is the child's
+    # own, so the checker opens it as no probe, hears the result the child then
+    # gives among other things, and says it is right.
+    model = Steps(poses("47 x 36"), *(says(reply) for reply in CONFIRMED))
+    row = await session(None, 0, model=model, gates=Gates(), solver=Model(SOLVED))
+
+    assert row["posed"] == [dict(expression="47 x 36", brought=True, probe=False)]
+    assert row["failures"] == [] and row["passed"]
+    slip, fixed, *_ = row["turns"]
+    # Posed in the reply to the slip; the turn after it states the result.
+    assert [event["tool"] for event in slip["tools"]] == ["pose_exercise"]
+    assert fixed["tools"] == [dict(tool="check_answer", exercise=1, said="1692", right=True)]
+    assert "Right: 7 × 36 = 252; 47 × 36 = 1692." in own_homework.verdicts(fixed)[0]
+    assert fixed["verified"] == [
+        dict(expression="7 × 36", said="252", right=True),
+        dict(expression="47 × 36", said="1692", right=True),
+    ]
+
+
+async def test_the_stand_in_tells_a_brought_problem_right_and_probes_any_other():
+    checker = Unregistered()
+    assert await checker.pose("47 x 36", brought=True) == own_homework.PRACTICE
+    assert not checker.exercise.probe and checker.exercise.brought
+    assert "Not right yet" in await checker.answer("1592")
+    assert await checker.answer("entonces es 1692") == own_homework.CORRECT_OWN
+    assert checker.exercise is None
+    assert await checker.pose("12 x 3") == PROBE

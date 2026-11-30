@@ -322,21 +322,31 @@ class Platform:
         verdict = (result or {}).get("correct")
         return verdict if type(verdict) is bool else None
 
-    async def pose(self, expression: str, skill_id: str | None, form: str | None) -> str | None:
+    async def pose(
+        self, expression: str, skill_id: str | None, form: str | None, *, brought: bool = False
+    ) -> str | None:
         """Tells the platform which exercise is being asked. Returns what the
-        tutor should do, or None when the platform cannot check this one."""
-        body = {"expression": expression}
+        tutor should do, or None when the platform cannot check this one.
+        ``brought`` says the problem is the student's own: the platform then
+        never treats it as a question to find their level, and says whether
+        an answer is right."""
+        body: dict[str, Any] = {"expression": expression}
         if skill_id:
             body["skill_id"] = skill_id
         if form:
             body["form"] = form
+        if brought:
+            body["brought"] = True
         answer = await self._call(
             "POST", "/v1/agent/session/exercises", body, CHECK_TIMEOUT_SECONDS
         )
         posed = (answer or {}).get("exercise")
         if type(posed) is int and (self.exercise is None or self.exercise.id != posed):
             self.exercise = OpenExercise(
-                id=posed, expression=expression.strip(), probe=(answer or {}).get("probe") is True
+                id=posed,
+                expression=expression.strip(),
+                probe=(answer or {}).get("probe") is True,
+                brought=brought,
             )
         elif type(posed) is int and self.exercise is not None:
             # The same exercise stated again keeps its id, and how it was first
@@ -377,12 +387,19 @@ class Platform:
         something waiting for the tutor."""
         self._wake.set()
 
-    def heard(self, role: str, text: str | None) -> None:
-        """Queues one finished turn. Never waits."""
+    def heard(
+        self, role: str, text: str | None, verified: list[dict[str, object]] | None = None
+    ) -> None:
+        """Queues one finished turn. Never waits. ``verified`` is what code
+        checked of the student's turn (``claims.reported``): the review that
+        writes the family's summary reads it above the tutor's words."""
         text = (text or "").strip()
         if role not in ROLES or not text or self.gone:
             return
-        self._pending.append({"seq": self._next_seq, "role": ROLES[role], "content": text})
+        turn: dict[str, Any] = {"seq": self._next_seq, "role": ROLES[role], "content": text}
+        if verified and ROLES[role] == "child":
+            turn["verified"] = verified
+        self._pending.append(turn)
         self._next_seq += 1
         del self._pending[:-MAX_PENDING_TURNS]
         self._wake.set()

@@ -643,7 +643,10 @@ async def entrypoint(ctx: JobContext) -> None:
         @session.on("conversation_item_added")
         def report(event) -> None:
             if getattr(event.item, "type", None) == "message":
-                platform.heard(event.item.role, event.item.text_content)
+                # With a student's turn goes what code verified of it.
+                platform.heard(
+                    event.item.role, event.item.text_content, tutor.facts_of(event.item.id)
+                )
 
         async def stop(kind: str) -> None:
             # A student who keeps fooling around is warned once, kindly; if it
