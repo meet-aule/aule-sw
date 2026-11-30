@@ -102,13 +102,15 @@
         </section>
       </main>
     </div>
-    <dialog class="docs-search-dialog" id="docs-search" aria-labelledby="docs-search-title">
+    <dialog class="docs-search-dialog" id="docs-search" aria-labelledby="docs-search-title" closedby="any">
       <div class="docs-search-heading">
         <h2 id="docs-search-title" data-i18n="docs.search">Buscar en la documentación</h2>
-        <button type="button" class="docs-search-close" data-i18n-attr="aria-label:docs.close_search" aria-label="Cerrar búsqueda">×</button>
+        <form method="dialog">
+          <button type="submit" class="docs-search-close" data-i18n-attr="aria-label:docs.close_search" aria-label="Cerrar búsqueda">×</button>
+        </form>
       </div>
       <form role="search" id="docs-search-form">
-        <input type="search" id="docs-query" autocomplete="off" aria-labelledby="docs-search-title" aria-controls="docs-results" placeholder="Busca un tema…" data-i18n-attr="placeholder:docs.search_topic" />
+        <input type="search" id="docs-query" autofocus autocomplete="off" aria-labelledby="docs-search-title" aria-controls="docs-results" placeholder="Busca un tema…" data-i18n-attr="placeholder:docs.search_topic" />
       </form>
       <ul id="docs-results"></ul>
       <p id="docs-search-empty" role="status" data-i18n="docs.search_empty" hidden>Ningún tema coincide con tu búsqueda.</p>

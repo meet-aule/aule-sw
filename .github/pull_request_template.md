@@ -16,3 +16,5 @@ Describe the final change, including all commits in this PR.
 ## Verification
 
 <!-- List relevant checks and results. State what remains untested, including hardware. -->
+<!-- Browser UI changes: link the Modern Web Guidance guide and report the browser behavior tested.
+For a visible change, link the five viewport captures and record the independent review (AGENTS.md). -->

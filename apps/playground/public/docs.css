@@ -193,7 +193,8 @@
 .docs-search-icon { position: relative; width: 15px; height: 15px; border: 2px solid currentColor; border-radius: 50%; margin: 0 3px 3px 0; }
 .docs-search-icon::after { content: ""; position: absolute; width: 7px; height: 2px; background: currentColor; right: -6px; bottom: -3px; transform: rotate(45deg); }
 .docs-search-dialog { box-sizing: border-box; width: min(34rem, calc(100% - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: clamp(16px, 4vw, 28px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); }
-.docs-search-dialog::backdrop { background: rgb(28 22 18 / .4); }
+.docs-search-dialog:modal { overscroll-behavior: contain; }
+.docs-search-dialog::backdrop { background: rgb(28 22 18 / .4); overflow: hidden; overscroll-behavior: contain; }
 .docs-search-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .docs-search-heading h2 { margin: 0; font: 600 clamp(22px, 4vw, 29px)/1.15 var(--serif); }
 .docs-search-close { width: 44px; flex: none; font-size: 24px; }
