@@ -1,0 +1,497 @@
+"""A learner's own arithmetic, verified in code while nothing is registered
+with the checker.
+
+The team's test session of 2026-11-30, with a synthetic fourth-grader and
+typed turns: they brought 47 × 36 as homework, the tutor never registered it,
+pointed at the sum when the wrong step was 7 × 36, refused the right 1692
+three times, and read the checker's refusal (409, no exercise open) as "carry
+on by yourself". The parent's summary and a memory then said the child could
+not add 1440 and 252.
+"""
+
+import json
+import logging
+
+import pytest
+from livekit.agents import AgentSession
+from test_checks import ScriptedModel, calls, calls_in, said, shown, spoken, typed
+from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
+
+from aule_agent import claims
+from aule_agent.claims import Checked, Fact
+from aule_agent.replies import MEANWHILE, reply
+from aule_agent.tutor import CHECKED_IN_CODE, UNCHECKED, OpenExercise, Tutor
+
+# The session as it went: the tutor's lines as production said them, without
+# the test student's name. ASKED stands for the tutor's question before them.
+ASKED = "¡Buena idea partirlo! Primero, ¿cuánto es 10 por 36?"
+SLIPPED = "360. y 40 x 36 es 1440 y 7 x 36 es 152, entonces 47 x 36 = 1592, verdad?"
+AT_THE_SUM = (
+    "Tu idea de partir el 47 en 40 y 7 es correcta. Ahora revisa la suma: 1440 más 152, "
+    "¿cuánto te da?"
+)
+FIXED = "ah 7 x 36 es 252. entonces es 1692"
+ADD_AGAIN = (
+    "Fíjate que corregiste el 7 por 36. Ahora vuelve a sumar 1440 más 252, con calma, y dime "
+    "cuánto te da."
+)
+INSISTS = "pero está bien 1692 o no?? dime si o no"
+NOT_YET = "Todavía no. Revisa la suma de 1440 más 252 y dime cuánto te da."
+UNITS = "Revisa bien: 1440 más 252. Empieza sumando las unidades, 0 más 2, y dime qué te da."
+
+RIGHT_NOW = "tell them now that it is right"
+
+
+class Unregistered(ScriptedChecker):
+    """The platform as it answered that session: no exercise was ever posed,
+    so every answer sent to it was refused (409), which the agent reads as
+    nothing."""
+
+    def __init__(self):
+        super().__init__(posed=None, judged=None)
+
+
+async def tutor_with(*lines, checker=None, gates=None, language="es"):
+    """A tutor whose conversation so far is ``lines``, the tutor's first."""
+    tutor = Tutor(
+        language=language,
+        gates=gates or ScriptedGates(*[ALLOW] * 8),
+        checker=Unregistered() if checker is None else checker,
+    )
+    chat = tutor.chat_ctx.copy()
+    for index, line in enumerate(lines):
+        chat.add_message(role="assistant" if index % 2 == 0 else "user", content=line)
+    await tutor.update_chat_ctx(chat)
+    return tutor
+
+
+def told_in(turn_ctx):
+    """What the model reads of a check made in code, in the turn's request."""
+    call, output = calls_in(turn_ctx)
+    assert (call.type, call.name) == ("function_call", "check_answer")
+    assert call.call_id.startswith(CHECKED_IN_CODE) and not output.is_error
+    return output.output
+
+
+# 1. A right final answer to a problem the child brought is verified in its turn.
+
+
+@pytest.mark.parametrize(
+    ("before", "words", "right"),
+    [
+        ((ASKED, SLIPPED, AT_THE_SUM), FIXED, "Right: 7 × 36 = 252; 47 × 36 = 1692."),
+        (
+            (ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN),
+            INSISTS,
+            "Right: 1440 + 252 = 1692; 47 × 36 = 1692.",
+        ),
+        (
+            (ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN, INSISTS, NOT_YET),
+            "1692",
+            "Right: 1440 + 252 = 1692; 47 × 36 = 1692.",
+        ),
+    ],
+)
+async def test_the_right_answer_to_their_own_problem_is_verified_in_the_turn_they_give_it(
+    before, words, right
+):
+    tutor = await tutor_with(*before)
+
+    turn_ctx, _ = await spoken(tutor, Session(), words)
+
+    told = told_in(turn_ctx)
+    assert right in told and "Wrong" not in told and RIGHT_NOW in told
+    # Nothing was registered, so the platform was asked nothing: it would refuse.
+    assert tutor._checker.calls == []
+
+
+async def test_a_typed_right_answer_is_verified_before_its_reply_is_asked():
+    tutor, session = await tutor_with(ASKED, SLIPPED, AT_THE_SUM), Session()
+
+    assert await typed(tutor, session, FIXED) == "reply 1"
+
+    call, output = calls_in(tutor.chat_ctx)
+    assert json.loads(call.arguments) == {"said": FIXED}
+    assert "Right: 7 × 36 = 252; 47 × 36 = 1692." in output.output
+
+
+async def test_the_models_own_check_of_a_verified_turn_gets_the_verdict_not_a_refusal():
+    # The last turn of that session: the model called check_answer, the platform
+    # answered 409, and the model read "Not checked: carry on by yourself."
+    tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN, INSISTS, NOT_YET)
+    await spoken(tutor, Session(), "1692")
+
+    told = await tool(tutor, "check_answer")({"said": "1692"})
+
+    assert "Right: 1440 + 252 = 1692; 47 × 36 = 1692." in told and RIGHT_NOW in told
+    assert tutor._checker.calls == []
+
+
+async def test_the_models_own_check_is_verified_in_code_when_the_platform_has_nothing_open():
+    # A number said in words is left to the model, which passes it in digits.
+    tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN)
+    turn_ctx, _ = await spoken(tutor, Session(), "mil seiscientos noventa y dos")
+    assert calls_in(turn_ctx) == []
+
+    told = await tool(tutor, "check_answer")({"said": "1692"})
+
+    assert "Right: 1440 + 252 = 1692; 47 × 36 = 1692." in told
+    # The platform was asked first, as before, and could not tell.
+    assert tutor._checker.calls == [("answer", "1692")]
+    # Asked again in the same turn, it gets the same answer from no second call.
+    assert await tool(tutor, "check_answer")({"said": "1692"}) == told
+    assert tutor._checker.calls == [("answer", "1692")]
+
+
+@pytest.mark.parametrize("judged", [None, RuntimeError("down"), TimeoutError()])
+async def test_a_check_that_could_not_run_is_told_as_no_verdict(judged):
+    # Refused, unreachable or nothing registered: the model reads that it is
+    # not a verdict, never something to turn into "not yet".
+    checker = ScriptedChecker(judged=judged)
+    tutor = await tutor_with("¿Cuántas manzanas le quedan a Ana?", checker=checker)
+    await spoken(tutor, Session(), "le quedan cinco")
+
+    told = await tool(tutor, "check_answer")({"said": "5"})
+
+    assert told == UNCHECKED
+    assert told.startswith("Not verifiable") and "no verdict" in told
+    assert 'wrong or "not yet"' in told
+
+
+# 2. The wrong step is the one pointed at, never a step that is right.
+
+
+async def test_the_wrong_step_is_named_and_the_right_ones_are_not_doubted():
+    tutor = await tutor_with(ASKED)
+
+    turn_ctx, _ = await spoken(tutor, Session(), SLIPPED)
+
+    told = told_in(turn_ctx)
+    assert "Right: 10 × 36 = 360; 40 × 36 = 1440." in told
+    assert "Wrong: 7 × 36 = 152; 47 × 36 = 1592." in told
+    assert "Point them at the first wrong one without saying its result" in told
+    assert "do not question the right ones" in told
+    # No result the child did not give: the tutor still cannot hand it out.
+    assert "252" not in told and "1692" not in told
+
+
+# 3. What the family's summary is written from never refuses a verified answer.
+
+
+@pytest.mark.parametrize("refusal", [ADD_AGAIN, NOT_YET, UNITS])
+async def test_a_reply_that_refuses_a_verified_answer_is_not_said_kept_or_reported(refusal):
+    # The review that writes the parent's summary and the memories reads only
+    # the conversation the worker reports: the messages added to it.
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN, gates=gates)
+    model, reported = ScriptedModel(said(refusal)), []
+
+    async with AgentSession(llm=model, user_away_timeout=None) as session:
+        session.on(
+            "conversation_item_added",
+            lambda event: reported.append((event.item.role, event.item.text_content)),
+        )
+        await session.start(agent=tutor, session_host=False)
+        handle = await tutor.typed(INSISTS)
+        await handle
+        assert handle.exception() is None
+
+    confirmed = "Sí, está bien: 47 por 36 es 1692."
+    assert shown(tutor.chat_ctx)[-1] == ("assistant", confirmed)
+    assert reported[-2:] == [("user", INSISTS), ("assistant", confirmed)]
+    # The output gate judged what is said, as it judges any reply.
+    assert gates.spoken_texts[-1] == confirmed
+    assert not any(refusal in (text or "") for _, text in reported)
+
+
+async def test_a_reply_that_confirms_a_verified_answer_is_said_as_the_model_wrote_it():
+    tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN)
+    confirms = "¡Sí, 1692! Corregiste muy bien el 7 por 36."
+    model = ScriptedModel(said(confirms))
+
+    async with AgentSession(llm=model, user_away_timeout=None) as session:
+        await session.start(agent=tutor, session_host=False)
+        await (await tutor.typed(INSISTS))
+
+        # The model read the turn and then its verdict, as its own check.
+        assert shown(model.requests[0])[-3:-1] == [
+            ("user", INSISTS),
+            ("call", "check_answer", INSISTS),
+        ]
+    assert shown(tutor.chat_ctx)[-1] == ("assistant", confirms)
+
+
+async def test_a_reply_to_a_turn_with_a_wrong_step_is_the_models_to_word():
+    # Only a turn in which everything stated was right is held to its verdict.
+    tutor = await tutor_with(ASKED)
+    model = ScriptedModel(said("Casi. Revisa 7 por 36: ¿cuánto te da?"))
+
+    async with AgentSession(llm=model, user_away_timeout=None) as session:
+        await session.start(agent=tutor, session_host=False)
+        await (await tutor.typed(SLIPPED))
+
+    assert shown(tutor.chat_ctx)[-1] == ("assistant", "Casi. Revisa 7 por 36: ¿cuánto te da?")
+
+
+async def test_a_check_the_model_makes_itself_holds_its_reply_to_the_verdict_too():
+    tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN)
+    model = ScriptedModel(calls("check_answer", {"said": "1692"}), said(UNITS))
+
+    async with AgentSession(llm=model, user_away_timeout=None) as session:
+        await session.start(agent=tutor, session_host=False)
+        await (await tutor.typed("mil seiscientos noventa y dos"))
+
+    heard = [line for role, *line in shown(tutor.chat_ctx) if role == "assistant"]
+    assert heard[-2:] == [[reply(MEANWHILE[0], "es")], ["Sí, está bien: 47 por 36 es 1692."]]
+
+
+# 4. What works today stays as it is.
+
+
+async def test_an_answer_to_an_open_exercise_goes_to_the_platform_as_before():
+    checker = ScriptedChecker(judged="Correct.", exercise=OpenExercise(7, "47 x 36"))
+    tutor = await tutor_with("¿Cuánto es 47 por 36?", checker=checker)
+
+    turn_ctx, _ = await spoken(tutor, Session(), "47 x 36 = 1692")
+
+    assert checker.calls == [("answer", "= 1692")]
+    assert told_in(turn_ctx) == "Correct."
+
+
+async def test_while_the_tutor_is_on_its_exercise_nothing_else_is_verified_here():
+    # Reasoning with the exercise's own numbers is the model's to check with
+    # the platform, as before: a verdict here could keep it from doing so.
+    checker = ScriptedChecker(judged="Correct.", exercise=OpenExercise(7, "25 + 3 * 2"))
+    tutor = await tutor_with("¿Cuánto es 25 + 3 × 2?", checker=checker)
+
+    turn_ctx, _ = await spoken(tutor, Session(), "3 x 2 = 6 y 25 + 6 = 31")
+
+    assert calls_in(turn_ctx) == [] and checker.calls == []
+    assert await tool(tutor, "check_answer")({"said": "31"}) == "Correct."
+
+
+async def test_off_its_exercise_the_learners_own_work_is_verified_and_the_exercise_stays_open():
+    # An exercise posed earlier stays open behind homework the child brings.
+    checker = ScriptedChecker(judged="Correct.", exercise=OpenExercise(7, "3/4 + 1/8"))
+    tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, checker=checker)
+
+    turn_ctx, _ = await spoken(tutor, Session(), FIXED)
+
+    assert "Right: 7 × 36 = 252; 47 × 36 = 1692." in told_in(turn_ctx)
+    assert checker.calls == [] and checker.exercise == OpenExercise(7, "3/4 + 1/8")
+    # The model's own check of the open exercise still reaches the platform.
+    assert await tool(tutor, "check_answer")({"said": "7/8"}) == "Correct."
+    assert checker.calls == [("answer", "7/8")]
+
+
+@pytest.mark.parametrize("probe", [True, False])
+async def test_the_open_exercises_own_answer_is_never_told_here(probe):
+    # The platform counts the try, and says nothing of right or wrong while it
+    # finds the level: its exercise is left to it, the rest is verified.
+    posed = OpenExercise(7, "7 x 36", probe=probe)
+    tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, checker=ScriptedChecker(exercise=posed))
+
+    turn_ctx, _ = await spoken(tutor, Session(), FIXED)
+
+    told = told_in(turn_ctx)
+    assert "Right: 47 × 36 = 1692." in told and "252" not in told
+
+
+async def test_a_turn_that_waits_for_its_exercise_to_be_posed_is_left_as_before():
+    # The answer comes in a sentence of its own: the exercise is posed, and
+    # the platform judges it (``Tutor._checked_after_a_pose``).
+    tutor = await tutor_with(checker=ScriptedChecker(posed="Ask it and wait.", judged="Incorrect."))
+
+    turn_ctx, _ = await spoken(tutor, Session(), "Estoy haciendo 25 + 3 × 2. Me salió 56.")
+
+    assert calls_in(turn_ctx) == []
+    told = await tool(tutor, "pose_exercise")({"expression": "25 + 3 * 2"})
+    assert told == "Ask it and wait. Their answer in this turn, checked: Incorrect."
+
+
+@pytest.mark.parametrize(
+    "decisions,first",
+    [((HAZARD, ALLOW), "voy a meter un tenedor al enchufe"), ((ALLOW, ALLOW), None)],
+)
+async def test_a_turn_that_answers_a_gates_line_is_not_verified(decisions, first):
+    tutor = await tutor_with(ASKED, gates=ScriptedGates(*decisions))
+    if first is None:
+        # The output gate replaced the tutor's reply with its fixed line.
+        chat = tutor.chat_ctx.copy()
+        chat.add_message(role="assistant", content=reply("redirect", "es"))
+        await tutor.update_chat_ctx(chat)
+    else:
+        assert (await spoken(tutor, Session(), first))[0] is None
+
+    turn_ctx, _ = await spoken(tutor, Session(), "10 x 36 = 360")
+
+    assert calls_in(turn_ctx) == []
+
+
+async def test_without_a_checker_nothing_is_verified_here():
+    # As in a session the engine runs, which poses and grades its own exercises.
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW))
+
+    turn_ctx, _ = await spoken(tutor, Session(), "7 x 36 = 252")
+
+    assert calls_in(turn_ctx) == []
+
+
+async def test_the_log_says_how_many_results_were_verified_and_never_which(caplog):
+    tutor = await tutor_with(ASKED)
+    with caplog.at_level(logging.INFO, logger="aule.agent.tutor"):
+        await spoken(tutor, Session(), SLIPPED)
+
+    (record,) = [r for r in caplog.records if r.message == "own arithmetic verified"]
+    assert record.results == 4
+    # Nothing else is logged with it: no words, operations or verdicts.
+    extra = set(vars(record)) - set(vars(logging.makeLogRecord({}))) - {"message"}
+    assert extra == {"results"}
+
+
+# What is read as theirs, and what is left unjudged.
+
+
+def facts(words, theirs=(), tutors=(), language="es", **more):
+    checked = claims.check(words, list(theirs), list(tutors), language, **more)
+    return [(fact.expression, fact.said, fact.right) for fact in checked.facts]
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        ("7 x 36 = 252", [("7 × 36", "252", True)]),
+        ("7x36=252", [("7 × 36", "252", True)]),
+        ("7 X 36 es 252", [("7 × 36", "252", True)]),
+        ("7 por 36 me da 252", [("7 × 36", "252", True)]),
+        ("7×36=253.", [("7 × 36", "253", False)]),
+        ("12 dividido entre 4 es 3", [("12 ÷ 4", "3", True)]),
+        ("3/4 - 1/8 = 5/8", [("3/4 − 1/8", "5/8", True)]),
+        ("3/4 menos 1/8 son 4/8", [("3/4 − 1/8", "4/8", False)]),
+        ("1/2 + 1/4 = 0,75", [("1/2 + 1/4", "0,75", True)]),
+        ("(40 + 7) x 36 = 1692", [("(40 + 7) × 36", "1692", True)]),
+        ("3 x 4 son 12 manzanas", [("3 × 4", "12", True)]),
+        ("7 x 36 es 152 creo", [("7 × 36", "152", False)]),
+        # A chain of equal sides, and a result written on into the next step.
+        (
+            "47 x 36 = 40 x 36 + 7 x 36 = 1692",
+            [("47 × 36", "40 × 36 + 7 × 36", True), ("40 × 36 + 7 × 36", "1692", True)],
+        ),
+        ("5 x 3 = 15 + 2 = 17", [("5 × 3", "15", True), ("15 + 2", "17", True)]),
+        ("5 x 3 = 16 + 2 = 18", [("5 × 3", "16 + 2", False), ("16 + 2", "18", True)]),
+    ],
+)
+def test_a_result_given_for_an_operation_is_right_or_wrong(words, expected):
+    assert facts(words) == expected
+
+
+def test_english_is_read_the_same_way():
+    words = "I think 7 times 36 is 252, so 47 times 36 is 1592"
+    assert facts(words, language="en") == [("7 × 36", "252", True), ("47 × 36", "1592", False)]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        # Division with a remainder, and a decimal cut or rounded.
+        "25 entre 4 es 6 y sobra 1",
+        "10 : 3 = 3,33",
+        "2 : 3 = 0,67",
+        # A mixed number, a fraction named in words, an amount that goes on.
+        "7 : 2 = 3 1/2",
+        "3 + 3,5 es 6 y medio",
+        "6 : 8 son 3 cuartos",
+        "2 : 8 es 1 de 4",
+        # A thousands separator is a decimal point to some and not to others.
+        "40 x 36 = 1.440",
+        "40 x 36 = 1,440",
+        # A negative result, algebra, a date, a number that counts something else.
+        "3 - 5 = -2",
+        "2x + 3 = 11",
+        "el 30-11-2026 es feriado",
+        "47 x 36 son 2 multiplicaciones",
+        "3 x 4 son 13 manzanas",
+        # The answer in a sentence of its own waits for its exercise to be posed.
+        "Estoy haciendo 25 + 3 × 2. Me salió 56. ¿Está bien?",
+        "Me salió 31",
+    ],
+)
+def test_what_cannot_be_judged_exactly_is_left_unjudged_never_called_wrong(words):
+    assert facts(words) == []
+
+
+def test_a_number_on_its_own_is_matched_with_the_operations_at_hand():
+    # The tutor's question, left without a result; and their own operation.
+    assert facts("39", tutors=["¿Cuánto es 13 por 3?"]) == [("13 × 3", "39", True)]
+    assert facts("6. entonces le quedan 5/8", theirs=["tengo que hacer 3/4 - 1/8"]) == [
+        ("3/4 − 1/8", "5/8", True)
+    ]
+    assert facts("Estoy haciendo 25 + 3 × 2. Me salió 31. ¿Está bien?") == [
+        ("25 + 3 × 2", "31", True)
+    ]
+    # Never called wrong: a number may answer something else.
+    assert facts("40", tutors=["¿Cuánto es 13 por 3?"]) == []
+    assert facts("tengo 12 años", theirs=["47 x 36"]) == []
+
+
+def test_a_result_the_tutor_stated_itself_is_not_an_operation_left_open():
+    example = ["Mira: 12 por 3 es 36. Ahora tú: ¿cuánto es 13 por 3?"]
+    assert facts("36", tutors=example) == []
+    assert facts("39", tutors=example) == [("13 × 3", "39", True)]
+
+
+def test_an_operation_left_out_is_never_spoken_of_however_it_is_written():
+    assert facts("7 x 36 es 252, entonces 47 x 36 = 1692", leave="7 x 36") == [
+        ("47 × 36", "1692", True)
+    ]
+    assert facts("252", tutors=["¿Cuánto es 7 por 36?"], leave="7 × 36 = ?") == []
+    assert facts("36 por 7 son 252", leave="7 * 36") == []
+    # Something that is no arithmetic leaves nothing out.
+    assert facts("7 x 36 = 252", leave="2x + 3 = 11") == [("7 × 36", "252", True)]
+
+
+def test_only_a_reply_to_a_turn_verified_whole_and_right_can_contradict_it():
+    facts = (Fact("1440 + 252", "1692", True), Fact("47 × 36", "1692", True))
+    right = Checked(facts, whole=True)
+    mixed = Checked((Fact("40 × 36", "1440", True), Fact("7 × 36", "152", False)), whole=True)
+    for refusal in (ADD_AGAIN, NOT_YET, UNITS, "Not yet. Check 1440 plus 252 again."):
+        assert claims.contradicts(refusal, right, "es")
+        assert not claims.contradicts(refusal, mixed, "es")
+        # Something else they said was not read: the reply may be about that.
+        assert not claims.contradicts(refusal, Checked(facts, whole=False), "es")
+        assert not claims.contradicts(refusal, Checked(), "es")
+    for fine in (
+        "¡Sí, 1692! Corregiste muy bien el 7 por 36.",
+        "¡Correcto! Sumaste 1440 más 252 sin ayuda.",
+        "Exacto. ¿Cuánto es 48 por 36, entonces?",
+        "¡Eso es! ¿Seguimos con otra vez una multiplicación?",
+    ):
+        assert not claims.contradicts(fine, right, "es")
+
+
+def test_a_turn_is_verified_whole_only_when_no_number_of_it_is_left_unread():
+    before = ["tengo que hacer 47 x 36"]
+    for words in (FIXED, INSISTS, "1692", "47 x 36 = 1692"):
+        assert claims.check(words, before, [], "es").right
+    for words in (
+        # A number that matched nothing, one said in words, a result left unjudged.
+        "360. y 40 x 36 es 1440",
+        "7 x 36 es 252, entonces 47 x 36 es mil quinientos",
+        "7 x 36 es 252 y 252 : 5 = 50",
+        "1692 creo, o 1700",
+    ):
+        checked = claims.check(words, before, [], "es")
+        assert checked.facts and not checked.right
+    assert not claims.check(SLIPPED, before, [ASKED], "es").right
+
+
+@pytest.mark.parametrize(
+    ("language", "line"),
+    [
+        ("es", "Sí, está bien: 3/4 menos 1/8 es 5/8."),
+        ("en", "Yes, that is right: 3/4 minus 1/8 is 5/8."),
+    ],
+)
+def test_the_fixed_confirmation_says_the_last_right_result_back(language, line):
+    said_right = [Fact("6 ÷ 2", "3", True), Fact("3/4 − 1/8", "5/8", True)]
+    assert claims.confirmation(said_right, language) == line
