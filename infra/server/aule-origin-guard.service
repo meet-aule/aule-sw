@@ -1,5 +1,5 @@
 [Unit]
-Description=Aule: the ports Cloudflare forwards to go through the origin firewall
+Description=Aule: the ports behind the Cloudflare Tunnel answer this machine only
 # Before Docker starts the services that listen on them.
 Before=docker.service
 
