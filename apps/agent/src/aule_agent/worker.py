@@ -258,12 +258,13 @@ PUSH_TO_TALK_TURNS: dict[str, Any] = {
 }
 
 
-# What the tutor says is not handed to the speech recognition. LiveKit would
-# send each reply, as text, to a provider that takes one as context for the
-# next words (AssemblyAI; Deepgram and OpenAI take none): the tutor's words,
-# which can carry the child's name, where only the child's voice goes. Nor was
-# the hearing measured that way; with a question as context it heard no more
-# (316 to 318 of 330 against 318 to 320, ``providers.key_terms``).
+# What the tutor says is not handed to the speech recognition, which is sent
+# the child's audio and nothing else. LiveKit would send each reply, as text,
+# to one that takes it as context for the next words (AssemblyAI's; Deepgram's
+# and OpenAI's take none). The hearing was not measured that way: with a fixed
+# question as context it heard no more (316 to 318 of 330 against 318 to 320,
+# ``providers.key_terms``), and a real reply, which can name the child or the
+# answer it waits for, was never tried.
 HEARING_CONTEXT: dict[str, Any] = {"forward_chat_context": False}
 
 

@@ -11,13 +11,14 @@ import base64
 import gzip
 import importlib.util
 import json
+import time
 from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fakes import FakeVAD
-from livekit.agents import APIConnectionError, APIConnectOptions, stt
+from livekit.agents import AgentSession, APIConnectionError, APIConnectOptions, stt, vad
 from livekit.agents.language import LanguageCode
 
 from aule_agent import worker
@@ -142,6 +143,44 @@ async def test_a_hearing_that_finalizes_by_itself_is_committed_at_once():
     for row in rows:
         # The final came while the button was down: nothing was waited for.
         assert row["final_ms"] < 0 <= row["complete_ms"] < 200
+
+
+async def test_with_the_microphone_open_the_voice_detector_asks_for_the_final():
+    # No button: LiveKit itself flushes a ``manual_flush`` hearing when the
+    # voice detector hears the end of speech, and the turn is the final's.
+    world = SimpleNamespace(speaker=SimpleNamespace(vad_streams=[]))
+    listener = check.Listener("es", check.Stopwatch())
+    session = AgentSession(
+        stt=Hearing(["Tres cuartos."], manual_flush=True),
+        vad=FakeVAD(world),
+        turn_handling={**worker.TURNS, "turn_detection": "vad"},
+        stt_context_options=worker.HEARING_CONTEXT,
+    )
+    session.input.audio = check.Microphone()
+
+    def detected(kind: vad.VADEventType, **lasted: float) -> None:
+        world.speaker.vad_streams[-1].emit(
+            vad.VADEvent(
+                type=kind,
+                samples_index=0,
+                timestamp=time.time(),
+                speech_duration=lasted.get("speech", 0.0),
+                silence_duration=lasted.get("silence", 0.0),
+            )
+        )
+
+    await session.start(listener, record=False)
+    try:
+        async with asyncio.timeout(5):
+            while not world.speaker.vad_streams:
+                await asyncio.sleep(0.01)
+            detected(vad.VADEventType.START_OF_SPEECH, speech=0.12)
+            await asyncio.sleep(0.3)
+            assert listener.turns.empty()
+            detected(vad.VADEventType.END_OF_SPEECH, speech=0.3, silence=0.55)
+            assert await listener.turns.get() == "Tres cuartos."
+    finally:
+        await session.aclose()
 
 
 async def test_a_hearing_that_cannot_be_reached_is_told_apart_from_one_that_heard_nothing():
