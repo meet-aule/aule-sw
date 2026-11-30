@@ -1,17 +1,62 @@
 // livekit.meetaule.com: LiveKit's signalling on the server, WebSocket included
-// (a Request built from the incoming one carries the upgrade). The audio and
-// video go straight to the server, not through here. ORIGIN_URL is a secret.
+// (a Request built from the incoming one carries the upgrade), through the
+// Cloudflare Tunnel that runs on the server (the ORIGIN binding) and no other
+// way. The audio and video go straight to the server, not through here.
+
+// LiveKit's signalling as the tunnel reaches it: its own port on that machine.
+const INSIDE = "http://127.0.0.1:7880";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const origin = new URL(env.ORIGIN_URL);
-    origin.pathname = url.pathname;
-    origin.search = url.search;
-    const forwarded = new Request(origin.toString(), request);
-    stripAnalyticsCookies(forwarded.headers);
-    return fetch(forwarded);
+    // Nothing is forwarded in plain http or ws: the address a browser connects
+    // to carries its room token. A page is sent to the same address in https;
+    // a socket does not follow that, and fails.
+    if (url.protocol !== "https:") return toHttps(url);
+    // A Worker with no way to the server (deployed without its binding) says so itself.
+    if (!env.ORIGIN) return withTransportSecurity(new Response("unavailable\n", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } }));
+    return withTransportSecurity(await toServer(request, url, env));
   },
 };
+
+// How a request goes on to LiveKit, a socket's upgrade included: through the
+// Cloudflare Tunnel that runs on the server (the ORIGIN binding, a Workers VPC
+// service), encrypted all the way, to the address INSIDE: a host and port on
+// that machine, which only name the Host LiveKit sees, since the binding
+// itself fixes where it leads. There is no other way: the server's port
+// answers that machine alone. What goes is a Request built from the incoming
+// one, which is what carries a socket's upgrade. If the tunnel cannot be
+// reached, or will not open the socket, the binding's fetch throws, and the
+// request fails as one to a server that is down does.
+function toServer(request, url, env) {
+  const target = new URL(INSIDE);
+  target.pathname = url.pathname;
+  target.search = url.search;
+  const forwarded = new Request(target.toString(), request);
+  stripAnalyticsCookies(forwarded.headers);
+  return env.ORIGIN.fetch(forwarded);
+}
+
+// A plain-http address, in https: the same host, path and query, on https's
+// own port. A 301, so a browser asks there from now on.
+function toHttps(url) {
+  const secure = new URL(url);
+  secure.protocol = "https:";
+  secure.port = "";
+  return new Response(null, { status: 301, headers: { Location: secure.toString() } });
+}
+
+// Every answer over https tells the browser to keep to https for this host for
+// a year. Neither includeSubDomains nor preload: the other hosts of
+// meetaule.com are not this Worker's to commit. A WebSocket's 101 goes back as
+// it came, since a copy cannot carry its socket. The forwarding Workers carry
+// this same function (test_edge.py checks it).
+function withTransportSecurity(response) {
+  if (response.status === 101) return response;
+  const secured = new Response(response.body, response);
+  secured.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return secured;
+}
 
 // The brand site and the shop leave their analytics cookies on all of
 // meetaule.com, so the browser sends them here too: Google Analytics' (_ga,

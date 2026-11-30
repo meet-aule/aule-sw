@@ -24,6 +24,9 @@ pub struct Model {
     pub created_at: DateTimeUtc,
     pub resolved_at: Option<DateTimeUtc>,
     pub answer_said: bool,
+    /// The student's own problem, from their homework: it gets a verdict, is
+    /// on no skill's track and gives the learner model nothing.
+    pub brought: bool,
     #[sea_orm(belongs_to, from = "session_id", to = "id", on_delete = "Cascade")]
     pub session: BelongsTo<super::session::Entity>,
 }

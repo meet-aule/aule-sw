@@ -656,6 +656,13 @@ fn store_authorized(settings: &Payments, headers: &HeaderMap) -> ApiResult<()> {
     }
     Ok(())
 }
+/// Whether a request is the store's: its own token, which the payments'
+/// settings hold. For what the store sends that is not a payment.
+pub(crate) fn from_the_store(state: &AppState, headers: &HeaderMap) -> ApiResult<()> {
+    let settings =
+        state.config.payments.as_ref().ok_or(ApiError::Unavailable("the store is not configured"))?;
+    store_authorized(settings, headers)
+}
 pub async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let (settings, _) = configured(&state)?;
     store_authorized(settings, &headers)?;
@@ -669,9 +676,26 @@ pub struct DeviceOrder {
     pub quantity: i32,
     pub quoted_total_cents: i64,
     pub accept_terms: bool,
+    /// Which Terms were accepted: their date, as the store publishes it. An
+    /// older store sends none.
+    #[serde(default)]
+    pub terms_version: Option<String>,
     pub buyer: Value,
     #[serde(default)]
     pub language: String,
+}
+/// The Terms' version as it is kept: a date, like `2026-11-30`.
+fn terms_version(value: Option<&str>) -> ApiResult<Option<chrono::NaiveDate>> {
+    let Some(value) = value else { return Ok(None) };
+    let shaped = value.len() == 10
+        && value
+            .bytes()
+            .enumerate()
+            .all(|(at, byte)| if [4, 7].contains(&at) { byte == b'-' } else { byte.is_ascii_digit() });
+    if shaped && let Ok(date) = value.parse::<chrono::NaiveDate>() {
+        return Ok(Some(date));
+    }
+    Err(ApiError::bad_request("terms_version must be a date, like 2026-11-30"))
 }
 fn buyer_email(buyer: &Value) -> ApiResult<String> {
     for (key, min, max) in [
@@ -734,6 +758,7 @@ pub async fn device_order(
     if body.quoted_total_cents != total {
         return Err(ApiError::Conflict("the price changed; reload checkout before paying"));
     }
+    let terms = terms_version(body.terms_version.as_deref())?;
     let email = buyer_email(&body.buyer)?;
     let mut buyer = json!({});
     for key in [
@@ -756,6 +781,11 @@ pub async fn device_order(
     }
     buyer["email"] = json!(email);
     buyer["offer"] = json!({"unit_cents":unit,"shipping_cents":settings.shipping_cents,"included_months_per_device":3,"delivery":settings.delivery,"coverage":["Lima Metropolitana","Callao"],"terms_accepted":true});
+    // The Terms promise the buyer a record of the version they accepted. Left
+    // out when the store sends none, so an order from before reads as it did.
+    if let Some(terms) = terms {
+        buyer["offer"]["terms_version"] = json!(terms);
+    }
     let _order_lock = family_lock(&state, body.id).await?;
     if let Some(row) = checkout::Entity::find_by_id(body.id).one(&state.db).await? {
         if row.buyer != buyer || row.quantity != body.quantity || row.kind != "device" {

@@ -77,6 +77,8 @@ async fn past(
     let rows: Vec<(bool, String)> = exercise_row::Entity::find()
         .filter(exercise_row::Column::SessionId.eq(session_id))
         .filter(same_skill)
+        // The student's own problems are on no skill's track.
+        .filter(exercise_row::Column::Brought.eq(false))
         .filter(exercise_row::Column::Id.ne(except))
         .order_by_asc(exercise_row::Column::Id)
         .select_only()
@@ -123,6 +125,13 @@ pub struct ExerciseInput {
     skill_id: Option<String>,
     #[serde(default)]
     form: Form,
+    /// The problem is the student's own, from their homework, not one the
+    /// tutor chose. It is never a question to find out what they can do: a
+    /// right answer is told so. It stays off its skill's track, which is the
+    /// tutor's own exercises, and gives the learner model nothing: what a
+    /// student brings may have been worked out before, by anyone.
+    #[serde(default)]
+    brought: bool,
 }
 
 /// The tutor states the exercise it is about to ask. The answer is worked out
@@ -188,7 +197,8 @@ pub async fn pose(
         .filter(exercise_row::Column::Status.eq(Status::Open.as_str()))
         .exec(&state.db)
         .await?;
-    let stage = stage(&past(&state.db, session.id, skill_id, 0).await?);
+    let stage =
+        if body.brought { Stage::Practice } else { stage(&past(&state.db, session.id, skill_id, 0).await?) };
     let probe = stage == Stage::Diagnose;
     let form = exercise.form(stage, body.form);
     let id = exercise_row::Entity::insert(exercise_row::ActiveModel {
@@ -201,6 +211,7 @@ pub async fn pose(
             .and_then(|value| value.as_str().map(str::to_string))
             .unwrap_or_default()),
         probe: Set(probe),
+        brought: Set(body.brought),
         ..Default::default()
     })
     .exec(&state.db)
@@ -270,8 +281,14 @@ pub async fn answer(
     let form = form_of(&row.form);
     let reading = exercise.check(&row.expression, form, &body.said);
     let history = past(&txn, session.id, row.skill_id.as_deref(), row.id).await?;
-    let current =
-        Current { probe: row.probe, attempts: row.attempts, hints: row.hints, answer: &row.answer, form };
+    let current = Current {
+        probe: row.probe,
+        brought: row.brought,
+        attempts: row.attempts,
+        hints: row.hints,
+        answer: &row.answer,
+        form,
+    };
     let outcome = judge(current, &history, &reading);
 
     let closed = outcome.status != Status::Open;
@@ -297,7 +314,9 @@ pub async fn answer(
 
     // A closed exercise on a known skill is evidence for the learner model,
     // from the check itself and not from anyone's reading of the conversation.
-    if let (true, Some(child_id), Some(skill_id)) = (closed, session.child_id, row.skill_id.as_deref())
+    // Not the student's own problem: who worked it out, and when, is not known.
+    if let (true, false, Some(child_id), Some(skill_id)) =
+        (closed, row.brought, session.child_id, row.skill_id.as_deref())
         && known_skill(&txn, skill_id).await?.is_some()
     {
         let solved = outcome.status == Status::Correct;
@@ -375,7 +394,13 @@ pub async fn open_exercise(db: &DatabaseConnection, session_id: Uuid) -> Result<
     Ok(open_query(session_id).one(db).await?.map(|row| {
         json!({
             "exercise": row.expression,
-            "step": if row.probe { "finding out what the student can do: no hints, no right or wrong" } else { "practice with hints" },
+            "step": if row.probe {
+                "finding out what the student can do: no hints, no right or wrong"
+            } else if row.brought {
+                "the student's own homework problem: hints, and right or wrong"
+            } else {
+                "practice with hints"
+            },
             "tries": row.attempts,
             "hints_given": row.hints,
         })
@@ -395,8 +420,38 @@ pub async fn exercises(db: &DatabaseConnection, session_id: Uuid) -> Result<Vec<
         .map(|row| {
             json!({
                 "skill_id": row.skill_id, "expression": row.expression, "answer": row.answer, "form": row.form,
-                "probe": row.probe, "attempts": row.attempts, "hints": row.hints,
+                "probe": row.probe, "brought": row.brought, "attempts": row.attempts, "hints": row.hints,
                 "status": Status::stored(&row.status), "misconception": row.misconception,
+            })
+        })
+        .collect())
+}
+
+/// What the checker established in a session, for the review that writes the
+/// family's summary and the memories: each exercise that got an answer, with
+/// the right one and how the student got on. Worked out in code, so it holds
+/// whatever the tutor said about it.
+pub async fn checked(db: &DatabaseConnection, session_id: Uuid) -> Result<Vec<Value>, DbErr> {
+    let rows = exercise_row::Entity::find()
+        .filter(exercise_row::Column::SessionId.eq(session_id))
+        .filter(exercise_row::Column::Attempts.gt(0))
+        .order_by_asc(exercise_row::Column::Id)
+        .all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let result = match (Status::stored(&row.status), row.first_try) {
+                (Status::Correct, Some(true)) => "right at the first try",
+                (Status::Correct, _) => "right after a wrong try or a hint",
+                // A question to find out what they can do is answered once.
+                (Status::Failed, _) if row.probe => "wrong",
+                (Status::Failed, _) => "not solved: worked out together with the tutor",
+                (Status::Open | Status::Dropped, _) => "not solved: every answer given was wrong",
+            };
+            json!({
+                "exercise": row.expression, "right_answer": row.answer, "result": result,
+                "tries": row.attempts, "hints": row.hints, "students_own_problem": row.brought,
             })
         })
         .collect())

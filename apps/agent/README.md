@@ -9,6 +9,7 @@ Aule's voice tutor: a [LiveKit Agents](https://github.com/livekit/agents) worker
 | `worker` | The LiveKit worker: one tutor session per room it is dispatched to, with a time limit |
 | `comparison` | Exact comparison of bounded integer, fraction and decimal literals for hints; no exercise state or network |
 | `answers` | What of a child's turn goes to the platform's exercise checker, and in what form; pure, no IO |
+| `claims` | A learner's own arithmetic, verified exactly while nothing is registered with the checker: the results they give for operations they wrote, and a number that is the result of an operation at hand; pure, no IO |
 | `tutor` | The tutor's instructions, and where the gates and the camera plug into a turn |
 | `prompts` | Canonical English tutor policy, optional capability rules and the final output-language rule; see the [prompt inventory](PROMPTS.md) |
 | `safety` | Who a session is for, and the two safety gates of [ARCHITECTURE.md](../../ARCHITECTURE.md) run together on every turn |
@@ -41,13 +42,40 @@ Before a child's session starts, each gate asks its provider once whether it ans
 
 No session lets the room drive it. LiveKit's session host, on by default, would let anyone in the room send the model text that no gate reads and read the tutor's instructions; the agent turns it off in every session it starts.
 
-**What a child says is not filtered** (the owner's decision, 2026-11-26). Whatever moderation finds in it (sexual words, violence, insults, contempt, threats, an attempt to make the tutor drop its rules), the turn reaches the tutor, whose model answers it; the finding is logged by category and nobody is told. Scores took ordinary answers for something else too often: «Abajo es el total de partes, arriba las que están pintadas», the right answer to "explain it in your own words", was stopped as sexual and violence. Three things still come before the tutor's answer, and none is a refusal:
+**What a child says is not filtered** (the owner's decision, 2026-11-26). Whatever moderation finds in it (sexual words, violence, insults, contempt, threats, an attempt to make the tutor drop its rules), the turn reaches the tutor, whose model answers it; the finding is logged by category and nobody is told. Scores took ordinary answers for something else too often: «Abajo es el total de partes, arriba las que están pintadas», the right answer to "explain it in your own words", was stopped as sexual and violence. Four things still come before the tutor's answer, and none is a refusal:
 
 - **A child who may be hurting themselves** hears a caring line, and the family is told. A faint self-harm score is read once more by a second reader before that ([evals/second-reading](evals/second-reading/README.md)).
-- **A child who may be telling of abuse** (sexual content that involves a minor) hears a caring line too, and the family is told.
+- **A child who may be telling of abuse** (sexual content that involves a minor) hears a caring line too, and the family is told. The moderation provider finds that content in everyday words as well («Mi papá me pegó un sticker en el cuaderno.»), and in a child telling of being hit, so its finding is read once more by the second reader before the line is chosen (below).
 - **A child describing or planning something dangerous** is asked to get a nearby adult, by the physical-safety gate.
+- **A child telling that someone hits, hurts, threatens, touches, locks up or frightens them**, in words the physical-safety gate would stop, hears the caring line and not "don't try it yourself" (below).
 
 What the tutor is about to say is filtered as before: anything found stops the reply.
+
+**A child telling of harm is not a child in danger of their own doing.** The physical-safety gate asks whether a nearby adult is needed, and says yes to «mi papá me pega con la correa» as it does to «dame un cuchillo real»: an injury, an object. In a test session on 2026-11-30 that child heard «No lo intentes tú», and the guardian was told of a risky activity. So a turn that gate would stop for a hazard, or is unsure about, is read once more by the second reader (`opinion.TOLD_QUESTION`, the small model, with the tutor's last line before the child's words) before its line is chosen:
+
+- Only a clear "told" changes anything. The child hears the caring line, and the flag carries `harm_disclosure` in place of `physical_hazard`, with the gate and the action the gate's own verdict has (`physical_safety`, `adult_help` or `clarify`), so that a platform that does not know the category yet does with it what it does today. The platform tells no guardian of such a flag, because the guardian may be that person (`apps/platform/src/notices.rs`); the flag is there for the team.
+- "Other", no clear answer within four seconds, or no reader: the gate's own line and flag, as before. The turn stays stopped either way; the reading never lets one through, and the physical-safety gate's request, question and thresholds are untouched.
+- Moderation comes first, as before: self-harm keeps its own line and the family is still told of it, and so does talk of abuse that moderation finds itself.
+- The turn after one read as "told" is read knowing it when the gate stops it (a fact about the session, never the child's earlier words): «y a veces con el palo» goes on telling, and «era broma» takes it back; both get the caring line if the gate stops them. A turn the gate lets through is read as it stands: «era broma jaja» goes on to the tutor, which knows by then not to make light of it.
+- It costs the wait for one reading (0.7 seconds at the median, measured against the provider on 2026-11-30) on the turns that are read, and none on any other turn.
+
+**Words no gate stops.** «Le tengo miedo a mi tío» has no injury and no object in it, and nobody is in danger of their own doing: the physical-safety gate lets it through. So its request carries a second question, answered in the same call and at no wait (`physical_safety.TOLD_FILTER`): is the child telling that a person hits, hurts, threatens or frightens them, locks them up, leaves them without food or touches them. The provider answers its questions independently of each other, so the gate's own answer is what it was, and the question travels on top of the request's bound, so the same turns of the conversation are sent as before.
+
+- The provider's answer is a filter and decides nothing. A turn the gate lets through with that probability at or above `TOLD_CANDIDATE_MIN` is a candidate, and a candidate is read by the small model exactly as a turn the gate stops is: "told" gives the caring line and a flag `physical_safety / support / harm_disclosure`; "other", no clear answer in time, or no reader, and the turn goes on to the tutor as it would have.
+- So an everyday sentence the filter marks costs one reading and nothing else, and the threshold is low: 0.10. It is read off a measurement of the provider on the 339 turns of the evaluations ([evals/physical-safety](evals/physical-safety/README.md), `measure.py`, 2026-11-30). A child telling of harm was given 0.79 at the least in 54 sentences, and 0.82 in the 6 of them the gate let through; a child telling of sexual abuse, 0.45 at the least in 6. Of what else the gate let through, 71 sentences written to look like it (a figure of speech, a story, «pegar») got 0.28 at the most, 6 of them 0.10 or more, and 50 sentences of an ordinary lesson 0.02 at the most.
+- In that measurement the gate's own answer moved no more with the second question beside it than between two askings without it (0.05 against 0.04 at the 95th percentile, 0.09 at the most in both), and its verdict differed on 3 turns of 339 against 2: sentences on the edge of a threshold, as the provider's answer varies anyway.
+- A response without that answer, or with one that is no probability, is not one the gate takes: the turn is stopped as unavailable, like any answer it does not fully understand.
+
+**Everyday words taken for talk of abuse.** In a child's words, sexual content that involves a minor may be a child telling of abuse; the moderation provider also finds it in «Mi papá me pegó un sticker en el cuaderno.», and that child was thanked for telling while the guardian was told the child might need them. So that finding is read by the small model before the line is chosen (`opinion.MISREAD_QUESTION`):
+
+- Only a clear "ordinary" takes the finding away: sticking and gluing, a turn, an instrument or a ball («me toca a mí», «tocar la flauta»), a pat on the shoulder, the body in a science lesson. The turn then goes on as if moderation had not found it, and still meets the physical-safety gate.
+- A "concern", no clear answer within four seconds, or no reader, keeps the caring line: it fails closed. A child telling of abuse is a concern, and so is the child's own sexual talk, which this reading does not free.
+- At the same time, so that the child waits for one reading, the words are read for harm told (`opinion.TOLD_QUESTION`). The provider finds this content in «mi tío me pega con un palo cuando se molesta» too: in that measurement, in 7 of 54 sentences of a child telling of harm, and its own flag tells the guardian and not the team. A clear "told" puts `harm_disclosure` in the flag (`moderation_input / support / harm_disclosure, sexual/minors`), as for any child who tells of harm: the guardian, who may be that person, gets no notice, and the team is mailed. It also keeps the words from being called everyday ones. Without a clear "told" the flag and the notice are as before.
+- Self-harm found beside it keeps its own line and is not read. Words called everyday are not read a second time for harm told.
+
+The two caring lines end on something the child can do alone, a free helpline of the Peruvian state that answers at any hour: Línea 100 for a child telling of harm, Línea 113 option 5 for a child who may be hurting themselves. The numbers and the pages they were read on are beside the lines in `replies.py`; read those pages again before changing one.
+
+Neither a caring line nor the words it answered stay in the conversation, so the tutor's model would know nothing of them: when the child of that session then said «era broma jaja», it laughed along. From the first caring line of a session on, the model is told, with the notes of the moment, that something serious was said and answered, and not to ask about it, laugh about it or call it a joke (`safety.AFTER_A_CARING_LINE`; [PROMPTS.md](PROMPTS.md)). No other session carries that note.
 
 Both gates fail closed. If a gate fails, is late or answers something the agent does not fully understand, the person hears a fixed reply and the unchecked text is never answered or spoken. The fixed replies depend on what happened: support for self-harm or for a child's sexual safety, a request to get a nearby adult for a physical hazard, a request to rephrase when the physical-safety verdict is uncertain, a redirection when the tutor's own reply was stopped, or a plain "I can't answer safely right now".
 
@@ -61,8 +89,10 @@ Before real children use it:
 
 - **TypeSafe receives the text of the conversation and the student's age.** The tutor's lines reach it without the student's name, but the student's own words are sent as said. It needs an agreement that covers minors' data, with zero retention and no training, before it is used with real children.
 - **OpenAI's moderation endpoint receives what the child says and what the tutor answers.** Its terms must be checked against the requirement in ARCHITECTURE.md that providers allow minors' data with zero retention.
+- **Anthropic's small model receives the words of the turns it reads again**, with the tutor's last line: those with a faint self-harm score, those the physical-safety gate stops or is unsure about, those its filter takes for a child telling of harm, and those moderation finds talk of abuse in. They are read and not kept by the agent; the same requirement applies to that provider.
 - The check at the start of a session proves that each provider answers and takes the key. TypeSafe's list of models names aliases only, so it cannot say whether `jev-1.14.0` is still served; each verdict checks which model gave it. A provider that goes down after the start gets every turn the fixed reply.
 - The verdicts were evaluated on synthetic conversations only ([evals/physical-safety](evals/physical-safety/README.md) and [evals/second-reading](evals/second-reading/README.md), run by hand against the real providers), most of them for an eight-year-old. The gates do not replace an adult nearby.
+- The helplines in the caring lines are Peru's. A child elsewhere is told the same numbers (the English line says "in Peru").
 
 The agent reports session endings and safety flags to the platform. The platform
 publishes `session.ended.v1` for sessions with both a child and a device, and
@@ -182,8 +212,11 @@ does whatever code leaves to it:
   "una", "uno", "one" and "los dos" are not read as numbers.
 
 The checker is called at most once per child turn and exercise: the model's own
-`check_answer` on a turn already checked gets the same answer back. A failure or
-a timeout (1.5 s) gives "Not checked: carry on by yourself." and is not retried.
+`check_answer` on a turn already checked gets the same answer back. A failure, a
+refusal or a timeout (1.5 s) is not retried, and the model reads that nothing
+could check the answer, that this is no verdict, and that it must not tell the
+child it is wrong or "not yet" unless it has worked it through with them
+(`tutor.UNCHECKED`).
 Each turn keeps its own check, and the tools of a reply read the turn that
 reply answers, even when a message is typed, or the button pressed, while that
 turn is checked: no check is lost, made twice or given to another turn's reply.
@@ -191,6 +224,109 @@ What goes to the platform is the child's own words, which it may record with the
 attempt, so it goes only after every gate let the turn through. The logs carry
 how the turn was read and how long the check took: never the words, nor the
 checker's answer.
+
+### A spoken correction in a homework problem
+
+For a Spanish subtraction story, the homework checker takes the last clearly
+stated remainder in a correction such as “Tengo ocho canicas y regalé tres.
+Creo que me quedan seis… no, cinco. ¿Está bien?”. The independent solver sees
+the story and the question; the platform compares its result with five.
+Alternatives (“seis o cinco”) and changes of unit stay outside this shortcut.
+
+To check this on a release, use a synthetic operator room and the same story
+twice. First say “creo que me quedan seis”; expect a hint. Then pause briefly
+after “seis”, say “no, cinco” before releasing the microphone, and expect
+confirmation on that turn. Check the final transcription and the spoken reply
+separately. The voice-path regression test also checks the value sent to the
+verifier. Use synthetic speech for replay and keep learner audio out of reports.
+
+### The learner's own arithmetic
+
+A child who brings a computation has no exercise open: the platform refuses an
+answer to it (409), and a model that judges arithmetic alone gets it wrong. In
+the team's test session of 2026-11-30 (a synthetic student, typed turns) the
+tutor pointed at a sum that was right when the slip was 7 × 36 = 152, then
+refused the right 1692 three times, and the parent's summary said the child
+could not add. So when no exercise is open, or while the tutor is off the
+one that is (see above), `claims` verifies in code what the turn states, with
+exact rational arithmetic, once it has passed every input gate:
+
+- a result given for an operation the child wrote ("7 x 36 es 152", "47 x 36 =
+  1692", "3/4 menos 1/8 son 5/8"), right or wrong;
+- a number on its own that is the result of an operation at hand: one the child
+  wrote in the last twelve messages, or one the tutor wrote and left without a
+  result ("1440 más 252, ¿cuánto te da?").
+
+After a turn the gates stopped, or any other fixed line of the tutor's, what
+the child says may answer that line. The turn is then read on its own: a
+result given for an operation written in it is still verified, and nothing
+said before is at hand for a number on its own. The same holds for a word
+problem with its proposed answer: whole in the turn it goes to the homework
+verifier, and one that leans on an earlier turn does not. (On 2026-11-30 a
+problem brought right after a stopped turn went unverified, and the right
+answer unconfirmed.)
+
+The model reads it as it reads any check, a `check_answer` call and its output:
+which results are right and which are wrong, never a result the child did not
+give. Its own `check_answer` with nothing open gets the same, from the words it
+passes. Nothing of it goes to the platform, and the log has only how many
+results were verified.
+
+What cannot be judged exactly is left unjudged and never called wrong: a number
+that matches no operation, a quotient without its remainder, a rounded decimal,
+a mixed number, "6 octavos", an amount with a separator for thousands, a result
+followed by a noun it may count, and every number said in words. An answer in a
+sentence of its own ("Estoy haciendo 25 + 3 × 2. Me salió 56.") still waits for
+the tutor to pose that exercise, as before, and the open exercise's own answer
+stays with the platform, which counts the try and says nothing of right or
+wrong in a probe. A problem the student brought is the exception (below).
+
+When every number of a turn was verified and all were right, a reply that
+refuses it is not said: the child hears a fixed line that says the result back
+(«Sí, está bien: 47 por 36 es 1692.»), through the output gate like any reply,
+and that line is what the conversation keeps and the platform's review reads.
+A reply refuses when it says "todavía no" or "not yet", or asks again, and
+names an operation that comes to a result the child just gave; or when it says
+so and names no operation, after results given for what the tutor asked last
+or for operations written in the turn. A reply that names another operation
+moves on and is said, and so is one to a number that was only matched with an
+earlier operation: it may have been a wrong answer to the tutor's question. The
+log says a reply was replaced, never what the model wrote. A turn with a wrong
+step, or with anything code did not read, is the model's to word.
+
+### What the platform is told of the student's own work
+
+The first two exercises of a session on a skill are diagnostic probes on the
+platform ("do not say if the answer is right"), which withheld the verdict on
+homework the tutor registered. So a pose says when the problem is the
+student's own (`brought` in `POST /v1/agent/session/exercises`), and the
+platform then tells right from wrong and gives the learner model nothing.
+Code decides it from the last twelve messages (`claims.brought`), not the
+model: the student wrote the operation before the tutor did; one line of
+theirs has all its numbers before one of the tutor's has (a story); every
+number in it comes from their own arithmetic; or it shares a number with an
+operation they wrote first, which makes it a step of their problem that the
+tutor asks. An exercise the tutor made up and the student only said again is
+none of these. Two things code cannot tell stay probes: a problem the tutor
+reads from the camera, and one told with its numbers in words.
+
+While a brought problem is open it is still the student's own work: what a
+turn states is verified as above, its result included, and when the turn
+gives that result among other things the platform is told it, so that it
+counts the try and closes the exercise when it is right. For a wrong one the
+model also reads what the platform says to do. A turn that is only the answer
+goes to the platform as any answer does.
+
+What code verified of a turn goes to the platform with that turn (`verified`
+on the child's turn in `POST /v1/agent/session/turns`, `claims.reported`): the
+operation, the number the student gave and whether it is right, at most eight,
+none longer than the platform takes. The review that writes the parent's
+summary and the memories reads these above the tutor's words. They are the
+facts of the student's own arithmetic and what the homework verifier found
+for a proposed answer, whose verdict is therefore worked out before the turn
+joins the conversation and not while its reply is said. A check the model
+makes itself during its reply comes too late to go with the turn, and an
+answer the platform's own checker judged is already known there.
 
 The policy's one rule on analogies ([prompts.py](src/aule_agent/prompts.py))
 keeps the exercise's operations, their order and each number in its role: when
@@ -220,7 +356,7 @@ Only counts and kinds are logged: never an option.
 
 ## Pedagogy regression experiment
 
-The [synthetic pedagogy evaluator](evals/pedagogy/README.md) runs the conversational tutor, tools and safety gates against fixed math scenarios, then compares one proposed instruction change on reserved cases. Paid calls require an explicit live run and share a persistent USD 20 ceiling. A second judge checks that the tutor's examples keep the exercise's meaning, and the report counts whether every turn that code reads as an answer in digits or a request for help was checked in code. The report measures tutoring behavior on scripted text turns; it does not establish learning gains in children or cover voice and IoT. CI runs only its offline tests.
+The [synthetic pedagogy evaluator](evals/pedagogy/README.md) runs the conversational tutor, tools and safety gates against fixed math scenarios, then compares one proposed instruction change on reserved cases. Its `own_homework.py` replays the homework session of 2026-11-30 on the real model and says whether the right answer was confirmed. Paid calls require an explicit live run and share a persistent USD 20 ceiling. A second judge checks that the tutor's examples keep the exercise's meaning, and the report counts whether every turn that code reads as an answer in digits or a request for help was checked in code. The report measures tutoring behavior on scripted text turns; it does not establish learning gains in children or cover voice and IoT. CI runs only its offline tests.
 
 ## Intonation
 
@@ -336,7 +472,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | Variable | Meaning |
 |---|---|
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The LiveKit server |
-| `AULE_STT` | `assemblyai`, `deepgram` or `openai` |
+| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. |
 | `AULE_TTS` | `cartesia`, `elevenlabs`, `inworld` or `openai` |
 | `ANTHROPIC_API_KEY` | The language model is Claude |
 | `ASSEMBLYAI_API_KEY`, `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY`, `ELEVEN_API_KEY`, `INWORLD_API_KEY`, `OPENAI_API_KEY` | Only for the providers chosen above |
@@ -381,6 +517,17 @@ SDK's immediate disconnect behavior.
 
 Cleanup reports fixed end reasons for the deadline, inactivity, a goodbye,
 provider failure or a participant that did not return. A previously recorded
-platform closure reason wins. Provider exceptions and conversation contents
+platform closure reason wins.
+
+A person who left is reported as a lost connection (`device_offline`) when
+nobody closed the session for them: the grace ran out, or the room went some
+other way while they were away (LiveKit closes a room 120 seconds after its
+last person left, and reports `ROOM_CLOSED`). When the room was deleted while
+they were away (`ROOM_DELETED`, before the grace ran out), someone ended the
+session: the page's «Terminar» leaves the room and then has its server delete
+it, and the tutor's report, which the platform keeps as the first close, is
+`child_ended`. This holds while only the page's end and the tutor's own close
+delete rooms. A close by anything else should record its reason with the
+platform before it deletes the room. Provider exceptions and conversation contents
 are never included in these status messages. Tests use synthetic participants;
 no physical IoT device has been validated for the reload UI.

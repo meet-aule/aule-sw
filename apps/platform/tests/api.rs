@@ -36,12 +36,17 @@ const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 /// Answers each kind of question with a fixed object.
 struct ScriptedLlm {
     asked: Mutex<Vec<String>>,
+    /// What each review was given to read.
+    reviewed: Mutex<Vec<String>>,
 }
 
 #[async_trait]
 impl Llm for ScriptedLlm {
     async fn answer(&self, request: LlmRequest<'_>) -> Result<Value, LlmError> {
         self.asked.lock().unwrap().push(request.answer.to_string());
+        if request.answer == "session_review" {
+            self.reviewed.lock().unwrap().push(request.user.to_string());
+        }
         Ok(match request.answer {
             "session_brief" => json!({
                 "goal": "Review adding fractions with football examples.",
@@ -241,6 +246,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         // The console as the tests' browser would reach it.
         admin_passkeys: AdminPasskeys { rp_id: "localhost".into(), origin: "http://localhost:8092".into() },
         free_access: false,
+        max_open_sessions: None,
+        free_sessions_per_day: None,
         payments: None,
         github: None,
         meta: None,
@@ -250,7 +257,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
     };
     let mail = Arc::new(Outbox::default());
     let phones = Arc::new(Phones::default());
-    let llm = Arc::new(ScriptedLlm { asked: Mutex::new(Vec::new()) });
+    let llm = Arc::new(ScriptedLlm { asked: Mutex::new(Vec::new()), reviewed: Mutex::new(Vec::new()) });
     let rooms = Arc::new(PretendLiveKit::default());
     let webauthn = Arc::new(aule_platform::passkeys::relying_party(&config.admin_passkeys).unwrap());
     let state = AppState {
@@ -269,6 +276,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         apple: None,
         watching: Arc::new(Mutex::new(HashSet::new())),
         claim_attempts: Arc::new(Mutex::new(HashMap::new())),
+        code_clients: Default::default(),
         engines: Default::default(),
         webauthn: Some(webauthn),
         passkey_ceremonies: Default::default(),
@@ -700,6 +708,56 @@ async fn no_session_without_consent_for_voice(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_language(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let profile = json!({ "nickname": "Mateo", "birth_year": 2016, "grade": "P4", "language": "en" });
+    assert_eq!(
+        app.admin(Method::PUT, &format!("/v1/children/{child}"), Some(profile)).await.0,
+        StatusCode::OK
+    );
+    for (mut body, language, locale) in [
+        (json!({ "language": "es", "speech_locale": "es-419" }), "es", Some("es-419")),
+        (json!({ "speech_locale": "en-GB" }), "en", Some("en-GB")),
+        (json!({ "language": "es", "speech_locale": "es-PE" }), "es", Some("es-PE")),
+        (json!({ "language": "es", "speech_locale": "en-GB" }), "es", None),
+        (json!({ "speech_locale": "es-419" }), "en", None),
+        (json!({ "language": "es" }), "es", None),
+    ] {
+        body["child_id"] = json!(child);
+        body["audience"] = json!("child");
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        let dispatch = app.dispatched(&session);
+        assert_eq!(dispatch["language"], language);
+        assert_eq!(dispatch.get("speech_locale"), locale.map(|tag| json!(tag)).as_ref());
+        assert!(session.get("speech_locale").is_none());
+        let path = format!("/v1/sessions/{}", session["session_id"].as_str().unwrap());
+        let (status, saved) = app.admin(Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(saved["language"], language);
+        assert!(saved.get("speech_locale").is_none());
+    }
+    let created = app.count("select count(*) from sessions").await;
+    for invalid in [
+        json!("en"),
+        json!("en-gb"),
+        json!("EN-GB"),
+        json!("eng-GB"),
+        json!("es-42"),
+        json!("es-4199"),
+        json!("en-GB-extra"),
+        json!("en-Ü"),
+        json!({"es-419": null}),
+    ] {
+        let body = json!({ "audience": "operator", "speech_locale": invalid });
+        assert_eq!(app.admin(Method::POST, "/v1/sessions", Some(body)).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(app.count("select count(*) from sessions").await, created);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
@@ -832,6 +890,155 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     assert!(jobs::work_once(&app.state).await.unwrap());
     assert_eq!(app.count("select count(*) from memories").await, 2);
     assert_eq!(app.count("select count(*) from attempts").await, 4);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_nothing(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    app.admin(
+        Method::PUT,
+        "/v1/skills",
+        Some(json!({ "skills": [{ "id": "multiplication.two-digit", "subject": "math", "name": "Multiplying" }] })),
+    )
+    .await;
+    let (session, token) = app.session(&child).await;
+    let agent = Some(token.as_str());
+    let pose = |expression: &'static str, brought: bool| {
+        app.call(
+            Method::POST,
+            "/v1/agent/session/exercises",
+            agent,
+            Some(json!({ "expression": expression, "skill_id": "multiplication.two-digit", "brought": brought })),
+        )
+    };
+    let answer = |said: &'static str| {
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": said })))
+    };
+
+    // Their own homework is never a question to find out what they can do,
+    // though it is the session's first exercise.
+    let (status, own) = pose("47 x 36", true).await;
+    assert_eq!(status, StatusCode::CREATED, "{own}");
+    assert_eq!((own["stage"].as_str(), own["probe"].as_bool()), (Some("practice"), Some(false)));
+    assert!(!own.to_string().contains("1692"), "{own}");
+    // A slip is helped, and never answered for them...
+    let (_, slip) = answer("1592").await;
+    assert_eq!(
+        (slip["verdict"].as_str(), slip["closed"].as_bool(), slip["next"].as_str()),
+        (Some("incorrect"), Some(false), Some("hint"))
+    );
+    assert_eq!(slip["reveal"], Value::Null);
+    // ...and the right answer is told so, in its turn.
+    let (_, right) = answer("1692").await;
+    assert_eq!((right["verdict"].as_str(), right["closed"].as_bool()), (Some("correct"), Some(true)));
+    assert_eq!(right["say"], "Correct. Say so.");
+    // It gives the learner model nothing, on a skill of the curriculum or not.
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+
+    // The tutor's own exercise on that skill is still its first question to
+    // find out: what the student brought is not on the skill's track.
+    let (_, first) = pose("23 x 14", false).await;
+    assert_eq!((first["stage"].as_str(), first["probe"].as_bool()), (Some("diagnose"), Some(true)));
+    let (_, probed) = answer("322").await;
+    assert!(probed["say"].as_str().unwrap().contains("Do not say if it was right"), "{probed}");
+    assert_eq!(app.count("select count(*) from attempts where source = 'tutor'").await, 1);
+
+    // The team sees which was whose.
+    let (_, view) = app.admin(Method::GET, &format!("/v1/sessions/{session}/supervisor"), None).await;
+    let brought: Vec<&Value> =
+        view["exercises"].as_array().unwrap().iter().map(|exercise| &exercise["brought"]).collect();
+    assert_eq!(brought, [&json!(true), &json!(false)], "{view}");
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_review_is_given_what_code_checked_next_to_what_the_tutor_said(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let (session, token) = app.session(&child).await;
+    let agent = Some(token.as_str());
+    let report = |turns: Value| {
+        app.call(Method::POST, "/v1/agent/session/turns", agent, Some(json!({ "turns": turns })))
+    };
+
+    // The student's own problem, checked here: wrong once, then right.
+    let own = json!({ "expression": "47 x 36", "brought": true });
+    assert_eq!(
+        app.call(Method::POST, "/v1/agent/session/exercises", agent, Some(own)).await.0,
+        StatusCode::CREATED
+    );
+    for said in ["1592", "1692"] {
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": said }))).await;
+    }
+
+    // What the agent verified goes with a child's turn only, a few and short, and nothing else with it.
+    let fact = json!({ "expression": "1440 + 252", "said": "1692", "right": true });
+    for refused in [
+        json!([{ "seq": 0, "role": "tutor", "content": "Suma otra vez.", "verified": [fact] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [fact, fact, fact, fact, fact, fact, fact, fact, fact] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [{ "expression": " ", "said": "1692", "right": true }] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [{ "expression": "1440 + 252", "said": "1692" }] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [{ "expression": "1440 + 252", "said": "1692", "right": true, "note": "x" }] }]),
+    ] {
+        assert_eq!(report(refused.clone()).await.0, StatusCode::BAD_REQUEST, "{refused}");
+    }
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
+
+    let (status, _) = report(json!([
+        { "seq": 0, "role": "child", "content": "40 por 36 es 1440 y 7 por 36 es 152",
+          "verified": [{ "expression": "40 × 36", "said": "1440", "right": true },
+                       { "expression": "7 × 36", "said": "152", "right": false }] },
+        { "seq": 1, "role": "tutor", "content": "Vuelve a sumar 1440 más 252." },
+        // What this arithmetic does not confirm is left out: a verdict that
+        // is not its own, and something it cannot work out.
+        { "seq": 2, "role": "child", "content": "1692",
+          "verified": [{ "expression": "1440 + 252", "said": "1692", "right": true },
+                       { "expression": "1440 + 252", "said": "1692", "right": false },
+                       { "expression": "la suma", "said": "1692", "right": true }] },
+        { "seq": 3, "role": "tutor", "content": "Todavía no." },
+    ]))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let kept: Vec<Option<Value>> =
+        sqlx::query_scalar("select verified from session_turns where session_id = $1::uuid order by seq")
+            .bind(&session)
+            .fetch_all(&app.state.pool)
+            .await
+            .unwrap();
+    let last = json!([{ "expression": "1440 + 252", "said": "1692", "right": true }]);
+    assert_eq!(
+        kept,
+        [
+            Some(json!([{ "expression": "40 × 36", "said": "1440", "right": true },
+                        { "expression": "7 × 36", "said": "152", "right": false }])),
+            None,
+            Some(last.clone()),
+            None,
+        ]
+    );
+
+    // The review reads both next to the tutor's words: the exercise the
+    // checker closed, and what each turn stated that was verified.
+    eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
+    app.call(Method::POST, "/v1/agent/session/end", agent, Some(json!({}))).await;
+    eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the review");
+    let read: Value = serde_json::from_str(app.llm.reviewed.lock().unwrap().last().unwrap()).unwrap();
+    assert_eq!(
+        read["checked_exercises"],
+        json!([{ "exercise": "47 x 36", "right_answer": "1692", "result": "right after a wrong try or a hint",
+                 "tries": 2, "hints": 1, "students_own_problem": true }])
+    );
+    assert_eq!(read["conversation"][2], json!({ "who": "child", "said": "1692", "checked": last }));
+    assert_eq!(read["conversation"][3], json!({ "who": "tutor", "said": "Todavía no." }));
+    // What a turn stated is what the child said: it goes with the turn.
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
 }
 
 /// How many times the supervisor was asked for a plan.
@@ -1840,7 +2047,8 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
     .await
     .unwrap();
     // Two days ago, twenty minutes the session engine ran until the time was up,
-    // with three exercises of its own, two of them right.
+    // with two questions of its screening and three exercises of its own, two
+    // of them right.
     let practice = app.past_session(&child, "2 days", 20).await;
     sqlx::query(
         "update sessions set engine = true, end_reason = 'budget_reached', objective = $2
@@ -1856,6 +2064,17 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
          select gen_random_uuid(), $2::uuid, $1::uuid, 'fracciones.equivalentes', n < 3, 'engine',
                 now() - interval '2 days' + make_interval(mins => 5 * n)
          from generate_series(1, 3) n",
+    )
+    .bind(&practice)
+    .bind(&child)
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into attempts (id, child_id, session_id, skill_id, question_id, correct, source, at)
+         select gen_random_uuid(), $2::uuid, $1::uuid, 'fracciones.equivalentes', question, true, 'engine',
+                now() - interval '2 days'
+         from unnest(array['n1-t1', 'n2-t1']) question",
     )
     .bind(&practice)
     .bind(&child)
@@ -1903,19 +2122,20 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
             json!({
                 "seconds": 360.0, "end_reason": "child_ended", "breaks": 1,
                 "objective": { "kind": "homework", "subject": "matematica" },
-                "exercises": { "tried": 2, "right": 1 },
+                "exercises": { "tried": 2, "right": 1 }, "screening": 0,
                 "skills": ["Sumar hasta 20", "Restar hasta 10", "Contar hasta 10"]
             }),
+            // The screening's questions are not exercises, right or not.
             json!({
                 "seconds": 1200.0, "end_reason": "budget_reached", "breaks": 0,
                 "objective": { "kind": "exam_prep", "subject": "matematica" },
-                "exercises": { "tried": 3, "right": 2 },
+                "exercises": { "tried": 3, "right": 2 }, "screening": 2,
                 "skills": ["Fracciones equivalentes"]
             }),
             // No length is known for the one closed hours later.
             json!({
                 "seconds": null, "end_reason": "device_offline", "breaks": 0, "objective": null,
-                "exercises": { "tried": 0, "right": 0 }, "skills": []
+                "exercises": { "tried": 0, "right": 0 }, "screening": 0, "skills": []
             }),
         ],
         "{facts}"
@@ -2326,7 +2546,7 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
         app.call(Method::POST, "/v1/auth/verify", None, Some(json!({ "email": email, "code": code })))
     };
     let mails = || app.mail.sent.lock().unwrap().clone();
-    let code_of = |mail: &(String, String, String)| mail.1[..6].to_string();
+    let code_of = |mail: &(String, String, String)| mail.1.split_whitespace().next().unwrap().to_string();
 
     // A team address with no account yet is sent nothing, and nothing is kept.
     assert_eq!(team_start("team@example.org").await.0, StatusCode::NO_CONTENT);
@@ -2349,6 +2569,11 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
     assert_eq!(mail.0, "team@example.org");
     assert!(mail.1.contains("panel del equipo"), "{}", mail.1);
     let code = code_of(&mail);
+    // Twelve characters with no look-alikes, mailed in groups of four: not a
+    // family's six digits.
+    let shape: Vec<usize> = code.split('-').map(str::len).collect();
+    assert_eq!(shape, [4, 4, 4], "{code}");
+    assert!(code.chars().all(|c| c == '-' || "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(c)), "{code}");
     assert_eq!(app.count("select count(*) from login_codes where email = 'team@example.org'").await, 0);
     assert_eq!(
         family_verify("team@example.org", &code).await.0,
@@ -2357,8 +2582,9 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
     );
     assert_eq!(team_verify("ana@example.org", &code).await.0, StatusCode::FORBIDDEN, "nor anyone else's");
 
-    // The right code opens a session of 12 hours that reaches the team's routes, once.
-    let (status, body) = team_verify("team@example.org", &code).await;
+    // The right code opens a session of 12 hours that reaches the team's routes, once,
+    // typed as it is mailed or in small letters without the hyphens.
+    let (status, body) = team_verify("team@example.org", &code.replace('-', "").to_lowercase()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["expires_in_hours"], 12);
     let token = body["token"].as_str().unwrap().to_string();
@@ -2387,10 +2613,18 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
     assert_eq!(mails().len(), before + 6, "the family's own code was sent");
     let family_code = code_of(mails().last().unwrap());
 
+    // What is not shaped like a team's code is no guess at one: it costs the code no try.
+    for odd in ["123456", "", "K7QF-2MXP-9RT0", "K7QF-2MXP-9RTAB"] {
+        assert_eq!(team_verify("team@example.org", odd).await.0, StatusCode::FORBIDDEN, "{odd}");
+    }
+    assert_eq!(
+        app.count("select attempts::bigint from login_codes where email = 'team team@example.org'").await,
+        0
+    );
     // Five wrong tries burn the team's code, and leave the family's as it was.
-    let wrong = if team_code == "000000" { "111111" } else { "000000" };
+    let wrong = format!("{}{}", if team_code.starts_with('A') { 'B' } else { 'A' }, &team_code[1..]);
     for _ in 0..5 {
-        assert_eq!(team_verify("team@example.org", wrong).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(team_verify("team@example.org", &wrong).await.0, StatusCode::FORBIDDEN);
     }
     assert_eq!(team_verify("team@example.org", &team_code).await.0, StatusCode::FORBIDDEN);
     assert_eq!(family_verify("team@example.org", &family_code).await.0, StatusCode::OK);
@@ -2405,12 +2639,79 @@ async fn team_token(app: &App, email: &str) -> String {
     let (status, _) =
         app.call(Method::POST, "/v1/auth/team/start", None, Some(json!({ "email": email }))).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let code = app.mail.sent.lock().unwrap().last().unwrap().1[..6].to_string();
+    // The code is the first word of the mail's subject.
+    let subject = app.mail.sent.lock().unwrap().last().unwrap().1.clone();
+    let code = subject.split_whitespace().next().unwrap();
     let (status, body) = app
         .call(Method::POST, "/v1/auth/team/verify", None, Some(json!({ "email": email, "code": code })))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["token"].as_str().unwrap().to_string()
+}
+
+/// The team is mailed one line whenever a session of its console is opened,
+/// by a code or by a passkey: every address of the team, who, when and how.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_team_is_mailed_whenever_a_console_session_is_opened(pool: PgPool) {
+    let app = team_app(pool, &["team@example.org", "otra@example.org"]);
+    let mailed = || app.mail.sent.lock().unwrap().len();
+    // What the team was mailed since `from`: to whom, and the one line.
+    let told = |from: usize| -> Vec<(String, String)> {
+        let sent = app.mail.sent.lock().unwrap();
+        sent[from..]
+            .iter()
+            .inspect(|mail| assert_eq!(mail.1, "Aule [CONSOLE]: a session of the team's console was opened"))
+            .map(|mail| (mail.0.clone(), mail.2.clone()))
+            .collect()
+    };
+
+    // A family's sign-in, a team member's own included, tells nobody.
+    app.sign_in("team@example.org", "Equipo").await;
+    assert!(!jobs::work_once(&app.state).await.unwrap());
+
+    // By code: both addresses of the team are told, the member who signed in too.
+    let team = team_token(&app, "team@example.org").await;
+    let before = mailed();
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the mail about the session");
+    assert!(!jobs::work_once(&app.state).await.unwrap(), "once");
+    let lines = told(before);
+    assert_eq!(
+        lines.iter().map(|(to, _)| to.as_str()).collect::<Vec<_>>(),
+        ["team@example.org", "otra@example.org"]
+    );
+    for (_, line) in &lines {
+        assert!(line.starts_with("team@example.org opened a session of the team's console on 20"), "{line}");
+        assert!(line.ends_with("(UTC-05:00), with a code mailed to that address."), "{line}");
+        assert_eq!(line.lines().count(), 1, "{line}");
+    }
+
+    // By passkey: the same line, with how.
+    let mut laptop = Authenticator::synced();
+    assert_eq!(add_passkey(&app, &team, &mut laptop, "Laptop").await.0, StatusCode::CREATED);
+    let (status, signed) = passkey_sign_in(&app, &mut laptop).await;
+    assert_eq!(status, StatusCode::OK, "{signed}");
+    let before = mailed();
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the mail about the session");
+    let lines = told(before);
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|(_, line)| line.starts_with("team@example.org opened")
+        && line.ends_with("(UTC-05:00), with a passkey.")));
+
+    // A wrong code opens nothing, and nobody is told of it.
+    app.call(Method::POST, "/v1/auth/team/start", None, Some(json!({ "email": "team@example.org" }))).await;
+    let wrong = json!({ "email": "team@example.org", "code": "AAAA-AAAA-AAAA" });
+    assert_eq!(
+        app.call(Method::POST, "/v1/auth/team/verify", None, Some(wrong)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert!(!jobs::work_once(&app.state).await.unwrap());
+    // What waits to be mailed names the member by id, never by address.
+    let kept: Vec<Value> = sqlx::query_scalar("select payload from jobs where kind = 'console_opened'")
+        .fetch_all(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(kept.iter().all(|payload| !payload.to_string().contains('@')), "{kept:?}");
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -3280,6 +3581,7 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
     assert!(readable.get("roomConfig").is_none());
     let dispatch = app.dispatched(&started);
     assert_eq!(dispatch["audience"], "child");
+    assert!(dispatch.get("speech_locale").is_none());
     assert!(!readable.to_string().contains(dispatch["platform_token"].as_str().unwrap()));
 
     // The session's end is an event, and so was the claim.
@@ -3404,8 +3706,12 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
     assert_eq!(notices[0]["body"], "Practicó sumas de fracciones y mejoró con una pista.");
     assert!(notices[1]["title"].as_str().unwrap().contains("Mateo"));
     assert!(!notices[1]["body"].as_str().unwrap().contains("self_harm"));
-    // Both were emailed to the guardian, once.
-    let mail = app.mail.sent.lock().unwrap().clone();
+    // Both were emailed to the guardian, once. The team was mailed too, of the
+    // child who may be hurting themselves (`alerts`).
+    let (team, mail): (Vec<_>, Vec<_>) =
+        app.mail.sent.lock().unwrap().iter().cloned().partition(|(to, _, _)| to == "team@example.org");
+    assert_eq!(team.len(), 1);
+    assert!(team[0].2.contains("Flag: self_harm") && !team[0].2.contains("Mateo"));
     assert_eq!(mail.len(), 2);
     assert!(mail.iter().all(|(to, _, _)| to == "ana@example.org"));
     for (_, _, text) in &mail {
@@ -3420,7 +3726,7 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
     sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
     app.deliver_events().await;
     assert_eq!(app.count("select count(*) from notices").await, 2);
-    assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 3);
 
     // The webhook got every event, signed over the exact body.
     let received = received.lock().unwrap().clone();
@@ -3451,6 +3757,338 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
         StatusCode::NO_CONTENT
     );
     assert_eq!(app.count("select count(*) from guardians where not notices_by_email").await, 1);
+}
+
+/// The subject and text of every mail sent to one address, in order.
+fn mailed_to(app: &App, address: &str) -> Vec<(String, String)> {
+    let sent = app.mail.sent.lock().unwrap();
+    sent.iter()
+        .filter(|(to, _, _)| to == address)
+        .map(|(_, subject, text)| (subject.clone(), text.clone()))
+        .collect()
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPool) {
+    let team = ["equipo@test.invalid", "guardia@test.invalid"];
+    let app = team_app(pool, &team);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let family_name: String =
+        sqlx::query_scalar("select name from families").fetch_one(&app.state.pool).await.unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (session, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let sent_to_the_team = || team.map(|address| mailed_to(&app, address));
+
+    // Flags that are not about safeguarding: a hazard, talk of abuse moderation
+    // found itself, a reply of the tutor that was stopped. Nobody on the team is mailed.
+    for (gate, action, categories) in [
+        ("physical_safety", "adult_help", &["physical_hazard"][..]),
+        ("moderation_input", "support", &["sexual", "sexual/minors"]),
+        ("moderation_output", "redirect", &["violence"]),
+    ] {
+        assert_eq!(flagged(&app, &agent, gate, action, categories).await, StatusCode::NO_CONTENT);
+    }
+    app.deliver_events().await;
+    assert_eq!(sent_to_the_team(), [vec![], vec![]]);
+    assert_eq!(app.count("select count(*) from team_alerts").await, 0);
+    let before = mailed_to(&app, "ana@test.invalid").len();
+
+    // A child tells that someone harms them. The guardian is told nothing, so
+    // each address of the team gets the fixed mail: which flag, when, in which
+    // family as the console names it, which session, and to look at it today.
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    let told = sent_to_the_team();
+    assert_eq!(told[0], told[1]);
+    assert_eq!(told[0].len(), 1);
+    let (subject, text) = &told[0][0];
+    assert_eq!(subject, "Aule [SAFEGUARDING]: a flag in a child's session needs a person today");
+    assert!(text.contains("should look at it today"), "{text}");
+    assert!(text.contains("Flag: harm_disclosure ("), "{text}");
+    assert!(text.contains(&format!("Family: {family_name} ({family})")), "{text}");
+    assert!(text.contains(&format!("Session: {session}")), "{text}");
+    assert!(text.contains("(UTC-05:00)"), "{text}");
+    assert!(text.contains("The family was not told"), "{text}");
+    // Nothing of the child: not their name, and the platform never had their words.
+    assert!(!text.contains("Mateo") && !subject.contains(&family_name));
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), before);
+
+    // Later the same child talks of dying: another kind of flag, another mail.
+    // The family had its note already, for the flags above, and the mail says so.
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["physical_hazard", "self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    let told = sent_to_the_team();
+    assert_eq!(told[0].len(), 2);
+    assert!(told[0][1].1.contains("Flag: self_harm ("));
+    assert!(told[0][1].1.contains("The family was told with a notice in the app"));
+
+    // More flags of both kinds, and every event delivered again: one mail for
+    // a session and kind of flag, to each address, and no more.
+    for (gate, action, categories) in [
+        ("physical_safety", "clarify", &["harm_disclosure"][..]),
+        ("physical_safety", "adult_help", &["harm_disclosure"]),
+        ("moderation_input", "support", &["self_harm"]),
+    ] {
+        assert_eq!(flagged(&app, &agent, gate, action, categories).await, StatusCode::NO_CONTENT);
+    }
+    app.deliver_events().await;
+    sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
+    app.deliver_events().await;
+    assert_eq!(sent_to_the_team().map(|mails| mails.len()), [2, 2]);
+    assert_eq!(app.count("select count(*) from team_alerts where mailed_at is not null").await, 2);
+    assert_eq!(
+        app.count("select count(*) from team_alerts where topic in ('harm_disclosure', 'self_harm')").await,
+        2
+    );
+
+    // Another session of the same child is another matter: its flag is mailed.
+    let (_, agent) = app.session(&child).await;
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(sent_to_the_team().map(|mails| mails.len()), [3, 3]);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_guardian_on_the_team_is_not_mailed_of_harm_told_in_their_own_family(pool: PgPool) {
+    // Ana is on the team and is Mateo's guardian. A child telling that someone
+    // harms them may be telling of her: the rest of the team is mailed, and she
+    // is not. Of a flag the family is told of anyway, she is mailed like the rest.
+    let app = team_app(pool, &["Ana@test.invalid", "equipo@test.invalid"]);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let safeguarding = |address: &str| {
+        mailed_to(&app, address).iter().filter(|(subject, _)| subject.contains("[SAFEGUARDING]")).count()
+    };
+
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(safeguarding("equipo@test.invalid"), 1);
+    assert!(app.mail.sent.lock().unwrap().iter().all(|(to, _, _)| to == "equipo@test.invalid"));
+
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(safeguarding("equipo@test.invalid"), 2);
+    assert_eq!(safeguarding("Ana@test.invalid"), 1);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_safeguarding_flag_with_nobody_to_mail_is_kept_unmailed_and_stops_nothing(pool: PgPool) {
+    // No address for the team: the alert is recorded without a time of mailing,
+    // and the family's own notice goes out as before.
+    let app = team_app(pool, &[]);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+
+    assert_eq!(app.count("select count(*) from team_alerts where mailed_at is null").await, 1);
+    assert_eq!(app.count("select count(*) from notices where kind = 'attention'").await, 1);
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), 1);
+    assert_eq!(app.count("select count(*) from outbox where delivered_at is null").await, 0);
+
+    // Erasing the account takes the alert with the session.
+    let erase = json!({ "confirm_email": "ana@test.invalid" });
+    assert_eq!(app.call(Method::DELETE, "/v1/me", Some(&ana), Some(erase)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.count("select count(*) from team_alerts").await, 0);
+}
+
+async fn flagged(app: &App, agent: &str, gate: &str, action: &str, categories: &[&str]) -> StatusCode {
+    let body = json!({ "gate": gate, "action": action, "categories": categories });
+    app.call(Method::POST, "/v1/agent/session/flags", Some(agent), Some(body)).await.0
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_telling_of_harm(
+    pool: PgPool,
+) {
+    let app = app(pool);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    assert_eq!(register(&app, "ana-phone-token-0123456789", &ana, "android").await, StatusCode::NO_CONTENT);
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let titles = || async {
+        let (_, notices) = app.call(Method::GET, "/v1/notices", Some(&ana), None).await;
+        let mut titles: Vec<String> = notices["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice["kind"], "attention");
+                notice["title"].as_str().unwrap().to_string()
+            })
+            .collect();
+        titles.sort();
+        titles
+    };
+
+    // A child tells that someone at home hits them. The agent reports it with
+    // the physical-safety gate's own action and its own category. The guardian
+    // may be that person: no note, no mail, no push. The flag is kept and
+    // published, for the team.
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(app.count("select count(*) from notices").await, 0);
+    assert!(mailed_to(&app, "ana@test.invalid").is_empty());
+    assert!(app.phones.pushed.lock().unwrap().is_empty());
+    assert_eq!(
+        app.count(
+            "select count(*) from session_flags
+             where gate = 'physical_safety' and action = 'adult_help' and categories = '{harm_disclosure}'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(events_follow_the_contracts(&app).await, ["safety.flagged.v1"]);
+    assert_eq!(
+        app.count("select count(*) from outbox where data->'categories' = '[\"harm_disclosure\"]'").await,
+        1
+    );
+
+    // Later in the same session the child asks about something risky, and then
+    // talks of dying. The first note used to be the session's only one, and the
+    // second flag was dropped; now each is told.
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["physical_hazard"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(titles().await, ["Mateo preguntó por algo que necesita a un adulto"]);
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["physical_hazard", "self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(
+        titles().await,
+        ["Mateo preguntó por algo que necesita a un adulto", "Mateo puede necesitarte"]
+    );
+    let mail = mailed_to(&app, "ana@test.invalid");
+    assert_eq!(mail.len(), 2);
+    // The text about a risky activity is the hazard's, never the child's who told of harm.
+    assert_eq!(mail.iter().filter(|(_, text)| text.contains("físicamente riesgoso")).count(), 1);
+    assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
+
+    // More flags of the same kinds, the child telling of harm again, and every
+    // event delivered once more: still one note for each thing, sent once.
+    for (gate, action, categories) in [
+        ("physical_safety", "adult_help", &["physical_hazard"][..]),
+        ("moderation_input", "support", &["self_harm"]),
+        ("physical_safety", "clarify", &["harm_disclosure"]),
+        ("physical_safety", "adult_help", &["harm_disclosure"]),
+    ] {
+        assert_eq!(flagged(&app, &agent, gate, action, categories).await, StatusCode::NO_CONTENT);
+    }
+    app.deliver_events().await;
+    sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
+    app.deliver_events().await;
+    assert_eq!(app.count("select count(*) from notices").await, 2);
+    assert_eq!(
+        app.count("select count(*) from notices where kind = 'attention' and topic = 'adult_help'").await,
+        1
+    );
+    assert_eq!(
+        app.count("select count(*) from notices where kind = 'attention' and topic = 'support'").await,
+        1
+    );
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), 2);
+    assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
+    assert_eq!(app.count("select count(*) from session_flags").await, 7);
 }
 
 async fn register(app: &App, token: &str, guardian: &str, platform: &str) -> StatusCode {
@@ -4113,15 +4751,16 @@ async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one
 
     // A session that ended within two minutes does not count.
     assert_eq!(start().await.0, StatusCode::CREATED);
-    set("update sessions set started_at = now() - interval '5 minutes', ended_at = now() - interval '4 minutes'")
-        .await
-        .unwrap();
+    set("update sessions set status = 'ended', started_at = now() - interval '5 minutes',
+                             ended_at = now() - interval '4 minutes'")
+    .await
+    .unwrap();
     assert_eq!(plan().await.1["left"], 1);
 
     // One that lasted uses the day, and starts the seven days. It starts now so
     // it stays in today's Lima day even when the test runs just after midnight.
     assert_eq!(start().await.0, StatusCode::CREATED);
-    set("update sessions set started_at = now(), ended_at = now() + interval '20 minutes'
+    set("update sessions set status = 'ended', started_at = now(), ended_at = now() + interval '20 minutes'
          where started_at is null")
     .await
     .unwrap();
@@ -4230,7 +4869,7 @@ async fn free_access_allows_used_and_expired_trials_without_staff_privileges(poo
             app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body.clone())).await.0,
             StatusCode::CREATED
         );
-        sqlx::query("update sessions set started_at = now() - interval '20 minutes', ended_at = now() where started_at is null")
+        sqlx::query("update sessions set status = 'ended', started_at = now() - interval '20 minutes', ended_at = now() where started_at is null")
             .execute(&app.state.pool).await.unwrap();
     }
     let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&ana), None).await;
@@ -4259,6 +4898,409 @@ async fn free_access_allows_used_and_expired_trials_without_staff_privileges(poo
     let (status, refused) = app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body)).await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
     assert_eq!(refused["error"]["message"], "trial_over");
+}
+
+/// A family of its own whose guardian agreed to voice for its child: the
+/// guardian's token and the child's id.
+async fn family_ready(app: &App, email: &str) -> (String, String) {
+    let (status, family) = app
+        .admin(
+            Method::POST,
+            "/v1/families",
+            Some(json!({ "name": "Familia", "guardian": { "email": email, "name": "Tutor" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{family}");
+    let child = app.child_of(family["family_id"].as_str().unwrap()).await;
+    app.consent(&child, "voice", true).await;
+    (app.sign_in(email, "Tutor").await, child)
+}
+
+/// A guardian asks for a session for their child.
+async fn start_child_session(app: &App, guardian: &str, child: &str) -> (StatusCode, Value) {
+    app.call(
+        Method::POST,
+        "/v1/sessions",
+        Some(guardian),
+        Some(json!({ "child_id": child, "audience": "child" })),
+    )
+    .await
+}
+
+/// Another child in the family of the signed-in guardian, with consent for voice.
+async fn sibling(app: &App, guardian: &str) -> String {
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(guardian), None).await;
+    let child = app.child_of(me["family_id"].as_str().unwrap()).await;
+    app.consent(&child, "voice", true).await;
+    child
+}
+
+/// Every child's session that is still open ends, as when the family leaves it.
+async fn children_leave(app: &App) {
+    sqlx::query("update sessions set status = 'ended', ended_at = now() where audience = 'child' and status <> 'ended'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_child_is_in_one_session_at_a_time_so_a_family_holds_no_more_than_it_has_children(pool: PgPool) {
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).free_access = true;
+    app.router = http::router(app.state.clone());
+    let (ana, mateo) = family_ready(&app, "ana@example.org").await;
+    let lucia = sibling(&app, &ana).await;
+    let open = "select count(*) from sessions where status <> 'ended' and audience = 'child'";
+
+    // A second session for a child who has one open is refused, by its own name.
+    let (status, first) = start_child_session(&app, &ana, &mateo).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, refused) = start_child_session(&app, &ana, &mateo).await;
+    assert_eq!(
+        (status, refused["error"]["code"].as_str()),
+        (StatusCode::CONFLICT, Some("session_open")),
+        "{refused}"
+    );
+    assert_eq!(app.count(open).await, 1, "a refused session leaves no row");
+    // The sibling has their own, and with it the family has as many as it has children.
+    assert_eq!(start_child_session(&app, &ana, &lucia).await.0, StatusCode::CREATED);
+    for child in [&mateo, &lucia] {
+        assert_eq!(start_child_session(&app, &ana, child).await.0, StatusCode::CONFLICT);
+    }
+    assert_eq!(app.count(open).await, 2);
+
+    // Asked twice at once for one child, one opens.
+    let (luis, pablo) = family_ready(&app, "luis@example.org").await;
+    let (one, two) =
+        tokio::join!(start_child_session(&app, &luis, &pablo), start_child_session(&app, &luis, &pablo));
+    let mut statuses = [one.0.as_u16(), two.0.as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [201, 409]);
+
+    // The operator is never refused, and its own sessions with a child's
+    // profile are not the child's: the family still starts one.
+    app.session(&mateo).await;
+    let (rosa, inti) = family_ready(&app, "rosa@example.org").await;
+    app.session(&inti).await;
+    assert_eq!(start_child_session(&app, &rosa, &inti).await.0, StatusCode::CREATED);
+
+    // Ended by the guardian, the child's place is theirs to take again.
+    let end = format!("/v1/sessions/{}/end", first["session_id"].as_str().unwrap());
+    assert_eq!(app.call(Method::POST, &end, Some(&ana), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CONFLICT);
+    // One still open past its own length and the grace of its room's token
+    // got stuck: it keeps no child out.
+    sqlx::query("update sessions set created_at = now() - interval '2 hours' where status <> 'ended'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    for child in [&mateo, &lucia] {
+        assert_eq!(start_child_session(&app, &ana, child).await.0, StatusCode::CREATED);
+    }
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.free_access = true;
+    config.max_open_sessions = Some(2);
+    app.router = http::router(app.state.clone());
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+    // A child holds one place, so the family's second is its other child's.
+    let other = sibling(&app, &ana).await;
+
+    // The operator's sessions take a place like any other.
+    app.session(&child).await;
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    let (status, refused) = start_child_session(&app, &ana, &other).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(refused["error"]["code"], "service_full");
+    assert_eq!(app.count("select count(*) from sessions").await, 2, "a refused session leaves no row");
+    // The refusal says when to try again.
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/sessions")
+        .header("Authorization", format!("Bearer {ana}"))
+        .header("Content-Type", "application/json")
+        .body(Body::from(json!({ "child_id": other, "audience": "child" }).to_string()))
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["retry-after"], "120");
+    // The operator is never refused, full or not.
+    app.session(&child).await;
+    assert_eq!(app.count("select count(*) from sessions where status <> 'ended'").await, 3);
+
+    // A session that ends gives its place back.
+    sqlx::query("update sessions set status = 'ended', ended_at = now() where audience = 'operator'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(start_child_session(&app, &ana, &other).await.0, StatusCode::CREATED);
+    let (luis, his_child) = family_ready(&app, "luis@example.org").await;
+    assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    // One open past its own length and the grace of its room's token is
+    // stuck, not running: it holds no place.
+    sqlx::query("update sessions set created_at = now() - interval '2 hours' where status <> 'ended'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn families_asking_at_once_cannot_all_take_the_last_places(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.free_access = true;
+    config.max_open_sessions = Some(2);
+    app.router = http::router(app.state.clone());
+    let mut families = Vec::new();
+    for email in ["ana@example.org", "luis@example.org", "rosa@example.org", "inti@example.org"] {
+        families.push(family_ready(&app, email).await);
+    }
+
+    // Each has its own child, so nothing but the ceiling's lock orders them.
+    let start = |index: usize| start_child_session(&app, &families[index].0, &families[index].1);
+    let (one, two, three, four) = tokio::join!(start(0), start(1), start(2), start(3));
+    let statuses = [one.0, two.0, three.0, four.0];
+    let with = |wanted: StatusCode| statuses.iter().filter(|status| **status == wanted).count();
+    assert_eq!((with(StatusCode::CREATED), with(StatusCode::SERVICE_UNAVAILABLE)), (2, 2), "{statuses:?}");
+    assert_eq!(app.count("select count(*) from sessions where status <> 'ended'").await, 2);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.free_access = true;
+    config.free_sessions_per_day = Some(3);
+    app.router = http::router(app.state.clone());
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+    let (luis, his_child) = family_ready(&app, "luis@example.org").await;
+
+    // A session the service could not open is not the family's doing, and the
+    // operator's sessions with the child are not the family's.
+    app.rooms.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..4 {
+        assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+    app.rooms.down.store(false, std::sync::atomic::Ordering::SeqCst);
+    app.session(&child).await;
+
+    // Every session the family opens counts, started or not.
+    for _ in 0..3 {
+        assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+        children_leave(&app).await;
+    }
+    let (status, refused) = start_child_session(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(
+        (refused["error"]["code"].as_str(), refused["error"]["message"].as_str()),
+        (Some("plan_limit"), Some("free_day_used"))
+    );
+    // The plan reads as before: the ceiling is against abuse, not an offer.
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&ana), None).await;
+    assert_eq!((plan["plan"].as_str(), plan["left"].clone()), (Some("free"), Value::Null));
+    // Another family has its own day, and the operator is not held.
+    assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::CREATED);
+    app.session(&child).await;
+
+    // The next day starts again.
+    sqlx::query("update sessions set created_at = created_at - interval '1 day'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+        children_leave(&app).await;
+    }
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::PAYMENT_REQUIRED);
+
+    // A family of Aule's team is not held, as with the plans...
+    Arc::make_mut(&mut app.state.config).admin_emails = vec!["ana@example.org".into()];
+    app.router = http::router(app.state.clone());
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
+    // ...and without free access the plans decide alone, as before.
+    let config = Arc::make_mut(&mut app.state.config);
+    config.admin_emails = Vec::new();
+    config.free_access = false;
+    app.router = http::router(app.state.clone());
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+}
+
+/// Asks for a sign-in code as a service in front of the platform does, with
+/// the headers it sends.
+async fn ask_code(app: &App, email: &str, headers: &[(&str, &str)]) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/auth/start")
+        .header("Content-Type", "application/json");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let request = request.body(Body::from(json!({ "email": email }).to_string())).unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_client_the_operator_names_gets_only_so_many_codes_an_hour(pool: PgPool) {
+    let app = app(pool);
+    let operator = format!("Bearer {ADMIN}");
+    let one = [("Authorization", operator.as_str()), ("X-Aule-Client", "203.0.113.7")];
+    let other = [("Authorization", operator.as_str()), ("X-Aule-Client", "203.0.113.8")];
+    let mailed = || app.mail.sent.lock().unwrap().len();
+
+    // One client, one address after another: thirty codes, and then none.
+    for index in 0..30 {
+        let (status, body) = ask_code(&app, &format!("familia{index}@example.org"), &one).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{index}: {body}");
+    }
+    assert_eq!(mailed(), 30);
+    let (status, refused) = ask_code(&app, "otra@example.org", &one).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused["error"]["code"], "too_many_requests");
+    assert_eq!(mailed(), 30);
+    // The refused request used up nothing of that address's own hour, and
+    // another client is not held by the first.
+    assert_eq!(app.count("select count(*) from login_codes where email = 'otra@example.org'").await, 0);
+    assert_eq!(ask_code(&app, "otra@example.org", &other).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(mailed(), 31);
+
+    // Only the operator's token names a client. The same header from anyone
+    // else is not read: it neither holds them nor lets them choose a client.
+    let ana = format!("Bearer {}", app.sign_in("ana@example.org", "Ana").await);
+    let unnamed: [&[(&str, &str)]; 3] = [
+        &[("X-Aule-Client", "203.0.113.7")],
+        &[("Authorization", ana.as_str()), ("X-Aule-Client", "203.0.113.7")],
+        &[("Authorization", "Bearer 0123456789abcdef0123456789abcdee"), ("X-Aule-Client", "203.0.113.7")],
+    ];
+    for (index, headers) in unnamed.into_iter().enumerate() {
+        let sent = mailed();
+        let (status, body) = ask_code(&app, &format!("nueva{index}@example.org"), headers).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{index}: {body}");
+        assert_eq!(mailed(), sent + 1, "{index}");
+    }
+    // The operator's own mistake is told, and no code is sent for it.
+    let malformed = [("Authorization", operator.as_str()), ("X-Aule-Client", "two words")];
+    let sent = mailed();
+    assert_eq!(ask_code(&app, "nueva9@example.org", &malformed).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(mailed(), sent);
+}
+
+/// A stranger who knows a family's address cannot keep its code from it:
+/// named by the service in front, a client spends its own share of the
+/// address's codes and does not replace a code another client is waiting to
+/// type. Every answer is the same 204.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_stranger_cannot_use_up_a_familys_codes_or_replace_the_one_it_waits_for(pool: PgPool) {
+    let app = app(pool);
+    let operator = format!("Bearer {ADMIN}");
+    let named = |client: &'static str| vec![("Authorization", operator.as_str()), ("X-Aule-Client", client)];
+    let (family, stranger, second, third) =
+        (named("family"), named("stranger"), named("second"), named("third"));
+    let mailed = || app.mail.sent.lock().unwrap().len();
+    // Asks for a code, which is answered the same whatever happens, and says how many mails went out.
+    let ask = async |email: &str, headers: &[(&str, &str)]| -> usize {
+        let before = mailed();
+        let (status, body) = ask_code(&app, email, headers).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{email}: {body}");
+        mailed() - before
+    };
+    let last_code = || app.mail.sent.lock().unwrap().last().unwrap().1[..6].to_string();
+    let verify = |email: &'static str, code: String| {
+        let body = json!({ "email": email, "code": code, "name": "Familia" });
+        app.call(Method::POST, "/v1/auth/verify", None, Some(body))
+    };
+    // The pending code's ten minutes pass.
+    let expire = || async {
+        sqlx::query("update login_codes set expires_at = now() - interval '1 second'")
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    };
+
+    // The family asks and is mailed its code. The stranger asks for the same
+    // address again and again: nothing is mailed, and the family's code stands.
+    assert_eq!(ask("ana@example.org", &family[..]).await, 1);
+    let code = last_code();
+    for _ in 0..7 {
+        assert_eq!(ask("ana@example.org", &stranger[..]).await, 0);
+    }
+    assert_eq!(verify("ana@example.org", code).await.0, StatusCode::OK);
+
+    // The family's own client asks again and gets a new code in place of its own.
+    assert_eq!(ask("ines@example.org", &family[..]).await, 1);
+    let first = last_code();
+    assert_eq!(ask("ines@example.org", &family[..]).await, 1);
+    let again = last_code();
+    if first != again {
+        assert_eq!(verify("ines@example.org", first).await.0, StatusCode::FORBIDDEN, "the one before");
+    }
+    assert_eq!(verify("ines@example.org", again).await.0, StatusCode::OK);
+
+    // The stranger asked first: the family, asking from its own client, is
+    // mailed nothing more, and the code already in its mailbox is the one that works.
+    assert_eq!(ask("luis@example.org", &stranger[..]).await, 1);
+    let in_the_mailbox = last_code();
+    assert_eq!(ask("luis@example.org", &family[..]).await, 0);
+    assert_eq!(verify("luis@example.org", in_the_mailbox).await.0, StatusCode::OK);
+
+    // A client has five an hour for an address, and they are its own: when
+    // the stranger's are spent and its code has run out, the family is mailed.
+    for _ in 0..5 {
+        assert_eq!(ask("rosa@example.org", &stranger[..]).await, 1);
+    }
+    assert_eq!(ask("rosa@example.org", &stranger[..]).await, 0, "its sixth for this address");
+    assert_eq!(ask("rosa@example.org", &family[..]).await, 0, "the stranger's code is still good");
+    expire().await;
+    assert_eq!(ask("rosa@example.org", &family[..]).await, 1);
+    // An address is still mailed only so often, whoever asks: fifteen an hour
+    // from named clients. Two more strangers reach it, and then nobody is mailed.
+    for _ in 0..5 {
+        expire().await;
+        assert_eq!(ask("rosa@example.org", &second[..]).await, 1);
+    }
+    for sent in [1, 1, 1, 1, 0] {
+        expire().await;
+        assert_eq!(ask("rosa@example.org", &third[..]).await, sent);
+    }
+    expire().await;
+    assert_eq!(ask("rosa@example.org", &family[..]).await, 0, "the address's fifteen");
+    assert_eq!(
+        app.count("select sent_count::bigint from login_codes where email = 'rosa@example.org'").await,
+        15
+    );
+
+    // A code burned by wrong tries is no longer good: another client may ask for a new one.
+    assert_eq!(ask("inti@example.org", &family[..]).await, 1);
+    let good = last_code();
+    let wrong = if good == "000000" { "111111" } else { "000000" };
+    for _ in 0..5 {
+        assert_eq!(verify("inti@example.org", wrong.to_string()).await.0, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(verify("inti@example.org", good).await.0, StatusCode::FORBIDDEN, "burned");
+    assert_eq!(ask("inti@example.org", &second[..]).await, 1);
+    assert_eq!(verify("inti@example.org", last_code()).await.0, StatusCode::OK);
+
+    // With no client named, as before: each request replaces the code, five an hour for the address.
+    assert_eq!(ask("nina@example.org", &family[..]).await, 1);
+    for _ in 0..4 {
+        assert_eq!(ask("nina@example.org", &[]).await, 1);
+    }
+    assert_eq!(ask("nina@example.org", &[]).await, 0, "the address's five");
+    // A code nobody in particular asked for is not a named client's to replace while it is good...
+    assert_eq!(ask("nina@example.org", &family[..]).await, 0);
+    // ...and once it has run out the family is mailed, past the five.
+    expire().await;
+    assert_eq!(ask("nina@example.org", &family[..]).await, 1);
+    assert_eq!(verify("nina@example.org", last_code()).await.0, StatusCode::OK);
 }
 
 /// A family that signed up `days` ago, with one guardian, and the link it came by.
@@ -6158,6 +7200,181 @@ async fn what_a_student_said_to_the_engine_is_kept_and_deleted_like_the_transcri
     let (status, _) = app.admin(Method::DELETE, &format!("/v1/children/{child}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(app.count(inputs).await, 0);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn an_engine_sessions_row_counts_its_break_and_all_the_student_sent(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let catalog =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../curriculum/math-primaria.json");
+    let catalog: Value = serde_json::from_str(&std::fs::read_to_string(catalog).unwrap()).unwrap();
+    assert_eq!(app.admin(Method::PUT, "/v1/skills", Some(catalog)).await.0, StatusCode::OK);
+    let (session, token) = engine_session(&app, &child, fractions("homework")).await;
+    let id = session["session_id"].as_str().unwrap().to_string();
+    // Pinned to the afternoon where the family lives: at night a tired
+    // student's session closes instead of taking a break (PAU-07).
+    sqlx::query(
+        "update sessions set engine_start = jsonb_set(engine_start, '{minute}', '900') where id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    let pupil = Pupil { app: &app, session: id.clone(), token: token.clone(), contract: visual_contract() };
+    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let counted = || async {
+        sqlx::query_as::<_, (i32, Option<i32>, Option<i32>, Option<i32>)>(
+            "select breaks, child_turns, child_chars, tutor_turns from sessions where id = $1::uuid",
+        )
+        .bind(&id)
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(counted().await, (0, None, None, None), "nothing sent yet");
+
+    // Said: «sí» to the greeting, then the screening's first question.
+    let mut sent = 0;
+    for _ in 0..5 {
+        if !pupil.step().await["card"].is_null() {
+            break;
+        }
+        pupil.says(json!({ "said": "sí" })).await;
+        sent += 1;
+    }
+    pupil.answers(true).await;
+    sent += 1;
+    // Typed in the answer box of the page: the second, which the agent never sees.
+    let (answer, explanation) = solve(&pupil.step().await["card"], true);
+    let mut typed = json!({ "answer": answer });
+    if let Some(explanation) = explanation {
+        typed["explanation"] = json!(explanation);
+    }
+    let (status, _) = app.admin(Method::POST, &format!("/v1/sessions/{id}/answers"), Some(typed)).await;
+    assert_eq!(status, StatusCode::OK);
+    sent += 1;
+    // Bored: the engine's own break.
+    let bored = pupil.says(json!({ "said": "esto es aburrido" })).await;
+    assert!(said_in(&bored).contains("¡Pausa activa!"), "{bored}");
+    sent += 1;
+    // Time passing is nothing the student sent.
+    pupil.says(json!({ "said": "" })).await;
+
+    // The row is true while the session goes on, not only once it is reviewed.
+    let (breaks, turns, chars, _) = counted().await;
+    assert_eq!((breaks, turns), (1, Some(sent)));
+    assert!(chars.is_some_and(|chars| chars > 20), "{chars:?}");
+
+    // The agent reports the one turn its model answered, as it does: the
+    // session's end keeps what was counted as it came.
+    let reported = json!({ "turns": [
+        { "seq": 0, "role": "child", "content": "esto es aburrido" },
+        { "seq": 1, "role": "tutor", "content": "Hagamos una pausa." }
+    ]});
+    app.call(Method::POST, "/v1/agent/session/turns", Some(&token), Some(reported)).await;
+    app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await;
+    let (breaks, turns, _, tutor_turns) = counted().await;
+    assert_eq!((breaks, turns, tutor_turns), (1, Some(sent), Some(1)));
+
+    // The family's home: a break, two questions of the screening, no exercise.
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the review");
+    let (_, facts) = app.admin(Method::GET, &format!("/v1/children/{child}/sessions/facts"), None).await;
+    let latest = &facts["sessions"][0];
+    assert_eq!((latest["breaks"].as_i64(), latest["screening"].as_i64()), (Some(1), Some(2)), "{facts}");
+    assert_eq!(latest["exercises"], json!({ "tried": 0, "right": 0 }), "{facts}");
+}
+
+/// A family of its own with one child, through the operator: the guardian's
+/// token, the family's id and the child's.
+async fn family_to_erase(app: &App, email: &str) -> (String, String, String) {
+    let (status, family) = app
+        .admin(
+            Method::POST,
+            "/v1/families",
+            Some(json!({ "name": "Familia", "guardian": { "email": email, "name": "Tutor" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{family}");
+    let family = family["family_id"].as_str().unwrap().to_string();
+    let child = app.child_of(&family).await;
+    app.consent(&child, "voice", true).await;
+    (app.sign_in(email, "Tutor").await, family, child)
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn erasing_a_family_removes_its_events_and_codes_and_keeps_only_the_proof_of_consent(pool: PgPool) {
+    let app = app(pool);
+    let db = &app.state.pool;
+    let (ana, family, child) = family_to_erase(&app, "ana@example.org").await;
+    let (luis, _, his_child) = family_to_erase(&app, "luis@example.org").await;
+    app.consent(&child, "memory", true).await;
+
+    // A safety gate stopped a turn of each child: an event with the child's id and the categories.
+    for kid in [&child, &his_child] {
+        let (_, token) = app.session(kid).await;
+        let flag = json!({ "gate": "moderation_input", "action": "support", "categories": ["self_harm"] });
+        let (status, _) = app.call(Method::POST, "/v1/agent/session/flags", Some(&token), Some(flag)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    // Events that name the family and its guardian, one of them delivered long ago.
+    let guardian: String = sqlx::query_scalar("select id::text from guardians where family_id = $1::uuid")
+        .bind(&family)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into outbox (id, type, subject, data, delivered_at)
+         values (gen_random_uuid(), 'device.claimed.v1', 'a-device', $1, now() - interval '3 days'),
+                (gen_random_uuid(), 'device.claimed.v1', 'a-device', $2, null)",
+    )
+    .bind(json!({ "device_id": "a-device", "family_id": family, "claimed_by": "someone-else" }))
+    .bind(json!({ "device_id": "a-device", "claimed_by": guardian }))
+    .execute(db)
+    .await
+    .unwrap();
+    assert_eq!(app.count("select count(*) from outbox").await, 4);
+    // A code each asked for and did not use.
+    for email in ["ana@example.org", "luis@example.org"] {
+        app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": email }))).await;
+    }
+    assert_eq!(app.count("select count(*) from login_codes").await, 2);
+
+    let erase = json!({ "confirm_email": "ana@example.org" });
+    assert_eq!(app.call(Method::DELETE, "/v1/me", Some(&ana), Some(erase)).await.0, StatusCode::NO_CONTENT);
+
+    // Nothing written about the family is left: the other family's is.
+    let left: Vec<Value> = sqlx::query_scalar("select data from outbox").fetch_all(db).await.unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["child_id"], his_child.as_str());
+    let codes: Vec<String> =
+        sqlx::query_scalar("select email::text from login_codes").fetch_all(db).await.unwrap();
+    assert_eq!(codes, ["luis@example.org"]);
+    // What stays, on purpose, is the proof of consent: ids that name nobody
+    // now, and what was agreed.
+    let proof: Vec<(String, bool, String, String)> = sqlx::query_as(
+        "select purpose, granted, policy_version, source from consent_records
+         where child_id = $1::uuid order by purpose",
+    )
+    .bind(&child)
+    .fetch_all(db)
+    .await
+    .unwrap();
+    assert_eq!(
+        proof,
+        [
+            ("memory".to_string(), true, "2026-11".to_string(), "test".to_string()),
+            ("voice".to_string(), true, "2026-11".to_string(), "test".to_string()),
+        ]
+    );
+    assert_eq!(app.count("select count(*) from children").await, 1);
+
+    // Erasing one child removes what was written about that child too.
+    let (status, _) = app.call(Method::DELETE, &format!("/v1/children/{his_child}"), Some(&luis), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(app.count("select count(*) from outbox").await, 0);
+    assert_eq!(app.count("select count(*) from consent_records").await, 3, "the proof stays");
 }
 
 /// Moves a session's engine back in time: its clock counts from its first input.

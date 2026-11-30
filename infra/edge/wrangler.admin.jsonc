@@ -1,6 +1,5 @@
 {
   // The team's console. Deploy: wrangler deploy -c wrangler.admin.jsonc
-  // Its origin: wrangler secret put ORIGIN_URL -c wrangler.admin.jsonc
   // What it adds to every request, the console's ADMIN_EDGE_SECRET:
   //   wrangler secret put EDGE_SECRET -c wrangler.admin.jsonc
   "name": "aule-admin",
@@ -10,6 +9,10 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "admin.meetaule.com", "custom_domain": true }],
+  // The way to the server: a Workers VPC service through the Cloudflare Tunnel that
+  // runs there, to the console's own port on that machine. Neither this id nor the
+  // address inside the tunnel is a secret. `remote` lets `wrangler dev` use it too.
+  "vpc_services": [{ "binding": "ORIGIN", "service_id": "01a22d1b-3fe9-7600-aff3-534ae67cc77b", "remote": true }],
   // No line per request in Cloudflare's logs; errors and uncaught exceptions are still logged.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } }
 }

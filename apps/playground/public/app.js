@@ -18,7 +18,7 @@ import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exercise
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
-import { pixelate } from "./pixels.js";
+import { canDrawFaces, leaveOut, pixelate } from "./pixels.js";
 import { count, t, wordsIn } from "./i18n.js";
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, createLocalVideoTrack } = LivekitClient;
@@ -73,7 +73,7 @@ const CHAT_TOPIC = "lk.chat";
 // language: the family's plan has none left now (the platform's reason, in the
 // plan's own words: words/es.js `plan` limit_*), or the sign-in or the session
 // changed meanwhile (`session`).
-const PLAN_LIMITS = ["trial_day_used", "week_used", "trial_over"];
+const PLAN_LIMITS = ["trial_day_used", "week_used", "trial_over", "free_day_used"];
 const ERRORS = {
   daily_limit: "session.daily_limit",
   not_signed_in: "common.session_closed",
@@ -405,17 +405,26 @@ const MASCOT_STATE = {
 // The face takes the dot's place once its script has loaded; in a browser
 // that cannot run it, the dot stays, and A05's check does without a face.
 // Aule is a cuy (cuy.js), shown in pixel art (pixels.js).
-customElements.whenDefined("wobnimo-mascot").then(() => {
-  for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
-    face.spec = cuy;
-    pixelate(face);
-  }
-  $("tutor").classList.add("has-mascot");
-  $("mic-check").classList.add("has-mascot");
-  $("ended-face").parentElement.classList.add("ready");
-  // Beside the sign-in (FIGMA.md D45) the panel shows only once its cuy can be drawn.
-  $("entry-face").parentElement.classList.add("ready");
-});
+//
+// The engine draws with WebGL2, and where there is none it throws each time a
+// face is built or told a new state. So the page asks once, here, before the
+// engine's script runs (index.html loads it after this one): a browser with no
+// WebGL2 has its faces left out, the engine finds none, and the dot stays.
+if (canDrawFaces()) {
+  customElements.whenDefined("wobnimo-mascot").then(() => {
+    for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
+      face.spec = cuy;
+      pixelate(face);
+    }
+    $("tutor").classList.add("has-mascot");
+    $("mic-check").classList.add("has-mascot");
+    $("ended-face").parentElement.classList.add("ready");
+    // Beside the sign-in (FIGMA.md D45) the panel shows only once its cuy can be drawn.
+    $("entry-face").parentElement.classList.add("ready");
+  });
+} else {
+  leaveOut(document.querySelectorAll("wobnimo-mascot"));
+}
 
 /**
  * Aule's face and the one line under it, for the tutor's state; with no state,
@@ -512,6 +521,11 @@ function startClock(seconds, optionalSeconds) {
 
 // One line per transcription segment; a segment is streamed, so its line grows.
 const lines = new Map();
+// A reply of the tutor's can reach the page as pieces with nothing between
+// them, one sentence ending against the next («…relajarte.Volvamos a la
+// tarea.»). A space goes where a sentence's end meets an opening mark, or a
+// capital followed by a small letter: «EE.UU.», «3.5» and «a.m.» stay as they are.
+const spaced = (text) => text.replace(/([.!?…]["'»”)\]]*)(?=[¿¡]|\p{Lu}\p{Ll})/gu, "$1 ");
 // The person's lines since they last pressed the talk button. A hold's words can
 // arrive twice, once as the turn is sent and again when the speech service
 // finishes late, so a line that only repeats another is not shown.
@@ -552,11 +566,12 @@ async function onTranscription(reader, participant, isTutor) {
     $("transcript").append(line);
     followTranscript();
   }
-  // The person's speech arrives as whole revisions; the tutor's as increments.
+  // The person's speech arrives as whole revisions; the tutor's as increments,
+  // which are written with a space between two sentences that came without one.
   let text = "";
   for await (const chunk of reader) {
     if (room !== sourceRoom) return;
-    text += chunk;
+    text = mine ? text + chunk : spaced(text + chunk);
     line.textContent = text;
     if (heldLines.includes(line)) showHeldLines();
     followTranscript();
@@ -579,16 +594,67 @@ async function onTranscription(reader, participant, isTutor) {
 }
 
 // The page stays where the person left it; only the conversation's own column
-// follows the newest words. It stops following when the person scrolls up to
+// follows the newest words. It stops following when the person moves it to
 // read something earlier, and starts again when they come back to the end.
 let following = true;
 let followFrame = 0;
 
+// Where the session scrolls as a page (D30: the whole of it on one column, the
+// stage's column on two), two things are brought into sight by themselves,
+// since the student must see them to go on: a new exercise, at the top of what
+// scrolls, and answers to tap. Never while they are writing: a box with words
+// half written in it stays where it is.
+const writing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) && document.activeElement.value !== "";
+
+function showFromTheTop() {
+  if (writing()) return;
+  for (const box of document.querySelectorAll(".session-main, .work")) box.scrollTop = 0;
+}
+
+// Only the person stops it, by going up: a wheel turned up, a finger drawn
+// down, a key that goes up, or the list's own scroll bar held. The list is also
+// short of its end when words arrive between its going there and the browser
+// saying so, or when its box changes height: neither is the person reading
+// something earlier, and neither stops it.
+const WENT_UP_MS = 1000;
+const UP_KEYS = ["ArrowUp", "PageUp", "Home"];
+let wentUpAt = -Infinity;
+let touchedAt = 0;
+let holdingBar = false;
+const wentUp = () => {
+  wentUpAt = performance.now();
+};
+$("transcript").addEventListener("wheel", (event) => {
+  if (event.deltaY < 0) wentUp();
+}, { passive: true });
+$("transcript").addEventListener("touchstart", (event) => {
+  touchedAt = event.touches[0].clientY;
+}, { passive: true });
+$("transcript").addEventListener("touchmove", (event) => {
+  if (event.touches[0].clientY > touchedAt + 4) wentUp();
+}, { passive: true });
+$("transcript").addEventListener("keydown", (event) => {
+  if (UP_KEYS.includes(event.key)) wentUp();
+});
+// On the list itself, not on a line or a button in it: its scroll bar.
+$("transcript").addEventListener("pointerdown", (event) => {
+  holdingBar = event.target === event.currentTarget;
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  window.addEventListener(type, () => {
+    holdingBar = false;
+  });
+}
 $("transcript").addEventListener("scroll", () => {
   const list = $("transcript");
-  following = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+  if (list.scrollHeight - list.scrollTop - list.clientHeight < 48) following = true;
+  else if (holdingBar || performance.now() - wentUpAt < WENT_UP_MS) following = false;
   $("chat-latest").hidden = following;
 });
+
+// Its box changes height with the screen and with what shows over it; while it
+// follows, its newest words stay in sight.
+new ResizeObserver(() => followTranscript()).observe($("transcript"));
 
 $("chat-latest").addEventListener("click", () => {
   $("transcript").focus({ preventScroll: true });
@@ -754,6 +820,8 @@ function showCard(card) {
 
 /** Puts `card` on the screen, or takes the card away: its answer box empty, the board back to its exercise. */
 function presentCard(card) {
+  // The same exercise put up again (after an answer that was not it) stays where it is read.
+  const another = card?.statement !== cardOnScreen?.statement;
   cardWaiting = null;
   cardOnScreen = card;
   cardShown = card ? `${card.title}|${card.statement}` : "";
@@ -770,6 +838,8 @@ function presentCard(card) {
   $("answer-text").value = "";
   $("explanation-text").value = "";
   boardToCard(card);
+  // Once its boxes are empty and its drawing is up.
+  if (another) showFromTheTop();
 }
 
 /**
@@ -868,10 +938,23 @@ function nextTutorQuestion() {
   if (boardQuestion?.controls.closed) boardQuestion.current = false;
 }
 
-/** The conversation moved on: what Aule offered to tap stays to be read, and cannot be pressed. */
+/**
+ * The conversation moved on: what Aule offered to tap cannot be pressed, and
+ * leaves the conversation. Answered, the student's own line says what was
+ * chosen; passed over, its question is behind. Left there, old buttons piled up
+ * under every question and still looked like something to press. On the board
+ * they stay to be read with their exercise (prepareBoardQuestion). The
+ * keyboard's place, when it was on one of them, goes to the conversation.
+ */
 function closeChoices() {
-  choicesNow?.close();
+  if (!choicesNow) return;
+  const { item } = choicesNow;
+  choicesNow.close();
   choicesNow = null;
+  if (item.parentNode !== $("transcript")) return;
+  const placed = item.contains(document.activeElement);
+  item.remove();
+  if (placed) $("transcript").focus({ preventScroll: true });
 }
 
 /**
@@ -914,6 +997,20 @@ function drawChoices(offered) {
   choicesDrawn = keyOf(offered);
   $("transcript").append(choicesNow.item);
   followTranscript();
+  showChoices();
+}
+
+/**
+ * Where the session scrolls (D30), brings the answers to tap into sight: after
+ * the conversation has gone to its end, the page too, as far as they need. Not
+ * those the conversation has left behind by then.
+ */
+function showChoices() {
+  if (!following || writing()) return;
+  const offered = choicesNow;
+  requestAnimationFrame(() => {
+    if (offered === choicesNow && offered.open) offered.item.scrollIntoView({ block: "nearest" });
+  });
 }
 
 /**
@@ -1787,6 +1884,8 @@ async function join(session, signal, { resumed = false } = {}) {
   // left it, at the session's own address (screenAddress).
   recoverable = null;
   go("session");
+  // From its top: what scrolls keeps its place while the screen is hidden, the last session's too.
+  showFromTheTop();
   if (inkMode) showInk();
   play(hello);
 
@@ -2483,6 +2582,13 @@ async function startSession(signal) {
     });
     const body = await response.json();
     if (!response.ok) {
+      // Every place is taken for now. Said here, on A05, which stays as it is:
+      // what was chosen for the session, the microphone and the camera are
+      // kept, and the same button sends the same request in a few minutes.
+      if (body.error === "service_full") {
+        if (!signal.aborted) showMessage(recoveryText("service_full"), "error", sessionLanguage());
+        return;
+      }
       throw new Error(startError(body) ?? body.message ?? t("session.start_failed"));
     }
     createdId = body.session_id;

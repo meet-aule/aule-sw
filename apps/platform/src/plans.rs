@@ -6,6 +6,10 @@
 //! session counts once the tutor has started it, unless it ended within two
 //! minutes: a slip of the finger costs nothing. The families of Aule's team
 //! (`AULE_ADMIN_EMAILS`) are not counted: they use Aule to try it.
+//!
+//! Apart from the plans, two ceilings keep the service from being used up
+//! (`hold`), each only when its setting is there: how many sessions are open at
+//! once, and how many a family opens in a day while access is free.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -216,6 +220,106 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: DateTime<Utc>) -> 
         });
     }
     Ok(Standing { plan: Plan::None, ends_at: trial_ends, used: 0, allowed: 0, period: "week" })
+}
+
+/// How long past its own length a session still holds a place: the token to
+/// its room works that long (`sessions::TOKEN_GRACE_SECONDS`). After it nobody
+/// can be in the room, and a session not closed yet is stuck, not running.
+const OPEN_GRACE_MINUTES: i32 = 5;
+
+/// A child is in one session at a time: a new one for a child who still has
+/// one open is refused, with a code of its own for the page to word. It is
+/// the whole rule, and the family's follows from it: every open session is
+/// one child's, so a family holds no more places than it has children,
+/// whatever its day's number allows. Called with the child's row locked, in
+/// the transaction that writes the session's row, so of two requests at once
+/// for one child the second finds the first's. Open is what holds a place
+/// (`hold`): not ended, and not past its own length and the grace of its
+/// room's token, so a session that got stuck does not keep a child out. The
+/// operator's own sessions with a child's profile are not the child's, and
+/// the operator is not refused (`sessions::open_session`).
+pub async fn one_at_a_time(
+    db: &impl ConnectionTrait,
+    config: &crate::config::Config,
+    child_id: Uuid,
+) -> ApiResult<()> {
+    let open = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "select 1 as open_now from sessions
+             where child_id = $1 and audience = 'child' and status <> 'ended'
+               and created_at > now() - make_interval(mins => coalesce(limit_minutes, $2) + $3)
+             limit 1",
+            [
+                child_id.into(),
+                i32::try_from(config.session_minutes).unwrap_or(i32::MAX).into(),
+                OPEN_GRACE_MINUTES.into(),
+            ],
+        ))
+        .await?;
+    if open.is_some() { Err(ApiError::SessionOpen) } else { Ok(()) }
+}
+
+/// Holds a new session to the service's ceilings, in the transaction that
+/// writes its row: the family's day while access is free, then the sessions
+/// open at once. One lock makes the counts and the row one step, so of two
+/// requests at once only one takes the last place; it is released when the
+/// row is committed, before the room is opened. With neither ceiling set
+/// nothing is read or locked. `family_id` is none for a session without a
+/// child. The operator's own sessions are not held (`sessions::open_session`).
+pub async fn hold(
+    db: &impl ConnectionTrait,
+    config: &crate::config::Config,
+    family_id: Option<Uuid>,
+    now: DateTime<Utc>,
+) -> ApiResult<()> {
+    let per_day = config.free_sessions_per_day.filter(|_| config.free_access).zip(family_id);
+    if per_day.is_none() && config.max_open_sessions.is_none() {
+        return Ok(());
+    }
+    db.execute_raw(Statement::from_string(
+        DbBackend::Postgres,
+        "select pg_advisory_xact_lock(hashtextextended('session ceilings', 71425))",
+    ))
+    .await?;
+    // The day first: a family that used its day is told so, full or not.
+    if let Some((ceiling, family_id)) = per_day
+        && !is_team(db, family_id, &config.admin_emails).await?
+    {
+        // Every session opened for the family's children today counts, started
+        // or not and however short: each one took a room and a plan. One the
+        // service itself could not start does not, nor does the operator's own.
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "select count(*) as opened from sessions join children on children.id = sessions.child_id
+                 where children.family_id = $1 and sessions.audience = 'child' and sessions.created_at >= $2
+                   and not (sessions.started_at is null and sessions.end_reason is not distinct from 'error')",
+                [family_id.into(), start_of_day(now, config.timezone_offset_minutes).into()],
+            ))
+            .await?;
+        let opened = row.map(|row| row.try_get::<i64>("", "opened")).transpose()?.unwrap_or(0);
+        if opened >= i64::from(ceiling) {
+            return Err(ApiError::PlanLimit("free_day_used"));
+        }
+    }
+    if let Some(ceiling) = config.max_open_sessions {
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "select count(*) as open_now from sessions
+                 where status <> 'ended'
+                   and created_at > now() - make_interval(mins => coalesce(limit_minutes, $1) + $2)",
+                [i32::try_from(config.session_minutes).unwrap_or(i32::MAX).into(), OPEN_GRACE_MINUTES.into()],
+            ))
+            .await?;
+        let open = row.map(|row| row.try_get::<i64>("", "open_now")).transpose()?.unwrap_or(0);
+        if open >= i64::from(ceiling) {
+            tracing::warn!(open, ceiling, "a session was refused: the service is full");
+            return Err(ApiError::Full);
+        }
+    }
+    Ok(())
 }
 
 /// Whether the family may start a session now. A refusal says which limit.

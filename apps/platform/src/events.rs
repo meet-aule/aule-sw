@@ -16,8 +16,8 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::entity::outbox;
-use crate::notices;
 use crate::state::AppState;
+use crate::{alerts, notices};
 
 pub const SOURCE: &str = "aule/platform";
 pub const SESSION_ENDED: &str = "session.ended.v1";
@@ -44,6 +44,38 @@ pub async fn publish(
     .exec_without_returning(db)
     .await?;
     Ok(())
+}
+
+/// Removes every event about a family that is being erased, delivered or not,
+/// in the transaction that erases it and before its rows go: the events name
+/// its children, its guardians and its sessions by id and, where a safety
+/// gate stopped a turn, carry the categories. Left alone they stayed until 30
+/// days after their delivery (`jobs::housekeeping`), and one not yet
+/// delivered would still be sent to the webhook about a child who is gone.
+pub async fn forget_family(db: &impl ConnectionTrait, family_id: Uuid) -> Result<u64, DbErr> {
+    let removed = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "delete from outbox
+             where data->>'family_id' = $1::text
+                or data->>'child_id' in (select id::text from children where family_id = $1)
+                or data->>'claimed_by' in (select id::text from guardians where family_id = $1)",
+            [family_id.into()],
+        ))
+        .await?;
+    Ok(removed.rows_affected())
+}
+
+/// The same for one child who is being erased.
+pub async fn forget_child(db: &impl ConnectionTrait, child_id: Uuid) -> Result<u64, DbErr> {
+    let removed = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "delete from outbox where data->>'child_id' = $1::text",
+            [child_id.into()],
+        ))
+        .await?;
+    Ok(removed.rows_affected())
 }
 
 /// The event as it travels: a CloudEvents 1.0 envelope in structured JSON.
@@ -78,6 +110,7 @@ pub fn signature(secret: &str, body: &[u8]) -> String {
 
 async fn deliver(state: &AppState, event: &Value) -> Result<(), String> {
     notices::on_event(state, event).await.map_err(|error| error.to_string())?;
+    alerts::on_event(state, event).await.map_err(|error| error.to_string())?;
     if let Some(webhook) = &state.config.events_webhook {
         let body = event.to_string();
         let response = reqwest::Client::new()

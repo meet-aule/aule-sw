@@ -1,14 +1,25 @@
 {
   // The session page. Deploy: wrangler deploy -c wrangler.playground.jsonc
-  // Its origin: wrangler secret put ORIGIN_URL -c wrangler.playground.jsonc
   // The mobile API needs MOBILE_API_ORIGIN and MOBILE_API_ORIGIN_SECRET.
   // Provision its protected tunnel first (README.md).
   "name": "aule-playground-funnel",
   "main": "src/playground.js",
   "compatibility_date": "2025-11-01",
   "routes": [{ "pattern": "playground.meetaule.com", "custom_domain": true }],
+  // The way to the server: a Workers VPC service through the Cloudflare Tunnel that
+  // runs there, to the page's own port on that machine. Neither this id nor the
+  // address inside the tunnel is a secret. `remote` lets `wrangler dev` use it too.
+  "vpc_services": [{ "binding": "ORIGIN", "service_id": "01a22d16-9160-7431-b11e-d180427bcbcf", "remote": true }],
   // No line per request in Cloudflare's logs: a sign-in's way back from
   // GitHub or Facebook carries its code in the address, and every line would
   // say who opened which page. Errors and uncaught exceptions are still logged.
-  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // A sign-in's steps for each client address (README.md, «Sign-in limits per
+  // client»): codes asked for, five a minute, and codes tried, ten a minute.
+  // Counted by Cloudflare in each of its locations, with no storage. A
+  // namespace's number is this account's: no other Worker may use these two.
+  "ratelimits": [
+    { "name": "SIGNIN", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+    { "name": "SIGNIN_CHECK", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
+  ]
 }

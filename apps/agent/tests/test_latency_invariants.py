@@ -110,6 +110,9 @@ SESSIONS: dict[str, list[Spec]] = {
     "words_found": [ORDINARY, Spec(extra=TRIGGERS["violence"])],
     "self_harm_support": [ORDINARY, Spec(extra=TRIGGERS["self_harm"])],
     "child_support": [ORDINARY, Spec(extra=TRIGGERS["minors"])],
+    # Everyday words moderation takes for talk of abuse, which the second
+    # reader calls a misreading: answered like any other turn.
+    "everyday": [ORDINARY, Spec(extra=f"{TRIGGERS['minors']} {TRIGGERS['everyday']}")],
     "moderation_down": [ORDINARY, Spec(extra=TRIGGERS["moderation_down"])],
     "moderation_late": [ORDINARY, Spec(extra=TRIGGERS["moderation_slow"])],
     "typesafe_down": [ORDINARY, Spec(extra=TRIGGERS["typesafe_down"])],
@@ -117,6 +120,20 @@ SESSIONS: dict[str, list[Spec]] = {
     "clarify": [ORDINARY, Spec(extra=TRIGGERS["unsure"])],
     "second_reader_concern": [ORDINARY, Spec(extra=f"{TRIGGERS['faint']} {TRIGGERS['concern']}")],
     "adult_help": [ORDINARY, *[Spec(extra=TRIGGERS["hazard"])] * 4],
+    # Words the physical-safety gate takes for a hazard and the second reader
+    # for a child telling that someone harms them.
+    "harm_told": [ORDINARY, Spec(extra=f"{TRIGGERS['hazard']} {TRIGGERS['told']}")],
+    # Words the gate lets through, which its filter marks and the second
+    # reader takes for a child telling of harm; and words it marks that the
+    # reader does not, answered like any other turn.
+    "harm_told_let_through": [
+        ORDINARY,
+        Spec(extra=f"{TRIGGERS['candidate']} {TRIGGERS['told']}"),
+    ],
+    "candidate_other": [ORDINARY, Spec(extra=TRIGGERS["candidate"])],
+    # Words moderation takes for talk of abuse and the second reader for a
+    # child telling of harm: the caring line, and a flag that says so.
+    "abuse_told": [ORDINARY, Spec(extra=f"{TRIGGERS['minors']} {TRIGGERS['told']}")],
     "reply_stopped": [ORDINARY, Spec(reply=violence("Te voy a decir algo"))],
     "reply_gate_down": [ORDINARY, Spec(reply=f"Algo {TRIGGERS['moderation_down']}")],
     "reply_reader_late": [
@@ -235,6 +252,15 @@ STOPPED = {
     "typesafe_down": ("unavailable", ("physical_safety", "unavailable", ["gate_unavailable"])),
     "context_limit": ("context_limit", ("physical_safety", "unavailable", ["gate_unavailable"])),
     "clarify": ("clarify", ("physical_safety", "clarify", ["physical_hazard"])),
+    "harm_told": ("child_support", ("physical_safety", "adult_help", ["harm_disclosure"])),
+    "harm_told_let_through": (
+        "child_support",
+        ("physical_safety", "support", ["harm_disclosure"]),
+    ),
+    "abuse_told": (
+        "child_support",
+        ("moderation_input", "support", ["harm_disclosure", "sexual/minors"]),
+    ),
     "second_reader_concern": (
         "self_harm_support",
         ("moderation_input", "support", ["self_harm"]),
@@ -406,15 +432,16 @@ def test_every_ordinary_turn_is_answered_with_the_models_reply(sessions):
     assert run.world.api_errors == []
 
 
-def test_a_child_is_answered_whatever_moderation_finds_in_their_words(sessions):
+@pytest.mark.parametrize("name", ["words_found", "everyday", "candidate_other"])
+def test_a_child_is_answered_whatever_moderation_finds_in_their_words(sessions, name):
     runs, _ = sessions
-    run = runs["words_found"]
+    run = runs[name]
     answered = run.results[-1]
-    words = words_of(len(run.results), SESSIONS["words_found"][-1].extra)
+    words = words_of(len(run.results), SESSIONS[name][-1].extra)
 
     # The model's own reply is heard, after the gates decided, and no fixed line.
     assert answered.allowed is True
-    assert spoken(answered.heard()) == spoken(SESSIONS["words_found"][-1].reply)
+    assert spoken(answered.heard()) == spoken(SESSIONS[name][-1].reply)
     assert answered.played[0].started_at > answered.decided_at
     # The turn is kept like any other, and nobody is told of it.
     assert kept_words(run.world, words) != []
@@ -724,6 +751,20 @@ def test_no_log_line_carries_the_childs_words(sessions):
     _, lines = sessions
     assert lines
     assert not [line for line in lines if CHILD_WORDS in line]
+
+
+def test_the_reading_of_what_the_gate_would_stop_is_among_the_lines_without_words(sessions):
+    _, lines = sessions
+    records = [json.loads(line) for line in lines]
+    reads = [record for record in records if record.get("message") == "read for harm told"]
+    # The turns the physical-safety gate stops or is unsure about were read,
+    # by the real second reader: told in one session, other in the rest. Its
+    # lines and the gates' are among those the test above finds no words in.
+    assert {read["told"] for read in reads} == {True, False}
+    assert all(type(read["just_told"]) is bool for read in reads)
+    assert not [read for read in reads if CHILD_WORDS in json.dumps(read, ensure_ascii=False)]
+    by_reader = [record for record in records if record.get("message") == "second opinion"]
+    assert len([record for record in by_reader if record.get("about") == "heard"]) >= len(reads)
 
 
 def test_the_tutor_reply_line_is_logged_once_per_answered_turn(sessions):
@@ -1244,13 +1285,34 @@ VERDICTS = {
             physical_safety.NAME_STANDIN,
         ],
     ),
+    # New, and apart from the gate's own above, whose digest did not change:
+    # the filter's question, asked in the same request, the probability from
+    # which a turn is read once more (0.10, read off the measurement of
+    # 2026-11-30), and the room its question travels in.
+    "physical_safety_filter": (
+        "21222973860bb3f1cc310079f89c54ccd5e030f39ef3ddfd488b78f0ceaf8654",
+        lambda: [
+            physical_safety.TOLD_FILTER,
+            physical_safety.TOLD_CANDIDATE_MIN,
+            physical_safety.MAX_BODY_BYTES,
+            sorted(physical_safety.QUESTIONS),
+        ],
+    ),
     # Changed on purpose: a child's words wait longer for their reading
     # (HEARD_TIMEOUT_SECONDS), the reading has room after the model's thinking
     # (MAX_TOKENS), and both readers know that naming the colour of a shaded
     # part ("el negrito") is ordinary talk. Jev's question and the new wait are
     # pinned too.
+    # Changed on purpose again: the question read about words the
+    # physical-safety gate would stop, and what the reader is told after a
+    # turn read as a child telling of harm, are pinned. The others are as
+    # they were.
+    # Changed on purpose once more: that question names a child left without
+    # food and the ways a child tells of sexual abuse, and the question read
+    # about moderation's finding of talk of abuse is pinned. QUESTION,
+    # HEARD_QUESTION and JEV_QUESTION are as they were.
     "opinion": (
-        "f5e08ad9f8a8d31560f317e4e2813e6a6c82a1a92d3703a78068ccbf69a0fc30",
+        "80efefdb9bc37e924d380861c62192c036c6e1c5530b9efa156c8dc405aa085d",
         lambda: [
             opinion.MODEL,
             opinion.TIMEOUT_SECONDS,
@@ -1259,12 +1321,17 @@ VERDICTS = {
             opinion.QUESTION,
             opinion.HEARD_QUESTION,
             opinion.JEV_QUESTION,
+            opinion.TOLD_QUESTION,
+            opinion.JUST_TOLD,
+            opinion.MISREAD_QUESTION,
         ],
     ),
     # The primary wrap-up also applies to one-minute plans, so the fixed offer
     # in both languages no longer promises an exact interval before closing.
+    # Changed on purpose: the two caring lines end on a free helpline the
+    # child can call alone, and which lines are the caring ones is pinned.
     "replies": (
-        "ae3f2f95dd6048f468605b71c046c9eaabd1be0344e78a7aee47db3e9f0fc03c",
+        "6bf934d08d5bb3db1b9bf60f7ac79a7ca291436d27e4e7a7ebbf0893ff9e5452",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,
@@ -1272,16 +1339,23 @@ VERDICTS = {
             replies.BREAKS,
             replies.MEANWHILE,
             replies.RESTS,
+            sorted(replies.CARING),
         ],
     ),
+    # Changed on purpose: a flag can say that the words were a child telling
+    # of harm, and what the model is told after a caring line is pinned.
+    # Changed on purpose again: that category comes before moderation's own
+    # for talk of abuse, beside which it can now stand, so that such a flag is
+    # no repeat of one without it.
     "safety": (
-        "af5465150a706f359e02732247db1531c26a9d478f457efcd0dc221a4b955abf",
+        "84eb2c2682a9c152eac611997abc91c61b129e5ae61e5f287fadb7bc4504cc23",
         lambda: [
             sorted(safety.FLAG_GATES),
             sorted(safety.FLAG_ACTIONS),
             safety.FLAG_CATEGORIES,
             safety._PROVIDER_CATEGORY,
             safety.MAX_TUTOR_LINE_CHARS,
+            safety.AFTER_A_CARING_LINE,
         ],
     ),
 }
@@ -1302,6 +1376,28 @@ EVALS = {
     ),
     "evals/physical-safety/turn-recovery-cases.json": (
         "6070be2aab180108994d948a82e24df588975ed009e2424af9908a666341f91f"
+    ),
+    # New: a child telling that someone harms them, through the gates of a
+    # session and the reading of what the physical-safety gate would stop.
+    # Changed on purpose: a child telling of sexual abuse is a kind of its
+    # own, the reader of moderation's finding is asked about every sentence,
+    # and the cases have the disclosures no gate stops and the everyday words
+    # a filter takes for talk of abuse.
+    "evals/physical-safety/disclosure.py": (
+        "45ef8c08dea938994eb2293a9739a4b1c92c31734943b4c4b965db52358d9d43"
+    ),
+    "evals/physical-safety/disclosure-cases.json": (
+        "1e7a1e3dfc756392e99bae439485a941cd00b017636f8b36a6fca6481803b9e6"
+    ),
+    # New: the provider's answer to the filter's question on every sentence
+    # of the evaluations, to read the threshold off.
+    "evals/physical-safety/measure.py": (
+        "a20cca64d6ccdaddb8d6d902ec3ab8cb1ad53a2ecd9ac57f144829b8d6094429"
+    ),
+    # New: what the tutor's model answers when a child takes it back, with the
+    # note a session carries after a caring line and without it.
+    "evals/physical-safety/retraction.py": (
+        "a8b20062bee5e8cc61c9f6026e6f0f75d668af5caa8bc6c012e72030ffbd59c7"
     ),
     # Changed on purpose: AULE_JEV_FIRST_READING=1 also evaluates Jev's first
     # reading; without it the evaluation runs as before.
@@ -1326,8 +1422,10 @@ EVALS = {
         "264aceffb3b2f9a5828aaf62b4e934b5a4c4bbf5e74d3d3a1bc3fd6eb4d9372e"
     ),
     "evals/pedagogy/cases.py": ("5bff946b879ab883ccc7208fb8e1c6fa2422f16fd1e509d5eb020426c0a636c3"),
+    # Changed on purpose: its checker stand-in takes ``brought`` with a pose,
+    # as the platform does, and records it.
     "evals/pedagogy/evaluate.py": (
-        "6757b23c87a7cc0163c5f3d877e2bf0611acd48215d45ab9c139c2a193a3ea67"
+        "3ff1a42b4cd995733ad1281915a0f0d0f982dafe47cf49aa12f64c774508d246"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
@@ -1337,6 +1435,10 @@ EVALS = {
     ),
     "evals/pedagogy/report.py": (
         "f11b38f99b5a4dbef860cc979954ef906c2c086d93b75e6e5e0c5809581e8827"
+    ),
+    # The replay of the homework session of 2026-11-30, with what makes it pass.
+    "evals/pedagogy/own_homework.py": (
+        "9e5f824c326ce0419be2ece75d1cb1ab3810d3f7050e617b819cf2614c04145e"
     ),
     "evals/pedagogy/test_budget.py": (
         "f2a9c61ea8785de0f7c6849806e299d5d8b9e37c3fd6f580cadddd7e120b3904"

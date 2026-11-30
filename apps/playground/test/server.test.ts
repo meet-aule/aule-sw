@@ -20,10 +20,10 @@ before(async () => {
 });
 after(() => server.close());
 
-const start = (body: unknown) =>
+const start = (body: unknown, extraHeaders: Record<string, string> = {}) =>
   fetch(`${base}/api/session`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...extraHeaders },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
@@ -313,7 +313,7 @@ test("refuses a wrong or missing code", async () => {
 });
 
 test("the right code gets a token for one room that asks for the tutor as an operator", async () => {
-  const response = await start({ code: COMPLETE.PLAYGROUND_ACCESS_CODE, language: "en" });
+  const response = await start({ code: COMPLETE.PLAYGROUND_ACCESS_CODE, language: "en" }, { "X-Aule-Speech-Locale": "es-419" });
   assert.equal(response.status, 200);
   const session = await response.json();
 
@@ -335,6 +335,19 @@ test("the right code gets a token for one room that asks for the tutor as an ope
   const [dispatch] = claims.roomConfig?.agents ?? [];
   assert.equal(dispatch?.agentName, "aule-tutor");
   assert.deepEqual(JSON.parse(dispatch?.metadata ?? "{}"), { audience: "operator", language: "en" });
+});
+
+test("standalone operator dispatch forwards regional hints matching the teaching language", async () => {
+  const verifier = new TokenVerifier(COMPLETE.LIVEKIT_API_KEY, COMPLETE.LIVEKIT_API_SECRET);
+  for (const [language, hint, expected] of [
+    ["es", "es-419", "es-419"], ["en", "en-GB", "en-GB"], ["en", "en-toolong", undefined],
+  ] as const) {
+    const response = await start({ code: COMPLETE.PLAYGROUND_ACCESS_CODE, language }, { "X-Aule-Speech-Locale": hint });
+    const claims = await verifier.verify((await response.json()).token);
+    assert.deepEqual(JSON.parse(claims.roomConfig?.agents?.[0]?.metadata ?? "{}"), {
+      audience: "operator", language, ...(expected ? { speech_locale: expected } : {}),
+    });
+  }
 });
 
 test("an unknown language falls back to Spanish", async () => {

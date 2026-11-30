@@ -1,19 +1,24 @@
 // admin.meetaule.com: the team's console on the server (apps/admin). Every
 // address goes to the server as it came, the bare one included: the console
-// has its own sign-in page and sends nobody anywhere else. Two secrets of the
-// Worker: ORIGIN_URL, the server's address, which is not kept in this public
-// repository, and EDGE_SECRET, which it adds to every request and without
-// which the console answers nothing (the console's ADMIN_EDGE_SECRET).
+// has its own sign-in page and sends nobody anywhere else. The console is
+// reached through the Cloudflare Tunnel that runs on the server (the ORIGIN
+// binding), and no other way. One secret of the Worker: EDGE_SECRET, which it
+// adds to every request and without which the console answers nothing (the
+// console's ADMIN_EDGE_SECRET). Through the tunnel a request arrives at the
+// console from the server's own address, so the secret is still what says it
+// came from here.
+
+// The console as the tunnel reaches it: its own port on that machine.
+const INSIDE = "http://127.0.0.1:8092";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Only over https: in plain http the page, a code or the session's cookie
     // could be read or changed on the way, before the browser keeps HSTS.
     if (url.protocol !== "https:") return refuse(403, "Entra por https://admin.meetaule.com\n");
-    if (!env.EDGE_SECRET) return refuse(503, "La consola no está configurada.\n");
-    const origin = new URL(env.ORIGIN_URL);
-    origin.pathname = url.pathname;
-    origin.search = url.search;
+    // Without its secret, or its way to the server (the tunnel's binding), it forwards nothing.
+    if (!env.EDGE_SECRET || !env.ORIGIN) return withTransportSecurity(refuse(503, "La consola no está configurada.\n"));
     // The incoming request's headers cannot be changed; a copy can.
     const headers = new Headers(request.headers);
     stripAnalyticsCookies(headers);
@@ -24,19 +29,43 @@ export default {
     const client = request.headers.get("cf-connecting-ip");
     if (client) headers.set("X-Client-IP", client);
     else headers.delete("X-Client-IP");
-    return fetch(origin.toString(), {
-      method: request.method,
-      headers,
-      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
-      // The console never redirects; whatever the server answers comes back as it is.
-      redirect: "manual",
-    });
+    // The console never redirects; whatever the server answers comes back, never followed.
+    return withTransportSecurity(await toServer(request, url, headers, env, INSIDE));
   },
 };
+
+// How a request goes on to the server, and its answer comes back, never
+// followed: through the Cloudflare Tunnel that runs on the server (the ORIGIN
+// binding, a Workers VPC service), encrypted all the way, to the address
+// `inside`: a host and port on that machine, which only name the Host the
+// server sees, since the binding itself fixes where it leads. There is no
+// other way: the server's ports answer that machine alone. If the tunnel
+// cannot be reached the binding's fetch throws, and the request fails as one
+// to a server that is down does. The forwarding Workers that pass a request's
+// parts carry this same function (test_edge.py checks it).
+function toServer(request, url, headers, env, inside) {
+  const target = new URL(inside);
+  target.pathname = url.pathname;
+  target.search = url.search;
+  const written = request.method !== "GET" && request.method !== "HEAD";
+  return env.ORIGIN.fetch(target.toString(), { method: request.method, headers, redirect: "manual", ...(written ? { body: request.body } : {}) });
+}
 
 /** An answer of the Worker's own, never kept. */
 function refuse(status, text) {
   return new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+// Every answer over https tells the browser to keep to https for this host for
+// a year, whatever the console set. Neither includeSubDomains nor preload: the
+// other hosts of meetaule.com are not this Worker's to commit. A WebSocket's
+// 101 goes back as it came, since a copy cannot carry its socket. The
+// forwarding Workers carry this same function (test_edge.py checks it).
+function withTransportSecurity(response) {
+  if (response.status === 101) return response;
+  const secured = new Response(response.body, response);
+  secured.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return secured;
 }
 
 // The brand site and the shop leave their analytics cookies on all of

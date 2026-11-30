@@ -3,6 +3,7 @@
 
 use axum::Json;
 use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
@@ -23,6 +24,17 @@ pub enum ApiError {
     /// The family's plan has no session left now; says which limit, for the page.
     #[error("{0}")]
     PlanLimit(&'static str),
+    /// As many sessions are open as the service holds (`plans::hold`): nothing
+    /// about the caller, and worth another try in a few minutes.
+    #[error("Aule is full right now; try again in a few minutes")]
+    Full,
+    /// The child already has a session open (`plans::one_at_a_time`): theirs
+    /// to go on with or to end, not a failure of the service.
+    #[error("this child already has a session open: go on with it, or end it before starting another")]
+    SessionOpen,
+    /// One client asked for more than it may in the time it has.
+    #[error("{0}")]
+    TooMany(&'static str),
     #[error("internal error")]
     Internal(String),
 }
@@ -41,6 +53,9 @@ impl ApiError {
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::PlanLimit(_) => (StatusCode::PAYMENT_REQUIRED, "plan_limit"),
+            Self::Full => (StatusCode::SERVICE_UNAVAILABLE, "service_full"),
+            Self::SessionOpen => (StatusCode::CONFLICT, "session_open"),
+            Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -53,9 +68,17 @@ impl IntoResponse for ApiError {
             // The detail stays in the log; it may name tables or providers.
             tracing::error!(error = %detail, "request failed");
         }
-        (status, Json(json!({ "error": { "code": code, "message": self.to_string() } }))).into_response()
+        let body = Json(json!({ "error": { "code": code, "message": self.to_string() } }));
+        match self {
+            // A session lasts minutes, so a place is not free in seconds.
+            Self::Full => (status, [(RETRY_AFTER, FULL_RETRY_SECONDS)], body).into_response(),
+            _ => (status, body).into_response(),
+        }
     }
 }
+
+/// What a caller refused because the service is full is told to wait, in seconds.
+const FULL_RETRY_SECONDS: &str = "120";
 
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {

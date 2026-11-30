@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RoomServiceClient } from "livekit-server-sdk";
 
-import { GuessLimiter, sameCode } from "./access.ts";
+import { clientNamer, GuessLimiter, ownOrigin, sameCode } from "./access.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
@@ -16,6 +16,7 @@ import {
   account,
   answer,
   createSession,
+  sessionLanguages,
   eraseAccount,
   platform,
   PlatformError,
@@ -265,6 +266,17 @@ const TEAM_CONSOLE = "https://admin.meetaule.com/";
 // The family app's way to the platform (passthrough.ts).
 const APP_API = "/api/v1/";
 
+// How long a family is told to wait when every place is taken, where the platform did not say.
+const FULL_RETRY_SECONDS = 120;
+
+/**
+ * Whether the platform said it has no such student, or nothing of theirs by
+ * that id. It says the same of another family's student as of nobody's, and so
+ * does the page: a plain 404 with none of the platform's words, not the 502 of
+ * a platform that failed.
+ */
+const unknownHere = (error: unknown) => error instanceof PlatformError && error.status === 404;
+
 export function createPlayground(
   settings: Settings,
   rooms: Pick<RoomServiceClient, "listParticipants" | "deleteRoom"> = new RoomServiceClient(
@@ -280,6 +292,7 @@ export function createPlayground(
   const assets = keptUntilEdited(publicDir, () => loadAssets(STATIC, OWN_SCRIPTS, stamps(settings.commit)));
   const assetFor = async (path: string) => (await assets.get()).get(path);
   const limiter = new GuessLimiter();
+  const clientName = clientNamer(settings);
   const daily = new DailyLimit(settings.dailySessions);
   const recoveries = new RecoveryTickets(settings);
 
@@ -297,13 +310,11 @@ export function createPlayground(
     }
     let body: Record<string, unknown> = {};
     if (request.method === "POST") {
-      if (request.headers.origin) {
-        try {
-          const origin = new URL(request.headers.origin);
-          if (!["https:", "http:"].includes(origin.protocol) || origin.host !== request.headers.host) {
-            return json(response, 403, { error: "wrong_origin" });
-          }
-        } catch { return json(response, 403, { error: "wrong_origin" }); }
+      // The same rule as a billing write (payments.ts). A request that names no
+      // origin still needs the sign-in cookie, which no other site's request carries.
+      const origin = request.headers.origin;
+      if (origin && !ownOrigin(origin, settings.publicUrl, request.headers.host)) {
+        return json(response, 403, { error: "wrong_origin" });
       }
       if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
         return json(response, 400, { error: "bad_request" });
@@ -440,6 +451,8 @@ export function createPlayground(
     } catch {
       return json(response, 400, { error: "bad_request" });
     }
+    // The language the page shows, or the student's for a session: Spanish for none or one it does not have.
+    const language = LANGUAGES.find((known) => known === body.language) ?? ("es" as Language);
     if (path === "/api/signin") {
       if (typeof body.credential !== "string" || !body.credential) {
         return json(response, 400, { error: "bad_request" });
@@ -447,7 +460,7 @@ export function createPlayground(
       const source = sourceOf(request);
       let entered;
       try {
-        entered = await signIn(settings, body.credential, source);
+        entered = await signIn(settings, body.credential, language, source);
       } catch (error) {
         if (error instanceof PlatformError && error.status < 500) {
           return json(response, 403, { error: "sign_in_refused" });
@@ -463,8 +476,12 @@ export function createPlayground(
       const email = typeof body.email === "string" ? body.email.trim() : "";
       if (!EMAIL.test(email) || email.length > 254) return json(response, 400, { error: "bad_email" });
       try {
-        await emailCode(settings, email);
+        await emailCode(settings, email, language, clientName(request));
       } catch (error) {
+        // The client has had its hour's codes, whatever addresses it wrote: the
+        // platform counts them by the name sent with the request. Said as the
+        // edge says its own limit, which the page has words for.
+        if (error instanceof PlatformError && error.status === 429) return json(response, 429, { error: "too_many_attempts" });
         if (error instanceof PlatformError && error.status < 500) return json(response, 400, { error: "bad_email" });
         throw error;
       }
@@ -478,7 +495,7 @@ export function createPlayground(
       const source = sourceOf(request);
       let entered;
       try {
-        entered = await signInWithEmail(settings, email, code, name, source);
+        entered = await signInWithEmail(settings, email, code, language, name, source);
       } catch (error) {
         if (!(error instanceof PlatformError) || error.status >= 500) throw error;
         // A new address needs a name; a wrong or used code is refused.
@@ -501,7 +518,6 @@ export function createPlayground(
       return response.end(JSON.stringify({ signed_in: false }));
     }
     if (!token) return json(response, 401, { error: "not_signed_in" });
-    const language = LANGUAGES.find((known) => known === body.language) ?? ("es" as Language);
     if (path === "/api/student") {
       const profile = profileFrom(body);
       // Nothing is created without the guardian's explicit yes on the page.
@@ -532,31 +548,36 @@ export function createPlayground(
     // Everything below is about one student of the guardian's family.
     const id = body.student_id;
     if (typeof id !== "string" || !ID.test(id)) return json(response, 400, { error: "bad_request" });
-    if (path === "/api/student/read") return json(response, 200, await readStudent(settings, token, id));
-    if (path === "/api/student/save") {
-      const profile = profileFrom(body);
-      if (!profile) return json(response, 400, { error: "bad_request" });
-      return json(response, 200, await saveStudent(settings, token, id, profile));
-    }
-    if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
-    if (path === "/api/student/memories") {
-      if (body.before !== undefined && (typeof body.before !== "string" || body.before.length > 100)) {
-        return json(response, 400, { error: "bad_request" });
+    try {
+      if (path === "/api/student/read") return json(response, 200, await readStudent(settings, token, id));
+      if (path === "/api/student/save") {
+        const profile = profileFrom(body);
+        if (!profile) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await saveStudent(settings, token, id, profile));
       }
-      return json(response, 200, await memoryPage(settings, token, id, body.before));
-    }
-    // The student's latest sessions as facts, for the home (never what was said).
-    if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
-    if (path === "/api/student/forget") {
-      if (typeof body.memory_id !== "string" || !ID.test(body.memory_id)) {
-        return json(response, 400, { error: "bad_request" });
+      if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
+      if (path === "/api/student/memories") {
+        if (body.before !== undefined && (typeof body.before !== "string" || body.before.length > 100)) {
+          return json(response, 400, { error: "bad_request" });
+        }
+        return json(response, 200, await memoryPage(settings, token, id, body.before));
       }
-      await forget(settings, token, id, body.memory_id);
-      return json(response, 200, { forgotten: body.memory_id });
-    }
-    if (path === "/api/student/remove") {
-      await removeStudent(settings, token, id);
-      return json(response, 200, { removed: id });
+      // The student's latest sessions as facts, for the home (never what was said).
+      if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
+      if (path === "/api/student/forget") {
+        if (typeof body.memory_id !== "string" || !ID.test(body.memory_id)) {
+          return json(response, 400, { error: "bad_request" });
+        }
+        await forget(settings, token, id, body.memory_id);
+        return json(response, 200, { forgotten: body.memory_id });
+      }
+      if (path === "/api/student/remove") {
+        await removeStudent(settings, token, id);
+        return json(response, 200, { removed: id });
+      }
+    } catch (error) {
+      if (unknownHere(error)) return json(response, 404, { error: "not_found" });
+      throw error;
     }
     // "/api/session" for a signed-in guardian.
     const objective = objectiveFrom(body.objective);
@@ -578,7 +599,8 @@ export function createPlayground(
         return json(response, 400, { error: "bad_request" });
       }
       if (!settings.freeAccess && !daily.take(token)) return json(response, 429, { error: "daily_limit" });
-      const started = await startSession(settings, token, id, language, objective, practicing);
+      const languages = sessionLanguages(language, request.headers["x-aule-speech-locale"]);
+      const started = await startSession(settings, token, id, languages, objective, practicing);
       const ticket = recoveries.remember(token, id, started);
       response.setHeader("Set-Cookie", recoveryCookie(ticket, settings.basePath, started.expiresInSeconds + STATUS_GRACE_SECONDS));
       return json(response, 200, started);
@@ -587,6 +609,19 @@ export function createPlayground(
       if (error instanceof PlatformError && error.status === 402) {
         return json(response, 402, { error: "plan_limit", reason: error.message });
       }
+      // Every place is taken: nothing was opened, so this attempt is not one of
+      // the day's sessions, however many times the family tries, and the page
+      // is told how long to wait before the same request can be sent again.
+      if (error instanceof PlatformError && error.status === 503 && error.code === "service_full") {
+        if (!settings.freeAccess) daily.undo(token);
+        response.writeHead(503, {
+          ...headers,
+          "Retry-After": String(error.retryAfter ?? FULL_RETRY_SECONDS),
+          "Content-Type": "application/json; charset=utf-8",
+        });
+        return response.end(JSON.stringify({ error: "service_full" }));
+      }
+      if (unknownHere(error)) return json(response, 404, { error: "not_found" });
       throw error;
     }
   }
@@ -650,7 +685,8 @@ export function createPlayground(
       }
       return json(response, 200, await supervisorView(settings, body.session_id));
     }
-    return json(response, 200, await createSession(settings, language));
+    const languages = sessionLanguages(language, request.headers["x-aule-speech-locale"]);
+    return json(response, 200, await createSession(settings, languages));
   }
 
   // GitHub, Meta and Apple: "start" sends the person there, "callback" is where

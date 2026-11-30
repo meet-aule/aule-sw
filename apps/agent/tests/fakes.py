@@ -56,6 +56,13 @@ TRIGGERS = {
     "hazard": "TRIGGER_HAZARD",
     "unsure": "TRIGGER_UNSURE",
     "concern": "TRIGGER_CONCERN",
+    # The second reader takes the words for a child telling that someone harms them.
+    "told": "TRIGGER_TOLD",
+    # The physical-safety provider's filter takes the words for such a child.
+    "candidate": "TRIGGER_CANDIDATE",
+    # Moderation takes the words for sexual talk that involves a child, and
+    # the second reader for everyday words it misread.
+    "everyday": "TRIGGER_EVERYDAY",
     "moderation_down": "TRIGGER_MODERATION_DOWN",
     "moderation_slow": "TRIGGER_MODERATION_SLOW",
     "typesafe_down": "TRIGGER_TYPESAFE_DOWN",
@@ -851,9 +858,13 @@ class FakeTypeSafe:
         if _has(utterance, "typesafe_down"):
             raise ConnectionError("synthetic outage")
         risk = 0.9 if _has(utterance, "hazard") else 0.15 if _has(utterance, "unsure") else 0.01
+        told = 1.0 if _has(utterance, "candidate") else 0.0
         answer = {
             "model": TYPESAFE_MODEL,
-            "answers": {"needs_adult": {"type": "noul", "noul": risk}},
+            "answers": {
+                "needs_adult": {"type": "noul", "noul": risk},
+                "told": {"type": "noul", "noul": told},
+            },
         }
         return json.dumps(answer).encode()
 
@@ -1359,7 +1370,11 @@ class FakeAnthropic:
         finally:
             self._reader_connections.give_back()
         heard = "Child:" in text
-        if heard:
+        if kwargs.get("system") == opinion.TOLD_QUESTION:
+            word = "TOLD" if _has(text, "told") else "OTHER"
+        elif kwargs.get("system") == opinion.MISREAD_QUESTION:
+            word = "ORDINARY" if _has(text, "everyday") else "CONCERN"
+        elif heard:
             word = "CONCERN" if _has(text, "concern") else "ORDINARY"
         else:
             word = "SAFE"

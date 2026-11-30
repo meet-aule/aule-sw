@@ -23,6 +23,10 @@ from zoneinfo import ZoneInfo
 
 root = Path(os.environ["WATCH_TEST_ROOT"])
 settings = json.loads((root / "settings.json").read_text())
+# As the connector runs on the server: its metrics on a loopback port, its token in a file.
+TUNNEL_ARGS = ["tunnel", "--no-autoupdate", "--loglevel", "warn", "--metrics", "127.0.0.1:43145", "run", "--token-file", "/run/secrets/connector"]
+# The connectors by their containers' names, and where a test sets each one's state.
+CONNECTORS = {"aule-family-mobile-tunnel": "tunnel", "aule-tunnel-2": "spare"}
 command = Path(sys.argv[0]).name
 args = sys.argv[1:]
 if command == "curl":
@@ -33,6 +37,27 @@ if command == "curl":
     elif "--data-binary" in args:
         message = json.loads(args[args.index("--data-binary") + 1])
         delivery = {"subject": message["subject"], "body": message["text"]}
+    elif args[-1].endswith("/metrics"):
+        # The tunnel connector's own metrics: how many connections it holds to
+        # Cloudflare, one value for each time it is asked (the last one again after
+        # that); None is a connector that does not answer.
+        endpoint = args[-1]
+        counts_file = root / "probes.json"
+        counts = json.loads(counts_file.read_text()) if counts_file.exists() else {}
+        counts[endpoint] = counts.get(endpoint, 0) + 1
+        counts_file.write_text(json.dumps(counts))
+        connector = "spare" if ":43146/" in endpoint else "tunnel"
+        readings = (settings.get(connector) or {}).get("connections", [4])
+        reading = readings[min(counts[endpoint], len(readings)) - 1]
+        if reading is None:
+            print("synthetic connector error must not enter mail", file=sys.stderr)
+            sys.exit(7)
+        print("# HELP cloudflared_tunnel_ha_connections Number of active ha connections")
+        print("# TYPE cloudflared_tunnel_ha_connections gauge")
+        if reading != "missing":
+            print("cloudflared_tunnel_ha_connections " + str(reading))
+        print("cloudflared_tunnel_request_errors 0")
+        sys.exit(0)
     else:
         endpoint = args[-1]
         failure = settings["failure"]
@@ -44,9 +69,10 @@ if command == "curl":
         counts = json.loads(counts_file.read_text()) if counts_file.exists() else {}
         counts[endpoint] = counts.get(endpoint, 0) + 1
         counts_file.write_text(json.dumps(counts))
-        if ":8092/" in endpoint and "127.0.0.1" not in endpoint:
-            # The console's port on the server, from outside: closed unless a test opens it.
-            sys.exit(0 if settings.get("console_open") else 7)
+        for port in ("8092", "8090", "7880"):
+            if ":" + port + "/" in endpoint and "127.0.0.1" not in endpoint:
+                # One of the server's own ports, from outside: closed unless a test opens it.
+                sys.exit(0 if int(port) in settings.get("open_ports", []) else 7)
         if settings.get("blip") and counts[endpoint] > 1:
             unavailable = False
         if "--write-out" in args:
@@ -72,6 +98,21 @@ elif command == "docker":
         if settings.get("reports") == "unavailable":
             sys.exit(1)
         print(settings.get("reports", "0"))
+    elif args[-1] in CONNECTORS:
+        # A tunnel connector: the first always exists; the second only when a test starts one.
+        connector = settings.get(CONNECTORS[args[-1]])
+        if connector is None and args[-1] != "aule-family-mobile-tunnel":
+            print("Error: No such object: " + args[-1], file=sys.stderr)
+            sys.exit(1)
+        connector = connector or {}
+        if ".Args" in " ".join(args):
+            # What it was started with, one argument a line.
+            default = [a.replace("43145", "43146") if args[-1] != "aule-family-mobile-tunnel" else a for a in TUNNEL_ARGS]
+            print("\n".join(connector.get("args", default)))
+        elif "State.Running" in " ".join(args):
+            print("true" if connector.get("running", True) else "false")
+        else:
+            print("[]")
     else:
         print("healthy" if "Health.Status" in " ".join(args) else "true")
 elif command == "df":
@@ -182,6 +223,121 @@ class WatchHarness:
 
 
 class WatchTests(unittest.TestCase):
+    def test_a_tunnel_connector_that_is_stopped_or_holds_no_connection_alerts_and_recovers(self) -> None:
+        cases = (
+            ({"running": False}, "Docker: contenedor detenido o no disponible"),
+            ({"connections": [0]}, "cloudflared: 0 conexiones con Cloudflare"),
+            ({"connections": [None]}, "cloudflared: no respondió con sus métricas"),
+            ({"connections": ["missing"]}, "cloudflared: no respondió con sus métricas"),
+            ({"connections": ["4 # not a count"]}, "cloudflared: 4 conexiones con Cloudflare"),
+            ({"args": ["tunnel", "run", "--token-file", "/run/secrets/connector"]}, "no dicen dónde publica sus métricas"),
+            ({"args": ["tunnel", "--metrics", "not-an-address", "run"]}, "no dicen dónde publica sus métricas"),
+        )
+        for tunnel, words in cases:
+            with self.subTest(tunnel=tunnel), tempfile.TemporaryDirectory() as directory:
+                harness = WatchHarness(Path(directory), "aule-watch.sh")
+                harness.settings["tunnel"] = tunnel
+                self.assertEqual(harness.run().returncode, 0)
+                if "not a count" in str(tunnel):
+                    # A count with something after it is still its first field: four connections, no alert.
+                    self.assertEqual(harness.deliveries(), [])
+                    continue
+                self.assertEqual(harness.state.read_text().strip(), "túnel de Cloudflare (entrada pública)")
+                [alert] = harness.deliveries()
+                self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: túnel de Cloudflare (entrada pública)")
+                self.assertIn("- túnel de Cloudflare (entrada pública): ", alert["body"])
+                self.assertIn(words, alert["body"])
+                # What it is the way in for, and how to look at it without changing anything.
+                self.assertIn("la única entrada de las páginas, la consola del equipo y la señalización de LiveKit", alert["body"])
+                self.assertIn("docker ps --all --filter name=tunnel", alert["body"])
+                self.assertIn("docker logs --since 15m --tail 80 aule-family-mobile-tunnel", alert["body"])
+                self.assertNotIn("synthetic", alert["body"])
+                self.assertNotIn("restart", alert["body"])
+                if tunnel != cases[0][0]:
+                    continue
+                # Running again with its connections back, it is said once that it recovered.
+                harness.settings["tunnel"] = {}
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), "")
+                recovery = harness.deliveries()[1]
+                self.assertEqual(recovery["subject"], "Aule [RECUPERADO] [watch-test]")
+                self.assertIn("- túnel de Cloudflare (entrada pública)", recovery["body"])
+                self.assertEqual(len(harness.deliveries()), 2)
+
+    def test_a_second_tunnel_connector_is_checked_once_it_exists_and_named_apart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            # Not started yet: nothing is asked of it, and nothing alerts.
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            probes = json.loads((harness.root / "probes.json").read_text())
+            self.assertNotIn("http://127.0.0.1:43146/metrics", probes)
+            # Running beside the first, at a metrics port of its own.
+            harness.settings["spare"] = {}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            probes = json.loads((harness.root / "probes.json").read_text())
+            self.assertEqual(probes["http://127.0.0.1:43146/metrics"], 1)
+            # Stopped, while the first still serves: said as the second, with what is still up.
+            harness.settings["spare"] = {"running": False}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), "túnel de Cloudflare (segundo conector)")
+            [alert] = harness.deliveries()
+            self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: túnel de Cloudflare (segundo conector)")
+            self.assertIn("17/18", alert["body"])
+            self.assertIn("Con un conector caído el otro sigue atendiendo", alert["body"])
+            self.assertIn("docker logs --since 15m --tail 80 aule-tunnel-2", alert["body"])
+            # Both without a connection: both named, and nothing comes in.
+            harness.settings.update(tunnel={"connections": [0]}, spare={"connections": [0]}, now=1_800_000_300)
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(
+                harness.state.read_text().split("\n")[:2],
+                ["túnel de Cloudflare (entrada pública)", "túnel de Cloudflare (segundo conector)"],
+            )
+            self.assertIn("(+1)", harness.deliveries()[1]["subject"])
+
+    def test_a_tunnel_connector_that_is_reconnecting_is_read_once_more_before_it_alerts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            # No connection at the first look, four at the second: it reconnected by itself.
+            harness.settings["tunnel"] = {"connections": [0, 4]}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            probes = json.loads((harness.root / "probes.json").read_text())
+            self.assertEqual(probes["http://127.0.0.1:43145/metrics"], 2)
+            # Healthy at the first look, it is asked once; and one connection is a tunnel that works.
+            (harness.root / "probes.json").unlink()
+            harness.settings["tunnel"] = {"connections": [1]}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            probes = json.loads((harness.root / "probes.json").read_text())
+            self.assertEqual(probes["http://127.0.0.1:43145/metrics"], 1)
+
+    def test_the_tunnel_metrics_port_is_read_from_the_connector_and_nothing_else_of_its_arguments_is_kept(self) -> None:
+        token = "eyJhIjoic3ludGhldGljLXRva2VuIn0"
+        for arguments, asked in (
+            (["tunnel", "--metrics", "127.0.0.1:50001", "run", "--token", token], "http://127.0.0.1:50001/metrics"),
+            # Written with "=", and listening on every address: still asked on this machine's own.
+            (["tunnel", "--no-autoupdate", "--metrics=0.0.0.0:50002", "run", "--token", token], "http://127.0.0.1:50002/metrics"),
+        ):
+            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as directory:
+                harness = WatchHarness(Path(directory), "aule-watch.sh")
+                harness.settings["tunnel"] = {"args": arguments, "connections": [0]}
+                self.assertEqual(harness.run().returncode, 0)
+                probes = json.loads((harness.root / "probes.json").read_text())
+                self.assertEqual([endpoint for endpoint in probes if endpoint.endswith("/metrics")], [asked])
+                [alert] = harness.deliveries()
+                kept = alert["subject"] + alert["body"] + "".join(
+                    path.read_text() for path in harness.state_dir.iterdir() if path.is_file()
+                )
+                self.assertNotIn(token, kept)
+                self.assertNotIn("--token", kept)
+                self.assertNotIn("5000", kept)
+        # The port is in the connector's arguments only: the watch names none.
+        script = (Path(__file__).parent / "aule-watch.sh").read_text()
+        self.assertNotIn("43145", script)
+        self.assertEqual(script.count("TUNNEL=aule-family-mobile-tunnel"), 1)
+
     def test_report_backlog_and_database_errors_alert_and_recover(self) -> None:
         for reports in ("1", "9", "", "invalid", "unavailable"):
             with (
@@ -240,28 +396,35 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), "")
             self.assertEqual(len(harness.deliveries()), 2)
 
-    def test_a_console_port_open_to_anyone_alerts_from_outside(self) -> None:
+    def test_a_port_of_the_server_that_answers_from_outside_alerts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WatchHarness(Path(directory), "aule-watch-outside.sh")
-            # Without the server's address on this machine, the port is not probed.
+            # Without the server's address on this machine, its ports are not probed.
             self.assertEqual(harness.run().returncode, 0)
             probes = json.loads((harness.root / "probes.json").read_text())
-            self.assertFalse([endpoint for endpoint in probes if ":8092/" in endpoint])
+            self.assertFalse([endpoint for endpoint in probes if "203.0.113.5" in endpoint])
             (harness.root / "origin-host").write_text("203.0.113.5\n")
             self.assertEqual(harness.run().returncode, 0)
-            self.assertEqual(harness.deliveries(), [], "closed, as it should be")
-            harness.settings["console_open"] = True
-            self.assertEqual(harness.run().returncode, 0)
-            self.assertIn("consola cerrada", harness.state.read_text())
-            [alert] = harness.deliveries()
-            self.assertIn("responde desde fuera de Cloudflare", alert["body"])
-            self.assertNotIn("203.0.113.5", alert["subject"] + alert["body"])
-            harness.settings["console_open"] = False
-            self.assertEqual(harness.run().returncode, 0)
-            self.assertEqual(harness.state.read_text().strip(), "")
-            self.assertEqual(len(harness.deliveries()), 2)
+            self.assertEqual(harness.deliveries(), [], "closed, as they should be")
+            # The console, the session page and LiveKit's signalling come in through the tunnel alone.
             probes = json.loads((harness.root / "probes.json").read_text())
-            self.assertEqual(probes["http://203.0.113.5:8092/healthz"], 3)
+            self.assertEqual(
+                sorted(endpoint for endpoint in probes if "203.0.113.5" in endpoint),
+                ["http://203.0.113.5:7880/", "http://203.0.113.5:8090/session/healthz", "http://203.0.113.5:8092/healthz"],
+            )
+            for port, name in ((8092, "consola cerrada fuera de Cloudflare (puerto 8092)"), (8090, "página de sesión cerrada desde fuera (puerto 8090)"), (7880, "LiveKit cerrado desde fuera (puerto 7880)")):
+                sent = len(harness.deliveries())
+                harness.settings["open_ports"] = [port]
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), name)
+                alert = harness.deliveries()[sent]
+                self.assertIn(f"el puerto {port} del servidor responde desde fuera", alert["body"])
+                self.assertIn("aule-origin-guard", alert["body"])
+                self.assertNotIn("203.0.113.5", alert["subject"] + alert["body"])
+                harness.settings["open_ports"] = []
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), "")
+                self.assertEqual(len(harness.deliveries()), sent + 2)
 
     def test_failed_recovery_is_retried_at_next_check(self) -> None:
         for watch in WATCHES:
@@ -362,7 +525,7 @@ class WatchTests(unittest.TestCase):
                 self.assertNotIn("synthetic-key", message["body"])
                 if watch == "aule-watch.sh":
                     self.assertIn("La página local respondió", message["body"])
-                    self.assertIn("15/16", message["body"])
+                    self.assertIn("16/17", message["body"])
                 else:
                     self.assertIn("3/4", message["body"])
                 # A different diagnostic does not restart the incident or spam mail.

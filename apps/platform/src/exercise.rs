@@ -590,6 +590,26 @@ impl Exercise {
 /// Unsupported notation stays unverified. The spoken-answer reader is deliberately
 /// more permissive and would, for example, skip punctuation around a number.
 pub fn verify_homework(expression: &str, cross_check: &str, proposed: &str) -> Option<bool> {
+    let expected = written_calculation(expression)?;
+    if numeric_literal(cross_check)? != expected {
+        return None;
+    }
+    Some(numeric_literal(proposed)? == expected)
+}
+
+/// Whether the result a student gave for a calculation of their own is right.
+/// The agent verified it and reports both (`sessions::agent_turns`); this
+/// works it out again, so a fact kept as checked was checked here too. The
+/// calculation comes as it is shown to a child, with × ÷ − for the signs, and
+/// the result as they wrote it, a decimal comma included. None when either is
+/// not something this reads exactly.
+pub fn verify_result(expression: &str, said: &str) -> Option<bool> {
+    let expected = written_calculation(&plain(expression))?;
+    Some(numeric_literal(&said.trim().replace(',', "."))? == expected)
+}
+
+/// The exact value of a calculation written in digits and signs, and of nothing else.
+fn written_calculation(expression: &str) -> Option<Rational> {
     if expression.len() > 240
         || !expression.bytes().all(|c| c.is_ascii_digit() || b" .,+-*/():%".contains(&c))
     {
@@ -607,11 +627,7 @@ pub fn verify_homework(expression: &str, cross_check: &str, proposed: &str) -> O
             return None;
         }
     }
-    let expected = Exercise::parse(expression)?.answer;
-    if numeric_literal(cross_check)? != expected {
-        return None;
-    }
-    Some(numeric_literal(proposed)? == expected)
+    Some(Exercise::parse(expression)?.answer)
 }
 
 fn numeric_literal(text: &str) -> Option<Rational> {
@@ -892,6 +908,32 @@ mod tests {
             ("seis dividido entre tres cuartos", r(8, 1)),
         ] {
             assert_eq!(answer(expression), expected, "{expression}");
+        }
+    }
+
+    #[test]
+    fn a_result_given_for_a_calculation_is_worked_out_again() {
+        for (expression, said, right) in [
+            ("47 × 36", "1692", true),
+            ("7 × 36", "152", false),
+            ("1440 + 252", "1692", true),
+            ("3/4 + 1/8", "7/8", true),
+            ("1 ÷ 4", "0,25", true),
+            ("10 − 4", " 6 ", true),
+            ("47*36", "1592", false),
+        ] {
+            assert_eq!(verify_result(expression, said), Some(right), "{expression} = {said}");
+        }
+        // What is not a calculation in digits and signs, or not a number, is nobody's verdict.
+        for (expression, said) in [
+            ("la suma", "5"),
+            ("2 + 3", "cinco"),
+            ("2 + 3", ""),
+            ("2 + ", "5"),
+            ("47 x 36", "1692"),
+            ("3/0", "1"),
+        ] {
+            assert_eq!(verify_result(expression, said), None, "{expression} = {said}");
         }
     }
 

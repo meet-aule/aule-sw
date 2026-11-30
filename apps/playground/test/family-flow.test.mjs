@@ -4,14 +4,16 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { codeDigits } from "../public/steps.js";
-import { homeWords } from "../public/summaries.js";
+import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey } from "../public/steps.js";
+import { SUBJECTS, homeWords } from "../public/summaries.js";
+import { words } from "../public/first-steps.js";
 import { wordsIn } from "../public/i18n.js";
 import es from "../public/words/es.js";
 import en from "../public/words/en.js";
 
 const read = (name) => readFile(new URL(`../public/${name}`, import.meta.url), "utf8");
 const signin = await read("signin.js");
+const css = await read("style.css");
 const language = await read("language.js");
 const reviews = (await read("reviews.js")).replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
 
@@ -32,7 +34,50 @@ function element() {
   };
 }
 
-function login(respond) {
+test("the topic hint follows the selected subject in the student's language and preserves their topic", async () => {
+  const home = await read("home.js");
+  const details = home.slice(home.indexOf("// --- A04 · Detalles"), home.indexOf("// --- Signing out"));
+  for (const language of ["es", "en"]) {
+    const fields = new Map(), handlers = {};
+    const $ = (id) => {
+      if (!fields.has(id)) fields.set(id, element());
+      return fields.get(id);
+    };
+    $("subject").addEventListener = (name, fn) => { handlers[name] = fn; };
+    const page = {
+      $, words, SUBJECTS, DATED, OWN_SUBJECT, defaultSubject, kindKey,
+      document: { createElement: element }, Option: class {},
+      onShow: (name, fn) => { handlers[name] = fn; },
+      chosen: { id: "one", subjects: ["ciencia"] }, chosenLanguage: () => language,
+      kind: "explore", subjectsKept: () => SUBJECTS, detailsOf: "", usingSheet: false,
+      offeredSheet: { id: "sheet", practiceTopic: "1/2 + 1/2" },
+    };
+    runInNewContext(`${source(home, "writeWords")}\n${details}`, page);
+    const show = handlers["a04-details"];
+    const topic = $("topic");
+    show();
+    assert.equal(topic.value, "");
+    assert.equal(topic.placeholder, words("topic_example_ciencia", language));
+    topic.value = "My own topic";
+    const examples = new Set();
+    for (const subject of [...SUBJECTS, "other"]) {
+      $("subject").value = subject;
+      handlers.change();
+      assert.equal(topic.placeholder, words(`topic_example_${subject}`, language));
+      assert.ok(topic.placeholder);
+      examples.add(topic.placeholder);
+      show();
+      assert.equal(topic.value, "My own topic");
+    }
+    assert.equal(examples.size, SUBJECTS.length + 1);
+    page.usingSheet = true;
+    show();
+    assert.equal(topic.value, page.offeredSheet.practiceTopic);
+    assert.equal(topic.placeholder, words("topic_example_matematica", language));
+  }
+});
+
+function login(respond, { address = "family@example.test", shown = "es", entryText = (key) => key } = {}) {
   const fields = new Map();
   const $ = (id) => {
     if (!fields.has(id)) fields.set(id, element());
@@ -41,13 +86,14 @@ function login(respond) {
   $("email-name-field").hidden = true;
   const calls = [], accounts = [], messages = [];
   const page = runInNewContext(`
-    let verifying = false, emailAddress = "family@example.test";
+    let verifying = false, emailAddress = ${JSON.stringify(address)};
+    const TOO_MANY = ${signin.match(/\nconst TOO_MANY = ("[^"]+");/)[1]};
     const codeInput = $("email-code");
     const drawDigits = () => {};
-    const entryText = (key) => key;
-    ${["nameError", "clearCode", "waiting", "verify"].map((name) => source(signin, name)).join("\n")}
-    ({ verify, clearCode })`, {
-    $, codeDigits,
+    ${["nameError", "codeHelp", "clearCode", "waiting", "verify"].map((name) => source(signin, name)).join("\n")}
+    ({ verify, clearCode, forget: () => { emailAddress = ""; } })`, {
+    $, codeDigits, entryText,
+    language: () => shown,
     say: (message) => messages.push(message),
     entered: (account) => accounts.push(account),
     call: async (path, body) => {
@@ -69,13 +115,57 @@ test("a new account is asked for its name only after a valid code, and submits t
   assert.equal(page.$("email-name-field").hidden, false);
   assert.equal(page.$("email-name").focused, true);
   assert.equal(page.accounts.length, 0);
-  assert.deepEqual(page.calls[0].body, { email: "family@example.test", code: "123456" });
+  assert.deepEqual(page.calls[0].body, { email: "family@example.test", code: "123456", language: "es" });
   await page.verify();
   assert.equal(page.calls.length, 1, "an empty name never sends another request");
   page.$("email-name").value = "  Example guardian  ";
   await page.verify();
-  assert.deepEqual(page.calls[1].body, { email: "family@example.test", code: "123456", name: "Example guardian" });
+  assert.deepEqual(page.calls[1].body, { email: "family@example.test", code: "123456", language: "es", name: "Example guardian" });
   assert.equal(page.accounts.length, 1);
+});
+
+test("a code is checked, and its account made, in the language the page shows", async () => {
+  for (const shown of ["es", "en"]) {
+    const page = login(async () => ({ signed_in: true, students: [] }), { shown });
+    page.$("email-code").value = "123456";
+    await page.verify();
+    assert.equal(page.calls[0].path, "api/signin/email/verify");
+    assert.equal(page.calls[0].body.language, shown);
+  }
+  // The other requests that mail a code or can make an account say it too.
+  assert.match(signin, /call\("api\/signin", \{ credential, language: language\(\) \}\)/);
+  assert.equal(signin.match(/call\("api\/signin\/email\/start", \{ email: \w+, language: language\(\) \}\)/g)?.length, 2, "the first code and «Reenviar»");
+});
+
+test("the code screen says which address the code went to, as text, in the page's language", () => {
+  // No space, so the entry's own check lets it through: what a browser would read as markup.
+  const address = "<img/src=x/onerror=alert(1)>&amp;@example.test";
+  for (const shown of ["es", "en"]) {
+    const page = login(async () => ({}), { address, shown, entryText: (key, values) => wordsIn(shown, `entry.${key}`, values) });
+    const help = page.$("code-help");
+    page.clearCode();
+    assert.equal(help.textContent, wordsIn(shown, "entry.code_help_to", { email: address }));
+    assert.ok(help.textContent.includes(address), "the address as it was typed, every character");
+    // Written as text: the fake element has nothing else to write to, and the page never sets markup here.
+    assert.deepEqual(help.children, []);
+    assert.equal("innerHTML" in help, false);
+    // With no address (the person asked to try another), the line is the plain one.
+    page.forget();
+    page.clearCode();
+    assert.equal(help.textContent, wordsIn(shown, "entry.code_help"));
+  }
+  assert.equal(wordsIn("es", "entry.code_help_to", { email: "ana@example.test" }), "Lo enviamos a ana@example.test y llega en un minuto. Puedes pegarlo.");
+  assert.equal(wordsIn("en", "entry.code_help_to", { email: "ana@example.test" }), "We sent it to ana@example.test and it should arrive within a minute. You can paste it.");
+  // A "$" or a brace in an address is written as it is, not read as a place to fill.
+  assert.ok(wordsIn("en", "entry.code_help_to", { email: "a$&{email}@example.test" }).includes("a$&{email}@example.test"));
+  assert.doesNotMatch(signin, /innerHTML|outerHTML|insertAdjacentHTML/);
+  // An address has no spaces: the line breaks inside a long one, so the page keeps to a phone's width.
+  // The rule is the stylesheet's, for the code screen's line and for P14's «Lo enviamos a …».
+  assert.doesNotMatch(signin, /overflowWrap/);
+  assert.match(css, /\n\.entry \.question-help \{[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /\n\.sent-to \{[^}]*overflow-wrap: anywhere;/);
+  // A language picked on the code screen says the line again, with the address.
+  assert.match(signin, /\$\("code-help"\)\.textContent = \$\("email-name-field"\)\.hidden \? codeHelp\(\) : entryText\("name_help"\);/);
 });
 
 test("a returning account enters without a name, while an incorrect or expired code never enters", async () => {
@@ -128,11 +218,13 @@ function entry(respond) {
   const page = runInNewContext(`
     let emailAddress = "";
     const EMAIL = ${signin.match(/\nconst EMAIL = (\/.+\/);/)[1]};
+    const TOO_MANY = ${signin.match(/\nconst TOO_MANY = ("[^"]+");/)[1]};
     const entryText = (key) => key;
     const clearCode = () => {};
     ${["emailError", "startEmail"].map((name) => source(signin, name)).join("\n")}
     ({ startEmail, address: () => emailAddress })`, {
     $,
+    language: () => "en",
     say: (message) => messages.push(message),
     go: (screen) => screens.push(screen),
     call: async (path, body) => {
@@ -184,9 +276,39 @@ test("an empty email is asked for and a malformed one is said, under the field, 
   await page.send();
   assert.equal(line.hidden, true);
   assert.equal(field.attributes["aria-invalid"], "false");
-  assert.deepEqual(page.calls.at(-1), { path: "api/signin/email/start", body: { email: "family@example.test" } });
+  assert.deepEqual(page.calls.at(-1), { path: "api/signin/email/start", body: { email: "family@example.test", language: "en" } });
   assert.equal(page.address(), "family@example.test");
   assert.deepEqual(page.screens, ["p03"]);
+});
+
+test("a client told to wait by the edge reads that, in its language, and keeps what it typed", async () => {
+  // Asking for a code: said on the entry, which stays, and not as a wrong address.
+  const asking = entry(async () => { throw new Error("too_many_attempts"); });
+  asking.$("email-address").value = "family@example.test";
+  await asking.send();
+  assert.deepEqual(asking.messages.at(-1), "too_many");
+  assert.equal(asking.$("email-error").hidden, true);
+  assert.deepEqual(asking.screens, []);
+  assert.equal(asking.$("email-send").disabled, false, "and the button works again");
+
+  // Trying one: the code was not looked at, so it stays in its boxes for the next try.
+  const trying = login(async () => { throw new Error("too_many_attempts"); });
+  trying.$("email-code").value = "123456";
+  await trying.verify();
+  assert.deepEqual(trying.messages.at(-1), "too_many");
+  assert.equal(trying.$("email-code").value, "123456");
+  assert.equal(trying.accounts.length, 0);
+  assert.equal(trying.$("email-name-field").hidden, true);
+  assert.equal(trying.$("code-continue").disabled, false);
+
+  // «Reenviar» says the same, and anything else is still «no se pudo enviar».
+  assert.match(signin, /\} catch \(error\) \{\s*say\(entryText\(error\.message === TOO_MANY \? "too_many" : "not_sent"\)\);\s*\}/);
+  // The name is the one the edge's Worker answers with.
+  const worker = await readFile(new URL("../../../infra/edge/src/playground.js", import.meta.url), "utf8");
+  assert.match(signin, /\nconst TOO_MANY = "too_many_attempts";/);
+  assert.match(worker, /: "too_many_attempts";/);
+  assert.equal(wordsIn("es", "entry.too_many"), "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.");
+  assert.equal(wordsIn("en", "entry.too_many"), "Too many attempts in a row. Wait a minute and try again.");
 });
 
 /** A row of the card as the script handles it: its attributes, its tag, and whether it shows. */
@@ -306,7 +428,7 @@ test("every word of the entry exists in Spanish and in English, under the same k
   }
   // And the script asks for no key that is not there.
   for (const [, key] of signin.matchAll(/entryText\("(\w+)"/g)) assert.ok(key in WORDS.es, key);
-  assert.match(signin, /\nconst entryText = \(key\) => t\(`entry\.\$\{key\}`\);/);
+  assert.match(signin, /\nconst entryText = \(key, values\) => t\(`entry\.\$\{key\}`, values\);/);
 });
 
 /** The four screens of the entry as the page has them: p01, p03, p14 and p15. */

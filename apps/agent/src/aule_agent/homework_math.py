@@ -53,6 +53,10 @@ _SPANISH_GLYPHS = {
 }
 
 
+# The provider can mix the Latin-2 lead byte with a Windows-1252 tail in one word.
+_SPANISH_GLYPHS.update({"Ă" + glyph.encode()[1:].decode("cp1252"): glyph for glyph in "áéíóúüñ"})
+
+
 def _readable_hint(hint: str, language: str) -> str:
     if language == "es":
         for broken, glyph in _SPANISH_GLYPHS.items():
@@ -110,6 +114,8 @@ _CONFIRMATION = re.compile(
     re.I,
 )
 _REMAINDER = re.compile(r"\b(?P<qualifier>(?:creo que|pienso que|ahora) )?me quedan?\s+", re.I)
+# A pause after "no" distinguishes a revision from excluding an amount ("seis, no cinco").
+_SELF_CORRECTION = re.compile(r"[.,…;:]+\s*no\s*[,.:…]+\s*", re.I)
 _HOLDING = re.compile(r"(?:al principio |antes |yo )?(?:tengo|tenía|empecé con)\s+(.+)", re.I)
 _LOSS = re.compile(
     r"\b(?:(?:hoy|luego|después|entonces)[ ,]+)?(?:yo )?(?:les? )?"
@@ -117,10 +123,10 @@ _LOSS = re.compile(
     r"he (?:regalado|dado|perdido|gastado|vendido|quitado|sacado))\s+",
     re.I,
 )
-_CLAUSE_BREAK = re.compile(r"[.;!?]|\s+(?:y|pero|luego|después|entonces)\s+", re.I)
+_CLAUSE_BREAK = re.compile(r"[.;!?]|\s+(?:y|pero|luego|después|entonces|and|but|then)\s+", re.I)
 
 
-def _counted_object(text: str) -> tuple[str, str] | None:
+def _counted_object(text: str, language: str = "es") -> tuple[str, str] | None:
     """An integer in digits or words, optionally followed by its counted noun."""
     text = text.strip()
     head, _, tail = text.rpartition(" ")
@@ -129,7 +135,7 @@ def _counted_object(text: str) -> tuple[str, str] | None:
             continue
         if amount.isascii() and amount.isdecimal():
             return amount, noun
-        value = answers.spoken_integer(amount, "es")
+        value = answers.spoken_integer(amount, language)
         if value is not None:
             return str(value), noun
     return None
@@ -154,7 +160,19 @@ def _remainder_amount(claim: str, qualifier: str | None) -> tuple[str, str] | No
         or _PROPOSAL.search(claim)
     ):
         return None
-    return _counted_object(re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)[0])
+    explanation = re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)
+    if len(explanation) == 2 and _SELF_CORRECTION.search(explanation[1]):
+        return None  # The revision could refer to a step in the explanation.
+    correction = _SELF_CORRECTION.split(explanation[0], maxsplit=1)
+    original = _counted_object(correction[0])
+    if len(correction) == 1 or original is None:
+        return original
+    revised = _counted_object(correction[1])
+    if revised is None or (
+        original[1] and revised[1] and not _same_object(original[1], revised[1])
+    ):
+        return None
+    return revised[0], revised[1] or original[1]
 
 
 def _has_remainder_claim(words: str) -> bool:
@@ -252,15 +270,134 @@ def _spoken_remainder(words: str, previous: list[str]) -> Proposal | None:
     return Proposal(f"{source}. {question}", number) if source else None
 
 
+# A problem read from homework speaks of the person in it: "le quedan",
+# "quedan", "she has ... left". As with the learner's own remainder, the amount
+# is a proposal only with "creo que" or "I think", or a closing check, and only
+# for a story whose two clauses give quantities of the thing asked about.
+_THEIR_REMAINDER = {
+    "es": re.compile(
+        r"\b(?P<qualifier>(?:yo )?(?:creo|pienso) que )?(?:(?:le|les|nos) )?(?<!\bme )quedan?\s+"
+        r"(?P<amount>[^.,;:!?¿¡]+?)(?=\s+porque\b|\s*(?:[.,;:!?¿¡]|$))",
+        re.I,
+    ),
+    "en": re.compile(
+        r"\b(?P<qualifier>i (?:think|believe) (?:that )?)?(?:s?he|they|it|there)"
+        r"(?:\s+(?:has|have|is|are)|['’]s)\s+(?P<amount>[^.,;:!?]+?)\s+left\b",
+        re.I,
+    ),
+}
+_CHECK = {"es": _CONFIRMATION.pattern, "en": r"(?:is (?:that|this|it) )?(?:right|correct)"}
+_DOUBTED = re.compile(r"\b(?:no|not|n['’]t)(?:\s+(?:creo|pienso|think|believe))?$", re.I)
+# "3/4 de una pizza", "8 canicas", "5/8 of the cake": how a quantity names what it counts.
+_OF = {"es": r"(?:de|del)\s+", "en": r"of\s+"}
+_ARTICLE = {"es": r"(?:(?:la|el|las|los|una|un|unas|unos)\s+)?", "en": r"(?:(?:the|an|a)\s+)?"}
+# Words that follow a number without being what it counts.
+_NOT_COUNTED = frozenset(
+    "más mas menos veces para por con sin que como pero and more less times than with for".split()
+)
+
+
+def _their_amount(amount: str, language: str) -> tuple[str, str] | None:
+    """A fraction or a whole number, in digits or words, and what it counts."""
+    of = re.fullmatch(
+        rf"(?P<number>.+?)(?:\s+{_OF[language]}{_ARTICLE[language]}(?P<noun>[^\W\d_]+))?",
+        amount.strip(),
+        re.I,
+    )
+    part = answers.brief_fraction(of["number"], language) if of else None
+    if of is None or part is None or part.denominator == 1:
+        return _counted_object(amount, language)
+    said = "".join(of["number"].split())
+    return said if said[0].isdigit() else f"{part.numerator}/{part.denominator}", of["noun"] or ""
+
+
+def _their_claim(words: str, language: str) -> tuple[str, str, str] | None:
+    """What comes before a proposed remainder, its amount and what it counts;
+    None when ``words`` propose none, or more than one."""
+    pattern = _THEIR_REMAINDER[language]
+    found = list(pattern.finditer(words))
+    claim = next((one for one in found if one["qualifier"]), found[-1] if found else None)
+    if claim is None:
+        return None
+    rest = words[claim.end() :].strip(" ¿?¡!.,")
+    check = re.search(r"(?:^|[\s.,¿!?])(?:" + _CHECK[language] + r")$", rest, re.I)
+    if not (claim["qualifier"] or check):
+        return None
+    if check:
+        rest = rest[: check.start()].strip(" ¿?¡!.,")
+    givens = words[: claim.start()].strip(" ,;:.")
+    # Only a reason may follow, and neither it nor the story holds another answer.
+    if (
+        (rest and not re.match(r"(?:porque|because)\b", rest, re.I))
+        or re.search(r"\b(?:o|u|or)\b", f"{claim['amount']} {rest}", re.I)
+        or pattern.search(rest)
+        or _PROPOSAL.search(rest)
+        or _PROPOSAL.search(givens)
+        or _DOUBTED.search(givens)
+        or any(one["qualifier"] for one in pattern.finditer(givens))
+    ):
+        return None
+    counted = _their_amount(claim["amount"], language)
+    return (givens, *counted) if counted else None
+
+
+def _their_remainder(words: str, previous: list[str], language: str) -> Proposal | None:
+    # A standalone check refers only to the claim just before it.
+    clean = words.strip(" ¿?¡!.,")
+    if re.fullmatch(_CHECK[language], clean, re.I) and previous:
+        words, previous = f"{previous[-1]}. {clean}", previous[:-1]
+    claim = _their_claim(words, language)
+    if claim is None:
+        return None
+    story, number, noun = claim
+    # A retry repeats the claim without the story: it is the one before the
+    # earlier tries, unless something else was said in between.
+    for prior in reversed(previous):
+        if story:
+            break
+        if re.fullmatch(_CHECK[language], prior.strip(" ¿?¡!.,"), re.I):
+            continue
+        earlier = _their_claim(prior, language)
+        if earlier is None and (
+            any(
+                _their_amount(one["amount"], language)
+                for one in _THEIR_REMAINDER[language].finditer(prior)
+            )
+            or _PROPOSAL.search(prior)
+            or (language == "es" and _has_remainder_claim(prior))
+        ):
+            return None  # A guess said as a fact cannot become a given.
+        if earlier and noun and earlier[2] and not _same_object(noun, earlier[2]):
+            return None
+        story, noun = (earlier[0], noun or earlier[2]) if earlier else (prior.strip(" ,;:."), noun)
+    if not noun:
+        # "3/4 de una pizza": the story's first quantity says what is counted.
+        named = re.search(
+            rf"\d\s+(?:{_OF[language]})?{_ARTICLE[language]}(?P<noun>[^\W\d_]{{3,}})", story, re.I
+        )
+        noun = named["noun"] if named and named["noun"].lower() not in _NOT_COUNTED else ""
+    if not noun or _remainder_source(story, [], noun) is None:
+        return None
+    asked = (
+        f"¿Qué cantidad de {noun} queda?" if language == "es" else f"What amount of {noun} is left?"
+    )
+    return Proposal(story if "?" in story else f"{story}. {asked}", number)
+
+
 def proposal(words: str, previous: list[str], language: str = "es") -> Proposal | None:
     if language == "es":
         remainder = _spoken_remainder(words, previous)
         if remainder is not None:
             return remainder
+    remainder = _their_remainder(words, previous, language)
+    if remainder is not None:
+        return remainder
     found = _PROPOSAL.search(words)
     if found is None or _PROPOSAL.search(words, found.end()):
         return None
     tail = words[found.end() :]
+    if language == "es" and _SELF_CORRECTION.search(tail):
+        return None  # This explicit answer was revised; never grade the discarded number.
     alternative = re.search(r"\b(?:o(?: es)?|or(?: is it)?)\s+(.+)", tail, re.I)
     explains_answer = found["explanation"] is not None
     if explains_answer:

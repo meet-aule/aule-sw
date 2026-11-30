@@ -43,6 +43,12 @@ pub struct Config {
     pub admin_passkeys: AdminPasskeys,
     /// Temporarily allow free sessions without plan quotas or trial expiry.
     pub free_access: bool,
+    /// How many sessions may be open at once across the service; none is no
+    /// ceiling. The operator's own sessions are never refused (`plans::hold`).
+    pub max_open_sessions: Option<u32>,
+    /// How many sessions a family may open in a day while access is free;
+    /// none is no ceiling.
+    pub free_sessions_per_day: Option<u32>,
     /// Payments are unavailable until the complete server-side configuration exists.
     pub payments: Option<Payments>,
     /// GitHub's OAuth app, Meta's app and Apple's Services ID for sign-in.
@@ -234,6 +240,11 @@ impl Config {
         let break_every_minutes = whole("AULE_BREAK_EVERY_MINUTES", 30, 5, 120);
         let transcript_hours = whole("AULE_TRANSCRIPT_HOURS", 24, 1, 24);
         let engine_homework = whole("AULE_ENGINE_HOMEWORK", 0, 0, 1) as u8;
+        // Left out, neither ceiling exists: a ceiling of none is not written as 0.
+        let max_open_sessions =
+            get("AULE_MAX_OPEN_SESSIONS").map(|_| whole("AULE_MAX_OPEN_SESSIONS", 1, 1, 10_000));
+        let free_sessions_per_day =
+            get("AULE_FREE_SESSIONS_PER_DAY").map(|_| whole("AULE_FREE_SESSIONS_PER_DAY", 1, 1, 1_000));
         let free_access = match get("AULE_FREE_ACCESS") {
             None | Some("0") => false,
             Some("1") => true,
@@ -558,6 +569,8 @@ impl Config {
             admin_emails,
             admin_passkeys,
             free_access,
+            max_open_sessions,
+            free_sessions_per_day,
             payments,
             github,
             meta,
@@ -606,6 +619,7 @@ mod tests {
         assert!(config.github.is_none() && config.meta.is_none() && config.apple.is_none());
         assert!(config.admin_emails.is_empty());
         assert!(!config.free_access);
+        assert_eq!((config.max_open_sessions, config.free_sessions_per_day), (None, None));
         assert_eq!(config.engine_homework, 0);
 
         let mut env = complete();
@@ -623,6 +637,31 @@ mod tests {
         env.insert("AULE_ADMIN_EMAILS".into(), "admin@example.org; nobody".into());
         assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_ADMIN_EMAILS"));
         assert_eq!(config.timezone_offset_minutes, -300);
+    }
+
+    #[test]
+    fn a_ceiling_on_sessions_exists_only_when_it_is_set() {
+        let mut env = complete();
+        env.insert("AULE_MAX_OPEN_SESSIONS".into(), "9".into());
+        env.insert("AULE_FREE_SESSIONS_PER_DAY".into(), "6".into());
+        let config = Config::from_map(&env).unwrap();
+        assert_eq!((config.max_open_sessions, config.free_sessions_per_day), (Some(9), Some(6)));
+        // No ceiling is the setting left out, never a 0 that refuses everyone.
+        for (name, odd) in [
+            ("AULE_MAX_OPEN_SESSIONS", "0"),
+            ("AULE_MAX_OPEN_SESSIONS", "-1"),
+            ("AULE_MAX_OPEN_SESSIONS", "many"),
+            ("AULE_FREE_SESSIONS_PER_DAY", "0"),
+            ("AULE_FREE_SESSIONS_PER_DAY", "1001"),
+        ] {
+            let mut env = complete();
+            env.insert(name.into(), odd.into());
+            let message = Config::from_map(&env).unwrap_err().to_string();
+            assert!(
+                message.contains(&format!("{name} must be a whole number from 1 to")),
+                "{odd}: {message}"
+            );
+        }
     }
 
     #[test]

@@ -109,7 +109,7 @@ test("signing in with Google hands the code to the platform, and then the cookie
   const cookies = response.headers.getSetCookie();
   assert.match(cookies[0] ?? "", new RegExp(`^aule_guardian=${TOKEN};`));
   assert.equal(cookies[1], CLEARED);
-  assert.deepEqual(asked, [{ path: "/v1/auth/google", body: { credential: "good", source: "cesar" } }]);
+  assert.deepEqual(asked, [{ path: "/v1/auth/google", body: { credential: "good", language: "es", source: "cesar" } }]);
 });
 
 test("a code the server did not write is not passed on", async () => {
@@ -121,7 +121,7 @@ test("a code the server did not write is not passed on", async () => {
   }
   assert.deepEqual(
     asked.map((call) => call.body),
-    Array.from({ length: 3 }, () => ({ credential: "good" })),
+    Array.from({ length: 3 }, () => ({ credential: "good", language: "es" })),
   );
 });
 

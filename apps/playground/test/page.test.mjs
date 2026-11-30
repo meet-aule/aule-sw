@@ -103,7 +103,8 @@ test("no inline script and no style attribute in the page, so the policy stays s
   assert.doesNotMatch(html, /\son[a-z]+="/, "no inline handlers");
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   // The language first: it is settled, and the markup written in it, before any other script draws a word.
-  assert.deepEqual(loaded, ["language.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "wobnimo.js", "app.js"]);
+  // The face's engine last: the session's script asks first whether this browser can draw a face (face.test.mjs).
+  assert.deepEqual(loaded, ["language.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "app.js", "wobnimo.js"]);
 });
 
 test("the page's own modules import each other without a cycle, as the plan draws them", () => {
@@ -446,6 +447,42 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
     const privacy = page.match(/<section id="(?:privacidad|privacy)"[\s\S]*?<p>([\s\S]*?)<\/p>/)?.[1] ?? "";
     assert.equal(text(privacy).trim().split(/[.;:]\s+(?=[A-ZÁÉÍÓÚ])/).length, 2, lang);
     assert.match(privacy, /legal\/privacy/, lang);
+  }
+});
+
+test("a full service is said on the lobby, which stays as it is; a used free day is said as the plan's limits are, with no charge implied", () => {
+  const app = scripts["app.js"];
+  const start = bodyOf(app, "startSession");
+  // Said on A05, in the session's language, and nothing else is done: the lobby is not left (joinFailed
+  // goes back to the home), the preview is not stopped, and what was chosen for the session is untouched.
+  assert.match(start, /if \(body\.error === "service_full"\) \{\s*if \(!signal\.aborted\) showMessage\(recoveryText\("service_full"\), "error", sessionLanguage\(\)\);\s*return;\s*\}/);
+  const full = start.indexOf('body.error === "service_full"');
+  assert.ok(full !== -1 && full < start.indexOf("throw new Error(startError(body)"), "before the errors that go back to the home");
+  assert.ok(full < start.indexOf("stopPreview()"), "before the microphone's preview is given up");
+  assert.ok(full > start.indexOf('fetch("api/session"'), "it is the answer to the request to start");
+  // The same button sends the same request: the lobby's action clears the line and frees its buttons when it ends.
+  const lobby = bodyOf(app, "runLobbyAction");
+  assert.match(lobby, /showMessage\(""\);/);
+  assert.match(lobby, /finally \{\s*if \(shown === lobbyShown\) \{\s*joiningLobby = false;/);
+
+  // Its words: what is so, and when to try again, in one calm sentence a language (session-messages.test.mjs holds every such line to that).
+  assert.equal(es.recovery.service_full, "Aule está lleno en este momento; prueba otra vez en unos minutos.");
+  assert.equal(en.recovery.service_full, "Aule is full right now; try again in a few minutes.");
+  for (const words of [es, en]) assert.notEqual(words.recovery.service_full, words.recovery.failed);
+
+  // A family's free day used up: one of the plan's reasons, said by the same rule as the others.
+  assert.match(app, /const PLAN_LIMITS = \["trial_day_used", "week_used", "trial_over", "free_day_used"\];/);
+  assert.equal(es.plan.limit_free_day_used, "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.");
+  assert.equal(en.plan.limit_free_day_used, "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.");
+  for (const [language, words] of [["es", es], ["en", en]]) {
+    const line = words.plan.limit_free_day_used;
+    // Kind, for a parent, and nothing that reads as a bill: no price, plan, trial or payment, and no number of sessions.
+    assert.doesNotMatch(line, /S\/|\d|plan|prueba|trial|pag|pay|cobr|charg|suscri|subscri|[!¡]/i, language);
+    assert.match(line, language === "es" ? /mañana/ : /tomorrow/, language);
+    assert.match(line, language === "es" ? /sin costo/ : /no cost/, language);
+    // The home's own line for free access promises what stays true with a ceiling a day: that it costs nothing.
+    assert.doesNotMatch(words.plan.free, /sin límite|unlimited|ilimitad|\d/i, language);
+    assert.match(words.plan.free, language === "es" ? /no tienen costo/ : /cost nothing/, language);
   }
 });
 
@@ -1505,11 +1542,14 @@ test("the stage gives a drawing and the camera the room they need, and the camer
   const [, video] = rule(".camera-view video") ?? [];
   assert.match(video ?? "", /object-fit: contain;/);
   // The face's height is --stage; on one column a drawing takes the full width at 800 × 480's
-  // shape, with its band, and the camera what the screen leaves above «Listo» and the shelf.
+  // shape, with its band (up to 36 % of a tall screen), and the camera what the screen leaves above
+  // «Listo» and the shelf. Neither is made smaller for what comes after it: the page scrolls.
   assert.match(rule(".stage")?.[1] ?? "", /height: var\(--stage\);/);
   const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
-  assert.match(one, /\.stage\[data-shows="drawing"\] \{\s*height: max\(var\(--stage\), calc\(\(100vw - 36px\) \* 0\.6 \+ 68px\)\);/);
-  assert.match(one, /\.stage\[data-shows="camera"\] \{\s*height: max\(var\(--stage\), min\(calc\(100vw \+ 32px\), calc\(100vh - 318px\), 560px\)\);/);
+  assert.match(one, /\.work > \.stage\[data-shows="drawing"\] \{\s*flex: none;\s*height: min\(calc\(\(100vw - 36px\) \* 0\.6 \+ 68px\), max\(240px, 36vh\)\);/);
+  assert.match(one, /\.work > \.stage\[data-shows="camera"\] \{\s*flex: none;\s*height: clamp\(180px, min\(calc\(100vw \+ 32px\), calc\(100vh - 318px - var\(--route-room, 0px\) - var\(--controls-room, 0px\)\)\), 560px\);/);
+  assert.match(one, /:has\(#route:not\(\[hidden\]\)\) \{\s*--route-room: 33px;/);
+  assert.match(one, /:has\(#board-controls:not\(\[hidden\]\)\) \{\s*--controls-room: 60px;/);
   // On a short screen from 560 px the stage leaves room for what shows over and under it: A16's
   // lines with the face, an engine's route and the camera's line.
   const short = block("(min-width: 560px) and (max-width: 900px) and (max-height: 639px)");
@@ -1517,9 +1557,9 @@ test("the stage gives a drawing and the camera the room they need, and the camer
   assert.match(short, /:has\(\.session-intro:not\(:empty\)\):has\(\.stage\[data-shows="face"\]\) \{\s*--intro-room: 72px;/);
   assert.match(short, /:has\(#route:not\(\[hidden\]\)\) \{\s*--route-room: 29px;/);
   assert.match(short, /:has\(\.camera-aim:not\(:empty\)\) \{\s*--aim-room: 16px;/);
-  // Under 901 px A16's lines step aside while a drawing or the camera shows: out of sight, not
-  // out of the tree, since the first is a status.
-  const aside = block("(max-width: 900px)");
+  // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
+  // camera shows: out of sight, not out of the tree, since the first is a status.
+  const aside = block("(max-width: 900px), (max-height: 900px)");
   assert.match(aside, /:has\(\.stage:not\(\[data-shows="face"\]\)\) \.session-intro:not\(:empty\) \{[^}]*clip: rect\(0 0 0 0\);/);
   const [, lines] = aside.match(/\.session-intro:not\(:empty\) \{([^}]*)\}/) ?? [];
   assert.ok(lines);
@@ -1530,7 +1570,7 @@ test("the stage gives a drawing and the camera the room they need, and the camer
   assert.ok(rule(".session-message:not(:has(> :not([hidden])))"));
 });
 
-test("the session is the screen's height and never scrolls: the conversation and a card scroll in their own boxes, and the stage is whole (D30)", () => {
+test("the session is the screen's height: what does not fit scrolls as one page under the bar, the conversation in its own box, and a card is never cut (D30)", () => {
   const session = sessionHtml();
   const at = (text) => session.indexOf(text);
   // The top bar, then a body with the lines over the stage and the main part: the stage's column and the talk's.
@@ -1550,28 +1590,91 @@ test("the session is the screen's height and never scrolls: the conversation and
       .filter(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === selector)
       .map(([, body]) => body)
       .join("\n");
-  // The screen's height, in two rows: the bar, and a body that takes the rest.
+  const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
+  const block = (query) => media.filter(([found]) => found === query).map(([, body]) => body).join("\n");
+  // The screen's height, in two rows: the bar, and a body that takes the rest. The bar and the
+  // lines under it are outside what scrolls, so «Terminar», the clock and a message stay in sight.
   const screen = rule('.screen[data-screen="session"]');
   assert.match(screen, /grid-template-rows: auto minmax\(0, 1fr\);/);
   assert.match(screen, /height: 100vh;\s*height: 100dvh;/);
   assert.match(rule(".session-body"), /display: flex;\s*flex-direction: column;[\s\S]*min-height: 0;/);
-  // One column: the parts share one column's height, so none runs over another.
+  assert.doesNotMatch(rule(".session-body"), /overflow/);
   assert.match(rule(".session-main"), /display: flex;\s*flex: 1 1 0;\s*flex-direction: column;/);
   assert.match(rule(".work,\n.talking"), /display: contents;/);
-  // The conversation takes what is left and scrolls in its own box, at every size; nothing pins it
-  // to a share of a page that scrolls, nor sticks a column to one.
+  // The conversation scrolls in its own box, at every size; nothing pins it to a share of the
+  // screen, nor sticks a part of the page over another.
   assert.match(rule(".talking #transcript"), /flex: 1 1 0;[\s\S]*overflow-y: auto;/);
   assert.doesNotMatch(css, /max-height: 50vh|position: sticky/);
-  // Short of room the stage gives up its own first, down to what Aule's face needs; then a card scrolls in its own box.
-  assert.match(rule(".work > .stage"), /flex: 0 20 auto;\s*min-height: min\(var\(--stage\), calc\(var\(--face\) \+ 72px\)\);/);
-  assert.match(rule(".work > .card"), /flex: 0 1 auto;\s*min-height: 0;\s*overflow-y: auto;/);
-  // While the child aims the camera it gives up nothing from 901 px; under that the card waits and the camera may shrink (D31).
-  assert.match(rule('.work > .stage[data-shows="camera"]'), /flex-shrink: 0;[\s\S]*flex-shrink: 20;\s*min-height: min\(var\(--stage\), 180px\);/);
-  // Under 901 px a card takes the room (Aule's face in its band) and A16's lines step aside for it.
-  const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
-  const narrow = media.filter(([query]) => query === "(max-width: 900px)").map(([, body]) => body).join("\n");
-  assert.match(narrow, /:has\(#card:not\(\[hidden\]\)\) \.session-intro:not\(:empty\),/);
+  // A card is always whole: it neither shrinks nor scrolls in a box of its own.
+  const [, card] = rules(css).find(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".work > .card") ?? [];
+  assert.match(card ?? "", /^\s*flex: none;\s*$/);
+  assert.doesNotMatch(css, /\.card \{[^}]*overflow/);
+  // One column: the stage, the card and the conversation are one page, which scrolls between the
+  // bar and the talk button. The conversation is at least 240 px of it and takes what is left;
+  // Aule's face starts small and takes most of what the conversation leaves, up to --stage.
+  const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
+  assert.match(one, /\.session-main \{[^}]*overflow-y: auto;[^}]*scroll-padding-block: 8px;/);
+  assert.match(one, /\.session-chat \{\s*flex: 1 0 240px;\s*min-height: 0;/);
+  assert.match(one, /\.work > \.stage \{\s*flex: 20 0 136px;\s*height: auto;\s*min-height: 0;\s*max-height: var\(--stage\);/);
+  assert.doesNotMatch(one, /#transcript \{[^}]*min-height/, "nothing holds the conversation's list taller than its box");
+  // With held turns the talk button is fixed under the page, which ends above it.
+  assert.match(one, /main\.push-to-talk \.talk \{\s*position: fixed;/);
+  assert.match(one, /main\.push-to-talk \.screen\[data-screen="session"\] \{\s*padding-bottom: 128px;/);
+  // On a short phone it is fixed too, only smaller: it is never at the end of what scrolls.
+  const shortPhone = block("(max-width: 559px) and (max-height: 700px)");
+  assert.match(shortPhone, /main\.push-to-talk \.talk \{[^}]*min-height: 48px;/);
+  assert.doesNotMatch(shortPhone, /position: (static|relative)|overflow/);
+  // Two columns: the stage's column scrolls as one when it must, beside a talk that stays. Short of
+  // room the stage gives up its own first, down to a small face or a drawing with its band.
+  const two = block("(min-width: 901px), (min-width: 560px) and (max-width: 900px) and (max-height: 639px)");
+  assert.match(two, /\.work \{[^}]*overflow-y: auto;[^}]*scroll-padding-block: 8px;/);
+  assert.doesNotMatch(two, /\.talking \{[^}]*overflow/);
+  assert.match(rule(".work > .stage"), /flex: 0 20 auto;\s*min-height: min\(var\(--stage\), 136px\);/);
+  assert.match(rule('.work > .stage[data-shows="drawing"]'), /min-height: min\(var\(--stage\), 200px\);/);
+  // Aule's face follows its stage: as large as --face, and smaller where the stage is.
+  assert.match(rule(".stage .tutor"), /display: flex;\s*flex-direction: column;\s*align-items: center;\s*justify-content: center;/);
+  assert.match(rule(".mascot"), /flex: 0 1 auto;\s*aspect-ratio: 1;\s*height: var\(--face\);\s*min-height: 0;/);
+  // While the child aims the camera it gives up nothing from 901 px; on two columns under that the
+  // card waits and the camera may shrink (D31).
+  assert.match(rule('.work > .stage[data-shows="camera"]'), /flex-shrink: 0;/);
+  assert.match(block("(min-width: 560px) and (max-width: 900px) and (max-height: 639px)"), /\.work > \.stage\[data-shows="camera"\] \{\s*flex-shrink: 20;\s*min-height: min\(var\(--stage\), 180px\);/);
+  // Under 901 px a card takes the room (Aule's face in its band); there and on a screen up to
+  // 900 px tall A16's lines step aside for it.
+  assert.match(block("(max-width: 900px), (max-height: 900px)"), /:has\(#card:not\(\[hidden\]\)\) \.session-intro:not\(:empty\),/);
+  const narrow = block("(max-width: 900px)");
   assert.match(narrow, /:has\(\.stage\[data-shows="camera"\]\) #card \{\s*display: none;/);
+  assert.match(narrow, /:has\(#card:not\(\[hidden\]\)\) \.stage\[data-shows="face"\] \{\s*height: auto;/);
+  // Two columns on a screen up to 900 px tall: the card's two boxes share a row, and «Responder»
+  // one with its note, so a 768 px laptop shows the drawing, the question and its answer at once.
+  const laptop = block("(min-width: 901px) and (max-height: 900px)");
+  assert.match(laptop, /\.card form \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(laptop, /\.card form:has\(#explanation-line:not\(\[hidden\]\)\) > :is\(#answer-line, #explanation-line\),/);
+});
+
+test("where the session scrolls, a new exercise and answers to tap come into sight by themselves, and the conversation follows until the student goes up", () => {
+  const app = scripts["app.js"];
+  // A new exercise: what scrolls goes back to its top, where its drawing and its statement are;
+  // the same one put up again stays where it is read. Never while the student is writing.
+  assert.match(bodyOf(app, "presentCard"), /const another = card\?\.statement !== cardOnScreen\?\.statement;[\s\S]*\$\("explanation-text"\)\.value = "";\s*boardToCard\(card\);\s*\/\/[^\n]*\n\s*if \(another\) showFromTheTop\(\);\s*$/);
+  // A session starts at its top too: a box that scrolls keeps its place while hidden.
+  assert.match(bodyOf(app, "join"), /go\("session"\);\s*\/\/[^\n]*\n\s*showFromTheTop\(\);/);
+  assert.match(bodyOf(app, "showFromTheTop"), /^\s*if \(writing\(\)\) return;\s*for \(const box of document\.querySelectorAll\("\.session-main, \.work"\)\) box\.scrollTop = 0;\s*$/);
+  assert.match(app, /const writing = \(\) => \["INPUT", "TEXTAREA"\]\.includes\(document\.activeElement\?\.tagName\) && document\.activeElement\.value !== "";/);
+  // Answers to tap: the page scrolls as far as they need, once the conversation is at its end,
+  // and only for those that can still be tapped when the frame comes.
+  assert.match(bodyOf(app, "drawChoices"), /followTranscript\(\);\s*showChoices\(\);/);
+  assert.match(bodyOf(app, "showChoices"), /if \(!following \|\| writing\(\)\) return;\s*const offered = choicesNow;\s*requestAnimationFrame\(\(\) => \{\s*if \(offered === choicesNow && offered\.open\) offered\.item\.scrollIntoView\(\{ block: "nearest" \}\);/);
+  // The conversation stops following only when the student goes up in it (a wheel turned up, a
+  // finger drawn down, a key that goes up, its scroll bar held): words that arrive between its
+  // going to the end and the browser saying so are no reason, a tap on an answer in it is none
+  // either, and its box changing height keeps the newest in sight.
+  const [scrolled] = blocks(app, '$("transcript").addEventListener("scroll"');
+  assert.match(scrolled, /if \(list\.scrollHeight - list\.scrollTop - list\.clientHeight < 48\) following = true;\s*else if \(holdingBar \|\| performance\.now\(\) - wentUpAt < WENT_UP_MS\) following = false;\s*\$\("chat-latest"\)\.hidden = following;/);
+  assert.match(app, /\$\("transcript"\)\.addEventListener\("wheel", \(event\) => \{\s*if \(event\.deltaY < 0\) wentUp\(\);\s*\}, \{ passive: true \}\);/);
+  assert.match(app, /\$\("transcript"\)\.addEventListener\("touchmove", \(event\) => \{\s*if \(event\.touches\[0\]\.clientY > touchedAt \+ 4\) wentUp\(\);\s*\}, \{ passive: true \}\);/);
+  assert.match(app, /const UP_KEYS = \["ArrowUp", "PageUp", "Home"\];/);
+  assert.match(app, /\$\("transcript"\)\.addEventListener\("pointerdown", \(event\) => \{\s*holdingBar = event\.target === event\.currentTarget;/);
+  assert.match(app, /new ResizeObserver\(\(\) => followTranscript\(\)\)\.observe\(\$\("transcript"\)\);/);
 });
 
 test("the team's link goes to the team's console, and the page names no other way to it", () => {

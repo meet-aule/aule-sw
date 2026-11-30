@@ -9,6 +9,20 @@ import addFormats from 'ajv-formats';
 const root = new URL('../', import.meta.url);
 const read = (path) => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
 
+test('each Deepgram country maps to one regional speech locale', () => {
+  const regions = read('speech/deepgram-regions.json');
+  const assigned = new Set();
+  for (const [locale, countries] of Object.entries(regions)) {
+    assert.match(locale, /^[a-z]{2}-(?:[A-Z]{2}|[0-9]{3})$/);
+    assert.ok(Array.isArray(countries), locale);
+    for (const country of countries) {
+      assert.match(country, /^[A-Z]{2}$/);
+      assert.ok(!assigned.has(country), `duplicate country ${country}`);
+      assigned.add(country);
+    }
+  }
+});
+
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
 const validateEnvelope = ajv.compile(read('envelope.schema.json'));

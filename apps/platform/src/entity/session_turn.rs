@@ -14,6 +14,11 @@ pub struct Model {
     pub role: String,
     pub content: String,
     pub at: DateTimeUtc,
+    /// What a child's turn states that was verified with exact arithmetic:
+    /// `[{expression, said, right}]`. It holds what the child said, so it
+    /// goes with the turn.
+    #[sea_orm(column_type = "JsonBinary")]
+    pub verified: Option<Json>,
     #[sea_orm(belongs_to, from = "session_id", to = "id", on_delete = "Cascade")]
     pub session: BelongsTo<super::session::Entity>,
 }

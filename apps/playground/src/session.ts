@@ -23,23 +23,32 @@ export type Session = {
 
 export class PlatformError extends Error {
   readonly status: number;
-  constructor(message: string, status = 502) {
+  /** The platform's own name for the error ("service_full", "plan_limit"), when it gave one. */
+  readonly code: string | null;
+  /** How many seconds the platform said to wait (Retry-After), when it said. */
+  readonly retryAfter: number | null;
+  constructor(message: string, status = 502, code: string | null = null, retryAfter: number | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
 // `token` is a signed-in guardian's; without one the call is the team's own.
+// `more`: a header of the playground's own for the platform, beside those every call carries.
 export async function platform(
   settings: Settings,
   path: string,
   body?: unknown,
   token?: string,
   method?: "DELETE" | "PUT",
+  more: Record<string, string> = {},
 ): Promise<unknown> {
   const response = await fetch(`${settings.platform!.url}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
+      ...more,
       Authorization: `Bearer ${token ?? settings.platform!.adminToken}`,
       // Which build of the page asks, for the platform's side of a problem.
       "User-Agent": userAgent(settings.commit),
@@ -48,9 +57,15 @@ export async function platform(
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
-  const answer = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+  const answer = (await response.json().catch(() => ({}))) as { error?: { code?: unknown; message?: string } };
   if (!response.ok) {
-    throw new PlatformError(answer.error?.message ?? `the platform answered ${response.status}`, response.status);
+    const wait = response.headers.get("retry-after");
+    throw new PlatformError(
+      answer.error?.message ?? `the platform answered ${response.status}`,
+      response.status,
+      typeof answer.error?.code === "string" ? answer.error.code : null,
+      wait !== null && /^\d{1,5}$/.test(wait) ? Number(wait) : null,
+    );
   }
   return answer;
 }
@@ -100,26 +115,35 @@ export async function readPlan(settings: Settings, token: string): Promise<Plan>
   }
 }
 
-/** Asks the platform to email a sign-in code. It answers the same whether or not the address has an account. */
-export async function emailCode(settings: Settings, email: string): Promise<void> {
-  await platform(settings, "/v1/auth/start", { email, language: "es" });
+/**
+ * Asks the platform to email a sign-in code, written in `language`: the one the
+ * page shows. It answers the same whether or not the address has an account.
+ * `client` names who asks (access.ts clientName), so the platform can hold one
+ * client to its hour's codes whatever addresses it writes; it reads that name
+ * only beside the operator's token, which this call carries. With null the
+ * request is limited by its address alone.
+ */
+export async function emailCode(settings: Settings, email: string, language: Language, client: string | null = null): Promise<void> {
+  await platform(settings, "/v1/auth/start", { email, language }, undefined, undefined, client ? { "X-Aule-Client": client } : {});
 }
 
 /**
  * Trades an emailed code for a session; a new address needs the guardian's
- * name. `source` is the link a new family came from (signin.ts).
+ * name, and its account keeps `language`, the page's, for what Aule writes to
+ * it later. `source` is the link a new family came from (signin.ts).
  */
 export async function signInWithEmail(
   settings: Settings,
   email: string,
   code: string,
+  language: Language,
   name: string | null,
   source: string | null = null,
 ): Promise<SignedIn> {
   const answer = (await platform(settings, "/v1/auth/verify", {
     email,
     code,
-    language: "es",
+    language,
     ...(name ? { name } : {}),
     ...(source ? { source } : {}),
   })) as { token?: unknown; expires_in_days?: unknown };
@@ -148,9 +172,14 @@ export async function signInWithCode(
 
 export type SignedIn = { token: string; days: number };
 
-/** Trades what Google gave the page for a session of the person it names. */
-export async function signIn(settings: Settings, credential: string, source: string | null = null): Promise<SignedIn> {
-  const answer = (await platform(settings, "/v1/auth/google", { credential, ...(source ? { source } : {}) })) as {
+/** Trades what Google gave the page for a session of the person it names; a new account keeps `language`, the page's. */
+export async function signIn(
+  settings: Settings,
+  credential: string,
+  language: Language,
+  source: string | null = null,
+): Promise<SignedIn> {
+  const answer = (await platform(settings, "/v1/auth/google", { credential, language, ...(source ? { source } : {}) })) as {
     token?: unknown;
     expires_in_days?: unknown;
   };
@@ -225,10 +254,19 @@ export function supervisorView(settings: Settings, sessionId: string): Promise<u
   return platform(settings, `/v1/sessions/${encodeURIComponent(sessionId)}/supervisor`);
 }
 
-export async function createSession(settings: Settings, language: Language): Promise<Session> {
+export type SessionLanguages = { language: Language; speech_locale?: string };
+
+export function sessionLanguages(language: Language, edgeHint: unknown): SessionLanguages {
+  if (typeof edgeHint === "string" && /^([a-z]{2})-(?:[A-Z]{2}|[0-9]{3})$/.exec(edgeHint)?.[1] === language) {
+    return { language, speech_locale: edgeHint };
+  }
+  return { language };
+}
+
+export async function createSession(settings: Settings, languages: SessionLanguages): Promise<Session> {
   if (settings.platform) {
     // The platform creates the session, so the supervisor plans and follows it.
-    const body = { audience: "operator", language, child_id: settings.platform.childId ?? undefined };
+    const body = { audience: "operator", ...languages, child_id: settings.platform.childId ?? undefined };
     return (await platform(settings, "/v1/sessions", body)) as Session;
   }
   const id = randomBytes(9).toString("base64url");
@@ -261,7 +299,7 @@ export async function createSession(settings: Settings, language: Language): Pro
     agents: [
       new RoomAgentDispatch({
         agentName: settings.agentName,
-        metadata: JSON.stringify({ audience: "operator", language }),
+        metadata: JSON.stringify({ audience: "operator", ...languages }),
       }),
     ],
   });

@@ -106,6 +106,14 @@ test("a Google credential the platform accepts signs the person in with a cookie
   assert.ok(!JSON.stringify(body).includes(TOKEN));
 });
 
+test("a Google sign-in says the page's language, which a new account keeps; Spanish for none", async () => {
+  for (const [sent, expected] of [["en", "en"], [undefined, "es"], ["fr", "es"]] as const) {
+    seen.length = 0;
+    assert.equal((await post("signin", { credential: "good", ...(sent === undefined ? {} : { language: sent }) })).status, 200);
+    assert.deepEqual(seen.find((call) => call.path === "/v1/auth/google")?.body, { credential: "good", language: expected });
+  }
+});
+
 test("a credential the platform refuses signs nobody in", async () => {
   const response = await post("signin", { credential: "forged" });
 
@@ -258,4 +266,18 @@ test("the account is erased only with the address typed again, and the cookie go
   assert.deepEqual(await response.json(), { signed_in: false, erased: true });
   assert.match(response.headers.get("set-cookie") ?? "", /^aule_guardian=; Max-Age=0;/);
   assert.deepEqual(seen.at(-1)?.body, { confirm_email: "ana@example.org" });
+});
+
+test("a start the platform refused is not one of the day's sessions, however many are refused", () => {
+  const limit = new DailyLimit(1, () => Date.UTC(2026, 10, 30, 15));
+  const token = "ab".repeat(32);
+  for (let refused = 0; refused < 10; refused += 1) {
+    assert.equal(limit.take(token), true, `attempt ${refused + 1}`);
+    limit.undo(token);
+  }
+  // Nothing to undo is nothing undone: the count never goes below none.
+  limit.undo(token);
+  limit.undo("cd".repeat(32));
+  assert.equal(limit.take(token), true);
+  assert.equal(limit.take(token), false, "the day's one session, once it is opened");
 });

@@ -90,6 +90,113 @@ class EdgeCookiesTests(unittest.TestCase):
         self.assertEqual(len(functions), 1)
 
 
+class EdgeHttpsTests(unittest.TestCase):
+    """apps/playground/test/edge.test.mjs runs these; this keeps them in the
+    files wrangler deploys."""
+
+    @staticmethod
+    def function(source: str, name: str) -> str:
+        start = source.index(f"\nfunction {name}(")
+        return source[start : source.index("\n}\n", start)]
+
+    def sources(self, *names: str) -> dict[str, str]:
+        return {name: (HERE / config(name)["main"]).read_text() for name in names}
+
+    def test_every_forwarding_worker_says_https_only_the_same_way(self) -> None:
+        sources = self.sources(
+            "wrangler.admin.jsonc", "wrangler.livekit.jsonc", "wrangler.playground.jsonc"
+        )
+        functions = {self.function(source, "withTransportSecurity") for source in sources.values()}
+        self.assertEqual(len(functions), 1)
+        (function,) = functions
+        # A year, for the host alone: the zone's other hosts are not committed.
+        self.assertIn('"Strict-Transport-Security", "max-age=31536000"', function)
+        self.assertNotIn("includeSubDomains", function)
+        self.assertNotIn("preload", function)
+        # A WebSocket's answer goes back as it came.
+        self.assertIn("if (response.status === 101) return response;", function)
+        for name, source in sources.items():
+            with self.subTest(name):
+                # Defined, and used.
+                self.assertGreaterEqual(source.count("withTransportSecurity("), 2)
+
+    def test_plain_http_is_answered_at_the_edge(self) -> None:
+        sources = self.sources("wrangler.livekit.jsonc", "wrangler.playground.jsonc")
+        self.assertEqual(len({self.function(source, "toHttps") for source in sources.values()}), 1)
+        for name, source in sources.items():
+            with self.subTest(name):
+                self.assertIn('if (url.protocol !== "https:")', source)
+                self.assertIn("toHttps(url)", source)
+                self.assertIn("status: 301", self.function(source, "toHttps"))
+        # The updater and the console refuse plain http themselves, with no redirect.
+        ota = (HERE / "src" / "ota.js").read_text()
+        self.assertIn('if (url.protocol !== "https:") return json(426', ota)
+        self.assertIn('"Strict-Transport-Security": "max-age=31536000"', ota)
+
+
+class EdgeTunnelTests(unittest.TestCase):
+    """The page's, the console's and LiveKit's Workers reach the server through
+    the Cloudflare Tunnel that runs there (a Workers VPC service bound as
+    ORIGIN) and by no other way; apps/playground/test/edge.test.mjs runs them."""
+
+    # Each Worker's service, and the port it leads to on the server itself.
+    SERVICES = {
+        "wrangler.playground.jsonc": ("01a22d16-9160-7431-b11e-d180427bcbcf", 8090),
+        "wrangler.admin.jsonc": ("01a22d1b-3fe9-7600-aff3-534ae67cc77b", 8092),
+        # LiveKit's requests are sockets too, and go as Requests of their own.
+        "wrangler.livekit.jsonc": ("01a22dcb-bb13-7713-8d54-75c118742962", 7880),
+    }
+
+    @staticmethod
+    def to_server(source: str) -> str:
+        start = source.index("\nfunction toServer(")
+        return source[start : source.index("\n}\n", start)]
+
+    def test_every_forwarding_worker_has_the_tunnel_and_no_other_way_to_the_server(self) -> None:
+        for name, (service, port) in self.SERVICES.items():
+            with self.subTest(name):
+                settings = config(name)
+                self.assertEqual(
+                    settings["vpc_services"],
+                    [{"binding": "ORIGIN", "service_id": service, "remote": True}],
+                )
+                source = (HERE / settings["main"]).read_text()
+                # The server's own port, on that machine: no other address is built.
+                self.assertIn(f'const INSIDE = "http://127.0.0.1:{port}";', source)
+                self.assertEqual(source.count("127.0.0.1"), 1)
+                self.assertEqual(source.count("env.ORIGIN.fetch("), 1)
+                # The earlier way, the server's address in plain http, is in neither the code nor its notes.
+                self.assertNotIn("ORIGIN_URL", source)
+                self.assertNotIn("ORIGIN_URL", (HERE / name).read_text())
+                # A Worker deployed without the binding answers for itself.
+                self.assertIn("!env.ORIGIN", source)
+
+    def test_the_page_and_the_console_pass_a_request_on_the_same_way(self) -> None:
+        functions = {
+            self.to_server((HERE / config(name)["main"]).read_text())
+            for name in ("wrangler.playground.jsonc", "wrangler.admin.jsonc")
+        }
+        self.assertEqual(len(functions), 1)
+        (function,) = functions
+        self.assertIn('redirect: "manual"', function)
+        self.assertIn("body: request.body", function)
+        self.assertNotIn("request.url", function)
+
+    def test_livekit_sends_a_request_built_from_the_browsers(self) -> None:
+        source = (HERE / config("wrangler.livekit.jsonc")["main"]).read_text()
+        function = self.to_server(source)
+        # A Request built from the incoming one is what carries a socket's upgrade.
+        self.assertIn("new Request(target.toString(), request)", function)
+        self.assertIn("return env.ORIGIN.fetch(forwarded);", function)
+        # The socket's answer goes back as it came (EdgeHttpsTests holds the function to that).
+        self.assertIn("return withTransportSecurity(await toServer(request, url, env));", source)
+
+    def test_the_updater_reaches_no_server(self) -> None:
+        settings = config("wrangler.ota.jsonc")
+        self.assertNotIn("vpc_services", settings)
+        self.assertNotIn("env.ORIGIN.", (HERE / settings["main"]).read_text())
+
+
 class AdminRoutingTests(unittest.TestCase):
     def test_the_console_has_its_own_address_and_no_other(self) -> None:
         admin = config("wrangler.admin.jsonc")
@@ -105,7 +212,7 @@ class AdminRoutingTests(unittest.TestCase):
         source = (HERE / "src" / "admin.js").read_text()
         self.assertNotIn("Response.redirect", source)
         self.assertIn('redirect: "manual"', source)
-        self.assertIn("env.ORIGIN_URL", source)
+        self.assertIn("env.ORIGIN.fetch(", source)
 
     def test_the_console_worker_proves_itself_and_names_the_client_only_over_https(self) -> None:
         # apps/playground/test/edge.test.mjs runs these; this keeps them in the
@@ -123,6 +230,40 @@ class OtaRoutingTests(unittest.TestCase):
         self.assertIs(ota["assets"]["run_worker_first"], True)
         self.assertIs(ota["workers_dev"], False)
         self.assertIs(ota["preview_urls"], False)
+
+
+class SignInLimitTests(unittest.TestCase):
+    """The page's Worker counts a sign-in's two steps for each client address;
+    apps/playground/test/edge-signin-limit.test.mjs runs them."""
+
+    def test_the_page_worker_has_one_count_for_codes_asked_and_one_for_codes_tried(self) -> None:
+        limits = {limit["name"]: limit for limit in config("wrangler.playground.jsonc")["ratelimits"]}
+        self.assertEqual(sorted(limits), ["SIGNIN", "SIGNIN_CHECK"])
+        # Five codes a minute asked for, ten tried: the bindings count in 10 or 60 seconds.
+        self.assertEqual(limits["SIGNIN"]["simple"], {"limit": 5, "period": 60})
+        self.assertEqual(limits["SIGNIN_CHECK"]["simple"], {"limit": 10, "period": 60})
+        # A namespace is one count: each step has its own, written as a string of digits.
+        namespaces = [limit["namespace_id"] for limit in limits.values()]
+        self.assertEqual(len(set(namespaces)), 2)
+        for namespace in namespaces:
+            self.assertRegex(namespace, r"^[1-9][0-9]*$")
+        source = (HERE / "src" / "playground.js").read_text()
+        for route, binding in (
+            ("/session/api/signin/email/start", "SIGNIN"),
+            ("/session/api/v1/auth/start", "SIGNIN"),
+            ("/session/api/signin/email/verify", "SIGNIN_CHECK"),
+            ("/session/api/v1/auth/verify", "SIGNIN_CHECK"),
+        ):
+            self.assertIn(f'["{route}", "{binding}"]', source)
+        # By the address Cloudflare saw, and the wait a refused client is told is the counting period.
+        self.assertIn('request.headers.get("cf-connecting-ip")', source)
+        self.assertIn("const SIGN_IN_WAIT_SECONDS = 60;", source)
+
+    def test_no_other_worker_counts_sign_ins(self) -> None:
+        # The console keeps its own limits, by the client address its Worker passes on.
+        for name in ("wrangler.admin.jsonc", "wrangler.livekit.jsonc", "wrangler.ota.jsonc"):
+            with self.subTest(name):
+                self.assertNotIn("ratelimits", config(name))
 
 
 if __name__ == "__main__":

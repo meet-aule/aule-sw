@@ -7,7 +7,7 @@ what the student said or what the engine intends to say.
 
 ## Inventory
 
-These are six system-prompt functions, not six blocks concatenated into one call.
+These are eight system-prompt functions, not eight blocks concatenated into one call.
 Model names below are source defaults; environment overrides can change routing.
 
 | Function | Source | Default model | Output contract |
@@ -18,9 +18,12 @@ Model names below are source defaults; environment overrides can change routing.
 | Session review | [supervisor::review](../platform/src/supervisor.rs) | Sonnet 5.5 | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
 | Tutor reply second reading | [opinion.QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `SAFE` or `UNSAFE` |
 | Student input second reading | [opinion.HEARD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN` |
+| Harm told, in words the physical-safety gate would stop or its filter marks, or that moderation takes for talk of abuse | [opinion.TOLD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `TOLD` or `OTHER`; unsure is `OTHER` |
+| Everyday words moderation took for talk of abuse | [opinion.MISREAD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN`; unsure is `CONCERN` |
 
-There is also an English structured question for [physical safety](src/aule_agent/physical_safety.py)
-sent to TypeSafe Jev, and two English experiment prompts: the
+There are also two English structured questions for [physical safety](src/aule_agent/physical_safety.py)
+sent to TypeSafe Jev in one request, the gate's own and the filter that marks a turn for a
+reading (`TOLD_FILTER`), and two English experiment prompts: the
 [pedagogy judge](evals/pedagogy/evaluate.py) and [candidate proposer](evals/pedagogy/autonomous.py).
 OpenAI moderation uses a classifier endpoint, without an authored system prompt.
 Do not translate classifier labels, JSON keys, enums or tool identifiers.
@@ -40,7 +43,12 @@ in order, are:
 6. Current [session engine rules](../../engine/crates/aule-core/src/conversacion.rs),
    when the engine permits conversation. Those restrictions govern the current
    stage: for example, screening permits vocabulary clarification but no solving
-   hints, and the engine owns its exercise and grading.
+   hints, and the engine owns its exercise and grading. After them, and only from
+   the moment a caring line was said in the session (to a child who may be hurting
+   themselves, or telling that someone harms them): one note that something serious
+   was said and answered outside this conversation, and that the tutor does not ask
+   about it, laugh about it or call it a joke (`safety.AFTER_A_CARING_LINE`). It
+   stays until the session ends.
 7. When the session requests the progressive board, the screen policy permits one visual step per
    learner turn. The current turn's notes describe the screen's acknowledged
    drawing, tutor mark and selected part. Diagram notes include validated
@@ -61,6 +69,13 @@ turn has passed every input gate. The check is not a block of the prompt: it
 joins the conversation after the student's message as the model's own
 `check_answer` call and its output, so the language rule stays the last
 instruction.
+
+With no exercise open, or while the tutor is off the one that is, what the
+student states of their own arithmetic is verified in code the same way
+([claims.py](src/aule_agent/claims.py)) and joins the conversation as the same
+`check_answer` pair: which of their results are right and which are wrong,
+never a result they did not give. A check that could not be made says so, and
+that it is no verdict. No sentence of the policy was added for either.
 
 The engine's [platform adapter](../platform/src/engine/mod.rs) separates its
 state/statement as JSON data from its English rules. Its fixed spoken lines are
@@ -95,14 +110,18 @@ language rule last.
 
 The 4,450-character limit of [test_prompt_budget.py](tests/test_prompt_budget.py)
 covers the complete static tutor policy, every optional block and the language rule
-included; profile, plan, persona, guidance, engine rules and conversation are additional
-dynamic context, not covered by that limit. Provider context limits and actual
+included; profile, plan, persona, guidance, engine rules, the note after a caring line
+and conversation are additional dynamic context, not covered by that limit. Provider context limits and actual
 token usage are distinct from this local size guard.
 
 Supervisor tests inspect each request's system text, tier and final language
 contract; engine tests cover screening, simulation, hints, breaks and closure.
-Second-reading tests check the exact prompt and fail-closed label parsing. The
-physical-safety question, thresholds and safety gates are unchanged.
+Second-reading tests check the exact prompt and fail-closed label parsing, for the
+readings of harm told and of a misreading too. The physical-safety question and
+thresholds are unchanged, and pinned apart from the filter's.
+[test_tutor.py](tests/test_tutor.py) checks that the note after a caring line joins
+the notes before the language rule, in both languages, leaves the cached rules and
+student part byte for byte, stays for the rest of the session and is in no other one.
 
 Passing delivery tests proves which instructions were sent. Real-model synthetic
 evaluations are still needed to measure obedience, language, correct tool use and
@@ -118,3 +137,11 @@ the calculation and cross-check leaves the result unresolved. The tutor asks for
 Before a rejection, the tutor requests a fresh reading of the original problem and checks that
 both readings give exactly the same value. A disagreement asks the student to clarify the problem.
 This check gives no practice credit and is suppressed during diagnostic probes and scripted lessons.
+
+A proposal is the student's own remainder («creo que me quedan 5») or one for the
+person in a problem they read out («yo creo que le quedan 5/8», "I think she has
+5/8 left"): with «creo que» or "I think", or a closing check («¿verdad?»), and
+only for a story of theirs whose two clauses give quantities of the thing
+counted. Said as a fact, doubted, or with a second candidate, it stays with the
+tutor. After a turn a gate stopped, only a problem whole in the turn is a
+proposal: nothing said before that turn is joined to it.

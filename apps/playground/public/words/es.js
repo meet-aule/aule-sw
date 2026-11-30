@@ -174,9 +174,13 @@ export default {
     google_refused: "No se pudo entrar con esa cuenta de Google. Inténtalo otra vez.",
     provider_failed: "No se pudo entrar con esa cuenta. Inténtalo otra vez o usa otra.",
     not_sent: "No se pudo enviar el código. Inténtalo otra vez en un momento.",
+    // What the limit per client at the edge says, for a code asked for or tried too fast.
+    too_many: "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.",
     erased: "Tu cuenta y los datos de aprendizaje se borraron. Los registros de pagos y entregas se conservan por separado.",
     code_title: "Escribe el código que te enviamos",
     code_help: "Puedes pegarlo. Llega en un minuto.",
+    // The same line once the address is known: where the code went, to catch a mistyped one.
+    code_help_to: "Lo enviamos a {email} y llega en un minuto. Puedes pegarlo.",
     code_label: "Código de 6 dígitos",
     code_wait: "Revisando tu código. Suele tardar unos segundos; si no avanza, pide uno nuevo.",
     code_short: "Escribe los seis dígitos del código.",
@@ -356,7 +360,8 @@ export default {
   // the landing and the family guide say them.
   plan: {
     team: "Equipo de Aule: sesiones sin límite.",
-    free: "Acceso gratuito: sesiones sin límite.",
+    // Says what free access is, not how many sessions: the service may set a ceiling a day.
+    free: "Acceso gratuito: las sesiones no tienen costo.",
     trial_new: "Tu prueba: 7 días gratis desde la primera sesión, una sesión al día, sin tarjeta.",
     trial_open_one: "Prueba gratis: te queda {n} día, y hoy tienes tu sesión.",
     trial_open_other: "Prueba gratis: te quedan {n} días, y hoy tienes tu sesión.",
@@ -367,6 +372,8 @@ export default {
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {sessions} sesiones cada 7 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
     limit_trial_day_used: "Hoy ya usaste la sesión de tu prueba gratis. Vuelve mañana.",
+    // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
+    limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba gratis de 7 días terminó. Vuelve al inicio de la familia y abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
   },
@@ -541,7 +548,12 @@ export default {
     details_subject: "Asignatura",
     details_due: "¿Para cuándo es?",
     details_topic: "Tema",
-    details_topic_example: "Ej.: fracciones, triángulos",
+    topic_example_matematica: "Ej.: fracciones, triángulos",
+    topic_example_comunicacion: "Ej.: la idea principal de un cuento",
+    topic_example_ciencia: "Ej.: el ciclo del agua, las plantas",
+    topic_example_personal_social: "Ej.: cómo se organiza mi comunidad",
+    topic_example_ingles: "Ej.: cómo presentarme en inglés",
+    topic_example_other: "¿Qué te gustaría aprender?",
     optional: "(opcional)",
     subject_matematica: "Matemática",
     subject_comunicacion: "Comunicación",
@@ -703,6 +715,8 @@ export default {
     session_active: "Tu sesión está abierta en otra pestaña; sigue desde allí.",
     session_changed: "Esta sesión cambió en otra pestaña; vuelve atrás y entra otra vez.",
     recovery_unavailable: "No pudimos revisar tu sesión; inténtalo en un momento.",
+    // Every place is taken (the service's ceiling): said on A05, which stays as it was.
+    service_full: "Aule está lleno en este momento; prueba otra vez en unos minutos.",
     // The session while Aule does not arrive: its title, the line under it (with
     // «Intentar otra vez»), and the end screen of a session it never came to.
     missing_title: "Aule no pudo llegar",

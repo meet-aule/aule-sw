@@ -212,13 +212,19 @@ test("the overview is today's panel, moved as it was, with «Salir» where «Vol
 test("the sign-in says the same thing whatever address is typed, in the panel's words", () => {
   const text = pages["signin.html"] + scripts["signin.js"];
   for (const words of [
-    "Si es un correo del equipo, te enviamos un código. Vale 10 minutos.",
+    "Si es un correo del equipo, te enviamos un código de 12 letras y números. Vale 10 minutos.",
     "El código no es correcto o ya venció.",
     "Demasiados intentos. Espera unos minutos.",
   ]) {
     assert.ok(text.includes(words), words);
   }
   assert.match(pages["signin.html"], /<input id="code" [^>]*autocomplete="one-time-code"/);
+  // The team's code has letters: a keyboard of digits could not type it, and a
+  // box of its exact length would cut one pasted with a space. What it looks
+  // like is said above the box, and tied to it.
+  assert.doesNotMatch(pages["signin.html"], /<input id="code" [^>]*inputmode="numeric"/);
+  assert.match(pages["signin.html"], /<input id="code" [^>]*autocapitalize="characters"[^>]* maxlength="32" aria-describedby="sent"/);
+  assert.match(pages["signin.html"], /<p class="message" id="sent"[^>]*>[^<]*12 letras y números[^<]*<\/p>\s*<label for="code">/);
   assert.match(pages["signin.html"], /<input id="email" [^>]*type="email"/);
   // The address and the code are sent, and nothing else: never a name or a link.
   assert.match(scripts["signin.js"], /post\("\/api\/signin\/start", \{ email: typed \}\)/);

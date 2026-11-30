@@ -50,6 +50,7 @@ from . import (
     asking,
     board,
     choices,
+    claims,
     closing,
     comparison,
     drill,
@@ -63,8 +64,8 @@ from .observability import TURN, new_turn
 from .pace import requests_extension
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
 from .providers import EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
-from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, MEANWHILE, REPLIES, reply
-from .safety import Gates
+from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
+from .safety import AFTER_A_CARING_LINE, Gates
 from .script import Awaits, Engine, Line, Reply
 from .timing import Timing
 
@@ -88,6 +89,9 @@ class OpenExercise:
     expression: str
     aside: bool = False
     probe: bool = False
+    # The problem is the student's own (``claims.brought``): the platform
+    # tells right from wrong for it, and its steps are verified in code too.
+    brought: bool = False
 
 
 class Checker(Protocol):
@@ -96,7 +100,9 @@ class Checker(Protocol):
     # The exercise open now, as the checker last said; None when none is.
     exercise: OpenExercise | None
 
-    async def pose(self, expression: str, skill_id: str | None, form: str | None) -> str | None: ...
+    async def pose(
+        self, expression: str, skill_id: str | None, form: str | None, *, brought: bool = False
+    ) -> str | None: ...
 
     async def answer(self, said: str) -> str | None: ...
 
@@ -165,8 +171,16 @@ CHECK_ANSWER: dict[str, Any] = {
     },
 }
 
-# What the model reads when an exercise or an answer could not be checked.
-UNCHECKED = "Not checked: carry on by yourself."
+# What the model reads when an exercise or an answer could not be checked:
+# refused, unreachable or nothing registered. It is never a verdict: on
+# 2026-11-30 "Not checked: carry on by yourself." was carried on as "not yet"
+# to a right answer.
+UNCHECKED = (
+    "Not verifiable: nothing could check this, so it is no verdict. Never tell them it is "
+    'wrong or "not yet" unless you have worked it through with them step by step.'
+)
+# How many of the last messages name the operations at hand (``claims``).
+WORK_AT_HAND_MESSAGES = 12
 # How a check made in code starts its call id, to tell it from the model's own.
 CHECKED_IN_CODE = "aule_check_"
 
@@ -207,6 +221,13 @@ class _Turn:
     board_read: bool = False
     board_reply: str = ""
     homework_proposal: homework_math.Proposal | None = None
+    # What the homework verifier found for it, worked out before the turn
+    # joins the conversation.
+    homework_reply: str = ""
+    # What code verified of the turn, as the platform takes it with the turn.
+    reported: tuple[dict[str, object], ...] = ()
+    # What they stated that code verified, with no exercise to check it against.
+    verified: claims.Checked = claims.Checked()
     board_help: str = "explain"
     board_legacy: bool = False
     board_interrupted: bool = False
@@ -963,6 +984,15 @@ async def _replayed(frames: list[rtc.AudioFrame]) -> AsyncIterable[rtc.AudioFram
         )
 
 
+def _shown_text(arguments: str) -> str:
+    """The text of a visual the tutor put on the screen, from its show call."""
+    with contextlib.suppress(ValueError):
+        visual = json.loads(arguments)
+        if isinstance(visual, dict):
+            return visuals.text_of(visual)
+    return ""
+
+
 def _check_pair(said: str, told: str) -> list[llm.ChatItem]:
     """A check made in code, as the model would have made it: its
     check_answer call and the checker's answer to it."""
@@ -1061,6 +1091,12 @@ class Tutor(Agent):
         self._checker = checker
         self._homework_model = homework_model
         self._homework_solution: homework_math.CheckedProblem | None = None
+        # What the homework verifier last compared: its calculation, the
+        # number the student proposed and whether they agree.
+        self._homework_verdict: tuple[str, str, bool] | None = None
+        # What code verified of a turn, by the id of its message, until the
+        # worker reports that message to the platform.
+        self._reported: dict[str, list[dict[str, object]]] = {}
         # The student's turn now. Before the first nothing was stopped.
         self._turn = _Turn(passed=True)
         self._board = board_exchange
@@ -1156,6 +1192,7 @@ class Tutor(Agent):
                         expression,
                         skill_id if isinstance(skill_id, str) else None,
                         form if isinstance(form, str) else None,
+                        brought=self._brought(expression),
                     )
                     # Not taken, the tutor asks something else now, and the
                     # exercise before stays open behind it until it is posed again.
@@ -1195,6 +1232,9 @@ class Tutor(Agent):
         self._context = context
         self._tone = persona_notes(persona)
         self._guidance = ""
+        # Whether the student heard a caring line in this session: the model
+        # is then told so (``safety.AFTER_A_CARING_LINE``), until the end.
+        self._cared = False
         self._drill = practice
         self._language = language
         self._rules_for_talk = ""
@@ -1423,13 +1463,20 @@ class Tutor(Agent):
 
         The model reads the check in the conversation as if it had made it:
         a check_answer call and its output, saved in the history and returned
-        for this turn's request. Nothing is checked when no exercise is open,
-        and only what ``answers`` sends; the model checks the rest itself. A
-        turn after one the gates stopped, or after a fixed line, answers that
-        line and is left to the model whole, and so is a turn that answers
-        something else the tutor asked while the exercise stays open
-        (``_asked_something_else``). Never raises: a check that cannot be made
-        leaves the turn as before.
+        for this turn's request. The platform is asked only while an exercise
+        is open, and only what ``answers`` sends; the model checks the rest
+        itself. A turn after one the gates stopped, or after a fixed line, may
+        answer that line: it is never taken for an answer to the exercise, and
+        neither is a turn that answers something else the tutor asked while
+        the exercise stays open (``_asked_something_else``).
+
+        With no exercise open, or while the tutor is off it, the platform has
+        nothing to judge the turn against: what the learner states of their
+        own arithmetic is verified here instead (``claims``), and read by the
+        model the same way. After a stopped turn or a fixed line only what the
+        turn states whole is verified, a word problem with its proposed answer
+        included; nothing said before is joined to it. Never raises: a check
+        that cannot be made leaves the turn as before.
         """
         turn.passed = True
         if turn.view and turn.view.perimeter:
@@ -1474,15 +1521,25 @@ class Tutor(Agent):
         if self._checker is None:
             return []
         probe = self._checker.exercise and self._checker.exercise.probe
-        if self._engine is None and not probe and not turn.after_a_stop and not turn.board_reply:
+        if self._engine is None and not probe and not turn.board_reply:
+            # After a turn the gates stopped, what the student says may answer
+            # the gate's line. A problem whole in this turn does not: it is
+            # still a proposal. One that leans on what was said before is not.
             previous = [
                 message.text_content or ""
                 for message in self.chat_ctx.items
-                if message.type == "message" and message.role == "user"
+                if message.type == "message" and message.role == "user" and not turn.after_a_stop
             ][-4:]
             turn.homework_proposal = homework_math.proposal(words, previous, self._language)
             if turn.homework_proposal:
                 self._drop_early_reply()
+                # Worked out now, before the turn joins the conversation: what
+                # it finds goes to the platform with the turn (``facts_of``).
+                turn.homework_reply = await self._homework_feedback(turn.homework_proposal)
+                found = self._homework_verdict
+                unresolved = homework_math.feedback(None, "", self._language)
+                if found is not None and turn.homework_reply != unresolved:
+                    turn.reported = tuple(claims.reported([claims.Fact(*found)]))
                 return []
         answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
         if not answers_a_line:
@@ -1490,32 +1547,72 @@ class Tutor(Agent):
         try:
             async with self._checking:
                 exercise = self._checker.exercise
-                if exercise is None:
-                    return []
-                reading = (
-                    answers.Reading(None, "left", False)
-                    if answers_a_line or self._asked_something_else(exercise)
-                    else answers.to_check(words, exercise.expression, self._language)
+                off_it = (
+                    exercise is not None
+                    and not answers_a_line
+                    and self._asked_something_else(exercise)
                 )
-                check = TurnCheck(kind=reading.kind, exercise=exercise.id)
-                turn.check = check
-                if reading.said is None:
+                if exercise is not None:
+                    reading = (
+                        answers.Reading(None, "left", False)
+                        if answers_a_line or off_it
+                        else answers.to_check(words, exercise.expression, self._language)
+                    )
+                    check = TurnCheck(kind=reading.kind, exercise=exercise.id)
+                    turn.check = check
+                if exercise is not None and reading.said is not None:
+                    said = reading.said
+                    started = time.monotonic()
+                    told = await self._told(self._checker, said)
+                    turn.check = replace(check, told=told, by=("code",))
+                    # Kinds and time only: never the words, nor what the checker said.
+                    logger.info(
+                        "answer checked after the gates",
+                        extra={
+                            "kind": reading.kind,
+                            "restated": reading.restated,
+                            "checked": told != UNCHECKED,
+                            "seconds": round(time.monotonic() - started, 2),
+                        },
+                    )
+                elif (
+                    (exercise is None or off_it or (exercise.brought and not answers_a_line))
+                    and self._engine is None
+                    and not turn.board_reply
+                ):
+                    # The open exercise's own answer stays the platform's to
+                    # judge: it counts the try, and in a probe it says nothing
+                    # of right or wrong. A problem the student brought is
+                    # their own work all through: its result is verified here
+                    # like its steps, and the platform is told it. After a
+                    # gate's line or another fixed one, the turn is read on
+                    # its own: what it states whole is verified, and nothing
+                    # said before is at hand for a number that may answer
+                    # that line.
+                    brought = exercise is not None and exercise.brought
+                    posed = exercise.expression if exercise is not None and not brought else None
+                    theirs, tutors = ([], []) if answers_a_line else self._work_at_hand()
+                    verified = claims.check(
+                        words,
+                        theirs,
+                        tutors,
+                        self._language,
+                        leave=posed,
+                        last="" if answers_a_line else self._said_since_the_student(),
+                    )
+                    if not verified.facts:
+                        return []
+                    turn.verified = verified
+                    turn.reported = tuple(claims.reported(verified.facts))
+                    said, told = words[: answers.MAX_SAID_CHARS], claims.told(verified.facts)
+                    # A count only: never the words, the operations or the verdicts.
+                    logger.info("own arithmetic verified", extra={"results": len(verified.facts)})
+                    if brought:
+                        told = await self._result_told(exercise, verified.facts, check, turn, told)
+                else:
                     return []
-                started = time.monotonic()
-                told = await self._told(self._checker, reading.said)
-                turn.check = replace(check, told=told, by=("code",))
-            # Kinds and time only: never the words, nor what the checker said.
-            logger.info(
-                "answer checked after the gates",
-                extra={
-                    "kind": reading.kind,
-                    "restated": reading.restated,
-                    "checked": told != UNCHECKED,
-                    "seconds": round(time.monotonic() - started, 2),
-                },
-            )
             # Saved even when a newer turn has begun since: the checker heard it.
-            checked = _check_pair(reading.said, told)
+            checked = _check_pair(said, told)
             context = self.chat_ctx.copy()
             context.insert(checked)
             await self.update_chat_ctx(context)
@@ -1532,6 +1629,7 @@ class Tutor(Agent):
         # Solve without the student's number. Only the platform compares the two,
         # independently of any smaller calculation the tutor asked along the way.
         cached = self._homework_solution
+        self._homework_verdict = None
         try:
             checker = self._checker
             if checker is None:
@@ -1547,6 +1645,10 @@ class Tutor(Agent):
                 correct = await checker.verify_homework(
                     solution.expression, solution.cross_check, proposed.number
                 )
+                if correct is not None:
+                    # What was compared, for the platform: kept only when the
+                    # verdict stands (the caller reads what this returns).
+                    self._homework_verdict = (solution.expression, proposed.number, correct)
                 if correct is False and not cached.reviewed:
                     # Two different results can both differ from the student's. Verify that the
                     # independent reading agrees on the actual value before rejecting the answer.
@@ -1571,6 +1673,72 @@ class Tutor(Agent):
                 "homework verification unavailable", extra={"error": type(error).__name__}
             )
         return homework_math.feedback(None, "", self._language)
+
+    async def _result_told(
+        self,
+        exercise: OpenExercise,
+        facts: tuple[claims.Fact, ...],
+        check: TurnCheck,
+        turn: _Turn,
+        told: str,
+    ) -> str:
+        """Tells the platform the result the student gave for a problem of
+        their own that is open there, when their turn states one among other
+        things (``answers`` sends a turn that is only the answer). It counts
+        the try and closes the exercise when it is right; for a wrong one,
+        what it says to do joins ``told``. Called with the checker's lock."""
+        value = answers.value(exercise.expression)
+        given = next(
+            (
+                fact
+                for fact in reversed(facts)
+                if value is not None
+                and answers.value(fact.expression) == value
+                and answers.value(fact.said) is not None
+            ),
+            None,
+        )
+        if given is None or self._checker is None:
+            return told
+        heard = await self._told(self._checker, given.said)
+        turn.check = replace(check, told=heard, by=("code",))
+        return told if given.right or heard == UNCHECKED else f"{told} {heard}"
+
+    def _brought(self, expression: str) -> bool:
+        """Whether what the tutor is about to pose belongs to a problem the
+        student brought, read from the last messages (``claims.brought``)."""
+        said: list[tuple[bool, str]] = []
+        for item in self.chat_ctx.items:
+            if item.type == "message" and item.role in ("user", "assistant"):
+                said.append((item.role == "user", item.text_content or ""))
+            elif item.type == "function_call" and item.name == "show":
+                said.append((False, _shown_text(item.arguments)))
+            elif item.type == "function_call" and item.name == "pose_exercise":
+                with contextlib.suppress(ValueError, AttributeError):
+                    said.append((False, str(json.loads(item.arguments).get("expression", ""))))
+        said = said[-WORK_AT_HAND_MESSAGES:]
+        words = self._turn_answered().words
+        if words:
+            said.append((True, words))
+        try:
+            return claims.brought(expression, said, self._language)
+        except Exception as error:
+            logger.warning("pose not read", extra={"error": type(error).__name__})
+            return False
+
+    def _note_reported(self, turn: _Turn, message_id: str) -> None:
+        """Keeps what was verified of a turn for the report of its message.
+        Only the last few: a message that never joins the conversation is
+        never asked for."""
+        if turn.reported:
+            self._reported[message_id] = list(turn.reported)
+            for stale in list(self._reported)[:-8]:
+                del self._reported[stale]
+
+    def facts_of(self, message_id: str) -> list[dict[str, object]]:
+        """What code verified of the student's turn that this message is,
+        for the platform, once: ``claims.reported``. Empty for any other."""
+        return self._reported.pop(message_id, [])
 
     def _asked_something_else(self, exercise: OpenExercise) -> bool:
         """Whether what the tutor asked last is not ``exercise``, though it
@@ -1599,17 +1767,36 @@ class Tutor(Agent):
             if item.type == "message" and item.role == "assistant":
                 said.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
-                with contextlib.suppress(ValueError):
-                    visual = json.loads(item.arguments)
-                    if isinstance(visual, dict):
-                        said.append(visuals.text_of(visual))
+                said.append(_shown_text(item.arguments))
         return " ".join(reversed(said))
+
+    def _work_at_hand(self) -> tuple[list[str], list[str]]:
+        """The learner's lines and the tutor's, with what it put on the
+        screen, over the last messages: where the operations at hand are
+        named (``claims``). In memory only, like the conversation itself."""
+        theirs: list[str] = []
+        tutors: list[str] = []
+        for item in reversed(self.chat_ctx.items):
+            if len(theirs) + len(tutors) >= WORK_AT_HAND_MESSAGES:
+                break
+            if item.type == "message" and item.role == "user":
+                theirs.append(item.text_content or "")
+            elif item.type == "message" and item.role == "assistant":
+                tutors.append(item.text_content or "")
+            elif item.type == "function_call" and item.name == "show":
+                tutors.append(_shown_text(item.arguments))
+        return theirs[::-1], tutors[::-1]
 
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
         """The model's own check_answer: one call to the checker per turn and
         exercise. The turn is the one this reply answers, even when a newer
         one has begun: already checked against the exercise open now, or
-        against the one its check closed, it gets the same answer back."""
+        against the one its check closed, it gets the same answer back.
+
+        With no exercise open the platform can only refuse. A turn verified
+        in code after the gates gets that verdict back; otherwise what the
+        model passes is verified here against the operations at hand, and
+        only when that tells nothing is it told that nothing could."""
         async with self._checking:
             exercise = checker.exercise
             open_now = exercise.id if exercise is not None else None
@@ -1618,7 +1805,15 @@ class Tutor(Agent):
             if done is not None and done.told is not None and open_now in (done.exercise, None):
                 turn.check = replace(done, by=(*done.by, "reused"))
                 return done.told
+            if exercise is None and turn.verified.facts:
+                return claims.told(turn.verified.facts)
             told = await self._told(checker, said)
+            if told == UNCHECKED and exercise is None and not turn.after_a_stop:
+                with contextlib.suppress(Exception):
+                    verified = claims.check(said, *self._work_at_hand(), self._language)
+                    if verified.facts:
+                        turn.verified = verified
+                        told = claims.told(verified.facts)
             kind = done.kind if done is not None else None
             turn.check = TurnCheck(kind=kind, exercise=open_now, told=told, by=("model",))
             return told
@@ -1734,6 +1929,7 @@ class Tutor(Agent):
             notes=_joined(
                 self._guidance,
                 self._rules_for_talk,
+                AFTER_A_CARING_LINE if self._cared else "",
                 board_note,
                 (
                     "When the learner answers about a drawing, reply by voice first. If the amount "
@@ -2000,6 +2196,7 @@ class Tutor(Agent):
                 await self._keep(new_message)
                 raise StopResponse()
             checked = await self._check_after_the_gates(turn, new_message.text_content or "")
+            self._note_reported(turn, new_message.id)
             if checked:
                 # A reply asked before the check cannot hold it: it is dropped
                 # unseen, and the reply is asked again with the check in it.
@@ -2062,6 +2259,7 @@ class Tutor(Agent):
         # asked with the text, the gates' history keeps theirs and the
         # conversation another. Made before the gates, it goes before the check.
         written = message.model_copy(deep=True, update={"id": utils.shortuuid("item_")})
+        self._note_reported(turn, written.id)
         return self.session.generate_reply(user_input=written)
 
     def _meanwhile(self) -> str:
@@ -2311,6 +2509,9 @@ class Tutor(Agent):
         if decision.reply == "adult_help" and not speech.interrupted:
             # After the full reply, alternate the two shorter reminders.
             self._hazards_in_a_row = hazards + 1 if hazards + 1 < len(ADULT_HELP_SEQUENCE) else 1
+        if key in CARING and not self._cared:
+            self._cared = True
+            await self.update_instructions(self._instructions_now())
         return False
 
     @property
@@ -2486,7 +2687,9 @@ class Tutor(Agent):
 
             async def reference() -> AsyncIterable[str]:
                 if turn.homework_proposal:
-                    yield await self._homework_feedback(turn.homework_proposal)
+                    yield turn.homework_reply or await self._homework_feedback(
+                        turn.homework_proposal
+                    )
                 else:
                     yield turn.board_reply
 
@@ -2614,6 +2817,26 @@ class Tutor(Agent):
             return asked
         return answered if answered.endswith(asked) else f"{answered} {asked}"
 
+    def _stands_by_the_check(self, written: str) -> str:
+        """What is said of a reply to a turn whose results code verified as
+        right: the reply, unless it refuses them ("todavía no", "vuelve a
+        sumar 1440 más 252"), and then a fixed line that says the result back
+        (``claims.contradicts`` says what counts as a refusal). Such a
+        refusal reaches neither the child nor the conversation the platform's
+        review reads."""
+        verified = self._turn_answered().verified
+        try:
+            if not claims.contradicts(written, verified, self._language):
+                return written
+            line = claims.confirmation(verified.facts, self._language)
+        except Exception as error:
+            # A reply is never lost to this: it is said as the model wrote it.
+            logger.warning("reply not held to its check", extra={"error": type(error).__name__})
+            return written
+        # That it happened only: never what the model wrote.
+        logger.warning("a reply refused a verified answer and was replaced")
+        return line
+
     async def _said(
         self,
         stream: AsyncIterable[Any],
@@ -2628,6 +2851,9 @@ class Tutor(Agent):
         # activity is over and its rules ask the model for one.
         engine_goes_on = self._engine is not None and not self._script_over
         unclosed = self._unclosed if engine_goes_on else None
+        if unclosed is None and self._turn_answered().verified.right:
+            # What code verified of this turn is not for the model to refuse.
+            unclosed = self._stands_by_the_check
         if tools or self._gates.checks_spoken or unclosed is not None:
             # Buffering costs the time to the first word, so it is only paid
             # when there is a gate to wait for or a tool whose step must be

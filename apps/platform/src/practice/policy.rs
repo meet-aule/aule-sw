@@ -135,6 +135,9 @@ pub struct Outcome {
 #[derive(Clone, Copy, Debug)]
 pub struct Current<'a> {
     pub probe: bool,
+    /// The student's own problem, from their homework: never a probe, and
+    /// with no exercise of the tutor's to follow it.
+    pub brought: bool,
     pub attempts: i32,
     pub hints: i32,
     pub answer: &'a str,
@@ -278,6 +281,22 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         // Right at once: the next one is a step harder. Right with help: the
         // same level again, until it comes at once.
         let first_try = attempts == 1 && current.hints == 0;
+        // Their own problem is settled: what comes next is their homework's
+        // next one, not an exercise of the tutor's.
+        if current.brought {
+            return Outcome {
+                status: Status::Correct,
+                attempts,
+                hints: current.hints,
+                first_try: Some(first_try),
+                directive: Directive {
+                    stage: Stage::Practice,
+                    next: Next::NextExercise,
+                    say: "Correct. Say so.".to_string(),
+                    reveal: None,
+                },
+            };
+        }
         let (next, say) = if after == Stage::Done {
             (
                 Next::MoveOn,
@@ -340,7 +359,8 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         hints,
         first_try: Some(false),
         directive: Directive {
-            stage: with(Status::Failed),
+            // Their own problem leaves the skill's track where it was.
+            stage: if current.brought { Stage::Practice } else { with(Status::Failed) },
             next: Next::Teach,
             say: "They are stuck; be kind. Work it out together to the answer given, re-explain the idea, then an easier one."
                 .to_string(),
@@ -421,11 +441,11 @@ mod tests {
     }
 
     fn practice(attempts: i32, hints: i32) -> Current<'static> {
-        Current { probe: false, attempts, hints, answer: "7/8", form: Form::Any }
+        Current { probe: false, brought: false, attempts, hints, answer: "7/8", form: Form::Any }
     }
 
     const PROBE: Current<'static> =
-        Current { probe: true, attempts: 0, hints: 0, answer: "7/8", form: Form::Any };
+        Current { probe: true, brought: false, attempts: 0, hints: 0, answer: "7/8", form: Form::Any };
 
     #[test]
     fn arithmetic_uses_the_requested_form_in_practice_and_grades_the_current_question() {
@@ -565,6 +585,28 @@ mod tests {
         assert!(missed.directive.say.contains("no harder"), "{}", missed.directive.say);
         let last = judge(practice(0, 0), &[PROBE_WRONG, PROBE_WRONG, SOLVED, SOLVED], &right);
         assert_eq!((last.directive.stage, last.directive.next), (Stage::Done, Next::MoveOn));
+    }
+
+    #[test]
+    fn the_students_own_problem_gets_a_verdict_and_no_exercise_of_the_tutors_after_it() {
+        let own = |attempts, hints| Current { brought: true, ..practice(attempts, hints) };
+        // Right, in a session that has diagnosed nothing yet: said to be right, and no more.
+        let right = judge(own(0, 0), &[], &reading(Verdict::Correct, None));
+        assert_eq!((right.status, right.first_try), (Status::Correct, Some(true)));
+        assert_eq!(right.directive.say, "Correct. Say so.");
+        assert_eq!((right.directive.stage, right.directive.reveal.clone()), (Stage::Practice, None));
+        // The same after a slip: the second try is right, and is told so.
+        let fixed = judge(own(1, 1), &[PROBE_RIGHT], &reading(Verdict::Correct, None));
+        assert_eq!((fixed.status, fixed.first_try, fixed.attempts), (Status::Correct, Some(false), 2));
+        assert_eq!(fixed.directive.say, "Correct. Say so.");
+        // Wrong is helped as any exercise is, and never answered for them.
+        let wrong = judge(own(0, 0), &[], &reading(Verdict::Incorrect, None));
+        assert_eq!((wrong.status, wrong.directive.next), (Status::Open, Next::Hint));
+        assert!(wrong.directive.say.contains("do not give the answer"));
+        // Stuck on it, it is worked out together, and the skill's own track stays where it was.
+        let stuck = judge(own(3, 3), &[PROBE_WRONG, PROBE_WRONG], &reading(Verdict::Incorrect, None));
+        assert_eq!((stuck.status, stuck.directive.stage), (Status::Failed, Stage::Practice));
+        assert_eq!(stuck.directive.reveal.as_deref(), Some("7/8"));
     }
 
     #[test]

@@ -8,15 +8,27 @@
 //! new family when its first code is confirmed, and keeps the link it came
 //! from when the page passes one on.
 //!
+//! The platform is reached by Aule's own services, never by a person's
+//! browser, so it cannot tell one client from another. A service that can says
+//! who its client is (`client_of`), and a client then gets only so many codes
+//! an hour, whatever the addresses it asks them for. Named, a client also
+//! spends only its own share of an address's codes, and does not replace a
+//! code another client is waiting to type (`send_code`): a stranger who knows
+//! a family's address cannot keep its code from it.
+//!
 //! The team's console signs Aule's team in with codes of its own
 //! (`team_start`, `team_verify`): kept apart from a family's, they leave
 //! nothing a family's sign-in can read, and the session they open lasts hours,
-//! not a family's days.
+//! not a family's days. They are longer than a family's (`team_code`), and the
+//! team is mailed whenever one opens a session.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use rand::{Rng, RngExt};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, ExprTrait};
@@ -30,7 +42,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::auth::{Guardian, Input, bearer, token_hash};
+use crate::auth::{Guardian, Input, bearer, bearer_in, same_token, token_hash};
 use crate::entity::{child, device, family, guardian, guardian_session, login_code, notice};
 use crate::error::{ApiError, ApiResult};
 use crate::google::{Identity, IdentityError};
@@ -40,7 +52,37 @@ use crate::state::AppState;
 
 const CODE_MINUTES: i32 = 10;
 const MAX_ATTEMPTS: i32 = 5;
+/// The codes an address gets in an hour when nobody says who asks, and the
+/// codes one named client may ask for an address in an hour.
 const MAX_CODES_PER_HOUR: i32 = 5;
+/// The codes an address gets in an hour from named clients, all together:
+/// three clients' worth. The family's own five still go out after a stranger
+/// has used up its own, and after a second one has; an address is still
+/// mailed only so often by people who are not its owner.
+const MAX_CODES_PER_ADDRESS_HOUR: i32 = 15;
+/// The codes one client may ask for in an hour, whatever the addresses: room
+/// for the families behind one shared address, and an end to a script that
+/// has Aule mail codes without one.
+const MAX_CODES_PER_CLIENT_HOUR: u32 = 30;
+/// The team's code: twelve characters of the alphabet a device's code uses,
+/// which has no look-alikes. That is 32^12, about 1.2 x 10^18 codes. At the
+/// limits that stand (five tries a code, five codes an hour for an address)
+/// an address can be guessed at 219,000 times in a year, so a year of nothing
+/// but guessing finds a code about once in 5 x 10^12 years; six digits gave
+/// one chance in five. Twelve is what a person still copies from a mail in
+/// three groups of four; digits alone would need eighteen for the same.
+const TEAM_CODE_CHARS: usize = 12;
+const TEAM_CODE_GROUP: usize = 4;
+/// The header in which a service that knows its client names it (`client_of`).
+const CLIENT_HEADER: &str = "x-aule-client";
+const MAX_CLIENT_CHARS: usize = 128;
+/// The clients remembered before those whose hour is over are dropped.
+const CLIENTS_PRUNED_AT: usize = 4096;
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// For each client of this hour, by the hash of its name: the codes it asked
+/// for and when its hour started.
+pub type CodeClients = HashMap<[u8; 32], (u32, Instant)>;
 /// A family's session lasts this long from its last use (`auth::Caller` renews it).
 pub(crate) const SESSION_DAYS: i32 = 30;
 /// A session the team's console opens lasts this long, as the console's own does.
@@ -92,6 +134,91 @@ fn texts(language: &str, code: &str) -> (String, String) {
     }
 }
 
+/// Who a sign-in request is for, as the service that passes it on says: the
+/// `X-Aule-Client` of a request that carries the operator's token, and of no
+/// other. The playground holds that token and is told the address a request
+/// came from; the platform sees only the playground. A header from anyone else
+/// is not read, so nobody names their own client, and without one a request
+/// is limited by its address alone, as before. What the service sends is its
+/// to choose (an address, or a hash of one): only a hash of it is kept, in
+/// memory, and it is never logged.
+fn client_of(headers: &HeaderMap, admin_token: &str) -> ApiResult<Option<[u8; 32]>> {
+    let Some(client) = headers.get(CLIENT_HEADER) else { return Ok(None) };
+    if !bearer_in(headers).is_ok_and(|token| same_token(token, admin_token)) {
+        return Ok(None);
+    }
+    // A caller Aule wrote: a malformed name is its mistake, and is told.
+    let client = client.to_str().ok().filter(|client| {
+        (1..=MAX_CLIENT_CHARS).contains(&client.len()) && client.bytes().all(|byte| byte.is_ascii_graphic())
+    });
+    let Some(client) = client else {
+        return Err(ApiError::bad_request("X-Aule-Client must be 1 to 128 visible ASCII characters"));
+    };
+    Ok(Some(Sha256::digest(client.as_bytes()).into()))
+}
+
+/// Counts one more code asked under `key`, a client or a client and an
+/// address (`asking_for`); false once it has had its hour's worth, `most`.
+fn client_may_ask(clients: &mut CodeClients, key: [u8; 32], now: Instant, most: u32) -> bool {
+    let over = |since: Instant| now.saturating_duration_since(since) >= HOUR;
+    if clients.len() >= CLIENTS_PRUNED_AT {
+        clients.retain(|_, (_, since)| !over(*since));
+    }
+    let asked = clients.entry(key).or_insert((0, now));
+    if over(asked.1) {
+        *asked = (0, now);
+    }
+    if asked.0 >= most {
+        return false;
+    }
+    asked.0 += 1;
+    true
+}
+
+/// What a client's requests for one address are counted under, in the same
+/// map as the client's own count: a hash of both, which no client's is.
+fn asking_for(client: &[u8; 32], address: &str) -> [u8; 32] {
+    let mut pair = Sha256::new();
+    pair.update(b"for an address\0");
+    pair.update(client);
+    pair.update(address.as_bytes());
+    pair.finalize().into()
+}
+
+/// A family's code: six digits, typed from a mail on any keyboard.
+fn family_code() -> String {
+    format!("{:06}", rand::rng().random_range(0..1_000_000))
+}
+
+/// A code for the team's console (`TEAM_CODE_CHARS`), as it is kept.
+fn team_code() -> String {
+    let alphabet = crate::devices::CODE_ALPHABET;
+    let mut rng = rand::rng();
+    (0..TEAM_CODE_CHARS).map(|_| alphabet[rng.random_range(0..alphabet.len())] as char).collect()
+}
+
+/// A team's code as it is mailed, in groups to read and type: `K7QF-2MXP-9RTA`.
+fn grouped(code: &str) -> String {
+    let characters: Vec<char> = code.chars().collect();
+    characters
+        .chunks(TEAM_CODE_GROUP)
+        .map(|group| group.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// A team's code as someone typed or pasted it, back to how it is kept: in
+/// either case, with or without the hyphens, and with spaces. None for what
+/// is not twelve characters of the alphabet: that is no guess at a code, and
+/// costs the pending one no try.
+fn typed_team_code(typed: &str) -> Option<String> {
+    let code: String =
+        typed.chars().filter(|c| !c.is_whitespace() && *c != '-').map(|c| c.to_ascii_uppercase()).collect();
+    let shaped = code.len() == TEAM_CODE_CHARS
+        && code.bytes().all(|byte| crate::devices::CODE_ALPHABET.contains(&byte));
+    shaped.then_some(code)
+}
+
 #[derive(Deserialize)]
 pub struct StartInput {
     email: String,
@@ -99,53 +226,108 @@ pub struct StartInput {
     language: Option<String>,
 }
 
-pub async fn start(State(state): State<AppState>, Input(body): Input<StartInput>) -> ApiResult<StatusCode> {
+pub async fn start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Input(body): Input<StartInput>,
+) -> ApiResult<StatusCode> {
     let email = normalized_email(&body.email)?;
     let mailer = state.mailer.as_ref().ok_or(ApiError::Unavailable("sign-in needs mail to be configured"))?;
+    let client = client_of(&headers, &state.config.admin_token)?;
+    if let Some(client) = &client {
+        let (may_ask, may_ask_for_it) = {
+            let mut asked = state.code_clients.lock().expect("lock");
+            let now = Instant::now();
+            // Before the address's own count: a client past its hour uses up nobody's.
+            let any = client_may_ask(&mut asked, *client, now, MAX_CODES_PER_CLIENT_HOUR);
+            let this =
+                any && client_may_ask(&mut asked, asking_for(client, &email), now, MAX_CODES_PER_HOUR as u32);
+            (any, this)
+        };
+        // The refusal is about the client, so it says nothing about any address.
+        if !may_ask {
+            return Err(ApiError::TooMany("this client has asked for too many codes; try again in an hour"));
+        }
+        // Its own hour's worth for this address: nothing is sent, and the
+        // answer is the one everybody gets.
+        if !may_ask_for_it {
+            return Ok(StatusCode::NO_CONTENT);
+        }
+    }
     let language = body.language.as_deref().unwrap_or("es");
-    let sent = send_code(&state, mailer.as_ref(), &email, &email, |code| texts(language, code)).await?;
+    let new = NewCode { key: &email, to: &email, code: family_code(), client: client.map(hex::encode) };
+    let sent = send_code(&state, mailer.as_ref(), new, |code| texts(language, code)).await?;
     if sent && !state.config.admin_emails.contains(&email) {
         count_email_access(&state, EmailAccess::Issued).await;
     }
-    // The same answer whether a code was sent, the limit was reached, or the
-    // address is new.
+    // The same answer whether a code was sent, a limit was reached, another
+    // client's code is still waiting, or the address is new.
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Keeps a new code under `key` and mails it to `to`, unless `key` has had its
-/// codes for this hour: then nothing is sent, and the caller answers the same.
-/// Returns true when the mail provider accepted the message.
+/// A code to keep and to mail.
+struct NewCode<'a> {
+    /// What it is kept under: the address, or `team_key` for the console's.
+    key: &'a str,
+    to: &'a str,
+    code: String,
+    /// Who asked, when the service that passed the request on named its
+    /// client (`client_of`): its hash, in hex.
+    client: Option<String>,
+}
+
+/// Keeps a new code under its key and mails it, or does neither; the caller
+/// answers the same. Returns true when the mail provider accepted the message.
+///
+/// Asked by nobody in particular (no client named), a key gets
+/// `MAX_CODES_PER_HOUR` codes an hour and each replaces the one before, as it
+/// always did. Asked by a named client, the hour's ceiling for the key is
+/// `MAX_CODES_PER_ADDRESS_HOUR`, since each client has already been held to its
+/// own share (`start`), and a code that is still good, neither expired nor
+/// burned by wrong tries, is replaced only for the client it was sent for.
+/// Another client is sent nothing: the code in the mailbox goes on working, so
+/// its owner, asking again from a second device, signs in with that one, and
+/// a stranger can neither replace it nor have the address mailed again.
 async fn send_code(
     state: &AppState,
     mailer: &dyn Mailer,
-    key: &str,
-    to: &str,
+    new: NewCode<'_>,
     texts: impl FnOnce(&str) -> (String, String),
 ) -> ApiResult<bool> {
-    let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
+    let ceiling = if new.client.is_some() { MAX_CODES_PER_ADDRESS_HOUR } else { MAX_CODES_PER_HOUR };
 
     // One statement decides whether this key may get another code now.
     let allowed = state
         .db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "insert into login_codes (email, code_hash, expires_at)
-         values ($1, $2, now() + make_interval(mins => $3))
+            "insert into login_codes (email, code_hash, expires_at, client)
+         values ($1, $2, now() + make_interval(mins => $3), $5)
          on conflict (email) do update set
            code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0,
+           client = excluded.client,
            sent_count = case when login_codes.window_started_at < now() - interval '1 hour'
                              then 1 else login_codes.sent_count + 1 end,
            window_started_at = case when login_codes.window_started_at < now() - interval '1 hour'
                                     then now() else login_codes.window_started_at end
-         where login_codes.window_started_at < now() - interval '1 hour' or login_codes.sent_count < $4
+         where (login_codes.window_started_at < now() - interval '1 hour' or login_codes.sent_count < $4)
+           and ($5::text is null or login_codes.client is not distinct from $5
+                or login_codes.expires_at <= now() or login_codes.attempts >= $6)
          returning sent_count",
-            [key.into(), code_hash(key, &code).into(), CODE_MINUTES.into(), MAX_CODES_PER_HOUR.into()],
+            [
+                new.key.into(),
+                code_hash(new.key, &new.code).into(),
+                CODE_MINUTES.into(),
+                ceiling.into(),
+                new.client.into(),
+                MAX_ATTEMPTS.into(),
+            ],
         ))
         .await?;
 
     if allowed.is_some() {
-        let (subject, text) = texts(&code);
-        if let Err(error) = mailer.send(to, &subject, &text).await {
+        let (subject, text) = texts(&new.code);
+        if let Err(error) = mailer.send(new.to, &subject, &text).await {
             tracing::error!(%error, "a sign-in code could not be sent");
             return Err(ApiError::Unavailable("the code could not be sent; try again later"));
         }
@@ -378,7 +560,9 @@ pub async fn team_start(
         tracing::warn!("a team address has no guardian account, so no code was sent");
         return Ok(StatusCode::NO_CONTENT);
     }
-    send_code(&state, mailer.as_ref(), &team_key(&email), &email, team_texts).await?;
+    let key = team_key(&email);
+    let new = NewCode { key: &key, to: &email, code: team_code(), client: None };
+    send_code(&state, mailer.as_ref(), new, |code| team_texts(&grouped(code))).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -401,9 +585,11 @@ pub async fn team_verify(
     if !state.config.admin_emails.contains(&email) {
         return Err(wrong_code());
     }
+    // What is not shaped like a team's code is no guess at one.
+    let Some(code) = typed_team_code(&body.code) else { return Err(wrong_code()) };
     let key = team_key(&email);
     let txn = state.db.begin().await?;
-    if !right_code(&txn, &key, &body.code).await? {
+    if !right_code(&txn, &key, &code).await? {
         txn.commit().await?;
         return Err(wrong_code());
     }
@@ -418,6 +604,8 @@ pub async fn team_verify(
     let Some(guardian_id) = guardian_id else { return Err(wrong_code()) };
     let token = open_session(&txn, guardian_id, 0, TEAM_SESSION_HOURS, None).await?;
     login_code::Entity::delete_by_id(key).exec(&txn).await?;
+    // With the session, so the team is told of every one that opens.
+    crate::alerts::console_opened(&txn, guardian_id, false).await?;
     txn.commit().await?;
     Ok(Json(json!({ "token": token, "expires_in_hours": TEAM_SESSION_HOURS })))
 }
@@ -643,7 +831,19 @@ pub struct EraseInput {
 }
 
 /// Erases the family: its guardians, children and everything derived from
-/// them. Devices go back to unclaimed. The consent records stay as proof.
+/// them, the events written about them and their pending sign-in codes
+/// included. Devices go back to unclaimed.
+///
+/// Two things stay, on purpose:
+///
+/// - The consent records (`consent_records`), as the proof of what a guardian
+///   agreed to while the data existed. A row has the purpose, the answer, the
+///   policy version, the locale, how it was given and when, and the ids of the
+///   family, the child and the guardian, which name nobody once those rows are
+///   gone: no name, no address, nothing said. The table has no link to them
+///   and refuses any delete or change, so that the proof cannot be edited.
+/// - The accounting and delivery records of what was paid (`billing`), with
+///   the family's link and the plan's contact cleared.
 pub async fn erase_family(
     guardian: Guardian,
     State(state): State<AppState>,
@@ -670,6 +870,18 @@ pub async fn erase_family(
         .filter(crate::entity::billing_checkout::Column::Kind.eq("plan"))
         .exec(&txn)
         .await?;
+    // While the family's rows still say which events and codes are its own.
+    crate::events::forget_family(&txn, guardian.family_id).await?;
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        // A code asked for and never used, a family's or the console's, is
+        // kept under the address: it goes now, not when it expires.
+        "delete from login_codes
+         where email::text in (select email::text from guardians where family_id = $1)
+            or email::text in (select 'team ' || email::text from guardians where family_id = $1)",
+        [guardian.family_id.into()],
+    ))
+    .await?;
     family::Entity::delete_by_id(guardian.family_id).exec(&txn).await?;
     txn.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -694,6 +906,104 @@ mod tests {
         ] {
             assert!(normalized_email(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_client_is_named_only_by_a_caller_with_the_operators_token() {
+        const ADMIN: &str = "0123456789abcdef0123456789abcdef";
+        let headers = |pairs: &[(&'static str, &str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(*name, value.parse().unwrap());
+            }
+            headers
+        };
+        let operator = format!("Bearer {ADMIN}");
+        let named = |client: &str| headers(&[("authorization", operator.as_str()), (CLIENT_HEADER, client)]);
+
+        let client = client_of(&named("203.0.113.7"), ADMIN).unwrap().expect("a client");
+        assert_eq!(client_of(&named("203.0.113.7"), ADMIN).unwrap(), Some(client));
+        assert_ne!(client_of(&named("203.0.113.8"), ADMIN).unwrap(), Some(client));
+        // Nobody else's header is read: no token, a family's, or a wrong one.
+        assert_eq!(client_of(&headers(&[(CLIENT_HEADER, "203.0.113.7")]), ADMIN).unwrap(), None);
+        for other in ["Bearer 0123456789abcdef0123456789abcdee", "Bearer ", ADMIN] {
+            let asked = headers(&[("authorization", other), (CLIENT_HEADER, "203.0.113.7")]);
+            assert_eq!(client_of(&asked, ADMIN).unwrap(), None, "{other}");
+        }
+        // Without the header there is no client, whoever asks.
+        assert_eq!(client_of(&headers(&[("authorization", operator.as_str())]), ADMIN).unwrap(), None);
+        // The operator's own mistake is told.
+        for bad in ["", "two words", &"a".repeat(MAX_CLIENT_CHARS + 1)] {
+            assert!(client_of(&named(bad), ADMIN).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_client_gets_its_codes_for_the_hour_and_then_none() {
+        let mut clients = CodeClients::new();
+        let (one, other) = ([1u8; 32], [2u8; 32]);
+        let start = Instant::now();
+        const MOST: u32 = MAX_CODES_PER_CLIENT_HOUR;
+        for _ in 0..MOST {
+            assert!(client_may_ask(&mut clients, one, start, MOST));
+        }
+        assert!(!client_may_ask(&mut clients, one, start + Duration::from_secs(3599), MOST));
+        // Another client has its own hour, and the first gets a new one in time.
+        assert!(client_may_ask(&mut clients, other, start, MOST));
+        assert!(client_may_ask(&mut clients, one, start + HOUR, MOST));
+        // A client's requests for one address are counted apart: from its
+        // own total, from another address's, and from another client's.
+        let pair = asking_for(&one, "ana@example.org");
+        assert_ne!(pair, one);
+        assert_ne!(pair, asking_for(&one, "luis@example.org"));
+        assert_ne!(pair, asking_for(&other, "ana@example.org"));
+        assert_eq!(pair, asking_for(&one, "ana@example.org"));
+        for _ in 0..MAX_CODES_PER_HOUR {
+            assert!(client_may_ask(&mut clients, pair, start, MAX_CODES_PER_HOUR as u32));
+        }
+        assert!(!client_may_ask(&mut clients, pair, start, MAX_CODES_PER_HOUR as u32));
+
+        // The clients whose hour is over are forgotten once there are many.
+        let mut clients = CodeClients::new();
+        for index in 0..CLIENTS_PRUNED_AT {
+            let mut client = [0u8; 32];
+            client[..8].copy_from_slice(&(index as u64).to_be_bytes());
+            assert!(client_may_ask(&mut clients, client, start, MOST));
+        }
+        assert_eq!(clients.len(), CLIENTS_PRUNED_AT);
+        assert!(client_may_ask(&mut clients, [9u8; 32], start + HOUR, MOST));
+        assert_eq!(clients.len(), 1);
+    }
+
+    #[test]
+    fn the_teams_code_is_twelve_characters_with_no_look_alikes_typed_in_any_form() {
+        let code = team_code();
+        assert_eq!(code.len(), TEAM_CODE_CHARS);
+        assert!(code.bytes().all(|byte| crate::devices::CODE_ALPHABET.contains(&byte)), "{code}");
+        assert_ne!(code, team_code());
+        // Mailed in groups of four, and read back however it was typed.
+        assert_eq!(grouped("K7QF2MXP9RTA"), "K7QF-2MXP-9RTA");
+        for typed in
+            ["K7QF-2MXP-9RTA", "k7qf-2mxp-9rta", " K7QF 2MXP 9RTA\n", "K7QF2MXP9RTA", "k7qf2mxp-9rta"]
+        {
+            assert_eq!(typed_team_code(typed).as_deref(), Some("K7QF2MXP9RTA"), "{typed}");
+        }
+        assert_eq!(typed_team_code(&grouped(&code)), Some(code));
+        // Not a team's code: a family's six digits, a look-alike, too short, too long, other signs.
+        for typed in [
+            "123456",
+            "K7QF-2MXP-9RT0",
+            "K7QF-2MXP-9RTI",
+            "K7QF-2MXP-9RT",
+            "K7QF-2MXP-9RTAB",
+            "K7QF_2MXP_9RTA",
+            "",
+        ] {
+            assert_eq!(typed_team_code(typed), None, "{typed}");
+        }
+        // A family's code stays six digits.
+        let family = family_code();
+        assert!(family.len() == 6 && family.bytes().all(|byte| byte.is_ascii_digit()), "{family}");
     }
 
     #[test]

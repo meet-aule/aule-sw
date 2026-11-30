@@ -42,6 +42,10 @@ pub struct AppState {
     pub watching: Arc<Mutex<HashSet<Uuid>>>,
     /// Wrong device codes typed by each guardian in the current hour.
     pub claim_attempts: Arc<Mutex<HashMap<Uuid, (u32, std::time::Instant)>>>,
+    /// Sign-in codes asked by each client in the current hour, for the callers
+    /// that say who their client is (`signin::client_of`). Lost at a restart,
+    /// which gives every client its hour again.
+    pub code_clients: Arc<Mutex<crate::signin::CodeClients>>,
     /// The engines of the sessions the session engine runs. Each can be
     /// rebuilt from the database, so losing this loses nothing.
     pub engines: crate::engine::Engines,
@@ -134,6 +138,7 @@ impl AppState {
             apple,
             watching: Arc::default(),
             claim_attempts: Arc::default(),
+            code_clients: Arc::default(),
             engines: Arc::default(),
             webauthn,
             passkey_ceremonies: Arc::default(),

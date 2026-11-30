@@ -61,6 +61,10 @@ const MAX_SAID_CHARS: usize = 500;
 /// than this is not an answer to any exercise, and is kept away from that
 /// arithmetic so it cannot overflow.
 const MAX_DIGITS: usize = 6;
+/// The most words an answer said as a break ends has, to be taken for one
+/// (`Engine::holds_the_answer`): as many as the engine's own classifier takes
+/// for an answer to the exercise (`conversacion::clasificar`).
+const MAX_ANSWER_WORDS: usize = 6;
 /// Said once when an answer came without how it was worked out, in the stages
 /// that ask for both. It says nothing about whether the answer is right.
 const ASK_HOW: &str = "¡Gracias! Ahora cuéntame cómo lo pensaste.";
@@ -1078,21 +1082,69 @@ impl Engine {
     ///
     /// Typed text skips 1 and 5: the answer box holds an answer.
     pub fn said(&mut self, at_ms: u64, said: &str, explanation: Option<&str>, typed: bool) -> Turn {
-        let before = self.card().as_ref().map(card_key);
+        let mut before = self.card().as_ref().map(card_key);
         let stage = self.motor.actividad();
+        // A break the student asked for stopped an exercise they already had
+        // in front of them, and that one comes back when the break ends.
+        let interrupted = self.motor.pausa_interrumpio_ejercicio();
+        let said = said.trim();
+        let explanation = explanation.map(str::trim).filter(|text| !text.is_empty());
         let mut lines = Vec::new();
         self.tick(at_ms, &mut lines);
         // When time alone moved the session on (a break that ended), what was
         // said belongs to the moment before: it is not read as an answer to
         // an exercise the student has not heard yet.
         let reply = if self.motor.actividad() == stage {
-            let explanation = explanation.map(str::trim).filter(|text| !text.is_empty());
-            self.hear(at_ms, said.trim(), explanation, typed, &mut lines)
+            self.hear(at_ms, said, explanation, typed, &mut lines)
+        } else if interrupted && self.holds_the_answer(said) {
+            // Unless it is the right answer to the exercise the break stopped,
+            // which they heard before it: nobody ticks the engine while nobody
+            // speaks, so a break ends with whatever is said first once its
+            // time is over, and a right «tres cuartos» said then was lost.
+            // Only a right one is taken: «hice diez saltos» is talk about the
+            // break, and graded it would be a wrong answer nobody gave.
+            let resumed = self.card().as_ref().map(card_key);
+            let mut answered = Vec::new();
+            let reply = self.hear(at_ms, said, explanation, typed, &mut answered);
+            if self.card().as_ref().map(card_key) == resumed {
+                // Still on it (how it was worked out, or its form, is asked
+                // for): its statement comes first.
+                self.present(before.take(), &mut lines);
+                before = resumed;
+            }
+            lines.append(&mut answered);
+            reply
         } else {
             Reply::Scripted
         };
         self.present(before, &mut lines);
         self.turn(lines, reply)
+    }
+
+    /// Whether what was said holds the right amount for the exercise that is
+    /// awaited, in the form asked for or another: a few words that are not a
+    /// question, read as the engine's own checker reads an answer.
+    fn holds_the_answer(&self, said: &str) -> bool {
+        let Esperando::Respuesta { respuesta, opciones, forma, .. } = self.motor.esperando() else {
+            return false;
+        };
+        let key = Clave { respuesta: &respuesta, opciones: &opciones, forma };
+        let readable = |text: &str| {
+            !has_long_number(text)
+                && if key.opciones.is_empty() {
+                    texto::leer_respuesta(text).is_some()
+                } else {
+                    texto::leer_opcion(text, key.opciones).is_some()
+                }
+        };
+        let answer = answer_part(said, readable);
+        !is_question(said)
+            && answer.split_whitespace().count() <= MAX_ANSWER_WORDS
+            && readable(answer)
+            && matches!(
+                correccion::corregir(&key, answer).veredicto,
+                Veredicto::Correcta | Veredicto::FormaIncorrecta { .. }
+            )
     }
 
     /// What the tutor read in a photo of the homework, which the engine asked
@@ -1420,6 +1472,11 @@ impl Engine {
         step
     }
 
+    /// How many breaks the engine has given so far, asked for or its own.
+    pub fn breaks(&self) -> u32 {
+        self.motor.pausas_tomadas()
+    }
+
     /// The family's report in the engine's words, one paragraph per message.
     /// Nothing while there is only the greeting: nothing happened to report.
     pub fn report(&self) -> Option<String> {
@@ -1644,10 +1701,65 @@ async fn with_engine<T>(
         live.anchor = Utc::now();
     }
     let at_ms = (Utc::now() - live.anchor).num_milliseconds().max(0) as u64;
+    let breaks = live.engine.breaks();
     let (result, queued) = act(&mut live.engine, at_ms)?;
     save(&state.db, session.id, &mut live, queued.as_ref()).await?;
+    if live.engine.breaks() != breaks {
+        keep_breaks(&state.db, session.id, live.engine.breaks()).await?;
+    }
     live.settled = true;
     Ok(result)
+}
+
+/// Writes the breaks the engine gave on the session's row. In a session the
+/// engine runs the breaks are the engine's, and the agent, which counts them
+/// in any other (`sessions::agent_turns`), reports none: the row said 0 after
+/// a five-minute break.
+async fn keep_breaks(db: &DatabaseConnection, session_id: Uuid, breaks: u32) -> Result<(), DbErr> {
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "update sessions set breaks = $2 where id = $1 and breaks < $2",
+        [session_id.into(), i32::try_from(breaks).unwrap_or(i32::MAX).into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Counts one more thing the student sent in a session the engine runs: said
+/// aloud, written in the chat, tapped, or typed in the answer box of the
+/// page. The agent's report of turns has only the ones its model answered
+/// (4 of 22 in a session of 2026-11-30), and never an answer typed on the
+/// page, so for these sessions the count is kept here, as it happens, and
+/// `sessions::end_session` leaves it. Only the count and the length are kept.
+async fn count_child_turn(
+    db: &DatabaseConnection,
+    session_id: Uuid,
+    said: &str,
+    explanation: Option<&str>,
+) -> Result<(), DbErr> {
+    let chars = said.trim().chars().count() + explanation.map_or(0, |text| text.trim().chars().count());
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "update sessions set child_turns = coalesce(child_turns, 0) + 1,
+                             child_chars = coalesce(child_chars, 0) + $2
+         where id = $1",
+        [session_id.into(), i32::try_from(chars).unwrap_or(i32::MAX).into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// The ids of the bank's screening questions. They are asked to find a level,
+/// with no right or wrong said: not exercises a session worked on.
+pub fn screening_questions() -> Vec<String> {
+    bank()
+        .map(|bank| {
+            bank.niveles
+                .iter()
+                .flat_map(|level| level.tamizaje.iter().map(|question| question.id.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The engine's opening lines, for the tutor that just joined. `homework` is
@@ -1780,6 +1892,9 @@ pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<S
         })
         .collect();
     crate::learning::record(&state.db, child_id, Some(session.id), "engine", &attempts, Utc::now()).await?;
+    // Written as they happen (`with_engine`); again here, from the stored
+    // inputs, in case that write was the one that failed.
+    keep_breaks(&state.db, session.id, live.engine.breaks()).await?;
     Ok(live.engine.report())
 }
 
@@ -1847,6 +1962,9 @@ pub async fn said(
         Ok((engine.said(at_ms, &body.said, body.explanation.as_deref(), false), None))
     })
     .await?;
+    if !silence {
+        count_child_turn(&state.db, session.id, &body.said, body.explanation.as_deref()).await?;
+    }
     let mut reply = turn.reply();
     if body.board
         && let Some(help) = turn.board_help
@@ -1966,6 +2084,7 @@ pub async fn typed(
         Ok((engine.step(at_ms), Some(turn.script())))
     })
     .await?;
+    count_child_turn(&state.db, session.id, &body.answer, body.explanation.as_deref()).await?;
     Ok(Json(step))
 }
 

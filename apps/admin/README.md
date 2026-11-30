@@ -206,7 +206,7 @@ secrets of the shared env file never reach the process.
 | `ADMIN_HOST` | `127.0.0.1` | Where it listens. With `compose.yaml` it comes from the shell's `AULE_ADMIN_HOST`; the server's wrapper sets `0.0.0.0` for the Worker |
 | `ADMIN_PORT` | `8092` | |
 | `ADMIN_PUBLIC_URL` | `https://admin.meetaule.com` | The console's origin: the one `Origin` a write may carry. `http://localhost:<port>` or `http://127.0.0.1:<port>` to work locally. It must equal the platform's `AULE_ADMIN_PASSKEY_ORIGIN`, the one origin a passkey is accepted from (for passkeys, `localhost`, never `127.0.0.1`) |
-| `ADMIN_EDGE_SECRET` | none | What the console's Worker adds to every request (`X-Edge-Secret`, its own secret `EDGE_SECRET`): at least 32 characters, such as `openssl rand -hex 32`. Set, every request without it gets the same 404, except `/healthz` from this machine, and the client address the Worker passes on (`X-Client-IP`) counts for the sign-in's limits. Required when `ADMIN_HOST` is not loopback. With `compose.yaml` it comes from the console's own env file (`infra/server/README.md`) |
+| `ADMIN_EDGE_SECRET` | none | What the console's Worker adds to every request (`X-Edge-Secret`, its own secret `EDGE_SECRET`): at least 32 characters, such as `openssl rand -hex 32`. Set, every request without it gets the same 404, except `/healthz` from this machine, and the client address the Worker passes on (`X-Client-IP`) counts for the sign-in's limits. Required when `ADMIN_HOST` is not loopback, and on the server always: its Worker's requests arrive there from the loopback address, through the tunnel, so listening on loopback keeps nobody out (`infra/server/README.md`). With `compose.yaml` it comes from the console's own env file (`infra/server/README.md`) |
 | `AULE_PLATFORM_URL` | required | Where the platform answers, as in `.env.example` |
 | `AULE_ADMIN_EMAILS` | required | The team's addresses, read as the platform reads them. A change needs a restart of both |
 | `AULE_COMMIT` | `unknown` | The commit the image is built from |
@@ -226,6 +226,20 @@ image never hands it one (`test/image.test.ts`).
   a family's (`apps/platform`, «Aule's team»): asking for one leaves nothing that
   the family sign-in on the playground can read or use up, so no family-facing
   request can tell a team address by it.
+- **A code that is not guessed.** Twelve letters and digits with no look-alikes
+  (no `0`, `1`, `I` or `O`), mailed in groups of four: `K7QF-2MXP-9RTA`. The
+  platform says why that length (`apps/platform`, «Aule's team»). The page's
+  box takes it typed or pasted, in either case, with the hyphens, with spaces
+  or with neither, and the page and the console both bring it to the twelve
+  characters the platform keeps (`teamCode`). Anything else is not a team's
+  code: the page says so without asking, the console answers `400`, and
+  neither counts as a wrong try. The box has no keyboard of digits and is
+  longer than the code, so a code pasted with a space is not cut; what the
+  code looks like is said above the box, where a phone's keyboard does not
+  cover it.
+- **The team is told.** Each session opened here, by a code or by a passkey, is
+  mailed by the platform to every address of the team in one line: who, when
+  and how.
 - **The same answer for every failure.** A wrong, used or expired code, an
   address that is not the team's, a team address with no account, a person the
   platform does not count as the team, and a platform that fails: all are

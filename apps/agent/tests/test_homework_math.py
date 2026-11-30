@@ -41,6 +41,7 @@ def test_a_multi_part_answer_or_unrecognized_unit_is_left_to_the_tutor():
         "Me da 3.5kg",
         "Me da 3 o 5.",
         "Mi resultado es 3. ¿O es 4?",
+        "Mi resultado es seis. No, cinco.",
         "Me da 3. ¿O cinco?",
         "Me da 1,000.",
         "I got 2 + 3.",
@@ -132,6 +133,11 @@ def test_mixed_intact_and_misdecoded_characters_in_a_visible_hint():
     assert math._readable_hint(hint, "es") == "¿Cuánto dinero le queda cada año después de pagar?"
 
 
+def test_mixed_code_pages_in_the_spoken_marble_hint():
+    hint = "¿CuĂ¡ntas canicas tenías y qué operaciĂ³n usarías?"
+    assert math._readable_hint(hint, "es") == "¿Cuántas canicas tenías y qué operación usarías?"
+
+
 def test_a_soft_hyphen_lost_in_transit_is_recovered_inside_a_spanish_word():
     assert (
         math._readable_hint("¿Cómo usarĂas ese porcentaje?", "es")
@@ -166,6 +172,24 @@ def test_spoken_remainder_keeps_only_the_givens_and_requested_quantity(words, hi
 
 
 @pytest.mark.parametrize(
+    "claim,expected",
+    [
+        ("seis… no, cinco", "5"),
+        ("6. No, 5 canicas", "5"),
+        ("cinco canicas, no, seis", "6"),
+        ("seis, no cinco", None),
+        ("seis canicas, no, cinco lápices", None),
+        ("seis... no, cinco o siete", None),
+        ("seis... no, cinco... no, cuatro", None),
+        ("seis porque regalé dos… no, tres", None),
+    ],
+)
+def test_grade_only_an_unambiguous_self_correction(claim, expected):
+    proposal = math.proposal(f"{MARBLES} Creo que me quedan {claim}. ¿Está bien?", [])
+    assert (proposal.number if proposal else None) == expected
+
+
+@pytest.mark.parametrize(
     "claim",
     [
         "No creo que me quedan seis canicas.",
@@ -179,7 +203,10 @@ def test_a_fact_negation_or_alternative_is_not_a_proposed_remainder(claim):
     assert math.proposal(claim, [MARBLES]) is None
 
 
-async def test_voice_checks_the_remainder_before_speaking_and_accepts_the_retry(monkeypatch):
+@pytest.mark.parametrize(
+    "retry", [RETRY, f"{MARBLES} Creo que me quedan seis canicas… no, cinco. ¿Está bien?"]
+)
+async def test_voice_checks_the_remainder_before_speaking_and_accepts_the_retry(monkeypatch, retry):
     from unittest.mock import AsyncMock
 
     from livekit.agents import ModelSettings
@@ -195,7 +222,7 @@ async def test_voice_checks_the_remainder_before_speaking_and_accepts_the_retry(
     tutor = Tutor(language="es", gates=gates, checker=checker, homework_model=MagicMock())
     for words, expected in [
         (f"{MARBLES} {GUESS} {CONFIRM}", "Ese resultado no coincide."),
-        (RETRY, "Correcto."),
+        (retry, "Correcto."),
     ]:
         assert await hear(tutor, Session(), words)
         chat = tutor.chat_ctx.copy()

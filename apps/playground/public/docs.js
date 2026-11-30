@@ -119,7 +119,6 @@ function openSearch() {
   searchInput.value = "";
   showSearchResults();
   searchDialog.showModal();
-  searchInput.focus();
 }
 
 searchButton.hidden = false;
@@ -137,7 +136,6 @@ searchDialog.addEventListener("keydown", (event) => {
   event.stopPropagation();
   searchDialog.close();
 });
-searchDialog.querySelector(".docs-search-close").addEventListener("click", () => searchDialog.close());
 results.addEventListener("click", (event) => {
   const hit = event.target.closest("a");
   if (!hit || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -151,10 +149,19 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   openSearch();
 });
-searchDialog.addEventListener("click", (event) => {
-  if (event.target !== searchDialog) return;
-  const bounds = searchDialog.getBoundingClientRect();
-  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
-    searchDialog.close();
+if (!("closedBy" in searchDialog)) {
+  let backdropPointer = null;
+  function onBackdrop(event) {
+    const bounds = searchDialog.getBoundingClientRect();
+    return event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom;
   }
-});
+  // A selection drag that starts inside the dialog can end on its backdrop.
+  searchDialog.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary) backdropPointer = event.button === 0 && onBackdrop(event) ? event.pointerId : null;
+  });
+  searchDialog.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== backdropPointer) return;
+    backdropPointer = null;
+    if (onBackdrop(event)) searchDialog.close();
+  });
+}

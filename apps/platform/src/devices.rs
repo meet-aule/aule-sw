@@ -42,7 +42,8 @@ use crate::{events, sessions};
 
 const CLAIM_MINUTES: i32 = 10;
 /// No look-alike characters: the code is read from a small screen and typed.
-const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/// The team's sign-in code uses it too (`signin::team_code`).
+pub(crate) const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH: usize = 6;
 /// Wrong codes one guardian may type in an hour.
 const MAX_WRONG_CODES: u32 = 10;
@@ -573,9 +574,20 @@ pub async fn start_session(
         return Err(ApiError::Conflict("the device is not linked to a child yet"));
     };
     let child = find_child(&state.db, child_id).await?;
-    let session =
-        sessions::open_session(&state, Some(child), "child", None, Some(device_id), None, false, None, false)
-            .await?;
+    let session = sessions::open_session(
+        &state,
+        Some(child),
+        "child",
+        None,
+        None,
+        Some(device_id),
+        None,
+        false,
+        None,
+        false,
+        true,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(session)))
 }
 

@@ -1,6 +1,7 @@
 // Hosted payments: guardian routes use their own session; the provider webhook
 // forwards only its signature and resource id, never an operator credential.
 import type { IncomingMessage } from "node:http";
+import { ownOrigin } from "./access.ts";
 import type { Settings } from "./config.ts";
 import { LIMITS, readBody, type Answer } from "./passthrough.ts";
 import { guardianToken } from "./signin.ts";
@@ -19,11 +20,8 @@ export async function paymentRequest(request: IncomingMessage, settings: Setting
   const token = guardianToken(request);
   if (!webhook && !token) return reply(401, { error: "not_signed_in" });
   if (!webhook && !read) {
-    try {
-      const origin = request.headers.origin;
-      const expected = settings.publicUrl ? new URL(settings.publicUrl).origin : `http://${request.headers.host}`;
-      if (!origin || new URL(origin).origin !== expected) return reply(403, { error: "wrong_origin" });
-    } catch { return reply(403, { error: "wrong_origin" }); }
+    const origin = request.headers.origin;
+    if (!origin || !ownOrigin(origin, settings.publicUrl, request.headers.host)) return reply(403, { error: "wrong_origin" });
   }
   if (!read && request.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") return reply(415, { error: "json_required" });
   let body: Record<string, unknown> | undefined;

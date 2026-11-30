@@ -171,6 +171,7 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setenv("AULE_PLATFORM_URL", "http://platform")
     settings = SimpleNamespace(
         language="es",
+        stt="deepgram",
         push_to_talk=False,
         session_max_minutes=20,
         break_minutes=30,
@@ -329,3 +330,91 @@ async def test_the_last_ai_observability_events_are_sent_after_the_sessions_own_
     ended = next(i for i, step in enumerate(happened) if step[1:2] == ("/v1/agent/session/end",))
     assert happened.index("event") < happened.index("session closed") < last
     assert ended < last
+
+
+class LeavableSession(Session):
+    """A session a person can leave: what the grace does to it changes nothing here."""
+
+    def interrupt(self) -> None:
+        return None
+
+    def clear_user_turn(self) -> None:
+        return None
+
+    def shutdown(self) -> None:
+        self.happened.append("session shut down")
+
+
+async def started_with_someone(happened: list[Any], monkeypatch: pytest.MonkeyPatch) -> Job:
+    monkeypatch.setattr(worker, "AgentSession", lambda **options: LeavableSession(happened))
+    ctx = Job(happened)
+    entrypoint = asyncio.create_task(worker.entrypoint(ctx))
+    await waiting_for_someone(ctx)
+    ctx.room.emit("participant_active", PERSON)
+    await asyncio.wait_for(entrypoint, timeout=5)
+    return ctx
+
+
+def room_lost(ctx: Job, reason: int) -> None:
+    """The tutor's own room goes, as LiveKit says it: with why."""
+    heard = ctx.room.handlers.get("disconnected")
+    if heard is not None:
+        heard(reason)
+
+
+async def end_reported(ctx: Job, happened: list[Any]) -> str:
+    for cleanup in ctx.cleanups:
+        await cleanup()
+    method, path, body = happened[-1]
+    assert (method, path) == ("POST", "/v1/agent/session/end")
+    return body["end_reason"]
+
+
+async def test_ending_from_the_page_is_not_reported_as_a_lost_connection(
+    happened, monkeypatch, caplog
+):
+    # «Terminar»: the page leaves the room, then the server deletes it.
+    ctx = await started_with_someone(happened, monkeypatch)
+    ctx.room.emit("participant_disconnected", PERSON)
+    room_lost(ctx, rtc.DisconnectReason.ROOM_DELETED)
+
+    with caplog.at_level("INFO", logger="aule.agent"):
+        assert await end_reported(ctx, happened) == "child_ended"
+    # The log says what the reason was read from, and not who was there.
+    (line,) = [record for record in caplog.records if record.message == "session ended"]
+    assert (line.end_reason, line.person_away, line.grace_ran_out, line.room_lost) == (
+        "child_ended",
+        True,
+        False,
+        "ROOM_DELETED",
+    )
+    assert PERSON.identity not in str(vars(line))
+
+
+async def test_a_person_who_never_came_back_is_reported_as_a_lost_connection(happened, monkeypatch):
+    ctx = await started_with_someone(happened, monkeypatch)
+    left = ctx.room.handlers["participant_disconnected"]
+    ctx.room.emit("participant_disconnected", PERSON)
+    # The grace ran out: the tutor closes the session, and with it the room.
+    left.__self__.expired()
+    assert "session shut down" in happened
+    room_lost(ctx, rtc.DisconnectReason.ROOM_DELETED)
+
+    assert await end_reported(ctx, happened) == "device_offline"
+
+
+async def test_a_room_livekit_closed_behind_a_person_who_left_is_a_lost_connection(
+    happened, monkeypatch
+):
+    ctx = await started_with_someone(happened, monkeypatch)
+    ctx.room.emit("participant_disconnected", PERSON)
+    room_lost(ctx, rtc.DisconnectReason.ROOM_CLOSED)
+
+    assert await end_reported(ctx, happened) == "device_offline"
+
+
+async def test_a_room_deleted_with_the_person_in_it_is_reported_as_before(happened, monkeypatch):
+    ctx = await started_with_someone(happened, monkeypatch)
+    room_lost(ctx, rtc.DisconnectReason.ROOM_DELETED)
+
+    assert await end_reported(ctx, happened) == "child_ended"

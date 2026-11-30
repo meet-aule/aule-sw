@@ -75,6 +75,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/store/orders", post(crate::billing::device_order))
         .route("/v1/store/order", get(crate::billing::order_status))
         .route(
+            "/v1/store/complaints",
+            post(crate::complaints::store).layer(DefaultBodyLimit::max(crate::complaints::BODY_BYTES)),
+        )
+        .route(
             "/v1/admin/settings/primary-pace",
             get(crate::primary_pace::get).put(crate::primary_pace::update),
         )
@@ -371,8 +375,13 @@ struct SessionsQuery {
 /// The child's latest sessions, newest first, as facts a guardian can be shown,
 /// on the playground's home, where a child lands too: when, how long, what for,
 /// the skills by their catalog name, the exercises tried and got right, the
-/// breaks and how each ended. Never what was said: no topic or date typed for
-/// it, no review, no transcript, no count of turns or characters, and no id.
+/// questions of a screening, the breaks and how each ended. Never what was
+/// said: no topic or date typed for it, no review, no transcript, no count of
+/// turns or characters, and no id.
+///
+/// A screening's questions are counted apart, and without how many were right:
+/// they find a level, with no right or wrong said, and a session of five of
+/// them once read as «5 ejercicios» to a family whose child had done none.
 async fn child_session_facts(
     caller: Caller,
     State(state): State<AppState>,
@@ -396,12 +405,17 @@ async fn child_session_facts(
                     (select count(*) from session_exercises x
                       where x.session_id = s.id and x.status in ('correct', 'failed'))
                     + (select count(*) from attempts a
-                      where a.child_id = $1 and a.session_id = s.id and a.source = 'engine') as tried,
+                      where a.child_id = $1 and a.session_id = s.id and a.source = 'engine'
+                        and coalesce(a.question_id, '') <> all(string_to_array($4, ','))) as tried,
                     (select count(*) from session_exercises x
                       where x.session_id = s.id and x.status = 'correct')
                     + (select count(*) from attempts a
                       where a.child_id = $1 and a.session_id = s.id and a.source = 'engine'
+                        and coalesce(a.question_id, '') <> all(string_to_array($4, ','))
                         and a.correct) as right_ones,
+                    (select count(*) from attempts a
+                      where a.child_id = $1 and a.session_id = s.id and a.source = 'engine'
+                        and a.question_id = any(string_to_array($4, ','))) as screening,
                     -- From any attempt of the session, the review's too, but only by
                     -- catalog name: an id outside the catalog is left out.
                     coalesce((select jsonb_agg(k.name order by k.first) from (
@@ -417,7 +431,13 @@ async fn child_session_facts(
                and s.started_at is not null and s.ended_at is not null
              order by s.started_at desc
              limit $2",
-            [child_id.into(), limit.into(), crate::jobs::STALE_SESSION_HOURS.into()],
+            [
+                child_id.into(),
+                limit.into(),
+                crate::jobs::STALE_SESSION_HOURS.into(),
+                // No id of the bank has a comma.
+                engine::screening_questions().join(",").into(),
+            ],
         ))
         .await?;
     let sessions: Vec<Value> = rows
@@ -435,6 +455,7 @@ async fn child_session_facts(
                     "tried": row.try_get::<i64>("", "tried")?,
                     "right": row.try_get::<i64>("", "right_ones")?,
                 },
+                "screening": row.try_get::<i64>("", "screening")?,
                 "skills": row.try_get::<Value>("", "skills")?,
             }))
         })

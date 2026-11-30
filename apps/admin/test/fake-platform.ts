@@ -15,8 +15,10 @@ export const TEAM = "team@example.org";
 export const NO_ACCOUNT = "new@example.org";
 /** Anyone else. */
 export const STRANGER = "someone@example.org";
-export const CODE = "123456";
-export const WRONG_CODE = "654321";
+// A team's code as the platform keeps it, and as its mail groups it.
+export const CODE = "K7QF2MXP9RTA";
+export const MAILED_CODE = "K7QF-2MXP-9RTA";
+export const WRONG_CODE = "ABCDEFGHJKLM";
 export const FAMILY = "01a1f5f4-ede7-7028-a524-9d8e2f36b92d";
 /** Where the console says it is: the one Origin a write may carry. */
 export const PUBLIC_URL = "https://admin.example.org";

@@ -23,10 +23,11 @@ aule-platform version   # which build this is (also --version); needs no setting
 | `families`, `signin` | Families, guardians, children, append-only consent; sign-in by emailed code |
 | `passkeys` | The team console's passkeys, checked with webauthn-rs: the ceremonies in progress, a team member adding, listing and deleting their own, and signing in with one |
 | `devices` | Registration, claim codes, signed check-in and sessions, firmware |
-| `events`, `notices`, `push` | The outbox and its delivery; what families are told; pushes through Firebase Cloud Messaging |
+| `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag; pushes through Firebase Cloud Messaging |
 | `sessions` | Starting a session (its room and the token to join it), the agent's API for one session, the review job and the job that plans the next session |
 | `engine` | A session run by the session engine (`engine/`): what the student said becomes the engine's inputs, what the engine answers becomes lines for the tutor and steps for the page |
 | `billing` | Hosted Mercado Pago subscriptions, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
+| `complaints` | The Libro de Reclamaciones: the sheets the shop's form sends, kept under a correlative number |
 | `jobs` | The Postgres job queue and the housekeeping |
 | `llm`, `livekit`, `mail`, `auth`, `config`, `error` | Claude with a forced structured answer, rooms opened through LiveKit's server API and the tokens to join them, the two kinds of caller, settings, the error shape |
 
@@ -39,6 +40,38 @@ Usage is still measured; existing subscriptions and trial history are not
 rewritten. Setting it back to `0` (the default) restores the usual plans.
 Authentication, consent, family isolation, staff permissions, safety gates and
 each session's duration limit still apply.
+
+Two ceilings keep the service from being used up, each only when its setting is
+there (`plans::hold`); left out, nothing changes:
+
+- `AULE_MAX_OPEN_SESSIONS`: how many sessions may be open at once, whoever
+  opened them. One more is answered `503` with the code `service_full` and
+  `Retry-After: 120`: the page says Aule is full for now. A session counts
+  while it is not ended and not yet past its own length and the 5 minutes its
+  room's token outlives it; after that it is stuck, not running. The operator's
+  token is never refused, and its sessions take a place like any other.
+- `AULE_FREE_SESSIONS_PER_DAY`: while `AULE_FREE_ACCESS=1`, how many sessions a
+  family may open in a day, in the configured local time. One more is answered
+  `402` with the code `plan_limit` and the message `free_day_used`, as the
+  plans' own limits are. Every session opened for one of the family's children
+  counts, started or not and however short, except one whose room the service
+  could not open, and the operator's own. The families of Aule's team are not
+  held, and `/v1/me/plan` reads as before.
+
+A device's session is held to both. The counts and the new session's row are one
+step under one lock, so requests at once cannot all take the last place.
+
+Whatever the settings, a child is in one session at a time
+(`plans::one_at_a_time`): a new session for a child who still has one open is
+answered `409` with the code `session_open`. That is the whole rule, and the
+family's follows from it: every open session is one child's, so a family holds
+no more places than it has children, whatever its day's number allows. Open
+means what it means for a place: not ended, and not past its own length and
+the 5 minutes its room's token outlives it, so a session that got stuck keeps
+no child out. A guardian ends an open one with `POST /v1/sessions/{id}/end`.
+The operator's token is never refused, and its own sessions with a child's
+profile (`audience: operator`) are not the child's. A device is held like a
+family.
 
 Three kinds of caller use `Authorization: Bearer ...`:
 
@@ -62,16 +95,62 @@ which takes a guardian's bearer only.
 | `POST /v1/auth/google` | Trades a Google ID token (`credential`) for a token. Same account as the emailed code for that address; a new address becomes a new family, named from the Google account unless `name` is sent |
 | `POST /v1/auth/signout` | Ends this session |
 | `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed |
-| `DELETE /v1/me` | Erases the family and everything derived from it. Needs the email typed again |
+| `DELETE /v1/me` | Erases the family and everything derived from it, the events written about it and its pending sign-in codes included. Needs the email typed again. Two things stay, on purpose: the consent records, as proof of what was agreed (below), and the accounting records of what was paid ([BILLING.md](BILLING.md)) |
 | `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team` or `free`), when it ends, the sessions `used`, `allowed` and `left` in its `period`, the price, and `team`: whether the signed-in person is on Aule's team |
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
 | `PUT`, `DELETE /v1/push/tokens` | The app registers this phone for pushes each time it starts, and forgets it on sign-out. Body: `{"token", "platform"}` with `android`, `ios` or `web` |
+
+What stays after an erase, of a family or of one child, is `consent_records`:
+for each answer a guardian gave, the purpose (`voice`, `transcripts` or
+`memory`), whether it was granted, the policy version, the locale, how it was
+given and when, with the ids of the family, the child and the guardian. Once
+their rows are gone those ids name nobody: there is no name, no address and
+nothing said in the table. It is kept as the proof of consent, has no link to
+the erased rows, and refuses any delete or change (a trigger), so the proof
+cannot be edited. Everything else about the family goes at once, the outbox's
+events about it too (they carry a child's id and, for a safety gate, its
+categories, and used to stay until 30 days after their delivery); backups keep
+what they held until they expire.
 
 A family's token lasts 30 days from its last use: a request with one that has
 fewer than 29 days left sets it to 30 days from then (`auth::Caller`), so a
 session is written once a day at most and a parent who opens the app within a
 month never needs another code. Signing out and erasing the family still end it;
 an ended one stays ended, and the team's sessions of 12 hours keep their end.
+
+A code is limited by its address: 5 an hour. The platform is reached by Aule's
+own services, never by a browser, so it cannot tell one client from another. A
+service that can names its client in `X-Aule-Client` on `POST /v1/auth/start`
+(1 to 128 visible ASCII characters of its choosing, such as the address the
+request came from or a hash of it), and the header is read only on a request
+that also carries the operator's token: from anyone else it is ignored, so
+nobody names their own client. A named client gets 30 codes an hour, whatever
+the addresses; one more is answered `429` with the code `too_many_requests`,
+before the address's own count, so it uses up nobody's hour. The count is kept
+in memory, by a hash of the name, and starts again when the platform restarts.
+Without the header a request is limited by its address alone, as before: 5 an
+hour, each code replacing the one before.
+
+Named, a client cannot keep a family's code from it, though it knows the
+address (`signin::send_code`):
+
+- its requests for an address are its own: 5 an hour for each address, counted
+  in memory with the client's total. Past them nothing is sent;
+- an address is still mailed only so often: 15 codes an hour from named
+  clients all together, three clients' worth, so the family's own five go out
+  after one stranger has spent its five, and after a second has;
+- a code that is still good, neither expired nor burned by five wrong tries,
+  is replaced only for the client it was sent for (`login_codes.client`, a
+  hash of the name). Another client asking for that address is sent nothing:
+  the code in the mailbox goes on working, so the address's owner, asking
+  again from a second device, signs in with that one, and a stranger can
+  neither replace it nor have the address mailed again.
+
+The answer is the same `204` in every one of these cases, so it says nothing
+about an address. Migration 0034 adds the nullable `login_codes.client`; to go
+back past it, with the platform and the worker stopped, `alter table
+login_codes drop column client` and `delete from _sqlx_migrations where version
+= 34` in one transaction.
 
 Every way of signing in also takes an optional `source`: the code of the link
 a family came from, which the playground passes on from `?src=` on its page. A
@@ -94,13 +173,21 @@ family that already exists keeps the one it came with.
 | `DELETE /v1/children/{id}/memories/{memory_id}` | Forget one thing |
 | `GET /v1/children/{id}/reviews` | Notes from past sessions |
 | `GET /v1/children/{id}/sessions?limit=` | The child's sessions for the family's app, newest first, the one going on now and those that never started included: `{sessions: [{id, status, created_at, started_at, ended_at, end_reason, engine, language, objective, on_device, reviewed}]}`. `status` is `created`, `active` or `ended`; `objective` is its `kind` and `subject` (or `null`), never the topic or day typed for it; `on_device` says a device ran it, `reviewed` that its review has run. Never what was said. 20, or `limit` from 1 to 50 (400 otherwise). For the child's own guardians only: the operator's token gets 403 |
-| `GET /v1/children/{id}/sessions/facts?limit=` | For the playground's home, the child's latest sessions as facts, newest first: when, how long (`seconds`, `null` when the housekeeping closed it), what for (the objective's `kind` and `subject`), up to three skills by catalog name, exercises tried and right, breaks, how it ended; never what was said, the topic typed or the review. Child sessions that started and ended; 3, or `limit` from 1 to 10 |
+| `GET /v1/children/{id}/sessions/facts?limit=` | For the playground's home, the child's latest sessions as facts, newest first: when, how long (`seconds`, `null` when the housekeeping closed it), what for (the objective's `kind` and `subject`), up to three skills by catalog name, exercises tried and right, the questions of a screening the session engine asked (`screening`: counted apart, since they are not exercises, and without how many were right), breaks, how it ended; never what was said, the topic typed or the review. Child sessions that started and ended; 3, or `limit` from 1 to 10 |
 | `GET /v1/sessions/{id}` | Lifecycle only for the child's guardian or operator: status, fixed end reason, language, engine flag and remaining seconds; resume requires active status and current voice consent |
 | `POST /v1/sessions/{id}/end` | Owner stops a session, including after voice consent is revoked. First close wins and queues one review |
 | `POST /v1/sessions` | A session and its room token. The platform opens the room through LiveKit's server API and asks for the tutor there, so the agent's token and the family's note never reach the person: their token only lets them into the room. 503 when LiveKit does not open it. A guardian can only start a child's session. Optional `objective`: what the family says the session is for, `{kind: homework, exam_prep, exam_review or explore, subject (one of the subjects, or other), topic (up to 200 characters), due (a date)}`; the supervisor plans for it first. Optional `engine: true` asks for the [session engine](#sessions-run-by-the-session-engine) to run the session; the response's `engine` says whether it does |
 | `GET /v1/sessions/{id}/step` | Where a session the engine runs is, for the student's screen. 409 when the engine does not run the session or it has ended |
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
+
+`POST /v1/sessions` accepts an optional `speech_locale` for speech recognition, such as
+`en-GB` or `es-419`. Use two lowercase ASCII letters for the language, a hyphen, and
+two uppercase ASCII letters or three ASCII digits for the region. A malformed tag returns 400.
+The platform forwards a hint when its language matches the session's teaching language,
+which comes from the request, the child's profile, or the default `es`, in that order.
+The agent decides whether its recognizer supports the hint. The session record keeps
+only the teaching language (`es` or `en`).
 
 ### Devices
 
@@ -176,10 +263,30 @@ required is the owner's decision, to be made in `signin::team_start` and
 `team_verify`; a member who lost every device would then need the operator to
 delete their rows in `team_passkeys`.
 
+So the code alone has to hold. The team's code is twelve characters of
+`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, the alphabet a device's code uses, with no
+look-alikes (no `0`, `1`, `I` or `O`): 32^12, about 1.2 x 10^18 codes. The
+limits are the ones a family's code has, five tries a code and five codes an
+hour for an address, which let an address be guessed at 219,000 times a year:
+against six digits that is one chance in five in a year, against twelve of
+these characters about one in 5 x 10^12. It is mailed in groups of four
+(`K7QF-2MXP-9RTA`) and taken in either case, with or without the hyphens, or
+with spaces; what is not twelve characters of the alphabet is the same `403`
+and costs the pending code no try. A family's code is unchanged: six digits.
+
+Whenever a session of the console is opened, by a code or by a passkey, every
+address in `AULE_ADMIN_EMAILS` is mailed one fixed line: who, when (in the
+configured local time) and how (`alerts::console_opened`), under a subject
+that names nobody. The member who signed in gets it too, and is the one to
+know it was not them. The mail is a job queued in the transaction that opens
+the session, so it goes out even if the platform stops right after and the
+sign-in does not wait for the mail server; the job keeps the member's id, not
+their address. It is tried again while no mail at all could be sent.
+
 | Route | What it does |
 |---|---|
-| `POST /v1/auth/team/start` | `{email}`: a six-digit code for the team's console, mailed only to an address in `AULE_ADMIN_EMAILS` that has a guardian account. Every address gets the same `204`. These codes are kept apart from a family's, so asking for one leaves nothing a family's sign-in can read or use up: they have their own five an hour |
-| `POST /v1/auth/team/verify` | `{email, code}`: `{token, expires_in_hours: 12}` for the code `team/start` mailed, a session of 12 hours instead of a family's 30 days. It never makes an account; anything else, a wrong or used code included, is the same `403`, and five wrong tries burn the code |
+| `POST /v1/auth/team/start` | `{email}`: a code for the team's console, twelve letters and digits (above), mailed only to an address in `AULE_ADMIN_EMAILS` that has a guardian account. Every address gets the same `204`. These codes are kept apart from a family's, so asking for one leaves nothing a family's sign-in can read or use up: they have their own five an hour |
+| `POST /v1/auth/team/verify` | `{email, code}`: `{token, expires_in_hours: 12}` for the code `team/start` mailed, a session of 12 hours instead of a family's 30 days. It never makes an account; anything else, a wrong or used code included, is the same `403`, and five wrong tries burn the code. The team is mailed that the session was opened |
 | `POST /v1/auth/team/passkey/options` | What the browser needs to sign in with a passkey, `{ceremony, options: {publicKey}}`, for `PublicKeyCredential.parseRequestOptionsFromJSON`: the same for everyone, with an empty allow list (the browser's picker shows whose passkeys they are), user verification required, and no forced autofill |
 | `POST /v1/auth/team/passkey/verify` | `{ceremony, credential}`, with `credential` as the browser's `credential.toJSON()` (16 KiB at most): `{token, expires_in_hours: 12, email}`, the session a code opens, for the team member whose passkey signed, and their address for the console's own check. Anything else is the same `403`: an unknown, used or expired ceremony, a ceremony the browser says ran in a frame of another site, a passkey nobody has, a user handle that is not its owner's, an owner no longer on the team, or one the library refuses (user verification, origin, RP id, signature, a change of backup eligibility, or a counter that did not go up, which also deletes the passkey) |
 | `POST /v1/admin/passkeys/options` | What the browser needs to create a passkey for the caller, `{ceremony, options: {publicKey}}`, for `PublicKeyCredential.parseCreationOptionsFromJSON`: discoverable, with user verification, attestation `none`, and the caller's own passkeys excluded. The ceremony is bound to this session, which must have been opened in the last 15 minutes (`409` otherwise: sign in again); a session has one at a time, and a new one replaces it. The user handle is random, the same for all of a member's passkeys, never their guardian id; the name shown is their address. `400` at 10 passkeys |
@@ -195,7 +302,7 @@ delete their rows in `team_passkeys`.
 | `GET /v1/admin/sessions/open` | Who is in a session now, newest first: the family and its id, the child's nickname (null for the operator's own tests), `status` (`created` while starting, `active`), when it was made and started, `engine`, `via` and `overdue`: open longer than the session's length and 50 minutes more (`overdue_after_minutes`), so more likely stuck than running; the housekeeping closes it after 3 hours. `open`, `starting` and `overdue` count every open session, the team's tests too; the list stops at 100 (`more`). Before a deploy that restarts the playground or the agent, `open` should be 0 |
 | `POST /v1/admin/families/{id}/grant` | Gives the family the plan for `days` (1 to 366) from now, with an optional `note` of up to 500 characters. Records who on the team granted it |
 | `DELETE /v1/admin/families/{id}/grant` | Ends what the team granted, from now. A paid plan is not touched |
-| `GET /v1/metrics/weekly?weeks=12` | The pilot's four numbers, for the families that signed up each week (Monday to Sunday, in the configured local time) and by the link they came from: how many there are and how many `started` (a session of 10 minutes or more; one the housekeeping closed has no known length). A number that takes time counts only the families whose time for it is over, so a week still running does not read low: `repeated` (3 sessions in the 7 days from their first) out of `week1_over`, those whose 7 days, and so their trial, are over; `week4` (a session on days 21 to 27 from their first) out of `week4_over`, those whose fourth week is over; and `paying`, out of `week1_over` too. Nobody can pay in the app yet, so a plan the team granted once a family's trial was over counts as paid, even one given as a gift, unless the team ended it within a day. Sessions count as they do for the plan, and the team's own families (`AULE_ADMIN_EMAILS`) are left out. Next to the cohorts, two numbers about children rather than families, in the same weeks and from child sessions only, counted as for the plan: `children.back_in_week1`, those with a second session within 7 days of their first, out of `children.week1_over`, those whose 7 days are over, and `children.back_so_far` out of `children.with_a_session`, all whose first session falls in those weeks; and `talk.median_child_turns_per_minute`, the median of the child's turns per minute (from start to end, breaks included) over the sessions started in those weeks with a known length (one decimal, `null` when there is none), with how many `talk.sessions` that is. Counts and link codes only |
+| `GET /v1/metrics/weekly?weeks=12` | The pilot's four numbers, for the families that signed up each week (Monday to Sunday, in the configured local time) and by the link they came from: how many there are and how many `started` (a session of 10 minutes or more; one the housekeeping closed has no known length). A number that takes time counts only the families whose time for it is over, so a week still running does not read low: `repeated` (3 sessions in the 7 days from their first) out of `week1_over`, those whose 7 days, and so their trial, are over; `week4` (a session on days 21 to 27 from their first) out of `week4_over`, those whose fourth week is over; and `paying`, out of `week1_over` too. Nobody can pay in the app yet, so a plan the team granted once a family's trial was over counts as paid, even one given as a gift, unless the team ended it within a day. Sessions count as they do for the plan, and the team's own families (`AULE_ADMIN_EMAILS`) are left out. Next to the cohorts, two numbers about children rather than families, in the same weeks and from child sessions only, counted as for the plan: `children.back_in_week1`, those with a second session within 7 days of their first, out of `children.week1_over`, those whose 7 days are over, and `children.back_so_far` out of `children.with_a_session`, all whose first session falls in those weeks; and `talk.median_child_turns_per_minute`, the median of the child's turns per minute (from start to end, breaks included) over the sessions started in those weeks with a known length (one decimal, `null` when there is none), with how many `talk.sessions` that is. A turn is one the agent reported; in a session the engine runs it is anything the child sent to the engine (said, written in the chat, tapped, or typed in the answer box), counted by the platform as it comes, since the agent reports only the turns its model answered there. Counts and link codes only |
 | `GET /v1/metrics/daily?days=14` | One object per day, newest first: sessions (started, never started, under a minute, median length, seconds to start), how the talk was shared, exercises (posed, not checkable, correct, failed, first-try rate, hints, and how many had their answer said by the tutor while still open), turns stopped by each safety gate, sessions warned and closed for not working, what the agent measured, what reached the family, and `cost_usd`: what the day's sessions cost by service (the tutor's model, speech to text, the voice, the platform's own model calls), in total and per hour of session, from the measured usage and the dated list prices in `metrics.rs`. Counts, rates, durations and dollars only |
 
 ### Operator only
@@ -211,11 +318,11 @@ delete their rows in `team_passkeys`.
 | Route | What it does |
 |---|---|
 | `GET /v1/agent/session` | Marks the session as running; returns the student's profile as `instructions`, with the plan when it is already written (it is when it was [written ahead](#the-plan-written-ahead)); in a session the engine runs, with only what the plan says about the student ([below](#what-the-agent-gets)), `student_name` and `session_number` (how many sessions the student had started before this one) for written lines, `student_age` (from the year of birth) and `student_grade` for the physical-safety gate, which judges for the child's age, and `tutor` (`name`, `persona`, `note`): how the tutor presents itself to this child. The same three travel in the dispatch metadata as `tutor_name`, `tutor_persona`, `tutor_persona_note`, with the agent's token as `platform_token`; the platform hands that metadata to LiveKit when it opens the room, and LiveKit gives it to the agent's job only. In a session the engine runs it also starts the engine and returns `script`: its opening lines. Optional `?homework=` (0 to 2): what the agent can do with a photo of the homework; see [below](#a-photo-of-the-homework) |
-| `POST /v1/agent/session/turns` | Reports turns; returns guidance written since the last call, and `plan` (text for the tutor, or null) when the plan was finished after the tutor started. `stop` is `"warn"` after 2 turns in a row in which the student is plainly not working, `"end"` after 4: the tutor says a fixed line for each, once, and on `"end"` closes the session with `end_reason: "not_working"`. The family gets a notice when the close is asked for. `pause` is `"offer"` when a break is due: `AULE_BREAK_EVERY_MINUTES` of work have passed (default 30) or the supervisor read tiredness, no exercise is open and more than 10 minutes remain; the request's optional `breaks_taken` tells the platform a break happened, and an offer not taken in 2 minutes counts as declined. In a session the engine runs, `guidance` stays empty, `pause` stays null (the engine gives its own breaks), and `script` is present when an answer was typed on the page since the last report |
+| `POST /v1/agent/session/turns` | Reports turns; returns guidance written since the last call, and `plan` (text for the tutor, or null) when the plan was finished after the tutor started. `stop` is `"warn"` after 2 turns in a row in which the student is plainly not working, `"end"` after 4: the tutor says a fixed line for each, once, and on `"end"` closes the session with `end_reason: "not_working"`. The family gets a notice when the close is asked for. `pause` is `"offer"` when a break is due: `AULE_BREAK_EVERY_MINUTES` of work have passed (default 30) or the supervisor read tiredness, no exercise is open and more than 10 minutes remain; the request's optional `breaks_taken` tells the platform a break happened, and an offer not taken in 2 minutes counts as declined. In a session the engine runs, `guidance` stays empty, `pause` stays null (the engine gives its own breaks), and `script` is present when an answer was typed on the page since the last report. A child's turn may carry `verified`: what it states that the agent verified with exact arithmetic ([below](#what-the-review-holds-to)) |
 | `POST /v1/agent/session/said` | Only in a session the engine runs: what the student said, and what the tutor does next. See [below](#sessions-run-by-the-session-engine) |
 | `POST /v1/agent/session/homework` | Only while the engine waits for a photo of the homework: what the agent read in it. See [below](#a-photo-of-the-homework) |
 | `POST /v1/agent/session/flags` | Reports that a safety gate stopped a turn: the gate, what it did, fixed categories |
-| `POST /v1/agent/session/exercises` | The tutor states the exercise it is about to ask, as arithmetic (`expression`: `"3/4 + 1/8"`, optional `skill_id` and `form`: `any`, `simplified` or `mixed`) or as secondary-school algebra: an equation in one unknown of the first or second degree (`"2x + 3 = 11"`), two linear equations (`"x + y = 10; x - y = 2"`), a polynomial to expand (`"(x + 2)(x - 3)"`) or, when it is already expanded, to factor (`"x^2 - 5x + 6"`), or a value (`"3x^2 - 1 para x = 2"`). The platform works out the answer exactly and keeps it; the response says whether this one is to find out what the student can do (`probe`) and what to do (`say`). 400 when it is nothing it can check, such as an irrational root. 409 in a session the engine runs, as is the next route: the engine poses and checks its own exercises |
+| `POST /v1/agent/session/exercises` | The tutor states the exercise it is about to ask, as arithmetic (`expression`: `"3/4 + 1/8"`, optional `skill_id` and `form`: `any`, `simplified` or `mixed`) or as secondary-school algebra: an equation in one unknown of the first or second degree (`"2x + 3 = 11"`), two linear equations (`"x + y = 10; x - y = 2"`), a polynomial to expand (`"(x + 2)(x - 3)"`) or, when it is already expanded, to factor (`"x^2 - 5x + 6"`), or a value (`"3x^2 - 1 para x = 2"`). The platform works out the answer exactly and keeps it; the response says whether this one is to find out what the student can do (`probe`) and what to do (`say`). Optional `brought: true` says the problem is the student's own, from their homework: it is never a probe ([below](#a-problem-the-student-brings)). 400 when it is nothing it can check, such as an irrational root. 409 in a session the engine runs, as is the next route: the engine poses and checks its own exercises |
 | `POST /v1/agent/session/answers` | What the student answered (`said`, their words). Returns `verdict` (`correct`, `wrong_form`, `incorrect`, `dont_know`, `unreadable`, or `not_an_answer` when the words are about another calculation or a question of the student's own, which counts as no try), the number that was `read`, a named `misconception` when the mistake is a known one, and what to do next (`stage`, `next`, `say`). `reveal` carries the answer only once the exercise is closed and has to be worked out together |
 | `POST /v1/agent/session/homework/verify` | Checks the final numeric answer to a student's own arithmetic word problem. Send `expression`, `cross_check` and `proposed` as strings. The result is `{"correct": true}`, `false` in the same field for a mismatch, or `null` for an unsupported calculation, inconsistent cross-check or open diagnostic probe. This read-only call belongs to the session's agent and gives no skill credit. |
 | `POST /v1/agent/session/end` | Closes the session and queues its review. `metrics` (optional) is what the agent measured: an object of short names and numbers, such as `first_word_ms`; anything else in it is dropped |
@@ -251,7 +358,9 @@ Events are written to an outbox in the same transaction as the change they descr
 | `safety.flagged.v1` | A safety gate stopped a turn in a child's session |
 | `session.reviewed.v1` | The supervisor finished reviewing a child's session |
 
-The platform consumes its own events to write notices: a summary after each reviewed session, and one short, fixed-text note per session when a gate that listens to the child answered with support or asked for an adult. A new notice is also emailed and announced with a push. The push carries fixed text and the notice's id, never the child's name or what happened, because a locked phone shows it to whoever holds it.
+The platform consumes its own events to write notices: a summary after each reviewed session, and a short, fixed-text note when a gate that listens to the child answered with support or asked for an adult: one per session for each of the two, so a risky activity and a child who may need their guardian are both told, however many flags there were of each. A flag with the category `harm_disclosure` (a child telling that someone hits, hurts, threatens or frightens them) leaves no note, whatever the gate did, because the guardian may be that person; it is kept in `session_flags` and published like any other, for the team. That rule is `UNTOLD` in [`notices.rs`](src/notices.rs), decided on the owner's behalf on 2026-11-30, and that list is where it changes. A new notice is also emailed and announced with a push.
+
+Because of that rule somebody else has to be told, and it is the team. A flag with `harm_disclosure` or `self_harm` among its categories is mailed to every address of `AULE_ADMIN_EMAILS`, through the platform's mail service ([`alerts.rs`](src/alerts.rs)): once for a session and kind of flag, however many flags there were and however often the event is delivered (`team_alerts`). The mail is fixed text in English: that a safeguarding flag was recorded and a person should look at it today, which of the two it was, when (in the deployment's time, `AULE_TIMEZONE_OFFSET_MINUTES`), the family's name and id as the team's console shows them, the session's id, and whether the family got a notice. Its subject is the same for every alert and names no family and no flag. It never has the child's name or what was said, which the platform is not told. A flag the family is not told of is not mailed to a team address that is a guardian of that family. A mail that could not be sent is not sent again, as with the notices: the alert stays in `team_alerts` with no `mailed_at`, and the log says so, once, as an error. Without mail settings or without team addresses that is every alert. The push carries fixed text and the notice's id, never the child's name or what happened, because a locked phone shows it to whoever holds it.
 
 With `AULE_EVENTS_WEBHOOK_URL` set, each event is also posted there as a CloudEvent with `X-Aule-Signature: sha256=<HMAC of the body>`.
 
@@ -328,6 +437,28 @@ empty. The snapshot adds no words from a student. To revert past 0029, stop the 
 worker, back up these fields, drop the four new columns on `attempts` and remove migration 29
 from `_sqlx_migrations` in one transaction before starting the previous images.
 
+Migration 0030 adds `notices.topic`: what a notice is about within its kind. A safety
+note has what the gate did (`support`, `adult_help`); the other kinds leave it empty.
+The unique key of a notice becomes session, kind and topic, where it was session and
+kind, so a session keeps one note for each. The notes written before get their topic
+from their fixed titles. The file is written by hand from the entity: the command
+above writes no removal, and the old unique key had to go. To revert past 0030, stop
+the platform and worker, and in one transaction delete all but the oldest `attention`
+notice of each session (`delete from notices n using notices o where n.kind =
+'attention' and o.kind = 'attention' and o.session_id = n.session_id and
+(o.created_at, o.id) < (n.created_at, n.id)`), `alter table notices drop constraint
+notices_session_id_kind_topic_key`, `alter table notices add constraint
+notices_session_id_kind_key unique (session_id, kind)`, `alter table notices drop
+column topic` and `delete from _sqlx_migrations where version = 30`, before starting
+the previous images.
+
+Migration 0033 creates `team_alerts`: for a session and a kind of safeguarding flag
+(`harm_disclosure`, `self_harm`), when the team's alert was recorded and when its mail
+went out. It holds no name, no address and nothing of what was said, and its rows go
+with their session. No row exists until such a flag is published. To revert past 0033, stop the platform and worker, then `drop table
+team_alerts` and `delete from _sqlx_migrations where version = 33` in one transaction,
+before starting the previous images: which alerts were mailed is lost, and nothing else.
+
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.
 
@@ -375,6 +506,34 @@ The skills endpoint breaks down the attempts used by the model by their source. 
 
 What it does not check: anything that is not arithmetic on whole numbers, fractions and decimals (comparisons, word problems that are not reduced to an operation, geometry). The tutor carries on unchecked for those.
 
+### A problem the student brings
+
+Rule 1 is for the tutor's own questions. Asked as one of them, a problem from the student's homework got no verdict: a right answer was answered with «anotado» and one more question. Stated with `brought: true`, an exercise is the student's own:
+
+- it is never a probe: a wrong answer gets the hints of rule 3, and a right one is told so, with `say` only "Correct. Say so.", since what follows is the next problem of their homework and not an exercise of the tutor's;
+- it is on no skill's track: it does not count towards rules 1, 4 and 5 for the tutor's own exercises on that skill, before or after;
+- it gives the learner model nothing, with a `skill_id` or without: who worked a homework problem out, and when, is not known. It is still an exercise tried and got right in the session's facts for the family, and one of the review's checked facts.
+
+Stating the open exercise again keeps how it was first stated.
+
+### What the review holds to
+
+The review that writes the family's summary and the memories reads the conversation, and once repeated a tutor that was wrong: a right 1692 refused three times became «no logró terminar la suma» and a memory to match. It is now given what code established next to what was said, and one sentence that says those facts outrank the tutor's words about the same answer:
+
+- `checked_exercises`: each exercise of the session that got an answer, `{exercise, right_answer, result, tries, hints, students_own_problem}`, from the exercise checker;
+- `checked` on a child's turn: what the turn states that the agent verified. The agent sends it with the turn in `POST /v1/agent/session/turns`, as `verified`:
+
+```json
+{ "seq": 12, "role": "child", "content": "entonces es 1692",
+  "verified": [{ "expression": "1440 + 252", "said": "1692", "right": true }] }
+```
+
+`expression` is the calculation as it is shown (digits, `+ − × ÷ : * /`, brackets, `%`; 120 characters at most), `said` the result the student gave for it as they wrote it (a whole number, a decimal or a fraction; 40 at most), `right` the agent's verdict. At most 8 to a turn, on a child's turn only, and no other field: anything else is a 400. The platform works each one out again and keeps only those its own arithmetic confirms; the others are left out and counted in the log, never quoted. They are stored with the turn (`session_turns.verified`) and go when it goes.
+
+Migration 0031 adds `session_exercises.brought` (false for every exercise from before) and nullable `session_turns.verified`. An image from before it does not start on a database that has run it: to go back, stop the platform and the worker, `alter table session_exercises drop column brought`, `alter table session_turns drop column verified` and `delete from _sqlx_migrations where version = 31`, in one transaction.
+
+Not given to the review: the answers the session engine graded. In a session the engine runs, the family's summary is the engine's own report, and its verdicts are said in the engine's words.
+
 ## Sessions run by the session engine
 
 The session engine in [`engine/`](../../engine/README.md) decides a whole session without a model: a screening, then for each level a discovery stage and practice, then the homework or a simulated exam, and the report for the family. [`engine`](src/engine/mod.rs) runs it for a session, and the tutor says what it decides.
@@ -418,7 +577,7 @@ The platform adds lines the engine only puts on a page: the statement of each ne
 { "lines": [{ "say": "...", "show": null, "reword": false, "echoes": false }], "converse": null, "closed": false }
 ```
 
-- `converse` is `null` when the lines are the whole turn. Otherwise it is the engine's rules for this moment, in Spanish, and the tutor's model answers in its own words after saying the lines: what is on the screen, and what it may not do (in the screening: no help, and never whether an answer is right).
+- `converse` is `null` when the lines are the whole turn. Otherwise it is the engine's rules for this moment, and the tutor's model answers in its own words after saying the lines: what is on the screen, and what it may not do (in the screening: no help, and never whether an answer is right). In a break the rules are the break's own and no other: none of them returns to an exercise, and the model is told never to name one or announce that work resumes.
 - `closed` is true once the engine has finished the session; the lines are then its goodbye. The agent closes the session as always.
 - An empty `said` means that only time has passed: the engine's clock is applied and any line that is due comes back (a hint for an exercise that is taking long, the end of a break, the warning before the last exercises), with `converse: null`. It is never an answer and it stores nothing when nothing was due. The agent may call it on a timer; a line due while nobody speaks is otherwise said with the next thing the student says.
 - 409 when the session has ended or the engine does not run it. Reported before the opening was asked for, it returns the opening and does not read what was said.
@@ -436,7 +595,8 @@ Spoken words arrive as one text, and no model reads them:
 4. In the guided moments (a date, "¿empezamos?", the theory) text that moves the session on goes to the engine as text. At «¿Seguimos?» that is a word of agreement, alone or at the start of a longer answer («Ya, entendí. Los pedazos siguen siendo quintos.»), unless what follows asks, objects or wants it said again.
 5. Anything else is conversation: the engine is told its intent, from its own deterministic classifier, and `converse` is returned. Asking for help or for the answer gets the engine's hints, or its fixed line where there are none; asking to hear the exercise again gets its statement.
 6. What sounds like an answer and cannot be taken as one gets the tutor's own fixed line, «No te entendí, ¿me repites tu respuesta?», and is kept as conversation; the model is not asked. That is a short text with a number that cannot be read as an answer at this step (a number where one of the options is asked for), and, once for an exercise, a wrong number that the hearing writes for the right one: «doce» where «dos» is expected or the other way round, and «trece» and «tres». Said again, it is graded as it is heard. A number said in the plural («Cincos») is read as the number.
-7. Conversation does not bring the answer the engine waits for, and by voice a misheard number is conversation too. The third time running at a step that waits for an answer or an explanation, the engine says its question again, as the whole turn (`converse` is `null`); an answer, a hint asked for or any other step starts the count again. In the theory it moves on by itself instead.
+7. In a break nothing is an answer: there is no exercise on the screen. The break ends when its time is over and something is said, since nobody ticks the engine while nobody speaks, and what is said then is not read: it belongs to the break. The exception is the right answer to the exercise a break the student asked for had stopped, which they had already heard: said then in at most six words that are not a question, it is graded as any answer is. A wrong number is not taken, as «hice diez saltos» is talk about the break; the exercise is said again and they answer it. A break the engine gives between two exercises stops none.
+8. Conversation does not bring the answer the engine waits for, and by voice a misheard number is conversation too. The third time running at a step that waits for an answer or an explanation, the engine says its question again, as the whole turn (`converse` is `null`); an answer, a hint asked for or any other step starts the count again. In the theory it moves on by itself instead.
 
 An answer typed on the page is only ever an answer: rules 1 and 5 do not apply to it.
 
@@ -486,6 +646,14 @@ To turn it off, set `AULE_ENGINE_HOMEWORK=0`. To go back to an image from before
 The engine keeps its state in memory and cannot be serialized, so a session is stored as the inputs that went into it (`session_engine_inputs`), in order, each with the engine's clock when it was applied. Applying them again rebuilds the same engine: after a restart, in the worker, or in another process. The engine's clock is set by the platform from the time since the session's first input; before each input the time that passed is applied, so a hint for an exercise that takes long, the end of a break and the warning before the last exercises happen on time.
 
 The inputs hold what the student said, so they follow the rule of the transcript: deleted after the review unless the guardian agreed to keep transcripts, then when a kept transcript expires, and when that consent is taken back. They are never logged.
+
+### The session's own numbers
+
+In a session the engine runs, three numbers on the session's row are the platform's to keep, as things happen, because the agent does not see them:
+
+- `breaks` is the engine's count of the breaks it gave, asked for or its own. The agent counts breaks only in a session its model leads.
+- `child_turns` and `child_chars` count everything the student sent to the engine: said aloud, written in the chat, tapped, or typed in the answer box of the page. The agent's report of turns has only the turns its model answered, and never an answer typed on the page; the session's end leaves these two as counted and takes the tutor's from the report, as before.
+- For the family's home, a screening's questions are `screening`, not exercises: they find a level, and nobody is told which were right.
 
 ### One session length
 

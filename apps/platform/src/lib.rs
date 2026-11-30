@@ -2,9 +2,11 @@
 //! worker (`worker`). ARCHITECTURE.md at the repository root has the design.
 
 pub mod ahead;
+pub mod alerts;
 pub mod algebra;
 pub mod auth;
 pub mod billing;
+pub mod complaints;
 pub mod config;
 pub mod devices;
 pub mod engine;

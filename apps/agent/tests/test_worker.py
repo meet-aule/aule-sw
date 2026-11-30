@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import json
 import sys
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -50,6 +51,41 @@ ENV = {
 }
 START = "/v1/agent/session"
 END = "/v1/agent/session/end"
+
+
+@pytest.mark.parametrize(
+    ("metadata", "default", "stt", "expected"),
+    [
+        ('{"language":"es","speech_locale":"es-419"}', "en", "deepgram", ("es", "es-419")),
+        ('{"language":"es","speech_locale":"es-419"}', "en", "assemblyai", ("es", "es")),
+        ('{"language":"es","speech_locale":"es-419"}', "en", "openai", ("es", "es")),
+        ('{"language":"en","speech_locale":"es-419"}', "es", "deepgram", ("en", "en")),
+        ('{"language":"es","speech_locale":"es-PE"}', "en", "deepgram", ("es", "es")),
+        ('{"language":"es","speech_locale":["es-419"]}', "en", "deepgram", ("es", "es")),
+        ('{"language":"es"}', "en", "deepgram", ("es", "es")),
+        ('{"language":"fr","speech_locale":"es-419"}', "es", "deepgram", ("es", "es")),
+        ('{"speech_locale":"es-419"}', "es", "deepgram", ("es", "es")),
+        ("[]", "es", "deepgram", ("es", "es")),
+        ("not json", "es", "deepgram", ("es", "es")),
+        ("", "en", "deepgram", ("en", "en")),
+    ],
+)
+def test_session_languages(metadata, default, stt, expected):
+    assert (
+        worker.session_languages(metadata, replace(SETTINGS, language=default, stt=stt)) == expected
+    )
+
+
+def test_session_languages_reads_new_locale_from_contract(tmp_path, monkeypatch):
+    speech = tmp_path / "speech"
+    speech.mkdir()
+    (speech / "deepgram-regions.json").write_text('{"en-GB":["GB"]}', encoding="utf-8")
+    monkeypatch.setenv("AULE_CONTRACTS_DIR", str(tmp_path))
+
+    english = '{"language":"en","speech_locale":"en-GB"}'
+    spanish = '{"language":"es","speech_locale":"es-419"}'
+    assert worker.session_languages(english, SETTINGS) == ("en", "en-GB")
+    assert worker.session_languages(spanish, SETTINGS) == ("es", "es")
 
 
 class Context:
@@ -313,7 +349,8 @@ async def test_the_platforms_age_reaches_the_physical_safety_gate_and_the_name_n
 
     async def send(body):
         sent.append(body.decode())
-        answer = {"model": "jev-1.14.0", "answers": {"needs_adult": {"type": "noul", "noul": 0.01}}}
+        nothing = {"type": "noul", "noul": 0.01}
+        answer = {"model": "jev-1.14.0", "answers": {"needs_adult": nothing, "told": nothing}}
         return json.dumps(answer).encode()
 
     async def list_models():
@@ -565,12 +602,16 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypat
     monkeypatch.setattr(worker, "admit", admit)
     monkeypatch.setattr(worker, "AgentSession", started(sessions))
     monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
-    monkeypatch.setattr(worker, "build_stt", lambda settings, language: provider)
     monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
     room = Room()
+    metadata = (
+        {"language": "es", "speech_locale": "es-419"}
+        if audience == "child"
+        else {"audience": audience}
+    )
     ctx = SimpleNamespace(
         job=SimpleNamespace(
-            metadata=json.dumps({"audience": audience} if audience == "operator" else {}),
+            metadata=json.dumps(metadata),
             room=SimpleNamespace(name=room.name),
         ),
         room=room,
@@ -587,6 +628,9 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypat
         assert options["session_host"] is False
         assert options["record"] is False
         assert isinstance(options["agent"], Tutor)
+        assert options["agent"]._language == "es"
+        assert session.options["stt"]._opts.language == ("es-419" if audience == "child" else "es")
+        assert session.options["stt"]._opts.mip_opt_out is True
         # What is typed goes to the tutor, which judges it, and not to the model.
         assert options["room_options"].text_input.text_input_cb is not None
         assert options["room_options"].video_input is False

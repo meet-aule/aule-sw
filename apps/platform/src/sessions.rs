@@ -105,6 +105,9 @@ pub struct NewSession {
     audience: String,
     #[serde(default)]
     language: Option<String>,
+    /// A regional hint for speech recognition, independent of the teaching language.
+    #[serde(default)]
+    speech_locale: Option<String>,
     /// What the family says this session is for.
     #[serde(default)]
     objective: Option<ObjectiveInput>,
@@ -160,6 +163,22 @@ impl ObjectiveInput {
     }
 }
 
+fn speech_locale_for<'a>(locale: Option<&'a str>, language: &str) -> ApiResult<Option<&'a str>> {
+    let Some(locale) = locale else { return Ok(None) };
+    if let Some((base, region)) = locale.split_once('-')
+        && base.len() == 2
+        && base.bytes().all(|c| c.is_ascii_lowercase())
+        && match region.len() {
+            2 => region.bytes().all(|c| c.is_ascii_uppercase()),
+            3 => region.bytes().all(|c| c.is_ascii_digit()),
+            _ => false,
+        }
+    {
+        return Ok((base == language).then_some(locale));
+    }
+    Err(ApiError::bad_request("speech_locale must match xx-XX or xx-999 using ASCII letters and digits"))
+}
+
 pub async fn create_session(
     caller: Caller,
     State(state): State<AppState>,
@@ -197,11 +216,14 @@ pub async fn create_session(
         child,
         &body.audience,
         body.language,
+        body.speech_locale,
         None,
         objective,
         body.engine,
         start_at,
         body.progressive_board,
+        // The operator's own sessions are never refused for a ceiling.
+        caller != Caller::Operator,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
@@ -215,6 +237,7 @@ pub async fn open_session(
     child: Option<Child>,
     audience: &str,
     language: Option<String>,
+    speech_locale: Option<String>,
     device_id: Option<Uuid>,
     objective: Option<Value>,
     // Whether the session engine was asked for. It runs the session only for
@@ -223,7 +246,14 @@ pub async fn open_session(
     // Where the engine starts, when it is not where the child's sessions left it.
     start_at: Option<engine::Kept>,
     progressive_board: bool,
+    // Whether the session is held to one a child at a time
+    // (`plans::one_at_a_time`) and to the service's ceilings (`plans::hold`):
+    // a family's and a device's are, the operator's own is not.
+    held: bool,
 ) -> ApiResult<Value> {
+    let language =
+        language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
+    let speech_locale = speech_locale_for(speech_locale.as_deref(), &language)?;
     let livekit = state.config.livekit.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
     let rooms = state.rooms.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
 
@@ -244,12 +274,14 @@ pub async fn open_session(
             if !consent["voice"] {
                 return Err(ApiError::Forbidden("the guardian has not consented to voice sessions"));
             }
+            // With the child's row locked: a child is in one session at a time.
+            if held {
+                crate::plans::one_at_a_time(&txn, &state.config, child.id).await?;
+            }
             (consent["transcripts"], consent["memory"])
         }
         None => (false, false),
     };
-    let language =
-        language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
     // Asked for, and able to: a child, and an objective the engine's bank covers.
     let runs_engine = engine && child.is_some() && engine::goal(objective.as_ref(), &language).is_some();
     // The minute of the day where the family lives, for the engine's night (PAU-07).
@@ -274,6 +306,11 @@ pub async fn open_session(
         _ => None,
     };
 
+    // Last before the row, so the lock it takes is held only while the row is written.
+    if held {
+        let family_id = child.as_ref().map(|child| child.family_id);
+        crate::plans::hold(&txn, &state.config, family_id, Utc::now()).await?;
+    }
     let session_id = Uuid::now_v7();
     let mut secret = [0u8; 32];
     rand::rng().fill_bytes(&mut secret);
@@ -304,7 +341,7 @@ pub async fn open_session(
     // agent's token and the family's note reach the agent's job and nobody
     // else. The person's own token is only a key to the room.
     let tutor = crate::families::tutor(child.as_ref());
-    let dispatch_metadata = json!({
+    let mut dispatch_metadata = json!({
         "audience": audience,
         "language": language,
         "session_id": session_id,
@@ -315,6 +352,9 @@ pub async fn open_session(
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],
     });
+    if let Some(locale) = speech_locale {
+        dispatch_metadata["speech_locale"] = json!(locale);
+    }
     let opened = rooms
         .open(&NewRoom {
             name: &room,
@@ -741,6 +781,60 @@ pub struct TurnInput {
     seq: i32,
     role: String,
     content: String,
+    /// What a child's turn states that the agent verified with exact
+    /// arithmetic, right or wrong. Kept for the review, which holds to it
+    /// when the tutor's words say otherwise.
+    #[serde(default)]
+    verified: Vec<VerifiedInput>,
+}
+
+/// A result the student gave for a calculation of their own.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedInput {
+    /// The calculation, as it is shown: "47 × 36".
+    expression: String,
+    /// The result they gave for it, as they wrote it: "1692".
+    said: String,
+    right: bool,
+}
+
+const MAX_VERIFIED_PER_TURN: usize = 8;
+const MAX_VERIFIED_EXPRESSION_CHARS: usize = 120;
+const MAX_VERIFIED_SAID_CHARS: usize = 40;
+
+/// The verified facts of a turn as they are stored, or none. Each is worked
+/// out again here, and one this arithmetic does not confirm is left out: a
+/// fact the review is told to believe over the tutor has to be true.
+fn verified_facts(session_id: Uuid, turn: &TurnInput) -> ApiResult<Option<Value>> {
+    if turn.verified.is_empty() {
+        return Ok(None);
+    }
+    let fits = |text: &str, most: usize| !text.trim().is_empty() && text.chars().count() <= most;
+    if turn.role != "child"
+        || turn.verified.len() > MAX_VERIFIED_PER_TURN
+        || turn.verified.iter().any(|fact| {
+            !fits(&fact.expression, MAX_VERIFIED_EXPRESSION_CHARS)
+                || !fits(&fact.said, MAX_VERIFIED_SAID_CHARS)
+        })
+    {
+        return Err(ApiError::bad_request(
+            "verified goes with a child's turn: at most 8 items, each an expression of up to 120 characters, \
+             what they said for it in up to 40, and right",
+        ));
+    }
+    let confirmed: Vec<Value> = turn
+        .verified
+        .iter()
+        .filter(|fact| crate::exercise::verify_result(&fact.expression, &fact.said) == Some(fact.right))
+        .map(|fact| json!({ "expression": fact.expression.trim(), "said": fact.said.trim(), "right": fact.right }))
+        .collect();
+    let left_out = turn.verified.len() - confirmed.len();
+    if left_out > 0 {
+        // Counted, never quoted.
+        tracing::warn!(%session_id, left_out, "verified facts this arithmetic does not confirm were left out");
+    }
+    Ok((!confirmed.is_empty()).then_some(Value::Array(confirmed)))
 }
 
 #[derive(Deserialize)]
@@ -837,6 +931,7 @@ pub async fn agent_turns(
         if !["child", "tutor"].contains(&turn.role.as_str()) || turn.seq < 0 {
             return Err(ApiError::bad_request("a turn needs seq >= 0 and role child or tutor"));
         }
+        let verified = verified_facts(session.id, turn)?;
         let content: String = turn.content.trim().chars().take(MAX_TURN_CHARS).collect();
         if content.is_empty() {
             continue;
@@ -847,6 +942,7 @@ pub async fn agent_turns(
             seq: Set(turn.seq),
             role: Set(turn.role.clone()),
             content: Set(content.clone()),
+            verified: Set(verified),
             ..Default::default()
         })
         .on_conflict(
@@ -927,7 +1023,10 @@ pub async fn load_turns(db: &DatabaseConnection, session_id: Uuid) -> Result<Vec
         .order_by_asc(session_turn::Column::Seq)
         .all(db)
         .await?;
-    Ok(rows.into_iter().map(|row| Turn { seq: row.seq, role: row.role, content: row.content }).collect())
+    Ok(rows
+        .into_iter()
+        .map(|row| Turn { seq: row.seq, role: row.role, content: row.content, verified: row.verified })
+        .collect())
 }
 
 async fn watch(state: &AppState, session: &Session) -> ApiResult<()> {
@@ -1094,14 +1193,19 @@ pub async fn end_session(
         let started_at: chrono::DateTime<Utc> = row.try_get("", "started_at")?;
         let ended_at: chrono::DateTime<Utc> = row.try_get("", "ended_at")?;
         // How much each side spoke, counted now: the turns themselves are
-        // deleted after the review unless the family keeps transcripts.
+        // deleted after the review unless the family keeps transcripts. In a
+        // session the engine runs, what the student sent was counted as it
+        // came (`engine::count_child_turn`): the turns reported here are only
+        // those the tutor's model answered, and leave out what was typed.
         txn.execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "update sessions set
-               child_turns = (select count(*) from session_turns where session_id = $1 and role = 'child'),
+               child_turns = case when engine then coalesce(child_turns, 0) else
+                 (select count(*) from session_turns where session_id = $1 and role = 'child') end,
                tutor_turns = (select count(*) from session_turns where session_id = $1 and role = 'tutor'),
-               child_chars = (select coalesce(sum(char_length(content)), 0) from session_turns
-                              where session_id = $1 and role = 'child'),
+               child_chars = case when engine then coalesce(child_chars, 0) else
+                 (select coalesce(sum(char_length(content)), 0) from session_turns
+                  where session_id = $1 and role = 'child') end,
                tutor_chars = (select coalesce(sum(char_length(content)), 0) from session_turns
                               where session_id = $1 and role = 'tutor')
              where id = $1",
@@ -1242,7 +1346,9 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
         known.truncate(300);
 
         let context = child.context(now);
-        let reviewing = supervisor::review(llm.as_ref(), &context, &brief, &turns, &known);
+        // What the checker established, which the review holds to over the tutor's words.
+        let checked = crate::practice::checked(&state.db, session.id).await?;
+        let reviewing = supervisor::review(llm.as_ref(), &context, &brief, &turns, &known, &checked);
         let review = llm::SESSION
             .scope(session_id, reviewing)
             .await

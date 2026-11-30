@@ -1,0 +1,454 @@
+"""A learner's own arithmetic, verified exactly and without a model.
+
+A child who brings a computation ("40 x 36 es 1440 y 7 x 36 es 152, entonces
+47 x 36 = 1592") or answers one the tutor asked aloud ("1440 más 252") has no
+exercise registered with the platform's checker: nothing there can judge it,
+and a model that judges it alone gets sums wrong. So what they state is worked
+out here, with exact rational arithmetic (``answers.value``):
+
+- each result they give for an operation they wrote, right or wrong;
+- a number on its own that is the exact result of an operation at hand: one
+  they wrote in the last turns, or one the tutor asked and left open.
+
+Everything else is left unjudged, never called wrong: a number that matches
+no operation, a quotient given without its remainder, a rounded decimal, a
+mixed number, "6 octavos", an amount written with a separator for thousands,
+a number that goes on into something else ("47 x 36 son 2 multiplicaciones").
+A fact holds only the numbers the child said, never a result they did not
+give.
+
+Pure: no IO, and nothing here logs.
+"""
+
+import re
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+
+from . import answers
+
+# How many facts one turn tells the model, and how many operations at hand a
+# lone number is shown to be the result of.
+MAX_FACTS = 6
+MAX_MATCHES = 2
+# What the platform takes with a child's turn (``sessions.rs``): beyond these
+# it refuses the whole report, so a fact that does not fit is left out here.
+MAX_REPORTED = 8
+MAX_REPORTED_EXPRESSION_CHARS = 120
+MAX_REPORTED_SAID_CHARS = 40
+
+
+@dataclass(frozen=True)
+class Fact:
+    """One operation and the result the learner gave for it: "47 × 36",
+    "1692". ``said`` is theirs, as written, whether it is right or not."""
+
+    expression: str
+    said: str
+    right: bool
+
+
+@dataclass(frozen=True)
+class Checked:
+    """What a turn stated that was verified. ``whole`` says the facts are all
+    the turn says in numbers: no result left unjudged, no number on its own
+    that matched nothing, none said in words. ``direct`` says none of them
+    rests on an operation from earlier: each is a result they gave for an
+    operation in this turn, or for one the tutor asked last."""
+
+    facts: tuple[Fact, ...] = ()
+    whole: bool = False
+    direct: bool = False
+
+    @property
+    def right(self) -> bool:
+        """Whether every number of the turn was verified, and all were right:
+        nothing in it is left for anyone to call wrong."""
+        return bool(self.facts) and self.whole and all(fact.right for fact in self.facts)
+
+
+_NUMBER = r"(?:\d+\s*/\s*\d+|\d+(?:[.,]\d+)?)"
+# The signs of an operation and the words that say them aloud, as the checker
+# writes each (``answers``), with how it is shown and said.
+_SIGNS = {
+    "+": "+",
+    **dict.fromkeys("-−–", "-"),
+    **dict.fromkeys("*×·x", "*"),
+    **dict.fromkeys(":÷", ":"),
+    **dict.fromkeys(("mas", "plus"), "+"),
+    **dict.fromkeys(("menos", "minus"), "-"),
+    **dict.fromkeys(("por", "times"), "*"),
+    **dict.fromkeys(("entre", "dividido entre", "dividido por", "divided by"), ":"),
+}
+_SHOWN = {"+": "+", "-": "−", "*": "×", ":": "÷"}
+_SPOKEN = {
+    "es": {"+": "más", "-": "menos", "*": "por", ":": "entre"},
+    "en": {"+": "plus", "-": "minus", "*": "times", ":": "divided by"},
+}
+_WORD_SIGN = r"m[aá]s|menos|por|entre|dividido\s+(?:entre|por)|plus|minus|times|divided\s+by"
+_OPERATOR = rf"(?:[+\-−–*×·:÷x]|\b(?:{_WORD_SIGN})\b)"
+_OPERATION = rf"\(?\s*{_NUMBER}\s*\)?(?:\s*{_OPERATOR}\s*\(?\s*{_NUMBER}\s*\)?)+"
+# An operation or a number, neither stuck to a letter or to more digits:
+# "2x + 3", "4to" and "P4" are not read.
+_ITEM = re.compile(
+    rf"(?<![\w.,/])(?:(?P<operation>{_OPERATION})|(?P<number>{_NUMBER}))(?![\w/]|[.,]\d)",
+    re.IGNORECASE,
+)
+_PIECE = re.compile(rf"{_NUMBER}|{_WORD_SIGN}|\S", re.IGNORECASE)
+_NUMBERS = re.compile(_NUMBER)
+_NUMBER_ALONE = re.compile(r"-?(?:\d+/\d+|\d+(?:[.,]\d+)?)")
+# What stands between an operation and the result given for it, and nothing
+# else: "=", "es", "son", "me da", "me sale". A sentence between them ("Estoy
+# haciendo 25 + 3 × 2. Me salió 56") is not this: that turn waits for its
+# exercise to be posed (``Tutor._checked_after_a_pose``).
+_GIVES = re.compile(
+    r"\s*(?:=|(?:(?:me|nos|te|le)\s+)?(?:es\s+igual\s+a|igual\s+a|es|son|da|dan|dio|sale|"
+    r"sali[oó]|is|equals|makes|gives))\s*",
+    re.IGNORECASE,
+)
+# "1.692" and "1,440" are a thousand and something as often as a decimal.
+_THOUSANDS = re.compile(r"(?<!\d)[1-9]\d{0,2}[.,]\d{3}(?!\d)")
+# Words after a number that make it part of another amount: "5 de 8", "2 mil".
+_GOES_ON = frozenset(
+    "de sobre coma punto con mil millon millón millones por of out point thousand million "
+    "percent".split()
+)
+_WORDS = re.compile(r"[^\W\d_]+")
+_BREAK = re.compile(r"[\d.,;:!?¿¡()\n]")
+# What may follow a result that is called wrong: the end of what they said, a
+# mark, or a word that starts the next thing they say. A noun after it may be
+# what the number counts, which is not always the operation's result.
+_NEXT = frozenset(
+    "y e o entonces pero pues creo verdad cierto no si sí asi así and or so then but "
+    "right i".split()
+)
+# A reply that says the answer is not right yet, and one that asks for a
+# result again: the two ways a right answer was refused on 2026-11-30.
+_DENIES = re.compile(
+    r"\b(?:todav[ií]a no|a[uú]n no|no es correct[oa]|no est[aá] bien|incorrect[oa]|est[aá] mal|"
+    r"not yet|not quite|incorrect|not right|not correct|is wrong)\b",
+    re.IGNORECASE,
+)
+_ASKS_AGAIN = re.compile(
+    r"\b(?:revisa|vuelve a|otra vez|de nuevo|int[eé]ntalo|cu[aá]nto (?:(?:te|les?) )?"
+    r"(?:da|sale|es|dio)|qu[eé] te da|check|again|try|how much is|what (?:is|do you get))\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class _Item:
+    """An operation or a number as it stands in a text."""
+
+    start: int
+    end: int
+    # As the checker writes it ("47*36") and as it is shown ("47 × 36").
+    key: str
+    shown: str
+    value: Fraction | None
+    operation: bool
+    # The number an operation starts with, for a result written on into the
+    # next step ("5 x 3 = 15 + 2 = 17").
+    first: str = ""
+
+
+@dataclass(frozen=True)
+class _Read:
+    """What a text states: the results given for operations, the operations
+    left without one, and the numbers that stand on their own."""
+
+    items: tuple[_Item, ...]
+    given: tuple[tuple[_Item, _Item], ...]
+    asked: tuple[_Item, ...]
+    alone: tuple[_Item, ...]
+
+
+def _item(found: re.Match[str]) -> _Item:
+    written = found.group()
+    key, shown, first = "", "", ""
+    for piece in _PIECE.findall(written):
+        sign = _SIGNS.get(" ".join(piece.lower().replace("á", "a").split()))
+        if sign is not None:
+            key, shown = key + sign, f"{shown} {_SHOWN[sign]} "
+        elif piece in "()":
+            key, shown = key + piece, shown + piece
+        else:
+            number = "".join(piece.split())
+            first = first or (number if not key else "(")
+            key, shown = key + number, shown + number
+    value = None if _THOUSANDS.search(written) else answers.value(key)
+    return _Item(
+        found.start(),
+        found.end(),
+        key,
+        shown.strip(),
+        value,
+        found["operation"] is not None,
+        first.strip("("),
+    )
+
+
+def _joined_before(text: str, start: int) -> bool:
+    """Whether what stands before is part of the amount: a whole number
+    before a fraction, a group of thousands, a minus sign."""
+    before = text[:start].rstrip()
+    return before[-1:].isdigit() or before[-1:] in ("-", "−", "–")
+
+
+def _goes_on(text: str, end: int, language: str) -> bool:
+    """Whether a number is only the start of an amount: "3 1/2", "6 octavos",
+    "6 y medio", "5 de 8", "20 %", "2 mil"."""
+    rest = text[end:]
+    if rest.lstrip()[:1].isdigit() or rest.lstrip()[:1] == "%":
+        return True
+    words = _WORDS.findall(_BREAK.split(rest, maxsplit=1)[0])[:3]
+    if not words:
+        return False
+    return words[0].lower() in _GOES_ON or answers.mentions_quantity(" ".join(words), language)
+
+
+def _ends_there(text: str, end: int) -> bool:
+    """Whether nothing that could change its meaning follows a number."""
+    rest = text[end:].lstrip()
+    word = _WORDS.match(rest)
+    return not rest or (word.group().lower() in _NEXT if word else not rest[0].isalnum())
+
+
+def _read(text: str, language: str) -> _Read:
+    items = tuple(_item(found) for found in _ITEM.finditer(text))
+    given: list[tuple[_Item, _Item]] = []
+    stated: set[int] = set()
+    for left, right in zip(items, items[1:], strict=False):
+        if not left.operation or not _GIVES.fullmatch(text, left.end, right.start):
+            continue
+        stated.update((left.start, right.start))
+        if (
+            left.value is not None
+            and right.value is not None
+            and not _joined_before(text, left.start)
+            and not _goes_on(text, right.end, language)
+        ):
+            given.append((left, right))
+    asked = tuple(
+        item
+        for item in items
+        if item.operation and item.start not in stated and item.value is not None
+    )
+    alone = tuple(
+        item
+        for item in items
+        if not item.operation
+        and item.start not in stated
+        and item.value is not None
+        and not _joined_before(text, item.start)
+        and not _goes_on(text, item.end, language)
+    )
+    return _Read(items, tuple(given), asked, alone)
+
+
+def _unjudged(operation: _Item, result: _Item) -> bool:
+    """A result that differs from the exact value and is still no mistake:
+    the whole part of a division that leaves a remainder, or a decimal cut or
+    rounded to the figures written."""
+    exact, said = operation.value, result.value
+    assert exact is not None and said is not None
+    if result.operation:
+        return False
+    if exact.denominator != 1 and said == exact.numerator // exact.denominator:
+        return ":" in operation.key or "/" in operation.key
+    figures = len(re.split(r"[.,]", result.key)[1]) if re.search(r"[.,]", result.key) else 0
+    return bool(figures) and abs(exact - said) < Fraction(1, 10**figures)
+
+
+def _at_hand(theirs: Sequence[str], tutors: Sequence[str], language: str) -> Iterator[_Item]:
+    """The operations a lone number may be the result of, the learner's own
+    last: what the tutor asked and left without a result, and every operation
+    the learner wrote."""
+    for line in tutors:
+        yield from _read(line, language).asked
+    for line in theirs:
+        yield from (item for item in _read(line, language).items if item.operation)
+
+
+def check(
+    words: str,
+    theirs: Sequence[str],
+    tutors: Sequence[str],
+    language: str,
+    *,
+    leave: str | None = None,
+    last: str = "",
+) -> Checked:
+    """What ``words``, a learner's turn, states that can be verified: in the
+    order they said it. ``theirs`` are their lines before it and ``tutors``
+    the tutor's (and what it put on the screen), which name the operations at
+    hand; ``last`` is what the tutor said since their turn before this one.
+    ``leave`` is an operation nothing is said about here, however it is
+    written: the exercise the platform has open, whose answer it alone
+    judges."""
+    read = _read(words, language)
+    left_out = answers.value(leave) if leave else None
+    found: list[tuple[int, Fact]] = []
+    # What a number on its own most likely answers: the tutor's last question,
+    # or an operation of this very turn.
+    asked_last = _read(last, language).asked
+    near = {item.key for item in (*asked_last, *read.items) if item.operation}
+    direct = True
+    # An operation written without a result states nothing to verify.
+    verified = {item.start for item in read.asked}
+    for operation, result in read.given:
+        if operation.value == left_out:
+            continue
+        said, right = result.shown, operation.value == result.value
+        if not right and result.operation and answers.value(result.first) == operation.value:
+            # The result, written on into the next step: "5 x 3 = 15 + 2".
+            said, right = result.first, True
+        if right or (not _unjudged(operation, result) and _ends_there(words, result.end)):
+            found.append((result.start, Fact(operation.shown, said, right)))
+            verified.update((operation.start, result.start))
+    seen = {(fact.expression, fact.said) for _, fact in found}
+    at_hand = [
+        *asked_last,
+        *_at_hand(theirs, tutors, language),
+        *(item for item in read.items if item.operation),
+    ]
+    for number in read.alone:
+        matches: dict[str, _Item] = {}
+        for operation in at_hand:
+            if operation.value == number.value and number.value != left_out:
+                # Said again, an operation counts once, where it was said last.
+                matches.pop(operation.key, None)
+                matches[operation.key] = operation
+        if matches:
+            verified.add(number.start)
+            direct = direct and not near.isdisjoint(matches)
+        for operation in list(matches.values())[-MAX_MATCHES:]:
+            if (operation.shown, number.shown) not in seen:
+                seen.add((operation.shown, number.shown))
+                found.append((number.start, Fact(operation.shown, number.shown, True)))
+    whole = (
+        len(found) <= MAX_FACTS
+        and all(item.start in verified for item in read.items)
+        and not answers.mentions_quantity(re.sub(r"\d+", " ", words), language)
+    )
+    facts = [fact for _, fact in sorted(found, key=lambda pair: pair[0])]
+    return Checked(tuple(facts[-MAX_FACTS:]), whole, direct)
+
+
+def told(facts: Sequence[Fact]) -> str:
+    """What the model reads about the turn: which of the learner's results
+    are right and which are wrong, said plainly, and what to do with that."""
+    right = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if fact.right)
+    wrong = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if not fact.right)
+    parts = ["Verified in code, exactly."]
+    if right:
+        parts.append(f"Right: {right}.")
+    if wrong:
+        parts.append(f"Wrong: {wrong}.")
+        parts.append(
+            "Point them at the first wrong one without saying its result; "
+            "do not question the right ones."
+        )
+    else:
+        parts.append(
+            "If that is what they are answering, tell them now that it is right; "
+            "do not ask them to work it out again."
+        )
+    return " ".join(parts)
+
+
+def contradicts(reply: str, checked: Checked, language: str) -> bool:
+    """Whether ``reply`` refuses what the learner got right. Only when every
+    number of their turn was verified and right: a reply may still correct
+    what code did not read.
+
+    It does when it says "not yet" or asks again, and names an operation that
+    comes to a result they just gave ("revisa bien: 1440 más 252", after a
+    right 1692 for 47 × 36). A reply that names another operation moves on,
+    and is no refusal. One that names none and says "not yet" is a refusal
+    when their results were given for what was asked last or written in the
+    turn (``Checked.direct``); a number matched with an earlier operation may
+    have been a wrong answer to something else, which the model may say."""
+    if not checked.right:
+        return False
+    denies = _DENIES.search(reply) is not None
+    asked = _read(reply, language).asked
+    if not asked:
+        return denies and checked.direct
+    given = {answers.value(fact.said) for fact in checked.facts} - {None}
+    return (denies or _ASKS_AGAIN.search(reply) is not None) and any(
+        item.value in given for item in asked
+    )
+
+
+def confirmation(facts: Sequence[Fact], language: str) -> str:
+    """The fixed line said in place of a reply that ``contradicts``: the last
+    thing the learner got right, said back to them."""
+
+    def spoken(written: str) -> str:
+        for sign, shown in _SHOWN.items():
+            written = written.replace(f" {shown} ", f" {_SPOKEN[language][sign]} ")
+        return written
+
+    fact = facts[-1]
+    if language == "en":
+        return f"Yes, that is right: {spoken(fact.expression)} is {spoken(fact.said)}."
+    return f"Sí, está bien: {spoken(fact.expression)} es {spoken(fact.said)}."
+
+
+def reported(facts: Sequence[Fact]) -> list[dict[str, object]]:
+    """The facts as the platform takes them with the learner's turn, for the
+    review that writes the family's summary: an operation, the number they
+    gave for it and whether it is right. One side of a chain of operations
+    is no number, and is left out with anything too long."""
+    return [
+        {"expression": fact.expression, "said": fact.said, "right": fact.right}
+        for fact in facts
+        if _NUMBER_ALONE.fullmatch(fact.said)
+        and len(fact.said) <= MAX_REPORTED_SAID_CHARS
+        and 0 < len(fact.expression) <= MAX_REPORTED_EXPRESSION_CHARS
+    ][:MAX_REPORTED]
+
+
+def _numbers(text: str) -> set[Fraction]:
+    values = (answers.value("".join(number.split())) for number in _NUMBERS.findall(text))
+    return {value for value in values if value is not None}
+
+
+def brought(expression: str, said: Sequence[tuple[bool, str]], language: str) -> bool:
+    """Whether an operation the tutor is about to pose belongs to a problem
+    the learner brought. ``said`` is the recent conversation in order: whether
+    the learner said it, and what was said, posed or put on the screen.
+
+    It does when the learner wrote it before the tutor did; when one line of
+    theirs has all its numbers before one of the tutor's has (a story); when
+    every number in it is one of their own arithmetic (the operations they
+    wrote and the results they gave); or when it shares a number with an
+    operation they wrote first: a step of their problem that the tutor asks.
+    An exercise the tutor made up and they only said again is none of these.
+
+    The platform says whether an answer to a brought problem is right, where
+    the first exercises on a skill only find the level."""
+    found = _ITEM.fullmatch(re.sub(r"[\s=?]+$", "", expression.strip()))
+    if found is None or found["operation"] is None:
+        return False
+    posed = _item(found)
+    numbers = _numbers(posed.key)
+    first: dict[str, bool] = {}
+    story: bool | None = None
+    theirs_all: set[Fraction] = set()
+    for theirs, words in said:
+        operations = [item for item in _read(words, language).items if item.operation]
+        for item in operations:
+            first.setdefault(item.key, theirs)
+        told = _numbers(words)
+        if story is None and len(numbers) > 1 and numbers <= told:
+            story = theirs
+        # Their own arithmetic, not an exercise of the tutor's said again.
+        if theirs and operations and all(first[item.key] for item in operations):
+            theirs_all |= told
+    problem = set().union(*(_numbers(key) for key, theirs in first.items() if theirs))
+    step = bool(numbers & problem)
+    if posed.key in first:
+        return first[posed.key] or step
+    return bool(story) or (bool(numbers) and numbers <= theirs_all) or step

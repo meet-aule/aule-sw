@@ -678,7 +678,7 @@
               </div>
               <div class="field">
                 <label for="topic" id="topic-label">Tema <span class="optional">(opcional)</span></label>
-                <textarea id="topic" rows="2" maxlength="200" placeholder="Ej.: fracciones, triángulos"></textarea>
+                <textarea id="topic" rows="2" maxlength="200" placeholder="¿Qué te gustaría aprender?"></textarea>
               </div>
             </div>
             <p id="subject-note" hidden>Aquí Aule te ayuda con lo que traigas.</p>
@@ -775,7 +775,8 @@
              every session on its home (D35). -->
         <h2 class="session-title" id="session-title" tabindex="-1">La sesión empezó.</h2>
         <!-- Under the top bar, the rest of the screen: the lines over the stage, then the stage and the talk. The
-             session fills the screen and never scrolls; the conversation scrolls in its own box (D30). -->
+             session fills the screen; the conversation scrolls in its own box, and what does not fit scrolls as
+             one page under the lines: all of it on one column, the stage's column on two (D30). -->
         <div class="session-body">
           <p class="session-intro" id="session-intro" role="status"></p>
           <p class="session-intro" id="session-parent"></p>
@@ -1004,14 +1005,15 @@
       </filter>
     </svg>
 
-    <!-- In this order: the language is settled before any script draws a word, and signing in runs
-         before the call library has arrived. -->
+    <!-- In this order: the language is settled before any script draws a word, signing in runs
+         before the call library has arrived, and the face's engine comes last, after the session's
+         script has asked whether this browser can draw a face (app.js). -->
     <script type="module" src="language.js"></script>
     <script type="module" src="signin.js"></script>
     <script type="module" src="onboarding.js"></script>
     <script type="module" src="home.js"></script>
     <script src="livekit-client.js" defer></script>
-    <script type="module" src="wobnimo.js"></script>
     <script type="module" src="app.js"></script>
+    <script type="module" src="wobnimo.js"></script>
   </body>
 </html>
