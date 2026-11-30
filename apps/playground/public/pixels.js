@@ -39,6 +39,36 @@ export function drawWhole(mascot, inPixels) {
 }
 
 /**
+ * Whether this browser can draw a face. The mascot's engine draws with WebGL2
+ * and throws where there is none, so the page asks first: for a context like
+ * the engine's, which is given back at once.
+ */
+export function canDrawFaces(doc = document) {
+  try {
+    const gl = doc.createElement("canvas").getContext("webgl2", { antialias: false, depth: false, stencil: false });
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return Boolean(gl);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Takes the faces out of a page that cannot draw them, before the engine finds
+ * them: each gives its place and its id to an element that shows nothing, so
+ * the engine has no face to build, and what sets a face's state still has one
+ * to set. Their boxes stay as they are without a face: not shown.
+ */
+export function leaveOut(faces, doc = document) {
+  for (const face of faces) {
+    const absent = doc.createElement("span");
+    absent.id = face.id;
+    absent.hidden = true;
+    face.replaceWith(absent);
+  }
+}
+
+/**
  * Keeps a face in pixels as its box changes size. The face is the only child
  * of its box, and already has the character it will keep.
  */

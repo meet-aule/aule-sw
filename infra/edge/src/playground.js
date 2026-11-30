@@ -12,40 +12,50 @@ for (const [locale, countries] of Object.entries(deepgramRegions)) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "") {
-      return Response.redirect(new URL(`/session/${url.search}`, url).toString(), 302);
-    }
     // The playground folds repeated slashes before matching the mobile API.
     const path = url.pathname.replace(/\/{2,}/g, "/");
-    if (path === "/session/api/v1" || path.startsWith("/session/api/v1/")) {
-      return mobileApi(request, url, path, env);
+    const mobile = path === "/session/api/v1" || path.startsWith("/session/api/v1/");
+    if (url.protocol !== "https:") {
+      // Nothing is served or forwarded in plain http. A browser is sent to the
+      // same address in https; the app's API is refused, as it was, so an app
+      // set to http fails at once instead of sending its token in the clear on
+      // every call. Neither answer carries the https-only header: a browser
+      // must not take it from plain http (RFC 6797, 7.2).
+      return mobile ? mobileError(403) : toHttps(url);
     }
-    const origin = new URL(env.ORIGIN_URL);
-    origin.pathname = url.pathname;
-    origin.search = url.search;
-    // The incoming request's headers cannot be changed; a copy can.
-    const headers = new Headers(request.headers);
-    headers.delete("X-Aule-Mobile-Origin");
-    headers.delete("X-Aule-Speech-Locale");
-    if (request.method === "POST" && path === "/session/api/session") {
-      const locale = speechLocaleByCountry.get(request.cf?.country);
-      if (locale) headers.set("X-Aule-Speech-Locale", locale);
-    }
-    stripAnalyticsCookies(headers);
-    return fetch(origin.toString(), {
-      method: request.method,
-      headers,
-      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
-      redirect: "manual",
-    });
+    return withTransportSecurity(await (mobile ? mobileApi(request, url, path, env) : page(request, url, path, env)));
   },
 };
+
+async function page(request, url, path, env) {
+  if (url.pathname === "/" || url.pathname === "") {
+    return new Response(null, { status: 302, headers: { Location: new URL(`/session/${url.search}`, url).toString() } });
+  }
+  const origin = new URL(env.ORIGIN_URL);
+  origin.pathname = url.pathname;
+  origin.search = url.search;
+  // The incoming request's headers cannot be changed; a copy can.
+  const headers = new Headers(request.headers);
+  headers.delete("X-Aule-Mobile-Origin");
+  headers.delete("X-Aule-Speech-Locale");
+  if (request.method === "POST" && path === "/session/api/session") {
+    const locale = speechLocaleByCountry.get(request.cf?.country);
+    if (locale) headers.set("X-Aule-Speech-Locale", locale);
+  }
+  stripAnalyticsCookies(headers);
+  return fetch(origin.toString(), {
+    method: request.method,
+    headers,
+    body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+    redirect: "manual",
+  });
+}
 
 function mobileError(status) {
   const error = status === 503
     ? { code: "unavailable", message: "service unavailable" }
     : { code: "forbidden", message: "request forbidden" };
-  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 }
 
 // Mobile requests still go through the playground's route and bearer checks. The
@@ -73,12 +83,34 @@ async function mobileApi(request, url, path, env) {
     if ((upstream.status >= 300 && upstream.status < 400) || type?.toLowerCase().startsWith("text/html")) {
       return mobileError(503);
     }
-    const outgoing = new Headers({ "Cache-Control": "no-store" });
+    // Only these of the origin's headers go back, so the page's own are said again here.
+    const outgoing = new Headers({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     if (type) outgoing.set("Content-Type", type);
     return new Response(upstream.body, { status: upstream.status, headers: outgoing });
   } catch {
     return mobileError(503);
   }
+}
+
+// A plain-http address, in https: the same host, path and query, on https's
+// own port. A 301, so a browser asks there from now on.
+function toHttps(url) {
+  const secure = new URL(url);
+  secure.protocol = "https:";
+  secure.port = "";
+  return new Response(null, { status: 301, headers: { Location: secure.toString() } });
+}
+
+// Every answer over https tells the browser to keep to https for this host for
+// a year. Neither includeSubDomains nor preload: the other hosts of
+// meetaule.com are not this Worker's to commit. A WebSocket's 101 goes back as
+// it came, since a copy cannot carry its socket. The forwarding Workers carry
+// this same function (test_edge.py checks it).
+function withTransportSecurity(response) {
+  if (response.status === 101) return response;
+  const secured = new Response(response.body, response);
+  secured.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return secured;
 }
 
 // The brand site and the shop leave their analytics cookies on all of

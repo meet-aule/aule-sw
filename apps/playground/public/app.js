@@ -18,7 +18,7 @@ import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exercise
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
-import { pixelate } from "./pixels.js";
+import { canDrawFaces, leaveOut, pixelate } from "./pixels.js";
 import { count, t, wordsIn } from "./i18n.js";
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, createLocalVideoTrack } = LivekitClient;
@@ -405,17 +405,26 @@ const MASCOT_STATE = {
 // The face takes the dot's place once its script has loaded; in a browser
 // that cannot run it, the dot stays, and A05's check does without a face.
 // Aule is a cuy (cuy.js), shown in pixel art (pixels.js).
-customElements.whenDefined("wobnimo-mascot").then(() => {
-  for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
-    face.spec = cuy;
-    pixelate(face);
-  }
-  $("tutor").classList.add("has-mascot");
-  $("mic-check").classList.add("has-mascot");
-  $("ended-face").parentElement.classList.add("ready");
-  // Beside the sign-in (FIGMA.md D45) the panel shows only once its cuy can be drawn.
-  $("entry-face").parentElement.classList.add("ready");
-});
+//
+// The engine draws with WebGL2, and where there is none it throws each time a
+// face is built or told a new state. So the page asks once, here, before the
+// engine's script runs (index.html loads it after this one): a browser with no
+// WebGL2 has its faces left out, the engine finds none, and the dot stays.
+if (canDrawFaces()) {
+  customElements.whenDefined("wobnimo-mascot").then(() => {
+    for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
+      face.spec = cuy;
+      pixelate(face);
+    }
+    $("tutor").classList.add("has-mascot");
+    $("mic-check").classList.add("has-mascot");
+    $("ended-face").parentElement.classList.add("ready");
+    // Beside the sign-in (FIGMA.md D45) the panel shows only once its cuy can be drawn.
+    $("entry-face").parentElement.classList.add("ready");
+  });
+} else {
+  leaveOut(document.querySelectorAll("wobnimo-mascot"));
+}
 
 /**
  * Aule's face and the one line under it, for the tutor's state; with no state,

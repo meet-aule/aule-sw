@@ -75,6 +75,19 @@ test("a code goes out only for something that looks like an address", async () =
   assert.deepEqual(asked, [{ path: "/v1/auth/start", body: { email: "ana@example.org", language: "es" } }]);
 });
 
+test("the code is written, and a new account kept, in the page's language; Spanish for none or one it does not have", async () => {
+  for (const [sent, expected] of [["en", "en"], ["es", "es"], [undefined, "es"], ["fr", "es"], [7, "es"]] as const) {
+    asked.length = 0;
+    const more = sent === undefined ? {} : { language: sent };
+    assert.equal((await post("start", { email: "luis@example.org", ...more })).status, 200);
+    assert.equal((await post("verify", { email: "luis@example.org", code: "123456", name: "Luis", ...more })).status, 200);
+    assert.deepEqual(asked, [
+      { path: "/v1/auth/start", body: { email: "luis@example.org", language: expected } },
+      { path: "/v1/auth/verify", body: { email: "luis@example.org", code: "123456", language: expected, name: "Luis" } },
+    ]);
+  }
+});
+
 test("the right code signs the person in with the usual cookie; a wrong one does not", async () => {
   const wrong = await post("verify", { email: "ana@example.org", code: "000000" });
   assert.deepEqual([wrong.status, await wrong.json()], [403, { error: "wrong_code" }]);

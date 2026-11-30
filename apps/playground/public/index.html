@@ -1004,14 +1004,15 @@
       </filter>
     </svg>
 
-    <!-- In this order: the language is settled before any script draws a word, and signing in runs
-         before the call library has arrived. -->
+    <!-- In this order: the language is settled before any script draws a word, signing in runs
+         before the call library has arrived, and the face's engine comes last, after the session's
+         script has asked whether this browser can draw a face (app.js). -->
     <script type="module" src="language.js"></script>
     <script type="module" src="signin.js"></script>
     <script type="module" src="onboarding.js"></script>
     <script type="module" src="home.js"></script>
     <script src="livekit-client.js" defer></script>
-    <script type="module" src="wobnimo.js"></script>
     <script type="module" src="app.js"></script>
+    <script type="module" src="wobnimo.js"></script>
   </body>
 </html>

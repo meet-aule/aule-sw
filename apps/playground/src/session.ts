@@ -100,26 +100,31 @@ export async function readPlan(settings: Settings, token: string): Promise<Plan>
   }
 }
 
-/** Asks the platform to email a sign-in code. It answers the same whether or not the address has an account. */
-export async function emailCode(settings: Settings, email: string): Promise<void> {
-  await platform(settings, "/v1/auth/start", { email, language: "es" });
+/**
+ * Asks the platform to email a sign-in code, written in `language`: the one the
+ * page shows. It answers the same whether or not the address has an account.
+ */
+export async function emailCode(settings: Settings, email: string, language: Language): Promise<void> {
+  await platform(settings, "/v1/auth/start", { email, language });
 }
 
 /**
  * Trades an emailed code for a session; a new address needs the guardian's
- * name. `source` is the link a new family came from (signin.ts).
+ * name, and its account keeps `language`, the page's, for what Aule writes to
+ * it later. `source` is the link a new family came from (signin.ts).
  */
 export async function signInWithEmail(
   settings: Settings,
   email: string,
   code: string,
+  language: Language,
   name: string | null,
   source: string | null = null,
 ): Promise<SignedIn> {
   const answer = (await platform(settings, "/v1/auth/verify", {
     email,
     code,
-    language: "es",
+    language,
     ...(name ? { name } : {}),
     ...(source ? { source } : {}),
   })) as { token?: unknown; expires_in_days?: unknown };
@@ -148,9 +153,14 @@ export async function signInWithCode(
 
 export type SignedIn = { token: string; days: number };
 
-/** Trades what Google gave the page for a session of the person it names. */
-export async function signIn(settings: Settings, credential: string, source: string | null = null): Promise<SignedIn> {
-  const answer = (await platform(settings, "/v1/auth/google", { credential, ...(source ? { source } : {}) })) as {
+/** Trades what Google gave the page for a session of the person it names; a new account keeps `language`, the page's. */
+export async function signIn(
+  settings: Settings,
+  credential: string,
+  language: Language,
+  source: string | null = null,
+): Promise<SignedIn> {
+  const answer = (await platform(settings, "/v1/auth/google", { credential, language, ...(source ? { source } : {}) })) as {
     token?: unknown;
     expires_in_days?: unknown;
   };
