@@ -401,8 +401,7 @@ the previous images.
 Migration 0033 creates `team_alerts`: for a session and a kind of safeguarding flag
 (`harm_disclosure`, `self_harm`), when the team's alert was recorded and when its mail
 went out. It holds no name, no address and nothing of what was said, and its rows go
-with their session. No row exists until such a flag is published. 0032 belongs to
-another change. To revert past 0033, stop the platform and worker, then `drop table
+with their session. No row exists until such a flag is published. To revert past 0033, stop the platform and worker, then `drop table
 team_alerts` and `delete from _sqlx_migrations where version = 33` in one transaction,
 before starting the previous images: which alerts were mailed is lost, and nothing else.
 
