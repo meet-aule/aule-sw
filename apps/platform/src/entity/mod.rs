@@ -37,6 +37,7 @@ pub mod session_review;
 pub mod session_turn;
 pub mod skill;
 pub mod subscription;
+pub mod team_alert;
 pub mod team_passkey;
 
 /// Every entity, in one schema: what the migrations must create.
@@ -78,4 +79,5 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(billing_payment::Entity)
         .register(complaint::Entity)
         .register(team_passkey::Entity)
+        .register(team_alert::Entity)
 }

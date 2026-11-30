@@ -16,8 +16,8 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::entity::outbox;
-use crate::notices;
 use crate::state::AppState;
+use crate::{alerts, notices};
 
 pub const SOURCE: &str = "aule/platform";
 pub const SESSION_ENDED: &str = "session.ended.v1";
@@ -110,6 +110,7 @@ pub fn signature(secret: &str, body: &[u8]) -> String {
 
 async fn deliver(state: &AppState, event: &Value) -> Result<(), String> {
     notices::on_event(state, event).await.map_err(|error| error.to_string())?;
+    alerts::on_event(state, event).await.map_err(|error| error.to_string())?;
     if let Some(webhook) = &state.config.events_webhook {
         let body = event.to_string();
         let response = reqwest::Client::new()

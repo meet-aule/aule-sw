@@ -23,7 +23,7 @@ aule-platform version   # which build this is (also --version); needs no setting
 | `families`, `signin` | Families, guardians, children, append-only consent; sign-in by emailed code |
 | `passkeys` | The team console's passkeys, checked with webauthn-rs: the ceremonies in progress, a team member adding, listing and deleting their own, and signing in with one |
 | `devices` | Registration, claim codes, signed check-in and sessions, firmware |
-| `events`, `notices`, `push` | The outbox and its delivery; what families are told; pushes through Firebase Cloud Messaging |
+| `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag; pushes through Firebase Cloud Messaging |
 | `sessions` | Starting a session (its room and the token to join it), the agent's API for one session, the review job and the job that plans the next session |
 | `engine` | A session run by the session engine (`engine/`): what the student said becomes the engine's inputs, what the engine answers becomes lines for the tutor and steps for the page |
 | `billing` | Hosted Mercado Pago subscriptions, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
@@ -304,7 +304,9 @@ Events are written to an outbox in the same transaction as the change they descr
 | `safety.flagged.v1` | A safety gate stopped a turn in a child's session |
 | `session.reviewed.v1` | The supervisor finished reviewing a child's session |
 
-The platform consumes its own events to write notices: a summary after each reviewed session, and a short, fixed-text note when a gate that listens to the child answered with support or asked for an adult: one per session for each of the two, so a risky activity and a child who may need their guardian are both told, however many flags there were of each. A flag with the category `harm_disclosure` (a child telling that someone hits, hurts, threatens or frightens them) leaves no note, whatever the gate did, because the guardian may be that person; it is kept in `session_flags` and published like any other, for the team. That rule is `UNTOLD` in [`notices.rs`](src/notices.rs), decided on the owner's behalf on 2026-11-30, and that list is where it changes. A new notice is also emailed and announced with a push. The push carries fixed text and the notice's id, never the child's name or what happened, because a locked phone shows it to whoever holds it.
+The platform consumes its own events to write notices: a summary after each reviewed session, and a short, fixed-text note when a gate that listens to the child answered with support or asked for an adult: one per session for each of the two, so a risky activity and a child who may need their guardian are both told, however many flags there were of each. A flag with the category `harm_disclosure` (a child telling that someone hits, hurts, threatens or frightens them) leaves no note, whatever the gate did, because the guardian may be that person; it is kept in `session_flags` and published like any other, for the team. That rule is `UNTOLD` in [`notices.rs`](src/notices.rs), decided on the owner's behalf on 2026-11-30, and that list is where it changes. A new notice is also emailed and announced with a push.
+
+Because of that rule somebody else has to be told, and it is the team. A flag with `harm_disclosure` or `self_harm` among its categories is mailed to every address of `AULE_ADMIN_EMAILS`, through the platform's mail service ([`alerts.rs`](src/alerts.rs)): once for a session and kind of flag, however many flags there were and however often the event is delivered (`team_alerts`). The mail is fixed text in English: that a safeguarding flag was recorded and a person should look at it today, which of the two it was, when (in the deployment's time, `AULE_TIMEZONE_OFFSET_MINUTES`), the family's name and id as the team's console shows them, the session's id, and whether the family got a notice. Its subject is the same for every alert and names no family and no flag. It never has the child's name or what was said, which the platform is not told. A mail that could not be sent is not sent again, as with the notices: the alert stays in `team_alerts` with no `mailed_at`, and the log says so, once, as an error. Without mail settings or without team addresses that is every alert. The push carries fixed text and the notice's id, never the child's name or what happened, because a locked phone shows it to whoever holds it.
 
 With `AULE_EVENTS_WEBHOOK_URL` set, each event is also posted there as a CloudEvent with `X-Aule-Signature: sha256=<HMAC of the body>`.
 
@@ -395,6 +397,14 @@ notices_session_id_kind_topic_key`, `alter table notices add constraint
 notices_session_id_kind_key unique (session_id, kind)`, `alter table notices drop
 column topic` and `delete from _sqlx_migrations where version = 30`, before starting
 the previous images.
+
+Migration 0033 creates `team_alerts`: for a session and a kind of safeguarding flag
+(`harm_disclosure`, `self_harm`), when the team's alert was recorded and when its mail
+went out. It holds no name, no address and nothing of what was said, and its rows go
+with their session. No row exists until such a flag is published. 0032 belongs to
+another change. To revert past 0033, stop the platform and worker, then `drop table
+team_alerts` and `delete from _sqlx_migrations where version = 33` in one transaction,
+before starting the previous images: which alerts were mailed is lost, and nothing else.
 
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.
