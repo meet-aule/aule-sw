@@ -13,7 +13,6 @@
 # Nothing the client sends is used here but to tell a fetch from another
 # request; rrsync alone decides what the key may read.
 set -uo pipefail
-umask 077
 
 ROOT=/var/lib/aule/backups/aule-sw
 RRSYNC=/usr/bin/rrsync
@@ -36,7 +35,8 @@ is_fetch() {
   return 0
 }
 
-# Written beside and renamed, so the watch never reads half a time.
+# Written beside and renamed, so the watch never reads half a time. mktemp
+# makes the file the owner's alone.
 record() {
   local temporary
   temporary=$(mktemp "$MARKER.XXXXXX") || return
