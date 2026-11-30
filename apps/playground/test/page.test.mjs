@@ -103,7 +103,8 @@ test("no inline script and no style attribute in the page, so the policy stays s
   assert.doesNotMatch(html, /\son[a-z]+="/, "no inline handlers");
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   // The language first: it is settled, and the markup written in it, before any other script draws a word.
-  assert.deepEqual(loaded, ["language.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "wobnimo.js", "app.js"]);
+  // The face's engine last: the session's script asks first whether this browser can draw a face (face.test.mjs).
+  assert.deepEqual(loaded, ["language.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "app.js", "wobnimo.js"]);
 });
 
 test("the page's own modules import each other without a cycle, as the plan draws them", () => {

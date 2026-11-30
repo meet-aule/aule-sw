@@ -157,6 +157,8 @@ test("the code screen says which address the code went to, as text, in the page'
   // A "$" or a brace in an address is written as it is, not read as a place to fill.
   assert.ok(wordsIn("en", "entry.code_help_to", { email: "a$&{email}@example.test" }).includes("a$&{email}@example.test"));
   assert.doesNotMatch(signin, /innerHTML|outerHTML|insertAdjacentHTML/);
+  // An address has no spaces: the line breaks inside a long one, so the page keeps to a phone's width.
+  assert.match(signin, /\n\$\("code-help"\)\.style\.overflowWrap = "anywhere";/);
   // A language picked on the code screen says the line again, with the address.
   assert.match(signin, /\$\("code-help"\)\.textContent = \$\("email-name-field"\)\.hidden \? codeHelp\(\) : entryText\("name_help"\);/);
 });
