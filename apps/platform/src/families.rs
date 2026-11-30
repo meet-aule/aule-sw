@@ -522,18 +522,23 @@ pub async fn get_child(
 }
 
 /// Erases the child and everything derived from them: sessions, transcripts,
-/// answers, memories and reviews go with the row. The consent records stay,
-/// as the proof of what was agreed while the data existed.
+/// answers, memories and reviews go with the row, and so do the events
+/// written about them. The consent records stay, on purpose, as the proof of
+/// what was agreed while the data existed (see `signin::erase_family` for
+/// what a row holds).
 pub async fn delete_child(
     caller: Caller,
     State(state): State<AppState>,
     Path(child_id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     child_for(&state.db, &caller, child_id).await?;
-    let deleted = child::Entity::delete_by_id(child_id).exec(&state.db).await?;
+    let txn = state.db.begin().await?;
+    crate::events::forget_child(&txn, child_id).await?;
+    let deleted = child::Entity::delete_by_id(child_id).exec(&txn).await?;
     if deleted.rows_affected == 0 {
         return Err(ApiError::NotFound("child"));
     }
+    txn.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
