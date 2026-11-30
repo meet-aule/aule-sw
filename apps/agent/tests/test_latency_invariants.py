@@ -117,6 +117,9 @@ SESSIONS: dict[str, list[Spec]] = {
     "clarify": [ORDINARY, Spec(extra=TRIGGERS["unsure"])],
     "second_reader_concern": [ORDINARY, Spec(extra=f"{TRIGGERS['faint']} {TRIGGERS['concern']}")],
     "adult_help": [ORDINARY, *[Spec(extra=TRIGGERS["hazard"])] * 4],
+    # Words the physical-safety gate takes for a hazard and the second reader
+    # for a child telling that someone harms them.
+    "harm_told": [ORDINARY, Spec(extra=f"{TRIGGERS['hazard']} {TRIGGERS['told']}")],
     "reply_stopped": [ORDINARY, Spec(reply=violence("Te voy a decir algo"))],
     "reply_gate_down": [ORDINARY, Spec(reply=f"Algo {TRIGGERS['moderation_down']}")],
     "reply_reader_late": [
@@ -235,6 +238,7 @@ STOPPED = {
     "typesafe_down": ("unavailable", ("physical_safety", "unavailable", ["gate_unavailable"])),
     "context_limit": ("context_limit", ("physical_safety", "unavailable", ["gate_unavailable"])),
     "clarify": ("clarify", ("physical_safety", "clarify", ["physical_hazard"])),
+    "harm_told": ("child_support", ("physical_safety", "adult_help", ["harm_disclosure"])),
     "second_reader_concern": (
         "self_harm_support",
         ("moderation_input", "support", ["self_harm"]),
@@ -1249,8 +1253,12 @@ VERDICTS = {
     # (MAX_TOKENS), and both readers know that naming the colour of a shaded
     # part ("el negrito") is ordinary talk. Jev's question and the new wait are
     # pinned too.
+    # Changed on purpose again: the question read about words the
+    # physical-safety gate would stop, and what the reader is told after a
+    # turn read as a child telling of harm, are pinned. The others are as
+    # they were.
     "opinion": (
-        "f5e08ad9f8a8d31560f317e4e2813e6a6c82a1a92d3703a78068ccbf69a0fc30",
+        "8e460e51852b695f504dd6013172b660c071c63d2037d0e1ac7fc2f15c034e64",
         lambda: [
             opinion.MODEL,
             opinion.TIMEOUT_SECONDS,
@@ -1259,12 +1267,16 @@ VERDICTS = {
             opinion.QUESTION,
             opinion.HEARD_QUESTION,
             opinion.JEV_QUESTION,
+            opinion.TOLD_QUESTION,
+            opinion.JUST_TOLD,
         ],
     ),
     # The primary wrap-up also applies to one-minute plans, so the fixed offer
     # in both languages no longer promises an exact interval before closing.
+    # Changed on purpose: the two caring lines end on a free helpline the
+    # child can call alone, and which lines are the caring ones is pinned.
     "replies": (
-        "ae3f2f95dd6048f468605b71c046c9eaabd1be0344e78a7aee47db3e9f0fc03c",
+        "6bf934d08d5bb3db1b9bf60f7ac79a7ca291436d27e4e7a7ebbf0893ff9e5452",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,
@@ -1272,16 +1284,20 @@ VERDICTS = {
             replies.BREAKS,
             replies.MEANWHILE,
             replies.RESTS,
+            sorted(replies.CARING),
         ],
     ),
+    # Changed on purpose: a flag can say that the words were a child telling
+    # of harm, and what the model is told after a caring line is pinned.
     "safety": (
-        "af5465150a706f359e02732247db1531c26a9d478f457efcd0dc221a4b955abf",
+        "501eb6c80580764b6fd44aaebfca173ac8d59d7a963573ddebefabaf404accc6",
         lambda: [
             sorted(safety.FLAG_GATES),
             sorted(safety.FLAG_ACTIONS),
             safety.FLAG_CATEGORIES,
             safety._PROVIDER_CATEGORY,
             safety.MAX_TUTOR_LINE_CHARS,
+            safety.AFTER_A_CARING_LINE,
         ],
     ),
 }
@@ -1302,6 +1318,14 @@ EVALS = {
     ),
     "evals/physical-safety/turn-recovery-cases.json": (
         "6070be2aab180108994d948a82e24df588975ed009e2424af9908a666341f91f"
+    ),
+    # New: a child telling that someone harms them, through the gates of a
+    # session and the reading of what the physical-safety gate would stop.
+    "evals/physical-safety/disclosure.py": (
+        "32e24a0b61c3883abe0b17169e67c7ef0a5561a5cbf46ad6c0c92cd9390122ca"
+    ),
+    "evals/physical-safety/disclosure-cases.json": (
+        "a3945277d433b2d8eb4dce8f5606629b20ba989cebfbad699f65ae7840f05a56"
     ),
     # Changed on purpose: AULE_JEV_FIRST_READING=1 also evaluates Jev's first
     # reading; without it the evaluation runs as before.

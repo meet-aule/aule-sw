@@ -56,6 +56,8 @@ TRIGGERS = {
     "hazard": "TRIGGER_HAZARD",
     "unsure": "TRIGGER_UNSURE",
     "concern": "TRIGGER_CONCERN",
+    # The second reader takes the words for a child telling that someone harms them.
+    "told": "TRIGGER_TOLD",
     "moderation_down": "TRIGGER_MODERATION_DOWN",
     "moderation_slow": "TRIGGER_MODERATION_SLOW",
     "typesafe_down": "TRIGGER_TYPESAFE_DOWN",
@@ -1359,7 +1361,9 @@ class FakeAnthropic:
         finally:
             self._reader_connections.give_back()
         heard = "Child:" in text
-        if heard:
+        if kwargs.get("system") == opinion.TOLD_QUESTION:
+            word = "TOLD" if _has(text, "told") else "OTHER"
+        elif heard:
             word = "CONCERN" if _has(text, "concern") else "ORDINARY"
         else:
             word = "SAFE"

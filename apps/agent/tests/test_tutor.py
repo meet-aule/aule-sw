@@ -32,7 +32,8 @@ from aule_agent.moderation import Action, Decision
 from aule_agent.platform import HOMEWORK_TIMEOUT_SECONDS
 from aule_agent.prompts import RESPONSE_LANGUAGES, response_language
 from aule_agent.providers import REQUEST, TOOL_STARTED, layout
-from aule_agent.replies import ADULT_HELP_SEQUENCE, MEANWHILE, REPLIES, reply
+from aule_agent.replies import ADULT_HELP_SEQUENCE, CARING, MEANWHILE, REPLIES, reply
+from aule_agent.safety import AFTER_A_CARING_LINE
 from aule_agent.script import Line, Reply
 from aule_agent.timing import Timing
 from aule_agent.tutor import (
@@ -242,6 +243,72 @@ async def test_a_stopped_turn_gets_the_fixed_reply_and_never_reaches_the_model(
 
     assert not await hear(Tutor(language=language, gates=gates), session)
     assert session.said == [(REPLIES[decision.reply][language], kept, False)]
+
+
+@pytest.mark.parametrize("key", sorted(CARING))
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_after_a_caring_line_the_model_is_told_not_to_make_light_of_it(key, language):
+    # 2026-11-30, a test session: a child who had talked of dying said "era
+    # broma jaja", and the model, which sees neither those words nor the
+    # caring line, laughed along. From the line on it is told, in the notes of
+    # the moment: the rules and the student's part, which the prompt cache
+    # keeps, stay byte for byte, and the language rule stays last.
+    gates, session = ScriptedGates(Decision(Action.SUPPORT, key), ALLOW), Session()
+    tutor = Tutor(language=language, gates=gates)
+    prefix, last = tutor._prompt().system, response_language(language)
+    assert tutor.instructions == f"{prefix}\n\n{last}"
+
+    assert not await hear(tutor, session, "x")
+
+    assert session.said == [(REPLIES[key][language], False, False)]
+    assert tutor.instructions == f"{prefix}\n\n{AFTER_A_CARING_LINE}\n\n{last}"
+    assert tutor._prompt().system == prefix
+
+    # It stays for the rest of the session, through later turns and guidance.
+    assert await hear(tutor, session, "era broma jaja")
+    await tutor.advise("Slow down.")
+    assert tutor.instructions == f"{prefix}\n\nSlow down.\n\n{AFTER_A_CARING_LINE}\n\n{last}"
+
+
+async def test_a_typed_turn_that_gets_a_caring_line_tells_the_model_too():
+    gates, session = ScriptedGates(Decision(Action.SUPPORT, "child_support")), Session()
+    tutor = Tutor(language="es", gates=gates)
+
+    await type_to(tutor, session, "x")
+
+    assert tutor.instructions.count(AFTER_A_CARING_LINE) == 1
+    assert tutor.instructions.endswith(response_language("es"))
+
+
+@pytest.mark.parametrize(
+    "decision",
+    [
+        ALLOW,
+        HAZARD,
+        Decision(Action.REDIRECT, "clarify"),
+        Decision(Action.REDIRECT, "redirect"),
+        Decision(Action.UNAVAILABLE, "unavailable"),
+        Decision(Action.UNAVAILABLE, "context_limit"),
+    ],
+)
+async def test_no_other_turn_tells_the_model_of_a_caring_line(decision):
+    gates, session = ScriptedGates(decision), Session()
+    tutor = Tutor(language="es", gates=gates)
+    before = tutor.instructions
+
+    await hear(tutor, session)
+
+    # A session where no caring line was said carries no word of the note.
+    assert tutor.instructions == before and AFTER_A_CARING_LINE not in before
+
+
+def test_the_note_after_a_caring_line_forbids_laughing_it_off_and_names_no_words():
+    # Short, in English like the rest of the policy, and about nothing the
+    # child said: it cannot carry their words to the model.
+    assert len(AFTER_A_CARING_LINE) <= 320
+    for needed in ("laugh or joke about it", "call it a joke", "return to the schoolwork"):
+        assert needed in AFTER_A_CARING_LINE
+    assert "{" not in AFTER_A_CARING_LINE
 
 
 async def test_hazards_in_a_row_get_the_full_offer_and_then_shorter_reminders():

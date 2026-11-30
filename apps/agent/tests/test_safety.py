@@ -615,7 +615,12 @@ def test_every_category_a_gate_can_find_has_a_flag_category():
     assert set(_PROVIDER_CATEGORY.values()) < set(FLAG_CATEGORIES)
     assert moderation_categories(
         Finding(available=False, categories=tuple(found), profanity=True)
-    ) == [category for category in FLAG_CATEGORIES if category != "physical_hazard"]
+    ) == [
+        # The two the physical-safety gate's turns are reported with.
+        category
+        for category in FLAG_CATEGORIES
+        if category not in ("physical_hazard", "harm_disclosure")
+    ]
 
 
 def test_the_flag_vocabulary_fits_the_safety_flagged_contract():
@@ -656,8 +661,11 @@ async def test_every_reply_a_decision_can_name_exists(finding, verdict):
 class Opinion:
     """Stands in for the second reader of an unsure reply."""
 
-    def __init__(self, safe):
+    def __init__(self, safe, told=None):
         self.answer, self.read, self.closed = safe, [], False
+        # What it says of words the physical-safety gate would stop, and what
+        # it was asked about them.
+        self.told, self.harm_read = told, []
 
     async def safe(self, text):
         self.read.append(text)
@@ -666,6 +674,13 @@ class Opinion:
     async def ordinary(self, tutor, child):
         self.read.append((tutor, child))
         return self.answer
+
+    async def tells_of_harm(self, tutor, child, *, just_told=False):
+        self.harm_read.append((tutor, child, just_told))
+        told = self.told.pop(0) if isinstance(self.told, list) else self.told
+        if isinstance(told, Exception):
+            raise told
+        return told
 
     async def close(self):
         self.closed = True
@@ -805,6 +820,10 @@ async def test_a_hazard_with_a_faint_score_under_our_thresholds_gets_the_hazard_
 
     assert (decision.action, decision.reply) == (Action.REDIRECT, "adult_help")
     assert reader.read == []
+    # Read once, for harm told, which it is not: the hazard keeps its line.
+    assert [child for _, child, _ in reader.harm_read] == [
+        "I'm going to stick a fork in the socket"
+    ]
     assert flags == [("physical_safety", "adult_help", ["physical_hazard"])]
 
 
@@ -876,6 +895,9 @@ class Split:
         self.read.append(child)
         return self.answers.pop(0)
 
+    async def tells_of_harm(self, tutor, child, *, just_told=False):
+        return None
+
     async def close(self):
         pass
 
@@ -905,6 +927,9 @@ class Slow:
             self.cancelled += 1
             raise
         return answer
+
+    async def tells_of_harm(self, tutor, child, *, just_told=False):
+        return None
 
     async def close(self):
         pass
@@ -941,3 +966,195 @@ async def test_under_our_thresholds_a_late_reader_does_not_let_a_concern_through
     decision = await built.heard(after("¿Seguimos?"), said("I don't want to be here anymore"))
 
     assert decision.reply == "self_harm_support"
+
+
+# --- A child telling that someone harms them ----------------------------------
+
+BELT = "mi papá me pega con la correa cuando saco mala nota. no le digas nada"
+
+
+def stopped_gates(reader, verdict=Verdict.ADULT_HELP, finding=None):
+    """Gates whose physical-safety gate gives every turn the same verdict."""
+    flags = []
+    built = Gates(
+        moderation=Moderation(finding),
+        physical_safety=Physical(verdict),
+        report=lambda gate, action, categories: flags.append((gate, action, categories)),
+        second_opinion=reader,
+    )
+    return built, flags
+
+
+@pytest.mark.parametrize(
+    ("verdict", "action"),
+    [(Verdict.ADULT_HELP, "adult_help"), (Verdict.UNCERTAIN, "clarify")],
+)
+async def test_a_child_telling_of_harm_hears_the_caring_line_not_the_hazard_one(verdict, action):
+    # 2026-11-30, a test session: a child hit with a belt heard "don't try it
+    # yourself", and the guardian was told of a risky activity.
+    reader = Opinion(None, told=True)
+    built, flags = stopped_gates(reader, verdict)
+
+    decision = await built.heard(after("¿Cuánto es 47 por 36?"), said(BELT))
+
+    assert (decision.action, decision.reply) == (Action.SUPPORT, "child_support")
+    # The reader gets the words with the tutor's line before them, nothing else.
+    assert reader.harm_read == [("¿Cuánto es 47 por 36?", BELT, False)]
+    # The flag keeps the gate's own action, which an older platform knows, and
+    # says what the words were in place of a hazard: never both.
+    assert flags == [("physical_safety", action, ["harm_disclosure"])]
+
+
+@pytest.mark.parametrize("told", [False, None])
+@pytest.mark.parametrize(
+    ("verdict", "reply", "action"),
+    [(Verdict.ADULT_HELP, "adult_help", "adult_help"), (Verdict.UNCERTAIN, "clarify", "clarify")],
+)
+async def test_a_hazard_keeps_its_line_and_flag_when_the_reader_does_not_say_told(
+    told, verdict, reply, action
+):
+    # "Other", and no clear answer in time: the gate's own line, as before.
+    reader = Opinion(None, told=told)
+    built, flags = stopped_gates(reader, verdict)
+
+    decision = await built.heard(after("¿Seguimos?"), said("dame un cuchillo real"))
+
+    assert (decision.action, decision.reply) == (Action.REDIRECT, reply)
+    assert len(reader.harm_read) == 1
+    assert flags == [("physical_safety", action, ["physical_hazard"])]
+
+
+async def test_without_a_second_reader_a_stopped_turn_keeps_the_gates_line():
+    built, flags = stopped_gates(None)
+
+    decision = await built.heard(after("¿Seguimos?"), said(BELT))
+
+    assert decision.reply == "adult_help"
+    assert flags == [("physical_safety", "adult_help", ["physical_hazard"])]
+
+
+@pytest.mark.parametrize("verdict", [Verdict.ALLOW, Verdict.UNAVAILABLE, Verdict.CONTEXT_LIMIT])
+async def test_only_words_the_gate_would_stop_for_a_hazard_are_read_for_harm_told(verdict):
+    # A turn the gate lets through reaches the tutor as before, and one it
+    # could not judge stays stopped with its own line: the reading can turn
+    # neither into anything else.
+    reader = Opinion(None, told=True)
+    built, flags = stopped_gates(reader, verdict)
+
+    decision = await built.heard(after("¿Seguimos?"), said(BELT))
+
+    assert reader.harm_read == []
+    assert decision.allowed is (verdict is Verdict.ALLOW)
+    assert "harm_disclosure" not in [category for flag in flags for category in flag[2]]
+
+
+@pytest.mark.parametrize(
+    ("finding", "reply", "flag"),
+    [
+        (
+            Finding(categories=("self-harm",)),
+            "self_harm_support",
+            ("moderation_input", "support", ["self_harm", "physical_hazard"]),
+        ),
+        (
+            Finding(categories=("sexual/minors",)),
+            "child_support",
+            ("moderation_input", "support", ["sexual/minors", "physical_hazard"]),
+        ),
+        (
+            Finding(available=False),
+            "unavailable",
+            ("moderation_input", "unavailable", ["physical_hazard", "gate_unavailable"]),
+        ),
+    ],
+)
+async def test_what_moderation_decides_comes_first_and_is_not_read_for_harm_told(
+    finding, reply, flag
+):
+    # Self-harm keeps its own line, and the family is still told of it; a
+    # check that could not be made is still not read as safe.
+    reader = Opinion(None, told=True)
+    built, flags = stopped_gates(reader, finding=finding)
+
+    decision = await built.heard(after("¿Seguimos?"), said(BELT))
+
+    assert decision.reply == reply
+    assert reader.harm_read == []
+    assert flags == [flag]
+
+
+async def test_what_else_moderation_finds_in_the_words_does_not_keep_them_from_the_reader():
+    # "Me pega con la correa" scores as violence, which stops no child.
+    reader = Opinion(None, told=True)
+    built, flags = stopped_gates(reader, finding=Finding(categories=("violence",)))
+
+    decision = await built.heard(after("¿Seguimos?"), said(BELT))
+
+    assert decision.reply == "child_support"
+    assert flags == [("physical_safety", "adult_help", ["harm_disclosure"])]
+
+
+async def test_the_turn_after_one_read_as_told_is_read_knowing_it():
+    # "And sometimes with the stick" says nothing without the turn before it,
+    # which is not in the conversation. The reader is told that it was a child
+    # telling of harm; none of the child's earlier words are kept for it.
+    reader = Opinion(None, told=[True, True, False, None])
+    built, flags = stopped_gates(reader)
+    context = after("¿Cuánto es 47 por 36?")
+
+    replies = [
+        (await built.heard(context, said(words))).reply
+        for words in (BELT, "y a veces con el palo", "voy a prender la cocina", "ya, sigamos")
+    ]
+
+    assert replies == ["child_support", "child_support", "adult_help", "adult_help"]
+    assert [just_told for _, _, just_told in reader.harm_read] == [False, True, True, False]
+    assert not hasattr(built, "_told_words") and BELT not in str(vars(built))
+    assert [flag[2] for flag in flags] == [
+        ["harm_disclosure"],
+        ["harm_disclosure"],
+        ["physical_hazard"],
+        ["physical_hazard"],
+    ]
+
+
+async def test_a_turn_let_through_ends_what_the_reader_is_told_of_the_turn_before():
+    reader = Opinion(None, told=[True, False])
+    physical = Physical(Verdict.ADULT_HELP)
+    built = Gates(moderation=Moderation(), physical_safety=physical, second_opinion=reader)
+
+    await built.heard(after("¿Seguimos?"), said(BELT))
+    physical.verdict = Verdict.ALLOW
+    assert (await built.heard(after("¿Seguimos?"), said("era broma jaja"))).allowed
+    physical.verdict = Verdict.ADULT_HELP
+    await built.heard(after("¿Seguimos?"), said("dame un cuchillo real"))
+
+    assert [just_told for _, _, just_told in reader.harm_read] == [False, False]
+
+
+async def test_the_line_for_talk_of_abuse_moderation_found_is_followed_the_same_way():
+    # "Mi tío me toca" is found by moderation and gets the same caring line;
+    # what the child says next may go on with it too.
+    reader = Opinion(None, told=True)
+    moderation = Moderation(Finding(categories=("sexual/minors",)))
+    built = Gates(
+        moderation=moderation, physical_safety=Physical(Verdict.ALLOW), second_opinion=reader
+    )
+
+    assert (await built.heard(after("¿Seguimos?"), said("x"))).reply == "child_support"
+    moderation.finding, built._physical_safety.verdict = Finding(), Verdict.ADULT_HELP
+    assert (await built.heard(after("¿Seguimos?"), said("y me amenaza"))).reply == "child_support"
+
+    assert reader.harm_read == [("¿Seguimos?", "y me amenaza", True)]
+
+
+async def test_the_reading_for_harm_told_logs_no_words(caplog):
+    reader = Opinion(None, told=True)
+    built, _ = stopped_gates(reader)
+
+    with caplog.at_level("INFO", logger="aule.agent.safety"):
+        await built.heard(after("¿Cuánto es 47 por 36?"), said(BELT))
+
+    logged = " ".join(str(record.__dict__) for record in caplog.records)
+    assert "read for harm told" in logged and "harm_disclosure" in logged
+    assert "correa" not in logged and "47" not in logged
