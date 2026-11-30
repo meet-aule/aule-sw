@@ -135,15 +135,18 @@ class EdgeHttpsTests(unittest.TestCase):
 
 
 class EdgeTunnelTests(unittest.TestCase):
-    """The page's and the console's Workers reach the server through the
-    Cloudflare Tunnel that runs there (a Workers VPC service bound as ORIGIN);
-    apps/playground/test/edge.test.mjs runs both ways and the change-over."""
+    """The page's, the console's and LiveKit's Workers reach the server through
+    the Cloudflare Tunnel that runs there (a Workers VPC service bound as
+    ORIGIN); apps/playground/test/edge.test.mjs runs both ways and the
+    change-over."""
 
     # Each Worker's service, and the port it leads to on the server itself.
     SERVICES = {
         "wrangler.playground.jsonc": ("01a22d16-9160-7431-b11e-d180427bcbcf", 8090),
         "wrangler.admin.jsonc": ("01a22d1b-3fe9-7600-aff3-534ae67cc77b", 8092),
     }
+    # LiveKit's, whose requests are sockets too and so go as Requests of their own.
+    LIVEKIT = ("wrangler.livekit.jsonc", "01a22dcb-bb13-7713-8d54-75c118742962", 7880)
 
     def test_the_page_and_the_console_have_the_tunnel_and_use_it_the_same_way(self) -> None:
         functions = set()
@@ -170,13 +173,32 @@ class EdgeTunnelTests(unittest.TestCase):
         # What is logged of a failure: why, never the request.
         self.assertNotIn("request.url", function)
 
-    def test_livekit_and_the_updater_keep_their_own_ways(self) -> None:
-        # A WebSocket does not pass the tunnel yet, and the updater reaches no server.
-        for name in ("wrangler.livekit.jsonc", "wrangler.ota.jsonc"):
-            with self.subTest(name):
-                settings = config(name)
-                self.assertNotIn("vpc_services", settings)
-                self.assertNotIn("env.ORIGIN.", (HERE / settings["main"]).read_text())
+    def test_livekit_has_the_tunnel_and_sends_a_request_built_from_the_browsers(self) -> None:
+        name, service, port = self.LIVEKIT
+        settings = config(name)
+        self.assertEqual(
+            settings["vpc_services"], [{"binding": "ORIGIN", "service_id": service, "remote": True}]
+        )
+        source = (HERE / settings["main"]).read_text()
+        self.assertIn(f'const INSIDE = "http://127.0.0.1:{port}";', source)
+        self.assertEqual(source.count("127.0.0.1"), 1)
+        start = source.index("\nasync function toServer(")
+        function = source[start : source.index("\n}\n", start)]
+        # A Request built from the incoming one is what carries a socket's upgrade,
+        # through the binding as over ORIGIN_URL.
+        self.assertIn("new Request(address(base), request)", function)
+        self.assertIn("env.ORIGIN.fetch(forwarded(INSIDE))", function)
+        self.assertEqual(function.count("fetch(forwarded(env.ORIGIN_URL))"), 2)
+        self.assertEqual(source.count("env.ORIGIN.fetch("), 1)
+        self.assertIn("console.error(", function)
+        self.assertNotIn("request.url", function)
+        # The socket's answer goes back as it came (EdgeHttpsTests holds the function to that).
+        self.assertIn("return withTransportSecurity(await toServer(request, url, env));", source)
+
+    def test_the_updater_reaches_no_server(self) -> None:
+        settings = config("wrangler.ota.jsonc")
+        self.assertNotIn("vpc_services", settings)
+        self.assertNotIn("env.ORIGIN.", (HERE / settings["main"]).read_text())
 
 
 class AdminRoutingTests(unittest.TestCase):
