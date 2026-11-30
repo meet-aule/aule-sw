@@ -76,6 +76,125 @@ _CONFIRMATION = re.compile(
     re.I,
 )
 _REMAINDER = re.compile(r"\b(?P<qualifier>(?:creo que|pienso que|ahora) )?me quedan?\s+", re.I)
+_HOLDING = re.compile(r"(?:al principio |antes |yo )?(?:tengo|tenía|empecé con)\s+(.+)", re.I)
+_LOSS = re.compile(
+    r"\b(?:(?:hoy|luego|después|entonces)[ ,]+)?(?:yo )?(?:les? )?"
+    r"(?:regal[éo]|di|doy|perdí|pierdo|gast[éo]|vendí|vendo|quit[éo]|saqué|saco|"
+    r"he (?:regalado|dado|perdido|gastado|vendido|quitado|sacado))\s+",
+    re.I,
+)
+_CLAUSE_BREAK = re.compile(r"[.;!?]|\s+(?:y|pero|luego|después|entonces)\s+", re.I)
+
+
+def _counted_object(text: str) -> tuple[str, str] | None:
+    """An integer in digits or words, optionally followed by its counted noun."""
+    text = text.strip()
+    head, _, tail = text.rpartition(" ")
+    for amount, noun in ((text, ""), (head, tail)):
+        if not amount or (noun and not noun.isalpha()):
+            continue
+        if amount.isascii() and amount.isdecimal():
+            return amount, noun
+        value = answers.spoken_integer(amount, "es")
+        if value is not None:
+            return str(value), noun
+    return None
+
+
+def _same_object(first: str, second: str) -> bool:
+    shorter, longer = sorted((first.casefold(), second.casefold()), key=len)
+    return longer in (shorter, shorter + "s", shorter + "es")
+
+
+def _remainder_amount(claim: str, qualifier: str | None) -> tuple[str, str] | None:
+    claim = claim.strip(" ¿?¡!.,")
+    confirmation = re.search(r"(?:^|[\s.,¿!?])(" + _CONFIRMATION.pattern + r")$", claim, re.I)
+    if not (confirmation or qualifier):
+        return None
+    if confirmation:
+        claim = claim[: confirmation.start()].strip(" ¿?¡!.,")
+    # A reason may restate the calculation or introduce a different answer.
+    if (
+        re.search(r"\b(?:o|u)\b", claim, re.I)
+        or _REMAINDER.search(claim)
+        or _PROPOSAL.search(claim)
+    ):
+        return None
+    return _counted_object(re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)[0])
+
+
+def _has_remainder_claim(words: str) -> bool:
+    return any(
+        _remainder_amount(words[marker.end() :], marker["qualifier"]) is not None
+        for marker in _REMAINDER.finditer(words)
+    )
+
+
+def _remainder_source(givens: str, previous: list[str], noun: str) -> str | None:
+    # Retries can repeat the claim and the confirmation. Stop if they switch
+    # objects, even when the latest learner reply omits the object.
+    position = len(previous)
+    while not givens and position:
+        position -= 1
+        prior = previous[position]
+        if _CONFIRMATION.fullmatch(prior.strip(" ¿?¡!.,")):
+            continue
+        marker = _REMAINDER.search(prior)
+        earlier = marker or _PROPOSAL.search(prior)
+        if earlier:
+            counted = (
+                _remainder_amount(prior[earlier.end() :], earlier["qualifier"])
+                if marker
+                else _counted_object(earlier["number"])
+            )
+            if not counted or (noun and counted[1] and not _same_object(noun, counted[1])):
+                return None
+            noun = noun or counted[1]
+        givens = (prior[: earlier.start()] if earlier else prior).strip(" ,;:.")
+        if not givens and not earlier:
+            return None
+
+    # When the second fact starts a new turn, its immediate neighbour must
+    # supply a starting inventory. Compare any explicit units in either form.
+    loss = _LOSS.search(givens)
+    if loss:
+        before = re.sub(r"[\s,;:.]+(?:y\s*)?$", "", givens[: loss.start()], flags=re.I)
+        opening = before or (previous[position - 1].strip(" ,;:.") if position else "")
+        stock = _HOLDING.fullmatch(opening)
+        held = _counted_object(stock[1]) if stock else None
+        spent = _counted_object(givens[loss.end() :])
+        if held and held[1] and spent:
+            if any(unit and not _same_object(held[1], unit) for unit in (spent[1], noun)):
+                return None
+            return givens if before else f"{opening}. {givens}"
+        if not before:
+            return None
+
+    # A complete story can use different actions, adjectives and recipients.
+    # Keep its wording when two clauses give quantities for the requested object.
+    unit = rf"\b{re.escape(noun)}\b"
+    if noun:
+        for cut in _CLAUSE_BREAK.finditer(givens):
+            before, after = givens[: cut.start()], givens[cut.end() :].strip()
+            first, _, rest = after.partition(" ")
+            counted = _counted_object(rest)
+            if (
+                first
+                and _counted_object(first) is None  # not the second half of "treinta y dos"
+                and re.search(unit, before, re.I)
+                and answers.mentions_quantity(before, "es")
+                and answers.mentions_quantity(after, "es")
+                and not (counted and counted[1] and not _same_object(counted[1], noun))
+            ):
+                return givens
+    if (
+        loss
+        and answers.mentions_quantity(givens[: loss.start()], "es")
+        and answers.mentions_quantity(givens[loss.end() :], "es")
+        and (not noun or re.search(unit, givens, re.I))
+    ):
+        return givens
+    return None
 
 
 def _spoken_remainder(words: str, previous: list[str]) -> Proposal | None:
@@ -90,41 +209,13 @@ def _spoken_remainder(words: str, previous: list[str]) -> Proposal | None:
     givens = words[: marker.start()].strip(" ,;:.")
     if re.search(r"\bno$", givens, re.I) or _PROPOSAL.search(givens):
         return None
-    claim = words[marker.end() :].strip(" ¿?¡!.,")
-    confirmation = re.search(r"(?:^|[\s.,¿!?])(" + _CONFIRMATION.pattern + r")$", claim, re.I)
-    if not (confirmation or marker["qualifier"]):
+    counted = _remainder_amount(words[marker.end() :], marker["qualifier"])
+    if counted is None:
         return None
-    if confirmation:
-        claim = claim[: confirmation.start()].strip(" ¿?¡!.,")
-    claim = re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)[0]
-    source = givens
-    for prior in reversed(previous):
-        if source:
-            break
-        if _CONFIRMATION.fullmatch(prior.strip(" ¿?¡!.,")):
-            continue
-        earlier = _REMAINDER.search(prior) or _PROPOSAL.search(prior)
-        source = (prior[: earlier.start()] if earlier else prior).strip(" ,;:.")
-    if len(source.split()) < 5 or not answers.mentions_quantity(source, "es"):
-        return None
-
-    def integer(text: str) -> str | None:
-        if text.isascii() and text.isdecimal():
-            return text
-        value = answers.spoken_integer(text, "es")
-        return str(value) if value is not None else None
-
-    number = integer(claim)
-    question = "¿Qué cantidad me queda?"
-    if number is None:
-        # Allow a counted object from the problem, keeping alternatives and
-        # unknown units out of the numeric comparison.
-        amount, _, noun = claim.rpartition(" ")
-        if not noun.isalpha() or not re.search(rf"\b{re.escape(noun)}\b", source, re.I):
-            return None
-        number = integer(amount)
-        question = f"¿Qué cantidad de {noun} me queda?"
-    return Proposal(f"{source}. {question}", number) if number is not None else None
+    number, noun = counted
+    source = _remainder_source(givens, previous, noun)
+    question = f"¿Qué cantidad de {noun} me queda?" if noun else "¿Qué cantidad me queda?"
+    return Proposal(f"{source}. {question}", number) if source else None
 
 
 def proposal(words: str, previous: list[str], language: str = "es") -> Proposal | None:
@@ -143,6 +234,8 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
     ):
         return None  # Multiple candidate quantities need clarification.
     source = words[: found.start()].strip()
+    if language == "es" and _has_remainder_claim(source):
+        return None  # A previous proposed remainder is not a given for the later claim.
     if not source:
         # Only consecutive retries can refer back to a question. A new topic breaks the chain.
         for index in range(len(previous) - 1, -1, -1):
@@ -152,6 +245,8 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
                 if remainder is not None:
                     source = remainder.problem
                     break
+                if _has_remainder_claim(prior):
+                    return None  # An ungrounded guess cannot become the next problem.
             earlier = _PROPOSAL.search(prior)
             source = (prior[: earlier.start()] if earlier else prior).strip()
             if source:

@@ -213,3 +213,76 @@ def test_an_explicit_numeric_retry_still_refers_to_the_spoken_problem():
         MARBLES + " ¿Qué cantidad de canicas me queda?", "5"
     )
     assert math.proposal(f"{MARBLES} Mi respuesta es cuatro. {GUESS}", []) is None
+
+
+def test_a_retry_cannot_use_a_rejected_guess_as_the_problem():
+    history = [MARBLES, "Creo que me quedan siete libros. ¿Está bien?"]
+    assert math.proposal("Mi respuesta es cinco.", history) is None
+
+
+@pytest.mark.parametrize("change", ["Regalo tres.", "Hoy he regalado tres canicas."])
+def test_two_consecutive_facts_reach_the_solver_together(change):
+    history = ["Me llamo Nube y tengo nueve años.", "Tengo ocho canicas.", change]
+    problem = f"Tengo ocho canicas. {change} ¿Qué cantidad de canicas me queda?"
+    assert math.proposal(GUESS, history) == math.Proposal(problem, "6")
+    assert math.proposal(CONFIRM, [*history[-2:], GUESS]) == math.Proposal(problem, "6")
+    assert math.proposal(RETRY, [*history[-2:], GUESS, CONFIRM]) == math.Proposal(problem, "5")
+    assert math.proposal(f"{change} {GUESS}", history[:-1]) == math.Proposal(problem, "6")
+
+
+@pytest.mark.parametrize(
+    "story",
+    [
+        "Mi abuela me dio ocho canicas y regalé tres.",
+        "Tenía ocho canicas rojas y regalé tres.",
+        "Tengo ocho canicas. Le regalé tres canicas a mi hermano.",
+        "Tengo ocho canicas y regalé tres a mi hermano.",
+        "Compré ocho canicas y repartí tres.",
+    ],
+)
+def test_a_complete_new_problem_keeps_its_own_facts(story):
+    assert math.proposal(f"{story} {GUESS}", ["Tenía doce canicas y perdí once."]) == math.Proposal(
+        f"{story} ¿Qué cantidad de canicas me queda?", "6"
+    )
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        ["Me llamo Nube y tengo nueve años."],
+        ["Me llamo Nube, tengo nueve años y canté tres canciones."],
+        ["Tengo treinta y dos canicas."],
+        ["Tengo ocho canicas.", "Cambiemos de tema.", "Regalé tres."],
+        ["Tengo ocho canicas.", "Leí tres historias sobre canicas."],
+        ["Tengo ocho libros.", "Regalé tres canicas."],
+        ["Tengo ocho años. Hoy regalé tres canicas."],
+        ["Conté ocho letras en la palabra canicas.", "Regalé tres canicas."],
+        ["A un amigo le regalé tres canicas."],
+        [MARBLES, "Creo que me quedan siete libros."],
+    ],
+)
+def test_a_quantity_or_a_repeated_word_does_not_link_unrelated_turns(history):
+    assert math.proposal("Ahora me quedan cinco. ¿Está bien?", history) is None
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "¿O cinco?",
+        "O me quedan cinco. ¿Está bien?",
+        "Mi respuesta es cinco.",
+    ],
+)
+def test_a_second_claim_after_the_reason_is_not_graded_as_the_first(ending):
+    words = f"Creo que me quedan seis canicas porque ocho menos tres es cinco. {ending}"
+    assert math.proposal(words, [MARBLES]) is None
+
+
+def test_a_confirmation_does_not_turn_a_previous_guess_into_a_given_for_the_next():
+    words = f"{MARBLES} {GUESS} {CONFIRM} Mi respuesta es cinco."
+    assert math.proposal(words, []) is None
+
+
+def test_two_counts_of_different_things_do_not_establish_a_remainder():
+    words = "Tengo nueve años y canté tres canciones. Creo que me quedan seis años. ¿Está bien?"
+    assert math.proposal(words, []) is None
