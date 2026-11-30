@@ -52,6 +52,10 @@ _SPANISH_GLYPHS = {
 }
 
 
+# The provider can mix the Latin-2 lead byte with a Windows-1252 tail in one word.
+_SPANISH_GLYPHS.update({"Ă" + glyph.encode()[1:].decode("cp1252"): glyph for glyph in "áéíóúüñ"})
+
+
 def _readable_hint(hint: str, language: str) -> str:
     if language == "es":
         for broken, glyph in _SPANISH_GLYPHS.items():
@@ -76,6 +80,8 @@ _CONFIRMATION = re.compile(
     re.I,
 )
 _REMAINDER = re.compile(r"\b(?P<qualifier>(?:creo que|pienso que|ahora) )?me quedan?\s+", re.I)
+# A pause after "no" distinguishes a revision from excluding an amount ("seis, no cinco").
+_SELF_CORRECTION = re.compile(r"[.,…;:]+\s*no\s*[,.:…]+\s*", re.I)
 _HOLDING = re.compile(r"(?:al principio |antes |yo )?(?:tengo|tenía|empecé con)\s+(.+)", re.I)
 _LOSS = re.compile(
     r"\b(?:(?:hoy|luego|después|entonces)[ ,]+)?(?:yo )?(?:les? )?"
@@ -120,7 +126,17 @@ def _remainder_amount(claim: str, qualifier: str | None) -> tuple[str, str] | No
         or _PROPOSAL.search(claim)
     ):
         return None
-    return _counted_object(re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)[0])
+    amount = re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)[0]
+    correction = _SELF_CORRECTION.split(amount, maxsplit=1)
+    original = _counted_object(correction[0])
+    if len(correction) == 1 or original is None:
+        return original
+    revised = _counted_object(correction[1])
+    if revised is None or (
+        original[1] and revised[1] and not _same_object(original[1], revised[1])
+    ):
+        return None
+    return revised[0], revised[1] or original[1]
 
 
 def _has_remainder_claim(words: str) -> bool:
