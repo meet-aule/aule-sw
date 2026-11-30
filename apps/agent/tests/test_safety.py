@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import logging
 import re
+from types import SimpleNamespace
 
 import pytest
 from livekit.agents import llm
@@ -17,6 +19,7 @@ from aule_agent.moderation import (
     Finding,
     Probe,
 )
+from aule_agent.opinion import SecondOpinion
 from aule_agent.physical_safety import Verdict
 from aule_agent.replies import ADULT_HELP_SEQUENCE, ANSWERABLE, REPLIES
 from aule_agent.safety import (
@@ -1148,13 +1151,53 @@ async def test_the_line_for_talk_of_abuse_moderation_found_is_followed_the_same_
     assert reader.harm_read == [("¿Seguimos?", "y me amenaza", True)]
 
 
+class SaysTold:
+    """Stands in for the small model's client: every reading is "told"."""
+
+    def __init__(self):
+        self.messages = SimpleNamespace(create=self.create)
+
+    async def create(self, **request):
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="TOLD")])
+
+    async def close(self):
+        pass
+
+
+def carried(record):
+    """What a log record says: its message, and the fields added to it. What
+    every record has besides (its time, its line, its thread and process) is
+    left out: numbers that say nothing of the turn, and in which any digits
+    turn up by chance."""
+    standard = {*logging.makeLogRecord({}).__dict__, "message", "asctime"}
+    added = {name: value for name, value in record.__dict__.items() if name not in standard}
+    return record.name, record.getMessage(), added
+
+
 async def test_the_reading_for_harm_told_logs_no_words(caplog):
-    reader = Opinion(None, told=True)
-    built, _ = stopped_gates(reader)
+    # The gates with the real second reader, whose own log line counts too.
+    built, _ = stopped_gates(SecondOpinion(client=SaysTold()))
+    tutor = "¿Cuánto es cuarenta y siete por treinta y seis?"
 
-    with caplog.at_level("INFO", logger="aule.agent.safety"):
-        await built.heard(after("¿Cuánto es 47 por 36?"), said(BELT))
+    with caplog.at_level("DEBUG", logger="aule.agent"):
+        decision = await built.heard(after(tutor), said(BELT))
 
-    logged = " ".join(str(record.__dict__) for record in caplog.records)
-    assert "read for harm told" in logged and "harm_disclosure" in logged
-    assert "correa" not in logged and "47" not in logged
+    assert decision.reply == "child_support"
+    reading, told, flagged = map(carried, caplog.records)
+    # The reader says what it answered and how long it took; the gates, what
+    # the reading was and what the flag is. Nothing else is logged.
+    assert reading[:2] == ("aule.agent.opinion", "second opinion")
+    assert set(reading[2]) == {"about", "safe", "duration_ms"}
+    assert (reading[2]["about"], reading[2]["safe"]) == ("heard", True)
+    assert type(reading[2]["duration_ms"]) is int
+    assert told == ("aule.agent.safety", "read for harm told", {"told": True, "just_told": False})
+    assert flagged == (
+        "aule.agent.safety",
+        "turn stopped by a safety gate",
+        {"gate": "physical_safety", "action": "adult_help", "categories": ["harm_disclosure"]},
+    )
+    # And no word of the child's, nor of the tutor's line, in any of it.
+    words = {word.strip("¿?.,").lower() for word in f"{BELT} {tutor}".split()}
+    logged = repr([reading, told, flagged]).lower()
+    assert {"correa", "pega", "cuarenta", "siete"} <= words
+    assert not [word for word in words if len(word) > 3 and word in logged]

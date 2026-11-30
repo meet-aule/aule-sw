@@ -730,6 +730,20 @@ def test_no_log_line_carries_the_childs_words(sessions):
     assert not [line for line in lines if CHILD_WORDS in line]
 
 
+def test_the_reading_of_what_the_gate_would_stop_is_among_the_lines_without_words(sessions):
+    _, lines = sessions
+    records = [json.loads(line) for line in lines]
+    reads = [record for record in records if record.get("message") == "read for harm told"]
+    # The turns the physical-safety gate stops or is unsure about were read,
+    # by the real second reader: told in one session, other in the rest. Its
+    # lines and the gates' are among those the test above finds no words in.
+    assert {read["told"] for read in reads} == {True, False}
+    assert all(type(read["just_told"]) is bool for read in reads)
+    assert not [read for read in reads if CHILD_WORDS in json.dumps(read, ensure_ascii=False)]
+    by_reader = [record for record in records if record.get("message") == "second opinion"]
+    assert len([record for record in by_reader if record.get("about") == "heard"]) >= len(reads)
+
+
 def test_the_tutor_reply_line_is_logged_once_per_answered_turn(sessions):
     runs, lines = sessions
     answered = sum(
