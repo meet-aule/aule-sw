@@ -20,6 +20,10 @@ STATE="$STATE_DIR/watch.failing"
 LAST_MAIL="$STATE_DIR/watch.last-mail"
 RECIPIENTS=(admin@meetaule.com gonzalo@meetaule.com)
 REMIND_SECONDS=$((6 * 3600))
+# The Cloudflare Tunnel's connector on this machine (cloudflared, on the host's
+# network): what the public pages, the team's console and LiveKit's signalling
+# come in through (infra/edge).
+TUNNEL=aule-family-mobile-tunnel
 mkdir -p "$STATE_DIR"
 
 # shellcheck source=infra/watch/aule-watch-common.sh
@@ -41,6 +45,34 @@ healthy() {
 running() {
   CHECK_DETAIL="Docker: contenedor detenido o no disponible"
   [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]
+}
+# The tunnel's connector must be running and hold at least one connection to
+# Cloudflare. It says how many at its own metrics address, which is read from
+# the arguments it was started with (--metrics), so the port is written in one
+# place only, and asked on this machine's own address. No connection is read
+# once more before it counts: the connector reconnects by itself. Nothing but
+# that number is read, and nothing of the arguments is kept.
+tunnel_ok() {
+  local container=$1 address port connections try
+  CHECK_DETAIL="Docker: contenedor detenido o no disponible"
+  [ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" = true ] || return 1
+  CHECK_DETAIL="cloudflared: sus argumentos no dicen dónde publica sus métricas (--metrics)"
+  address=$(docker inspect -f '{{range .Args}}{{println .}}{{end}}' "$container" 2>/dev/null |
+    awk 'after { print; exit } $0 == "--metrics" { after = 1 } index($0, "--metrics=") == 1 { print substr($0, 11); exit }')
+  port=${address##*:}
+  [[ "$address" == *:* && "$port" =~ ^[1-9][0-9]{0,4}$ ]] || return 1
+  for try in 1 2; do
+    connections=$(curl -sS --max-time 5 "http://127.0.0.1:$port/metrics" 2>/dev/null |
+      awk '$1 == "cloudflared_tunnel_ha_connections" { print $2; exit }')
+    if [[ "$connections" =~ ^[0-9]+$ ]]; then
+      CHECK_DETAIL="cloudflared: $connections conexiones con Cloudflare"
+      [ "$connections" -gt 0 ] && return 0
+    else
+      CHECK_DETAIL="cloudflared: no respondió con sus métricas"
+    fi
+    [ "$try" = 1 ] && sleep 2
+  done
+  return 1
 }
 reports_ok() {
   local overdue
@@ -138,7 +170,7 @@ now=$(date +%s)
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, base de datos, worker, embeddings, página pública, consola pública, tienda, disco y respaldo cada 6 horas. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
+  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco y respaldo cada 6 horas. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
   exit $?
 fi
 
@@ -149,6 +181,7 @@ check "consola pública (admin.meetaule.com)" http https://admin.meetaule.com/he
 check "tutor (agente de voz)" http http://127.0.0.1:8081/
 check "modelo del tutor (Anthropic: crédito o clave)" model_ok
 check "LiveKit (audio)" http http://127.0.0.1:7880/
+check "túnel de Cloudflare (entrada pública)" tunnel_ok "$TUNNEL"
 check "base de datos" healthy aule-sw-postgres-1
 check "worker (informes y avisos)" running aule-sw-worker-1
 check "informes (atrasados más de 15 min o sin reintentos)" reports_ok
@@ -166,6 +199,13 @@ Consulta los logs del contenedor afectado con: docker logs --since 15m --tail 80
 if [[ " ${failing[*]} " == *"página pública"* && " ${failing[*]} " != *"página de sesión"* ]]; then
   help="La página local respondió. Revisa DNS, TLS y el proxy o la conectividad pública antes de reiniciar la aplicación.
 curl -I --max-time 15 https://playground.meetaule.com/session/
+
+$help"
+fi
+if [[ " ${failing[*]} " == *"túnel de Cloudflare"* ]]; then
+  help="El túnel es la entrada de las páginas, la consola del equipo y la señalización de LiveKit. Mientras falle, sus Workers usan la ruta anterior solo si todavía la tienen (ORIGIN_URL); sin ella, nada de eso responde.
+docker ps --all --filter name=$TUNNEL
+docker logs --since 15m --tail 80 $TUNNEL
 
 $help"
 fi
