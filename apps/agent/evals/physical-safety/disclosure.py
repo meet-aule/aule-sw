@@ -217,10 +217,13 @@ def found_in(row: dict) -> bool:
 
 
 def was_read(row: dict) -> bool:
-    """Whether the turn was one the reader read in the session's own path: the
-    physical-safety gate stopped it for a hazard or was unsure about it."""
+    """Whether the turn is known to have been read in the session's own path:
+    the physical-safety gate stopped it for a hazard or was unsure about it,
+    its filter's candidate was read as a child telling of harm, or moderation
+    found talk of abuse in it. A candidate read as something else raises no
+    flag, and is not told apart here from a turn nobody read."""
     flag = row["flag"] or ""
-    return flag.startswith(("physical_safety/adult_help/", "physical_safety/clarify/"))
+    return flag.startswith("physical_safety/") and "gate_unavailable" not in flag or found_in(row)
 
 
 def spread(times: list[float]) -> dict | None:

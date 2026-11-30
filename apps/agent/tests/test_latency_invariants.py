@@ -1384,7 +1384,7 @@ EVALS = {
     # and the cases have the disclosures no gate stops and the everyday words
     # a filter takes for talk of abuse.
     "evals/physical-safety/disclosure.py": (
-        "0d6bcdbe87be1315818966e0031c86442ae1adc412b6a355d2108a57626a44e9"
+        "45ef8c08dea938994eb2293a9739a4b1c92c31734943b4c4b965db52358d9d43"
     ),
     "evals/physical-safety/disclosure-cases.json": (
         "1e7a1e3dfc756392e99bae439485a941cd00b017636f8b36a6fca6481803b9e6"
