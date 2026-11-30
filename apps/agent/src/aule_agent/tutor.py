@@ -1448,16 +1448,18 @@ class Tutor(Agent):
         a check_answer call and its output, saved in the history and returned
         for this turn's request. The platform is asked only while an exercise
         is open, and only what ``answers`` sends; the model checks the rest
-        itself. A turn after one the gates stopped, or after a fixed line,
-        answers that line and is left to the model whole, and so is a turn
-        that answers something else the tutor asked while the exercise stays
-        open (``_asked_something_else``).
+        itself. A turn after one the gates stopped, or after a fixed line, may
+        answer that line: it is never taken for an answer to the exercise, and
+        neither is a turn that answers something else the tutor asked while
+        the exercise stays open (``_asked_something_else``).
 
         With no exercise open, or while the tutor is off it, the platform has
         nothing to judge the turn against: what the learner states of their
         own arithmetic is verified here instead (``claims``), and read by the
-        model the same way. Never raises: a check that cannot be made leaves
-        the turn as before.
+        model the same way. After a stopped turn or a fixed line only what the
+        turn states whole is verified, a word problem with its proposed answer
+        included; nothing said before is joined to it. Never raises: a check
+        that cannot be made leaves the turn as before.
         """
         turn.passed = True
         if turn.view and turn.view.perimeter:
