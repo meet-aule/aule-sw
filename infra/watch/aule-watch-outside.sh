@@ -6,9 +6,9 @@
 #   ~/bin/aule-watch-outside.sh          check, and mail on a change
 #   ~/bin/aule-watch-outside.sh --test   send one test mail
 #
-# It only fetches public pages, and checks that the team console's port on the
-# server answers nobody but Cloudflare. A failure is mailed when it starts and
-# then every six hours while it lasts, through Resend's HTTP API with the key in
+# It only fetches public pages, and checks that the server's own ports answer
+# nobody from outside. A failure is mailed when it starts and then every six
+# hours while it lasts, through Resend's HTTP API with the key in
 # ~/.config/aule/resend-key (mode 600). The server's own checks are
 # /etc/aule/aule-watch.sh on aule-prod.
 set -uo pipefail
@@ -35,16 +35,18 @@ backup_ok() {
 }
 
 # A port of the server that must not answer from here: the team's console, the
-# session page and LiveKit's signalling are reached through the Cloudflare
-# Tunnel alone, and the server's firewall lets nobody else in (aule-origin-guard).
-port_closed() { # port, an address it would answer
+# session page, LiveKit's signalling, and the shop and the landing are reached
+# through the Cloudflare Tunnel alone, and the server's firewall lets nobody
+# else in: aule-origin-guard for the first three, and ufw, with no rule for it,
+# for the shop's.
+port_closed() { # port, an address it would answer, what let it through (the origin guard's rule, unless said)
   local origin
   origin=$(tr -d '[:space:]' < "$ORIGIN_FILE")
   if [ -z "$origin" ]; then
     CHECK_DETAIL="no hay dirección del servidor en $ORIGIN_FILE"
     return 1
   fi
-  CHECK_DETAIL="el puerto $1 del servidor responde desde fuera: falta la regla del cortafuegos de origen"
+  CHECK_DETAIL="el puerto $1 del servidor responde desde fuera: ${3:-falta la regla del cortafuegos de origen}"
   ! curl -s -o /dev/null --connect-timeout 5 --max-time 8 "http://$origin:$1$2"
 }
 
@@ -64,7 +66,7 @@ mail() { # subject, body
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba del vigía externo" "El vigía externo de Aule está activo ($when, desde el servidor de casa). Cada 5 minutos abre la página de sesión, LiveKit y la tienda desde fuera, y comprueba que los puertos de la consola del equipo, la página y LiveKit no responden desde fuera; si el servidor entero se cae, llega un correo."
+  mail "Aule: prueba del vigía externo" "El vigía externo de Aule está activo ($when, desde el servidor de casa). Cada 5 minutos abre la página de sesión, LiveKit y la tienda desde fuera, y comprueba que los puertos de la consola del equipo, la página, LiveKit y la tienda no responden desde fuera; si el servidor entero se cae, llega un correo."
   exit $?
 fi
 
@@ -77,6 +79,7 @@ if [ -r "$ORIGIN_FILE" ]; then
   check "consola cerrada fuera de Cloudflare (puerto 8092)" port_closed 8092 /healthz
   check "página de sesión cerrada desde fuera (puerto 8090)" port_closed 8090 /session/healthz
   check "LiveKit cerrado desde fuera (puerto 7880)" port_closed 7880 /
+  check "tienda y portada cerradas desde fuera (puerto 8080)" port_closed 8080 / "ufw lo deja pasar y no debe tener regla para él"
 fi
 
 watch_notify "monitor externo" "Para contrastar desde otra conexión:
@@ -84,4 +87,4 @@ curl -I --max-time 15 https://playground.meetaule.com/session/healthz
 curl -I --max-time 15 https://livekit.meetaule.com/
 Si fallan los tres destinos públicos, comprueba el acceso SSH al servidor y la conectividad del proveedor.
 Si solo falla el respaldo externo, revisa la última copia y su verificación.
-Si un puerto del servidor responde desde fuera, revisa aule-origin-guard en el servidor: sudo iptables -t raw -S PREROUTING (infra/server/README.md)."
+Si un puerto del servidor responde desde fuera, revisa aule-origin-guard en el servidor: sudo iptables -t raw -S PREROUTING (infra/server/README.md). El 8080, de la tienda y la portada, lo cierra ufw al no tener regla para él: sudo ufw status | grep 8080"

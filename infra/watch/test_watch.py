@@ -69,7 +69,7 @@ if command == "curl":
         counts = json.loads(counts_file.read_text()) if counts_file.exists() else {}
         counts[endpoint] = counts.get(endpoint, 0) + 1
         counts_file.write_text(json.dumps(counts))
-        for port in ("8092", "8090", "7880"):
+        for port in ("8092", "8090", "7880", "8080"):
             if ":" + port + "/" in endpoint and "127.0.0.1" not in endpoint:
                 # One of the server's own ports, from outside: closed unless a test opens it.
                 sys.exit(0 if int(port) in settings.get("open_ports", []) else 7)
@@ -84,7 +84,14 @@ if command == "curl":
         out.write(json.dumps(delivery) + "\n")
     sys.exit(0 if settings["mail_ok"] else 22)
 elif command == "date":
-    if args == ["+%s"]:
+    if args == ["+%s"] and settings.get("clock"):
+        # The clock moves while the watch runs: one reading for each time it is
+        # asked, and the last one again after that.
+        asked_file = root / "clock-asked"
+        asked = int(asked_file.read_text()) + 1 if asked_file.exists() else 1
+        asked_file.write_text(str(asked))
+        print(settings["clock"][min(asked, len(settings["clock"])) - 1])
+    elif args == ["+%s"]:
         print(settings["now"])
     else:
         stamp = int(args[args.index("-d") + 1][1:]) if "-d" in args else settings["now"]
@@ -138,6 +145,9 @@ class WatchHarness:
         self.state_dir = root / "state"
         self.state_dir.mkdir()
         (self.state_dir / "restore.ok").write_text("1800000000\n")
+        # The home server's last fetch, as the backup key's command notes it.
+        self.fetched = self.state_dir / "backup-fetch.ok"
+        self.fetched.write_text("1800000000\n")
         prefix = "watch-outside" if "outside" in watch else "watch"
         self.state = self.state_dir / (prefix + ".failing")
         self.last_mail = self.state_dir / (prefix + ".last-mail")
@@ -284,7 +294,7 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), "túnel de Cloudflare (segundo conector)")
             [alert] = harness.deliveries()
             self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: túnel de Cloudflare (segundo conector)")
-            self.assertIn("17/18", alert["body"])
+            self.assertIn("18/19", alert["body"])
             self.assertIn("Con un conector caído el otro sigue atendiendo", alert["body"])
             self.assertIn("docker logs --since 15m --tail 80 aule-tunnel-2", alert["body"])
             # Both without a connection: both named, and nothing comes in.
@@ -384,6 +394,85 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), "")
             self.assertEqual(len(harness.deliveries()), 2)
 
+    def test_the_home_server_not_fetching_the_backups_alerts_and_recovers(self) -> None:
+        name = "servidor de casa (no descargó los respaldos en 26 h)"
+        now, hour = 1_800_000_000, 3600
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            # Last night's fetch, and one a second short of 26 hours old: nothing to say.
+            for age in (0, 3 * hour, 26 * hour - 1):
+                harness.fetched.write_text(f"{now - age}\n")
+                self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            # 26 hours without one: the night's fetch did not come.
+            harness.fetched.write_text(f"{now - 26 * hour}\n")
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), name)
+            [alert] = harness.deliveries()
+            self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: " + name)
+            self.assertIn("Comprobaciones correctas ahora: 17/18", alert["body"])
+            self.assertIn(
+                f"- {name}: última descarga completa: 2027-01-14 01:00:00 Lima / 2027-01-14 06:00:00 UTC, hace 26 h; umbral: 26 h",
+                alert["body"],
+            )
+            # In plain words: what is probably wrong, what stops while it lasts, and where to look.
+            self.assertIn("Lo más probable es que esté apagado o sin conexión", alert["body"])
+            self.assertIn("el vigía externo no vigila Aule desde fuera", alert["body"])
+            self.assertIn("la copia de los respaldos fuera de este servidor no se actualiza", alert["body"])
+            self.assertIn("que el servidor de casa esté encendido y con internet", alert["body"])
+            self.assertIn("/etc/aule/aule-backup-fetch.sh", alert["body"])
+            self.assertNotIn("restart", alert["body"])
+            # Still off six hours later: said again, with the hours it has been.
+            harness.settings["now"] = now + 6 * hour
+            self.assertEqual(harness.run().returncode, 0)
+            reminder = harness.deliveries()[1]
+            self.assertIn("[RECORDATORIO]", reminder["subject"])
+            self.assertIn("hace 32 h", reminder["body"])
+            # The home server is back and fetches: said once.
+            harness.fetched.write_text(f"{now + 6 * hour}\n")
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), "")
+            recovery = harness.deliveries()[2]
+            self.assertEqual(recovery["subject"], "Aule [RECUPERADO] [watch-test]")
+            self.assertIn("- " + name, recovery["body"])
+            self.assertNotIn("apagado", recovery["body"])
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(len(harness.deliveries()), 3)
+
+    def test_a_fetch_that_ends_while_the_watch_runs_is_not_taken_for_a_time_to_come(self) -> None:
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            # Both start on the same minute. The watch began at `now`; the fetch
+            # ended five seconds in, and the watch reads its time seven seconds in.
+            harness.settings["clock"] = [now, now + 7]
+            harness.fetched.write_text(f"{now + 5}\n")
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            self.assertFalse(harness.state.exists())
+
+    def test_a_missing_or_unreadable_fetch_time_alerts(self) -> None:
+        name = "servidor de casa (no descargó los respaldos en 26 h)"
+        # Never noted (the key's command not installed), emptied, garbled, or from the future.
+        for value, words in (
+            (None, "no hay registro de ninguna descarga"),
+            ("", "el registro de la última descarga no es una hora válida"),
+            ("garbled", "el registro de la última descarga no es una hora válida"),
+            ("1800000001", "el registro de la última descarga no es una hora válida"),
+        ):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                harness = WatchHarness(Path(directory), "aule-watch.sh")
+                if value is None:
+                    harness.fetched.unlink()
+                else:
+                    harness.fetched.write_text(value)
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), name)
+                [alert] = harness.deliveries()
+                self.assertIn(f"- {name}: {words}", alert["body"])
+                self.assertIn("Lo más probable es que esté apagado o sin conexión", alert["body"])
+                self.assertNotIn("garbled", alert["body"])
+
     def test_offsite_backup_failure_alerts_and_recovers(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WatchHarness(Path(directory), "aule-watch-outside.sh")
@@ -406,13 +495,13 @@ class WatchTests(unittest.TestCase):
             (harness.root / "origin-host").write_text("203.0.113.5\n")
             self.assertEqual(harness.run().returncode, 0)
             self.assertEqual(harness.deliveries(), [], "closed, as they should be")
-            # The console, the session page and LiveKit's signalling come in through the tunnel alone.
+            # The console, the session page, LiveKit's signalling, and the shop and the landing come in through the tunnel alone.
             probes = json.loads((harness.root / "probes.json").read_text())
             self.assertEqual(
                 sorted(endpoint for endpoint in probes if "203.0.113.5" in endpoint),
-                ["http://203.0.113.5:7880/", "http://203.0.113.5:8090/session/healthz", "http://203.0.113.5:8092/healthz"],
+                ["http://203.0.113.5:7880/", "http://203.0.113.5:8080/", "http://203.0.113.5:8090/session/healthz", "http://203.0.113.5:8092/healthz"],
             )
-            for port, name in ((8092, "consola cerrada fuera de Cloudflare (puerto 8092)"), (8090, "página de sesión cerrada desde fuera (puerto 8090)"), (7880, "LiveKit cerrado desde fuera (puerto 7880)")):
+            for port, name in ((8092, "consola cerrada fuera de Cloudflare (puerto 8092)"), (8090, "página de sesión cerrada desde fuera (puerto 8090)"), (7880, "LiveKit cerrado desde fuera (puerto 7880)"), (8080, "tienda y portada cerradas desde fuera (puerto 8080)")):
                 sent = len(harness.deliveries())
                 harness.settings["open_ports"] = [port]
                 self.assertEqual(harness.run().returncode, 0)
@@ -420,6 +509,10 @@ class WatchTests(unittest.TestCase):
                 alert = harness.deliveries()[sent]
                 self.assertIn(f"el puerto {port} del servidor responde desde fuera", alert["body"])
                 self.assertIn("aule-origin-guard", alert["body"])
+                # What closes each: the origin guard's rule, and for the shop's port ufw, which has none for it.
+                closed_by = "ufw lo deja pasar" if port == 8080 else "falta la regla del cortafuegos de origen"
+                self.assertIn(f"el puerto {port} del servidor responde desde fuera: {closed_by}", alert["body"])
+                self.assertIn("sudo ufw status | grep 8080", alert["body"])
                 self.assertNotIn("203.0.113.5", alert["subject"] + alert["body"])
                 harness.settings["open_ports"] = []
                 self.assertEqual(harness.run().returncode, 0)
@@ -525,7 +618,7 @@ class WatchTests(unittest.TestCase):
                 self.assertNotIn("synthetic-key", message["body"])
                 if watch == "aule-watch.sh":
                     self.assertIn("La página local respondió", message["body"])
-                    self.assertIn("16/17", message["body"])
+                    self.assertIn("17/18", message["body"])
                 else:
                     self.assertIn("3/4", message["body"])
                 # A different diagnostic does not restart the incident or spam mail.
