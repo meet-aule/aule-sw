@@ -62,6 +62,13 @@ joins the conversation after the student's message as the model's own
 `check_answer` call and its output, so the language rule stays the last
 instruction.
 
+With no exercise open, or while the tutor is off the one that is, what the
+student states of their own arithmetic is verified in code the same way
+([claims.py](src/aule_agent/claims.py)) and joins the conversation as the same
+`check_answer` pair: which of their results are right and which are wrong,
+never a result they did not give. A check that could not be made says so, and
+that it is no verdict. No sentence of the policy was added for either.
+
 The engine's [platform adapter](../platform/src/engine/mod.rs) separates its
 state/statement as JSON data from its English rules. Its fixed spoken lines are
 not model instructions and remain localized. Tone preferences do not gain

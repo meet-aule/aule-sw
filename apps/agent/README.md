@@ -9,6 +9,7 @@ Aule's voice tutor: a [LiveKit Agents](https://github.com/livekit/agents) worker
 | `worker` | The LiveKit worker: one tutor session per room it is dispatched to, with a time limit |
 | `comparison` | Exact comparison of bounded integer, fraction and decimal literals for hints; no exercise state or network |
 | `answers` | What of a child's turn goes to the platform's exercise checker, and in what form; pure, no IO |
+| `claims` | A learner's own arithmetic, verified exactly while nothing is registered with the checker: the results they give for operations they wrote, and a number that is the result of an operation at hand; pure, no IO |
 | `tutor` | The tutor's instructions, and where the gates and the camera plug into a turn |
 | `prompts` | Canonical English tutor policy, optional capability rules and the final output-language rule; see the [prompt inventory](PROMPTS.md) |
 | `safety` | Who a session is for, and the two safety gates of [ARCHITECTURE.md](../../ARCHITECTURE.md) run together on every turn |
@@ -182,8 +183,11 @@ does whatever code leaves to it:
   "una", "uno", "one" and "los dos" are not read as numbers.
 
 The checker is called at most once per child turn and exercise: the model's own
-`check_answer` on a turn already checked gets the same answer back. A failure or
-a timeout (1.5 s) gives "Not checked: carry on by yourself." and is not retried.
+`check_answer` on a turn already checked gets the same answer back. A failure, a
+refusal or a timeout (1.5 s) is not retried, and the model reads that nothing
+could check the answer, that this is no verdict, and that it must not tell the
+child it is wrong or "not yet" unless it has worked it through with them
+(`tutor.UNCHECKED`).
 Each turn keeps its own check, and the tools of a reply read the turn that
 reply answers, even when a message is typed, or the button pressed, while that
 turn is checked: no check is lost, made twice or given to another turn's reply.
@@ -191,6 +195,57 @@ What goes to the platform is the child's own words, which it may record with the
 attempt, so it goes only after every gate let the turn through. The logs carry
 how the turn was read and how long the check took: never the words, nor the
 checker's answer.
+
+### The learner's own arithmetic
+
+A child who brings a computation has no exercise open: the platform refuses an
+answer to it (409), and a model that judges arithmetic alone gets it wrong. In
+the team's test session of 2026-11-30 (a synthetic student, typed turns) the
+tutor pointed at a sum that was right when the slip was 7 × 36 = 152, then
+refused the right 1692 three times, and the parent's summary said the child
+could not add. So when no exercise is open, or while the tutor is off the
+one that is (see above), `claims` verifies in code what the turn states, with
+exact rational arithmetic, once it has passed every input gate:
+
+- a result given for an operation the child wrote ("7 x 36 es 152", "47 x 36 =
+  1692", "3/4 menos 1/8 son 5/8"), right or wrong;
+- a number on its own that is the result of an operation at hand: one the child
+  wrote in the last twelve messages, or one the tutor wrote and left without a
+  result ("1440 más 252, ¿cuánto te da?").
+
+The model reads it as it reads any check, a `check_answer` call and its output:
+which results are right and which are wrong, never a result the child did not
+give. Its own `check_answer` with nothing open gets the same, from the words it
+passes. Nothing of it goes to the platform, and the log has only how many
+results were verified.
+
+What cannot be judged exactly is left unjudged and never called wrong: a number
+that matches no operation, a quotient without its remainder, a rounded decimal,
+a mixed number, "6 octavos", an amount with a separator for thousands, a result
+followed by a noun it may count, and every number said in words. An answer in a
+sentence of its own ("Estoy haciendo 25 + 3 × 2. Me salió 56.") still waits for
+the tutor to pose that exercise, as before, and the open exercise's own answer
+stays with the platform, which counts the try and says nothing of right or
+wrong in a probe.
+
+When every number of a turn was verified and all were right, a reply that
+refuses it is not said: the child hears a fixed line that says the result back
+(«Sí, está bien: 47 por 36 es 1692.»), through the output gate like any reply,
+and that line is what the conversation keeps and the platform's review reads.
+A reply refuses when it says "todavía no" or "not yet", or asks again, and
+names an operation that comes to a result the child just gave; or when it says
+so and names no operation, after results given for what the tutor asked last
+or for operations written in the turn. A reply that names another operation
+moves on and is said, and so is one to a number that was only matched with an
+earlier operation: it may have been a wrong answer to the tutor's question. The
+log says a reply was replaced, never what the model wrote. A turn with a wrong
+step, or with anything code did not read, is the model's to word.
+
+Two limits belong to the platform. A problem the tutor does register with
+`pose_exercise` is a diagnostic probe there for the first two exercises of a
+session ("do not say if the answer is right"), so a child's own homework posed
+that way still gets no verdict. And the review that writes the parent's summary
+and the memories reads only what was said, not what was verified.
 
 The policy's one rule on analogies ([prompts.py](src/aule_agent/prompts.py))
 keeps the exercise's operations, their order and each number in its role: when
@@ -220,7 +275,7 @@ Only counts and kinds are logged: never an option.
 
 ## Pedagogy regression experiment
 
-The [synthetic pedagogy evaluator](evals/pedagogy/README.md) runs the conversational tutor, tools and safety gates against fixed math scenarios, then compares one proposed instruction change on reserved cases. Paid calls require an explicit live run and share a persistent USD 20 ceiling. A second judge checks that the tutor's examples keep the exercise's meaning, and the report counts whether every turn that code reads as an answer in digits or a request for help was checked in code. The report measures tutoring behavior on scripted text turns; it does not establish learning gains in children or cover voice and IoT. CI runs only its offline tests.
+The [synthetic pedagogy evaluator](evals/pedagogy/README.md) runs the conversational tutor, tools and safety gates against fixed math scenarios, then compares one proposed instruction change on reserved cases. Its `own_homework.py` replays the homework session of 2026-11-30 on the real model and says whether the right answer was confirmed. Paid calls require an explicit live run and share a persistent USD 20 ceiling. A second judge checks that the tutor's examples keep the exercise's meaning, and the report counts whether every turn that code reads as an answer in digits or a request for help was checked in code. The report measures tutoring behavior on scripted text turns; it does not establish learning gains in children or cover voice and IoT. CI runs only its offline tests.
 
 ## Intonation
 

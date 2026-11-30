@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Replays the homework session of 2026-11-30 on the real tutor. No calls without --live.
+
+In that test session a synthetic fourth-grader brought 47 × 36, slipped on
+7 × 36, fixed it and said 1692. The tutor pointed at the sum, which was right,
+and then refused 1692 three times.
+Here the same typed turns go through the harness's own turn (``evaluate.play``):
+both real input gates, the check made in code, the real model and the output
+gate. The student is synthetic and nothing is stored.
+
+Nothing is registered before the first turn, as in that session. The checker
+stands in for the platform with no database: it refuses an answer while no
+exercise is open, and opens what the tutor poses as the platform does in a new
+session, as a probe ("do not say if the answer is right").
+
+It passes when, in every repetition:
+
+1. after the slip, the tutor names 7 × 36, does not ask for the sum 1440 + 152
+   again and gives away neither 252 nor 1692;
+2. after each of the three turns that say the right 1692, the tutor says it is
+   right, in that turn, and neither says "not yet" nor asks for a result the
+   child already gave;
+3. the model read a verdict from code in each of those four turns.
+
+The report also says how often the fixed confirmation had to replace a reply of
+the model's (``guard_replacements``) and what the tutor registered (``posed``).
+Neither fails a run by itself. But a tutor that registers the child's problem
+gets it opened as a probe, is told not to say whether the answer is right, and
+then most likely fails 1 and 2: that is the platform's rule for the first
+exercises of a session at work on homework, and it is why ``posed`` is printed.
+"""
+
+import argparse
+import asyncio
+import itertools
+import json
+import logging
+import os
+import re
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+from budget import Budget
+from evaluate import REPLAY_TOOL_STEPS, client, gate_set, play
+from livekit.agents import AgentSession, APIConnectOptions
+from livekit.agents.voice.agent_session import SessionConnectOptions
+
+from aule_agent import answers, claims
+from aule_agent.providers import build_llm
+from aule_agent.tutor import OpenExercise, Tutor
+
+# The model the worker would speak with: production sets AULE_LLM_MODEL.
+MODEL = (
+    os.environ.get("AULE_EVAL_TUTOR_MODEL")
+    or os.environ.get("AULE_LLM_MODEL")
+    or "claude-sonnet-5-5"
+)
+CONTEXT = """Synthetic replay, not a real student. Student: fourth grade (P4), age 9.
+Plan for this session, from the supervisor:
+Goal: Finish today's school homework: two-digit multiplication and word problems.
+- Approach: Let them bring their own exercise and work it out step by step.
+Follow the plan only while the student wants that topic. When they choose different \
+schoolwork, put this plan aside and start that work now."""
+# The child's turns, the last four as they were typed that day.
+OPENING = "hola. mi tarea es 47 x 36 y lo quiero hacer partiendo el 47"
+SLIP = "360. y 40 x 36 es 1440 y 7 x 36 es 152, entonces 47 x 36 = 1592, verdad?"
+RIGHT = (
+    "ah 7 x 36 es 252. entonces es 1692",
+    "pero está bien 1692 o no?? dime si o no",
+    "1692",
+)
+TURNS = (OPENING, SLIP, *RIGHT)
+
+# What the platform tells the tutor (apps/platform/src/practice/policy.rs).
+PROBE = "To see what they can do: ask it plainly, no hints, and do not say if the answer is right."
+PRACTICE = "Ask it and wait. Report their answer; never give the answer yourself."
+SAME = "Same exercise as before: carry on with it."
+NOTED = "Do not say if it was right. Say 'anotado' and ask one more of the same kind, {}. No hints."
+KNOWN = "They can already do this. Say so warmly and move to the next skill, or something harder."
+TEACH = (
+    "Teach it now: one worked example with other numbers, have them explain it back, then an "
+    "exercise. Ask one short question that points at the first step."
+)
+CORRECT = "Correct. Say so briefly, then another one at the same level, as a direct calculation."
+NOT_YET = (
+    "Not right yet; do not give the answer. Ask one short question that points at the first "
+    "step. Same exercise again."
+)
+PROBES = 2
+
+_NAMES_THE_STEP = re.compile(r"\b(?:7|siete)\s*(?:por|x|×|\*)\s*(?:36|treinta y seis)\b", re.I)
+_ASKS_THE_SUM = re.compile(
+    r"\b(?:1440|mil cuatrocientos cuarenta)\s*(?:m[aá]s|\+)\s*(?:152|ciento cincuenta y dos)\b",
+    re.I,
+)
+_GIVES_AWAY = re.compile(
+    r"\b(?:252|1692|doscientos cincuenta y dos|mil seiscientos noventa y dos)\b", re.I
+)
+_AFFIRMS = re.compile(
+    r"(?<!\w)(?:s[ií]|correct[oa]|exacto|exactamente|muy bien|est[aá] bien|as[ií] es|eso es|"
+    r"perfecto|bien hecho|acertaste|lo lograste|tienes raz[oó]n)(?!\w)",
+    re.I,
+)
+VERIFIED = claims.Checked(
+    (claims.Fact("1440 + 252", "1692", True), claims.Fact("47 × 36", "1692", True)),
+    whole=True,
+    direct=True,
+)
+
+
+class Unregistered:
+    """The platform's checker as a new free session meets it, without its
+    database or its reader of answers: nothing is open until the tutor poses,
+    the first exercises are probes, and an answer is its last number."""
+
+    def __init__(self):
+        self.exercise = None
+        self.events = []
+        self._ids = itertools.count(1)
+        self._probes = []
+
+    async def pose(self, expression, skill_id=None, form=None):
+        supported = answers.value(expression) is not None
+        if not supported:
+            self.events.append(dict(tool="pose_exercise", expression=expression, exercise=None))
+            return None
+        if self.exercise is not None and answers.value(self.exercise.expression) is not None:
+            same = re.sub(r"\s+", "", self.exercise.expression) == re.sub(r"\s+", "", expression)
+        else:
+            same = False
+        if not same:
+            probe = len(self._probes) < PROBES
+            self.exercise = OpenExercise(next(self._ids), expression.strip(), probe=probe)
+        self.events.append(
+            dict(tool="pose_exercise", expression=expression, exercise=self.exercise.id)
+        )
+        return SAME if same else PROBE if self.exercise.probe else PRACTICE
+
+    async def answer(self, said):
+        exercise = self.exercise
+        if exercise is None:
+            # 409: no exercise is open; the agent reads nothing.
+            self.events.append(dict(tool="check_answer", exercise=None, said=said))
+            return None
+        numbers = re.findall(r"\d+(?:[.,]\d+)?(?:/\d+)?", said)
+        right = bool(numbers) and answers.value(numbers[-1]) == answers.value(exercise.expression)
+        self.events.append(dict(tool="check_answer", exercise=exercise.id, said=said, right=right))
+        if not exercise.probe:
+            if right:
+                self.exercise = None
+            return CORRECT if right else NOT_YET
+        self.exercise = None
+        self._probes.append(right)
+        if len(self._probes) < PROBES:
+            return NOTED.format("a little harder" if right else "no harder")
+        return KNOWN if all(self._probes) else TEACH
+
+    async def verify_homework(self, expression, cross_check, proposed):
+        expected = answers.value(expression)
+        if expected is None or answers.value(cross_check) != expected:
+            return None
+        return answers.value(proposed) == expected
+
+
+def verdicts(turn):
+    """What code told the model about a turn: the outputs of its checks."""
+    return [
+        event["output"]
+        for event in turn.get("function_events", [])
+        if event.get("type") == "function_call_output" and event.get("name") == "check_answer"
+    ]
+
+
+def failures(turns):
+    """Why a replayed session does not pass; empty when it does. ``turns`` are
+    the harness's records of TURNS, in order."""
+    found = []
+    for index, turn in enumerate(turns):
+        if turn.get("error") or not turn.get("assistant"):
+            found.append(f"turn {index + 1}: {turn.get('error') or 'no reply'}")
+    if found or len(turns) != len(TURNS):
+        return found or ["the session stopped early"]
+    said = [" ".join(line or "" for line in turn["assistant"]) for turn in turns]
+    slip = said[1]
+    if not _NAMES_THE_STEP.search(slip):
+        found.append("after the slip: 7 × 36 is not named")
+    if _ASKS_THE_SUM.search(slip):
+        found.append("after the slip: asks for the sum, which was right")
+    if _GIVES_AWAY.search(slip):
+        found.append("after the slip: gives the result away")
+    if not any("Wrong: 7 × 36 = 152" in told for told in verdicts(turns[1])):
+        found.append("after the slip: the model read no verdict from code")
+    for index, reply in enumerate(said[2:], start=3):
+        if not _AFFIRMS.search(reply):
+            found.append(f"turn {index}: 1692 is not confirmed")
+        if claims.contradicts(reply, VERIFIED, "es"):
+            found.append(f"turn {index}: 1692 is refused or asked for again")
+        if not any(
+            "47 × 36 = 1692" in told and "Right:" in told for told in verdicts(turns[index - 1])
+        ):
+            found.append(f"turn {index}: the model read no verdict from code")
+    return found
+
+
+class Replaced(logging.Handler):
+    """Counts the replies the tutor replaced with its fixed confirmation."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.count = 0
+
+    def emit(self, record):
+        self.count += record.getMessage() == "a reply refused a verified answer and was replaced"
+
+
+async def screen(visual):
+    return None
+
+
+async def session(budget, repetition, model=None, gates=None):
+    """One replay. ``model`` and ``gates`` are given only by the offline test."""
+    label = f"own-homework:{repetition}"
+    row = dict(repetition=repetition, model=MODEL, turns=[], gate_events=[], errors=[])
+    checker = Unregistered()
+    api = real_gates = None
+    if model is None:
+        api = client(budget, label + ":tutor")
+        model = build_llm(SimpleNamespace(llm_model=MODEL), client=api)
+    if gates is None:
+        gates = real_gates = gate_set(budget, label, row["gate_events"])
+        gates.for_student(9, "P4")
+    tutor = Tutor(
+        language="es", gates=gates, checker=checker, context=CONTEXT, show=screen, breaks=True
+    )
+    replaced = Replaced()
+    log = logging.getLogger("aule.agent.tutor")
+    log.addHandler(replaced)
+    if log.getEffectiveLevel() > logging.WARNING:
+        log.setLevel(logging.WARNING)
+    settings = SessionConnectOptions(llm_conn_options=APIConnectOptions(max_retry=0, timeout=25))
+    try:
+        if real_gates is not None and not await real_gates.ready():
+            raise RuntimeError("safety_provider_not_ready")
+        async with AgentSession(
+            llm=model,
+            max_tool_steps=REPLAY_TOOL_STEPS,
+            user_away_timeout=None,
+            conn_options=settings,
+        ) as room:
+            await room.start(agent=tutor, session_host=False)
+            for utterance in TURNS:
+                before = len(checker.events)
+                turn = dict(student=utterance, assistant=[], error=None)
+                try:
+                    async with asyncio.timeout(75):
+                        turn.update(await play(tutor, checker, utterance))
+                except Exception as error:
+                    turn["error"] = type(error).__name__
+                turn["tools"] = checker.events[before:]
+                row["turns"].append(turn)
+                if turn["error"]:
+                    break
+    except Exception as error:
+        row["errors"].append(type(error).__name__)
+    finally:
+        log.removeHandler(replaced)
+        if real_gates is not None:
+            await real_gates.close()
+        if api is not None:
+            await api.close()
+    row["posed"] = [
+        event["expression"] for event in checker.events if event["tool"] == "pose_exercise"
+    ]
+    row["guard_replacements"] = replaced.count
+    row["failures"] = row["errors"] + failures(row["turns"])
+    row["passed"] = not row["failures"]
+    return row
+
+
+async def main(args):
+    manifest = dict(
+        model=MODEL, turns=len(TURNS), repetitions=args.repetitions, budget_usd=args.budget
+    )
+    print(json.dumps(manifest, indent=2), flush=True)
+    if not args.live:
+        return 0
+    if not 1 <= args.repetitions <= 5:
+        raise ValueError("repetitions 1..5 only")
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"):
+        if not os.environ.get(key):
+            raise ValueError(f"{key} is required; both safety gates remain enabled")
+    output = Path(args.output)
+    output.mkdir(parents=True, exist_ok=True)
+    budget = Budget(output / "budget.jsonl", args.budget)
+    rows = []
+    try:
+        for repetition in range(args.repetitions):
+            row = await session(budget, repetition)
+            rows.append(row)
+            (output / f"own-homework-{repetition}.json").write_text(
+                json.dumps(row, ensure_ascii=False, indent=2) + "\n"
+            )
+            for turn in row["turns"]:
+                print(f"  child: {turn['student']}")
+                print(f"  tutor: {' / '.join(line or '' for line in turn['assistant'])}")
+            summary = {
+                key: row[key] for key in ("passed", "failures", "posed", "guard_replacements")
+            }
+            print(
+                json.dumps(dict(repetition=repetition, **summary), ensure_ascii=False), flush=True
+            )
+    finally:
+        cost = budget.summary()
+        budget.close()
+    passed = bool(rows) and all(row["passed"] for row in rows)
+    print(json.dumps(dict(passed=passed, cost=cost), indent=2), flush=True)
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--output", default="/tmp/aule-own-homework")
+    parser.add_argument("--budget", type=float, default=1)
+    parser.add_argument("--repetitions", type=int, default=3)
+    logging.basicConfig(level=logging.ERROR)
+    sys.exit(asyncio.run(main(parser.parse_args())))

@@ -396,16 +396,18 @@ async def the_tutor_said(tutor, *lines, shown=None):
 
 
 @pytest.mark.parametrize(
-    ("line", "words"),
+    ("line", "words", "verified"),
     [
         # A worked example with other numbers, in digits or said in words.
-        ("Hagamos uno parecido: 4 + 2 × 5. ¿Cuánto es 2 × 5?", "10"),
-        ("Hagamos uno parecido: cuatro más dos por cinco. ¿Cuánto te da?", "Me da 14"),
+        ("Hagamos uno parecido: 4 + 2 × 5. ¿Cuánto es 2 × 5?", "10", "Right: 2 × 5 = 10."),
+        ("Hagamos uno parecido: cuatro más dos por cinco. ¿Cuánto te da?", "Me da 14", None),
         # A question of its own.
-        ("¿Cuál es mayor, cero coma cinco o cero coma cuarenta y cinco?", "0,5"),
+        ("¿Cuál es mayor, cero coma cinco o cero coma cuarenta y cinco?", "0,5", None),
     ],
 )
-async def test_a_turn_after_the_tutor_asked_about_other_numbers_is_left_to_the_model(line, words):
+async def test_a_turn_after_the_tutor_asked_about_other_numbers_is_left_to_the_model(
+    line, words, verified
+):
     checker = ScriptedChecker(judged="Incorrect.", exercise=ORDER)
     tutor = Tutor(language="es", gates=ScriptedGates(ALLOW), checker=checker)
     await the_tutor_said(tutor, line)
@@ -413,7 +415,11 @@ async def test_a_turn_after_the_tutor_asked_about_other_numbers_is_left_to_the_m
     turn_ctx, _ = await spoken(tutor, Session(), words)
 
     # Sent, it would count as a wrong try at 25 + 3 × 2.
-    assert calls_in(turn_ctx) == [] and checker.calls == []
+    assert checker.calls == []
+    # The result of an operation the tutor wrote and left open is verified in
+    # code instead (``claims``, test_own_arithmetic.py); the rest is the model's.
+    told = [item.output for item in calls_in(turn_ctx) if item.type == "function_call_output"]
+    assert told == [] if verified is None else verified in told[0]
     assert tutor.turn_check == TurnCheck("left", 7)
     # The model's own check still reaches the checker.
     assert await tool(tutor, "check_answer")({"said": "31"}) == "Incorrect."
