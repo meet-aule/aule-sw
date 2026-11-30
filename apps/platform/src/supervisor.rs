@@ -46,6 +46,10 @@ pub struct Turn {
     pub seq: i32,
     pub role: String,
     pub content: String,
+    /// What the turn states that was verified with exact arithmetic, as it is
+    /// stored (`sessions::agent_turns`): `[{expression, said, right}]`.
+    #[serde(default)]
+    pub verified: Option<Value>,
 }
 
 fn cut(text: &str, max_chars: usize) -> String {
@@ -395,6 +399,18 @@ fn transcript(turns: &[Turn]) -> Vec<Value> {
     turns.iter().map(|turn| json!({ "who": turn.role, "said": turn.content })).collect()
 }
 
+/// The conversation for the review: each turn, and with a child's turn what
+/// it states that was verified in code, as `checked`.
+fn reviewed_transcript(turns: &[Turn]) -> Vec<Value> {
+    turns
+        .iter()
+        .map(|turn| match &turn.verified {
+            Some(verified) => json!({ "who": turn.role, "said": turn.content, "checked": verified }),
+            None => json!({ "who": turn.role, "said": turn.content }),
+        })
+        .collect()
+}
+
 pub async fn watch(
     llm: &dyn Llm,
     brief: &Brief,
@@ -472,6 +488,13 @@ pub struct Review {
     pub flags: Vec<String>,
 }
 
+/// The one sentence that tells the review what to believe when the tutor was
+/// wrong about an answer: a tutor that refused a right 1692 three times once
+/// became a summary and a memory of a child who cannot add.
+const CHECKED_OUTRANKS: &str = "What `checked_exercises` and a turn's `checked` say was worked out in \
+code with exact arithmetic and outranks anything the tutor said about the same answer: never report an \
+answer they show as right as a mistake, a difficulty or something left unfinished.";
+
 pub const MAX_EVIDENCE: usize = 40;
 pub const MAX_MEMORIES: usize = 6;
 
@@ -533,18 +556,22 @@ fn review_schema() -> Value {
     })
 }
 
+/// `checked_exercises` is what the exercise checker established in the session
+/// (`practice::checked`); with each turn's own verified facts, it is what the
+/// review holds to when the tutor's words say otherwise.
 pub async fn review(
     llm: &dyn Llm,
     child: &ChildContext,
     brief: &Brief,
     turns: &[Turn],
     known_skills: &[String],
+    checked_exercises: &[Value],
 ) -> Result<Review, LlmError> {
     let system = format!(
         "You review a finished voice tutoring session between a tutor and a school student. Your output \
 feeds a learner model, a memory for future sessions and a note to the parent, so be accurate and do not \
-guess: an answer counts as evidence only if the student gave it. Raise a flag only when the conversation \
-clearly shows it. {UNTRUSTED}\n\n\
+guess: an answer counts as evidence only if the student gave it. {CHECKED_OUTRANKS} Raise a flag only when \
+the conversation clearly shows it. {UNTRUSTED}\n\n\
 Output language: guardian_summary in the student's profile language; memories in the language the \
 student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, \
 enums and skill IDs unchanged."
@@ -553,7 +580,8 @@ enums and skill IDs unchanged."
         "student": child,
         "plan": brief,
         "known_skills": known_skills,
-        "conversation": transcript(turns),
+        "checked_exercises": checked_exercises,
+        "conversation": reviewed_transcript(turns),
     })
     .to_string();
     let answer = llm
@@ -647,6 +675,7 @@ pub mod tests {
                 seq,
                 role: if seq % 2 == 0 { "tutor" } else { "child" }.into(),
                 content: format!("turn {seq}"),
+                verified: None,
             })
             .collect()
     }
@@ -888,14 +917,39 @@ pub mod tests {
             "flags": ["struggling", "the child said something sad"]
         }));
 
-        let review =
-            review(&llm, &ChildContext::default(), &Brief::default(), &turns(4), &["fractions.add".into()])
-                .await
-                .unwrap();
+        // The child's second turn states a result the agent verified, and
+        // the checker closed an exercise: both reach the model as checked.
+        let mut said = turns(4);
+        said[3].verified = Some(json!([{ "expression": "1440 + 252", "said": "1692", "right": true }]));
+        let checked =
+            [json!({ "exercise": "47 x 36", "right_answer": "1692", "result": "right at the first try" })];
+        let review = review(
+            &llm,
+            &ChildContext::default(),
+            &Brief::default(),
+            &said,
+            &["fractions.add".into()],
+            &checked,
+        )
+        .await
+        .unwrap();
 
         let asked = llm.asked.lock().unwrap();
         assert_eq!(asked[0].0, Tier::Deep);
         assert!(asked[0].3.contains(UNTRUSTED));
+        assert!(
+            asked[0].3.contains("outranks anything the tutor said about the same answer"),
+            "{}",
+            asked[0].3
+        );
+        let user: Value = serde_json::from_str(&asked[0].2).unwrap();
+        assert_eq!(user["checked_exercises"], json!(checked));
+        assert_eq!(
+            user["conversation"][3],
+            json!({ "who": "child", "said": "turn 3", "checked": [{ "expression": "1440 + 252", "said": "1692", "right": true }] })
+        );
+        // A turn with nothing verified is as it was.
+        assert_eq!(user["conversation"][1], json!({ "who": "child", "said": "turn 1" }));
         assert!(asked[0].3.ends_with("Output language: guardian_summary in the student's profile language; memories in the language the student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, enums and skill IDs unchanged."));
         assert_eq!(review.guardian_summary, "Trabajó fracciones.");
         assert_eq!(review.next_step, None);

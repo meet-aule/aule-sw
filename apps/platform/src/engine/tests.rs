@@ -1299,6 +1299,114 @@ fn time_acts_without_the_student_speaking() {
     assert_eq!(rebuilt.step(student.now), student.engine.step(student.now));
 }
 
+/// A student whose screening question was stopped by a break they asked for,
+/// doing one of its activities: the student, the stopped question's card, its
+/// answer, the key words of its explanation and whether it asks for one.
+fn in_a_break() -> (Student, Tarjeta, String, Vec<Vec<String>>, bool) {
+    let mut student = in_screening();
+    let card = student.engine.card().unwrap();
+    let Esperando::Respuesta { respuesta, claves, pide_explicacion, .. } = student.engine.motor.esperando()
+    else {
+        panic!("no answer is awaited at {}", student.at());
+    };
+    student.says("esto es aburrido");
+    assert_eq!(student.at(), "pausa");
+    let Esperando::Actividad { opciones } = student.engine.motor.esperando() else {
+        panic!("no activity is offered at {}", student.at());
+    };
+    student.says(&opciones[0]);
+    assert_eq!(student.at(), "pausa");
+    (student, card, respuesta, claves, pide_explicacion)
+}
+
+/// That student at the moment the break's time is over, with nothing said since.
+fn as_a_break_ends() -> (Student, Tarjeta, String, Vec<Vec<String>>, bool) {
+    let mut found = in_a_break();
+    found.0.now += 5 * 60_000;
+    assert_eq!(found.0.at(), "pausa", "nobody ticks the engine while nobody speaks");
+    found
+}
+
+#[test]
+fn in_a_break_the_model_is_told_nothing_that_returns_to_an_exercise() {
+    let (mut student, ..) = in_a_break();
+    let turn = student.says("¿cuánto falta?");
+    let rules = turn.converse.expect("the model answers talk in a break");
+    assert!(rules.contains("active break"), "{rules}");
+    assert!(rules.contains("never name, repeat or go back to an exercise or a question"), "{rules}");
+    for phrase in
+        ["return to the exercise", "return naturally to it", "the current exercise", "This is screening"]
+    {
+        assert!(!rules.contains(phrase), "{phrase}: {rules}");
+    }
+    // Nor does the engine's state name the question the break stopped.
+    assert!(rules.contains("\"exercise\":null") && rules.contains("Pausa activa"), "{rules}");
+    assert!(!rules.contains("Pregunta"), "{rules}");
+    assert_eq!(turn.board_help, Some("off"));
+}
+
+#[test]
+fn the_right_answer_said_as_a_break_ends_is_graded_and_talk_is_not() {
+    // Talk ends the break and is no answer, a number in it or not: the
+    // question the break stopped is said again, and nothing is graded.
+    for talk in ["ya hice diez saltos", "listo", "no sé", "97/98"] {
+        let (mut student, card, ..) = as_a_break_ends();
+        let turn = student.says(talk);
+        assert_eq!(student.at(), "tamizaje:1", "{talk}");
+        assert_eq!(marks(&student), Vec::<bool>::new(), "{talk}");
+        assert!(said_by_tutor(&turn).contains("seguimos"), "{talk}: {turn:?}");
+        assert_eq!(turn.lines.last().unwrap().say, card.enunciado, "{talk}");
+        assert_eq!(turn.converse, None, "{talk}");
+    }
+
+    // The right answer to that question, with how it was worked out, is
+    // graded: the break's end, the engine's words for an answer, the next question.
+    let (mut student, card, answer, keys, _) = as_a_break_ends();
+    let turn = student.explains(&answer, &explanation(&keys, true));
+    assert_eq!(student.at(), "tamizaje:2", "{turn:?}");
+    assert_eq!(marks(&student), [true]);
+    let said = said_by_tutor(&turn);
+    assert!(said.contains("seguimos") && !said.contains(&card.enunciado), "{turn:?}");
+    assert_eq!(turn.lines.last().unwrap().say, student.engine.card().unwrap().enunciado);
+    assert_eq!(turn.converse, None);
+    // As stored, it is the break's end and then an answer: the engine
+    // rebuilt from its inputs is the same.
+    let rebuilt = Engine::replay(setup(Goal::Homework), bank().unwrap(), &student.records);
+    assert_eq!(rebuilt.step(student.now), student.engine.step(student.now));
+
+    // Said alone where the question also asks how it was worked out, it is
+    // kept as any answer is: the question first, then the asking, then the grade.
+    let (mut student, card, answer, keys, explained) = as_a_break_ends();
+    let turn = student.says(&answer);
+    if explained {
+        assert_eq!(student.at(), "tamizaje:1", "{turn:?}");
+        let said: Vec<&str> = turn.lines.iter().map(|line| line.say.as_str()).collect();
+        assert_eq!(said[said.len() - 2..], [card.enunciado.as_str(), ASK_HOW], "{turn:?}");
+        student.says(&explanation(&keys, true));
+    }
+    assert_eq!(student.at(), "tamizaje:2");
+    assert_eq!(marks(&student), [true]);
+
+    // A break the engine gives between two exercises stops none: the next
+    // one has not been heard, so nothing said as that break ends answers it.
+    let mut student = in_practice();
+    for _ in 0..600 {
+        if student.at() == "pausa" || student.engine.closed() {
+            break;
+        }
+        student.answers(true);
+    }
+    assert_eq!(student.at(), "pausa", "the engine gave no break of its own");
+    assert!(!student.engine.motor.pausa_interrumpio_ejercicio());
+    student.says("ya");
+    assert_eq!(student.at(), "pausa");
+    student.now += 5 * 60_000;
+    let graded = marks(&student).len();
+    let turn = student.says("3/8");
+    assert_ne!(student.at(), "pausa", "{turn:?}");
+    assert_eq!(marks(&student).len(), graded, "{turn:?}");
+}
+
 /// A whole session of `minutes`, answered right at a steady pace: when it
 /// closed, in minutes, how many breaks the engine gave, and whether the
 /// homework was done.

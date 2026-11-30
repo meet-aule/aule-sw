@@ -61,6 +61,10 @@ const MAX_SAID_CHARS: usize = 500;
 /// than this is not an answer to any exercise, and is kept away from that
 /// arithmetic so it cannot overflow.
 const MAX_DIGITS: usize = 6;
+/// The most words an answer said as a break ends has, to be taken for one
+/// (`Engine::holds_the_answer`): as many as the engine's own classifier takes
+/// for an answer to the exercise (`conversacion::clasificar`).
+const MAX_ANSWER_WORDS: usize = 6;
 /// Said once when an answer came without how it was worked out, in the stages
 /// that ask for both. It says nothing about whether the answer is right.
 const ASK_HOW: &str = "¡Gracias! Ahora cuéntame cómo lo pensaste.";
@@ -1078,21 +1082,69 @@ impl Engine {
     ///
     /// Typed text skips 1 and 5: the answer box holds an answer.
     pub fn said(&mut self, at_ms: u64, said: &str, explanation: Option<&str>, typed: bool) -> Turn {
-        let before = self.card().as_ref().map(card_key);
+        let mut before = self.card().as_ref().map(card_key);
         let stage = self.motor.actividad();
+        // A break the student asked for stopped an exercise they already had
+        // in front of them, and that one comes back when the break ends.
+        let interrupted = self.motor.pausa_interrumpio_ejercicio();
+        let said = said.trim();
+        let explanation = explanation.map(str::trim).filter(|text| !text.is_empty());
         let mut lines = Vec::new();
         self.tick(at_ms, &mut lines);
         // When time alone moved the session on (a break that ended), what was
         // said belongs to the moment before: it is not read as an answer to
         // an exercise the student has not heard yet.
         let reply = if self.motor.actividad() == stage {
-            let explanation = explanation.map(str::trim).filter(|text| !text.is_empty());
-            self.hear(at_ms, said.trim(), explanation, typed, &mut lines)
+            self.hear(at_ms, said, explanation, typed, &mut lines)
+        } else if interrupted && self.holds_the_answer(said) {
+            // Unless it is the right answer to the exercise the break stopped,
+            // which they heard before it: nobody ticks the engine while nobody
+            // speaks, so a break ends with whatever is said first once its
+            // time is over, and a right «tres cuartos» said then was lost.
+            // Only a right one is taken: «hice diez saltos» is talk about the
+            // break, and graded it would be a wrong answer nobody gave.
+            let resumed = self.card().as_ref().map(card_key);
+            let mut answered = Vec::new();
+            let reply = self.hear(at_ms, said, explanation, typed, &mut answered);
+            if self.card().as_ref().map(card_key) == resumed {
+                // Still on it (how it was worked out, or its form, is asked
+                // for): its statement comes first.
+                self.present(before.take(), &mut lines);
+                before = resumed;
+            }
+            lines.append(&mut answered);
+            reply
         } else {
             Reply::Scripted
         };
         self.present(before, &mut lines);
         self.turn(lines, reply)
+    }
+
+    /// Whether what was said holds the right amount for the exercise that is
+    /// awaited, in the form asked for or another: a few words that are not a
+    /// question, read as the engine's own checker reads an answer.
+    fn holds_the_answer(&self, said: &str) -> bool {
+        let Esperando::Respuesta { respuesta, opciones, forma, .. } = self.motor.esperando() else {
+            return false;
+        };
+        let key = Clave { respuesta: &respuesta, opciones: &opciones, forma };
+        let readable = |text: &str| {
+            !has_long_number(text)
+                && if key.opciones.is_empty() {
+                    texto::leer_respuesta(text).is_some()
+                } else {
+                    texto::leer_opcion(text, key.opciones).is_some()
+                }
+        };
+        let answer = answer_part(said, readable);
+        !is_question(said)
+            && answer.split_whitespace().count() <= MAX_ANSWER_WORDS
+            && readable(answer)
+            && matches!(
+                correccion::corregir(&key, answer).veredicto,
+                Veredicto::Correcta | Veredicto::FormaIncorrecta { .. }
+            )
     }
 
     /// What the tutor read in a photo of the homework, which the engine asked

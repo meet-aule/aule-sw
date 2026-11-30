@@ -76,18 +76,27 @@ pub struct ContextoChat {
     pub terminada: bool,
 }
 
+// Las reglas que valen igual con un ejercicio en pantalla y en la Pausa activa.
+const REGLA_CANSANCIO: &str =
+    "If they are tired, acknowledge it warmly; the engine proposes breaks, not you.";
+const REGLA_REPETIR: &str = "If they repeat a question or say 'what?', rephrase more simply; never repeat a sentence you already said.";
+const REGLA_NO_TERMINA: &str = "The session is not over until the session engine ends it. Never say goodbye, never say or hint that the session is finished or that it is enough for today, and never send the student away to rest, to their homework or to another day. If the student wants to stop, acknowledge it warmly in one line; the engine decides what happens next.";
+
 impl ContextoChat {
     /// Reglas para la IA, en lenguaje claro.
     // Instructions for the model are English; the engine's spoken lines stay localized.
     pub fn reglas(&self) -> String {
+        if self.en_pausa {
+            return self.reglas_de_pausa();
+        }
         let mut r = vec![
             "Never give the current exercise's answer, its solution steps, or solve it yourself. Do not call pose_exercise or check_answer: the session engine owns this exercise.".to_string(),
             "If asked what a word or concept means (such as simplify, numerator or equivalent), give a short explanation and an example with DIFFERENT numbers and a different result from the current exercise, then return naturally to it. This is not a hint and is always allowed, including during screening.".to_string(),
             "If they seem to give an exercise answer, do not judge it or say whether it is correct: naturally ask them to repeat it with their reasoning, or show their notebook.".to_string(),
             "Set no task of your own: never ask the student to count, compute or solve anything, and ask nothing that has a right answer; the session engine asks every such question. If the student answers something you asked, or something from an earlier step, do not judge it and do not return to it: the only step there is, is the current one.".to_string(),
-            "If they are tired, acknowledge it warmly; the engine proposes breaks, not you.".to_string(),
+            REGLA_CANSANCIO.to_string(),
             "For greetings, chatter or off-topic talk, respond warmly in one short line and return to the exercise.".to_string(),
-            "If they repeat a question or say 'what?', rephrase more simply; never repeat a sentence you already said.".to_string(),
+            REGLA_REPETIR.to_string(),
         ];
         if self.sin_ayuda {
             r.push(format!(
@@ -98,18 +107,35 @@ impl ContextoChat {
         } else if self.hay_pistas {
             r.push("If they ask for help solving or for the answer, respond with one brief, warm acknowledgement: the system supplies the hint immediately after your message; do not give it yourself.".into());
         }
-        if self.en_pausa {
-            r.push(format!(
-                "This is an active break ({} remaining): chat calmly and encourage movement or breathing; do not discuss exercises.",
-                self.pausa_restante_s.map(minutos).unwrap_or_else(|| "a few minutes".into())
-            ));
-        }
         if self.terminada {
             r.push("The session has ended: chat briefly and say a warm goodbye.".into());
         } else {
-            r.push("The session is not over until the session engine ends it. Never say goodbye, never say or hint that the session is finished or that it is enough for today, and never send the student away to rest, to their homework or to another day. If the student wants to stop, acknowledge it warmly in one line; the engine decides what happens next.".into());
+            r.push(REGLA_NO_TERMINA.into());
         }
         r.join("\n- ")
+    }
+
+    /// [PROPUESTA] Las reglas de la Pausa activa, y solo esas. En la pausa no
+    /// hay ejercicio en pantalla, así que ninguna manda volver a uno: con las
+    /// reglas de un ejercicio al lado, el modelo decía «Volvamos a la tarea.
+    /// Pregunta 2 de 5» en plena pausa y el Alumno le respondía una pregunta
+    /// que nadie le había hecho (sesión de prueba del 2026-11-30).
+    fn reglas_de_pausa(&self) -> String {
+        [
+            format!(
+                "This is an active break ({} remaining): chat calmly and encourage movement or breathing; never name, repeat or go back to an exercise or a question, and never announce that work resumes: the session engine resumes it when the break ends.",
+                self.pausa_restante_s.map(minutos).unwrap_or_else(|| "a few minutes".into())
+            ),
+            "No exercise is open during the break: give no answer and no solution step, and do not call pose_exercise or check_answer.".to_string(),
+            "If asked what a word or concept means (such as simplify, numerator or equivalent), give a short explanation in plain words, with no numbers. This is not a hint and is always allowed.".to_string(),
+            "If they say a number or what seems an answer, do not judge it or say whether it is correct: tell them warmly to keep it for after the break.".to_string(),
+            "Set no task of your own: never ask the student to count, compute or solve anything, and ask nothing that has a right answer.".to_string(),
+            REGLA_CANSANCIO.to_string(),
+            "For greetings, chatter or off-topic talk, respond warmly in one short line.".to_string(),
+            REGLA_REPETIR.to_string(),
+            REGLA_NO_TERMINA.to_string(),
+        ]
+        .join("\n- ")
     }
 }
 
@@ -500,7 +526,6 @@ mod tests {
         assert!(rest
             .reglas()
             .contains("active break (1 min 30 s remaining)"));
-        assert!(rest.reglas().contains("do not discuss exercises"));
         assert!(!rest.reglas().contains("the system supplies the hint"));
         rest.pausa_restante_s = None;
         assert!(rest.reglas().contains("a few minutes remaining"));
@@ -512,6 +537,46 @@ mod tests {
         assert_eq!(minutos(20), "20 seconds");
         assert_eq!(minutos(60), "1 minute");
         assert_eq!(minutos(120), "2 minutes");
+    }
+
+    #[test]
+    fn en_la_pausa_ninguna_regla_manda_volver_a_un_ejercicio() {
+        let mut pausa = ctx(false);
+        pausa.en_pausa = true;
+        pausa.pausa_restante_s = Some(240);
+        // Como lo arma el motor: en la pausa no hay enunciado ni pistas.
+        pausa.enunciado = None;
+        pausa.hay_pistas = false;
+        let reglas = pausa.reglas();
+        // Lo que con un ejercicio en pantalla manda volver a él, o lo da por abierto.
+        for frase in [
+            "return to the exercise",
+            "return naturally to it",
+            "the current exercise",
+            "the only step there is",
+            "ask them to repeat it",
+            "the system supplies the hint",
+        ] {
+            assert!(!reglas.contains(frase), "{frase}: {reglas}");
+            assert!(ctx(false).reglas().contains(frase), "{frase}");
+        }
+        assert!(reglas.contains(
+            "never name, repeat or go back to an exercise or a question, and never announce that work resumes"
+        ));
+        assert!(reglas.contains("No exercise is open during the break"));
+        assert!(reglas.contains("keep it for after the break"));
+        // Lo que vale siempre sigue ahí: la sesión no la cierra el modelo, ni propone tareas.
+        assert!(reglas.contains(REGLA_NO_TERMINA));
+        assert!(reglas.contains(REGLA_CANSANCIO));
+        assert!(reglas.contains("Set no task of your own"));
+        assert!(reglas.contains("do not call pose_exercise or check_answer"));
+        // Fuera de la pausa, las reglas son las de siempre.
+        assert!(!ctx(false).reglas().contains("active break"));
+        // En el Tamizaje con pausa también mandan las de la pausa.
+        let mut tamizaje = ctx(true);
+        tamizaje.en_pausa = true;
+        assert!(!tamizaje.reglas().contains("This is screening"));
+        assert!(tamizaje.reglas().contains("active break"));
     }
 
     #[test]
