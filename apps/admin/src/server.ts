@@ -104,9 +104,12 @@ const digest = (text: string) => createHash("sha256").update(text).digest();
 /**
  * Whether a request came through the console's Worker: it carries the secret
  * the Worker adds, compared in constant time. Cloudflare's addresses, which
- * the origin firewall lets in, are every Worker of every account, so the
- * secret is what says it was ours. With no secret set (local work, on
- * loopback only) every request counts as one.
+ * the origin firewall lets in, are every Worker of every account, and through
+ * the tunnel the Worker's requests arrive from this machine's own address, as
+ * anything else sent through that tunnel would: so the secret, and never
+ * where a request arrives from, is what says it was ours. With no secret set
+ * (local work, on loopback only, on a machine with no tunnel to it) every
+ * request counts as one.
  */
 function fromEdge(request: IncomingMessage, secret: string | null): boolean {
   if (secret === null) return true;

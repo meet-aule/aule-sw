@@ -134,6 +134,51 @@ class EdgeHttpsTests(unittest.TestCase):
         self.assertIn('"Strict-Transport-Security": "max-age=31536000"', ota)
 
 
+class EdgeTunnelTests(unittest.TestCase):
+    """The page's and the console's Workers reach the server through the
+    Cloudflare Tunnel that runs there (a Workers VPC service bound as ORIGIN);
+    apps/playground/test/edge.test.mjs runs both ways and the change-over."""
+
+    # Each Worker's service, and the port it leads to on the server itself.
+    SERVICES = {
+        "wrangler.playground.jsonc": ("01a22d16-9160-7431-b11e-d180427bcbcf", 8090),
+        "wrangler.admin.jsonc": ("01a22d1b-3fe9-7600-aff3-534ae67cc77b", 8092),
+    }
+
+    def test_the_page_and_the_console_have_the_tunnel_and_use_it_the_same_way(self) -> None:
+        functions = set()
+        for name, (service, port) in self.SERVICES.items():
+            with self.subTest(name):
+                settings = config(name)
+                self.assertEqual(
+                    settings["vpc_services"],
+                    [{"binding": "ORIGIN", "service_id": service, "remote": True}],
+                )
+                source = (HERE / settings["main"]).read_text()
+                # The server's own port, on that machine: no other address is built.
+                self.assertIn(f'const INSIDE = "http://127.0.0.1:{port}";', source)
+                self.assertEqual(source.count("127.0.0.1"), 1)
+                start = source.index("\nasync function toServer(")
+                functions.add(source[start : source.index("\n}\n", start)])
+                self.assertEqual(source.count("toServer("), 2)
+                # The one way to the server left beside it, for the change-over.
+                self.assertEqual(source.count("env.ORIGIN.fetch("), 1)
+                self.assertIn("console.error(", source)
+        self.assertEqual(len(functions), 1)
+        (function,) = functions
+        self.assertIn('redirect: "manual"', function)
+        # What is logged of a failure: why, never the request.
+        self.assertNotIn("request.url", function)
+
+    def test_livekit_and_the_updater_keep_their_own_ways(self) -> None:
+        # A WebSocket does not pass the tunnel yet, and the updater reaches no server.
+        for name in ("wrangler.livekit.jsonc", "wrangler.ota.jsonc"):
+            with self.subTest(name):
+                settings = config(name)
+                self.assertNotIn("vpc_services", settings)
+                self.assertNotIn("env.ORIGIN.", (HERE / settings["main"]).read_text())
+
+
 class AdminRoutingTests(unittest.TestCase):
     def test_the_console_has_its_own_address_and_no_other(self) -> None:
         admin = config("wrangler.admin.jsonc")

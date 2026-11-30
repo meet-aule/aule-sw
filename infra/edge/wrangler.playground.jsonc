@@ -7,6 +7,10 @@
   "main": "src/playground.js",
   "compatibility_date": "2025-11-01",
   "routes": [{ "pattern": "playground.meetaule.com", "custom_domain": true }],
+  // The way to the server: a Workers VPC service through the Cloudflare Tunnel that
+  // runs there, to the page's own port on that machine. Neither this id nor the
+  // address inside the tunnel is a secret. `remote` lets `wrangler dev` use it too.
+  "vpc_services": [{ "binding": "ORIGIN", "service_id": "01a22d16-9160-7431-b11e-d180427bcbcf", "remote": true }],
   // No line per request in Cloudflare's logs: a sign-in's way back from
   // GitHub or Facebook carries its code in the address, and every line would
   // say who opened which page. Errors and uncaught exceptions are still logged.
