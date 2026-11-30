@@ -558,13 +558,16 @@ class ScriptedChecker:
         self.posed, self.judged, self.calls = posed, judged, []
         self.exercise, self.closes = exercise, closes
         self.order = [] if order is None else order
+        # Whether each pose was said to be the student's own problem.
+        self.brought = []
 
-    async def pose(self, expression, skill_id, form):
+    async def pose(self, expression, skill_id, form, *, brought=False):
         self.calls.append(("pose", expression, skill_id, form))
+        self.brought.append(brought)
         self.order.append("pose")
         if self.posed is not None and getattr(self.exercise, "expression", None) != expression:
             number = self.exercise.id + 1 if self.exercise is not None else 1
-            self.exercise = OpenExercise(number, expression)
+            self.exercise = OpenExercise(number, expression, brought=brought)
         return self.posed
 
     async def answer(self, said):
@@ -651,7 +654,7 @@ async def test_an_answer_checked_in_the_step_that_poses_its_exercise_reaches_the
     sent = []
 
     class SlowPlatform(ScriptedChecker):
-        async def pose(self, expression, skill_id, form):
+        async def pose(self, expression, skill_id, form, *, brought=False):
             sent.append("pose")
             await posed.wait()
             sent.append("posed")

@@ -1369,8 +1369,10 @@ EVALS = {
         "264aceffb3b2f9a5828aaf62b4e934b5a4c4bbf5e74d3d3a1bc3fd6eb4d9372e"
     ),
     "evals/pedagogy/cases.py": ("5bff946b879ab883ccc7208fb8e1c6fa2422f16fd1e509d5eb020426c0a636c3"),
+    # Changed on purpose: its checker stand-in takes ``brought`` with a pose,
+    # as the platform does, and records it.
     "evals/pedagogy/evaluate.py": (
-        "6757b23c87a7cc0163c5f3d877e2bf0611acd48215d45ab9c139c2a193a3ea67"
+        "3ff1a42b4cd995733ad1281915a0f0d0f982dafe47cf49aa12f64c774508d246"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
@@ -1383,7 +1385,7 @@ EVALS = {
     ),
     # The replay of the homework session of 2026-11-30, with what makes it pass.
     "evals/pedagogy/own_homework.py": (
-        "500227031146e7a82cee938dd44783f3694f5e07e3f00d69726ec6e18bea3d07"
+        "9e5f824c326ce0419be2ece75d1cb1ab3810d3f7050e617b819cf2614c04145e"
     ),
     "evals/pedagogy/test_budget.py": (
         "f2a9c61ea8785de0f7c6849806e299d5d8b9e37c3fd6f580cadddd7e120b3904"

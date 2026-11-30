@@ -111,7 +111,7 @@ class Checker:
         )
         return json.loads(out.stdout)
 
-    async def pose(self, expression, skill_id=None, form=None):
+    async def pose(self, expression, skill_id=None, form=None, brought=False):
         reading = self.read(expression)
         if not reading.get("unsupported") and not self._same(expression):
             self.exercise = OpenExercise(next(self._ids), expression.strip())
@@ -119,6 +119,7 @@ class Checker:
             dict(
                 tool="pose_exercise",
                 expression=expression,
+                brought=brought,
                 unsupported=reading.get("unsupported", False),
                 exercise=self.exercise.id if self.exercise is not None else None,
             )

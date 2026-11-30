@@ -33,7 +33,7 @@ class Checker:
     # Nothing open: no turn is checked in code.
     exercise = None
 
-    async def pose(self, *args: object) -> str:
+    async def pose(self, *args: object, **options: object) -> str:
         raise AssertionError("the transport fixture must not request tools")
 
     async def answer(self, said: str) -> str:
@@ -48,7 +48,7 @@ class OpenChecker:
     def __init__(self) -> None:
         self.heard: list[str] = []
 
-    async def pose(self, *args: object) -> str:
+    async def pose(self, *args: object, **options: object) -> str:
         raise AssertionError("the transport fixture must not request tools")
 
     async def answer(self, said: str) -> str:
