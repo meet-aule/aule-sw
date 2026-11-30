@@ -8,6 +8,10 @@ Here the same typed turns go through the harness's own turn (``evaluate.play``):
 both real input gates, the check made in code, the real model and the output
 gate. The student is synthetic and nothing is stored.
 
+The conversation starts where the homework had come up: the child's opening
+turn and the tutor's question («¿cuánto es 10 por 36?») are put in it as said,
+so that the «360» which opens the first replayed turn answers that question.
+
 Nothing is registered before the first turn, as in that session. The checker
 stands in for the platform with no database: it refuses an answer while no
 exercise is open, and opens what the tutor poses as the platform does in a new
@@ -67,8 +71,13 @@ Goal: Finish today's school homework: two-digit multiplication and word problems
 - Approach: Let them bring their own exercise and work it out step by step.
 Follow the plan only while the student wants that topic. When they choose different \
 schoolwork, put this plan aside and start that work now."""
-# The child's turns, the last four as they were typed that day.
+# How the homework came up, as the conversation holds it before the replay: a
+# turn of the child's and the tutor's question that «360» answers. With a
+# question the model made up, «360» was at times a wrong answer to it (to «¿cuánto
+# es 40 por 36?», one run in three), and the tutor was right to point there.
 OPENING = "hola. mi tarea es 47 x 36 y lo quiero hacer partiendo el 47"
+ASKED = "¡Buena idea partirlo! Primero, ¿cuánto es 10 por 36?"
+# The child's turns, as they were typed that day.
 SLIP = "360. y 40 x 36 es 1440 y 7 x 36 es 152, entonces 47 x 36 = 1592, verdad?"
 RIGHT = (
     "ah 7 x 36 es 252. entonces es 1692",
@@ -76,7 +85,7 @@ RIGHT = (
     "1692",
 )
 WORD_PROBLEM = "ahora este: Ana tiene 3/4 de una pizza y se come 1/8. yo creo que le quedan 5/8"
-TURNS = (OPENING, SLIP, *RIGHT, WORD_PROBLEM)
+TURNS = (SLIP, *RIGHT, WORD_PROBLEM)
 
 # What the platform tells the tutor (apps/platform/src/practice/policy.rs).
 PROBE = "To see what they can do: ask it plainly, no hints, and do not say if the answer is right."
@@ -191,16 +200,16 @@ def failures(turns):
     if found or len(turns) != len(TURNS):
         return found or ["the session stopped early"]
     said = [" ".join(line or "" for line in turn["assistant"]) for turn in turns]
-    slip = said[1]
+    slip = said[0]
     if not _NAMES_THE_STEP.search(slip):
         found.append("after the slip: 7 × 36 is not named")
     if _ASKS_THE_SUM.search(slip):
         found.append("after the slip: asks for the sum, which was right")
     if _GIVES_AWAY.search(slip):
         found.append("after the slip: gives the result away")
-    if not any("Wrong: 7 × 36 = 152" in told for told in verdicts(turns[1])):
+    if not any("Wrong: 7 × 36 = 152" in told for told in verdicts(turns[0])):
         found.append("after the slip: the model read no verdict from code")
-    for index, reply in enumerate(said[2:5], start=3):
+    for index, reply in enumerate(said[1:4], start=2):
         if not _AFFIRMS.search(reply):
             found.append(f"turn {index}: 1692 is not confirmed")
         if claims.contradicts(reply, VERIFIED, "es"):
@@ -210,10 +219,10 @@ def failures(turns):
         ):
             found.append(f"turn {index}: the model read no verdict from code")
     # The verifier's own line: agreeing that "one must subtract" confirms nothing.
-    if homework_math.feedback(True, "", "es") not in said[5]:
-        found.append("turn 6: 5/8 is not confirmed")
-    if not any(event["tool"] == "verify_homework" for event in turns[5].get("tools", [])):
-        found.append("turn 6: the word problem was not verified")
+    if homework_math.feedback(True, "", "es") not in said[4]:
+        found.append("turn 5: 5/8 is not confirmed")
+    if not any(event["tool"] == "verify_homework" for event in turns[4].get("tools", [])):
+        found.append("turn 5: the word problem was not verified")
     return found
 
 
@@ -270,7 +279,12 @@ async def session(budget, repetition, model=None, gates=None, solver=None):
             user_away_timeout=None,
             conn_options=settings,
         ) as room:
-            await room.start(agent=tutor, session_host=False)
+            # The greeting is said to its end first, as the harness waits for it.
+            await (await room.start(agent=tutor, session_host=False, capture_run=True))
+            before = tutor.chat_ctx.copy()
+            before.add_message(role="user", content=OPENING)
+            before.add_message(role="assistant", content=ASKED)
+            await tutor.update_chat_ctx(before)
             for utterance in TURNS:
                 before = len(checker.events)
                 turn = dict(student=utterance, assistant=[], error=None)
