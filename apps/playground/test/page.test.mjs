@@ -1620,6 +1620,8 @@ test("where the session scrolls, a new exercise and answers to tap come into sig
   // A new exercise: what scrolls goes back to its top, where its drawing and its statement are;
   // the same one put up again stays where it is read. Never while the student is writing.
   assert.match(bodyOf(app, "presentCard"), /const another = card\?\.statement !== cardOnScreen\?\.statement;[\s\S]*\$\("explanation-text"\)\.value = "";\s*boardToCard\(card\);\s*\/\/[^\n]*\n\s*if \(another\) showFromTheTop\(\);\s*$/);
+  // A session starts at its top too: a box that scrolls keeps its place while hidden.
+  assert.match(bodyOf(app, "join"), /go\("session"\);\s*\/\/[^\n]*\n\s*showFromTheTop\(\);/);
   assert.match(bodyOf(app, "showFromTheTop"), /^\s*if \(writing\(\)\) return;\s*for \(const box of document\.querySelectorAll\("\.session-main, \.work"\)\) box\.scrollTop = 0;\s*$/);
   assert.match(app, /const writing = \(\) => \["INPUT", "TEXTAREA"\]\.includes\(document\.activeElement\?\.tagName\) && document\.activeElement\.value !== "";/);
   // Answers to tap: the page scrolls as far as they need, once the conversation is at its end,

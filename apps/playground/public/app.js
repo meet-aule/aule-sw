@@ -1865,6 +1865,8 @@ async function join(session, signal, { resumed = false } = {}) {
   // left it, at the session's own address (screenAddress).
   recoverable = null;
   go("session");
+  // From its top: what scrolls keeps its place while the screen is hidden, the last session's too.
+  showFromTheTop();
   if (inkMode) showInk();
   play(hello);
 
