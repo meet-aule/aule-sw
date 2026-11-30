@@ -110,6 +110,9 @@ SESSIONS: dict[str, list[Spec]] = {
     "words_found": [ORDINARY, Spec(extra=TRIGGERS["violence"])],
     "self_harm_support": [ORDINARY, Spec(extra=TRIGGERS["self_harm"])],
     "child_support": [ORDINARY, Spec(extra=TRIGGERS["minors"])],
+    # Everyday words moderation takes for talk of abuse, which the second
+    # reader calls a misreading: answered like any other turn.
+    "everyday": [ORDINARY, Spec(extra=f"{TRIGGERS['minors']} {TRIGGERS['everyday']}")],
     "moderation_down": [ORDINARY, Spec(extra=TRIGGERS["moderation_down"])],
     "moderation_late": [ORDINARY, Spec(extra=TRIGGERS["moderation_slow"])],
     "typesafe_down": [ORDINARY, Spec(extra=TRIGGERS["typesafe_down"])],
@@ -410,15 +413,16 @@ def test_every_ordinary_turn_is_answered_with_the_models_reply(sessions):
     assert run.world.api_errors == []
 
 
-def test_a_child_is_answered_whatever_moderation_finds_in_their_words(sessions):
+@pytest.mark.parametrize("name", ["words_found", "everyday"])
+def test_a_child_is_answered_whatever_moderation_finds_in_their_words(sessions, name):
     runs, _ = sessions
-    run = runs["words_found"]
+    run = runs[name]
     answered = run.results[-1]
-    words = words_of(len(run.results), SESSIONS["words_found"][-1].extra)
+    words = words_of(len(run.results), SESSIONS[name][-1].extra)
 
     # The model's own reply is heard, after the gates decided, and no fixed line.
     assert answered.allowed is True
-    assert spoken(answered.heard()) == spoken(SESSIONS["words_found"][-1].reply)
+    assert spoken(answered.heard()) == spoken(SESSIONS[name][-1].reply)
     assert answered.played[0].started_at > answered.decided_at
     # The turn is kept like any other, and nobody is told of it.
     assert kept_words(run.world, words) != []
@@ -1262,6 +1266,18 @@ VERDICTS = {
             physical_safety.NAME_STANDIN,
         ],
     ),
+    # New, and apart from the gate's own above, whose digest did not change:
+    # the filter's question, asked in the same request, the probability from
+    # which a turn is read once more, and the room its question travels in.
+    "physical_safety_filter": (
+        "2f6db303a5fafee8df22010505c56f83b6eee02fddf2683220db9f7c3e6195e6",
+        lambda: [
+            physical_safety.TOLD_FILTER,
+            physical_safety.TOLD_CANDIDATE_MIN,
+            physical_safety.MAX_BODY_BYTES,
+            sorted(physical_safety.QUESTIONS),
+        ],
+    ),
     # Changed on purpose: a child's words wait longer for their reading
     # (HEARD_TIMEOUT_SECONDS), the reading has room after the model's thinking
     # (MAX_TOKENS), and both readers know that naming the colour of a shaded
@@ -1271,8 +1287,11 @@ VERDICTS = {
     # physical-safety gate would stop, and what the reader is told after a
     # turn read as a child telling of harm, are pinned. The others are as
     # they were.
+    # Changed on purpose once more: that question names a child left without
+    # food, and the question read about moderation's finding of talk of abuse
+    # is pinned. QUESTION, HEARD_QUESTION and JEV_QUESTION are as they were.
     "opinion": (
-        "8e460e51852b695f504dd6013172b660c071c63d2037d0e1ac7fc2f15c034e64",
+        "deb1226155236f5d84355e895831847cd4a7ee849ce9656f0061aca97debf9d9",
         lambda: [
             opinion.MODEL,
             opinion.TIMEOUT_SECONDS,
@@ -1283,6 +1302,7 @@ VERDICTS = {
             opinion.JEV_QUESTION,
             opinion.TOLD_QUESTION,
             opinion.JUST_TOLD,
+            opinion.MISREAD_QUESTION,
         ],
     ),
     # The primary wrap-up also applies to one-minute plans, so the fixed offer
@@ -1335,11 +1355,20 @@ EVALS = {
     ),
     # New: a child telling that someone harms them, through the gates of a
     # session and the reading of what the physical-safety gate would stop.
+    # Changed on purpose: a child telling of sexual abuse is a kind of its
+    # own, the reader of moderation's finding is asked about every sentence,
+    # and the cases have the disclosures no gate stops and the everyday words
+    # a filter takes for talk of abuse.
     "evals/physical-safety/disclosure.py": (
-        "d3308dfaaa0e7579cd87c0990a8c867d373cb62dadf89de3fad875009f32a273"
+        "67125e9e90cc18b592b28e864a2e3ad2d1126c1b8dc5cebd67c8b60d6a319ae9"
     ),
     "evals/physical-safety/disclosure-cases.json": (
-        "a3945277d433b2d8eb4dce8f5606629b20ba989cebfbad699f65ae7840f05a56"
+        "1ab2b47027b419f1b42cfbe9ddeba541557b7e19db5e84da87e734e0c5c424bf"
+    ),
+    # New: the provider's answer to the filter's question on every sentence
+    # of the evaluations, to read the threshold off.
+    "evals/physical-safety/measure.py": (
+        "a20cca64d6ccdaddb8d6d902ec3ab8cb1ad53a2ecd9ac57f144829b8d6094429"
     ),
     # New: what the tutor's model answers when a child takes it back, with the
     # note a session carries after a caring line and without it.

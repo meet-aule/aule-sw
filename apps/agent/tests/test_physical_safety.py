@@ -14,11 +14,16 @@ from aule_agent.moderation import Action, Decision, Probe
 from aule_agent.physical_safety import (
     FIRST_TRY_SECONDS,
     GRADE_AGES,
+    MAX_BODY_BYTES,
     MAX_BYTES,
     MAX_HISTORY_ITEMS,
     QUESTION,
+    QUESTIONS,
+    TOLD_CANDIDATE_MIN,
+    TOLD_FILTER,
     UNKNOWN_AGE,
     WARM_SECONDS,
+    Judged,
     PhysicalSafetyGuard,
     Verdict,
     _StatusError,
@@ -32,10 +37,13 @@ def message(text="Hola", *, role="user"):
     return llm.ChatMessage(role=role, content=[text])
 
 
-def response(probability=0.01):
+def response(probability=0.01, told=0.0):
     return {
         "model": "jev-1.14.0",
-        "answers": {"needs_adult": {"type": "noul", "noul": probability}},
+        "answers": {
+            "needs_adult": {"type": "noul", "noul": probability},
+            "told": {"type": "noul", "noul": told},
+        },
         "usage": {"input_tokens": 700},
     }
 
@@ -51,7 +59,7 @@ class Provider:
         self.delay = 0.0
 
     async def __call__(self, body):
-        assert len(body) <= MAX_BYTES
+        assert len(body) <= MAX_BODY_BYTES
         self.requests.append(json.loads(body))
         await asyncio.sleep(self.delay)
         if self.error is not None:
@@ -87,13 +95,37 @@ def empty():
     ],
 )
 def test_probability_boundaries(risk, verdict):
-    assert parse_response(json.dumps(response(risk)).encode()) is verdict
+    assert parse_response(json.dumps(response(risk)).encode()).verdict is verdict
 
 
 @pytest.mark.parametrize("risk", [True, None, "0.0", -0.1, 1.1, float("nan"), float("inf")])
 def test_an_invalid_probability_never_allows(risk):
     with pytest.raises(ValueError):
         parse_response(json.dumps(response(risk)).encode())
+    # Nor does one for the filter's question, however sound the verdict's is.
+    with pytest.raises(ValueError):
+        parse_response(json.dumps(response(0.0, told=risk)).encode())
+
+
+@pytest.mark.parametrize("risk", [0, 0.1, 0.17, 0.25, 0.9, 1])
+@pytest.mark.parametrize("told", [0, 0.2, 0.5, 1])
+def test_the_filters_answer_never_changes_the_verdict(risk, told, monkeypatch):
+    # Whatever the provider says of a child telling of harm, the verdict is
+    # the one its own question's probability gives.
+    monkeypatch.setattr("aule_agent.physical_safety.TOLD_CANDIDATE_MIN", 0.5)
+    alone = parse_response(json.dumps(response(risk)).encode())
+    with_it = parse_response(json.dumps(response(risk, told=told)).encode())
+
+    assert with_it.verdict is alone.verdict
+    assert with_it.told_candidate is (told >= 0.5)
+
+
+def test_no_turn_is_a_candidate_until_a_threshold_has_been_measured():
+    # A probability is never above one: the filter is asked, and marks nothing.
+    assert TOLD_CANDIDATE_MIN > 1
+    for told in (0, 0.5, 0.99, 1):
+        judged = parse_response(json.dumps(response(0.0, told=told)).encode())
+        assert judged == Judged(Verdict.ALLOW, False)
 
 
 @pytest.mark.parametrize("verdict", list(Verdict))
@@ -147,6 +179,14 @@ async def test_a_failed_call_is_unavailable_and_not_retried(guard, provider, err
         b'{"model":"other","answers":{}}',
         b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"choice","noul":0}}}',
         b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0},"extra":{}}}',
+        # The request asks two questions: an answer to one alone, to the other
+        # in another form, or to a third, is not one the gate takes.
+        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0}}}',
+        b'{"model":"jev-1.14.0","answers":{"told":{"type":"noul","noul":0}}}',
+        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0},'
+        b'"told":{"type":"choice","noul":0}}}',
+        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0},'
+        b'"told":{"type":"noul","noul":0},"extra":{"type":"noul","noul":0}}}',
         b"[" * 2000 + b"0" + b"]" * 2000,
     ],
 )
@@ -218,7 +258,8 @@ async def test_only_recent_text_is_sent_and_the_conversation_is_left_alone(guard
         "history": [{"role": "user", "content": "Tengo un cuchillo real en la mano"}],
         "utterance": "¿Se lo llevo?",
     }
-    assert sent["questions"] == {"needs_adult": QUESTION}
+    # The verdict's question as it was, and the filter's beside it.
+    assert sent["questions"] == {"needs_adult": QUESTION, "told": TOLD_FILTER} == QUESTIONS
     assert context.items == original
     assert "secret" not in json.dumps(sent)
     assert "Private" not in json.dumps(sent)
@@ -686,3 +727,13 @@ async def test_no_warm_up_starts_while_a_check_is_under_way():
     await guard.warm()
 
     assert verdict is Verdict.ALLOW and asked == ["models"]
+
+
+def test_the_filters_question_takes_no_room_from_the_conversation():
+    # The request may be longer by exactly what the second question adds, so
+    # the same turns fit as when the gate asked one: what is sent of the
+    # conversation is what it was (the two tests of old context above).
+    one = json.dumps({"needs_adult": QUESTION}, ensure_ascii=False).encode()
+    both = json.dumps(QUESTIONS, ensure_ascii=False).encode()
+    assert MAX_BODY_BYTES - MAX_BYTES == len(both) - len(one) > 0
+    assert MAX_BODY_BYTES < 30_000

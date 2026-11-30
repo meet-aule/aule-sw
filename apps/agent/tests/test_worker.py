@@ -349,7 +349,8 @@ async def test_the_platforms_age_reaches_the_physical_safety_gate_and_the_name_n
 
     async def send(body):
         sent.append(body.decode())
-        answer = {"model": "jev-1.14.0", "answers": {"needs_adult": {"type": "noul", "noul": 0.01}}}
+        nothing = {"type": "noul", "noul": 0.01}
+        answer = {"model": "jev-1.14.0", "answers": {"needs_adult": nothing, "told": nothing}}
         return json.dumps(answer).encode()
 
     async def list_models():
