@@ -1502,11 +1502,14 @@ class Tutor(Agent):
         if self._checker is None:
             return []
         probe = self._checker.exercise and self._checker.exercise.probe
-        if self._engine is None and not probe and not turn.after_a_stop and not turn.board_reply:
+        if self._engine is None and not probe and not turn.board_reply:
+            # After a turn the gates stopped, what the student says may answer
+            # the gate's line. A problem whole in this turn does not: it is
+            # still a proposal. One that leans on what was said before is not.
             previous = [
                 message.text_content or ""
                 for message in self.chat_ctx.items
-                if message.type == "message" and message.role == "user"
+                if message.type == "message" and message.role == "user" and not turn.after_a_stop
             ][-4:]
             turn.homework_proposal = homework_math.proposal(words, previous, self._language)
             if turn.homework_proposal:
@@ -1546,22 +1549,22 @@ class Tutor(Agent):
                             "seconds": round(time.monotonic() - started, 2),
                         },
                     )
-                elif (
-                    (exercise is None or off_it)
-                    and not answers_a_line
-                    and self._engine is None
-                    and not turn.board_reply
-                ):
+                elif (exercise is None or off_it) and self._engine is None and not turn.board_reply:
                     # The open exercise's own answer stays the platform's to
                     # judge: it counts the try, and in a probe it says nothing
-                    # of right or wrong.
+                    # of right or wrong. After a gate's line or another fixed
+                    # one, the turn is read on its own: what it states whole
+                    # is verified, and nothing said before is at hand for a
+                    # number that may answer that line.
                     posed = exercise.expression if exercise is not None else None
+                    theirs, tutors = ([], []) if answers_a_line else self._work_at_hand()
                     verified = claims.check(
                         words,
-                        *self._work_at_hand(),
+                        theirs,
+                        tutors,
                         self._language,
                         leave=posed,
-                        last=self._said_since_the_student(),
+                        last="" if answers_a_line else self._said_since_the_student(),
                     )
                     if not verified.facts:
                         return []

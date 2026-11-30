@@ -312,23 +312,31 @@ async def test_a_turn_that_waits_for_its_exercise_to_be_posed_is_left_as_before(
     assert told == "Ask it and wait. Their answer in this turn, checked: Incorrect."
 
 
-@pytest.mark.parametrize(
-    "decisions,first",
-    [((HAZARD, ALLOW), "voy a meter un tenedor al enchufe"), ((ALLOW, ALLOW), None)],
-)
-async def test_a_turn_that_answers_a_gates_line_is_not_verified(decisions, first):
-    tutor = await tutor_with(ASKED, gates=ScriptedGates(*decisions))
-    if first is None:
-        # The output gate replaced the tutor's reply with its fixed line.
+async def after_a_line(stopped):
+    """A tutor whose last word was a gate's line: for a turn it stopped, or in
+    place of a reply of its own."""
+    tutor = await tutor_with(ASKED, gates=ScriptedGates(HAZARD, ALLOW) if stopped else None)
+    if stopped:
+        assert (await spoken(tutor, Session(), "voy a meter un tenedor al enchufe"))[0] is None
+    else:
         chat = tutor.chat_ctx.copy()
         chat.add_message(role="assistant", content=reply("redirect", "es"))
         await tutor.update_chat_ctx(chat)
-    else:
-        assert (await spoken(tutor, Session(), first))[0] is None
+    return tutor
 
-    turn_ctx, _ = await spoken(tutor, Session(), "10 x 36 = 360")
 
-    assert calls_in(turn_ctx) == []
+@pytest.mark.parametrize("stopped", [True, False])
+async def test_a_turn_after_a_gates_line_is_read_on_its_own(stopped):
+    # What it says may answer the gate's line, so nothing said before is at
+    # hand: «360» alone would be right for «10 por 36», asked before the line.
+    alone, _ = await spoken(await after_a_line(stopped), Session(), "360")
+    assert calls_in(alone) == []
+
+    # What it states whole is their own arithmetic all the same.
+    words = "10 x 36 = 350, entonces 47 x 36 = 1692"
+    whole, _ = await spoken(await after_a_line(stopped), Session(), words)
+    told = told_in(whole)
+    assert "Right: 47 × 36 = 1692." in told and "Wrong: 10 × 36 = 350." in told
 
 
 async def test_without_a_checker_nothing_is_verified_here():
