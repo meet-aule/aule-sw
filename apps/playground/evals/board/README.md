@@ -68,8 +68,9 @@ tablet's and a small laptop's size, and measures what a student can see and
 reach: the card (none of it cut in a box of its own, its question, answer box
 and «Responder» within one scroll of the page), Aule's latest line, the talk
 button and the typing box (pressable, over nothing else), «Terminar» and the
-clock (in sight at the page's top and at its end) and the drawing's size. It
-exits nonzero when a required size fails. Nothing leaves the machine and no
+clock (in sight at the page's top and at its end), the drawing's size, and
+that the conversation follows its newest words until a wheel is turned up over
+it. It exits nonzero when a required size fails. Nothing leaves the machine and no
 model is called.
 
 ```sh

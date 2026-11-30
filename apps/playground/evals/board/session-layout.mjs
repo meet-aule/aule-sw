@@ -238,8 +238,38 @@ function atTheEnd() {
   return { endInSight: end.top >= 0 && end.bottom <= innerHeight, clockInSight: clock.top >= 0 && clock.bottom <= innerHeight };
 }
 
+/**
+ * The conversation follows its newest words until the student goes up in it, and comes back
+ * with its link. Driven with a wheel over the list; null where the browser has none to drive
+ * (Playwright's mobile WebKit).
+ */
+async function follows(page) {
+  const short = () => page.evaluate(() => {
+    const list = document.getElementById('transcript');
+    return Math.round(list.scrollHeight - list.scrollTop - list.clientHeight);
+  });
+  const said = { atFirst: await short() };
+  try {
+    await page.locator('#transcript').hover();
+    await page.mouse.wheel(0, -150);
+  } catch {
+    return null;
+  }
+  await page.waitForTimeout(300);
+  said.wentUp = await short();
+  said.linkShows = await page.locator('#chat-latest').isVisible();
+  // Words that arrive while the student reads something earlier do not take the list away.
+  await page.evaluate(() => window.standIn.says('Tómate tu tiempo.'));
+  await page.waitForTimeout(300);
+  said.stayed = (await short()) >= said.wentUp;
+  await page.locator('#chat-latest').click();
+  await page.waitForTimeout(300);
+  said.back = await short();
+  return said;
+}
+
 /** What must hold at a required size; each failure is a sentence. */
-function failures(m, end) {
+function failures(m, end, following) {
   const said = [];
   // Reached whole, under nothing, and never by scrolling a strip; `near`, within one scroll of the page.
   const far = (reached, what, near = false) => {
@@ -276,6 +306,12 @@ function failures(m, end) {
   if (!m.bar.end.whole || !m.bar.end.pressable) said.push('«Terminar» is not in sight');
   if (!m.bar.clock.whole) said.push('the clock is not in sight');
   if (!end.endInSight || !end.clockInSight) said.push('«Terminar» or the clock leave when the page scrolls');
+  if (following) {
+    if (following.atFirst > 2) said.push(`the conversation is ${following.atFirst} px short of its newest words`);
+    if (following.wentUp < 48 || !following.linkShows) said.push('the conversation does not stop following when the student goes up in it');
+    else if (!following.stayed) said.push('new words take the conversation away from what the student is reading');
+    if (following.back > 2) said.push('«Ir al último mensaje» does not bring the newest words back');
+  }
   if (m.board.shows !== shows) said.push(`the stage shows ${m.board.shows}`);
   else if (shows === 'face') {
     // In its band beside a card, 52 px; alone on the stage, never under 64.
@@ -388,7 +424,8 @@ async function session(browser, size) {
     const end = await page.evaluate(atTheEnd);
     await page.waitForTimeout(200);
     await shot('3-end');
-    return { size: size.name, required: Boolean(size.required), ...measured, end, failures: failures(measured, end) };
+    const following = await follows(page);
+    return { size: size.name, required: Boolean(size.required), ...measured, end, following, failures: failures(measured, end, following) };
   } catch (error) {
     throw Error(`at ${step}: ${error.message.split('\n')[0]}`);
   } finally {
@@ -433,6 +470,7 @@ for (const r of results) {
   console.log(`  bar           «Terminar» whole: ${r.bar.end.whole}, clock whole: ${r.bar.clock.whole}; at the page's end: ${r.end.endInSight && r.end.clockInSight}`);
   console.log(`  stage         ${r.board.shows}, ${r.board.stage.width} × ${r.board.stage.height} (${r.board.inSight} px in sight)${r.board.drawing ? `, drawing ${r.board.drawing.width} × ${r.board.drawing.height}` : ''}${r.board.face ? `, face ${r.board.face} px` : ''}`);
   console.log(`  choices       ${r.choices.buttons} button(s) left in the conversation, ${r.choices.canBePressed} can be pressed, ${r.choices.namedSi} found as «Sí»`);
+  console.log(`  following     ${r.following ? `a wheel turned up leaves it ${r.following.wentUp} px from its end, the link shows: ${r.following.linkShows}, new words leave it there: ${r.following.stayed}, the link brings it back: ${r.following.back <= 2}` : 'not driven in this browser'}`);
   console.log(r.failures.length ? `  FAILS${r.required ? '' : ' (not required)'}: ${r.failures.join('; ')}` : '  ok');
 }
 if (out) await writeFile(join(out, 'session-layout.json'), JSON.stringify(results, null, 2) + '\n');
