@@ -27,7 +27,7 @@ pub(crate) fn gcd(a: i64, b: i64) -> i64 {
 
 impl Rational {
     pub fn new(n: i64, d: i64) -> Option<Self> {
-        if d == 0 {
+        if d == 0 || n == i64::MIN || d == i64::MIN {
             return None;
         }
         let sign = if d < 0 { -1 } else { 1 };
@@ -151,6 +151,7 @@ enum Token {
     /// A denominator said as a word: "cuartos", "thirds".
     Parts(i64),
     Slash,
+    Percent,
     /// "y", "con", "enteros", "and": joins a whole number and a fraction.
     And,
     /// "sobre", "entre", "over": a fraction said top over bottom.
@@ -386,6 +387,7 @@ fn tokens(text: &str) -> Vec<Token> {
         }
         out.push(match c {
             '/' => Token::Slash,
+            '%' => Token::Percent,
             '+' | '-' | '*' | ':' => Token::Op(c),
             '(' => Token::Open,
             ')' => Token::Close,
@@ -497,36 +499,62 @@ impl Parser<'_> {
     }
 
     fn product(&mut self) -> Option<Rational> {
-        let mut value = self.operand()?;
+        let mut value = self.operand(true)?;
         loop {
             match self.peek() {
                 Some(Token::Op('*')) => {
                     self.at += 1;
-                    value = value.times(self.operand()?)?;
+                    value = value.times(self.operand(true)?)?;
+                }
+                Some(Token::Slash) => {
+                    self.at += 1;
+                    // Plain slashes associate left to right: 12/3/2/2 = 1.
+                    value = value.over(self.operand(false)?)?;
                 }
                 Some(Token::Op(':')) => {
                     self.at += 1;
-                    // "dividido entre": the word after "dividido" is not a fraction bar here.
                     if self.peek() == Some(&Token::Over) {
                         self.at += 1;
                     }
-                    value = value.over(self.operand()?)?;
+                    // Written fractions are operands in "3/4 ÷ 1/8".
+                    value = value.over(self.operand(true)?)?;
                 }
                 _ => return Some(value),
             }
         }
     }
 
-    fn operand(&mut self) -> Option<Rational> {
-        if self.peek() == Some(&Token::Open) {
+    fn operand(&mut self, allow_fraction: bool) -> Option<Rational> {
+        let negative = self.peek() == Some(&Token::Op('-'));
+        if negative {
+            self.at += 1;
+        }
+        let mut value = if self.peek() == Some(&Token::Open) {
             self.at += 1;
             let value = self.sum()?;
             (self.peek() == Some(&Token::Close)).then(|| self.at += 1)?;
-            return Some(value);
+            value
+        } else {
+            let remaining = &self.tokens[self.at..];
+            // Percent binds before division, e.g. 1/50% = 2.
+            let denominator_is_percent =
+                matches!(remaining, [Token::Int(_), Token::Slash, Token::Int(_), Token::Percent, ..]);
+            let literal = if (!allow_fraction || denominator_is_percent)
+                && matches!(remaining, [Token::Int(_), Token::Slash, ..])
+            {
+                &remaining[..1]
+            } else {
+                remaining
+            };
+            let (written, used) = number(literal)?;
+            self.at += used;
+            written.value()?
+        };
+        if self.peek() == Some(&Token::Percent) {
+            self.at += 1;
+            value = value.over(Rational::whole(100))?;
         }
-        let (written, used) = number(&self.tokens[self.at..])?;
-        self.at += used;
-        written.value()
+        if negative { Rational::whole(0).minus(value) } else { Some(value) }
     }
 }
 
@@ -556,6 +584,48 @@ impl Exercise {
         }
         Some(Self { answer, simple: simple(&tokens) })
     }
+}
+
+/// Compare a student's numeric literal to the arithmetic for their own homework.
+/// Unsupported notation stays unverified. The spoken-answer reader is deliberately
+/// more permissive and would, for example, skip punctuation around a number.
+pub fn verify_homework(expression: &str, cross_check: &str, proposed: &str) -> Option<bool> {
+    if expression.len() > 240
+        || !expression.bytes().all(|c| c.is_ascii_digit() || b" .,+-*/():%".contains(&c))
+    {
+        return None;
+    }
+    // The spoken-exercise tokenizer ignores punctuation. In a calculation supplied by
+    // the verifier a stray point must never silently turn ".5" into five.
+    let bytes = expression.as_bytes();
+    for (at, byte) in bytes.iter().enumerate() {
+        if matches!(byte, b'.' | b',')
+            && !(at > 0
+                && bytes[at - 1].is_ascii_digit()
+                && bytes.get(at + 1).is_some_and(u8::is_ascii_digit))
+        {
+            return None;
+        }
+    }
+    let expected = Exercise::parse(expression)?.answer;
+    if numeric_literal(cross_check)? != expected {
+        return None;
+    }
+    Some(numeric_literal(proposed)? == expected)
+}
+
+fn numeric_literal(text: &str) -> Option<Rational> {
+    let literal = text.strip_prefix('-').unwrap_or(text);
+    if text.len() > 40
+        || literal.is_empty()
+        || !literal.bytes().all(|c| c.is_ascii_digit() || b"./".contains(&c))
+        || literal.bytes().filter(|c| b"./".contains(c)).count() > 1
+        || !literal.as_bytes().first()?.is_ascii_digit()
+        || !literal.as_bytes().last()?.is_ascii_digit()
+    {
+        return None;
+    }
+    Some(Exercise::parse(text)?.answer)
 }
 
 fn simple(tokens: &[Token]) -> Option<(Written, Operation, Written)> {
@@ -811,12 +881,33 @@ mod tests {
             ("(1/2 + 1/3) : 2", r(5, 12)),
             ("1/2 + 1/3 * 3", r(3, 2)),
             ("12 + 7", r(19, 1)),
+            ("19.50 / (1 - 25%)", r(26, 1)),
+            ("19.50 / 0.75", r(26, 1)),
+            ("1/50%", r(2, 1)),
+            ("12/3/2/2", r(1, 1)),
+            ("5 * 8 - 14", r(26, 1)),
             ("0,5 + 0.25", r(3, 4)),
             ("tres cuartos más un octavo", r(7, 8)),
             ("un medio por cuatro", r(2, 1)),
             ("seis dividido entre tres cuartos", r(8, 1)),
         ] {
             assert_eq!(answer(expression), expected, "{expression}");
+        }
+    }
+
+    #[test]
+    fn homework_checks_the_whole_quantity_and_declines_malformed_numbers() {
+        assert_eq!(verify_homework("19.5 / (1 - 25%)", "26", "26"), Some(true));
+        assert_eq!(verify_homework("(2 - 5) * 3", "-9", "-9"), Some(true));
+        assert_eq!(verify_homework("5 * 8 - 14", "26", "27"), Some(false));
+        assert_eq!(verify_homework("3*2", "8", "7"), None);
+        for proposed in ["2+4", "3 or 4", "7/0", "2.3.4", "three", "1/2/3"] {
+            assert_eq!(verify_homework("3*2", "6", proposed), None);
+        }
+        assert_eq!(verify_homework(".5*4", "20", "20"), None);
+        assert_eq!(verify_homework("4./2", "2", "2"), None);
+        for expression in ["2^3", "3/0", "-9223372036854775807 - 1", "25%%", "3*?4"] {
+            assert_eq!(verify_homework(expression, "8", "8"), None);
         }
     }
 

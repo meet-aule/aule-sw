@@ -119,6 +119,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/agent/session/turns", post(sessions::agent_turns))
         .route("/v1/agent/session/end", post(sessions::agent_end))
         .route("/v1/agent/session/exercises", post(practice::pose))
+        .route("/v1/agent/session/homework/verify", post(practice::verify_homework))
         .route("/v1/agent/session/answers", post(practice::answer))
         .route("/v1/agent/session/said", post(engine::said))
         .route("/v1/agent/session/homework", post(engine::homework))

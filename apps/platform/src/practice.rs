@@ -211,6 +211,38 @@ pub async fn pose(
 }
 
 #[derive(Deserialize)]
+pub struct HomeworkCheck {
+    expression: String,
+    cross_check: String,
+    proposed: String,
+}
+
+/// A learner may ask about the final result while practice is on a smaller step.
+/// Check the homework calculation without modifying that exercise or granting credit.
+pub async fn verify_homework(
+    Agent(session): Agent,
+    State(state): State<AppState>,
+    Input(body): Input<HomeworkCheck>,
+) -> ApiResult<Json<Value>> {
+    running(&session)?;
+    if body.expression.len() > 240 || body.cross_check.len() > 40 || body.proposed.len() > 40 {
+        return Err(ApiError::bad_request("homework calculation too long"));
+    }
+    let probe: Option<bool> = open_query(session.id)
+        .select_only()
+        .column(exercise_row::Column::Probe)
+        .into_tuple()
+        .one(&state.db)
+        .await?;
+    let verified = if probe == Some(true) {
+        None
+    } else {
+        crate::exercise::verify_homework(&body.expression, &body.cross_check, &body.proposed)
+    };
+    Ok(Json(json!({ "correct": verified })))
+}
+
+#[derive(Deserialize)]
 pub struct AnswerInput {
     /// What the student said or wrote, in their words.
     said: String,

@@ -5396,6 +5396,19 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": said })))
     };
 
+    let verify = |credential, proposed: &'static str| {
+        app.call(
+            Method::POST,
+            "/v1/agent/session/homework/verify",
+            credential,
+            Some(json!({ "expression": "19.50/(1-25%)", "cross_check": "26", "proposed": proposed })),
+        )
+    };
+    assert_eq!(verify(Some(ADMIN), "26").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(verify(agent, "26").await.1, json!({ "correct": true }));
+    assert_eq!(verify(agent, "27").await.1, json!({ "correct": false }));
+    assert_eq!(verify(agent, "maybe").await.1, json!({ "correct": null }));
+
     // Only the session's own tutor may use these, and only on arithmetic.
     assert_eq!(
         app.call(Method::POST, "/v1/agent/session/answers", Some(ADMIN), Some(json!({ "said": "1" })))
@@ -5411,6 +5424,7 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     assert_eq!(status, StatusCode::CREATED, "{first}");
     assert_eq!((first["stage"].as_str(), first["probe"].as_bool()), (Some("diagnose"), Some(true)));
     assert!(first.get("answer").is_none() && !first.to_string().contains("5/6"), "{first}");
+    assert_eq!(verify(agent, "26").await.1, json!({ "correct": null }));
     let (_, unread) = answer("¿cómo? mmm").await;
     assert_eq!(
         (unread["verdict"].as_str(), unread["attempts"].as_i64(), unread["closed"].as_bool()),
