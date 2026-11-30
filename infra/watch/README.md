@@ -4,7 +4,7 @@ Two scripts that mail the team when Aule stops working, and again when it works 
 
 | Script | Runs on | What it checks | Mails through |
 |---|---|---|---|
-| `aule-watch.sh` | the server (`/etc/aule/aule-watch.sh`, owned and run by `aule-admin`'s cron every 5 minutes) | the platform, the session page, the team's console (on loopback and at admin.meetaule.com), the voice agent, the tutor's model provider (one one-token question with the agent's key, so a lack of credit or a refused key is mailed before a session meets it), LiveKit, the database, the worker, embeddings, the public page, the shop, disk use under 85 % and a backup younger than 7 hours (taken every 6 hours) | the platform's own SMTP settings in `/etc/aule/aule.env` |
+| `aule-watch.sh` | the server (`/etc/aule/aule-watch.sh`, owned and run by `aule-admin`'s cron every 5 minutes) | the platform, the session page, the team's console (on loopback and at admin.meetaule.com), the voice agent, the tutor's model provider (one one-token question with the agent's key, so a lack of credit or a refused key is mailed before a session meets it), LiveKit, the Cloudflare Tunnel's connector, the database, the worker, embeddings, the public page, the shop, disk use under 85 % and a backup younger than 7 hours (taken every 6 hours) | the platform's own SMTP settings in `/etc/aule/aule.env` |
 | `aule-watch-outside.sh` | the home server (`~/bin/aule-watch-outside.sh`, its user's cron every 5 minutes) | the public session page, LiveKit and the shop, from outside: the case where the whole server or its network is down; and that the team console's port (8092) on the server answers nobody but Cloudflare, once the server's address is in `~/.config/aule/origin-host` (one line, mode 600; kept off the repository, and the check is skipped without it) | Resend's HTTP API, with the key in `~/.config/aule/resend-key` (mode 600) |
 
 A failure is mailed when it starts and then every six hours while it lasts; a recovery is mailed once. Subjects distinguish `ALERTA`, `RECORDATORIO` and `RECUPERADO`, name the monitor and keep the first failing check visible on a phone. The body lists every failure, successful-check counts, Lima/UTC times and the observed incident duration. It contains no response bodies, raw stderr, application logs or family data. `--test` sends one real test mail.
@@ -37,6 +37,21 @@ An unfinished job alerts when it exhausts all five attempts or its scheduled run
 is more than 15 minutes overdue. Future retries and completed jobs do not alert.
 The database query is read-only, has a five-second statement timeout and returns
 only a count; a failed query alerts too. It never retries a job or changes its data.
+
+The public pages, the team's console and LiveKit's signalling come in through one
+Cloudflare Tunnel connector on the server (`cloudflared` in the container
+`aule-family-mobile-tunnel`, on the host's network; `infra/edge/README.md`). If it
+stops, their Workers go the earlier way only while they still have one, so the
+server's watch checks it: the container is running, and the connector holds at
+least one connection to Cloudflare (`cloudflared_tunnel_ha_connections`, four when
+all is well). The connector says so at its own metrics address, which the watch
+reads from the arguments the container was started with (`--metrics`) and asks on
+the loopback address, so the port is written in one place; a connector started
+without `--metrics`, or one on a network of its own, alerts as one whose state
+cannot be read. No connection, or no answer, is read once more after two seconds
+before it counts, since the connector reconnects by itself. Only that number is
+read: nothing else of the metrics or of the container's arguments is kept or
+mailed. The alert's help names the container and two read-only commands.
 
 Run the delivery regression tests without contacting a server or sending mail:
 
