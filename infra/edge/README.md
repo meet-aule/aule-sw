@@ -1,8 +1,8 @@
 # Edge
 
-The three Cloudflare proxy Workers in front of the server: `playground.meetaule.com` (the session page and its API), `livekit.meetaule.com` (LiveKit's signalling, WebSocket included; audio and video go straight to the server on its UDP and TCP ports) and `admin.meetaule.com` (the team's console, `apps/admin`). Each forwards to the server's address, kept as the Worker's secret `ORIGIN_URL` so it is not in this public repository. The server only accepts these ports from Cloudflare's address ranges.
+The three Cloudflare proxy Workers in front of the server: `playground.meetaule.com` (the session page and its API), `livekit.meetaule.com` (LiveKit's signalling, WebSocket included; audio and video go straight to the server on its UDP and TCP ports) and `admin.meetaule.com` (the team's console, `apps/admin`). The page's and the console's reach the server through the Cloudflare Tunnel that runs on it (their `ORIGIN` binding, [below](#the-way-to-the-server)); LiveKit's forwards to the server's address over plain http, kept as the Worker's secret `ORIGIN_URL` so it is not in this public repository, and during the change-over the other two keep that way behind the tunnel. The server only accepts these ports from Cloudflare's address ranges.
 
-The console's Worker forwards every address as it came, the bare one included, and hands back whatever the console answers without following it; the console has its own sign-in and redirects nobody. It is reachable only at `admin.meetaule.com`: it has no workers.dev address and no preview URLs (`"workers_dev": false`, `"preview_urls": false`). It answers a plain http request itself with a 403, so the page, a code or the session's cookie never cross between the browser and Cloudflare unencrypted, and it adds two headers of its own over whatever the request carried: `X-Edge-Secret`, its secret `EDGE_SECRET`, without which the console gives every address the same 404 (the console's `ADMIN_EDGE_SECRET` is the same value), and `X-Client-IP`, the address Cloudflare saw (`CF-Connecting-IP`), which the console counts its sign-in limits by. Without `EDGE_SECRET` the Worker answers 503 and forwards nothing. From Cloudflare to the server the request still travels in plain http, as the playground's does: the secret shows the console the request came through this Worker, but it hides nothing on the way (`infra/server/README.md`).
+The console's Worker forwards every address as it came, the bare one included, and hands back whatever the console answers without following it; the console has its own sign-in and redirects nobody. It is reachable only at `admin.meetaule.com`: it has no workers.dev address and no preview URLs (`"workers_dev": false`, `"preview_urls": false`). It answers a plain http request itself with a 403, so the page, a code or the session's cookie never cross between the browser and Cloudflare unencrypted, and it adds two headers of its own over whatever the request carried: `X-Edge-Secret`, its secret `EDGE_SECRET`, without which the console gives every address the same 404 (the console's `ADMIN_EDGE_SECRET` is the same value), and `X-Client-IP`, the address Cloudflare saw (`CF-Connecting-IP`), which the console counts its sign-in limits by. Without `EDGE_SECRET` the Worker answers 503 and forwards nothing. From Cloudflare to the server the request travels through the tunnel, encrypted; only if the tunnel cannot be reached during the change-over does it go in plain http, where the secret shows the console the request came through this Worker but hides nothing on the way (`infra/server/README.md`).
 
 Nothing is served in plain http. The page's and LiveKit's Workers answer a request that comes in http themselves, with a 301 to the same address in https (the same host, path and query, on https's own port), and nothing of it reaches the server; a WebSocket asked for in plain `ws` does not follow that answer, and fails. What is not a browser's is refused instead of sent on its way, so a client set to http fails at once and does not send its credential in the clear on every call: the app's API under `/session/api/v1` with a 403, as the console, and the updater with a 426. Every answer the three forwarding Workers give over https carries `Strict-Transport-Security: max-age=31536000`, set over whatever the server sent: a year, for that host alone. It has no `includeSubDomains` and no `preload`, because the other hosts of `meetaule.com` are not these Workers' to commit (the shop and the brand site have their own Worker); adding either is a decision for the whole zone. It is not sent over plain http, where a browser must not take it (RFC 6797, section 7.2). A WebSocket's 101 goes back as the server gave it. The app's API answers, which keep only the server's status, type and body, also say `X-Content-Type-Options: nosniff`. `apps/playground/test/edge.test.mjs` runs the Workers through these cases and `test_edge.py` checks that they deploy the same two functions; this takes effect when the Workers are deployed again.
 
@@ -14,14 +14,40 @@ The proxy Workers take the analytics cookies of the brand site and the shop out 
 cd infra/edge
 # Provision and verify the mobile route below before activating the playground Worker.
 wrangler deploy -c wrangler.playground.jsonc
-wrangler secret put ORIGIN_URL -c wrangler.playground.jsonc   # http://<server>:8090
+wrangler secret put ORIGIN_URL -c wrangler.playground.jsonc   # http://<server>:8090, behind the tunnel during the change-over
 wrangler deploy -c wrangler.livekit.jsonc
 wrangler secret put ORIGIN_URL -c wrangler.livekit.jsonc      # http://<server>:7880
 wrangler deploy --dry-run -c wrangler.admin.jsonc             # builds it and uploads nothing
 wrangler deploy -c wrangler.admin.jsonc
-wrangler secret put ORIGIN_URL -c wrangler.admin.jsonc        # http://<server>:8092
+wrangler secret put ORIGIN_URL -c wrangler.admin.jsonc        # http://<server>:8092, behind the tunnel during the change-over
 wrangler secret put EDGE_SECRET -c wrangler.admin.jsonc       # the console's ADMIN_EDGE_SECRET
 ```
+
+## The way to the server
+
+A Cloudflare Tunnel connector (`cloudflared`, on the host's network) runs on the server, and two Workers VPC services lead through it to the server's own ports on that machine: the page's to `127.0.0.1:8090` and the console's to `127.0.0.1:8092`. Each Worker has its service as the binding `ORIGIN` (`vpc_services` in its wrangler file; neither the service's id nor the address inside the tunnel is a secret) and sends every request through it, so nothing between Cloudflare and the server crosses the internet unencrypted. The binding fixes where a request goes: the host and port a Worker writes only name the `Host` the server sees, which neither server reads where it has its public address set. Everything else a Worker does is the same on either way: the headers it sets and takes out, the console's secret and client address, an answer handed back and never followed, the https-only header. The app's API keeps its own protected way (below), and LiveKit's Worker has no binding: a WebSocket does not pass a VPC service yet.
+
+**The change-over.** While a Worker still has `ORIGIN_URL`, that earlier way is behind the tunnel: if the binding's `fetch` throws, which is what it does when the tunnel cannot be reached, the request goes to `ORIGIN_URL` in plain http and one `console.error` says so in the Worker's logs, with why and with nothing of the request (an address can carry a sign-in's code). For a write to go a second time its body has to be kept, and it is when it says it is 64 KiB or less, four times the largest write either server reads; a larger one, or one that does not say its size, is passed on as it arrives and fails with the tunnel. A Worker with no binding uses `ORIGIN_URL` alone, as before, and one with the binding and no `ORIGIN_URL` has the tunnel alone.
+
+A request the tunnel carried arrives at the server from the loopback address, where only the app's API connector and the machine's own health checks came from before. Nothing is let in for that: the app's API still needs the Worker's credential, which the page's Worker takes out of whatever a browser sends and never adds on this way (`apps/playground/src/passthrough.ts`); the console still answers only its Worker's secret, but `/healthz`, and counts its sign-in limits by the client address the Worker passes on, not by where a request arrives from (`apps/admin/src/server.ts`). `apps/playground/test/edge-tunnel.test.mjs` and `apps/admin/test/edge-tunnel.test.mjs` run each Worker in front of its real server joined that way.
+
+Deploy one Worker at a time, the page's first, and check each before the next. Deploying keeps a Worker's secrets, `ORIGIN_URL` included. An answer alone does not say which way a request went, since the earlier way answers the same: the Worker's log has a line for each request that fell back, and on the server the connector's own count of the sessions it carried (`cloudflared_tcp_total_sessions`, at its `--metrics` address) rises only for what came through the tunnel.
+
+```sh
+cd infra/edge
+wrangler deploy --dry-run -c wrangler.playground.jsonc      # lists env.ORIGIN as a VPC Service; uploads nothing
+wrangler tail -c wrangler.playground.jsonc --search "the tunnel to the server failed"   # in another terminal: a line is a fallback
+wrangler deploy -c wrangler.playground.jsonc
+curl -sS -o /dev/null -D - https://playground.meetaule.com/session/healthz   # 200, with Strict-Transport-Security
+curl -sS -o /dev/null -D - https://playground.meetaule.com/session/api/v1/me # the app's own way: 401 JSON, as before
+
+wrangler deploy --dry-run -c wrangler.admin.jsonc
+wrangler tail -c wrangler.admin.jsonc --search "the tunnel to the server failed"
+wrangler deploy -c wrangler.admin.jsonc
+curl -sS -o /dev/null -D - https://admin.meetaule.com/healthz                # 200
+```
+
+To go back, `wrangler rollback -c <file>` returns a Worker to its earlier version, which has no binding and uses `ORIGIN_URL`. The second step, once a week has passed with no fallback line, is not done here: take `ORIGIN_URL` from the two Workers, close ports 8090 and 8092 to Cloudflare's addresses and have both servers listen on loopback. The console must keep `ADMIN_EDGE_SECRET` then, although it will listen on loopback (`infra/server/README.md`).
 
 The shop and the brand site have their own Worker in the store's repository.
 
