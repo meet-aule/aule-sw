@@ -48,7 +48,7 @@ _SOLUTION_FORMAT = {
 _SPANISH_GLYPHS = {
     glyph.encode("utf-8").decode(encoding, errors="replace"): glyph
     for glyph in "¿¡áéíóúüñÁÉÍÓÚÜÑ"
-    for encoding in ("iso8859_2", "cp1250", "cp1251", "cp1252")
+    for encoding in ("iso8859_2", "iso8859_16", "cp1250", "cp1251", "cp1252")
     if "�" not in glyph.encode("utf-8").decode(encoding, errors="replace")
 }
 

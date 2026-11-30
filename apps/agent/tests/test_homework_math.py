@@ -120,9 +120,9 @@ async def test_conflicting_readings_cannot_mark_either_answer_wrong_or_right_on_
     assert checker.verify_homework.await_count == 2
 
 
-@pytest.mark.parametrize("encoding", ["iso8859_2", "cp1250", "cp1251", "cp1252"])
+@pytest.mark.parametrize("encoding", ["iso8859_2", "iso8859_16", "cp1250", "cp1251", "cp1252"])
 def test_spanish_hints_recover_their_original_accents(encoding):
-    hint = "¿Cuánto ganó Pilar después de un año?"
+    hint = "¿Cuánto ganó Pilar después de un año? ¿Qué número de pingüinos contó?"
     assert math._readable_hint(hint.encode().decode(encoding), "es") == hint
     assert math._readable_hint(hint, "es") == hint
 
