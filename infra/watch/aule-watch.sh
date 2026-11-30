@@ -147,15 +147,18 @@ restore_ok() {
 # machine is also the one that watches this server from outside, so a day
 # without a fetch is the one sign this server gets that it is off: from
 # 2026-11-29 it was, for 36 hours, and nobody was told. A fetch every 24 hours:
-# one younger than 26.
+# one younger than 26. The clock is read again, after the note: the fetch and
+# this watch start on the same minute, and a fetch that ends while the watch
+# runs is noted later than the time the watch began.
 fetch_ok() {
-  local stamp
+  local stamp current
   CHECK_DETAIL="no hay registro de ninguna descarga: falta $STATE_DIR/backup-fetch.ok"
   stamp=$(cat "$STATE_DIR/backup-fetch.ok") || return 1
+  current=$(date +%s)
   CHECK_DETAIL="el registro de la última descarga no es una hora válida"
-  [[ "$stamp" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$now" ] || return 1
-  CHECK_DETAIL="última descarga completa: $(watch_time "$stamp"), hace $(((now - stamp) / 3600)) h; umbral: 26 h"
-  [ $((now - stamp)) -lt $((26 * 3600)) ]
+  [[ "$stamp" =~ ^[1-9][0-9]{9}$ && "$current" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$current" ] || return 1
+  CHECK_DETAIL="última descarga completa: $(watch_time "$stamp"), hace $(((current - stamp) / 3600)) h; umbral: 26 h"
+  [ $((current - stamp)) -lt $((26 * 3600)) ]
 }
 
 mail() { # subject, body

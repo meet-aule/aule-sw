@@ -84,7 +84,14 @@ if command == "curl":
         out.write(json.dumps(delivery) + "\n")
     sys.exit(0 if settings["mail_ok"] else 22)
 elif command == "date":
-    if args == ["+%s"]:
+    if args == ["+%s"] and settings.get("clock"):
+        # The clock moves while the watch runs: one reading for each time it is
+        # asked, and the last one again after that.
+        asked_file = root / "clock-asked"
+        asked = int(asked_file.read_text()) + 1 if asked_file.exists() else 1
+        asked_file.write_text(str(asked))
+        print(settings["clock"][min(asked, len(settings["clock"])) - 1])
+    elif args == ["+%s"]:
         print(settings["now"])
     else:
         stamp = int(args[args.index("-d") + 1][1:]) if "-d" in args else settings["now"]
@@ -431,6 +438,18 @@ class WatchTests(unittest.TestCase):
             self.assertNotIn("apagado", recovery["body"])
             self.assertEqual(harness.run().returncode, 0)
             self.assertEqual(len(harness.deliveries()), 3)
+
+    def test_a_fetch_that_ends_while_the_watch_runs_is_not_taken_for_a_time_to_come(self) -> None:
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            # Both start on the same minute. The watch began at `now`; the fetch
+            # ended five seconds in, and the watch reads its time seven seconds in.
+            harness.settings["clock"] = [now, now + 7]
+            harness.fetched.write_text(f"{now + 5}\n")
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            self.assertFalse(harness.state.exists())
 
     def test_a_missing_or_unreadable_fetch_time_alerts(self) -> None:
         name = "servidor de casa (no descargó los respaldos en 26 h)"
