@@ -138,3 +138,76 @@ def test_a_soft_hyphen_lost_in_transit_is_recovered_inside_a_spanish_word():
         == "¿Cómo usarías ese porcentaje?"
     )
     assert math._readable_hint("El nombre es Ăsta.", "es") == "El nombre es Ăsta."
+
+
+MARBLES = "Tengo ocho canicas y regalé tres."
+GUESS = "Creo que me quedan seis canicas."
+CONFIRM = "¿Está bien mi respuesta?"
+RETRY = "Ahora me quedan cinco canicas porque ocho menos tres es cinco. ¿Mi respuesta es correcta?"
+
+
+@pytest.mark.parametrize(
+    "words,history,amount",
+    [
+        (f"{MARBLES} {GUESS} {CONFIRM}", [], "6"),
+        (GUESS, [MARBLES], "6"),
+        (CONFIRM, [MARBLES, GUESS], "6"),
+        (RETRY, [f"{MARBLES} {GUESS} {CONFIRM}"], "5"),
+        (RETRY, [MARBLES, GUESS, CONFIRM], "5"),
+        ("me quedan 6 canicas está bien", [MARBLES], "6"),
+    ],
+)
+def test_spoken_remainder_keeps_only_the_givens_and_requested_quantity(words, history, amount):
+    assert math.proposal(words, history) == math.Proposal(
+        MARBLES + " ¿Qué cantidad de canicas me queda?", amount
+    )
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "No creo que me quedan seis canicas.",
+        "Me quedan seis canicas.",
+        "Creo que me quedan seis o siete canicas. ¿Está bien?",
+        "Creo que me quedan seis lápices. ¿Está bien?",
+        "Me quedan seis días para mi cumpleaños.",
+    ],
+)
+def test_a_fact_negation_or_alternative_is_not_a_proposed_remainder(claim):
+    assert math.proposal(claim, [MARBLES]) is None
+
+
+async def test_voice_checks_the_remainder_before_speaking_and_accepts_the_retry(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from livekit.agents import ModelSettings
+    from test_tutor import ALLOW, ScriptedGates, Session, hear
+
+    from aule_agent.tutor import Tutor
+
+    checker = MagicMock(exercise=None)
+    checker.verify_homework = AsyncMock(side_effect=[False, True, True])
+    solve = AsyncMock(return_value=math.Solution("8-3", "5", "¿Cuántas regalaste?"))
+    monkeypatch.setattr(math, "solve", solve)
+    gates = ScriptedGates(ALLOW, ALLOW, ALLOW, ALLOW)
+    tutor = Tutor(language="es", gates=gates, checker=checker, homework_model=MagicMock())
+    for words, expected in [
+        (f"{MARBLES} {GUESS} {CONFIRM}", "Ese resultado no coincide."),
+        (RETRY, "Correcto."),
+    ]:
+        assert await hear(tutor, Session(), words)
+        chat = tutor.chat_ctx.copy()
+        chat.add_message(role="user", content=words)
+        await tutor.update_chat_ctx(chat)
+        said = "".join([part async for part in tutor.llm_node(chat, [], ModelSettings())])
+        assert said.startswith(expected)
+        assert gates.spoken_texts[-1] == said
+    assert [call.args[-1] for call in checker.verify_homework.await_args_list] == ["6", "5", "5"]
+    assert solve.await_count == 2
+
+
+def test_an_explicit_numeric_retry_still_refers_to_the_spoken_problem():
+    assert math.proposal("Mi respuesta es cinco.", [MARBLES, GUESS, CONFIRM]) == math.Proposal(
+        MARBLES + " ¿Qué cantidad de canicas me queda?", "5"
+    )
+    assert math.proposal(f"{MARBLES} Mi respuesta es cuatro. {GUESS}", []) is None
