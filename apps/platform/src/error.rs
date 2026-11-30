@@ -28,6 +28,10 @@ pub enum ApiError {
     /// about the caller, and worth another try in a few minutes.
     #[error("Aule is full right now; try again in a few minutes")]
     Full,
+    /// The child already has a session open (`plans::one_at_a_time`): theirs
+    /// to go on with or to end, not a failure of the service.
+    #[error("this child already has a session open: go on with it, or end it before starting another")]
+    SessionOpen,
     /// One client asked for more than it may in the time it has.
     #[error("{0}")]
     TooMany(&'static str),
@@ -50,6 +54,7 @@ impl ApiError {
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::PlanLimit(_) => (StatusCode::PAYMENT_REQUIRED, "plan_limit"),
             Self::Full => (StatusCode::SERVICE_UNAVAILABLE, "service_full"),
+            Self::SessionOpen => (StatusCode::CONFLICT, "session_open"),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }

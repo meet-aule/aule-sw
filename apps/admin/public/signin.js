@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 
 const WORDS = {
   bad_email: "Escribe un correo válido.",
-  bad_code: "El código tiene 6 números.",
+  bad_code: "El código tiene 12 letras y números, como en el correo.",
   wrong_code: "El código no es correcto o ya venció.",
   too_many: "Demasiados intentos. Espera unos minutos.",
   passkey_failed: "No pudimos confirmar esa passkey. Entra con tu correo.",
@@ -35,6 +35,15 @@ const LEAD_WITH_PASSKEY = "Entra con tu passkey o con un código que te enviamos
 const passkeys = typeof PublicKeyCredential === "function" && typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function";
 
 let email = "";
+
+// The team's code as the platform keeps it: twelve letters and digits with no
+// look-alikes (no 0, 1, I or O). Typed or pasted in either case, with the
+// hyphens the mail groups it by, with spaces, or with neither. Null for
+// anything else, which is not sent: it is no guess at a code.
+function teamCode(typed) {
+  const code = typed.replace(/[\s-]/g, "").toUpperCase();
+  return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code : null;
+}
 
 // The words for an error the console answered with; any other is a failure.
 const wordsFor = (error) => (Object.hasOwn(WORDS, error) ? WORDS[error] : WORDS.failed);
@@ -89,8 +98,8 @@ $("email-form").addEventListener("submit", async (event) => {
 
 $("code-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const code = $("code").value.trim();
-  if (!/^\d{6}$/.test(code)) return say(WORDS.bad_code);
+  const code = teamCode($("code").value);
+  if (!code) return say(WORDS.bad_code);
   busy($("code-form"), true);
   try {
     const { status, error } = await post("/api/signin/verify", { email, code });

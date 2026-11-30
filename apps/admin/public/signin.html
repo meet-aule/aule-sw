@@ -34,11 +34,13 @@
         <button type="submit" id="send">Enviar código</button>
       </form>
 
-      <!-- Step two: the six digits from the mail. -->
+      <!-- Step two: the code from the mail, twelve letters and digits in groups of four (K7QF-2MXP-9RTA).
+           What it looks like is said above the box, where a keyboard does not cover it. The box takes it
+           typed or pasted, with its hyphens or spaces or without, so it is longer than the code. -->
       <form id="code-form" class="signin-form" hidden novalidate>
-        <p class="message" id="sent" data-tone="info">Si es un correo del equipo, te enviamos un código. Vale 10 minutos.</p>
+        <p class="message" id="sent" data-tone="info">Si es un correo del equipo, te enviamos un código de 12 letras y números. Vale 10 minutos.</p>
         <label for="code">Código</label>
-        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
+        <input id="code" name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="32" aria-describedby="sent" required />
         <button type="submit" id="enter">Entrar</button>
         <button type="button" class="link" id="again">Usar otro correo</button>
       </form>

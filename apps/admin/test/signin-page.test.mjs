@@ -51,6 +51,34 @@ test("«Entrar con passkey» asks for the options, opens the browser's picker, s
   assert.equal(page.$("message").hidden, true);
 });
 
+test("the code from the mail is sent as the console keeps it, however it was typed, and what is not a team's code is not sent", async () => {
+  const answer = (path) =>
+    path === "/api/signin/start" ? { status: 202, body: { sent: true } } : path === "/api/signin/verify" ? { status: 200, body: { signed_in: true } } : { status: 404, body: { error: "not_found" } };
+  const page = await open("signin.html", "signin.js", { credentials: null, answer });
+  page.$("email").value = " ana@example.org ";
+  await page.$("email-form").fire("submit");
+  assert.equal(page.$("code-form").hidden, false);
+  const START = 'POST /api/signin/start {"email":"ana@example.org"}';
+  // A family's six digits, one character short, one too many, a look-alike, nothing: said, and not sent.
+  for (const typed of ["123456", "K7QF-2MXP-9RT", "K7QF-2MXP-9RTAB", "K7QF-2MXP-9RT0", "K7QF-2MXP-9RTI", ""]) {
+    page.$("code").value = typed;
+    await page.$("code-form").fire("submit");
+    assert.equal(page.$("message").textContent, "El código tiene 12 letras y números, como en el correo.", typed);
+    assert.equal(page.$("message").hidden, false, typed);
+  }
+  assert.deepEqual(asked(page), [START]);
+  // As the mail writes it, pasted with a space and a line end, in small letters, or run together.
+  const VERIFY = 'POST /api/signin/verify {"email":"ana@example.org","code":"K7QF2MXP9RTA"}';
+  for (const typed of ["K7QF-2MXP-9RTA", " k7qf 2mxp 9rta\n", "k7qf2mxp9rta"]) {
+    page.asked.length = 0;
+    page.moves.length = 0;
+    page.$("code").value = typed;
+    await page.$("code-form").fire("submit");
+    assert.deepEqual(asked(page), [VERIFY], typed);
+    assert.deepEqual(page.moves, ["/"], typed);
+  }
+});
+
 test("a cancelled picker, a browser that will not, a passkey the console refuses or cannot read, the limits and a failure each say so, and the button comes back", async () => {
   for (const [what, failure, finish, start, said] of [
     ["a cancel", new DOMException("cancelled", "NotAllowedError"), undefined, undefined, "No se completó el ingreso con passkey. Si no tienes una aquí, entra con tu correo."],

@@ -227,6 +227,39 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: DateTime<Utc>) -> 
 /// can be in the room, and a session not closed yet is stuck, not running.
 const OPEN_GRACE_MINUTES: i32 = 5;
 
+/// A child is in one session at a time: a new one for a child who still has
+/// one open is refused, with a code of its own for the page to word. It is
+/// the whole rule, and the family's follows from it: every open session is
+/// one child's, so a family holds no more places than it has children,
+/// whatever its day's number allows. Called with the child's row locked, in
+/// the transaction that writes the session's row, so of two requests at once
+/// for one child the second finds the first's. Open is what holds a place
+/// (`hold`): not ended, and not past its own length and the grace of its
+/// room's token, so a session that got stuck does not keep a child out. The
+/// operator's own sessions with a child's profile are not the child's, and
+/// the operator is not refused (`sessions::open_session`).
+pub async fn one_at_a_time(
+    db: &impl ConnectionTrait,
+    config: &crate::config::Config,
+    child_id: Uuid,
+) -> ApiResult<()> {
+    let open = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "select 1 as open_now from sessions
+             where child_id = $1 and audience = 'child' and status <> 'ended'
+               and created_at > now() - make_interval(mins => coalesce(limit_minutes, $2) + $3)
+             limit 1",
+            [
+                child_id.into(),
+                i32::try_from(config.session_minutes).unwrap_or(i32::MAX).into(),
+                OPEN_GRACE_MINUTES.into(),
+            ],
+        ))
+        .await?;
+    if open.is_some() { Err(ApiError::SessionOpen) } else { Ok(()) }
+}
+
 /// Holds a new session to the service's ceilings, in the transaction that
 /// writes its row: the family's day while access is free, then the sessions
 /// open at once. One lock makes the counts and the row one step, so of two

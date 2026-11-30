@@ -22,6 +22,19 @@ import { normalizedEmail } from "./team.ts";
 
 export type Reply = (response: ServerResponse, status: number, body: unknown, cookies?: string[]) => void;
 
+/**
+ * The team's code as the platform keeps it, from what was typed or pasted:
+ * twelve letters and digits with no look-alikes (no 0, 1, I or O), in either
+ * case, with or without the hyphens the mail groups it by, or spaces. Null
+ * for anything else: that is no guess at a code, so it is refused here and
+ * costs no try.
+ */
+export function teamCode(typed: unknown): string | null {
+  if (typeof typed !== "string" || typed.length > 64) return null;
+  const code = typed.replace(/[\s-]/g, "").toUpperCase();
+  return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code : null;
+}
+
 export type SignInParts = {
   team: ReadonlySet<string>;
   platform: Platform;
@@ -109,8 +122,8 @@ export function signInRoutes({ team, platform, sessions, limits, floorMs, reply,
   ): Promise<void> {
     const answer = floored(response, performance.now());
     const email = normalizedEmail(body.email);
-    const code = typeof body.code === "string" ? body.code.trim() : "";
-    if (!email || !/^\d{6}$/.test(code)) return reply(response, 400, { error: "bad_request" });
+    const code = teamCode(body.code);
+    if (!email || !code) return reply(response, 400, { error: "bad_request" });
     // The try counts before the platform is asked, so tries sent together
     // cannot all get past the limit; a success takes them back.
     const pair = pairKey(email, client);

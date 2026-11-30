@@ -246,7 +246,8 @@ pub async fn open_session(
     // Where the engine starts, when it is not where the child's sessions left it.
     start_at: Option<engine::Kept>,
     progressive_board: bool,
-    // Whether the session is held to the service's ceilings (`plans::hold`):
+    // Whether the session is held to one a child at a time
+    // (`plans::one_at_a_time`) and to the service's ceilings (`plans::hold`):
     // a family's and a device's are, the operator's own is not.
     held: bool,
 ) -> ApiResult<Value> {
@@ -272,6 +273,10 @@ pub async fn open_session(
             let consent = current_consent(&txn, child.id).await?;
             if !consent["voice"] {
                 return Err(ApiError::Forbidden("the guardian has not consented to voice sessions"));
+            }
+            // With the child's row locked: a child is in one session at a time.
+            if held {
+                crate::plans::one_at_a_time(&txn, &state.config, child.id).await?;
             }
             (consent["transcripts"], consent["memory"])
         }
