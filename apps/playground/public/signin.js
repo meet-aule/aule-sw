@@ -434,9 +434,6 @@ $("email-start").addEventListener("submit", startEmail);
 const codeInput = $("email-code");
 const boxes = [...document.querySelectorAll(".digit-boxes span")];
 let verifying = false;
-// The line under the title carries an address, which has no spaces: a long one
-// breaks where the line ends instead of widening the page past a phone's edge.
-$("code-help").style.overflowWrap = "anywhere";
 
 // The boxes mirror the field: a digit in each, and the copper border on the
 // next one to fill while the field has the focus (Dígito/Base · Foco).

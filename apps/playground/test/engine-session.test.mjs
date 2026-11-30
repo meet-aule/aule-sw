@@ -115,6 +115,8 @@ function cardPage() {
     return elements.get(id);
   };
   const drawn = [];
+  // How many times what scrolls was brought back to its top (D30).
+  const toTheTop = { count: 0 };
   const constant = (name) => {
     const found = app.match(new RegExp(`\\nconst ${name} = [^\\n]*;`))?.[0];
     assert.ok(found, name);
@@ -130,6 +132,7 @@ function cardPage() {
     function showStage() {}
     function updateBoardPlayback() {}
     function showInk() {}
+    function showFromTheTop() { toTheTop.count += 1; }
     function draw(visual) {
       drawn.push(visual);
       $("board").hidden = false;
@@ -143,7 +146,7 @@ function cardPage() {
       say: (text) => aulePosed(\`words:\${plain(text)}\`),
       resumed: () => { trustCard = true; },
     })`,
-    { $, drawn },
+    { $, drawn, toTheTop },
   );
   return {
     ...page,
@@ -153,6 +156,7 @@ function cardPage() {
       return JSON.parse(JSON.stringify(drawn));
     },
     statement: () => ($("card").hidden ? null : $("card-statement").textContent),
+    toTheTop,
   };
 }
 
@@ -211,6 +215,21 @@ test("the engine's next exercise is not on the card until Aule poses it, and the
   assert.equal(page.$("card-title").textContent, PIZZA.title);
   assert.equal(page.$("answer").hidden, false);
   assert.deepEqual(page.drawn, [], "the card's words are not written on the board as well");
+});
+
+test("a new exercise brings what scrolls back to its top, and the same one put up again does not (D30)", async () => {
+  const page = cardPage();
+  page.showCard(PIZZA);
+  assert.equal(page.toTheTop.count, 0, "nothing moves for an exercise Aule has not posed");
+  await page.show(PIZZA_SHOWN);
+  assert.equal(page.toTheTop.count, 1);
+  // The engine's next step of the same exercise (its title changed): the student is where they read it.
+  page.showCard({ ...PIZZA, title: "Inténtalo otra vez" });
+  assert.equal(page.statement(), PIZZA.statement);
+  assert.equal(page.toTheTop.count, 1);
+  page.showCard(CAKE);
+  page.say(CAKE.statement);
+  assert.equal(page.toTheTop.count, 2);
 });
 
 test("an exercise Aule showed before the page asked the engine is on the card as soon as the engine says it", async () => {
