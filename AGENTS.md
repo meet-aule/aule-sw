@@ -111,6 +111,24 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
   page unless a maintainer says so. Do not rewrite history or force a push to a
   shared branch, and do not change GitHub, DNS or server settings on your own.
 
+## Browser UI changes
+
+For changes to the Playground, public docs or admin UI, consult
+[Modern Web Guidance 1.0](https://github.com/GoogleChrome/modern-web-guidance/tree/v1.0.0/skills/modern-web-guidance/guides)
+for the browser interaction being changed. Search using generic terms, then read the matching guide.
+For example, from the repository root:
+
+```sh
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.0 search "close modal dialog"
+DISABLE_TELEMETRY=1 npx --yes modern-web-guidance@1.0.0 retrieve dialog
+```
+
+Check the guide's browser support and exercise any fallback that users rely on. For a
+visible change, capture the affected screen with synthetic data at 375, 768, 1024, 1280
+and 1440 CSS pixels. Have a reviewer who did not implement the change inspect all five
+captures for clipping, overflow and controls that become hard to use. Include the guide,
+browser results and visual review in the PR.
+
 ## Where things are
 
 | To change | Look at |
