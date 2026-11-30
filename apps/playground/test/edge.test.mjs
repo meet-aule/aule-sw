@@ -3,17 +3,14 @@
 // link's ?src= reaches the page. The mobile API has a dedicated origin.
 // Other requests lose the analytics cookies shared by the brand site and shop.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-
-// A Worker has no package of its own, so each is loaded from its source as a module.
-async function load(file) {
-  const source = await readFile(new URL(`../../../infra/edge/src/${file}`, import.meta.url), "utf8");
-  return (await import(`data:text/javascript,${encodeURIComponent(source)}`)).default;
-}
-const playground = await load("playground.js");
-const livekit = await load("livekit.js");
-const admin = await load("admin.js");
+import { pathToFileURL } from "node:url";
+import admin from "../../../infra/edge/src/admin.js";
+import livekit from "../../../infra/edge/src/livekit.js";
+import playground from "../../../infra/edge/src/playground.js";
 
 test("the bare address opens the session page with its query, on the same site", async () => {
   for (const [address, location] of [
@@ -35,6 +32,53 @@ test("the guide goes to the web origin with its query", async (t) => {
   });
   await playground.fetch(new Request("https://playground.meetaule.com/guia?src=cesar"), { ORIGIN_URL: "http://origin.invalid:8090" });
   assert.deepEqual(asked, ["http://origin.invalid:8090/guia?src=cesar"]);
+});
+
+test("the session launch uses the configured regional speech hint and strips caller hints", async (t) => {
+  const asked = forwarded(t);
+  const launch = "/session/api/session";
+  for (const [country, method, path, expected] of [
+    ["PE", "POST", launch, "es-419"],
+    ["MX", "POST", "/session//api/session?src=sample", "es-419"],
+    ["PR", "POST", launch, "es-419"],
+    ["ES", "POST", launch, null],
+    ["BR", "POST", launch, null],
+    ["XX", "POST", launch, null],
+    [undefined, "POST", launch, null],
+    ["PE", "GET", launch, null],
+    ["PE", "POST", "/session/api/session/resume", null],
+    ["PE", "POST", "/session/api/student", null],
+    ["PE", "POST", "/other/api/session", null],
+  ]) {
+    const request = new Request(`https://playground.meetaule.com${path}`, {
+      method, headers: { "x-aule-speech-locale": "caller", "cf-ipcountry": "PE" },
+    });
+    if (country !== undefined) Object.defineProperty(request, "cf", { value: { country } });
+    await playground.fetch(request, { ORIGIN_URL: "http://origin.invalid:8090" });
+    assert.equal(asked.at(-1).headers.get("x-aule-speech-locale"), expected, `${method} ${path} from ${country}`);
+  }
+});
+
+test("adding a second locale to the configuration routes its session launches", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "aule-edge-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const src = join(root, "infra/edge/src");
+  const speech = join(root, "contracts/speech");
+  await mkdir(src, { recursive: true });
+  await mkdir(speech, { recursive: true });
+  const workerFile = join(src, "playground.mjs");
+  await copyFile(new URL("../../../infra/edge/src/playground.js", import.meta.url), workerFile);
+  await writeFile(join(speech, "deepgram-regions.json"), JSON.stringify({ "es-419": ["PE"], "en-GB": ["GB"] }));
+  const { default: worker } = await import(pathToFileURL(workerFile));
+  const asked = forwarded(t);
+  for (const [country, expected] of [["GB", "en-GB"], ["PE", "es-419"], ["MX", null]]) {
+    const request = new Request("https://playground.meetaule.com/session/api/session", {
+      method: "POST", headers: { "x-aule-speech-locale": "caller" },
+    });
+    Object.defineProperty(request, "cf", { value: { country } });
+    await worker.fetch(request, { ORIGIN_URL: "http://origin.invalid:8090" });
+    assert.equal(asked.at(-1).headers.get("x-aule-speech-locale"), expected, country);
+  }
 });
 
 const MOBILE_ENV = {
@@ -74,6 +118,7 @@ test("the mobile API carries its bearer and body over the protected origin with 
         "content-type": "application/json",
         cookie: "origin-cookie=value",
         "x-aule-mobile-origin": "caller",
+        "x-aule-speech-locale": "es-419",
         "x-forwarded-host": "untrusted.example.test",
       },
       body,

@@ -336,7 +336,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | Variable | Meaning |
 |---|---|
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The LiveKit server |
-| `AULE_STT` | `assemblyai`, `deepgram` or `openai` |
+| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. |
 | `AULE_TTS` | `cartesia`, `elevenlabs`, `inworld` or `openai` |
 | `ANTHROPIC_API_KEY` | The language model is Claude |
 | `ASSEMBLYAI_API_KEY`, `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY`, `ELEVEN_API_KEY`, `INWORLD_API_KEY`, `OPENAI_API_KEY` | Only for the providers chosen above |

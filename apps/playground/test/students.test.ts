@@ -155,10 +155,10 @@ beforeEach(() => {
 });
 
 const COOKIE = `aule_guardian=${TOKEN}`;
-const post = (path: string, body: unknown, cookie: string | null = COOKIE) =>
+const post = (path: string, body: unknown, cookie: string | null = COOKIE, extraHeaders: Record<string, string> = {}) =>
   fetch(`${base}/api/${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
+    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}), ...extraHeaders },
     body: JSON.stringify(body),
   });
 const PROFILE = {
@@ -491,10 +491,13 @@ test("a session carries what the family said it is for, and nothing when they sa
   assert.equal((await post("session", { student_id: LIAM, objective: { kind: "play" } })).status, 400);
   assert.equal(seen.length, 0, "a session is not asked for with an objective that is not one");
 
-  await post("session", { student_id: LIAM, language: "es", objective });
-  assert.deepEqual(seen.at(-1)?.body, { audience: "child", progressive_board: true, language: "es", child_id: LIAM, objective });
+  await post("session", { student_id: LIAM, language: "es", objective }, COOKIE, { "X-Aule-Speech-Locale": "es-419" });
+  assert.deepEqual(seen.at(-1)?.body, {
+    audience: "child", progressive_board: true, language: "es", speech_locale: "es-419", child_id: LIAM, objective,
+  });
 
-  await post("session", { student_id: LIAM, language: "es" });
+  // Only the edge supplies the recognition hint.
+  await post("session", { student_id: LIAM, language: "es", speech_locale: "es-419" });
   assert.deepEqual(seen.at(-1)?.body, { audience: "child", progressive_board: true, language: "es", child_id: LIAM });
 });
 

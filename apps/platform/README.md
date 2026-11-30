@@ -102,6 +102,14 @@ family that already exists keeps the one it came with.
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
 
+`POST /v1/sessions` accepts an optional `speech_locale` for speech recognition, such as
+`en-GB` or `es-419`. Use two lowercase ASCII letters for the language, a hyphen, and
+two uppercase ASCII letters or three ASCII digits for the region. A malformed tag returns 400.
+The platform forwards a hint when its language matches the session's teaching language,
+which comes from the request, the child's profile, or the default `es`, in that order.
+The agent decides whether its recognizer supports the hint. The session record keeps
+only the teaching language (`es` or `en`).
+
 ### Devices
 
 | Route | Caller | What it does |

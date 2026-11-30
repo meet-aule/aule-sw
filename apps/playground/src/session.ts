@@ -225,10 +225,19 @@ export function supervisorView(settings: Settings, sessionId: string): Promise<u
   return platform(settings, `/v1/sessions/${encodeURIComponent(sessionId)}/supervisor`);
 }
 
-export async function createSession(settings: Settings, language: Language): Promise<Session> {
+export type SessionLanguages = { language: Language; speech_locale?: string };
+
+export function sessionLanguages(language: Language, edgeHint: unknown): SessionLanguages {
+  if (typeof edgeHint === "string" && /^([a-z]{2})-(?:[A-Z]{2}|[0-9]{3})$/.exec(edgeHint)?.[1] === language) {
+    return { language, speech_locale: edgeHint };
+  }
+  return { language };
+}
+
+export async function createSession(settings: Settings, languages: SessionLanguages): Promise<Session> {
   if (settings.platform) {
     // The platform creates the session, so the supervisor plans and follows it.
-    const body = { audience: "operator", language, child_id: settings.platform.childId ?? undefined };
+    const body = { audience: "operator", ...languages, child_id: settings.platform.childId ?? undefined };
     return (await platform(settings, "/v1/sessions", body)) as Session;
   }
   const id = randomBytes(9).toString("base64url");
@@ -261,7 +270,7 @@ export async function createSession(settings: Settings, language: Language): Pro
     agents: [
       new RoomAgentDispatch({
         agentName: settings.agentName,
-        metadata: JSON.stringify({ audience: "operator", language }),
+        metadata: JSON.stringify({ audience: "operator", ...languages }),
       }),
     ],
   });
