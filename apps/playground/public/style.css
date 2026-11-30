@@ -2589,9 +2589,10 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
    the stage and what is done under it on the left, the talk on the right. The page's
    order puts the clock and «Terminar» last, so a Tab never reaches «Terminar» before
    the talk button; the grid draws them in the top bar, on the title's row.
-   The session is the screen's height and never scrolls: under the top bar its body
-   takes the rest, the conversation scrolls in its own box, and an exercise card in its
-   own when it is taller than its room. The stage is always seen whole (D30). */
+   The session is the screen's height: the bar, the lines under it and the talk button
+   stay where they are, and the conversation scrolls in its own box. What does not fit
+   scrolls as one page between them, the whole of it on one column and the stage's
+   column on two; an exercise card is never cut inside a box of its own (D30). */
 .screen[data-screen="session"] {
   /* Aule's face on the stage; 52 px in the band when a drawing or the camera takes it. On a
      phone under 780 px tall it is smaller, so the stage, the talk and the conversation's
@@ -2683,9 +2684,9 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   min-height: 0;
 }
 
-/* One column: the stage, what is under it and the talk are one column of parts, which share
-   its height (the two boxes that hold them in two columns lay nothing out here), so none of
-   them runs over another. Two columns below. */
+/* One column: the stage, what is under it and the talk are one column of parts (the two
+   boxes that hold them in two columns lay nothing out here), so none of them runs over
+   another. Two columns below. */
 .session-main {
   display: flex;
   flex: 1 1 0;
@@ -2704,13 +2705,13 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   flex: none;
 }
 
-/* Short of room, the stage gives up its own first (its share of the shrinking is twenty
-   times its size's), down to what Aule's face needs, or a drawing with the band under it;
-   then an exercise card taller than what is left scrolls in its own box. The camera, while
-   the child aims it, gives up nothing. */
+/* Short of room, the stage gives up its own first, down to a small face with its line
+   (the face follows the stage's height, below), or a drawing with the band under it; then
+   the column scrolls. The camera, while the child aims it, gives up nothing. An exercise
+   card is always whole: its question, its boxes and «Responder» are never cut. */
 .work > .stage {
   flex: 0 20 auto;
-  min-height: min(var(--stage), calc(var(--face) + 72px));
+  min-height: min(var(--stage), 136px);
 }
 
 .work > .stage[data-shows="drawing"] {
@@ -2722,9 +2723,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 }
 
 .work > .card {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  flex: none;
 }
 
 /* The stage (web-only, D30): Aule's face, large, with one line under it; or what Aule
@@ -2742,9 +2741,10 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 }
 
 .stage .tutor {
-  display: grid;
-  align-content: center;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
   min-height: 0;
   padding: 12px;
@@ -2752,6 +2752,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 
 /* «Tu turno», «Te escucho», «Pensando…», «Hablando»: Inter 600, 24 px (19 on a phone). */
 .tile-state {
+  flex: none;
   font: 600 calc(24px * var(--k)) / 1.3 var(--sans);
   text-align: center;
 }
@@ -2762,6 +2763,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 
 /* The dot, where Aule's face cannot be drawn. */
 .orb {
+  flex: none;
   width: 64px;
   height: 64px;
   border: 2px solid var(--device-ink);
@@ -2803,11 +2805,14 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   }
 }
 
-/* Aule's face, in place of the dot when the browser can draw it. */
+/* Aule's face, in place of the dot when the browser can draw it: as large as --face where
+   the stage has the room, and as large as the stage leaves where it has less. */
 .mascot {
   display: none;
-  width: var(--face);
+  flex: 0 1 auto;
+  aspect-ratio: 1;
   height: var(--face);
+  min-height: 0;
 }
 
 .tutor.has-mascot .mascot {
@@ -2875,9 +2880,8 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 
 .stage[data-shows="drawing"] .tutor,
 .stage[data-shows="camera"] .tutor {
-  display: flex;
+  flex-direction: row;
   grid-row: 2;
-  align-items: center;
   justify-content: flex-start;
   gap: 10px;
   padding: 4px 12px 6px;
@@ -2886,6 +2890,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 
 .stage[data-shows="drawing"] .mascot,
 .stage[data-shows="camera"] .mascot {
+  flex: none;
   width: 52px;
   height: 52px;
 }
@@ -3443,7 +3448,10 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   .type { margin: 0 6px 6px; }
 }
 
-/* Two columns: each takes the body's whole height, the conversation its column's rest. */
+/* Two columns: each takes the body's whole height, the conversation its column's rest.
+   When the stage at its smallest, what is under it and a whole card are taller than the
+   screen leaves, their column scrolls as one, beside a talk that stays; its edges leave
+   room for a focus ring, which a box that scrolls would cut. */
 @media (min-width: 901px), (min-width: 560px) and (max-width: 900px) and (max-height: 639px) {
   .session-main {
     display: grid;
@@ -3458,6 +3466,16 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
     gap: 12px;
     min-width: 0;
     min-height: 0;
+  }
+
+  .work {
+    margin: -6px -8px;
+    padding: 6px 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 8px;
+    scrollbar-width: thin;
+    scrollbar-color: #c5b6a1 transparent;
   }
 
   .talking #transcript {
@@ -3528,11 +3546,20 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   .screen[data-screen="session"]:has(.camera-aim:not(:empty)) {
     --aim-room: 16px;
   }
+
+  /* The card waits while the child aims (below), and the camera may give up some of its own. */
+  .work > .stage[data-shows="camera"] {
+    flex-shrink: 20;
+    min-height: min(var(--stage), 180px);
+  }
 }
 
-/* One column: the parts of the session share the screen's height and the conversation
-   scrolls in its own box; A16's lines take room from the stage. With held turns the talk
-   button stays at the bottom of the screen, under the thumb, and the session ends above it. */
+/* One column: under the bar and its lines, the stage, what is under it, the exercise and
+   the conversation are one page, which scrolls between them and the talk button when the
+   screen is shorter than they are. Where it is not, the conversation takes what is left,
+   and Aule's face what the conversation leaves; neither goes under what it needs to be
+   read, and nothing is shrunk further for a card to fit. With held turns the talk button
+   stays at the bottom of the screen, under the thumb, and the page ends above it. */
 @media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
   .screen[data-screen="session"]:has(.session-intro:not(:empty)) {
     --face: clamp(64px, min(calc(42vh - 140px), calc(100vh - 560px)), 180px);
@@ -3542,10 +3569,8 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
     --stage: clamp(200px, calc(42vh - 64px), 400px);
   }
 
-  /* Both of A16's lines (D35): the stage takes what they, the bar, «Mostrar mi tarea», the
-     conversation's newest line and the coach's shelf leave, so all of it fits on a small phone
-     too (375 × 548, a small iPhone with Safari's bars). A drawing or the camera may take more
-     (below). */
+  /* Both of A16's lines (D35): the stage's most is what they, the bar, «Mostrar mi tarea»
+     and the coach's shelf leave on a tall phone. */
   .screen[data-screen="session"]:has(#session-parent:not(:empty)) {
     --face: clamp(64px, calc(100vh - 600px), 170px);
   }
@@ -3554,26 +3579,68 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
     --stage: clamp(140px, calc(100vh - 404px), 380px);
   }
 
-  /* A drawing and an exercise card together on a phone under 724 px tall: the exercise has
-     the room, and the conversation's newest line waits; under 680 px the drawing is smaller. */
-  .screen[data-screen="session"]:has(#card:not([hidden])):has(.stage[data-shows="drawing"]) .talking #transcript {
-    min-height: clamp(0px, calc(100vh - 724px), 64px);
+  /* The page that scrolls. Its edges leave room for a focus ring, which a box that
+     scrolls would cut. */
+  .session-main {
+    margin: -6px -8px;
+    padding: 6px 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 8px;
+    scrollbar-width: thin;
+    scrollbar-color: #c5b6a1 transparent;
   }
 
+  /* Aule's face: a small one at least, and up to --stage of what the screen has left. */
+  .work > .stage {
+    flex: 20 0 136px;
+    height: auto;
+    min-height: 0;
+    max-height: var(--stage);
+  }
+
+  /* A drawing takes the stage at the screen's full width, at 800 × 480's shape with the
+     band under it (D30), so its words and its parts are as large as the width allows; on
+     a wide, short screen, up to a third of its height. It is not made smaller for what
+     comes after it: the page scrolls. */
   .work > .stage[data-shows="drawing"] {
-    min-height: min(var(--stage), clamp(140px, calc(100vh - 480px), 200px));
-  }
-
-  /* A drawing takes the stage at the screen's full width, with the band under it (D30):
-     its words are as large as the width allows. */
-  .stage[data-shows="drawing"] {
-    height: max(var(--stage), calc((100vw - 36px) * 0.6 + 68px));
+    flex: none;
+    height: min(calc((100vw - 36px) * 0.6 + 68px), max(240px, 36vh));
+    max-height: none;
   }
 
   /* The camera takes what the screen leaves above «Listo» and the shelf (D31), up to a
-     square at the full width: an upright frame and a wide one both show whole. */
-  .stage[data-shows="camera"] {
-    height: max(var(--stage), min(calc(100vw + 32px), calc(100vh - 318px), 560px));
+     square at the full width: an upright frame and a wide one both show whole. An engine's
+     route over it and the board's controls under it take their rows from it, so «Listo» is
+     on the same screen as all of what the camera sees. */
+  .screen[data-screen="session"]:has(#route:not([hidden])) {
+    --route-room: 33px;
+  }
+
+  .screen[data-screen="session"]:has(#board-controls:not([hidden])) {
+    --controls-room: 60px;
+  }
+
+  .work > .stage[data-shows="camera"] {
+    flex: none;
+    height: clamp(180px, min(calc(100vw + 32px), calc(100vh - 318px - var(--route-room, 0px) - var(--controls-room, 0px))), 560px);
+    max-height: none;
+  }
+
+  /* The conversation: room for Aule's latest line and the answers under it, and whatever
+     the screen has left. At its end the page scrolls on, not only its own box. */
+  .session-chat {
+    flex: 1 0 240px;
+    min-height: 0;
+  }
+
+  /* With an exercise up the page scrolls anyway: at its end the conversation is taller. */
+  .screen[data-screen="session"]:has(#card:not([hidden])) .session-chat {
+    flex-basis: clamp(240px, 45vh, 420px);
+  }
+
+  .talking #transcript {
+    overscroll-behavior: auto;
   }
 
   main.push-to-talk .screen[data-screen="session"] {
@@ -3622,21 +3689,13 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   main.push-to-talk.coached .screen[data-screen="session"]::after {
     height: calc(max(12px, env(safe-area-inset-bottom)) + 148px);
   }
-
-  /* What the keyboard reaches, and «Listo» as the camera opens, scroll to above the shelf. */
-  html[data-screen="session"]:has(main.push-to-talk) {
-    scroll-padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 108px);
-  }
-
-  html[data-screen="session"]:has(main.push-to-talk.coached) {
-    scroll-padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 156px);
-  }
 }
 
-/* Under 901 px, A16's lines step aside while a drawing or the camera takes the stage, or an
-   exercise card the room under it, so each has the room, and come back with Aule's face. Out
-   of sight only: the first is a status, and stays where a screen reader reads it. */
-@media (max-width: 900px) {
+/* Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or
+   the camera takes the stage, or an exercise card the room under it, so each has the room,
+   and come back with Aule's face. Out of sight only: the first is a status, and stays where a
+   screen reader reads it. */
+@media (max-width: 900px), (max-height: 900px) {
   .screen[data-screen="session"]:has(#card:not([hidden])) .session-intro:not(:empty),
   .screen[data-screen="session"]:has(.stage:not([data-shows="face"])) .session-intro:not(:empty) {
     position: absolute;
@@ -3661,11 +3720,6 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
     min-height: 0;
   }
 
-  .work > .stage[data-shows="camera"] {
-    flex-shrink: 20;
-    min-height: min(var(--stage), 180px);
-  }
-
   .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] {
     height: auto;
     min-height: 0;
@@ -3673,14 +3727,14 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   }
 
   .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] .tutor {
-    display: flex;
-    align-items: center;
+    flex-direction: row;
     justify-content: flex-start;
     gap: 10px;
     padding: 4px 12px 6px;
   }
 
   .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] .mascot {
+    flex: none;
     width: 52px;
     height: 52px;
   }
@@ -3693,6 +3747,30 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] .tile-state {
     font-size: 17px;
     text-align: left;
+  }
+}
+
+/* Two columns on a screen up to 900 px tall: the card's two boxes share a row, and «Responder»
+   one with the line beside it, so the question, its answer and the drawing over them are on
+   one screen where a laptop has the room. */
+@media (min-width: 901px) and (max-height: 900px) {
+  .card form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    column-gap: 16px;
+  }
+
+  .card form > * {
+    grid-column: 1 / -1;
+  }
+
+  .card form:has(#explanation-line:not([hidden])) > :is(#answer-line, #explanation-line),
+  .card form > :is(#answer-send, #answer-send + .note) {
+    grid-column: auto;
+  }
+
+  .card form > #answer-send + .note {
+    align-self: center;
   }
 }
 
@@ -4255,6 +4333,11 @@ html[data-screen="session-end"] .site-footer a:first-child {
   .board-controls #board-live { order: 2; margin-inline-start: auto; }
   #board-focus[open] { width: 100vw; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 }
+/* On a phone under 375 px its buttons are narrower, so the row does not wrap into two. */
+@media (max-width: 374px) {
+  .board-controls :is(button, select) { min-width: 34px; padding-inline: 2px; }
+  .board-controls select { width: 46px; }
+}
 .board-controls :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .board:has(#board-narration:not([hidden])) { grid-template-rows: minmax(0, 1fr) auto; }
 #board-narration {
@@ -4295,7 +4378,8 @@ html[data-screen="session-end"] .site-footer a:first-child {
   .board-note-picture svg { width: 100%; height: 112mm; }
   .board-notes p { white-space: pre-line; overflow-wrap: anywhere; }
 }
-/* Keep the board, writing and voice controls within reach on short portrait phones. */
+/* A short phone held upright: the bar, the gaps and the talk button are smaller, so the page
+   between them has more of the screen. The button keeps a finger's height. */
 @media (max-width: 559px) and (max-height: 700px) {
   .screen[data-screen="session"] {
     gap: 4px;
@@ -4303,15 +4387,8 @@ html[data-screen="session-end"] .site-footer a:first-child {
   }
   .session-title { min-height: 44px; }
   .session-body, .session-main { gap: 4px; }
-  .session-main { overflow-y: auto; }
-  .work > .stage[data-shows="drawing"] {
-    height: clamp(158px, 31dvh, 208px);
-    min-height: 144px;
-  }
-  .work > .stage[data-shows="camera"] {
-    height: min(32dvh, 208px);
-    min-height: 125px;
-  }
+  /* The page that scrolls starts under the line over it, clear of its words. */
+  .session-main { margin-block: 0 -4px; padding-block: 0 4px; }
   .camera-aim { font-size: 15px; line-height: 1.25; }
   .session-actions .ink-button.send, .session-actions .ink-link {
     min-height: 44px;
@@ -4327,21 +4404,33 @@ html[data-screen="session-end"] .site-footer a:first-child {
     width: 32px; height: 32px;
   }
   .board figcaption { padding: 2px 6px; }
-  .session-chat { min-height: 180px; }
-  main.push-to-talk .screen[data-screen="session"],
-  main.push-to-talk.coached .screen[data-screen="session"] {
-    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  /* The camera's room, with this screen's smaller bar, rows and button. */
+  .screen[data-screen="session"]:has(#route:not([hidden])) { --route-room: 29px; }
+  .screen[data-screen="session"]:has(#board-controls:not([hidden])) { --controls-room: 52px; }
+  .work > .stage[data-shows="camera"] {
+    height: clamp(180px, min(calc(100vw + 32px), calc(100vh - 240px - var(--route-room, 0px) - var(--controls-room, 0px))), 560px);
   }
-  main.push-to-talk .screen[data-screen="session"]::after { content: none; }
-  main.push-to-talk .talk, main.push-to-talk .talk-coach:not(:empty) {
-    position: static;
-    margin: 0;
+  main.push-to-talk .screen[data-screen="session"] { padding-bottom: 84px; }
+  main.push-to-talk .screen[data-screen="session"]::after {
+    height: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
   }
-  main.push-to-talk .talk { position: relative; inset: auto; order: 2; min-height: 48px; padding: 4px 10px; font-size: 16px; }
+  main.push-to-talk .talk {
+    right: 10px;
+    left: 10px;
+    min-height: 48px;
+    padding: 4px 10px;
+    font-size: 16px;
+  }
   main.push-to-talk .talk-coach:not(:empty) {
-    order: 1;
+    right: 10px;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 54px);
+    left: 10px;
     padding: 3px 8px;
     font-size: 14px;
+  }
+  main.push-to-talk.coached .screen[data-screen="session"] { padding-bottom: 118px; }
+  main.push-to-talk.coached .screen[data-screen="session"]::after {
+    height: calc(max(12px, env(safe-area-inset-bottom)) + 102px);
   }
 }
 
