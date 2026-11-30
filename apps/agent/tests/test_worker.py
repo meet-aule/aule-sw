@@ -76,6 +76,18 @@ def test_session_languages(metadata, default, stt, expected):
     )
 
 
+def test_session_languages_reads_new_locale_from_contract(tmp_path, monkeypatch):
+    speech = tmp_path / "speech"
+    speech.mkdir()
+    (speech / "deepgram-regions.json").write_text('{"en-GB":["GB"]}', encoding="utf-8")
+    monkeypatch.setenv("AULE_CONTRACTS_DIR", str(tmp_path))
+
+    english = '{"language":"en","speech_locale":"en-GB"}'
+    spanish = '{"language":"es","speech_locale":"es-419"}'
+    assert worker.session_languages(english, SETTINGS) == ("en", "en-GB")
+    assert worker.session_languages(spanish, SETTINGS) == ("es", "es")
+
+
 class Context:
     """Stands in for LiveKit's job context and records what is done with it."""
 

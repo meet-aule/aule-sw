@@ -30,6 +30,7 @@ from . import board, choices, observability, visuals
 from ._version import __version__
 from .camera import Camera
 from .config import LANGUAGES, ConfigError, Settings, build_commit
+from .events import contracts_dir
 from .homework import HomeworkReader
 from .logs import keep_personal_fields_out
 from .observability import Observability
@@ -59,12 +60,15 @@ def session_languages(dispatch_metadata: str, settings: Settings) -> tuple[str, 
     language = metadata.get("language") if isinstance(metadata, dict) else None
     if language not in LANGUAGES:
         return settings.language, settings.language
-    if (
-        language == "es"
-        and settings.stt == "deepgram"
-        and metadata.get("speech_locale") == "es-419"
-    ):
-        return language, "es-419"
+    locale = metadata.get("speech_locale")
+    if settings.stt == "deepgram" and isinstance(locale, str) and locale.startswith(f"{language}-"):
+        path = contracts_dir() / "speech" / "deepgram-regions.json"
+        try:
+            regions = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return language, language
+        if isinstance(regions, dict) and locale in regions:
+            return language, locale
     return language, language
 
 

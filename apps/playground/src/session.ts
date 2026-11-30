@@ -225,10 +225,13 @@ export function supervisorView(settings: Settings, sessionId: string): Promise<u
   return platform(settings, `/v1/sessions/${encodeURIComponent(sessionId)}/supervisor`);
 }
 
-export type SessionLanguages = { language: Language; speech_locale?: "es-419" };
+export type SessionLanguages = { language: Language; speech_locale?: string };
 
 export function sessionLanguages(language: Language, edgeHint: unknown): SessionLanguages {
-  return language === "es" && edgeHint === "es-419" ? { language, speech_locale: "es-419" } : { language };
+  if (typeof edgeHint === "string" && /^([a-z]{2})-(?:[A-Z]{2}|[0-9]{3})$/.exec(edgeHint)?.[1] === language) {
+    return { language, speech_locale: edgeHint };
+  }
+  return { language };
 }
 
 export async function createSession(settings: Settings, languages: SessionLanguages): Promise<Session> {

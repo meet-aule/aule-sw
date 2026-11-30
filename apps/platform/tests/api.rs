@@ -700,7 +700,7 @@ async fn no_session_without_consent_for_voice(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
-async fn a_speech_locale_only_reaches_the_agent_for_a_spanish_session(pool: PgPool) {
+async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_language(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -711,6 +711,9 @@ async fn a_speech_locale_only_reaches_the_agent_for_a_spanish_session(pool: PgPo
     );
     for (mut body, language, locale) in [
         (json!({ "language": "es", "speech_locale": "es-419" }), "es", Some("es-419")),
+        (json!({ "speech_locale": "en-GB" }), "en", Some("en-GB")),
+        (json!({ "language": "es", "speech_locale": "es-PE" }), "es", Some("es-PE")),
+        (json!({ "language": "es", "speech_locale": "en-GB" }), "es", None),
         (json!({ "speech_locale": "es-419" }), "en", None),
         (json!({ "language": "es" }), "es", None),
     ] {
@@ -726,11 +729,24 @@ async fn a_speech_locale_only_reaches_the_agent_for_a_spanish_session(pool: PgPo
         let (status, saved) = app.admin(Method::GET, &path, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(saved["language"], language);
+        assert!(saved.get("speech_locale").is_none());
     }
-    for invalid in [json!("es-XX"), json!({"es-419": null})] {
+    let created = app.count("select count(*) from sessions").await;
+    for invalid in [
+        json!("en"),
+        json!("en-gb"),
+        json!("EN-GB"),
+        json!("eng-GB"),
+        json!("es-42"),
+        json!("es-4199"),
+        json!("en-GB-extra"),
+        json!("en-Ü"),
+        json!({"es-419": null}),
+    ] {
         let body = json!({ "audience": "operator", "speech_locale": invalid });
         assert_eq!(app.admin(Method::POST, "/v1/sessions", Some(body)).await.0, StatusCode::BAD_REQUEST);
     }
+    assert_eq!(app.count("select count(*) from sessions").await, created);
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]

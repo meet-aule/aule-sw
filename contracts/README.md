@@ -8,7 +8,14 @@ events/                one schema per event type and version, for the envelope's
 examples/              one valid example per event type, used by the tests of both sides
 visuals/               what the tutor shows on a screen: one schema and an example per kind
 choices/               answers the student can tap under the tutor's question, with examples
+speech/                regional Deepgram recognition locales and the countries that suggest them
 ```
+
+The [Deepgram regions file](speech/deepgram-regions.json) maps each supported
+regional recognition locale to its uppercase ISO 3166-1 alpha-2 country codes.
+List each country once. The playground Worker uses this mapping for session
+launches. A session uses the suggested locale only when its base language
+matches the student's session language.
 
 ## Rules
 

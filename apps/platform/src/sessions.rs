@@ -163,6 +163,22 @@ impl ObjectiveInput {
     }
 }
 
+fn speech_locale_for<'a>(locale: Option<&'a str>, language: &str) -> ApiResult<Option<&'a str>> {
+    let Some(locale) = locale else { return Ok(None) };
+    if let Some((base, region)) = locale.split_once('-')
+        && base.len() == 2
+        && base.bytes().all(|c| c.is_ascii_lowercase())
+        && match region.len() {
+            2 => region.bytes().all(|c| c.is_ascii_uppercase()),
+            3 => region.bytes().all(|c| c.is_ascii_digit()),
+            _ => false,
+        }
+    {
+        return Ok((base == language).then_some(locale));
+    }
+    Err(ApiError::bad_request("speech_locale must match xx-XX or xx-999 using ASCII letters and digits"))
+}
+
 pub async fn create_session(
     caller: Caller,
     State(state): State<AppState>,
@@ -229,9 +245,9 @@ pub async fn open_session(
     start_at: Option<engine::Kept>,
     progressive_board: bool,
 ) -> ApiResult<Value> {
-    if speech_locale.as_deref().is_some_and(|locale| locale != "es-419") {
-        return Err(ApiError::bad_request("speech_locale must be es-419"));
-    }
+    let language =
+        language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
+    let speech_locale = speech_locale_for(speech_locale.as_deref(), &language)?;
     let livekit = state.config.livekit.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
     let rooms = state.rooms.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
 
@@ -256,8 +272,6 @@ pub async fn open_session(
         }
         None => (false, false),
     };
-    let language =
-        language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
     // Asked for, and able to: a child, and an objective the engine's bank covers.
     let runs_engine = engine && child.is_some() && engine::goal(objective.as_ref(), &language).is_some();
     // The minute of the day where the family lives, for the engine's night (PAU-07).
@@ -323,7 +337,7 @@ pub async fn open_session(
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],
     });
-    if let Some(locale) = speech_locale.filter(|_| language == "es") {
+    if let Some(locale) = speech_locale {
         dispatch_metadata["speech_locale"] = json!(locale);
     }
     let opened = rooms
