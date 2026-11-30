@@ -110,7 +110,7 @@ These are requirements, not goals. Code that breaks one does not get merged.
 
 1. **Two gates on every child turn, and both fail closed.**
    - Content moderation checks what the child said before the tutor answers and what the tutor is about to say before it is spoken. The tutor's words are filtered. A child's words are not: of all that can be found in them, only a child who may be hurting themselves or telling of abuse gets a caring reply first, with the family told, and everything else reaches the tutor.
-   - A physical-safety check ([TypeSafe](https://typesafe.ai) Jev) decides whether the child is describing or planning something that needs a nearby adult: heat, electricity, sharp objects, chemicals, medicines, choking, falls.
+   - A physical-safety check ([TypeSafe](https://typesafe.ai) Jev) decides whether the child is describing or planning something that needs a nearby adult: heat, electricity, sharp objects, chemicals, medicines, choking, falls. A turn it would stop is read once more by the second reader, because it takes a child who is hit for a child in danger of their own doing: a child telling that someone harms them hears the caring reply instead, and the flag carries a category of its own. The reading chooses the reply; it never lets a turn through.
    - If either gate cannot answer in time, the child hears a fixed safe reply. An unchecked answer is never spoken.
 2. **A child's session does not start without both gates configured and working.**
 3. **Events and logs never carry a child's words, audio, transcripts or model scores.** Safety flags carry fixed categories only.
