@@ -291,7 +291,7 @@ Events are written to an outbox in the same transaction as the change they descr
 | `safety.flagged.v1` | A safety gate stopped a turn in a child's session |
 | `session.reviewed.v1` | The supervisor finished reviewing a child's session |
 
-The platform consumes its own events to write notices: a summary after each reviewed session, and one short, fixed-text note per session when a gate that listens to the child answered with support or asked for an adult. A new notice is also emailed and announced with a push. The push carries fixed text and the notice's id, never the child's name or what happened, because a locked phone shows it to whoever holds it.
+The platform consumes its own events to write notices: a summary after each reviewed session, and a short, fixed-text note when a gate that listens to the child answered with support or asked for an adult: one per session for each of the two, so a risky activity and a child who may need their guardian are both told, however many flags there were of each. A flag with the category `harm_disclosure` (a child telling that someone hits, hurts, threatens or frightens them) leaves no note, whatever the gate did, because the guardian may be that person; it is kept in `session_flags` and published like any other, for the team. That rule is `UNTOLD` in [`notices.rs`](src/notices.rs), decided on the owner's behalf on 2026-11-30, and that list is where it changes. A new notice is also emailed and announced with a push. The push carries fixed text and the notice's id, never the child's name or what happened, because a locked phone shows it to whoever holds it.
 
 With `AULE_EVENTS_WEBHOOK_URL` set, each event is also posted there as a CloudEvent with `X-Aule-Signature: sha256=<HMAC of the body>`.
 
@@ -367,6 +367,21 @@ exercise. Historical, imported, guardian-reported and supervisor-inferred rows k
 empty. The snapshot adds no words from a student. To revert past 0029, stop the platform and
 worker, back up these fields, drop the four new columns on `attempts` and remove migration 29
 from `_sqlx_migrations` in one transaction before starting the previous images.
+
+Migration 0030 adds `notices.topic`: what a notice is about within its kind. A safety
+note has what the gate did (`support`, `adult_help`); the other kinds leave it empty.
+The unique key of a notice becomes session, kind and topic, where it was session and
+kind, so a session keeps one note for each. The notes written before get their topic
+from their fixed titles. The file is written by hand from the entity: the command
+above writes no removal, and the old unique key had to go. To revert past 0030, stop
+the platform and worker, and in one transaction delete all but the oldest `attention`
+notice of each session (`delete from notices n using notices o where n.kind =
+'attention' and o.kind = 'attention' and o.session_id = n.session_id and
+(o.created_at, o.id) < (n.created_at, n.id)`), `alter table notices drop constraint
+notices_session_id_kind_topic_key`, `alter table notices add constraint
+notices_session_id_kind_key unique (session_id, kind)`, `alter table notices drop
+column topic` and `delete from _sqlx_migrations where version = 30`, before starting
+the previous images.
 
 The server only runs the files in `migrations/` (never a schema sync), and a
 file already applied is never edited.

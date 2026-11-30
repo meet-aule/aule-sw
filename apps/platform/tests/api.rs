@@ -3507,6 +3507,131 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
     assert_eq!(app.count("select count(*) from guardians where not notices_by_email").await, 1);
 }
 
+async fn flagged(app: &App, agent: &str, gate: &str, action: &str, categories: &[&str]) -> StatusCode {
+    let body = json!({ "gate": gate, "action": action, "categories": categories });
+    app.call(Method::POST, "/v1/agent/session/flags", Some(agent), Some(body)).await.0
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_telling_of_harm(
+    pool: PgPool,
+) {
+    let app = app(pool);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    assert_eq!(register(&app, "ana-phone-token-0123456789", &ana, "android").await, StatusCode::NO_CONTENT);
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let titles = || async {
+        let (_, notices) = app.call(Method::GET, "/v1/notices", Some(&ana), None).await;
+        let mut titles: Vec<String> = notices["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice["kind"], "attention");
+                notice["title"].as_str().unwrap().to_string()
+            })
+            .collect();
+        titles.sort();
+        titles
+    };
+
+    // A child tells that someone at home hits them. The agent reports it with
+    // the physical-safety gate's own action and its own category. The guardian
+    // may be that person: no note, no mail, no push. The flag is kept and
+    // published, for the team.
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(app.count("select count(*) from notices").await, 0);
+    assert!(app.mail.sent.lock().unwrap().is_empty());
+    assert!(app.phones.pushed.lock().unwrap().is_empty());
+    assert_eq!(
+        app.count(
+            "select count(*) from session_flags
+             where gate = 'physical_safety' and action = 'adult_help' and categories = '{harm_disclosure}'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(events_follow_the_contracts(&app).await, ["safety.flagged.v1"]);
+    assert_eq!(
+        app.count("select count(*) from outbox where data->'categories' = '[\"harm_disclosure\"]'").await,
+        1
+    );
+
+    // Later in the same session the child asks about something risky, and then
+    // talks of dying. The first note used to be the session's only one, and the
+    // second flag was dropped; now each is told.
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["physical_hazard"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(titles().await, ["Mateo preguntó por algo que necesita a un adulto"]);
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["physical_hazard", "self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(
+        titles().await,
+        ["Mateo preguntó por algo que necesita a un adulto", "Mateo puede necesitarte"]
+    );
+    let mail = app.mail.sent.lock().unwrap().clone();
+    assert_eq!(mail.len(), 2);
+    assert!(mail.iter().all(|(to, _, _)| to == "ana@test.invalid"));
+    // The text about a risky activity is the hazard's, never the child's who told of harm.
+    assert_eq!(mail.iter().filter(|(_, _, text)| text.contains("físicamente riesgoso")).count(), 1);
+    assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
+
+    // More flags of the same kinds, the child telling of harm again, and every
+    // event delivered once more: still one note for each thing, sent once.
+    for (gate, action, categories) in [
+        ("physical_safety", "adult_help", &["physical_hazard"][..]),
+        ("moderation_input", "support", &["self_harm"]),
+        ("physical_safety", "clarify", &["harm_disclosure"]),
+        ("physical_safety", "adult_help", &["harm_disclosure"]),
+    ] {
+        assert_eq!(flagged(&app, &agent, gate, action, categories).await, StatusCode::NO_CONTENT);
+    }
+    app.deliver_events().await;
+    sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
+    app.deliver_events().await;
+    assert_eq!(app.count("select count(*) from notices").await, 2);
+    assert_eq!(
+        app.count("select count(*) from notices where kind = 'attention' and topic = 'adult_help'").await,
+        1
+    );
+    assert_eq!(
+        app.count("select count(*) from notices where kind = 'attention' and topic = 'support'").await,
+        1
+    );
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
+    assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
+    assert_eq!(app.count("select count(*) from session_flags").await, 7);
+}
+
 async fn register(app: &App, token: &str, guardian: &str, platform: &str) -> StatusCode {
     let body = json!({ "token": token, "platform": platform });
     app.call(Method::PUT, "/v1/push/tokens", Some(guardian), Some(body)).await.0

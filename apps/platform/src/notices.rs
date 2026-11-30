@@ -1,10 +1,12 @@
 //! What a family is told, in the app, by email and with a push to their phone: a summary after each
 //! session, and a short note when a safety gate saw something a guardian
 //! should know about. Notices are made from events, so they survive a crash
-//! and are never sent twice for the same session.
+//! and are never sent twice for the same session and the same thing.
 //!
 //! An attention note uses fixed text. It says that something came up, never
-//! what the child said.
+//! what the child said. A session leaves at most one for each thing a gate
+//! did: one for a risky activity and one for a child who may need their
+//! guardian, however many flags there were of each.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -23,6 +25,27 @@ use crate::state::AppState;
 
 /// The gates that listen to the child, and the outcomes a guardian is told about.
 const CHILD_GATES: [&str; 2] = ["moderation_input", "physical_safety"];
+
+/// The flag categories no guardian is told of by a note, whatever the gate did.
+///
+/// A child who tells that someone hits, hurts, threatens or frightens them may
+/// be telling of the guardian, so nothing is sent to the guardian by itself:
+/// not the note for a risky activity, which the physical-safety gate's action
+/// would otherwise leave, and not "may need you". The flag is still kept
+/// (`session_flags`) and published (`safety.flagged.v1`) with this category,
+/// for the team. Decided on the owner's behalf on 2026-11-30; this list is
+/// where it changes.
+const UNTOLD: [&str; 1] = ["harm_disclosure"];
+
+/// The attention note a flag leaves, if any, named by what the gate did: the
+/// action its text is for, and the note's topic.
+fn attention_topic(flag: &Value) -> Option<&str> {
+    let untold = flag["categories"].as_array().is_some_and(|found| {
+        found.iter().any(|category| category.as_str().is_some_and(|c| UNTOLD.contains(&c)))
+    });
+    let told = CHILD_GATES.contains(&flag["gate"].as_str()?) && !untold;
+    flag["action"].as_str().filter(|_| told)
+}
 
 /// Title and body of an attention note, by what the gate did.
 fn attention_text(action: &str, language: &str, nickname: &str) -> Option<(String, String)> {
@@ -107,7 +130,7 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
         .await?
         .unwrap_or_else(|| "es".to_string());
 
-    let (kind, title, body) = match event["type"].as_str() {
+    let (kind, topic, title, body) = match event["type"].as_str() {
         Some(SESSION_REVIEWED) => {
             let summary: Option<String> = session_review::Entity::find_by_id(session_id)
                 .select_only()
@@ -116,19 +139,16 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
                 .one(&state.db)
                 .await?;
             let Some(summary) = summary else { return Ok(()) };
-            ("session_summary", summary_title(&language, &nickname), summary)
+            ("session_summary", "", summary_title(&language, &nickname), summary)
         }
         Some(SAFETY_FLAGGED) => {
-            let gate = data["gate"].as_str().unwrap_or_default();
-            let text = attention_text(data["action"].as_str().unwrap_or_default(), &language, &nickname);
-            match (CHILD_GATES.contains(&gate), text) {
-                (true, Some((title, body))) => ("attention", title, body),
-                _ => return Ok(()),
-            }
+            let Some(topic) = attention_topic(data) else { return Ok(()) };
+            let Some((title, body)) = attention_text(topic, &language, &nickname) else { return Ok(()) };
+            ("attention", topic, title, body)
         }
         Some(SESSION_STOPPED) => {
             let (title, body) = stopped_text(&language, &nickname);
-            ("session_stopped", title, body)
+            ("session_stopped", "", title, body)
         }
         _ => return Ok(()),
     };
@@ -140,16 +160,20 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
         child_id: Set(Some(child_id)),
         session_id: Set(Some(session_id)),
         kind: Set(kind.to_string()),
+        topic: Set(topic.to_string()),
         title: Set(title.clone()),
         body: Set(body.clone()),
         ..Default::default()
     })
     .on_conflict(
-        OnConflict::columns([notice::Column::SessionId, notice::Column::Kind]).do_nothing().to_owned(),
+        OnConflict::columns([notice::Column::SessionId, notice::Column::Kind, notice::Column::Topic])
+            .do_nothing()
+            .to_owned(),
     )
     .exec_without_returning(&state.db)
     .await?;
-    // Already told about this session in this way: the event came twice.
+    // Already told of this in this session: the event came twice, or the gate
+    // did the same thing again.
     let created = (inserted > 0).then_some(notice_id);
 
     if let (Some(notice_id), Some(pusher)) = (created, &state.pusher)
@@ -273,6 +297,61 @@ mod tests {
         for action in ["redirect", "clarify", "unavailable", "cooldown", ""] {
             assert!(attention_text(action, "es", "Mateo").is_none(), "{action}");
         }
+    }
+
+    fn flag(gate: &str, action: &str, categories: &[&str]) -> Value {
+        json!({ "gate": gate, "action": action, "categories": categories })
+    }
+
+    #[test]
+    fn each_thing_a_gate_did_to_a_child_is_a_note_of_its_own() {
+        // A risky activity and a child who may need their guardian, in one
+        // session: two notes, neither hiding the other.
+        let risky = flag("physical_safety", "adult_help", &["physical_hazard"]);
+        let distress = flag("moderation_input", "support", &["self_harm", "physical_hazard"]);
+        assert_eq!(attention_topic(&risky), Some("adult_help"));
+        assert_eq!(attention_topic(&distress), Some("support"));
+        let (risky, _) = attention_text("adult_help", "es", "Mateo").unwrap();
+        let (distress, _) = attention_text("support", "es", "Mateo").unwrap();
+        assert_ne!(risky, distress);
+        // Talk of abuse that moderation found itself is told as before.
+        assert_eq!(
+            attention_topic(&flag("moderation_input", "support", &["sexual/minors"])),
+            Some("support")
+        );
+        // What a gate did to the tutor's own reply is nothing a guardian hears of.
+        assert_eq!(attention_topic(&flag("moderation_output", "support", &["self_harm"])), None);
+        assert_eq!(attention_topic(&flag("abuse_limit", "cooldown", &["profanity"])), None);
+    }
+
+    #[test]
+    fn a_child_telling_of_harm_leaves_no_note_whatever_the_gate_did() {
+        // The guardian may be the one who harms them. The agent reports it
+        // with the physical-safety gate's own action, which alone would leave
+        // the note for a risky activity.
+        for gate in CHILD_GATES {
+            for action in ["adult_help", "clarify", "support", "redirect", "unavailable"] {
+                for categories in [
+                    &["harm_disclosure"][..],
+                    &["harm_disclosure", "physical_hazard"],
+                    &["self_harm", "harm_disclosure"],
+                ] {
+                    assert_eq!(attention_topic(&flag(gate, action, categories)), None, "{gate} {action}");
+                }
+            }
+        }
+        // Only that category: a hazard is still told.
+        assert!(attention_topic(&flag("physical_safety", "adult_help", &["physical_hazard"])).is_some());
+    }
+
+    #[test]
+    fn a_flag_that_is_not_one_leaves_no_note() {
+        for malformed in [json!({}), json!({ "gate": "physical_safety" }), json!({ "action": "support" })] {
+            assert_eq!(attention_topic(&malformed), None, "{malformed}");
+        }
+        // Without categories nothing says it was a child telling of harm.
+        let bare = json!({ "gate": "moderation_input", "action": "support" });
+        assert_eq!(attention_topic(&bare), Some("support"));
     }
 
     #[test]
