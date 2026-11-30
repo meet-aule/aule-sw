@@ -23,23 +23,32 @@ export type Session = {
 
 export class PlatformError extends Error {
   readonly status: number;
-  constructor(message: string, status = 502) {
+  /** The platform's own name for the error ("service_full", "plan_limit"), when it gave one. */
+  readonly code: string | null;
+  /** How many seconds the platform said to wait (Retry-After), when it said. */
+  readonly retryAfter: number | null;
+  constructor(message: string, status = 502, code: string | null = null, retryAfter: number | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
 // `token` is a signed-in guardian's; without one the call is the team's own.
+// `more`: a header of the playground's own for the platform, beside those every call carries.
 export async function platform(
   settings: Settings,
   path: string,
   body?: unknown,
   token?: string,
   method?: "DELETE" | "PUT",
+  more: Record<string, string> = {},
 ): Promise<unknown> {
   const response = await fetch(`${settings.platform!.url}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
+      ...more,
       Authorization: `Bearer ${token ?? settings.platform!.adminToken}`,
       // Which build of the page asks, for the platform's side of a problem.
       "User-Agent": userAgent(settings.commit),
@@ -48,9 +57,15 @@ export async function platform(
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
-  const answer = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+  const answer = (await response.json().catch(() => ({}))) as { error?: { code?: unknown; message?: string } };
   if (!response.ok) {
-    throw new PlatformError(answer.error?.message ?? `the platform answered ${response.status}`, response.status);
+    const wait = response.headers.get("retry-after");
+    throw new PlatformError(
+      answer.error?.message ?? `the platform answered ${response.status}`,
+      response.status,
+      typeof answer.error?.code === "string" ? answer.error.code : null,
+      wait !== null && /^\d{1,5}$/.test(wait) ? Number(wait) : null,
+    );
   }
   return answer;
 }
@@ -103,9 +118,13 @@ export async function readPlan(settings: Settings, token: string): Promise<Plan>
 /**
  * Asks the platform to email a sign-in code, written in `language`: the one the
  * page shows. It answers the same whether or not the address has an account.
+ * `client` names who asks (access.ts clientName), so the platform can hold one
+ * client to its hour's codes whatever addresses it writes; it reads that name
+ * only beside the operator's token, which this call carries. With null the
+ * request is limited by its address alone.
  */
-export async function emailCode(settings: Settings, email: string, language: Language): Promise<void> {
-  await platform(settings, "/v1/auth/start", { email, language });
+export async function emailCode(settings: Settings, email: string, language: Language, client: string | null = null): Promise<void> {
+  await platform(settings, "/v1/auth/start", { email, language }, undefined, undefined, client ? { "X-Aule-Client": client } : {});
 }
 
 /**

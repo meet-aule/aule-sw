@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
@@ -12,12 +12,25 @@ const TEAM_TOKEN = "fe".repeat(32);
 const STUDENT = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const FAMILY = "01a1f5f4-ede7-7028-a524-9d8e2f36b92d";
 
+// What the platform stand-in answers to a session asked for: by default a plan
+// with nothing left this week.
+type Refusal = { status: number; body: unknown; headers?: Record<string, string> };
+const WEEK_USED: Refusal = { status: 402, body: { error: { code: "plan_limit", message: "week_used" } } };
+// As the platform says it (error.rs): every place is taken.
+const FULL: Refusal = {
+  status: 503,
+  body: { error: { code: "service_full", message: "Aule is full right now; try again in a few minutes" } },
+  headers: { "Retry-After": "120" },
+};
+let sessions: Refusal = WEEK_USED;
+let asked = 0;
+
 // Stands in for the platform: one family on a plan with nothing left this
 // week, and one team member.
 const platform = createServer((request, response) => {
   const path = request.url ?? "";
-  const answer = (status: number, value: unknown) => {
-    response.writeHead(status, { "Content-Type": "application/json" });
+  const answer = (status: number, value: unknown, more: Record<string, string> = {}) => {
+    response.writeHead(status, { "Content-Type": "application/json", ...more });
     response.end(JSON.stringify(value));
   };
   const auth = request.headers.authorization;
@@ -28,7 +41,10 @@ const platform = createServer((request, response) => {
   if (path === "/v1/me/plan") {
     return answer(200, { plan: "granted", ends_at: "2026-12-20T00:00:00Z", used: 3, allowed: 3, left: 0, period: "week", team });
   }
-  if (path === "/v1/sessions") return answer(402, { error: { code: "plan_limit", message: "week_used" } });
+  if (path === "/v1/sessions") {
+    asked += 1;
+    return answer(sessions.status, sessions.body, sessions.headers);
+  }
   answer(404, { error: { message: "no such path" } });
 });
 
@@ -45,6 +61,10 @@ before(async () => {
 after(() => {
   server.close();
   platform.close();
+});
+beforeEach(() => {
+  sessions = WEEK_USED;
+  asked = 0;
 });
 
 const as = (token: string) => ({ Cookie: `aule_guardian=${token}` });
@@ -74,4 +94,79 @@ test("a session the plan has no room for says which limit", async () => {
 
   assert.equal(response.status, 402);
   assert.deepEqual(await response.json(), { error: "plan_limit", reason: "week_used" });
+});
+
+test("a family's day used up under free access is passed on as the plan's other limits are", async () => {
+  sessions = { status: 402, body: { error: { code: "plan_limit", message: "free_day_used" } } };
+  const response = await post("session", { student_id: STUDENT, language: "es" }, FAMILY_TOKEN);
+  assert.equal(response.status, 402);
+  assert.deepEqual(await response.json(), { error: "plan_limit", reason: "free_day_used" });
+});
+
+test("a full service is said as that, with how long to wait, and not as a platform that failed", async (t) => {
+  // A server of its own, with room in its day for every request here: a start the platform fails still counts.
+  const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
+  const roomy = createPlayground(readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin", PLAYGROUND_DAILY_SESSIONS: "100" }));
+  await new Promise<void>((resolve) => roomy.listen(0, "127.0.0.1", resolve));
+  t.after(() => roomy.close());
+  const post = (path: string, body: unknown, token: string) =>
+    fetch(`http://127.0.0.1:${(roomy.address() as AddressInfo).port}/playground/api/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...as(token) },
+      body: JSON.stringify(body),
+    });
+  sessions = FULL;
+  const response = await post("session", { student_id: STUDENT, language: "es" }, FAMILY_TOKEN);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("retry-after"), "120");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.match(response.headers.get("content-type") ?? "", /^application\/json/);
+  // The page's own error, with none of the platform's words.
+  assert.equal(await response.text(), '{"error":"service_full"}');
+  assert.equal(response.headers.get("set-cookie"), null, "no session, so no ticket to carry it on");
+
+  // The wait is the platform's to say; with none said, two minutes.
+  sessions = { ...FULL, headers: { "Retry-After": "45" } };
+  assert.equal((await post("session", { student_id: STUDENT, language: "es" }, FAMILY_TOKEN)).headers.get("retry-after"), "45");
+  for (const unsaid of [undefined, { "Retry-After": "soon" }, { "Retry-After": "-5" }]) {
+    sessions = { ...FULL, headers: unsaid };
+    assert.equal((await post("session", { student_id: STUDENT, language: "es" }, FAMILY_TOKEN)).headers.get("retry-after"), "120");
+  }
+
+  // Any other 503 of the platform's, and a 503 with no code, is still the platform failing.
+  for (const body of [{ error: { code: "unavailable", message: "sign-in needs mail to be configured" } }, { error: { message: "service_full" } }, {}]) {
+    sessions = { status: 503, body, headers: { "Retry-After": "120" } };
+    const failed = await post("session", { student_id: STUDENT, language: "es" }, FAMILY_TOKEN);
+    assert.equal(failed.status, 502, JSON.stringify(body));
+    assert.equal((await failed.json()).error, "platform");
+    assert.equal(failed.headers.get("retry-after"), null);
+  }
+});
+
+test("a start refused because the service is full does not cost the family one of its day's sessions", async () => {
+  // Without free access the page counts a family's sessions a day itself: here, one.
+  const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
+  const counting = createPlayground(readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin", PLAYGROUND_DAILY_SESSIONS: "1" }));
+  await new Promise<void>((resolve) => counting.listen(0, "127.0.0.1", resolve));
+  const start = () =>
+    fetch(`http://127.0.0.1:${(counting.address() as AddressInfo).port}/playground/api/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...as(FAMILY_TOKEN) },
+      body: JSON.stringify({ student_id: STUDENT, language: "es" }),
+    });
+  try {
+    sessions = FULL;
+    // However many times it tries while the service is full: more than the day allows, and more than it gives back.
+    for (let attempt = 0; attempt < 5; attempt += 1) assert.equal((await start()).status, 503, `attempt ${attempt + 1}`);
+    // A few minutes later there is room: the same request starts the day's one session.
+    sessions = { status: 201, body: { session_id: "01a1f5f4-ede7-7028-a524-9d8e2f36b9aa", serverUrl: "wss://x", token: "jwt", room: "r", agentName: "aule-tutor", expiresInSeconds: 600 } };
+    const started = await start();
+    assert.equal(started.status, 200, await started.clone().text());
+    assert.equal(asked, 6);
+    // And that one counts: the day has no other.
+    const again = await start();
+    assert.deepEqual([again.status, await again.json()], [429, { error: "daily_limit" }]);
+  } finally {
+    counting.close();
+  }
 });
