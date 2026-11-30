@@ -266,7 +266,7 @@ followed by a noun it may count, and every number said in words. An answer in a
 sentence of its own ("Estoy haciendo 25 + 3 × 2. Me salió 56.") still waits for
 the tutor to pose that exercise, as before, and the open exercise's own answer
 stays with the platform, which counts the try and says nothing of right or
-wrong in a probe.
+wrong in a probe. A problem the student brought is the exception (below).
 
 When every number of a turn was verified and all were right, a reply that
 refuses it is not said: the child hears a fixed line that says the result back
@@ -281,11 +281,39 @@ earlier operation: it may have been a wrong answer to the tutor's question. The
 log says a reply was replaced, never what the model wrote. A turn with a wrong
 step, or with anything code did not read, is the model's to word.
 
-Two limits belong to the platform. A problem the tutor does register with
-`pose_exercise` is a diagnostic probe there for the first two exercises of a
-session ("do not say if the answer is right"), so a child's own homework posed
-that way still gets no verdict. And the review that writes the parent's summary
-and the memories reads only what was said, not what was verified.
+### What the platform is told of the student's own work
+
+The first two exercises of a session on a skill are diagnostic probes on the
+platform ("do not say if the answer is right"), which withheld the verdict on
+homework the tutor registered. So a pose says when the problem is the
+student's own (`brought` in `POST /v1/agent/session/exercises`), and the
+platform then tells right from wrong and gives the learner model nothing.
+Code decides it from the last twelve messages (`claims.brought`), not the
+model: the student wrote the operation before the tutor did; one line of
+theirs has all its numbers before one of the tutor's has (a story); every
+number in it comes from their own arithmetic; or it shares a number with an
+operation they wrote first, which makes it a step of their problem that the
+tutor asks. An exercise the tutor made up and the student only said again is
+none of these. Two things code cannot tell stay probes: a problem the tutor
+reads from the camera, and one told with its numbers in words.
+
+While a brought problem is open it is still the student's own work: what a
+turn states is verified as above, its result included, and when the turn
+gives that result among other things the platform is told it, so that it
+counts the try and closes the exercise when it is right. For a wrong one the
+model also reads what the platform says to do. A turn that is only the answer
+goes to the platform as any answer does.
+
+What code verified of a turn goes to the platform with that turn (`verified`
+on the child's turn in `POST /v1/agent/session/turns`, `claims.reported`): the
+operation, the number the student gave and whether it is right, at most eight,
+none longer than the platform takes. The review that writes the parent's
+summary and the memories reads these above the tutor's words. They are the
+facts of the student's own arithmetic and what the homework verifier found
+for a proposed answer, whose verdict is therefore worked out before the turn
+joins the conversation and not while its reply is said. A check the model
+makes itself during its reply comes too late to go with the turn, and an
+answer the platform's own checker judged is already known there.
 
 The policy's one rule on analogies ([prompts.py](src/aule_agent/prompts.py))
 keeps the exercise's operations, their order and each number in its role: when

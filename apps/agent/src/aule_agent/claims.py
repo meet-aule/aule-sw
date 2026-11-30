@@ -31,6 +31,11 @@ from . import answers
 # lone number is shown to be the result of.
 MAX_FACTS = 6
 MAX_MATCHES = 2
+# What the platform takes with a child's turn (``sessions.rs``): beyond these
+# it refuses the whole report, so a fact that does not fit is left out here.
+MAX_REPORTED = 8
+MAX_REPORTED_EXPRESSION_CHARS = 120
+MAX_REPORTED_SAID_CHARS = 40
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,8 @@ _ITEM = re.compile(
     re.IGNORECASE,
 )
 _PIECE = re.compile(rf"{_NUMBER}|{_WORD_SIGN}|\S", re.IGNORECASE)
+_NUMBERS = re.compile(_NUMBER)
+_NUMBER_ALONE = re.compile(r"-?(?:\d+/\d+|\d+(?:[.,]\d+)?)")
 # What stands between an operation and the result given for it, and nothing
 # else: "=", "es", "son", "me da", "me sale". A sentence between them ("Estoy
 # haciendo 25 + 3 × 2. Me salió 56") is not this: that turn waits for its
@@ -387,3 +394,61 @@ def confirmation(facts: Sequence[Fact], language: str) -> str:
     if language == "en":
         return f"Yes, that is right: {spoken(fact.expression)} is {spoken(fact.said)}."
     return f"Sí, está bien: {spoken(fact.expression)} es {spoken(fact.said)}."
+
+
+def reported(facts: Sequence[Fact]) -> list[dict[str, object]]:
+    """The facts as the platform takes them with the learner's turn, for the
+    review that writes the family's summary: an operation, the number they
+    gave for it and whether it is right. One side of a chain of operations
+    is no number, and is left out with anything too long."""
+    return [
+        {"expression": fact.expression, "said": fact.said, "right": fact.right}
+        for fact in facts
+        if _NUMBER_ALONE.fullmatch(fact.said)
+        and len(fact.said) <= MAX_REPORTED_SAID_CHARS
+        and 0 < len(fact.expression) <= MAX_REPORTED_EXPRESSION_CHARS
+    ][:MAX_REPORTED]
+
+
+def _numbers(text: str) -> set[Fraction]:
+    values = (answers.value("".join(number.split())) for number in _NUMBERS.findall(text))
+    return {value for value in values if value is not None}
+
+
+def brought(expression: str, said: Sequence[tuple[bool, str]], language: str) -> bool:
+    """Whether an operation the tutor is about to pose belongs to a problem
+    the learner brought. ``said`` is the recent conversation in order: whether
+    the learner said it, and what was said, posed or put on the screen.
+
+    It does when the learner wrote it before the tutor did; when one line of
+    theirs has all its numbers before one of the tutor's has (a story); when
+    every number in it is one of their own arithmetic (the operations they
+    wrote and the results they gave); or when it shares a number with an
+    operation they wrote first: a step of their problem that the tutor asks.
+    An exercise the tutor made up and they only said again is none of these.
+
+    The platform says whether an answer to a brought problem is right, where
+    the first exercises on a skill only find the level."""
+    found = _ITEM.fullmatch(re.sub(r"[\s=?]+$", "", expression.strip()))
+    if found is None or found["operation"] is None:
+        return False
+    posed = _item(found)
+    numbers = _numbers(posed.key)
+    first: dict[str, bool] = {}
+    story: bool | None = None
+    theirs_all: set[Fraction] = set()
+    for theirs, words in said:
+        operations = [item for item in _read(words, language).items if item.operation]
+        for item in operations:
+            first.setdefault(item.key, theirs)
+        told = _numbers(words)
+        if story is None and len(numbers) > 1 and numbers <= told:
+            story = theirs
+        # Their own arithmetic, not an exercise of the tutor's said again.
+        if theirs and operations and all(first[item.key] for item in operations):
+            theirs_all |= told
+    problem = set().union(*(_numbers(key) for key, theirs in first.items() if theirs))
+    step = bool(numbers & problem)
+    if posed.key in first:
+        return first[posed.key] or step
+    return bool(story) or (bool(numbers) and numbers <= theirs_all) or step
