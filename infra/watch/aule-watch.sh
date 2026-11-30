@@ -142,6 +142,21 @@ restore_ok() {
   stamp=$(cat "$STATE_DIR/restore.ok") || return 1
   [[ "$stamp" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$now" ] && [ $((now - stamp)) -lt $((8 * 86400)) ]
 }
+# The home server fetches the backups every night, and the command its key is
+# tied to notes when a fetch finished (infra/server/aule-backup-fetch.sh). That
+# machine is also the one that watches this server from outside, so a day
+# without a fetch is the one sign this server gets that it is off: from
+# 2026-11-29 it was, for 36 hours, and nobody was told. A fetch every 24 hours:
+# one younger than 26.
+fetch_ok() {
+  local stamp
+  CHECK_DETAIL="no hay registro de ninguna descarga: falta $STATE_DIR/backup-fetch.ok"
+  stamp=$(cat "$STATE_DIR/backup-fetch.ok") || return 1
+  CHECK_DETAIL="el registro de la última descarga no es una hora válida"
+  [[ "$stamp" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$now" ] || return 1
+  CHECK_DETAIL="última descarga completa: $(watch_time "$stamp"), hace $(((now - stamp) / 3600)) h; umbral: 26 h"
+  [ $((now - stamp)) -lt $((26 * 3600)) ]
+}
 
 mail() { # subject, body
   local url from msg rcpt=()
@@ -173,7 +188,7 @@ now=$(date +%s)
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco y respaldo cada 6 horas. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
+  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco, respaldo cada 6 horas, su restauración semanal y que el servidor de casa descargue los respaldos cada noche. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
   exit $?
 fi
 
@@ -195,6 +210,7 @@ check "tienda (shop.meetaule.com)" http https://shop.meetaule.com/
 check "disco (85 % o más usado)" disk_ok
 check "respaldo (ninguno en 7 h)" backup_ok
 check "restauración (falló o sin prueba en 8 días)" restore_ok
+check "servidor de casa (no descargó los respaldos en 26 h)" fetch_ok
 
 help="Para comprobar los contenedores:
 ssh aule-prod
@@ -211,6 +227,17 @@ if [[ " ${failing[*]} " == *"túnel de Cloudflare"* ]]; then
 docker ps --all --filter name=tunnel
 docker logs --since 15m --tail 80 $TUNNEL
 docker logs --since 15m --tail 80 $TUNNEL_SPARE
+
+$help"
+fi
+if [[ " ${failing[*]} " == *"servidor de casa"* ]]; then
+  help="El servidor de casa no ha descargado los respaldos de este servidor en las últimas 26 horas. Lo más probable es que esté apagado o sin conexión. Mientras siga así, el vigía externo no vigila Aule desde fuera y la copia de los respaldos fuera de este servidor no se actualiza. Ningún otro correo avisa de esto: los enviaría el propio servidor de casa.
+Qué revisar:
+- que el servidor de casa esté encendido y con internet, y que se pueda entrar en él;
+- allí, que el vigía externo y la copia de cada noche sigan en el cron de sus usuarios, y qué dice el registro de la copia;
+- si está encendido y la copia falla, su propio vigía habrá avisado del «respaldo externo»: empieza por ese correo;
+- si allí todo está bien, que en este servidor la llave de la copia siga atada a /etc/aule/aule-backup-fetch.sh en el authorized_keys de aule-admin (infra/server/README.md).
+La alerta se cierra sola cuando el servidor de casa completa una descarga: la de cada noche, o una lanzada a mano.
 
 $help"
 fi
