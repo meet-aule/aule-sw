@@ -244,6 +244,15 @@ exact rational arithmetic, once it has passed every input gate:
   wrote in the last twelve messages, or one the tutor wrote and left without a
   result ("1440 más 252, ¿cuánto te da?").
 
+After a turn the gates stopped, or any other fixed line of the tutor's, what
+the child says may answer that line. The turn is then read on its own: a
+result given for an operation written in it is still verified, and nothing
+said before is at hand for a number on its own. The same holds for a word
+problem with its proposed answer: whole in the turn it goes to the homework
+verifier, and one that leans on an earlier turn does not. (On 2026-11-30 a
+problem brought right after a stopped turn went unverified, and the right
+answer unconfirmed.)
+
 The model reads it as it reads any check, a `check_answer` call and its output:
 which results are right and which are wrong, never a result the child did not
 give. Its own `check_answer` with nothing open gets the same, from the words it

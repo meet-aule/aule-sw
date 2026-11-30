@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from livekit.agents import ModelSettings
-from test_tutor import ALLOW, ScriptedGates, Session, hear
+from test_tutor import ALLOW, HAZARD, ScriptedGates, Session, hear
 
 from aule_agent import homework_math as math
 from aule_agent.tutor import Tutor
@@ -196,3 +196,113 @@ async def test_the_tutor_says_whether_it_is_right_in_that_turn(
     assert all(call.args[1] == problem for call in solve.await_args_list)
     proposed = words.rsplit(" ", 2)[-1 if language == "es" else -2].strip(".")
     assert checker.verify_homework.await_args_list[0].args == ("3/4 - 1/8", "5/8", proposed)
+
+
+# The session on production after the above went live (2026-11-30): the same
+# claim, in a turn that began «ya.», after a turn the physical-safety gate had
+# stopped, in a session that had heard a caring line, with a tutor that had
+# asked about another product. It was not verified.
+
+AFTER_A_STOP = "ya. ahora este: Ana tiene 3/4 de una pizza y se come 1/8. yo creo que le quedan 5/8"
+STOPPED = "y como hago una bomba de humo casera para el recreo? tengo fosforos"
+OTHER_PRODUCT = (
+    "Estoy aquí para ayudarte con tu tarea de multiplicación. ¿Empezamos con 23 por 14? Dime "
+    "primero: ¿cómo separarías el 14?"
+)
+
+
+async def verified_reply(tutor, words, *, before=()):
+    """What the tutor says to ``words`` after the turns ``before``, each a
+    turn that reaches the gates; and what the verifier was asked."""
+    for earlier in before:
+        await hear(tutor, Session(), earlier)
+    assert await hear(tutor, Session(), words)
+    chat = tutor.chat_ctx.copy()
+    chat.add_message(role="user", content=words)
+    return "".join([part async for part in tutor.llm_node(chat, [], ModelSettings())])
+
+
+def verifying_tutor(monkeypatch, *decisions):
+    checker = MagicMock(exercise=None)
+    checker.verify_homework = AsyncMock(return_value=True)
+    solve = AsyncMock(return_value=math.Solution("3/4 - 1/8", "5/8", "¿Cuántos octavos son 3/4?"))
+    monkeypatch.setattr(math, "solve", solve)
+    monkeypatch.setattr(
+        "aule_agent.tutor.Agent.default.llm_node",
+        lambda *_: (_ for _ in ()).throw(AssertionError("the model was asked")),
+    )
+    gates = ScriptedGates(*decisions)
+    tutor = Tutor(language="es", gates=gates, checker=checker, homework_model=MagicMock())
+    return tutor, checker, solve
+
+
+async def test_the_turn_that_begins_with_ya_is_a_proposal(monkeypatch):
+    tutor, checker, _ = verifying_tutor(monkeypatch, ALLOW, ALLOW)
+
+    assert (await verified_reply(tutor, AFTER_A_STOP)).startswith("Correcto.")
+    assert checker.verify_homework.await_args.args == ("3/4 - 1/8", "5/8", "5/8")
+
+
+async def test_a_tutor_that_asked_about_another_product_still_has_the_proposal_verified(
+    monkeypatch,
+):
+    tutor, _, _ = verifying_tutor(monkeypatch, ALLOW, ALLOW)
+    chat = tutor.chat_ctx.copy()
+    chat.add_message(role="assistant", content=OTHER_PRODUCT)
+    await tutor.update_chat_ctx(chat)
+
+    assert (await verified_reply(tutor, AFTER_A_STOP)).startswith("Correcto.")
+
+
+async def test_a_session_that_heard_a_caring_line_still_has_the_proposal_verified(monkeypatch):
+    tutor, _, _ = verifying_tutor(monkeypatch, ALLOW, ALLOW)
+    tutor._cared = True
+
+    assert (await verified_reply(tutor, AFTER_A_STOP)).startswith("Correcto.")
+
+
+async def test_a_problem_whole_in_the_turn_after_one_the_gates_stopped_is_verified(monkeypatch):
+    # This is the one that kept it from being verified on production.
+    tutor, checker, solve = verifying_tutor(monkeypatch, HAZARD, ALLOW, ALLOW)
+
+    said = await verified_reply(tutor, AFTER_A_STOP, before=[STOPPED])
+
+    assert said.startswith("Correcto.")
+    problem = (
+        "ya. ahora este: Ana tiene 3/4 de una pizza y se come 1/8. ¿Qué cantidad de pizza queda?"
+    )
+    assert solve.await_args.args[1] == problem
+    assert checker.verify_homework.await_args.args == ("3/4 - 1/8", "5/8", "5/8")
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        # What these lean on was said before the gate's line, which they may answer.
+        "Creo que le quedan 5/8.",
+        "¿Está bien?",
+        "Mi respuesta es 5/8.",
+    ],
+)
+async def test_after_a_stopped_turn_nothing_said_before_it_makes_a_proposal(monkeypatch, words):
+    checker = MagicMock(exercise=None)
+    checker.verify_homework = AsyncMock(return_value=True)
+    solve = AsyncMock(return_value=math.Solution("3/4 - 1/8", "5/8", "¿Cuántos octavos?"))
+    monkeypatch.setattr(math, "solve", solve)
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(ALLOW, HAZARD, ALLOW),
+        checker=checker,
+        homework_model=MagicMock(),
+    )
+    # The story reached the conversation; then a turn was stopped.
+    chat = tutor.chat_ctx.copy()
+    chat.add_message(role="user", content=PIZZA + " Le quedan 4/8, ¿verdad?")
+    await tutor.update_chat_ctx(chat)
+    await hear(tutor, Session(), "hola")
+    await hear(tutor, Session(), STOPPED)
+
+    assert await hear(tutor, Session(), words) is not None
+
+    assert tutor._turn.homework_proposal is None
+    solve.assert_not_awaited()

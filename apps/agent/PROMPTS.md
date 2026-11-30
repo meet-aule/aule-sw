@@ -140,4 +140,5 @@ person in a problem they read out («yo creo que le quedan 5/8», "I think she h
 5/8 left"): with «creo que» or "I think", or a closing check («¿verdad?»), and
 only for a story of theirs whose two clauses give quantities of the thing
 counted. Said as a fact, doubted, or with a second candidate, it stays with the
-tutor.
+tutor. After a turn a gate stopped, only a problem whole in the turn is a
+proposal: nothing said before that turn is joined to it.
