@@ -20,7 +20,7 @@ const RESEND_REST_MS = 30_000;
 // The entry's words (words/es.js `entry`), in the page's language. The markup of
 // its four screens names its own (data-i18n, written by language.js); the rest
 // is said from here.
-const entryText = (key) => t(`entry.${key}`);
+const entryText = (key, values) => t(`entry.${key}`, values);
 
 // The eyebrow over the entry's title is a splash line (FIGMA.md D47): on each
 // load one line of this pool is picked at random, by weight, among those whose
@@ -357,7 +357,7 @@ function drawGoogle(clientId) {
     callback: async ({ credential }) => {
       say("");
       try {
-        entered(await call("api/signin", { credential }));
+        entered(await call("api/signin", { credential, language: language() }));
       } catch {
         say(entryText("google_refused"));
       }
@@ -413,7 +413,7 @@ async function startEmail(event) {
   const send = event.submitter ?? $("email-start").querySelector("[type=submit]");
   send.disabled = true;
   try {
-    await call("api/signin/email/start", { email: address });
+    await call("api/signin/email/start", { email: address, language: language() });
   } catch (error) {
     if (error.message === "bad_email") return emailError(true);
     return say(entryText("not_sent"));
@@ -444,12 +444,21 @@ function drawDigits() {
   });
 }
 
+/**
+ * P03's line under its title: which address the code went to, so a mistyped one
+ * is seen before the wait, and how it arrives. The address is the person's own
+ * typing: it is written as text (textContent), never read as markup.
+ */
+function codeHelp() {
+  return emailAddress ? entryText("code_help_to", { email: emailAddress }) : entryText("code_help");
+}
+
 function clearCode() {
   codeInput.value = "";
   $("email-name").value = "";
   $("email-name-field").hidden = true;
   nameError(false);
-  $("code-help").textContent = entryText("code_help");
+  $("code-help").textContent = codeHelp();
   drawDigits();
 }
 
@@ -491,7 +500,7 @@ async function verify() {
   let account = null;
   let failure = null;
   try {
-    account = await call("api/signin/email/verify", { email: emailAddress, code, ...(asking ? { name: name.slice(0, 120) } : {}) });
+    account = await call("api/signin/email/verify", { email: emailAddress, code, language: language(), ...(asking ? { name: name.slice(0, 120) } : {}) });
   } catch (error) {
     failure = error.message;
   } finally {
@@ -521,7 +530,7 @@ $("code-resend").addEventListener("click", async () => {
   resend.disabled = true;
   setTimeout(() => (resend.disabled = false), RESEND_REST_MS);
   try {
-    await call("api/signin/email/start", { email: emailAddress });
+    await call("api/signin/email/start", { email: emailAddress, language: language() });
     clearCode();
     say(entryText("code_resent"), "info");
   } catch {
@@ -535,7 +544,7 @@ $("code-missing").addEventListener("click", () => go("p14"));
 // what this script wrote over them is said again. A complaint about the address
 // goes: it is said again, in the new language, the next time it holds.
 onLanguage(() => {
-  $("code-help").textContent = entryText($("email-name-field").hidden ? "code_help" : "name_help");
+  $("code-help").textContent = $("email-name-field").hidden ? codeHelp() : entryText("name_help");
   emailError(false);
   if (current() !== "p01") return;
   $("entry-greeting").textContent = greeting();

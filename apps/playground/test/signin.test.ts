@@ -106,6 +106,14 @@ test("a Google credential the platform accepts signs the person in with a cookie
   assert.ok(!JSON.stringify(body).includes(TOKEN));
 });
 
+test("a Google sign-in says the page's language, which a new account keeps; Spanish for none", async () => {
+  for (const [sent, expected] of [["en", "en"], [undefined, "es"], ["fr", "es"]] as const) {
+    seen.length = 0;
+    assert.equal((await post("signin", { credential: "good", ...(sent === undefined ? {} : { language: sent }) })).status, 200);
+    assert.deepEqual(seen.find((call) => call.path === "/v1/auth/google")?.body, { credential: "good", language: expected });
+  }
+});
+
 test("a credential the platform refuses signs nobody in", async () => {
   const response = await post("signin", { credential: "forged" });
 

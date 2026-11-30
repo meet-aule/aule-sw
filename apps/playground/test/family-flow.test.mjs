@@ -76,7 +76,7 @@ test("the topic hint follows the selected subject in the student's language and 
   }
 });
 
-function login(respond) {
+function login(respond, { address = "family@example.test", shown = "es", entryText = (key) => key } = {}) {
   const fields = new Map();
   const $ = (id) => {
     if (!fields.has(id)) fields.set(id, element());
@@ -85,13 +85,13 @@ function login(respond) {
   $("email-name-field").hidden = true;
   const calls = [], accounts = [], messages = [];
   const page = runInNewContext(`
-    let verifying = false, emailAddress = "family@example.test";
+    let verifying = false, emailAddress = ${JSON.stringify(address)};
     const codeInput = $("email-code");
     const drawDigits = () => {};
-    const entryText = (key) => key;
-    ${["nameError", "clearCode", "waiting", "verify"].map((name) => source(signin, name)).join("\n")}
-    ({ verify, clearCode })`, {
-    $, codeDigits,
+    ${["nameError", "codeHelp", "clearCode", "waiting", "verify"].map((name) => source(signin, name)).join("\n")}
+    ({ verify, clearCode, forget: () => { emailAddress = ""; } })`, {
+    $, codeDigits, entryText,
+    language: () => shown,
     say: (message) => messages.push(message),
     entered: (account) => accounts.push(account),
     call: async (path, body) => {
@@ -113,13 +113,52 @@ test("a new account is asked for its name only after a valid code, and submits t
   assert.equal(page.$("email-name-field").hidden, false);
   assert.equal(page.$("email-name").focused, true);
   assert.equal(page.accounts.length, 0);
-  assert.deepEqual(page.calls[0].body, { email: "family@example.test", code: "123456" });
+  assert.deepEqual(page.calls[0].body, { email: "family@example.test", code: "123456", language: "es" });
   await page.verify();
   assert.equal(page.calls.length, 1, "an empty name never sends another request");
   page.$("email-name").value = "  Example guardian  ";
   await page.verify();
-  assert.deepEqual(page.calls[1].body, { email: "family@example.test", code: "123456", name: "Example guardian" });
+  assert.deepEqual(page.calls[1].body, { email: "family@example.test", code: "123456", language: "es", name: "Example guardian" });
   assert.equal(page.accounts.length, 1);
+});
+
+test("a code is checked, and its account made, in the language the page shows", async () => {
+  for (const shown of ["es", "en"]) {
+    const page = login(async () => ({ signed_in: true, students: [] }), { shown });
+    page.$("email-code").value = "123456";
+    await page.verify();
+    assert.equal(page.calls[0].path, "api/signin/email/verify");
+    assert.equal(page.calls[0].body.language, shown);
+  }
+  // The other requests that mail a code or can make an account say it too.
+  assert.match(signin, /call\("api\/signin", \{ credential, language: language\(\) \}\)/);
+  assert.equal(signin.match(/call\("api\/signin\/email\/start", \{ email: \w+, language: language\(\) \}\)/g)?.length, 2, "the first code and «Reenviar»");
+});
+
+test("the code screen says which address the code went to, as text, in the page's language", () => {
+  // No space, so the entry's own check lets it through: what a browser would read as markup.
+  const address = "<img/src=x/onerror=alert(1)>&amp;@example.test";
+  for (const shown of ["es", "en"]) {
+    const page = login(async () => ({}), { address, shown, entryText: (key, values) => wordsIn(shown, `entry.${key}`, values) });
+    const help = page.$("code-help");
+    page.clearCode();
+    assert.equal(help.textContent, wordsIn(shown, "entry.code_help_to", { email: address }));
+    assert.ok(help.textContent.includes(address), "the address as it was typed, every character");
+    // Written as text: the fake element has nothing else to write to, and the page never sets markup here.
+    assert.deepEqual(help.children, []);
+    assert.equal("innerHTML" in help, false);
+    // With no address (the person asked to try another), the line is the plain one.
+    page.forget();
+    page.clearCode();
+    assert.equal(help.textContent, wordsIn(shown, "entry.code_help"));
+  }
+  assert.equal(wordsIn("es", "entry.code_help_to", { email: "ana@example.test" }), "Lo enviamos a ana@example.test y llega en un minuto. Puedes pegarlo.");
+  assert.equal(wordsIn("en", "entry.code_help_to", { email: "ana@example.test" }), "We sent it to ana@example.test and it should arrive within a minute. You can paste it.");
+  // A "$" or a brace in an address is written as it is, not read as a place to fill.
+  assert.ok(wordsIn("en", "entry.code_help_to", { email: "a$&{email}@example.test" }).includes("a$&{email}@example.test"));
+  assert.doesNotMatch(signin, /innerHTML|outerHTML|insertAdjacentHTML/);
+  // A language picked on the code screen says the line again, with the address.
+  assert.match(signin, /\$\("code-help"\)\.textContent = \$\("email-name-field"\)\.hidden \? codeHelp\(\) : entryText\("name_help"\);/);
 });
 
 test("a returning account enters without a name, while an incorrect or expired code never enters", async () => {
@@ -177,6 +216,7 @@ function entry(respond) {
     ${["emailError", "startEmail"].map((name) => source(signin, name)).join("\n")}
     ({ startEmail, address: () => emailAddress })`, {
     $,
+    language: () => "en",
     say: (message) => messages.push(message),
     go: (screen) => screens.push(screen),
     call: async (path, body) => {
@@ -228,7 +268,7 @@ test("an empty email is asked for and a malformed one is said, under the field, 
   await page.send();
   assert.equal(line.hidden, true);
   assert.equal(field.attributes["aria-invalid"], "false");
-  assert.deepEqual(page.calls.at(-1), { path: "api/signin/email/start", body: { email: "family@example.test" } });
+  assert.deepEqual(page.calls.at(-1), { path: "api/signin/email/start", body: { email: "family@example.test", language: "en" } });
   assert.equal(page.address(), "family@example.test");
   assert.deepEqual(page.screens, ["p03"]);
 });
@@ -350,7 +390,7 @@ test("every word of the entry exists in Spanish and in English, under the same k
   }
   // And the script asks for no key that is not there.
   for (const [, key] of signin.matchAll(/entryText\("(\w+)"/g)) assert.ok(key in WORDS.es, key);
-  assert.match(signin, /\nconst entryText = \(key\) => t\(`entry\.\$\{key\}`\);/);
+  assert.match(signin, /\nconst entryText = \(key, values\) => t\(`entry\.\$\{key\}`, values\);/);
 });
 
 /** The four screens of the entry as the page has them: p01, p03, p14 and p15. */

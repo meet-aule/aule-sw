@@ -447,6 +447,8 @@ export function createPlayground(
     } catch {
       return json(response, 400, { error: "bad_request" });
     }
+    // The language the page shows, or the student's for a session: Spanish for none or one it does not have.
+    const language = LANGUAGES.find((known) => known === body.language) ?? ("es" as Language);
     if (path === "/api/signin") {
       if (typeof body.credential !== "string" || !body.credential) {
         return json(response, 400, { error: "bad_request" });
@@ -454,7 +456,7 @@ export function createPlayground(
       const source = sourceOf(request);
       let entered;
       try {
-        entered = await signIn(settings, body.credential, source);
+        entered = await signIn(settings, body.credential, language, source);
       } catch (error) {
         if (error instanceof PlatformError && error.status < 500) {
           return json(response, 403, { error: "sign_in_refused" });
@@ -470,7 +472,7 @@ export function createPlayground(
       const email = typeof body.email === "string" ? body.email.trim() : "";
       if (!EMAIL.test(email) || email.length > 254) return json(response, 400, { error: "bad_email" });
       try {
-        await emailCode(settings, email);
+        await emailCode(settings, email, language);
       } catch (error) {
         if (error instanceof PlatformError && error.status < 500) return json(response, 400, { error: "bad_email" });
         throw error;
@@ -485,7 +487,7 @@ export function createPlayground(
       const source = sourceOf(request);
       let entered;
       try {
-        entered = await signInWithEmail(settings, email, code, name, source);
+        entered = await signInWithEmail(settings, email, code, language, name, source);
       } catch (error) {
         if (!(error instanceof PlatformError) || error.status >= 500) throw error;
         // A new address needs a name; a wrong or used code is refused.
@@ -508,7 +510,6 @@ export function createPlayground(
       return response.end(JSON.stringify({ signed_in: false }));
     }
     if (!token) return json(response, 401, { error: "not_signed_in" });
-    const language = LANGUAGES.find((known) => known === body.language) ?? ("es" as Language);
     if (path === "/api/student") {
       const profile = profileFrom(body);
       // Nothing is created without the guardian's explicit yes on the page.
