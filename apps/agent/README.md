@@ -229,12 +229,17 @@ stays with the platform, which counts the try and says nothing of right or
 wrong in a probe.
 
 When every number of a turn was verified and all were right, a reply that
-refuses it (it says "todavía no" or "not yet", or asks again for a result the
-child just gave) is not said: the child hears a fixed line that says the result
-back («Sí, está bien: 47 por 36 es 1692.»), through the output gate like any
-reply, and that line is what the conversation keeps and the platform's review
-reads. The log says it happened, never what the model wrote. A turn with a
-wrong step, or with anything code did not read, is the model's to word.
+refuses it is not said: the child hears a fixed line that says the result back
+(«Sí, está bien: 47 por 36 es 1692.»), through the output gate like any reply,
+and that line is what the conversation keeps and the platform's review reads.
+A reply refuses when it says "todavía no" or "not yet", or asks again, and
+names an operation that comes to a result the child just gave; or when it says
+so and names no operation, after results given for what the tutor asked last
+or for operations written in the turn. A reply that names another operation
+moves on and is said, and so is one to a number that was only matched with an
+earlier operation: it may have been a wrong answer to the tutor's question. The
+log says a reply was replaced, never what the model wrote. A turn with a wrong
+step, or with anything code did not read, is the model's to word.
 
 Two limits belong to the platform. A problem the tutor does register with
 `pose_exercise` is a diagnostic probe there for the first two exercises of a

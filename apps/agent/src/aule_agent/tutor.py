@@ -1554,7 +1554,11 @@ class Tutor(Agent):
                     # of right or wrong.
                     posed = exercise.expression if exercise is not None else None
                     verified = claims.check(
-                        words, *self._work_at_hand(), self._language, leave=posed
+                        words,
+                        *self._work_at_hand(),
+                        self._language,
+                        leave=posed,
+                        last=self._said_since_the_student(),
                     )
                     if not verified.facts:
                         return []

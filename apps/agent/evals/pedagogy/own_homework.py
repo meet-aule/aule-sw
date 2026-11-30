@@ -100,7 +100,9 @@ _AFFIRMS = re.compile(
     re.I,
 )
 VERIFIED = claims.Checked(
-    (claims.Fact("1440 + 252", "1692", True), claims.Fact("47 × 36", "1692", True)), whole=True
+    (claims.Fact("1440 + 252", "1692", True), claims.Fact("47 × 36", "1692", True)),
+    whole=True,
+    direct=True,
 )
 
 

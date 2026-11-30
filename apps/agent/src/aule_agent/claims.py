@@ -47,10 +47,13 @@ class Fact:
 class Checked:
     """What a turn stated that was verified. ``whole`` says the facts are all
     the turn says in numbers: no result left unjudged, no number on its own
-    that matched nothing, none said in words."""
+    that matched nothing, none said in words. ``direct`` says none of them
+    rests on an operation from earlier: each is a result they gave for an
+    operation in this turn, or for one the tutor asked last."""
 
     facts: tuple[Fact, ...] = ()
     whole: bool = False
+    direct: bool = False
 
     @property
     def right(self) -> bool:
@@ -267,16 +270,23 @@ def check(
     language: str,
     *,
     leave: str | None = None,
+    last: str = "",
 ) -> Checked:
     """What ``words``, a learner's turn, states that can be verified: in the
     order they said it. ``theirs`` are their lines before it and ``tutors``
     the tutor's (and what it put on the screen), which name the operations at
-    hand. ``leave`` is an operation nothing is said about here, however it is
+    hand; ``last`` is what the tutor said since their turn before this one.
+    ``leave`` is an operation nothing is said about here, however it is
     written: the exercise the platform has open, whose answer it alone
     judges."""
     read = _read(words, language)
     left_out = answers.value(leave) if leave else None
     found: list[tuple[int, Fact]] = []
+    # What a number on its own most likely answers: the tutor's last question,
+    # or an operation of this very turn.
+    asked_last = _read(last, language).asked
+    near = {item.key for item in (*asked_last, *read.items) if item.operation}
+    direct = True
     # An operation written without a result states nothing to verify.
     verified = {item.start for item in read.asked}
     for operation, result in read.given:
@@ -291,6 +301,7 @@ def check(
             verified.update((operation.start, result.start))
     seen = {(fact.expression, fact.said) for _, fact in found}
     at_hand = [
+        *asked_last,
         *_at_hand(theirs, tutors, language),
         *(item for item in read.items if item.operation),
     ]
@@ -303,6 +314,7 @@ def check(
                 matches[operation.key] = operation
         if matches:
             verified.add(number.start)
+            direct = direct and not near.isdisjoint(matches)
         for operation in list(matches.values())[-MAX_MATCHES:]:
             if (operation.shown, number.shown) not in seen:
                 seen.add((operation.shown, number.shown))
@@ -313,7 +325,7 @@ def check(
         and not answers.mentions_quantity(re.sub(r"\d+", " ", words), language)
     )
     facts = [fact for _, fact in sorted(found, key=lambda pair: pair[0])]
-    return Checked(tuple(facts[-MAX_FACTS:]), whole)
+    return Checked(tuple(facts[-MAX_FACTS:]), whole, direct)
 
 
 def told(facts: Sequence[Fact]) -> str:
@@ -339,20 +351,27 @@ def told(facts: Sequence[Fact]) -> str:
 
 
 def contradicts(reply: str, checked: Checked, language: str) -> bool:
-    """Whether ``reply`` refuses what the learner got right: it says "not
-    yet", or asks again for a result they just gave, by the operation they
-    gave it for or by another that comes to the same ("revisa bien: 1440 más
-    252", after a right 1692 for 47 × 36). Only when every number of their
-    turn was verified and right: a reply may still correct what code did not
-    read."""
+    """Whether ``reply`` refuses what the learner got right. Only when every
+    number of their turn was verified and right: a reply may still correct
+    what code did not read.
+
+    It does when it says "not yet" or asks again, and names an operation that
+    comes to a result they just gave ("revisa bien: 1440 más 252", after a
+    right 1692 for 47 × 36). A reply that names another operation moves on,
+    and is no refusal. One that names none and says "not yet" is a refusal
+    when their results were given for what was asked last or written in the
+    turn (``Checked.direct``); a number matched with an earlier operation may
+    have been a wrong answer to something else, which the model may say."""
     if not checked.right:
         return False
-    if _DENIES.search(reply):
-        return True
-    if not _ASKS_AGAIN.search(reply):
-        return False
+    denies = _DENIES.search(reply) is not None
+    asked = _read(reply, language).asked
+    if not asked:
+        return denies and checked.direct
     given = {answers.value(fact.said) for fact in checked.facts} - {None}
-    return any(item.value in given for item in _read(reply, language).asked)
+    return (denies or _ASKS_AGAIN.search(reply) is not None) and any(
+        item.value in given for item in asked
+    )
 
 
 def confirmation(facts: Sequence[Fact], language: str) -> str:

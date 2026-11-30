@@ -189,7 +189,10 @@ async def test_a_reply_that_refuses_a_verified_answer_is_not_said_kept_or_report
     async with AgentSession(llm=model, user_away_timeout=None) as session:
         session.on(
             "conversation_item_added",
-            lambda event: reported.append((event.item.role, event.item.text_content)),
+            lambda event: (
+                event.item.type == "message"
+                and reported.append((event.item.role, event.item.text_content))
+            ),
         )
         await session.start(agent=tutor, session_host=False)
         handle = await tutor.typed(INSISTS)
@@ -467,6 +470,22 @@ def test_only_a_reply_to_a_turn_verified_whole_and_right_can_contradict_it():
         "¡Eso es! ¿Seguimos con otra vez una multiplicación?",
     ):
         assert not claims.contradicts(fine, right, "es")
+
+
+def test_a_refusal_that_names_no_operation_counts_only_for_what_was_asked_last():
+    # «5» to «¿Cuánto es 3 por 2?» is wrong, though they wrote 2 + 3 before.
+    earlier = claims.check("5", ["hice 2 + 3"], [], "es", last="¿Cuánto es 3 por 2?")
+    assert earlier.right and not earlier.direct
+    assert not claims.contradicts("Todavía no. Inténtalo otra vez.", earlier, "es")
+    assert not claims.contradicts("Todavía no. ¿Cuánto es 3 por 2?", earlier, "es")
+    asked = claims.check("6", ["hice 2 + 3"], [], "es", last="¿Cuánto es 3 por 2?")
+    assert asked.right and asked.direct
+    assert claims.contradicts("Todavía no. Inténtalo otra vez.", asked, "es")
+    assert claims.contradicts("Todavía no. ¿Cuánto es 3 por 2?", asked, "es")
+    # Moving on to another operation is no refusal.
+    assert not claims.contradicts("Todavía no terminamos: ¿cuánto es 6 más 25?", asked, "es")
+    written = claims.check("3 x 2 = 6", [], [], "es")
+    assert written.direct and claims.contradicts("Aún no.", written, "es")
 
 
 def test_a_turn_is_verified_whole_only_when_no_number_of_it_is_left_unread():
