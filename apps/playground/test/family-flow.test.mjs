@@ -86,6 +86,7 @@ function login(respond, { address = "family@example.test", shown = "es", entryTe
   const calls = [], accounts = [], messages = [];
   const page = runInNewContext(`
     let verifying = false, emailAddress = ${JSON.stringify(address)};
+    const TOO_MANY = ${signin.match(/\nconst TOO_MANY = ("[^"]+");/)[1]};
     const codeInput = $("email-code");
     const drawDigits = () => {};
     ${["nameError", "codeHelp", "clearCode", "waiting", "verify"].map((name) => source(signin, name)).join("\n")}
@@ -213,6 +214,7 @@ function entry(respond) {
   const page = runInNewContext(`
     let emailAddress = "";
     const EMAIL = ${signin.match(/\nconst EMAIL = (\/.+\/);/)[1]};
+    const TOO_MANY = ${signin.match(/\nconst TOO_MANY = ("[^"]+");/)[1]};
     const entryText = (key) => key;
     const clearCode = () => {};
     ${["emailError", "startEmail"].map((name) => source(signin, name)).join("\n")}
@@ -273,6 +275,36 @@ test("an empty email is asked for and a malformed one is said, under the field, 
   assert.deepEqual(page.calls.at(-1), { path: "api/signin/email/start", body: { email: "family@example.test", language: "en" } });
   assert.equal(page.address(), "family@example.test");
   assert.deepEqual(page.screens, ["p03"]);
+});
+
+test("a client told to wait by the edge reads that, in its language, and keeps what it typed", async () => {
+  // Asking for a code: said on the entry, which stays, and not as a wrong address.
+  const asking = entry(async () => { throw new Error("too_many_attempts"); });
+  asking.$("email-address").value = "family@example.test";
+  await asking.send();
+  assert.deepEqual(asking.messages.at(-1), "too_many");
+  assert.equal(asking.$("email-error").hidden, true);
+  assert.deepEqual(asking.screens, []);
+  assert.equal(asking.$("email-send").disabled, false, "and the button works again");
+
+  // Trying one: the code was not looked at, so it stays in its boxes for the next try.
+  const trying = login(async () => { throw new Error("too_many_attempts"); });
+  trying.$("email-code").value = "123456";
+  await trying.verify();
+  assert.deepEqual(trying.messages.at(-1), "too_many");
+  assert.equal(trying.$("email-code").value, "123456");
+  assert.equal(trying.accounts.length, 0);
+  assert.equal(trying.$("email-name-field").hidden, true);
+  assert.equal(trying.$("code-continue").disabled, false);
+
+  // «Reenviar» says the same, and anything else is still «no se pudo enviar».
+  assert.match(signin, /\} catch \(error\) \{\s*say\(entryText\(error\.message === TOO_MANY \? "too_many" : "not_sent"\)\);\s*\}/);
+  // The name is the one the edge's Worker answers with.
+  const worker = await readFile(new URL("../../../infra/edge/src/playground.js", import.meta.url), "utf8");
+  assert.match(signin, /\nconst TOO_MANY = "too_many_attempts";/);
+  assert.match(worker, /: "too_many_attempts";/);
+  assert.equal(wordsIn("es", "entry.too_many"), "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.");
+  assert.equal(wordsIn("en", "entry.too_many"), "Too many attempts in a row. Wait a minute and try again.");
 });
 
 /** A row of the card as the script handles it: its attributes, its tag, and whether it shows. */
