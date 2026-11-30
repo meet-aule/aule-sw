@@ -102,6 +102,10 @@ family that already exists keeps the one it came with.
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
 
+`POST /v1/sessions` accepts the optional speech recognition hint `"speech_locale": "es-419"`.
+The platform forwards it to the agent when the session's teaching language resolves to Spanish.
+The session record keeps the teaching language (`es` or `en`).
+
 ### Devices
 
 | Route | Caller | What it does |

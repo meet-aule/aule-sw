@@ -2,6 +2,11 @@
 // The bare address opens the session page, with its query: a shared link's
 // ?src= says where the family came from. ORIGIN_URL is a secret of the
 // Worker (the server's address is not kept in this public repository).
+const LATIN_AMERICAN_SPANISH = new Set([
+  "AR", "BO", "CL", "CO", "CR", "CU", "DO", "EC", "GT", "HN",
+  "MX", "NI", "PA", "PE", "PR", "PY", "SV", "UY", "VE",
+]);
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -19,6 +24,10 @@ export default {
     // The incoming request's headers cannot be changed; a copy can.
     const headers = new Headers(request.headers);
     headers.delete("X-Aule-Mobile-Origin");
+    headers.delete("X-Aule-Speech-Locale");
+    if (request.method === "POST" && path === "/session/api/session" && LATIN_AMERICAN_SPANISH.has(request.cf?.country)) {
+      headers.set("X-Aule-Speech-Locale", "es-419");
+    }
     stripAnalyticsCookies(headers);
     return fetch(origin.toString(), {
       method: request.method,

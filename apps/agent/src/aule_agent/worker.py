@@ -50,13 +50,22 @@ logger = logging.getLogger("aule.agent")
 AGENT_NAME = os.environ.get("AULE_AGENT_NAME", "").strip() or "aule-tutor"
 
 
-def language_of(dispatch_metadata: str, default: str) -> str:
+def session_languages(dispatch_metadata: str, settings: Settings) -> tuple[str, str]:
+    """Resolve the tutor language and the speech recognizer's language."""
     try:
         metadata = json.loads(dispatch_metadata or "{}")
     except ValueError:
-        return default
+        metadata = None
     language = metadata.get("language") if isinstance(metadata, dict) else None
-    return language if language in LANGUAGES else default
+    if language not in LANGUAGES:
+        return settings.language, settings.language
+    if (
+        language == "es"
+        and settings.stt == "deepgram"
+        and metadata.get("speech_locale") == "es-419"
+    ):
+        return language, "es-419"
+    return language, language
 
 
 def board_enabled(dispatch_metadata: str, override: bool | None) -> bool:
@@ -420,7 +429,7 @@ async def entrypoint(ctx: JobContext) -> None:
         ctx.add_shutdown_callback(observer.close)
     audience = audience_of(ctx.job.metadata)
     progressive_board = board_enabled(ctx.job.metadata, settings.progressive_board)
-    language = language_of(ctx.job.metadata, settings.language)
+    language, stt_language = session_languages(ctx.job.metadata, settings)
 
     # With a platform, the tutor starts from what is known about the student
     # and reports the conversation; without one it is a tutor with no memory.
@@ -543,7 +552,7 @@ async def entrypoint(ctx: JobContext) -> None:
     if observer is not None:
         model.on("metrics_collected", observer.llm_metrics)
         model.on("error", observer.llm_error)
-    hearing = build_stt(settings, language)
+    hearing = build_stt(settings, stt_language)
     hearing.on("metrics_collected", usage.heard)
     session = AgentSession(
         stt=hearing,

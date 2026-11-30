@@ -20,10 +20,10 @@ before(async () => {
 });
 after(() => server.close());
 
-const start = (body: unknown) =>
+const start = (body: unknown, extraHeaders: Record<string, string> = {}) =>
   fetch(`${base}/api/session`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...extraHeaders },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
@@ -313,7 +313,7 @@ test("refuses a wrong or missing code", async () => {
 });
 
 test("the right code gets a token for one room that asks for the tutor as an operator", async () => {
-  const response = await start({ code: COMPLETE.PLAYGROUND_ACCESS_CODE, language: "en" });
+  const response = await start({ code: COMPLETE.PLAYGROUND_ACCESS_CODE, language: "en" }, { "X-Aule-Speech-Locale": "es-419" });
   assert.equal(response.status, 200);
   const session = await response.json();
 
@@ -335,6 +335,14 @@ test("the right code gets a token for one room that asks for the tutor as an ope
   const [dispatch] = claims.roomConfig?.agents ?? [];
   assert.equal(dispatch?.agentName, "aule-tutor");
   assert.deepEqual(JSON.parse(dispatch?.metadata ?? "{}"), { audience: "operator", language: "en" });
+});
+
+test("a Spanish operator session can use the regional recognizer without a platform", async () => {
+  const response = await start({ code: COMPLETE.PLAYGROUND_ACCESS_CODE, language: "es" }, { "X-Aule-Speech-Locale": "es-419" });
+  const claims = await new TokenVerifier(COMPLETE.LIVEKIT_API_KEY, COMPLETE.LIVEKIT_API_SECRET).verify((await response.json()).token);
+  assert.deepEqual(JSON.parse(claims.roomConfig?.agents?.[0]?.metadata ?? "{}"), {
+    audience: "operator", language: "es", speech_locale: "es-419",
+  });
 });
 
 test("an unknown language falls back to Spanish", async () => {

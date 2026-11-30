@@ -16,6 +16,7 @@ import {
   account,
   answer,
   createSession,
+  sessionLanguages,
   eraseAccount,
   platform,
   PlatformError,
@@ -578,7 +579,8 @@ export function createPlayground(
         return json(response, 400, { error: "bad_request" });
       }
       if (!settings.freeAccess && !daily.take(token)) return json(response, 429, { error: "daily_limit" });
-      const started = await startSession(settings, token, id, language, objective, practicing);
+      const languages = sessionLanguages(language, request.headers["x-aule-speech-locale"]);
+      const started = await startSession(settings, token, id, languages, objective, practicing);
       const ticket = recoveries.remember(token, id, started);
       response.setHeader("Set-Cookie", recoveryCookie(ticket, settings.basePath, started.expiresInSeconds + STATUS_GRACE_SECONDS));
       return json(response, 200, started);
@@ -650,7 +652,8 @@ export function createPlayground(
       }
       return json(response, 200, await supervisorView(settings, body.session_id));
     }
-    return json(response, 200, await createSession(settings, language));
+    const languages = sessionLanguages(language, request.headers["x-aule-speech-locale"]);
+    return json(response, 200, await createSession(settings, languages));
   }
 
   // GitHub, Meta and Apple: "start" sends the person there, "callback" is where

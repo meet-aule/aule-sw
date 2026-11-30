@@ -37,6 +37,31 @@ test("the guide goes to the web origin with its query", async (t) => {
   assert.deepEqual(asked, ["http://origin.invalid:8090/guia?src=cesar"]);
 });
 
+test("only a session launch in Spanish-speaking Latin America receives a regional speech hint", async (t) => {
+  const asked = forwarded(t);
+  const launch = "/session/api/session";
+  for (const [country, method, path, expected] of [
+    ["PE", "POST", launch, "es-419"],
+    ["MX", "POST", "/session//api/session?src=sample", "es-419"],
+    ["PR", "POST", launch, "es-419"],
+    ["ES", "POST", launch, null],
+    ["BR", "POST", launch, null],
+    ["XX", "POST", launch, null],
+    [undefined, "POST", launch, null],
+    ["PE", "GET", launch, null],
+    ["PE", "POST", "/session/api/session/resume", null],
+    ["PE", "POST", "/session/api/student", null],
+    ["PE", "POST", "/other/api/session", null],
+  ]) {
+    const request = new Request(`https://playground.meetaule.com${path}`, {
+      method, headers: { "x-aule-speech-locale": "caller", "cf-ipcountry": "PE" },
+    });
+    if (country !== undefined) Object.defineProperty(request, "cf", { value: { country } });
+    await playground.fetch(request, { ORIGIN_URL: "http://origin.invalid:8090" });
+    assert.equal(asked.at(-1).headers.get("x-aule-speech-locale"), expected, `${method} ${path} from ${country}`);
+  }
+});
+
 const MOBILE_ENV = {
   ORIGIN_URL: "http://origin.invalid:8090",
   MOBILE_API_ORIGIN: "https://protected-origin.example.test",
@@ -74,6 +99,7 @@ test("the mobile API carries its bearer and body over the protected origin with 
         "content-type": "application/json",
         cookie: "origin-cookie=value",
         "x-aule-mobile-origin": "caller",
+        "x-aule-speech-locale": "es-419",
         "x-forwarded-host": "untrusted.example.test",
       },
       body,
