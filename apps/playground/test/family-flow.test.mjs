@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { codeDigits } from "../public/steps.js";
-import { homeWords } from "../public/summaries.js";
+import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey } from "../public/steps.js";
+import { SUBJECTS, homeWords } from "../public/summaries.js";
+import { words } from "../public/first-steps.js";
 import { wordsIn } from "../public/i18n.js";
 import es from "../public/words/es.js";
 import en from "../public/words/en.js";
@@ -31,6 +32,49 @@ function element() {
     addEventListener() {},
   };
 }
+
+test("the topic hint follows the selected subject in the student's language and preserves their topic", async () => {
+  const home = await read("home.js");
+  const details = home.slice(home.indexOf("// --- A04 · Detalles"), home.indexOf("// --- Signing out"));
+  for (const language of ["es", "en"]) {
+    const fields = new Map(), handlers = {};
+    const $ = (id) => {
+      if (!fields.has(id)) fields.set(id, element());
+      return fields.get(id);
+    };
+    $("subject").addEventListener = (name, fn) => { handlers[name] = fn; };
+    const page = {
+      $, words, SUBJECTS, DATED, OWN_SUBJECT, defaultSubject, kindKey,
+      document: { createElement: element }, Option: class {},
+      onShow: (name, fn) => { handlers[name] = fn; },
+      chosen: { id: "one", subjects: ["ciencia"] }, chosenLanguage: () => language,
+      kind: "explore", subjectsKept: () => SUBJECTS, detailsOf: "", usingSheet: false,
+      offeredSheet: { id: "sheet", practiceTopic: "1/2 + 1/2" },
+    };
+    runInNewContext(`${source(home, "writeWords")}\n${details}`, page);
+    const show = handlers["a04-details"];
+    const topic = $("topic");
+    show();
+    assert.equal(topic.value, "");
+    assert.equal(topic.placeholder, words("topic_example_ciencia", language));
+    topic.value = "My own topic";
+    const examples = new Set();
+    for (const subject of [...SUBJECTS, "other"]) {
+      $("subject").value = subject;
+      handlers.change();
+      assert.equal(topic.placeholder, words(`topic_example_${subject}`, language));
+      assert.ok(topic.placeholder);
+      examples.add(topic.placeholder);
+      show();
+      assert.equal(topic.value, "My own topic");
+    }
+    assert.equal(examples.size, SUBJECTS.length + 1);
+    page.usingSheet = true;
+    show();
+    assert.equal(topic.value, page.offeredSheet.practiceTopic);
+    assert.equal(topic.placeholder, words("topic_example_matematica", language));
+  }
+});
 
 function login(respond) {
   const fields = new Map();

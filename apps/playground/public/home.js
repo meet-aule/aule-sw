@@ -439,8 +439,10 @@ onShow("a04", () => {
 
 // --- A04 · Detalles (web-only): subject, topic and, for homework and evaluations, the day --
 
-function showSubjectNote() {
-  $("subject-note").hidden = $("subject").value === OWN_SUBJECT;
+function showSubjectDetails() {
+  const subject = $("subject").value;
+  $("subject-note").hidden = subject === OWN_SUBJECT;
+  $("topic").placeholder = words(`topic_example_${SUBJECTS.includes(subject) ? subject : "other"}`, chosenLanguage());
 }
 
 /** A field's label on A04 · Detalles, with «(opcional)» after it for an optional one. */
@@ -464,7 +466,6 @@ onShow("a04-details", () => {
   fieldLabel($("subject-label"), "details_subject", language);
   fieldLabel($("due-label"), "details_due", language, true);
   fieldLabel($("topic-label"), "details_topic", language, true);
-  $("topic").placeholder = words("details_topic_example", language);
   $("topic").lang = language;
   $("topic").rows = usingSheet ? 8 : 2;
   writeWords($("subject-note"), "details_note", language);
@@ -482,10 +483,10 @@ onShow("a04-details", () => {
     $("topic").value = usingSheet ? offeredSheet.practiceTopic : "";
     $("due").value = "";
   }
-  showSubjectNote();
+  showSubjectDetails();
 });
 
-$("subject").addEventListener("change", showSubjectNote);
+$("subject").addEventListener("change", showSubjectDetails);
 
 // «Seguir»: one tap is enough; everything here is optional.
 $("details-form").addEventListener("submit", (event) => {
