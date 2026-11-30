@@ -932,10 +932,23 @@ function nextTutorQuestion() {
   if (boardQuestion?.controls.closed) boardQuestion.current = false;
 }
 
-/** The conversation moved on: what Aule offered to tap stays to be read, and cannot be pressed. */
+/**
+ * The conversation moved on: what Aule offered to tap cannot be pressed, and
+ * leaves the conversation. Answered, the student's own line says what was
+ * chosen; passed over, its question is behind. Left there, old buttons piled up
+ * under every question and still looked like something to press. On the board
+ * they stay to be read with their exercise (prepareBoardQuestion). The
+ * keyboard's place, when it was on one of them, goes to the conversation.
+ */
 function closeChoices() {
-  choicesNow?.close();
+  if (!choicesNow) return;
+  const { item } = choicesNow;
+  choicesNow.close();
   choicesNow = null;
+  if (item.parentNode !== $("transcript")) return;
+  const placed = item.contains(document.activeElement);
+  item.remove();
+  if (placed) $("transcript").focus({ preventScroll: true });
 }
 
 /**
