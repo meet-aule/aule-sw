@@ -5,7 +5,15 @@ help with the exercise."""
 
 import pytest
 
-from aule_agent.answers import HELP_SENT, MAX_SAID_CHARS, Reading, names_other_numbers, to_check
+from aule_agent.answers import (
+    HELP_SENT,
+    MAX_SAID_CHARS,
+    Reading,
+    names_other_numbers,
+    number_words,
+    spoken_integer,
+    to_check,
+)
 
 ORDER = "25 + 3 * 2"
 FRACTIONS = "1/2 + 1/3"
@@ -389,3 +397,15 @@ def test_any_line_is_read_without_raising(said):
     for expression in (ORDER, FRACTIONS, "", "x", "(((", "1/0 + 2"):
         for language in ("es", "en", "fr"):
             assert names_other_numbers(said, expression, language) in (True, False)
+
+
+def test_the_numbers_said_in_one_word_are_listed_without_the_articles():
+    spanish = number_words("es", 20)
+    assert spanish[:3] == ["cero", "uno", "dos"] and spanish[-2:] == ["diecinueve", "veinte"]
+    # "un" and "una" are read as one, but they are in most sentences.
+    assert "un" not in spanish and "una" not in spanish
+    assert [spoken_integer(word, "es") for word in spanish] == list(range(21))
+    assert {"veintinueve", "treinta"} < set(number_words("es", 30))
+    english = number_words("en", 20)
+    assert [spoken_integer(word, "en") for word in english] == list(range(21))
+    assert number_words("fr", 20) == []

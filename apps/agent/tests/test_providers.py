@@ -1,10 +1,13 @@
 """How the tutor's model is called: the real plugin and the real client
 wrapper, with the Anthropic client stood in for (``fakes``). The stand-in
 refuses what the real API would answer 400 to and bills prompt-cache reads
-the way the API does. No network and no paid calls."""
+the way the API does. And how each hearing is built: the real plugins, which
+connect to nothing until a session streams to them. No network and no paid
+calls."""
 
 import asyncio
 import json
+from fractions import Fraction
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,9 +17,11 @@ from fakes import CURRENT_WORLD, THOUGHT, Delays, TurnPlan, World
 from livekit.agents import Agent, llm
 from livekit.agents.utils import is_given
 
+from aule_agent import answers
 from aule_agent.config import Settings
 from aule_agent.prompts import response_language
 from aule_agent.providers import (
+    ASSEMBLYAI_STT_MODEL,
     EARLY,
     REQUEST,
     TOOL_STARTED,
@@ -25,6 +30,8 @@ from aule_agent.providers import (
     Prompt,
     PromptLayout,
     build_llm,
+    build_stt,
+    key_terms,
     layout,
 )
 from aule_agent.tutor import WARM_UP, Tutor
@@ -572,3 +579,64 @@ async def test_a_reply_without_a_tool_tells_nothing_and_nothing_else_changes(wor
     assert reply and told == ["began"]
     # The events reach the plugin unchanged: it hands over the same chunks.
     assert kept(tapped) == kept(plain) and kept(tapped)[-1][1][0][0] == "show"
+
+
+# --- The hearing -----------------------------------------------------------
+
+# The key terms of the hearing benchmark's run of 2026-11-30, as it sent them.
+MEASURED_KEY_TERMS = (
+    "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
+    "dieciseis diecisiete dieciocho diecinueve veinte medio tercios cuartos quintos sextos "
+    "octavos novenos"
+).split()
+
+
+def hearing(monkeypatch, name, language):
+    """The hearing a session in ``language`` gets when the settings name it."""
+    key = {"assemblyai": "ASSEMBLYAI_API_KEY", "deepgram": "DEEPGRAM_API_KEY"}[name]
+    monkeypatch.setenv(key, "synthetic")
+    return build_stt(Settings.from_env({**ENV, "AULE_STT": name, key: "synthetic"}), language)
+
+
+def test_assemblyai_hears_as_it_was_measured_manual_turns_the_language_and_the_key_terms(
+    monkeypatch, caplog
+):
+    with caplog.at_level("WARNING"):
+        built = hearing(monkeypatch, "assemblyai", "es")
+
+    assert built.model == ASSEMBLYAI_STT_MODEL == "assemblyai-stt-3-7-realtime-agent"
+    # LiveKit ends each turn: the talk button's commit asks for the final.
+    assert built._opts.mode == "manual" and built.capabilities.manual_flush is True
+    assert built._opts.language_codes == ["es"]
+    assert built._opts.keyterms_prompt == MEASURED_KEY_TERMS
+    # Not by the plugin's earlier name for the language, which it warns about.
+    assert not caplog.records
+
+
+def test_in_english_assemblyai_is_told_no_key_terms_as_none_were_measured(monkeypatch):
+    built = hearing(monkeypatch, "assemblyai", "en")
+
+    assert built._opts.mode == "manual" and built.capabilities.manual_flush is True
+    assert built._opts.language_codes == ["en"]
+    assert not is_given(built._opts.keyterms_prompt) and key_terms("en") == []
+
+
+def test_every_key_term_is_a_word_the_answer_reader_reads():
+    numbers, parts = MEASURED_KEY_TERMS[:21], MEASURED_KEY_TERMS[21:]
+    assert key_terms("es") == [*numbers, *parts]
+    assert [answers.spoken_integer(word, "es") for word in numbers] == list(range(21))
+    assert [answers.brief_fraction(f"dos {word}", "es") for word in parts] == [
+        Fraction(2, bottom) for bottom in (2, 3, 4, 5, 6, 8, 9)
+    ]
+
+
+@pytest.mark.parametrize("language", ["es", "es-419"])
+def test_deepgram_is_built_as_it_was(monkeypatch, language):
+    built = hearing(monkeypatch, "deepgram", language)
+
+    assert (built.model, built._opts.language) == ("nova-3", language)
+    # Children's voices are not kept to train its models.
+    assert built._opts.mip_opt_out is True
+    assert built._opts.keyterm == [] and built._opts.keywords == []
+    # Its finals come by themselves: nothing is asked for at the commit.
+    assert built.capabilities.manual_flush is False

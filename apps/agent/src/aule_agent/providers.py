@@ -12,6 +12,7 @@ from typing import Any
 
 from livekit.agents import llm, stt, tts
 
+from . import answers
 from .config import Settings
 
 # Replies are spoken, so a long one is a bug: keep the model from producing it.
@@ -301,11 +302,48 @@ class _Messages:
         self.create = client.create
 
 
+# The AssemblyAI model the hearing was measured with, and the only one that
+# has manual turns.
+ASSEMBLYAI_STT_MODEL = "assemblyai-stt-3-7-realtime-agent"
+# The parts of a fraction as a Spanish answer names them. With the numbers to
+# twenty (``answers.number_words``) they are what AssemblyAI is told to expect
+# (``key_terms``). These are the names the hearing benchmark says and no
+# others: sevenths and tenths were not measured.
+FRACTION_KEY_TERMS = ("medio", "tercios", "cuartos", "quintos", "sextos", "octavos", "novenos")
+
+
+def key_terms(language: str) -> list[str]:
+    """The words AssemblyAI is told to expect, which costs nothing more: what a
+    child answers a graded step with, a bare number or a fraction.
+
+    Measured on 2026-11-30 with the hearing benchmark (330 short answers in
+    ten synthetic Spanish voices, sent as the talk button sends them, three
+    runs): AssemblyAI with manual turns and these terms heard 318, 320 and 320
+    right, without the terms 306, and Deepgram as built below 307, 308 and
+    308. English was not measured, so it gets none.
+    """
+    if language != "es":
+        return []
+    return [*answers.number_words("es", largest=20), *FRACTION_KEY_TERMS]
+
+
 def build_stt(settings: Settings, language: str) -> stt.STT:
     if settings.stt == "assemblyai":
         from livekit.plugins import assemblyai
 
-        return assemblyai.STT(language_code=language)
+        # Manual turns: AssemblyAI's own turn detection is off, and LiveKit
+        # ends each turn with a flush (the talk button's commit, or the voice
+        # detector with the microphone open) that the turn's final transcript
+        # answers at once. Left to end the turns itself it did so late, a
+        # short answer's final ran into the next answer, and it heard 265 of
+        # the benchmark's 330 (``key_terms``).
+        terms = key_terms(language)
+        return assemblyai.STT(
+            model=ASSEMBLYAI_STT_MODEL,
+            language_codes=language,
+            mode="manual",
+            **({"keyterms_prompt": terms} if terms else {}),
+        )
     if settings.stt == "deepgram":
         from livekit.plugins import deepgram
 
