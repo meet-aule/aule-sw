@@ -56,3 +56,33 @@ ledger. The runner sends only the synthetic question, proposed result and reply
 over stdin, and expects one of `correcto`, `incorrecto`, `unclear`. The
 report retains the label and the separate prefix signal. An unavailable judge
 is an error. Raw replies are never written to the browser report.
+
+## The session's layout, offline
+
+`session-layout.mjs` opens the page's own files in a browser with no server
+and no tutor: a stand-in room (`stand-in-room.js`) takes the place of
+`livekit-client.js`, and the routes the page calls get fixed answers. It puts
+the page in a session with a drawing on the board, an exercise card with its
+answer and explanation boxes and six lines of conversation, at a phone's, a
+tablet's and a small laptop's size, and measures what a student can see and
+reach: the card (none of it cut in a box of its own, its question, answer box
+and «Responder» within one scroll of the page), Aule's latest line, the talk
+button and the typing box (pressable, over nothing else), «Terminar» and the
+clock (in sight at the page's top and at its end) and the drawing's size. It
+exits nonzero when a required size fails. Nothing leaves the machine and no
+model is called.
+
+```sh
+AULE_EVAL_BROWSER=<chromium> node session-layout.mjs --out <folder>
+```
+
+`--out` saves a picture of each size at the page's top, at «Responder» and at
+its end, with the numbers as JSON. `--state face` and `--state drawing` show a
+session with no exercise, and `--state camera` the camera while the student
+aims it. `--returning` is a session that is not a first run (no first-run
+lines, no coach above the talk button), `--team` turns «Modo tinta» on,
+`--also` adds the sizes around the required ones, `--only <size>` runs one,
+`--webkit` runs in Playwright's WebKit, and `--public <folder>` measures
+another copy of `public/`, for a before and after. Look at the pictures before saying a size
+works: the numbers do not see a control that is ugly, only one that is out of
+reach.
