@@ -440,10 +440,11 @@ h3[tabindex="-1"]:focus {
   font-size: 13px;
 }
 
-/* P14: where the code went. */
+/* P14: where the code went. An address has no spaces: a long one breaks where the line ends. */
 .sent-to {
   font: 500 15px/22px var(--sans);
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 /* Escritorio 1280×800: the same screen in a 560 px column, centred both ways;
@@ -1038,9 +1039,12 @@ html[data-screen="p03"] main {
   letter-spacing: -0.01em;
 }
 
+/* P03's line carries the address the code went to, which has no spaces: a long one breaks
+   where the line ends instead of widening the page past a phone's edge. */
 .entry .question-help {
   font: 400 19px/1.4 var(--serif);
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 /* The help sits at the end of the email field, inside its box: a 44 px target
