@@ -130,3 +130,11 @@ def test_spanish_hints_recover_their_original_accents(encoding):
 def test_mixed_intact_and_misdecoded_characters_in_a_visible_hint():
     hint = "¿CuĂĄnto dinero le queda cada aĂąo despuĂŠs de pagar?"
     assert math._readable_hint(hint, "es") == "¿Cuánto dinero le queda cada año después de pagar?"
+
+
+def test_a_soft_hyphen_lost_in_transit_is_recovered_inside_a_spanish_word():
+    assert (
+        math._readable_hint("¿Cómo usarĂas ese porcentaje?", "es")
+        == "¿Cómo usarías ese porcentaje?"
+    )
+    assert math._readable_hint("El nombre es Ăsta.", "es") == "El nombre es Ăsta."

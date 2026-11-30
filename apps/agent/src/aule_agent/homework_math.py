@@ -56,6 +56,9 @@ def _readable_hint(hint: str, language: str) -> str:
     if language == "es":
         for broken, glyph in _SPANISH_GLYPHS.items():
             hint = hint.replace(broken, glyph)
+        # In UTF-8, í ends in 0xAD. A stripped soft hyphen leaves only the
+        # misdecoded first byte inside an otherwise lowercase Spanish word.
+        hint = re.sub(r"(?<=[a-záéíóúüñ])[ĂÃГ](?=[a-záéíóúüñ])", "í", hint)
     return hint.strip()
 
 
