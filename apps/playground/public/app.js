@@ -14,7 +14,7 @@ import { clearBoardPrint, printBoardSteps } from "./board-print.js";
 import { Board } from "./board.js";
 import { changedDiagramParts, perimeterWidths } from "./board-scene.js";
 import { BOARD_RPC, registerBoard } from "./board-rpc.js";
-import { TOPIC as CHOICES_TOPIC, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.js";
+import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
@@ -885,7 +885,8 @@ async function onChoices(reader, sourceRoom = room) {
     if (!offered || !sourceRoom || room !== sourceRoom) return;
     // Already drawn from the step and still to be answered: not drawn twice.
     const key = keyOf(offered);
-    if (answeredChatOffer?.key === key || (boardQuestion?.current && boardQuestion.offerKey === key) ||
+    const boardKey = boardOfferKey(offered);
+    if (answeredChatOffer?.boardKey === boardKey || (boardQuestion?.current && boardQuestion.offerKey === boardKey) ||
         (choicesNow && !choicesNow.closed && choicesNow.key === key)) return;
     drawChoices(offered);
   } catch {
@@ -927,7 +928,7 @@ function restoreChoices(carried) {
   // No question waits: the next one is new, even with the same answers.
   if (!key) choicesDrawn = "";
   const state = $("tutor").dataset.state;
-  if (room && !(boardQuestion?.current && key === boardQuestion.offerKey) &&
+  if (room && !(boardQuestion?.current && boardOfferKey(offered) === boardQuestion.offerKey) &&
       restores({ key, looks: stepChoices.looks, showing: Boolean(choicesNow), drawn: choicesDrawn, state })) {
     drawChoices(offered);
   }
@@ -1075,12 +1076,13 @@ function prepareBoardQuestion(visual) {
   boardQuestion?.controls.close();
   boardQuestion = null;
   if (!question) return;
-  const offerKey = keyOf(question.choices);
+  const offerKey = boardOfferKey(question.choices);
   // An offer can arrive on either room channel first. Move the same controls,
   // including any pending tap, from the conversation onto the board.
-  const chatControls = choicesNow?.key === offerKey ? choicesNow : null;
-  const answered = answeredChatOffer?.key === offerKey ? answeredChatOffer : null;
+  const chatControls = choicesNow?.boardKey === offerKey ? choicesNow : null;
+  const answered = answeredChatOffer?.boardKey === offerKey ? answeredChatOffer : null;
   const controls = chatControls ?? answered ?? choiceControls(question.choices);
+  if (chatControls || answered) controls.useBoardLabels(question.choices.options);
   if (controls !== choicesNow) closeChoices();
   choicesNow = null;
   const card = document.createElement("section");

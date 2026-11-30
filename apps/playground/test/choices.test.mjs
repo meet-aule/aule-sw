@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { TOPIC, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../public/choices.js";
+import { TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../public/choices.js";
 import { renderVisual } from "../public/visuals.js";
 import { words } from "../public/first-steps.js";
 
@@ -262,6 +262,7 @@ function page({ fails = false } = {}) {
     document,
     choicesOf,
     choicesItem,
+    boardOfferKey,
     exerciseChoices,
     keyOf,
     restores,
@@ -335,6 +336,55 @@ test("a board and chat offer share one set of controls in either arrival order",
     assert.equal(transcript.children.length, 1);
     assert.equal(context.boardQuestion.controls.open, true);
     assert.notEqual(context.boardQuestion, board);
+  }
+});
+
+test("the numbered chat offer cannot disable or duplicate the unnumbered board choices", async () => {
+  const labels = ["Escuchar al grupo", "Decide una persona"];
+  const numbered = labels.map((label, i) => `Opción ${i + 1}: ${label}`);
+  const visual = { kind: "exercise", lines: numbered };
+  for (const boardFirst of [true, false]) {
+    const { context, transcript, sent, offer } = page();
+    if (!boardFirst) await offer({options: numbered});
+    context.prepareBoardQuestion(visual);
+    await offer({options: numbered});
+    const buttons = context.boardQuestion.controls.item.children[0].children;
+    assert.equal(transcript.children.length, 0);
+    assert.deepEqual(buttons.map(b => b.textContent), labels);
+    assert.ok(buttons.every(b => !b.disabled));
+    buttons[1].click();
+    buttons[1].click();
+    await settle();
+    assert.deepEqual(sent, [["Decide una persona", "lk.chat"]]);
+    assert.equal(transcript.children.length, 1);
+  }
+});
+
+test("board reconciliation preserves an in-flight chat choice and keeps distinct or multiple offers separate", async () => {
+  const { context, sent, offer } = page();
+  const labels = ["One", "Two"];
+  const numbered = ["Option A: One", "Option B: Two"];
+  await offer({options: numbered});
+  const controls = context.choicesNow;
+  const buttons = controls.item.children[0].children;
+  buttons[1].click();
+  context.prepareBoardQuestion({kind: "exercise", lines: ["Choose"], options: labels});
+  assert.equal(context.boardQuestion.controls, controls);
+  assert.deepEqual(buttons.map(b => b.textContent), labels);
+  assert.ok(buttons.every(b => b.disabled));
+  buttons[0].click();
+  await settle();
+  assert.deepEqual(sent, [["Option B: Two", "lk.chat"]]);
+  assert.equal(buttons[1].getAttribute("aria-pressed"), "true");
+  for (const other of [
+    {options: numbered, multiple: true},
+    {options: ["Option A: Two", "Option B: One"]},
+    {options: ["Option A: One", "Option C: Two"]},
+    {options: ["Option A: One", "Option B: Another"]},
+  ]) {
+    assert.notEqual(boardOfferKey(choicesOf(other)), controls.boardKey);
+    await offer(other);
+    assert.ok(context.choicesNow.open);
   }
 });
 
