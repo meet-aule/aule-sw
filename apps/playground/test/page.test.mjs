@@ -1615,6 +1615,30 @@ test("the session is the screen's height: what does not fit scrolls as one page 
   assert.match(laptop, /\.card form:has\(#explanation-line:not\(\[hidden\]\)\) > :is\(#answer-line, #explanation-line\),/);
 });
 
+test("where the session scrolls, a new exercise and answers to tap come into sight by themselves, and the conversation follows until the student goes up", () => {
+  const app = scripts["app.js"];
+  // A new exercise: what scrolls goes back to its top, where its drawing and its statement are;
+  // the same one put up again stays where it is read. Never while the student is writing.
+  assert.match(bodyOf(app, "presentCard"), /const another = card\?\.statement !== cardOnScreen\?\.statement;[\s\S]*\$\("explanation-text"\)\.value = "";\s*boardToCard\(card\);\s*\/\/[^\n]*\n\s*if \(another\) showFromTheTop\(\);\s*$/);
+  assert.match(bodyOf(app, "showFromTheTop"), /^\s*if \(writing\(\)\) return;\s*for \(const box of document\.querySelectorAll\("\.session-main, \.work"\)\) box\.scrollTop = 0;\s*$/);
+  assert.match(app, /const writing = \(\) => \["INPUT", "TEXTAREA"\]\.includes\(document\.activeElement\?\.tagName\) && document\.activeElement\.value !== "";/);
+  // Answers to tap: the page scrolls as far as they need, once the conversation is at its end,
+  // and only for those that can still be tapped when the frame comes.
+  assert.match(bodyOf(app, "drawChoices"), /followTranscript\(\);\s*showChoices\(\);/);
+  assert.match(bodyOf(app, "showChoices"), /if \(!following \|\| writing\(\)\) return;\s*const offered = choicesNow;\s*requestAnimationFrame\(\(\) => \{\s*if \(offered === choicesNow && offered\.open\) offered\.item\.scrollIntoView\(\{ block: "nearest" \}\);/);
+  // The conversation stops following only when the student goes up in it (a wheel turned up, a
+  // finger drawn down, a key that goes up, its scroll bar held): words that arrive between its
+  // going to the end and the browser saying so are no reason, a tap on an answer in it is none
+  // either, and its box changing height keeps the newest in sight.
+  const [scrolled] = blocks(app, '$("transcript").addEventListener("scroll"');
+  assert.match(scrolled, /if \(list\.scrollHeight - list\.scrollTop - list\.clientHeight < 48\) following = true;\s*else if \(holdingBar \|\| performance\.now\(\) - wentUpAt < WENT_UP_MS\) following = false;\s*\$\("chat-latest"\)\.hidden = following;/);
+  assert.match(app, /\$\("transcript"\)\.addEventListener\("wheel", \(event\) => \{\s*if \(event\.deltaY < 0\) wentUp\(\);\s*\}, \{ passive: true \}\);/);
+  assert.match(app, /\$\("transcript"\)\.addEventListener\("touchmove", \(event\) => \{\s*if \(event\.touches\[0\]\.clientY > touchedAt \+ 4\) wentUp\(\);\s*\}, \{ passive: true \}\);/);
+  assert.match(app, /const UP_KEYS = \["ArrowUp", "PageUp", "Home"\];/);
+  assert.match(app, /\$\("transcript"\)\.addEventListener\("pointerdown", \(event\) => \{\s*holdingBar = event\.target === event\.currentTarget;/);
+  assert.match(app, /new ResizeObserver\(\(\) => followTranscript\(\)\)\.observe\(\$\("transcript"\)\);/);
+});
+
 test("the team's link goes to the team's console, and the page names no other way to it", () => {
   assert.ok(!files.includes("admin.html") && !files.includes("admin.js") && !files.includes("pilot.js"), "the panel's files are gone");
   const link = html.match(/<a [^>]*id="team-panel"[^>]*>[^<]*<\/a>/)?.[0] ?? "";

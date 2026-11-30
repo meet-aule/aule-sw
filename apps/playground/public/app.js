@@ -588,16 +588,67 @@ async function onTranscription(reader, participant, isTutor) {
 }
 
 // The page stays where the person left it; only the conversation's own column
-// follows the newest words. It stops following when the person scrolls up to
+// follows the newest words. It stops following when the person moves it to
 // read something earlier, and starts again when they come back to the end.
 let following = true;
 let followFrame = 0;
 
+// Where the session scrolls as a page (D30: the whole of it on one column, the
+// stage's column on two), two things are brought into sight by themselves,
+// since the student must see them to go on: a new exercise, at the top of what
+// scrolls, and answers to tap. Never while they are writing: a box with words
+// half written in it stays where it is.
+const writing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName) && document.activeElement.value !== "";
+
+function showFromTheTop() {
+  if (writing()) return;
+  for (const box of document.querySelectorAll(".session-main, .work")) box.scrollTop = 0;
+}
+
+// Only the person stops it, by going up: a wheel turned up, a finger drawn
+// down, a key that goes up, or the list's own scroll bar held. The list is also
+// short of its end when words arrive between its going there and the browser
+// saying so, or when its box changes height: neither is the person reading
+// something earlier, and neither stops it.
+const WENT_UP_MS = 1000;
+const UP_KEYS = ["ArrowUp", "PageUp", "Home"];
+let wentUpAt = -Infinity;
+let touchedAt = 0;
+let holdingBar = false;
+const wentUp = () => {
+  wentUpAt = performance.now();
+};
+$("transcript").addEventListener("wheel", (event) => {
+  if (event.deltaY < 0) wentUp();
+}, { passive: true });
+$("transcript").addEventListener("touchstart", (event) => {
+  touchedAt = event.touches[0].clientY;
+}, { passive: true });
+$("transcript").addEventListener("touchmove", (event) => {
+  if (event.touches[0].clientY > touchedAt + 4) wentUp();
+}, { passive: true });
+$("transcript").addEventListener("keydown", (event) => {
+  if (UP_KEYS.includes(event.key)) wentUp();
+});
+// On the list itself, not on a line or a button in it: its scroll bar.
+$("transcript").addEventListener("pointerdown", (event) => {
+  holdingBar = event.target === event.currentTarget;
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  window.addEventListener(type, () => {
+    holdingBar = false;
+  });
+}
 $("transcript").addEventListener("scroll", () => {
   const list = $("transcript");
-  following = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+  if (list.scrollHeight - list.scrollTop - list.clientHeight < 48) following = true;
+  else if (holdingBar || performance.now() - wentUpAt < WENT_UP_MS) following = false;
   $("chat-latest").hidden = following;
 });
+
+// Its box changes height with the screen and with what shows over it; while it
+// follows, its newest words stay in sight.
+new ResizeObserver(() => followTranscript()).observe($("transcript"));
 
 $("chat-latest").addEventListener("click", () => {
   $("transcript").focus({ preventScroll: true });
@@ -763,6 +814,8 @@ function showCard(card) {
 
 /** Puts `card` on the screen, or takes the card away: its answer box empty, the board back to its exercise. */
 function presentCard(card) {
+  // The same exercise put up again (after an answer that was not it) stays where it is read.
+  const another = card?.statement !== cardOnScreen?.statement;
   cardWaiting = null;
   cardOnScreen = card;
   cardShown = card ? `${card.title}|${card.statement}` : "";
@@ -779,6 +832,8 @@ function presentCard(card) {
   $("answer-text").value = "";
   $("explanation-text").value = "";
   boardToCard(card);
+  // Once its boxes are empty and its drawing is up.
+  if (another) showFromTheTop();
 }
 
 /**
@@ -923,6 +978,20 @@ function drawChoices(offered) {
   choicesDrawn = keyOf(offered);
   $("transcript").append(choicesNow.item);
   followTranscript();
+  showChoices();
+}
+
+/**
+ * Where the session scrolls (D30), brings the answers to tap into sight: after
+ * the conversation has gone to its end, the page too, as far as they need. Not
+ * those the conversation has left behind by then.
+ */
+function showChoices() {
+  if (!following || writing()) return;
+  const offered = choicesNow;
+  requestAnimationFrame(() => {
+    if (offered === choicesNow && offered.open) offered.item.scrollIntoView({ block: "nearest" });
+  });
 }
 
 /**

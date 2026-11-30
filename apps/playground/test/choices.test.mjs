@@ -257,6 +257,8 @@ function page({ fails = false } = {}) {
   tutor.dataset.state = "listening";
   const sent = [];
   const messages = [];
+  // What the page scrolled into sight where the session scrolls (D30).
+  const revealed = [];
   const context = {
     progressiveBoard: null,
     document,
@@ -285,19 +287,22 @@ function page({ fails = false } = {}) {
     sessionLanguage: () => "es",
     $: (id) => (id === "transcript" ? transcript : id === "tutor" ? tutor : element("p")),
     followTranscript: () => {},
+    showChoices: () => revealed.push(context.choicesNow.item),
     showMessage: (text) => messages.push(text),
   };
   const functions = ["item", "closeChoices", "onChoices", "choiceControls", "drawChoices", "restoreChoices", "prepareBoardQuestion", "nextTutorQuestion", "sendTyped"];
   runInNewContext(functions.map(source).join("\n"), context);
   const offer = (value) => context.onChoices({ readAll: async () => (typeof value === "string" ? value : JSON.stringify(value)) });
-  return { context, transcript, tutor, sent, messages, offer };
+  return { context, transcript, tutor, sent, messages, revealed, offer };
 }
 
 test("the page puts what the tutor offered under its line, and a tap is the student's typed turn", async () => {
-  const { context, transcript, sent, offer } = page();
+  const { context, transcript, sent, revealed, offer } = page();
   await offer({ options: ["Saltos de estrella", "Respiración del globo"], multiple: false });
   const [choices] = transcript.children;
   assert.equal(choices.className, "choices");
+  // Where the session scrolls, the page goes as far as the buttons need (D30).
+  assert.deepEqual(revealed, [choices]);
   const buttons = choices.children[0].children;
   buttons[1].click();
   await settle();
