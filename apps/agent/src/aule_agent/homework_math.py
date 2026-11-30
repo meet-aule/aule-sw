@@ -68,7 +68,68 @@ class Proposal:
     number: str
 
 
+# Speech recognition may put the story, proposed amount, and confirmation
+# question in separate sentences. Keep the learner's calculation out of the solver.
+_CONFIRMATION = re.compile(
+    r"(?:est[áa] bien(?: mi respuesta)?|(?:mi respuesta )?es correct[ao]|verdad)", re.I
+)
+_REMAINDER = re.compile(r"\b(?P<qualifier>(?:creo que|pienso que|ahora) )?me quedan?\s+", re.I)
+
+
+def _spoken_remainder(words: str, previous: list[str]) -> Proposal | None:
+    # A standalone confirmation refers only to the immediately preceding proposal.
+    clean = words.strip(" ¿?¡!.,")
+    if _CONFIRMATION.fullmatch(clean) and previous:
+        words = previous[-1] + ". " + clean
+        previous = previous[:-1]
+    marker = _REMAINDER.search(words)
+    if not marker:
+        return None
+    givens = words[: marker.start()].strip(" ,;:.")
+    if re.search(r"\bno$", givens, re.I) or _PROPOSAL.search(givens):
+        return None
+    claim = words[marker.end() :].strip(" ¿?¡!.,")
+    confirmation = re.search(r"(?:^|[\s.,¿!?])(" + _CONFIRMATION.pattern + r")$", claim, re.I)
+    if not (confirmation or marker["qualifier"]):
+        return None
+    if confirmation:
+        claim = claim[: confirmation.start()].strip(" ¿?¡!.,")
+    claim = re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)[0]
+    source = givens
+    for prior in reversed(previous):
+        if source:
+            break
+        if _CONFIRMATION.fullmatch(prior.strip(" ¿?¡!.,")):
+            continue
+        earlier = _REMAINDER.search(prior) or _PROPOSAL.search(prior)
+        source = (prior[: earlier.start()] if earlier else prior).strip(" ,;:.")
+    if len(source.split()) < 5 or not answers.mentions_quantity(source, "es"):
+        return None
+
+    def integer(text: str) -> str | None:
+        if text.isascii() and text.isdecimal():
+            return text
+        value = answers.spoken_integer(text, "es")
+        return str(value) if value is not None else None
+
+    number = integer(claim)
+    question = "¿Qué cantidad me queda?"
+    if number is None:
+        # Allow a counted object from the problem, keeping alternatives and
+        # unknown units out of the numeric comparison.
+        amount, _, noun = claim.rpartition(" ")
+        if not noun.isalpha() or not re.search(rf"\b{re.escape(noun)}\b", source, re.I):
+            return None
+        number = integer(amount)
+        question = f"¿Qué cantidad de {noun} me queda?"
+    return Proposal(f"{source}. {question}", number) if number is not None else None
+
+
 def proposal(words: str, previous: list[str], language: str = "es") -> Proposal | None:
+    if language == "es":
+        remainder = _spoken_remainder(words, previous)
+        if remainder is not None:
+            return remainder
     found = _PROPOSAL.search(words)
     if found is None or _PROPOSAL.search(words, found.end()):
         return None
@@ -82,7 +143,13 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
     source = words[: found.start()].strip()
     if not source:
         # Only consecutive retries can refer back to a question. A new topic breaks the chain.
-        for prior in reversed(previous):
+        for index in range(len(previous) - 1, -1, -1):
+            prior = previous[index]
+            if language == "es":
+                remainder = _spoken_remainder(prior, previous[:index])
+                if remainder is not None:
+                    source = remainder.problem
+                    break
             earlier = _PROPOSAL.search(prior)
             source = (prior[: earlier.start()] if earlier else prior).strip()
             if source:
