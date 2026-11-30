@@ -150,6 +150,8 @@ RETRY = "Ahora me quedan cinco canicas porque ocho menos tres es cinco. ¿Mi res
     "words,history,amount",
     [
         (f"{MARBLES} {GUESS} {CONFIRM}", [], "6"),
+        (f"{MARBLES} {GUESS} ¿Estaba bien mi respuesta?", [], "6"),
+        ("¿Estaba bien mi respuesta?", [MARBLES, GUESS], "6"),
         (GUESS, [MARBLES], "6"),
         (CONFIRM, [MARBLES, GUESS], "6"),
         (RETRY, [f"{MARBLES} {GUESS} {CONFIRM}"], "5"),
