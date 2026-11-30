@@ -138,13 +138,17 @@ async def enable_push_to_talk(
     timing: Timing | None = None,
     hearing: Hearing | None = None,
     gates: Gates | None = None,
+    *,
+    manual_flush: bool = False,
 ) -> None:
     """Hand turn-taking to the client's talk button. The attribute tells the page
     to show the hold-to-talk control; the RPCs it sends drive each turn: start on
     press, commit on release, cancel on abandon. ``timing`` times each turn
     from the moment end_turn arrives; ``hearing`` says whether a final
     transcript may still come; ``gates`` get their connections ready while the
-    child speaks.
+    child speaks. ``manual_flush`` is the speech recognition's capability of
+    that name: it writes a turn's final transcript only when the commit asks
+    for it (AssemblyAI with manual turns), never on its own.
     """
     await ctx.room.local_participant.set_attributes({"aule.turns": "manual"})
     warming: set[asyncio.Task[None]] = set()
@@ -180,8 +184,19 @@ async def enable_push_to_talk(
         # interim is committed as it stands. Otherwise the child stopped
         # before letting go and every word is in: LiveKit would wait the whole
         # time for a final that cannot come.
+        #
+        # A hearing with ``manual_flush`` is never settled. No final of this
+        # turn has come: the commit's flush is what asks for it, and LiveKit
+        # then waits for it only as long as it is told here. Told not to
+        # wait, it commits what is interim, or nothing when a short «Sí»
+        # ended before any interim, and the final that comes a moment later
+        # is too late. Each flush is answered, with an empty final when
+        # nothing was said, so the wait ends with the answer, not the clock.
         settled = (
-            hearing is not None and session.user_state != "speaking" and not hearing.words_in_flight
+            not manual_flush
+            and hearing is not None
+            and session.user_state != "speaking"
+            and not hearing.words_in_flight
         )
         heard = await session.commit_user_turn(
             transcript_timeout=0.0 if settled else COMMIT_TRANSCRIPT_TIMEOUT_SECONDS
@@ -241,6 +256,15 @@ PUSH_TO_TALK_TURNS: dict[str, Any] = {
     "turn_detection": "manual",
     "endpointing": {"min_delay": 0.0, "max_delay": TURNS["endpointing"]["max_delay"]},
 }
+
+
+# What the tutor says is not handed to the speech recognition. LiveKit would
+# send each reply, as text, to a provider that takes one as context for the
+# next words (AssemblyAI; Deepgram and OpenAI take none): the tutor's words,
+# which can carry the child's name, where only the child's voice goes. Nor was
+# the hearing measured that way; with a question as context it heard no more
+# (316 to 318 of 330 against 318 to 320, ``providers.key_terms``).
+HEARING_CONTEXT: dict[str, Any] = {"forward_chat_context": False}
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -566,6 +590,7 @@ async def entrypoint(ctx: JobContext) -> None:
         # Push-to-talk: the talk button commits each turn (see ``push_to_talk``
         # below), so the VAD must not end a turn on its own.
         turn_handling=PUSH_TO_TALK_TURNS if settings.push_to_talk else TURNS,
+        stt_context_options=HEARING_CONTEXT,
     )
     session.on(
         "user_state_changed", lambda event: timing.user_state(event.old_state, event.new_state)
@@ -810,7 +835,9 @@ async def entrypoint(ctx: JobContext) -> None:
     if progressive_board:
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
     if settings.push_to_talk:
-        await enable_push_to_talk(ctx, session, timing, tutor, gates)
+        await enable_push_to_talk(
+            ctx, session, timing, tutor, gates, manual_flush=hearing.capabilities.manual_flush
+        )
     logger.info("session started", extra={"audience": audience, "language": language})
 
 
