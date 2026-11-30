@@ -728,8 +728,13 @@ async def entrypoint(ctx: JobContext) -> None:
                     else "child_ended"
                     if pace.closed_after_goodbye
                     else "device_offline"
-                    if reconnect and reconnect.absent
+                    if reconnect and reconnect.dropped
                     else "child_ended"
+                )
+            if reconnect:
+                # What the reason was read from, for a session whose end is asked about.
+                logger.info(
+                    "session ended", extra={"end_reason": platform.end_reason, **reconnect.seen()}
                 )
             measures = {
                 "minutes": round(pace.minutes(), 1),
