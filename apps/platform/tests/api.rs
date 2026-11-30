@@ -3536,6 +3536,7 @@ async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_
         Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
     )
     .await;
+    assert_eq!(register(&app, "ana-phone-token-0123456789", &ana, "android").await, StatusCode::NO_CONTENT);
     let (_, agent) = app.session(&child).await;
     app.mail.sent.lock().unwrap().clear();
     let titles = || async {
@@ -3602,6 +3603,7 @@ async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_
     assert!(mail.iter().all(|(to, _, _)| to == "ana@test.invalid"));
     // The text about a risky activity is the hazard's, never the child's who told of harm.
     assert_eq!(mail.iter().filter(|(_, _, text)| text.contains("físicamente riesgoso")).count(), 1);
+    assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
 
     // More flags of the same kinds, the child telling of harm again, and every
     // event delivered once more: still one note for each thing, sent once.
@@ -3626,6 +3628,7 @@ async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_
         1
     );
     assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
+    assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
     assert_eq!(app.count("select count(*) from session_flags").await, 7);
 }
 
