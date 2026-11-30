@@ -26,7 +26,14 @@ from collections.abc import Callable
 # Longer than this the tutor did not answer that turn at all (it waited for
 # more, or the student went on); it is not a reply time.
 LONGEST_REPLY_SECONDS = 30.0
-# A final transcript under this is likely to be a mishearing.
+# A final transcript under this counts as one the hearing was not sure of.
+# Each provider scores itself its own way (Deepgram a transcript, AssemblyAI
+# the mean of its words), so neither the share under the line nor the mean
+# compares between two of them. Nor does the line tell a mishearing: on the
+# hearing benchmark of 2026-11-30 (``providers.key_terms``) none of Deepgram's
+# 17 wrong finals was under it and 4 of its 307 right ones were, and of
+# AssemblyAI's, 2 of 11 wrong and 10 of 316 right. A count, not a verdict:
+# nothing the tutor does depends on it.
 LOW_CONFIDENCE = 0.6
 
 # The stages of a push-to-talk reply. Each is reported as ``<stage>_ms_p50``
@@ -36,6 +43,8 @@ STAGES = (
     "commit",
     # From end_turn to the turn's last final transcript; below zero when it
     # came first, which is how long the student held the button after speaking.
+    # A hearing that finalizes a turn only when the commit asks it to (the
+    # worker's ``manual_flush``) is never below zero: this is its answer time.
     "stt_final",
     # The input gates, a second reader included.
     "gates_in",
