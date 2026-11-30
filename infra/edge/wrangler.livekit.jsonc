@@ -5,6 +5,11 @@
   "main": "src/livekit.js",
   "compatibility_date": "2025-11-01",
   "routes": [{ "pattern": "livekit.meetaule.com", "custom_domain": true }],
+  // The way to the server: a Workers VPC service through the Cloudflare Tunnel that
+  // runs there, to LiveKit's own port on that machine; a socket's upgrade passes it.
+  // Neither this id nor the address inside the tunnel is a secret. `remote` lets
+  // `wrangler dev` use it too.
+  "vpc_services": [{ "binding": "ORIGIN", "service_id": "01a22dcb-bb13-7713-8d54-75c118742962", "remote": true }],
   // No line per request in Cloudflare's logs: the browser sends its room token
   // in the address it connects to. Errors and uncaught exceptions are still logged.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } }

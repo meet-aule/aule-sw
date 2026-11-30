@@ -65,16 +65,16 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   machine, until the store's script lets Cloudflare in. It can run any number
   of times. From outside, `curl -m 5 http://<server>:8092/healthz` must time
   out. A ufw rule for 8092 is needed only if ufw is what lets 8090 in.
-- **From Cloudflare to the server the console's and the page's requests go
-  through a Cloudflare Tunnel**, encrypted (`infra/edge/README.md`, «The way to
-  the server»): the connector on this machine hands them to 8092 and 8090 on
-  the loopback address. During the change-over a request still goes in plain
-  http, to the open port, when the tunnel cannot be reached, and LiveKit's
-  signalling (7880) always does: there the console's cookie, the sign-in codes
-  and the families' data would cross the network unencrypted, where anyone on
-  the way could read them, and the Worker's secret proves the request came
-  through it but hides nothing. The ports stay behind the origin firewall
-  until that way is taken out.
+- **From Cloudflare to the server the console's, the page's and LiveKit's
+  signalling requests go through a Cloudflare Tunnel**, encrypted
+  (`infra/edge/README.md`, «The way to the server»): the connector on this
+  machine hands them to 8092, 8090 and 7880 on the loopback address. During
+  the change-over a request still goes in plain http, to the open port, when
+  the tunnel cannot be reached: there the console's cookie, the sign-in codes,
+  a room's token and the families' data would cross the network unencrypted,
+  where anyone on the way could read them, and the Worker's secret proves the
+  request came through it but hides nothing. The ports stay behind the origin
+  firewall until that way is taken out.
 - **The secret stays when the console listens on loopback.** Through the
   tunnel every request arrives from this machine's own address, so where a
   request comes from says nothing about who sent it. The console starts with

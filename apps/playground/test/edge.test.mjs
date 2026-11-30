@@ -675,7 +675,7 @@ test("the server's answer comes back through the tunnel as it is, never followed
   }
 });
 
-test("the app's API and LiveKit's signalling keep their own ways, whatever binding the Worker is given", async (t) => {
+test("the app's API keeps its own way, whatever binding the Worker is given", async (t) => {
   const sent = [];
   t.mock.method(globalThis, "fetch", async (input) => {
     sent.push(input instanceof Request ? input.url : String(input));
@@ -684,11 +684,9 @@ test("the app's API and LiveKit's signalling keep their own ways, whatever bindi
   const through = tunnel();
   await playground.fetch(new Request(MOBILE + "/me", { headers: { authorization: `Bearer ${"ab".repeat(32)}` } }), { ...MOBILE_ENV, ORIGIN: through });
   await playground.fetch(new Request("https://playground.meetaule.com/session//api/v1/auth/start", { method: "POST", body: "{}" }), { ...MOBILE_ENV, ORIGIN: through });
-  await livekit.fetch(new Request("https://livekit.meetaule.com/rtc?access_token=token"), { ORIGIN_URL: "http://origin.invalid:7880", ORIGIN: through });
   assert.deepEqual(sent, [
     `${MOBILE_ENV.MOBILE_API_ORIGIN}/session/api/v1/me`,
     `${MOBILE_ENV.MOBILE_API_ORIGIN}/session/api/v1/auth/start`,
-    "http://origin.invalid:7880/rtc?access_token=token",
   ]);
   assert.equal(through.asked.length, 0);
 });
@@ -826,4 +824,147 @@ test("the page's Worker passes on the client address Cloudflare saw, over whatev
   });
   await playground.fetch(new Request(MOBILE + "/auth/start", { method: "POST", headers: { ...forged, "cf-connecting-ip": "203.0.113.9", "content-type": "application/json" }, body: "{}" }), MOBILE_ENV);
   assert.deepEqual(sent, [["content-type", "x-aule-mobile-origin"]]);
+});
+
+// --- LiveKit's signalling through the tunnel: the voice's way in ---------------------------------
+
+const LIVEKIT_ENV = { ORIGIN_URL: "http://origin.invalid:7880" };
+const SIGNAL = "https://livekit.meetaule.com/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16";
+// What a browser sends to open the signalling's socket.
+const UPGRADE = {
+  connection: "Upgrade",
+  origin: "https://playground.meetaule.com",
+  "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+  "sec-websocket-version": "13",
+  "sec-websocket-protocol": "livekit",
+  upgrade: "websocket",
+};
+// A Worker's answer to an opened socket: Node cannot build a 101 Response, and a
+// copy of a Worker's would lose the socket it carries in `webSocket`.
+const opened = () => ({ status: 101, webSocket: { accept() {} }, headers: new Headers({ upgrade: "websocket", connection: "Upgrade" }), body: null });
+
+test("LiveKit's socket opens through the tunnel: the upgrade goes to its own port as it came, and its 101 comes back untouched", async (t) => {
+  const send = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
+  const answer = opened();
+  const through = tunnel(() => answer);
+  const got = await livekit.fetch(new Request(SIGNAL, { headers: { ...UPGRADE, cookie: `${GA}; ${GUARDIAN}; ${PH}` } }), { ...LIVEKIT_ENV, ORIGIN: through });
+  // The very answer, socket and all: not a copy, and nothing set on it.
+  assert.equal(got, answer);
+  assert.deepEqual(Object.fromEntries(answer.headers), { upgrade: "websocket", connection: "Upgrade" });
+  assert.equal(through.asked.length, 1);
+  // Handed to the binding as one Request, built from the browser's: that is what carries the upgrade.
+  assert.equal(through.asked[0].init, undefined);
+  const sent = through.asked[0].request;
+  assert.equal(sent.url, "http://127.0.0.1:7880/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16");
+  assert.equal(sent.method, "GET");
+  assert.deepEqual(Object.fromEntries(sent.headers), { ...UPGRADE, cookie: GUARDIAN });
+  assert.equal(send.mock.callCount(), 0);
+});
+
+test("through the tunnel LiveKit's other requests go as they went over ORIGIN_URL, and their answers say https only", async (t) => {
+  const direct = directly(t);
+  for (const [method, path, more, body] of [
+    ["GET", "/", {}],
+    ["GET", "/rtc/validate?access_token=room-token", { "accept-language": "es-PE", cookie: `${GUARDIAN}; ${GA}` }],
+    ["HEAD", "/", {}],
+    ["POST", "/twirp/livekit.RoomService/ListRooms", { "content-type": "application/json", authorization: "Bearer api-token", "content-length": "2" }, "{}"],
+  ]) {
+    const what = `${method} ${path}`;
+    const incoming = () => new Request(`https://livekit.meetaule.com${path}`, { method, headers: more, body });
+    const through = tunnel(() => new Response("OK", { status: 200, headers: [["content-type", "text/plain"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]] }));
+    const answer = await livekit.fetch(incoming(), { ...LIVEKIT_ENV, ORIGIN: through });
+    assert.equal(answer.status, 200, what);
+    assert.equal(answer.headers.get("strict-transport-security"), HTTPS_ONLY, what);
+    assert.deepEqual(answer.headers.getSetCookie(), ["a=1", "b=2"], what);
+    assert.equal(method === "HEAD" ? "OK" : await answer.text(), "OK", what);
+    const before = direct.length;
+    await livekit.fetch(incoming(), LIVEKIT_ENV);
+    assert.equal(direct.length, before + 1, `${what}: without the binding, over ORIGIN_URL as before`);
+    const [sent, earlier] = [through.asked[0].request, direct.at(-1)];
+    assert.equal(sent.url, `http://127.0.0.1:7880${path}`, what);
+    assert.equal(earlier.url, `http://origin.invalid:7880${path}`, what);
+    assert.equal(sent.method, method, what);
+    assert.deepEqual(Object.fromEntries(sent.headers), Object.fromEntries(earlier.headers), what);
+    assert.equal(sent.headers.get("cookie"), more.cookie ? GUARDIAN : null, what);
+    assert.equal(await sent.text(), body ?? "", what);
+  }
+  // Plain http and ws are answered before the tunnel is asked anything.
+  const unused = tunnel();
+  assert.equal((await livekit.fetch(new Request(SIGNAL.replace("https:", "http:"), { headers: UPGRADE }), { ...LIVEKIT_ENV, ORIGIN: unused })).status, 301);
+  assert.equal(unused.asked.length, 0);
+});
+
+test("during the change-over a tunnel that fails, or will not open the socket, sends LiveKit's request over ORIGIN_URL, and one line says so without the room's token", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  // The socket: each failure the binding can throw before or instead of opening it.
+  for (const reason of ["ProxyError: connection_refused", "ProxyError: http_upgrade_failed", "ProxyError: destination_unavailable"]) {
+    const answer = opened();
+    const earlier = [];
+    const send = t.mock.method(globalThis, "fetch", async (input, init) => {
+      earlier.push({ request: input, init });
+      return answer;
+    });
+    const down = tunnel(() => { throw new Error(`${reason} for http://127.0.0.1:7880/rtc?access_token=room-token`); });
+    const calls = logged.mock.callCount();
+    const got = await livekit.fetch(new Request(SIGNAL, { headers: { ...UPGRADE, cookie: `${GA}; ${GUARDIAN}` } }), { ...LIVEKIT_ENV, ORIGIN: down });
+    assert.equal(got, answer, `${reason}: the socket the earlier way opened, untouched`);
+    assert.equal(down.asked.length, 1, `${reason}: the tunnel is tried once`);
+    assert.equal(earlier.length, 1, `${reason}: and ORIGIN_URL once`);
+    // Again one Request built from the browser's, with the upgrade and without the analytics cookies.
+    assert.ok(earlier[0].request instanceof Request);
+    assert.equal(earlier[0].init, undefined);
+    assert.equal(earlier[0].request.url, "http://origin.invalid:7880/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16");
+    assert.deepEqual(Object.fromEntries(earlier[0].request.headers), { ...UPGRADE, cookie: GUARDIAN });
+    assert.equal(logged.mock.callCount(), calls + 1, `${reason}: one line`);
+    const [line, ...rest] = logged.mock.calls.at(-1).arguments;
+    assert.deepEqual(rest, []);
+    assert.equal(line, `the tunnel to the server failed and the request went over ORIGIN_URL: ${reason} for <address>`);
+    for (const part of ["room-token", "access_token", "127.0.0.1", "origin.invalid", "/rtc", GUARDIAN]) assert.ok(!line.includes(part), `${reason}: ${part} is not logged`);
+    send.mock.restore();
+  }
+
+  // A small write is kept, and goes whole the second time even if the first try took its bytes.
+  const direct = directly(t);
+  const body = JSON.stringify({ room: "sala", note: "ñ".repeat(100) });
+  const taking = {
+    async fetch(input) {
+      assert.ok(input instanceof Request);
+      assert.equal(await input.text(), body);
+      throw new Error("ProxyError: connection_terminated");
+    },
+  };
+  const length = String(new TextEncoder().encode(body).length);
+  const answer = await livekit.fetch(new Request("https://livekit.meetaule.com/twirp/livekit.RoomService/ListParticipants", {
+    method: "POST", headers: { "content-type": "application/json", "content-length": length, authorization: "Bearer api-token" }, body,
+  }), { ...LIVEKIT_ENV, ORIGIN: taking });
+  assert.equal(answer.status, 204);
+  assert.equal(direct.at(-1).url, "http://origin.invalid:7880/twirp/livekit.RoomService/ListParticipants");
+  assert.equal(direct.at(-1).headers.get("authorization"), "Bearer api-token");
+  assert.equal(await direct.at(-1).text(), body);
+});
+
+test("a LiveKit write that is not kept has no second way, and once ORIGIN_URL is gone the tunnel is the only one", async (t) => {
+  const send = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
+  const logged = t.mock.method(console, "error", () => {});
+  const down = () => tunnel(() => { throw new Error("ProxyError: connection_refused"); });
+  const streamed = () => new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("{}")); controller.close(); } });
+  const large = "x".repeat(65_537);
+  for (const [name, request] of [
+    ["too large", () => new Request("https://livekit.meetaule.com/twirp/x", { method: "POST", headers: { "content-length": String(large.length) }, body: large })],
+    ["no size", () => new Request("https://livekit.meetaule.com/twirp/x", { method: "POST", body: streamed(), duplex: "half" })],
+  ]) {
+    const through = tunnel();
+    assert.equal((await livekit.fetch(request(), { ...LIVEKIT_ENV, ORIGIN: through })).status, 204, name);
+    assert.equal(through.asked.length, 1, name);
+    await assert.rejects(livekit.fetch(request(), { ...LIVEKIT_ENV, ORIGIN: down() }), /connection_refused/, name);
+  }
+  // After the change-over: no ORIGIN_URL. The socket opens through the tunnel, and a failure is an error.
+  const answer = opened();
+  const through = tunnel(() => answer);
+  assert.equal(await livekit.fetch(new Request(SIGNAL, { headers: UPGRADE }), { ORIGIN: through }), answer);
+  assert.equal(through.asked[0].request.url, "http://127.0.0.1:7880/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16");
+  await assert.rejects(livekit.fetch(new Request(SIGNAL, { headers: UPGRADE }), { ORIGIN: down() }), /connection_refused/);
+  await assert.rejects(livekit.fetch(new Request("https://livekit.meetaule.com/"), { ORIGIN: down() }), /connection_refused/);
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(logged.mock.callCount(), 0);
 });
