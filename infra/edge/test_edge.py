@@ -137,19 +137,22 @@ class EdgeHttpsTests(unittest.TestCase):
 class EdgeTunnelTests(unittest.TestCase):
     """The page's, the console's and LiveKit's Workers reach the server through
     the Cloudflare Tunnel that runs there (a Workers VPC service bound as
-    ORIGIN); apps/playground/test/edge.test.mjs runs both ways and the
-    change-over."""
+    ORIGIN) and by no other way; apps/playground/test/edge.test.mjs runs them."""
 
     # Each Worker's service, and the port it leads to on the server itself.
     SERVICES = {
         "wrangler.playground.jsonc": ("01a22d16-9160-7431-b11e-d180427bcbcf", 8090),
         "wrangler.admin.jsonc": ("01a22d1b-3fe9-7600-aff3-534ae67cc77b", 8092),
+        # LiveKit's requests are sockets too, and go as Requests of their own.
+        "wrangler.livekit.jsonc": ("01a22dcb-bb13-7713-8d54-75c118742962", 7880),
     }
-    # LiveKit's, whose requests are sockets too and so go as Requests of their own.
-    LIVEKIT = ("wrangler.livekit.jsonc", "01a22dcb-bb13-7713-8d54-75c118742962", 7880)
 
-    def test_the_page_and_the_console_have_the_tunnel_and_use_it_the_same_way(self) -> None:
-        functions = set()
+    @staticmethod
+    def to_server(source: str) -> str:
+        start = source.index("\nfunction toServer(")
+        return source[start : source.index("\n}\n", start)]
+
+    def test_every_forwarding_worker_has_the_tunnel_and_no_other_way_to_the_server(self) -> None:
         for name, (service, port) in self.SERVICES.items():
             with self.subTest(name):
                 settings = config(name)
@@ -161,37 +164,30 @@ class EdgeTunnelTests(unittest.TestCase):
                 # The server's own port, on that machine: no other address is built.
                 self.assertIn(f'const INSIDE = "http://127.0.0.1:{port}";', source)
                 self.assertEqual(source.count("127.0.0.1"), 1)
-                start = source.index("\nasync function toServer(")
-                functions.add(source[start : source.index("\n}\n", start)])
-                self.assertEqual(source.count("toServer("), 2)
-                # The one way to the server left beside it, for the change-over.
                 self.assertEqual(source.count("env.ORIGIN.fetch("), 1)
-                self.assertIn("console.error(", source)
+                # The earlier way, the server's address in plain http, is in neither the code nor its notes.
+                self.assertNotIn("ORIGIN_URL", source)
+                self.assertNotIn("ORIGIN_URL", (HERE / name).read_text())
+                # A Worker deployed without the binding answers for itself.
+                self.assertIn("!env.ORIGIN", source)
+
+    def test_the_page_and_the_console_pass_a_request_on_the_same_way(self) -> None:
+        functions = {
+            self.to_server((HERE / config(name)["main"]).read_text())
+            for name in ("wrangler.playground.jsonc", "wrangler.admin.jsonc")
+        }
         self.assertEqual(len(functions), 1)
         (function,) = functions
         self.assertIn('redirect: "manual"', function)
-        # What is logged of a failure: why, never the request.
+        self.assertIn("body: request.body", function)
         self.assertNotIn("request.url", function)
 
-    def test_livekit_has_the_tunnel_and_sends_a_request_built_from_the_browsers(self) -> None:
-        name, service, port = self.LIVEKIT
-        settings = config(name)
-        self.assertEqual(
-            settings["vpc_services"], [{"binding": "ORIGIN", "service_id": service, "remote": True}]
-        )
-        source = (HERE / settings["main"]).read_text()
-        self.assertIn(f'const INSIDE = "http://127.0.0.1:{port}";', source)
-        self.assertEqual(source.count("127.0.0.1"), 1)
-        start = source.index("\nasync function toServer(")
-        function = source[start : source.index("\n}\n", start)]
-        # A Request built from the incoming one is what carries a socket's upgrade,
-        # through the binding as over ORIGIN_URL.
-        self.assertIn("new Request(address(base), request)", function)
-        self.assertIn("env.ORIGIN.fetch(forwarded(INSIDE))", function)
-        self.assertEqual(function.count("fetch(forwarded(env.ORIGIN_URL))"), 2)
-        self.assertEqual(source.count("env.ORIGIN.fetch("), 1)
-        self.assertIn("console.error(", function)
-        self.assertNotIn("request.url", function)
+    def test_livekit_sends_a_request_built_from_the_browsers(self) -> None:
+        source = (HERE / config("wrangler.livekit.jsonc")["main"]).read_text()
+        function = self.to_server(source)
+        # A Request built from the incoming one is what carries a socket's upgrade.
+        self.assertIn("new Request(target.toString(), request)", function)
+        self.assertIn("return env.ORIGIN.fetch(forwarded);", function)
         # The socket's answer goes back as it came (EdgeHttpsTests holds the function to that).
         self.assertIn("return withTransportSecurity(await toServer(request, url, env));", source)
 
@@ -216,7 +212,7 @@ class AdminRoutingTests(unittest.TestCase):
         source = (HERE / "src" / "admin.js").read_text()
         self.assertNotIn("Response.redirect", source)
         self.assertIn('redirect: "manual"', source)
-        self.assertIn("env.ORIGIN_URL", source)
+        self.assertIn("env.ORIGIN.fetch(", source)
 
     def test_the_console_worker_proves_itself_and_names_the_client_only_over_https(self) -> None:
         # apps/playground/test/edge.test.mjs runs these; this keeps them in the

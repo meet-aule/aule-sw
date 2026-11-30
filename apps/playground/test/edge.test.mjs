@@ -3,7 +3,7 @@
 // link's ?src= reaches the page. The mobile API has a dedicated origin.
 // Other requests lose the analytics cookies shared by the brand site and shop.
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,6 +11,16 @@ import { pathToFileURL } from "node:url";
 import admin from "../../../infra/edge/src/admin.js";
 import livekit from "../../../infra/edge/src/livekit.js";
 import playground from "../../../infra/edge/src/playground.js";
+
+// Each Worker reaches its server through its ORIGIN binding, the tunnel, and no
+// other way. Where a test only looks at what is sent on, this stands in for
+// the binding: it hands the request to the test's own fetch, which records it.
+// The tests of the tunnel itself use tunnel(), further down, which hands it to nobody.
+const viaFetch = { fetch: (input, init) => globalThis.fetch(input, init) };
+// Where each server is inside the tunnel: its own port on that machine.
+const PAGE_INSIDE = "http://127.0.0.1:8090";
+const LIVEKIT_INSIDE = "http://127.0.0.1:7880";
+const CONSOLE_INSIDE = "http://127.0.0.1:8092";
 
 test("the bare address opens the session page with its query, on the same site", async () => {
   for (const [address, location] of [
@@ -30,8 +40,8 @@ test("the guide goes to the web origin with its query", async (t) => {
     asked.push(url);
     return new Response(null, { status: 204 });
   });
-  await playground.fetch(new Request("https://playground.meetaule.com/guia?src=cesar"), { ORIGIN_URL: "http://origin.invalid:8090" });
-  assert.deepEqual(asked, ["http://origin.invalid:8090/guia?src=cesar"]);
+  await playground.fetch(new Request("https://playground.meetaule.com/guia?src=cesar"), { ORIGIN: viaFetch });
+  assert.deepEqual(asked, ["http://127.0.0.1:8090/guia?src=cesar"]);
 });
 
 test("the session launch uses the configured regional speech hint and strips caller hints", async (t) => {
@@ -54,7 +64,7 @@ test("the session launch uses the configured regional speech hint and strips cal
       method, headers: { "x-aule-speech-locale": "caller", "cf-ipcountry": "PE" },
     });
     if (country !== undefined) Object.defineProperty(request, "cf", { value: { country } });
-    await playground.fetch(request, { ORIGIN_URL: "http://origin.invalid:8090" });
+    await playground.fetch(request, { ORIGIN: viaFetch });
     assert.equal(asked.at(-1).headers.get("x-aule-speech-locale"), expected, `${method} ${path} from ${country}`);
   }
 });
@@ -76,13 +86,13 @@ test("adding a second locale to the configuration routes its session launches", 
       method: "POST", headers: { "x-aule-speech-locale": "caller" },
     });
     Object.defineProperty(request, "cf", { value: { country } });
-    await worker.fetch(request, { ORIGIN_URL: "http://origin.invalid:8090" });
+    await worker.fetch(request, { ORIGIN: viaFetch });
     assert.equal(asked.at(-1).headers.get("x-aule-speech-locale"), expected, country);
   }
 });
 
 const MOBILE_ENV = {
-  ORIGIN_URL: "http://origin.invalid:8090",
+  ORIGIN: viaFetch,
   MOBILE_API_ORIGIN: "https://protected-origin.example.test",
   MOBILE_API_ORIGIN_SECRET: "01".repeat(32),
 };
@@ -151,7 +161,7 @@ test("plain transport, a different public host or missing protected-origin setti
   }
   for (const bad of [
     { MOBILE_API_ORIGIN: undefined },
-    { MOBILE_API_ORIGIN: MOBILE_ENV.ORIGIN_URL },
+    { MOBILE_API_ORIGIN: PAGE_INSIDE },
     { MOBILE_API_ORIGIN: "invalid" },
     { MOBILE_API_ORIGIN: MOBILE_ENV.MOBILE_API_ORIGIN + "/another-path" },
     { MOBILE_API_ORIGIN: "https://playground.meetaule.com" },
@@ -186,7 +196,7 @@ test("anonymous sign-in and paths normalized by the playground use the encrypted
     [api + "/auth/verify", null, proof],
     [api + "/auth/google", null, proof],
     [api + "/me?limit=1", null, proof],
-    [MOBILE_ENV.ORIGIN_URL + "/session/api/v10/me", null, null],
+    [PAGE_INSIDE + "/session/api/v10/me", null, null],
   ]);
 });
 
@@ -209,7 +219,7 @@ test("an unavailable, redirecting or HTML origin returns an uncached API error w
 
 // The console's Worker's secret in these tests, and what it adds to every request with it.
 const EDGE_SECRET = "an-edge-secret-of-the-tests-0123456789abcdef";
-const ADMIN_ENV = { ORIGIN_URL: "http://origin.invalid:8092", EDGE_SECRET };
+const ADMIN_ENV = { ORIGIN: viaFetch, EDGE_SECRET };
 
 // What every answer over https carries: a year, for the host alone.
 const HTTPS_ONLY = "max-age=31536000";
@@ -229,10 +239,10 @@ test("plain http is neither served nor forwarded: a browser is sent to the same 
     // A write is not passed on either: its body and cookie go no further than the edge.
     [playground, MOBILE_ENV, "http://playground.meetaule.com/session/api/session/end", "https://playground.meetaule.com/session/api/session/end",
       { method: "POST", headers: { "content-type": "application/json", cookie: GUARDIAN }, body: "{}" }],
-    [livekit, { ORIGIN_URL: "http://origin.invalid:7880" }, "http://livekit.meetaule.com/", "https://livekit.meetaule.com/"],
-    [livekit, { ORIGIN_URL: "http://origin.invalid:7880" }, "http://livekit.meetaule.com/rtc/validate?access_token=token", "https://livekit.meetaule.com/rtc/validate?access_token=token"],
+    [livekit, { ORIGIN: viaFetch }, "http://livekit.meetaule.com/", "https://livekit.meetaule.com/"],
+    [livekit, { ORIGIN: viaFetch }, "http://livekit.meetaule.com/rtc/validate?access_token=token", "https://livekit.meetaule.com/rtc/validate?access_token=token"],
     // A socket asked for in plain ws: not opened. A socket does not follow the answer, so it fails.
-    [livekit, { ORIGIN_URL: "http://origin.invalid:7880" }, "http://livekit.meetaule.com/rtc?access_token=token", "https://livekit.meetaule.com/rtc?access_token=token", { headers: upgrade }],
+    [livekit, { ORIGIN: viaFetch }, "http://livekit.meetaule.com/rtc?access_token=token", "https://livekit.meetaule.com/rtc?access_token=token", { headers: upgrade }],
   ]) {
     const response = await worker.fetch(new Request(address, init), env);
     assert.equal(response.status, 301, address);
@@ -308,7 +318,7 @@ test("every answer over https says to keep to https for a year, for this host al
   const bare = await playground.fetch(new Request("https://playground.meetaule.com/?src=cesar"), {});
   assert.equal(bare.status, 302);
   assert.equal(bare.headers.get("strict-transport-security"), HTTPS_ONLY);
-  const unset = await admin.fetch(new Request("https://admin.meetaule.com/"), { ORIGIN_URL: "http://origin.invalid:8092" });
+  const unset = await admin.fetch(new Request("https://admin.meetaule.com/"), { ORIGIN: viaFetch });
   assert.equal(unset.status, 503);
   assert.equal(unset.headers.get("strict-transport-security"), HTTPS_ONLY);
   // The console over plain http is refused, as before, without it.
@@ -362,16 +372,16 @@ const WORKERS = [
     "playground.js",
     playground,
     "https://playground.meetaule.com/session/api/account?src=feria",
-    { ORIGIN_URL: "http://origin.invalid:8090" },
-    "http://origin.invalid:8090/session/api/account?src=feria",
+    { ORIGIN: viaFetch },
+    "http://127.0.0.1:8090/session/api/account?src=feria",
     {},
   ],
   [
     "livekit.js",
     livekit,
     "https://livekit.meetaule.com/rtc?access_token=token&auto_subscribe=1",
-    { ORIGIN_URL: "http://origin.invalid:7880" },
-    "http://origin.invalid:7880/rtc?access_token=token&auto_subscribe=1",
+    { ORIGIN: viaFetch },
+    "http://127.0.0.1:7880/rtc?access_token=token&auto_subscribe=1",
     {},
   ],
   [
@@ -379,7 +389,7 @@ const WORKERS = [
     admin,
     "https://admin.meetaule.com/api/families?q=ana",
     ADMIN_ENV,
-    "http://origin.invalid:8092/api/families?q=ana",
+    "http://127.0.0.1:8092/api/families?q=ana",
     { "x-edge-secret": EDGE_SECRET },
   ],
 ];
@@ -498,9 +508,9 @@ test("a WebSocket upgrade still goes to the server as it came, less those cookie
 test("the console's bare address goes to the console as it came: its own sign-in decides, not a redirect", async (t) => {
   const asked = forwarded(t);
   for (const [address, origin] of [
-    ["https://admin.meetaule.com/", "http://origin.invalid:8092/"],
-    ["https://admin.meetaule.com", "http://origin.invalid:8092/"],
-    ["https://admin.meetaule.com/signin?next=https://evil.example", "http://origin.invalid:8092/signin?next=https://evil.example"],
+    ["https://admin.meetaule.com/", "http://127.0.0.1:8092/"],
+    ["https://admin.meetaule.com", "http://127.0.0.1:8092/"],
+    ["https://admin.meetaule.com/signin?next=https://evil.example", "http://127.0.0.1:8092/signin?next=https://evil.example"],
   ]) {
     const response = await admin.fetch(new Request(address), ADMIN_ENV);
     assert.equal(response.status, 204, address);
@@ -524,7 +534,7 @@ test("the console's writes reach it with their body, and its answers come back a
     }),
     ADMIN_ENV,
   );
-  assert.deepEqual(sent, [{ url: "http://origin.invalid:8092/api/signin/start", method: "POST", redirect: "manual", body }]);
+  assert.deepEqual(sent, [{ url: "http://127.0.0.1:8092/api/signin/start", method: "POST", redirect: "manual", body }]);
   assert.equal(response.status, 303, "handed back, not followed");
   assert.equal(response.headers.get("location"), "https://elsewhere.example/");
 });
@@ -548,8 +558,8 @@ test("the console's Worker answers plain http, and a missing secret, itself: not
   for (const [address, env, status] of [
     ["http://admin.meetaule.com/", ADMIN_ENV, 403],
     ["http://admin.meetaule.com/api/signin/start", ADMIN_ENV, 403],
-    ["https://admin.meetaule.com/", { ORIGIN_URL: "http://origin.invalid:8092" }, 503],
-    ["https://admin.meetaule.com/", { ORIGIN_URL: "http://origin.invalid:8092", EDGE_SECRET: "" }, 503],
+    ["https://admin.meetaule.com/", { ORIGIN: viaFetch }, 503],
+    ["https://admin.meetaule.com/", { ORIGIN: viaFetch, EDGE_SECRET: "" }, 503],
   ]) {
     const response = await admin.fetch(new Request(address, { headers: { cookie: GUARDIAN } }), env);
     assert.equal(response.status, status, address);
@@ -559,14 +569,11 @@ test("the console's Worker answers plain http, and a missing secret, itself: not
   assert.equal(asked.length, 0);
 });
 
-// --- The way to the server: the tunnel's binding, and ORIGIN_URL behind it during the change-over ---
+// --- The way to the server: the tunnel's binding, and no other -----------------------------------
 
 // The page's and the console's Workers, an address each serves, and where that
-// address goes inside the tunnel and, the earlier way, over ORIGIN_URL.
-const TUNNELLED = WORKERS.filter(([file]) => file !== "livekit.js").map(([file, worker, address, env, direct, added]) => {
-  const inside = direct.replace(/^http:\/\/origin\.invalid:/, "http://127.0.0.1:");
-  return [file, worker, address, env, inside, direct, added];
-});
+// address goes inside the tunnel.
+const TUNNELLED = WORKERS.filter(([file]) => file !== "livekit.js");
 
 /**
  * Stands in for the Workers VPC binding: an object with `fetch`, which records
@@ -584,84 +591,73 @@ function tunnel(answer = () => new Response(null, { status: 204 })) {
   };
 }
 
-const sameButCookie = (headers) => Object.fromEntries([...headers].filter(([name]) => name !== "cookie"));
+/** Any request a Worker makes for itself, around its binding, fails the test: the server's ports answer nobody from outside. */
+const noOtherWay = (t) => t.mock.method(globalThis, "fetch", () => assert.fail("a Worker fetched the server itself, around the tunnel"));
 
-/** What goes over ORIGIN_URL, the earlier way, as Requests; a write's body is read as a Worker's is, as it arrives. */
-function directly(t) {
-  const asked = [];
-  t.mock.method(globalThis, "fetch", async (input, init) => {
-    asked.push(new Request(input, { ...init, ...(init?.body ? { duplex: "half" } : {}) }));
-    return new Response(null, { status: 204 });
-  });
-  return asked;
-}
-
-test("with the tunnel's binding a request goes through it to the server's own port, exactly as it went over ORIGIN_URL", async (t) => {
-  const direct = directly(t);
-  for (const [file, worker, address, env, inside, plain] of TUNNELLED) {
+test("a request goes through the tunnel's binding to the server's own port, with what the Worker sets and takes out, and by no other way", async (t) => {
+  const send = noOtherWay(t);
+  for (const [file, worker, address, env, inside, added] of TUNNELLED) {
     assert.deepEqual([new URL(inside).hostname, new URL(inside).port], ["127.0.0.1", file === "admin.js" ? "8092" : "8090"], file);
-    for (const [method, more, body] of [
-      ["GET", { "accept-language": "es-PE", cookie: `${GA}; ${GUARDIAN}; ${PH}`, "x-edge-secret": "forged", "x-client-ip": "198.51.100.66", "cf-connecting-ip": "203.0.113.9" }],
-      ["HEAD", { "if-none-match": '"abc"' }],
-      ["POST", { "content-type": "application/json", origin: new URL(address).origin, cookie: GUARDIAN, "x-aule-mobile-origin": "caller", "x-aule-speech-locale": "caller" }, '{"code":"123456"}'],
-      ["PUT", { "content-type": "application/json" }, "{}"],
-      ["DELETE", {}],
+    for (const [method, more, body, kept] of [
+      ["GET", { "accept-language": "es-PE", cookie: `${GA}; ${GUARDIAN}; ${PH}` }, undefined, { "accept-language": "es-PE", cookie: GUARDIAN }],
+      ["HEAD", { "if-none-match": '"abc"' }, undefined, { "if-none-match": '"abc"' }],
+      ["POST", { "content-type": "application/json", origin: new URL(address).origin, cookie: GUARDIAN }, '{"code":"123456"}',
+        { "content-type": "application/json", origin: new URL(address).origin, cookie: GUARDIAN }],
+      ["PUT", { "content-type": "application/json" }, "{}", { "content-type": "application/json" }],
+      ["DELETE", {}, undefined, {}],
     ]) {
       const what = `${file}: ${method}`;
-      const incoming = () => new Request(address, { method, headers: more, body });
       const through = tunnel();
-      const answer = await worker.fetch(incoming(), { ...env, ORIGIN: through });
+      const answer = await worker.fetch(new Request(address, { method, headers: more, body }), { ...env, ORIGIN: through });
       assert.equal(answer.status, 204, what);
       assert.equal(answer.headers.get("strict-transport-security"), HTTPS_ONLY, what);
       assert.equal(through.asked.length, 1, what);
-      const before = direct.length;
-      await worker.fetch(incoming(), env);
-      assert.equal(direct.length, before + 1, `${what}: without the binding, over ORIGIN_URL as before`);
-      const sent = through.asked[0].request;
-      const earlier = direct.at(-1);
+      const { request: sent, init } = through.asked[0];
       assert.equal(sent.url, inside, what);
-      assert.equal(earlier.url, plain, what);
       assert.equal(sent.method, method, what);
-      assert.equal(through.asked[0].init.redirect, "manual", `${what}: the answer is never followed`);
-      // The same headers set, kept and taken out, and the same body.
-      assert.deepEqual(Object.fromEntries(sent.headers), Object.fromEntries(earlier.headers), what);
-      // The app's credential is the page's Worker's to take out, on either way.
-      if (file === "playground.js") assert.equal(sent.headers.get("x-aule-mobile-origin"), null, what);
+      assert.equal(init.redirect, "manual", `${what}: the answer is never followed`);
+      assert.deepEqual(Object.fromEntries(sent.headers), { ...kept, ...added }, what);
+      // A write goes as it arrives: nothing is read first, there being no second way to send it.
+      if (body !== undefined) assert.ok(init.body instanceof ReadableStream, what);
+      else assert.ok(init.body === undefined || init.body === null, what);
       assert.equal(await sent.text(), body ?? "", what);
     }
   }
-  // Only those two requests each time: nothing went both ways.
-  assert.equal(direct.length, TUNNELLED.length * 5);
+  assert.equal(send.mock.callCount(), 0);
 });
 
-test("through the tunnel the page's Worker still names the speech region, and the console's its secret and the client", async (t) => {
-  t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
+test("through the tunnel the page's Worker names the speech region and the client, and the console's its secret and the client", async (t) => {
+  noOtherWay(t);
   const page = tunnel();
-  const launch = new Request("https://playground.meetaule.com/session/api/session", { method: "POST", headers: { "x-aule-speech-locale": "caller" }, body: "{}" });
+  const forged = { "x-aule-speech-locale": "caller", "x-aule-mobile-origin": "caller", "x-aule-client-ip": "198.51.100.66", "x-forwarded-for": "198.51.100.66" };
+  const launch = new Request("https://playground.meetaule.com/session/api/session", { method: "POST", headers: { ...forged, "cf-connecting-ip": "203.0.113.9" }, body: "{}" });
   Object.defineProperty(launch, "cf", { value: { country: "PE" } });
-  await playground.fetch(launch, { ORIGIN_URL: "http://origin.invalid:8090", ORIGIN: page });
-  assert.equal(page.asked[0].request.url, "http://127.0.0.1:8090/session/api/session");
-  assert.equal(page.asked[0].request.headers.get("x-aule-speech-locale"), "es-419");
+  await playground.fetch(launch, { ORIGIN: page });
+  // With no address from Cloudflare none goes on: never the one the request named.
+  await playground.fetch(new Request("https://playground.meetaule.com/session/api/signin/email/start", { method: "POST", headers: forged, body: "{}" }), { ORIGIN: page });
+  assert.deepEqual(page.asked.map(({ request }) => [request.url, request.headers.get("x-aule-speech-locale"), request.headers.get("x-aule-client-ip"), request.headers.get("x-aule-mobile-origin")]), [
+    [`${PAGE_INSIDE}/session/api/session`, "es-419", "203.0.113.9", null],
+    [`${PAGE_INSIDE}/session/api/signin/email/start`, null, null, null],
+  ]);
 
   const console_ = tunnel();
-  const forged = { "x-edge-secret": "forged", "x-client-ip": "198.51.100.66" };
-  await admin.fetch(new Request("https://admin.meetaule.com/api/signin/verify", { headers: { ...forged, "cf-connecting-ip": "203.0.113.9" } }), { ...ADMIN_ENV, ORIGIN: console_ });
-  await admin.fetch(new Request("https://admin.meetaule.com/", { headers: forged }), { ...ADMIN_ENV, ORIGIN: console_ });
+  const named = { "x-edge-secret": "forged", "x-client-ip": "198.51.100.66" };
+  await admin.fetch(new Request("https://admin.meetaule.com/api/signin/verify", { headers: { ...named, "cf-connecting-ip": "203.0.113.9" } }), { EDGE_SECRET, ORIGIN: console_ });
+  await admin.fetch(new Request("https://admin.meetaule.com/", { headers: named }), { EDGE_SECRET, ORIGIN: console_ });
   assert.deepEqual(console_.asked.map(({ request }) => [request.url, request.headers.get("x-edge-secret"), request.headers.get("x-client-ip")]), [
-    ["http://127.0.0.1:8092/api/signin/verify", EDGE_SECRET, "203.0.113.9"],
-    ["http://127.0.0.1:8092/", EDGE_SECRET, null],
+    [`${CONSOLE_INSIDE}/api/signin/verify`, EDGE_SECRET, "203.0.113.9"],
+    [`${CONSOLE_INSIDE}/`, EDGE_SECRET, null],
   ]);
-  // Without its secret the console's Worker forwards nothing, through the tunnel either.
-  const unset = tunnel();
-  assert.equal((await admin.fetch(new Request("https://admin.meetaule.com/"), { ORIGIN_URL: "http://origin.invalid:8092", ORIGIN: unset })).status, 503);
-  // Nor is plain http passed on by either.
-  assert.equal((await admin.fetch(new Request("http://admin.meetaule.com/"), { ...ADMIN_ENV, ORIGIN: unset })).status, 403);
-  assert.equal((await playground.fetch(new Request("http://playground.meetaule.com/session/"), { ORIGIN_URL: "http://origin.invalid:8090", ORIGIN: unset })).status, 301);
-  assert.equal(unset.asked.length, 0);
+  // Without its secret the console's Worker forwards nothing, and plain http is passed on by neither.
+  const unused = tunnel();
+  assert.equal((await admin.fetch(new Request("https://admin.meetaule.com/"), { ORIGIN: unused })).status, 503);
+  assert.equal((await admin.fetch(new Request("http://admin.meetaule.com/"), { EDGE_SECRET, ORIGIN: unused })).status, 403);
+  assert.equal((await playground.fetch(new Request("http://playground.meetaule.com/session/"), { ORIGIN: unused })).status, 301);
+  assert.equal(unused.asked.length, 0);
 });
 
 test("the server's answer comes back through the tunnel as it is, never followed, with both cookies", async (t) => {
-  t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
+  noOtherWay(t);
   for (const [file, worker, address, env] of TUNNELLED) {
     const through = tunnel(() => new Response(null, {
       status: 303,
@@ -691,144 +687,37 @@ test("the app's API keeps its own way, whatever binding the Worker is given", as
   assert.equal(through.asked.length, 0);
 });
 
-test("during the change-over a tunnel that cannot be reached sends the request over ORIGIN_URL, once, and one line says so without the address", async (t) => {
-  const direct = directly(t);
+test("the tunnel is the only way in: when it fails the request fails, once, and the earlier way is not there to be tried", async (t) => {
+  const send = noOtherWay(t);
   const logged = t.mock.method(console, "error", () => {});
-  for (const [file, worker, address, env, inside, plain] of TUNNELLED) {
-    for (const [method, more, body] of [
-      ["GET", { cookie: `${GA}; ${GUARDIAN}` }],
-      ["POST", { "content-type": "application/json", "content-length": "17", cookie: GUARDIAN }, '{"code":"123456"}'],
-      // A write with nothing in it has nothing to lose.
-      ["POST", {}],
-    ]) {
-      const what = `${file}: ${method}`;
-      // As a failure might be worded: with the address, which carries a code here.
-      const down = tunnel(() => { throw new TypeError(`could not connect to ${inside}?code=secret-code: tunnel unreachable`); });
-      const calls = logged.mock.callCount();
-      const before = direct.length;
-      const answer = await worker.fetch(new Request(address.replace("?", "?code=secret-code&"), { method, headers: more, body }), { ...env, ORIGIN: down });
-      assert.equal(answer.status, 204, what);
-      assert.equal(answer.headers.get("strict-transport-security"), HTTPS_ONLY, what);
-      assert.equal(down.asked.length, 1, `${what}: the tunnel is tried once`);
-      assert.equal(direct.length, before + 1, `${what}: and ORIGIN_URL once`);
-      const [tried, went] = [down.asked[0].request, direct.at(-1)];
-      assert.equal(went.url, plain.replace("?", "?code=secret-code&"), what);
-      assert.equal(went.method, method, what);
-      assert.deepEqual(sameButCookie(went.headers), sameButCookie(tried.headers), what);
-      assert.equal(went.headers.get("cookie"), more.cookie ? GUARDIAN : null, what);
-      // The same bytes both ways.
-      assert.equal(await went.text(), body ?? "", what);
-      assert.equal(await tried.text(), body ?? "", what);
-      assert.equal(logged.mock.callCount(), calls + 1, `${what}: one line`);
-      const [line, ...rest] = logged.mock.calls.at(-1).arguments;
-      assert.deepEqual(rest, []);
-      assert.equal(line, "the tunnel to the server failed and the request went over ORIGIN_URL: could not connect to <address> tunnel unreachable");
-      for (const part of ["secret-code", "127.0.0.1", "origin.invalid", new URL(address).pathname, GUARDIAN]) assert.ok(!line.includes(part), `${what}: ${part} is not logged`);
+  // A Worker that still has the earlier address among its secrets does nothing with it.
+  const earlier = { ORIGIN_URL: "http://origin.invalid:8090" };
+  for (const [file, worker, address, env] of WORKERS) {
+    for (const init of [{}, { method: "POST", headers: { "content-type": "application/json", "content-length": "2" }, body: "{}" }]) {
+      const down = tunnel(() => { throw new Error("ProxyError: connection_refused"); });
+      await assert.rejects(worker.fetch(new Request(address, init), { ...env, ...earlier, ORIGIN: down }), /connection_refused/, file);
+      assert.equal(down.asked.length, 1, `${file}: tried once`);
     }
   }
-});
-
-test("a kept write is sent whole the second time, whatever the first try did with its bytes", async (t) => {
-  const direct = directly(t);
-  t.mock.method(console, "error", () => {});
-  const body = JSON.stringify({ email: "equipo@example.org", note: "ñ".repeat(200) });
-  for (const [file, worker, address, env] of TUNNELLED) {
-    // A runtime may take the buffer it is given: here the first try empties it before failing.
-    const taking = {
-      async fetch(_input, init) {
-        assert.ok(init.body instanceof ArrayBuffer, `${file}: a small write is kept, not passed on as it arrives`);
-        structuredClone(init.body, { transfer: [init.body] });
-        assert.equal(init.body.byteLength, 0);
-        throw new Error("tunnel unreachable");
-      },
-    };
-    const length = String(new TextEncoder().encode(body).length);
-    await worker.fetch(new Request(address, { method: "POST", headers: { "content-type": "application/json", "content-length": length }, body }), { ...env, ORIGIN: taking });
-    assert.equal(await direct.at(-1).text(), body, file);
-  }
-});
-
-test("a write too large to keep, or one that does not say its size, goes through the tunnel as it arrives and has no second way", async (t) => {
-  const send = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
-  const logged = t.mock.method(console, "error", () => {});
-  const large = "x".repeat(65_537);
-  const streamed = () => new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('{"a":1}')); controller.close(); } });
-  for (const [file, worker, address, env] of TUNNELLED) {
-    for (const [name, request, text] of [
-      ["too large", () => new Request(address, { method: "POST", headers: { "content-length": String(large.length) }, body: large }), large],
-      ["no size", () => new Request(address, { method: "POST", body: streamed(), duplex: "half" }), '{"a":1}'],
-      ["a size that is not a number", () => new Request(address, { method: "POST", headers: { "content-length": "7, 7" }, body: streamed(), duplex: "half" }), '{"a":1}'],
-    ]) {
-      const what = `${file}: ${name}`;
-      const through = tunnel();
-      assert.equal((await worker.fetch(request(), { ...env, ORIGIN: through })).status, 204, what);
-      assert.ok(through.asked[0].init.body instanceof ReadableStream, `${what}: passed on as it arrives`);
-      assert.equal(await through.asked[0].request.text(), text, what);
-      // The largest kept is 64 KiB, four times the largest write either server reads.
-      const down = tunnel(() => { throw new Error("tunnel unreachable"); });
-      await assert.rejects(worker.fetch(request(), { ...env, ORIGIN: down }), /tunnel unreachable/, what);
-    }
-    const kept = "x".repeat(65_536);
-    const through = tunnel();
-    await worker.fetch(new Request(address, { method: "POST", headers: { "content-length": String(kept.length) }, body: kept }), { ...env, ORIGIN: through });
-    assert.ok(through.asked[0].init.body instanceof ArrayBuffer, `${file}: 64 KiB is kept`);
+  // A Worker deployed without its binding has no way at all, and says so itself.
+  for (const [file, worker, address, env] of WORKERS) {
+    const { ORIGIN: _none, ...unbound } = env;
+    const answer = await worker.fetch(new Request(address), { ...unbound, ...earlier });
+    assert.equal(answer.status, 503, file);
+    assert.equal(answer.headers.get("cache-control"), "no-store", file);
+    assert.equal(answer.headers.get("strict-transport-security"), HTTPS_ONLY, file);
   }
   assert.equal(send.mock.callCount(), 0);
   assert.equal(logged.mock.callCount(), 0);
-});
-
-test("once ORIGIN_URL is gone the tunnel is the only way: a write goes as it arrives, and a failure is an error", async (t) => {
-  const send = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
-  const logged = t.mock.method(console, "error", () => {});
-  for (const [file, worker, address, env, inside] of TUNNELLED) {
-    const { ORIGIN_URL: _gone, ...after } = env;
-    const through = tunnel();
-    const answer = await worker.fetch(new Request(address, { method: "POST", headers: { "content-length": "2" }, body: "{}" }), { ...after, ORIGIN: through });
-    assert.equal(answer.status, 204, file);
-    assert.equal(through.asked[0].request.url, inside, file);
-    assert.ok(through.asked[0].init.body instanceof ReadableStream, `${file}: nothing is kept with no second way`);
-    assert.equal(await through.asked[0].request.text(), "{}", file);
-    const down = tunnel(() => { throw new Error("tunnel unreachable"); });
-    await assert.rejects(worker.fetch(new Request(address), { ...after, ORIGIN: down }), /tunnel unreachable/, file);
+  // Nothing in what the Workers deploy reads the earlier address any more.
+  for (const file of ["playground.js", "admin.js", "livekit.js"]) {
+    const source = await readFile(new URL(`../../../infra/edge/src/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /ORIGIN_URL/, file);
   }
-  assert.equal(send.mock.callCount(), 0);
-  assert.equal(logged.mock.callCount(), 0);
-});
-
-test("the page's Worker passes on the client address Cloudflare saw, over whatever the request carried, on either way to the server", async (t) => {
-  const direct = directly(t);
-  const forged = { "x-aule-client-ip": "198.51.100.66", "x-forwarded-for": "198.51.100.66", "x-real-ip": "198.51.100.66" };
-  const env = { ORIGIN_URL: "http://origin.invalid:8090" };
-  for (const [client, passed] of [
-    ["203.0.113.9", "203.0.113.9"],
-    ["2001:db8:1:2:abcd::1", "2001:db8:1:2:abcd::1"],
-    // With no address from Cloudflare none goes on: never the one the request named.
-    [null, null],
-  ]) {
-    const request = () => new Request("https://playground.meetaule.com/session/api/signin/email/start", {
-      method: "POST",
-      headers: { ...forged, "content-type": "application/json", ...(client ? { "cf-connecting-ip": client } : {}) },
-      body: "{}",
-    });
-    const through = tunnel();
-    await playground.fetch(request(), { ...env, ORIGIN: through });
-    await playground.fetch(request(), env);
-    assert.equal(through.asked[0].request.headers.get("x-aule-client-ip"), passed, `through the tunnel: ${client}`);
-    assert.equal(direct.at(-1).headers.get("x-aule-client-ip"), passed, `over ORIGIN_URL: ${client}`);
-  }
-  // The app's API has its own way and its own headers: nothing is added there.
-  const sent = [];
-  t.mock.method(globalThis, "fetch", async (input, init) => {
-    sent.push([...init.headers.keys()].sort());
-    return new Response(null, { status: 204 });
-  });
-  await playground.fetch(new Request(MOBILE + "/auth/start", { method: "POST", headers: { ...forged, "cf-connecting-ip": "203.0.113.9", "content-type": "application/json" }, body: "{}" }), MOBILE_ENV);
-  assert.deepEqual(sent, [["content-type", "x-aule-mobile-origin"]]);
 });
 
 // --- LiveKit's signalling through the tunnel: the voice's way in ---------------------------------
 
-const LIVEKIT_ENV = { ORIGIN_URL: "http://origin.invalid:7880" };
 const SIGNAL = "https://livekit.meetaule.com/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16";
 // What a browser sends to open the signalling's socket.
 const UPGRADE = {
@@ -844,10 +733,10 @@ const UPGRADE = {
 const opened = () => ({ status: 101, webSocket: { accept() {} }, headers: new Headers({ upgrade: "websocket", connection: "Upgrade" }), body: null });
 
 test("LiveKit's socket opens through the tunnel: the upgrade goes to its own port as it came, and its 101 comes back untouched", async (t) => {
-  const send = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
+  const send = noOtherWay(t);
   const answer = opened();
   const through = tunnel(() => answer);
-  const got = await livekit.fetch(new Request(SIGNAL, { headers: { ...UPGRADE, cookie: `${GA}; ${GUARDIAN}; ${PH}` } }), { ...LIVEKIT_ENV, ORIGIN: through });
+  const got = await livekit.fetch(new Request(SIGNAL, { headers: { ...UPGRADE, cookie: `${GA}; ${GUARDIAN}; ${PH}` } }), { ORIGIN: through });
   // The very answer, socket and all: not a copy, and nothing set on it.
   assert.equal(got, answer);
   assert.deepEqual(Object.fromEntries(answer.headers), { upgrade: "websocket", connection: "Upgrade" });
@@ -855,116 +744,51 @@ test("LiveKit's socket opens through the tunnel: the upgrade goes to its own por
   // Handed to the binding as one Request, built from the browser's: that is what carries the upgrade.
   assert.equal(through.asked[0].init, undefined);
   const sent = through.asked[0].request;
-  assert.equal(sent.url, "http://127.0.0.1:7880/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16");
+  assert.equal(sent.url, `${LIVEKIT_INSIDE}/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16`);
   assert.equal(sent.method, "GET");
   assert.deepEqual(Object.fromEntries(sent.headers), { ...UPGRADE, cookie: GUARDIAN });
   assert.equal(send.mock.callCount(), 0);
 });
 
-test("through the tunnel LiveKit's other requests go as they went over ORIGIN_URL, and their answers say https only", async (t) => {
-  const direct = directly(t);
-  for (const [method, path, more, body] of [
-    ["GET", "/", {}],
-    ["GET", "/rtc/validate?access_token=room-token", { "accept-language": "es-PE", cookie: `${GUARDIAN}; ${GA}` }],
-    ["HEAD", "/", {}],
-    ["POST", "/twirp/livekit.RoomService/ListRooms", { "content-type": "application/json", authorization: "Bearer api-token", "content-length": "2" }, "{}"],
+test("LiveKit's other requests go through the tunnel as they came, less the analytics cookies, and their answers say https only", async (t) => {
+  const send = noOtherWay(t);
+  for (const [method, path, more, body, cookie] of [
+    ["GET", "/", {}, undefined, null],
+    ["GET", "/rtc/validate?access_token=room-token", { "accept-language": "es-PE", cookie: `${GUARDIAN}; ${GA}` }, undefined, GUARDIAN],
+    ["HEAD", "/", {}, undefined, null],
+    ["POST", "/twirp/livekit.RoomService/ListRooms", { "content-type": "application/json", authorization: "Bearer api-token" }, "{}", null],
   ]) {
     const what = `${method} ${path}`;
-    const incoming = () => new Request(`https://livekit.meetaule.com${path}`, { method, headers: more, body });
-    const through = tunnel(() => new Response("OK", { status: 200, headers: [["content-type", "text/plain"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]] }));
-    const answer = await livekit.fetch(incoming(), { ...LIVEKIT_ENV, ORIGIN: through });
+    const through = tunnel(() => new Response(method === "HEAD" ? null : "OK", { status: 200, headers: [["content-type", "text/plain"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]] }));
+    const answer = await livekit.fetch(new Request(`https://livekit.meetaule.com${path}`, { method, headers: more, body }), { ORIGIN: through });
     assert.equal(answer.status, 200, what);
     assert.equal(answer.headers.get("strict-transport-security"), HTTPS_ONLY, what);
     assert.deepEqual(answer.headers.getSetCookie(), ["a=1", "b=2"], what);
-    assert.equal(method === "HEAD" ? "OK" : await answer.text(), "OK", what);
-    const before = direct.length;
-    await livekit.fetch(incoming(), LIVEKIT_ENV);
-    assert.equal(direct.length, before + 1, `${what}: without the binding, over ORIGIN_URL as before`);
-    const [sent, earlier] = [through.asked[0].request, direct.at(-1)];
-    assert.equal(sent.url, `http://127.0.0.1:7880${path}`, what);
-    assert.equal(earlier.url, `http://origin.invalid:7880${path}`, what);
+    assert.equal(await answer.text(), method === "HEAD" ? "" : "OK", what);
+    const { request: sent, init } = through.asked[0];
+    assert.equal(init, undefined, what);
+    assert.equal(sent.url, `${LIVEKIT_INSIDE}${path}`, what);
     assert.equal(sent.method, method, what);
-    assert.deepEqual(Object.fromEntries(sent.headers), Object.fromEntries(earlier.headers), what);
-    assert.equal(sent.headers.get("cookie"), more.cookie ? GUARDIAN : null, what);
+    assert.equal(sent.headers.get("cookie"), cookie, what);
+    assert.equal(sent.headers.get("accept-language"), more["accept-language"] ?? null, what);
+    assert.equal(sent.headers.get("authorization"), more.authorization ?? null, what);
     assert.equal(await sent.text(), body ?? "", what);
   }
   // Plain http and ws are answered before the tunnel is asked anything.
   const unused = tunnel();
-  assert.equal((await livekit.fetch(new Request(SIGNAL.replace("https:", "http:"), { headers: UPGRADE }), { ...LIVEKIT_ENV, ORIGIN: unused })).status, 301);
+  assert.equal((await livekit.fetch(new Request(SIGNAL.replace("https:", "http:"), { headers: UPGRADE }), { ORIGIN: unused })).status, 301);
   assert.equal(unused.asked.length, 0);
+  assert.equal(send.mock.callCount(), 0);
 });
 
-test("during the change-over a tunnel that fails, or will not open the socket, sends LiveKit's request over ORIGIN_URL, and one line says so without the room's token", async (t) => {
+test("a socket the tunnel will not open is not opened another way: the failure is the answer", async (t) => {
+  const send = noOtherWay(t);
   const logged = t.mock.method(console, "error", () => {});
-  // The socket: each failure the binding can throw before or instead of opening it.
   for (const reason of ["ProxyError: connection_refused", "ProxyError: http_upgrade_failed", "ProxyError: destination_unavailable"]) {
-    const answer = opened();
-    const earlier = [];
-    const send = t.mock.method(globalThis, "fetch", async (input, init) => {
-      earlier.push({ request: input, init });
-      return answer;
-    });
-    const down = tunnel(() => { throw new Error(`${reason} for http://127.0.0.1:7880/rtc?access_token=room-token`); });
-    const calls = logged.mock.callCount();
-    const got = await livekit.fetch(new Request(SIGNAL, { headers: { ...UPGRADE, cookie: `${GA}; ${GUARDIAN}` } }), { ...LIVEKIT_ENV, ORIGIN: down });
-    assert.equal(got, answer, `${reason}: the socket the earlier way opened, untouched`);
-    assert.equal(down.asked.length, 1, `${reason}: the tunnel is tried once`);
-    assert.equal(earlier.length, 1, `${reason}: and ORIGIN_URL once`);
-    // Again one Request built from the browser's, with the upgrade and without the analytics cookies.
-    assert.ok(earlier[0].request instanceof Request);
-    assert.equal(earlier[0].init, undefined);
-    assert.equal(earlier[0].request.url, "http://origin.invalid:7880/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16");
-    assert.deepEqual(Object.fromEntries(earlier[0].request.headers), { ...UPGRADE, cookie: GUARDIAN });
-    assert.equal(logged.mock.callCount(), calls + 1, `${reason}: one line`);
-    const [line, ...rest] = logged.mock.calls.at(-1).arguments;
-    assert.deepEqual(rest, []);
-    assert.equal(line, `the tunnel to the server failed and the request went over ORIGIN_URL: ${reason} for <address>`);
-    for (const part of ["room-token", "access_token", "127.0.0.1", "origin.invalid", "/rtc", GUARDIAN]) assert.ok(!line.includes(part), `${reason}: ${part} is not logged`);
-    send.mock.restore();
+    const down = tunnel(() => { throw new Error(reason); });
+    await assert.rejects(livekit.fetch(new Request(SIGNAL, { headers: UPGRADE }), { ORIGIN: down, ORIGIN_URL: "http://origin.invalid:7880" }), new RegExp(reason.split(": ")[1]), reason);
+    assert.equal(down.asked.length, 1, reason);
   }
-
-  // A small write is kept, and goes whole the second time even if the first try took its bytes.
-  const direct = directly(t);
-  const body = JSON.stringify({ room: "sala", note: "ñ".repeat(100) });
-  const taking = {
-    async fetch(input) {
-      assert.ok(input instanceof Request);
-      assert.equal(await input.text(), body);
-      throw new Error("ProxyError: connection_terminated");
-    },
-  };
-  const length = String(new TextEncoder().encode(body).length);
-  const answer = await livekit.fetch(new Request("https://livekit.meetaule.com/twirp/livekit.RoomService/ListParticipants", {
-    method: "POST", headers: { "content-type": "application/json", "content-length": length, authorization: "Bearer api-token" }, body,
-  }), { ...LIVEKIT_ENV, ORIGIN: taking });
-  assert.equal(answer.status, 204);
-  assert.equal(direct.at(-1).url, "http://origin.invalid:7880/twirp/livekit.RoomService/ListParticipants");
-  assert.equal(direct.at(-1).headers.get("authorization"), "Bearer api-token");
-  assert.equal(await direct.at(-1).text(), body);
-});
-
-test("a LiveKit write that is not kept has no second way, and once ORIGIN_URL is gone the tunnel is the only one", async (t) => {
-  const send = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected request over ORIGIN_URL"));
-  const logged = t.mock.method(console, "error", () => {});
-  const down = () => tunnel(() => { throw new Error("ProxyError: connection_refused"); });
-  const streamed = () => new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("{}")); controller.close(); } });
-  const large = "x".repeat(65_537);
-  for (const [name, request] of [
-    ["too large", () => new Request("https://livekit.meetaule.com/twirp/x", { method: "POST", headers: { "content-length": String(large.length) }, body: large })],
-    ["no size", () => new Request("https://livekit.meetaule.com/twirp/x", { method: "POST", body: streamed(), duplex: "half" })],
-  ]) {
-    const through = tunnel();
-    assert.equal((await livekit.fetch(request(), { ...LIVEKIT_ENV, ORIGIN: through })).status, 204, name);
-    assert.equal(through.asked.length, 1, name);
-    await assert.rejects(livekit.fetch(request(), { ...LIVEKIT_ENV, ORIGIN: down() }), /connection_refused/, name);
-  }
-  // After the change-over: no ORIGIN_URL. The socket opens through the tunnel, and a failure is an error.
-  const answer = opened();
-  const through = tunnel(() => answer);
-  assert.equal(await livekit.fetch(new Request(SIGNAL, { headers: UPGRADE }), { ORIGIN: through }), answer);
-  assert.equal(through.asked[0].request.url, "http://127.0.0.1:7880/rtc?access_token=room-token&auto_subscribe=1&sdk=js&protocol=16");
-  await assert.rejects(livekit.fetch(new Request(SIGNAL, { headers: UPGRADE }), { ORIGIN: down() }), /connection_refused/);
-  await assert.rejects(livekit.fetch(new Request("https://livekit.meetaule.com/"), { ORIGIN: down() }), /connection_refused/);
   assert.equal(send.mock.callCount(), 0);
   assert.equal(logged.mock.callCount(), 0);
 });

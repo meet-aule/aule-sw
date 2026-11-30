@@ -34,15 +34,18 @@ backup_ok() {
   python3 "$HOME/.local/lib/aule/offsite-health.py" check /var/tmp/aule-backup-health/latest.json
 }
 
-console_closed() { # the team console's port must not answer from here
+# A port of the server that must not answer from here: the team's console, the
+# session page and LiveKit's signalling are reached through the Cloudflare
+# Tunnel alone, and the server's firewall lets nobody else in (aule-origin-guard).
+port_closed() { # port, an address it would answer
   local origin
   origin=$(tr -d '[:space:]' < "$ORIGIN_FILE")
   if [ -z "$origin" ]; then
     CHECK_DETAIL="no hay dirección del servidor en $ORIGIN_FILE"
     return 1
   fi
-  CHECK_DETAIL="el puerto 8092 del servidor responde desde fuera de Cloudflare: falta la regla del cortafuegos de origen"
-  ! curl -s -o /dev/null --connect-timeout 5 --max-time 8 "http://$origin:8092/healthz"
+  CHECK_DETAIL="el puerto $1 del servidor responde desde fuera: falta la regla del cortafuegos de origen"
+  ! curl -s -o /dev/null --connect-timeout 5 --max-time 8 "http://$origin:$1$2"
 }
 
 mail() { # subject, body
@@ -61,7 +64,7 @@ mail() { # subject, body
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba del vigía externo" "El vigía externo de Aule está activo ($when, desde el servidor de casa). Cada 5 minutos abre la página de sesión, LiveKit y la tienda desde fuera, y comprueba que el puerto de la consola del equipo no responde fuera de Cloudflare; si el servidor entero se cae, llega un correo."
+  mail "Aule: prueba del vigía externo" "El vigía externo de Aule está activo ($when, desde el servidor de casa). Cada 5 minutos abre la página de sesión, LiveKit y la tienda desde fuera, y comprueba que los puertos de la consola del equipo, la página y LiveKit no responden desde fuera; si el servidor entero se cae, llega un correo."
   exit $?
 fi
 
@@ -70,11 +73,15 @@ check "página de sesión (playground.meetaule.com)" http https://playground.mee
 check "audio (livekit.meetaule.com)" http https://livekit.meetaule.com/ 15 20
 check "tienda (shop.meetaule.com)" http https://shop.meetaule.com/ 15 20
 check "respaldo externo (falló o no se verificó en 26 h)" backup_ok
-if [ -r "$ORIGIN_FILE" ]; then check "consola cerrada fuera de Cloudflare (puerto 8092)" console_closed; fi
+if [ -r "$ORIGIN_FILE" ]; then
+  check "consola cerrada fuera de Cloudflare (puerto 8092)" port_closed 8092 /healthz
+  check "página de sesión cerrada desde fuera (puerto 8090)" port_closed 8090 /session/healthz
+  check "LiveKit cerrado desde fuera (puerto 7880)" port_closed 7880 /
+fi
 
 watch_notify "monitor externo" "Para contrastar desde otra conexión:
 curl -I --max-time 15 https://playground.meetaule.com/session/healthz
 curl -I --max-time 15 https://livekit.meetaule.com/
 Si fallan los tres destinos públicos, comprueba el acceso SSH al servidor y la conectividad del proveedor.
 Si solo falla el respaldo externo, revisa la última copia y su verificación.
-Si la consola responde desde fuera, revisa aule-origin-guard en el servidor: sudo iptables -t raw -S PREROUTING (infra/server/README.md)."
+Si un puerto del servidor responde desde fuera, revisa aule-origin-guard en el servidor: sudo iptables -t raw -S PREROUTING (infra/server/README.md)."

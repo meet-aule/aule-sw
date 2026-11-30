@@ -5,7 +5,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | File | On the server | What it does |
 |---|---|---|
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>` |
-| `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps the ports Cloudflare forwards to (8090, 7880, 8092) behind the origin firewall, from boot |
+| `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps the ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
 | `aule-restore-check.sh` | `/etc/aule/aule-restore-check.sh` | Weekly restore of a new backup into a temporary database |
@@ -55,33 +55,64 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   it listens on loopback. With the secret, the console gives every request
   without it the same 404, except `/healthz` from this machine, and it does not
   start on a public address without one.
-- **The origin firewall.** `aule-origin-guard.sh` gives each of 8090 (the
-  playground), 7880 (LiveKit's signalling) and 8092 one jump from raw
-  `PREROUTING` to the `AULE_ORIGIN` chain, for IPv4 and IPv6. The chain and its
-  Cloudflare ranges are the store repository's `deploy/origin-firewall.sh`'s;
-  the guard never touches the ranges. `aule-origin-guard.service` runs it at
-  boot before Docker, so each port is guarded before anything listens there;
-  if the chain is not there yet, the guard makes one that lets in only this
-  machine, until the store's script lets Cloudflare in. It can run any number
-  of times. From outside, `curl -m 5 http://<server>:8092/healthz` must time
-  out. A ufw rule for 8092 is needed only if ufw is what lets 8090 in.
-- **From Cloudflare to the server the console's, the page's and LiveKit's
-  signalling requests go through a Cloudflare Tunnel**, encrypted
-  (`infra/edge/README.md`, «The way to the server»): the connector on this
-  machine hands them to 8092, 8090 and 7880 on the loopback address. During
-  the change-over a request still goes in plain http, to the open port, when
-  the tunnel cannot be reached: there the console's cookie, the sign-in codes,
-  a room's token and the families' data would cross the network unencrypted,
-  where anyone on the way could read them, and the Worker's secret proves the
-  request came through it but hides nothing. The ports stay behind the origin
-  firewall until that way is taken out.
-- **The secret stays when the console listens on loopback.** Through the
-  tunnel every request arrives from this machine's own address, so where a
-  request comes from says nothing about who sent it. The console starts with
-  no `ADMIN_EDGE_SECRET` when `ADMIN_HOST` is a loopback address, which is for
-  local work only: on this server, without the secret it would answer whatever
-  comes through the tunnel and count every client as one in its sign-in
-  limits. Closing the ports later changes `AULE_ADMIN_HOST`, never the secret.
+- **The origin firewall.** The console (8092), the playground (8090) and
+  LiveKit's signalling (7880) are reached through the Cloudflare Tunnel alone
+  (`infra/edge/README.md`, «The way to the server»): its connectors on this
+  machine hand what they carry to those ports on the loopback address, so
+  nothing from outside has a reason to arrive at them. `aule-origin-guard.sh`
+  gives each port one jump from raw `PREROUTING` to `AULE_LOCAL`, a chain of its
+  own that lets in this machine and drops everything else, for IPv4 and IPv6.
+  `aule-origin-guard.service` runs it at boot before Docker, so each port is
+  closed before anything listens there. It can run any number of times. From
+  outside, `curl -m 5 http://<server>:8092/healthz` must time out, and so must
+  8090 and 7880, from a Cloudflare address too; the outside watch asks all
+  three every five minutes (`infra/watch`).
+- **Who owns what there.** The store's repository has the other half:
+  its `deploy/origin-firewall.sh` makes and refreshes the Cloudflare ranges
+  (the `cf4` and `cf6` ipsets) and the chain `AULE_ORIGIN` that lets them in,
+  and keeps its own port's jump to it; `aule-origin-firewall.timer` runs it
+  every week. It touches neither `AULE_LOCAL` nor the jumps of these three
+  ports, so it opens nothing here, and the guard never touches its ranges, its
+  chain's rules or its port. ufw still has the rules that let Cloudflare's
+  ranges reach 8090 and 7880 and anyone reach 8092 behind the raw chain; they
+  are left as they are, since the raw table is read first and what it drops
+  never reaches them, and they are what makes the way back one command. Take
+  them out (`sudo ufw status numbered`, then `sudo ufw delete <number>` from the
+  highest down) only once the way back is given up. LiveKit's media ports
+  (7881/tcp, 7882/udp) and ssh are not the guard's and stay as they are.
+- **The way back.** `sudo /etc/aule/aule-origin-guard.sh --cloudflare` gives the
+  three ports their jump to `AULE_ORIGIN` again, so Cloudflare's addresses
+  reach them as before the tunnel; it lasts until the guard is run without the
+  argument, or the next boot. It is the server's half of going back to the
+  earlier way when the tunnel fails; the Workers' half is in
+  `infra/edge/README.md`, «The way back».
+- **Two connectors.** The tunnel is the only way in, so two `cloudflared`
+  processes run on this machine with the same token: Cloudflare allows up to
+  25 replicas of a tunnel, each holding four connections, and sends a request
+  to another when one does not answer. On one machine the second covers a
+  restart or a crash of the first, not the machine or its network. It is the
+  same container as the first under another name, with a metrics address of
+  its own:
+
+  ```sh
+  docker run -d --name aule-tunnel-2 --network host --restart unless-stopped \
+    --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --memory 192m --pids-limit 96 \
+    -v /etc/aule/mobile-tunnel/connector.token:/run/secrets/connector:ro \
+    <the image of the first, by its digest> \
+    tunnel --no-autoupdate --loglevel warn --metrics 127.0.0.1:<a free port> run --token-file /run/secrets/connector
+  ```
+
+  `curl -s 127.0.0.1:<that port>/metrics | grep ha_connections` says 4 once it
+  is up, and the tunnel's page in Cloudflare lists two connectors. The watch
+  checks it from its next run (`infra/watch`). Update them one at a time.
+- **The secret stays.** Through the tunnel every request arrives from this
+  machine's own address, so where a request comes from says nothing about who
+  sent it. The console starts with no `ADMIN_EDGE_SECRET` when `ADMIN_HOST` is
+  a loopback address, which is for local work only: on this server, without
+  the secret it would answer whatever comes through the tunnel and count every
+  client as one in its sign-in limits. Closing the ports, or having the
+  console listen on loopback, never takes the secret away.
 
 ```sh
 # Once, as root

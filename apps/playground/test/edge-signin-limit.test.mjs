@@ -10,7 +10,8 @@ import playground from "../../../infra/edge/src/playground.js";
 const PAGE = "https://playground.meetaule.com";
 const HTTPS_ONLY = "max-age=31536000";
 const MOBILE_ENV = {
-  ORIGIN_URL: "http://origin.invalid:8090",
+  // The page's way to the server, the tunnel's binding: here it hands what it is asked to the test's own fetch.
+  ORIGIN: { fetch: (input, init) => globalThis.fetch(input, init) },
   MOBILE_API_ORIGIN: "https://protected-origin.example.test",
   MOBILE_API_ORIGIN_SECRET: "01".repeat(32),
 };
