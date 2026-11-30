@@ -16,6 +16,8 @@ const RETURNING = "aule.returning";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // «Reenviar» rests this long after a code is sent again.
 const RESEND_REST_MS = 30_000;
+// What the edge answers (429) to a client that asks for codes, or tries them, too fast.
+const TOO_MANY = "too_many_attempts";
 
 // The entry's words (words/es.js `entry`), in the page's language. The markup of
 // its four screens names its own (data-i18n, written by language.js); the rest
@@ -416,7 +418,7 @@ async function startEmail(event) {
     await call("api/signin/email/start", { email: address, language: language() });
   } catch (error) {
     if (error.message === "bad_email") return emailError(true);
-    return say(entryText("not_sent"));
+    return say(entryText(error.message === TOO_MANY ? "too_many" : "not_sent"));
   } finally {
     send.disabled = false;
   }
@@ -518,6 +520,8 @@ async function verify() {
     $("email-name").focus();
     return;
   }
+  // Too many tries from this connection: the code was not looked at, so it stays as typed for the next try.
+  if (failure === TOO_MANY) return say(entryText("too_many"));
   say(entryText(failure === "wrong_code" ? "wrong_code" : "not_checked"));
   clearCode();
   codeInput.focus();
@@ -536,8 +540,8 @@ $("code-resend").addEventListener("click", async () => {
     await call("api/signin/email/start", { email: emailAddress, language: language() });
     clearCode();
     say(entryText("code_resent"), "info");
-  } catch {
-    say(entryText("not_sent"));
+  } catch (error) {
+    say(entryText(error.message === TOO_MANY ? "too_many" : "not_sent"));
   }
 });
 

@@ -174,6 +174,8 @@ export default {
     google_refused: "No se pudo entrar con esa cuenta de Google. Inténtalo otra vez.",
     provider_failed: "No se pudo entrar con esa cuenta. Inténtalo otra vez o usa otra.",
     not_sent: "No se pudo enviar el código. Inténtalo otra vez en un momento.",
+    // What the limit per client at the edge says, for a code asked for or tried too fast.
+    too_many: "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.",
     erased: "Tu cuenta y los datos de aprendizaje se borraron. Los registros de pagos y entregas se conservan por separado.",
     code_title: "Escribe el código que te enviamos",
     code_help: "Puedes pegarlo. Llega en un minuto.",

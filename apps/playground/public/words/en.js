@@ -162,6 +162,7 @@ export default {
     google_refused: "We could not sign you in with that Google account. Try again.",
     provider_failed: "We could not sign you in with that account. Try again or use another.",
     not_sent: "The code could not be sent. Try again in a moment.",
+    too_many: "Too many attempts in a row. Wait a minute and try again.",
     erased: "Your account and learning data were erased. Payment and delivery records are kept separately.",
     code_title: "Enter the code we sent you",
     code_help: "You can paste it. It should arrive within a minute.",

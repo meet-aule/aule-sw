@@ -94,6 +94,19 @@ routes. Remove `MOBILE_API_ORIGIN` from the mobile-aware Worker to return an
 uncached 503 for mobile traffic during recovery. Retain the playground's
 local-peer and credential checks in any rollback.
 
+## Sign-in limits per client
+
+The platform limits sign-in codes for each address written (five an hour) and nothing there limits a client, so one client could make Aule mail codes to any number of addresses, or use up a known family's hour so that its code never arrives. The page's Worker sees the client's address (`CF-Connecting-IP`, which Cloudflare writes over whatever a request carries) and counts a sign-in's two steps by it, with two rate-limit bindings that need no storage (`ratelimits` in `wrangler.playground.jsonc`):
+
+| Binding | Counts `POST` to | A client may |
+|---|---|---|
+| `SIGNIN` | `/session/api/signin/email/start` (the page) and `/session/api/v1/auth/start` (the app) | ask for 5 codes a minute |
+| `SIGNIN_CHECK` | `/session/api/signin/email/verify` and `/session/api/v1/auth/verify` | try 10 codes a minute |
+
+The page's routes and the app's share each count. A client is an IPv4 address as it is and an IPv6 address by its /64, which one subscriber usually holds whole, as the console counts its own; with no address, everyone shares one count. The addresses are matched as the server reads them, slashes folded, so a spelling the Worker does not count is one the server does not serve. A request over the limit is answered at the edge and reaches no server: `429` with `Retry-After: 60`, never kept, and `{"error":"too_many_attempts"}` for the page, which says «Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.» in its language, or the platform's shape for the app, `{"error":{"code":"too_many_requests","message":"…"}}`. Nothing else is counted: other sign-ins, other methods, and plain http, which is answered first.
+
+What it is not: Cloudflare counts in each of its locations and the counts are eventually consistent, so the limit is close, not exact, and a client that reaches several locations has several counts. Clients behind one address (a school, a mobile carrier) share its count. If a count cannot be made the request goes on and one line says so in the Worker's logs. A namespace's number (`1001`, `1002`) is the account's: another Worker that used the same number would share the count. The console's Worker does not count: the console keeps its own limits by the client address that Worker passes on. `apps/playground/test/edge-signin-limit.test.mjs` runs the cases with a stand-in for the bindings and `test_edge.py` pins the configuration; this takes effect when the Worker is deployed again.
+
 ## OTA firmware
 
 `ota.meetaule.com` is a separate, stateless Worker with its own static assets. It
