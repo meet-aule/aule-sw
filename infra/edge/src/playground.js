@@ -30,7 +30,9 @@ export default {
       // must not take it from plain http (RFC 6797, 7.2).
       return mobile ? mobileError(403) : toHttps(url);
     }
-    return withTransportSecurity(await (mobile ? mobileApi(request, url, path, env) : page(request, url, path, env)));
+    // A client that asks for sign-in codes, or tries them, too fast is told so here.
+    const refused = await signInRefusal(request, path, mobile, env);
+    return withTransportSecurity(refused ?? (await (mobile ? mobileApi(request, url, path, env) : page(request, url, path, env))));
   },
 };
 
@@ -182,4 +184,62 @@ function stripAnalyticsCookies(headers) {
   const left = kept.map((pair) => pair.trim()).filter((pair) => pair !== "");
   if (left.length === 0) headers.delete("cookie");
   else headers.set("cookie", left.join("; "));
+}
+
+// A sign-in by a code has two steps, the page's and the app's alike: asking
+// for the code, which makes Aule send a mail, and checking one, which is a
+// guess at it. The platform limits both for each address written; here each is
+// limited for the client that asks, whatever addresses it writes, by a
+// rate-limit binding of its own (wrangler.playground.jsonc): SIGNIN, five a
+// minute, and SIGNIN_CHECK, ten a minute. Cloudflare counts them in each of
+// its locations with no storage, so the count is close, not exact. The
+// addresses are as the server reads them, slashes folded.
+const SIGN_IN_STEPS = new Map([
+  ["/session/api/signin/email/start", "SIGNIN"],
+  ["/session/api/v1/auth/start", "SIGNIN"],
+  ["/session/api/signin/email/verify", "SIGNIN_CHECK"],
+  ["/session/api/v1/auth/verify", "SIGNIN_CHECK"],
+]);
+// How long a refused client is told to wait: the minute the bindings count in.
+const SIGN_IN_WAIT_SECONDS = 60;
+
+/**
+ * The answer to a sign-in step from a client that has made too many this
+ * minute, in the shape the page or the app reads, or null when the request
+ * may go on: any other request, a Worker without the binding, and a count
+ * that could not be made, which is said in the Worker's logs and holds nobody up.
+ */
+async function signInRefusal(request, path, mobile, env) {
+  const limit = request.method === "POST" ? env[SIGN_IN_STEPS.get(path)] : undefined;
+  if (!limit) return null;
+  try {
+    const { success } = await limit.limit({ key: clientKey(request.headers.get("cf-connecting-ip")) });
+    if (success) return null;
+  } catch (error) {
+    console.error(`the sign-in limit could not be counted (${error?.name ?? "Error"}); the request went on`);
+    return null;
+  }
+  const error = mobile ? { code: "too_many_requests", message: "too many sign-in attempts; try again in a minute" } : "too_many_attempts";
+  return Response.json({ error }, {
+    status: 429,
+    headers: { "Retry-After": String(SIGN_IN_WAIT_SECONDS), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+/**
+ * Who a request comes from, as the limits count it: an IPv4 address as it is,
+ * an IPv6 address by its /64, which one subscriber usually holds whole, and
+ * anything else as one shared "unknown" (as the console's limits.ts counts).
+ */
+function clientKey(address) {
+  const text = (address ?? "").trim().toLowerCase();
+  const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+  if (ipv4.test(text)) return text;
+  if (!/^[0-9a-f:.]*:[0-9a-f:.]*$/.test(text)) return "unknown";
+  if (text.startsWith("::ffff:") && ipv4.test(text.slice(7))) return text.slice(7);
+  // Written out in full: "::" stands for as many zero groups as are missing.
+  const groups = (part) => (part === "" ? [] : part.split(":"));
+  const [left, right] = text.includes("::") ? text.split("::", 2).map(groups) : [groups(text), []];
+  const full = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${full.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
