@@ -245,7 +245,10 @@ This is an automatic estimate. Compare the two correct-verdict rates separately
 for the two input classes and report unclear replies and errors in the denominator.
 
 Four cases run concurrently with the two safety gates and the production
-arithmetic checker. The shared USD 20 ledger covers this text run and its judge.
+arithmetic checker. The checker build also produces `aule-homework-check`; keep it
+beside `aule-eval-checker` when supplying a custom `--checker` path. The tutor
+uses its normal session model and a separate word-problem verifier. The shared
+USD 20 ledger covers both models and the judge.
 Pass `--ledger` to reuse an earlier pilot's journal and a fresh output directory.
 Live room costs are separate. Reports omit transcripts and contain one line per
 source row. [Source, paper and attribution](https://github.com/google-research/url-nlp/tree/452a21ad3dae5668c06ceeac21ff073e1e40f9be/mgsm).

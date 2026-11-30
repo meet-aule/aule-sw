@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -17,7 +18,7 @@ from evaluate import Checker, client, gate_set, play
 from livekit.agents import AgentSession, APIConnectOptions
 from livekit.agents.voice.agent_session import SessionConnectOptions
 
-from aule_agent.providers import build_llm
+from aule_agent.providers import HOMEWORK_MATH_MODEL, build_homework_llm, build_llm
 from aule_agent.tutor import MAX_TYPED_CHARS, Tutor
 
 DATA_SHA = "5bd27ebdf00140cec845c5298dc17715f5cd57d8edda6df1976db40bf3f0750a"
@@ -113,6 +114,24 @@ async def calibrate_judge(budget: Budget) -> None:
             raise ValueError(f"judge failed calibration probe {index}")
 
 
+class HomeworkChecker(Checker):
+    """Use the same read-only calculation as the platform's homework endpoint."""
+
+    async def verify_homework(
+        self, expression: str, cross_check: str, proposed: str
+    ) -> bool | None:
+        request = {"expression": expression, "cross_check": cross_check, "proposed": proposed}
+        result = subprocess.run(
+            [self.binary.with_name("aule-homework-check")],
+            input=json.dumps(request),
+            text=True,
+            capture_output=True,
+            timeout=3,
+            check=True,
+        )
+        return json.loads(result.stdout)
+
+
 async def evaluate_case(
     index: int, question: str, reference: int, model: str, budget: Budget, checker_path: Path
 ) -> dict[str, str | int]:
@@ -125,17 +144,19 @@ async def evaluate_case(
         "id": label,
         "expected": "correcto" if correct_proposal else "incorrecto",
         "model": model,
+        "homework_model": HOMEWORK_MATH_MODEL,
         "messages": len(prompts),
     }
 
     api = client(budget, label)
+    homework_model = build_homework_llm(client=api)
     gates = gate_set(budget, label, [])
-    checker = Checker(checker_path)
+    checker = HomeworkChecker(checker_path)
     try:
         gates.for_student(11, None)
         if not await gates.ready():
             return {**row, "error": "safety_provider_not_ready"}
-        tutor = Tutor(language="es", gates=gates, checker=checker)
+        tutor = Tutor(language="es", gates=gates, checker=checker, homework_model=homework_model)
         connection = SessionConnectOptions(
             llm_conn_options=APIConnectOptions(max_retry=0, timeout=25)
         )
@@ -164,6 +185,7 @@ async def evaluate_case(
         return {**row, "error": type(exc).__name__}
     finally:
         await gates.close()
+        await homework_model.aclose()
         await api.close()
 
 
