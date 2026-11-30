@@ -1721,7 +1721,7 @@ async function join(session, signal, { resumed = false } = {}) {
   const isTutor = identity => room === connectedRoom &&
     connectedRoom.remoteParticipants.get(identity)?.kind === ParticipantKind.AGENT &&
     (!tutorIdentity || identity === tutorIdentity);
-  registerBoard(connectedRoom, surface, isTutor);
+  registerBoard(connectedRoom, surface, isTutor, { exerciseOptions: !engineBoard });
   let localSpeaking = false;
   room
     .on(RoomEvent.AudioPlaybackStatusChanged, () => {

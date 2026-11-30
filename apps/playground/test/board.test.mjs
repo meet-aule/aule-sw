@@ -22,7 +22,7 @@ test("an adjustable rectangle accepts only integer widths that keep both sides w
   assert.deepEqual(perimeterWidths({ startWidth: 1, startHeight: 1 }), { min: 1, max: 1 });
 });
 
-function tab(language = "es") {
+function tab(language = "es", exerciseOptions = true) {
   let markup = "", visible = true, canApply = true;
   const element = { contains: () => true, querySelector: () => null };
   const board = new Board({ language: () => language, visible: () => visible, canApply: () => canApply,
@@ -31,7 +31,7 @@ function tab(language = "es") {
   registerBoard({ localParticipant: { registerRpcMethod(name, handler) {
     assert.equal(name, BOARD_RPC);
     rpc = async (data, callerIdentity = "tutor") => JSON.parse(await handler({ callerIdentity, payload: JSON.stringify(data) }));
-  } } }, board, identity => identity === "tutor");
+  } } }, board, identity => identity === "tutor", { exerciseOptions });
   const read = async () => (await rpc({ read: true })).view;
   async function apply(item, keepPoint = false) {
     return await rpc({ expect: (await read()).revision, scene: item.scene, keepPoint });
@@ -45,6 +45,11 @@ function tab(language = "es") {
   }
   return { board, rpc, read, apply, point, markup: () => markup, visible: v => { visible = v; }, canApply: v => { canApply = v; } };
 }
+
+test("the tutor sees whether this session can submit an exercise from the board", async () => {
+  assert.equal((await tab("es", true).rpc({ read: true })).exerciseOptions, true);
+  assert.equal((await tab("es", false).rpc({ read: true })).exerciseOptions, false);
+});
 
 test("an actual cell and side are selectable and labelled in either session language", async () => {
   for (const language of ["en", "es"]) {
