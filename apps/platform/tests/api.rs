@@ -2047,7 +2047,8 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
     .await
     .unwrap();
     // Two days ago, twenty minutes the session engine ran until the time was up,
-    // with three exercises of its own, two of them right.
+    // with two questions of its screening and three exercises of its own, two
+    // of them right.
     let practice = app.past_session(&child, "2 days", 20).await;
     sqlx::query(
         "update sessions set engine = true, end_reason = 'budget_reached', objective = $2
@@ -2063,6 +2064,17 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
          select gen_random_uuid(), $2::uuid, $1::uuid, 'fracciones.equivalentes', n < 3, 'engine',
                 now() - interval '2 days' + make_interval(mins => 5 * n)
          from generate_series(1, 3) n",
+    )
+    .bind(&practice)
+    .bind(&child)
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into attempts (id, child_id, session_id, skill_id, question_id, correct, source, at)
+         select gen_random_uuid(), $2::uuid, $1::uuid, 'fracciones.equivalentes', question, true, 'engine',
+                now() - interval '2 days'
+         from unnest(array['n1-t1', 'n2-t1']) question",
     )
     .bind(&practice)
     .bind(&child)
@@ -2110,19 +2122,20 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
             json!({
                 "seconds": 360.0, "end_reason": "child_ended", "breaks": 1,
                 "objective": { "kind": "homework", "subject": "matematica" },
-                "exercises": { "tried": 2, "right": 1 },
+                "exercises": { "tried": 2, "right": 1 }, "screening": 0,
                 "skills": ["Sumar hasta 20", "Restar hasta 10", "Contar hasta 10"]
             }),
+            // The screening's questions are not exercises, right or not.
             json!({
                 "seconds": 1200.0, "end_reason": "budget_reached", "breaks": 0,
                 "objective": { "kind": "exam_prep", "subject": "matematica" },
-                "exercises": { "tried": 3, "right": 2 },
+                "exercises": { "tried": 3, "right": 2 }, "screening": 2,
                 "skills": ["Fracciones equivalentes"]
             }),
             // No length is known for the one closed hours later.
             json!({
                 "seconds": null, "end_reason": "device_offline", "breaks": 0, "objective": null,
-                "exercises": { "tried": 0, "right": 0 }, "skills": []
+                "exercises": { "tried": 0, "right": 0 }, "screening": 0, "skills": []
             }),
         ],
         "{facts}"
@@ -6706,6 +6719,181 @@ async fn what_a_student_said_to_the_engine_is_kept_and_deleted_like_the_transcri
     let (status, _) = app.admin(Method::DELETE, &format!("/v1/children/{child}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(app.count(inputs).await, 0);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn an_engine_sessions_row_counts_its_break_and_all_the_student_sent(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let catalog =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../curriculum/math-primaria.json");
+    let catalog: Value = serde_json::from_str(&std::fs::read_to_string(catalog).unwrap()).unwrap();
+    assert_eq!(app.admin(Method::PUT, "/v1/skills", Some(catalog)).await.0, StatusCode::OK);
+    let (session, token) = engine_session(&app, &child, fractions("homework")).await;
+    let id = session["session_id"].as_str().unwrap().to_string();
+    // Pinned to the afternoon where the family lives: at night a tired
+    // student's session closes instead of taking a break (PAU-07).
+    sqlx::query(
+        "update sessions set engine_start = jsonb_set(engine_start, '{minute}', '900') where id = $1::uuid",
+    )
+    .bind(&id)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    let pupil = Pupil { app: &app, session: id.clone(), token: token.clone(), contract: visual_contract() };
+    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let counted = || async {
+        sqlx::query_as::<_, (i32, Option<i32>, Option<i32>, Option<i32>)>(
+            "select breaks, child_turns, child_chars, tutor_turns from sessions where id = $1::uuid",
+        )
+        .bind(&id)
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(counted().await, (0, None, None, None), "nothing sent yet");
+
+    // Said: «sí» to the greeting, then the screening's first question.
+    let mut sent = 0;
+    for _ in 0..5 {
+        if !pupil.step().await["card"].is_null() {
+            break;
+        }
+        pupil.says(json!({ "said": "sí" })).await;
+        sent += 1;
+    }
+    pupil.answers(true).await;
+    sent += 1;
+    // Typed in the answer box of the page: the second, which the agent never sees.
+    let (answer, explanation) = solve(&pupil.step().await["card"], true);
+    let mut typed = json!({ "answer": answer });
+    if let Some(explanation) = explanation {
+        typed["explanation"] = json!(explanation);
+    }
+    let (status, _) = app.admin(Method::POST, &format!("/v1/sessions/{id}/answers"), Some(typed)).await;
+    assert_eq!(status, StatusCode::OK);
+    sent += 1;
+    // Bored: the engine's own break.
+    let bored = pupil.says(json!({ "said": "esto es aburrido" })).await;
+    assert!(said_in(&bored).contains("¡Pausa activa!"), "{bored}");
+    sent += 1;
+    // Time passing is nothing the student sent.
+    pupil.says(json!({ "said": "" })).await;
+
+    // The row is true while the session goes on, not only once it is reviewed.
+    let (breaks, turns, chars, _) = counted().await;
+    assert_eq!((breaks, turns), (1, Some(sent)));
+    assert!(chars.is_some_and(|chars| chars > 20), "{chars:?}");
+
+    // The agent reports the one turn its model answered, as it does: the
+    // session's end keeps what was counted as it came.
+    let reported = json!({ "turns": [
+        { "seq": 0, "role": "child", "content": "esto es aburrido" },
+        { "seq": 1, "role": "tutor", "content": "Hagamos una pausa." }
+    ]});
+    app.call(Method::POST, "/v1/agent/session/turns", Some(&token), Some(reported)).await;
+    app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await;
+    let (breaks, turns, _, tutor_turns) = counted().await;
+    assert_eq!((breaks, turns, tutor_turns), (1, Some(sent), Some(1)));
+
+    // The family's home: a break, two questions of the screening, no exercise.
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the review");
+    let (_, facts) = app.admin(Method::GET, &format!("/v1/children/{child}/sessions/facts"), None).await;
+    let latest = &facts["sessions"][0];
+    assert_eq!((latest["breaks"].as_i64(), latest["screening"].as_i64()), (Some(1), Some(2)), "{facts}");
+    assert_eq!(latest["exercises"], json!({ "tried": 0, "right": 0 }), "{facts}");
+}
+
+/// A family of its own with one child, through the operator: the guardian's
+/// token, the family's id and the child's.
+async fn family_to_erase(app: &App, email: &str) -> (String, String, String) {
+    let (status, family) = app
+        .admin(
+            Method::POST,
+            "/v1/families",
+            Some(json!({ "name": "Familia", "guardian": { "email": email, "name": "Tutor" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{family}");
+    let family = family["family_id"].as_str().unwrap().to_string();
+    let child = app.child_of(&family).await;
+    app.consent(&child, "voice", true).await;
+    (app.sign_in(email, "Tutor").await, family, child)
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn erasing_a_family_removes_its_events_and_codes_and_keeps_only_the_proof_of_consent(pool: PgPool) {
+    let app = app(pool);
+    let db = &app.state.pool;
+    let (ana, family, child) = family_to_erase(&app, "ana@example.org").await;
+    let (luis, _, his_child) = family_to_erase(&app, "luis@example.org").await;
+    app.consent(&child, "memory", true).await;
+
+    // A safety gate stopped a turn of each child: an event with the child's id and the categories.
+    for kid in [&child, &his_child] {
+        let (_, token) = app.session(kid).await;
+        let flag = json!({ "gate": "moderation_input", "action": "support", "categories": ["self_harm"] });
+        let (status, _) = app.call(Method::POST, "/v1/agent/session/flags", Some(&token), Some(flag)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    // Events that name the family and its guardian, one of them delivered long ago.
+    let guardian: String = sqlx::query_scalar("select id::text from guardians where family_id = $1::uuid")
+        .bind(&family)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into outbox (id, type, subject, data, delivered_at)
+         values (gen_random_uuid(), 'device.claimed.v1', 'a-device', $1, now() - interval '3 days'),
+                (gen_random_uuid(), 'device.claimed.v1', 'a-device', $2, null)",
+    )
+    .bind(json!({ "device_id": "a-device", "family_id": family, "claimed_by": "someone-else" }))
+    .bind(json!({ "device_id": "a-device", "claimed_by": guardian }))
+    .execute(db)
+    .await
+    .unwrap();
+    assert_eq!(app.count("select count(*) from outbox").await, 4);
+    // A code each asked for and did not use.
+    for email in ["ana@example.org", "luis@example.org"] {
+        app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": email }))).await;
+    }
+    assert_eq!(app.count("select count(*) from login_codes").await, 2);
+
+    let erase = json!({ "confirm_email": "ana@example.org" });
+    assert_eq!(app.call(Method::DELETE, "/v1/me", Some(&ana), Some(erase)).await.0, StatusCode::NO_CONTENT);
+
+    // Nothing written about the family is left: the other family's is.
+    let left: Vec<Value> = sqlx::query_scalar("select data from outbox").fetch_all(db).await.unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["child_id"], his_child.as_str());
+    let codes: Vec<String> =
+        sqlx::query_scalar("select email::text from login_codes").fetch_all(db).await.unwrap();
+    assert_eq!(codes, ["luis@example.org"]);
+    // What stays, on purpose, is the proof of consent: ids that name nobody
+    // now, and what was agreed.
+    let proof: Vec<(String, bool, String, String)> = sqlx::query_as(
+        "select purpose, granted, policy_version, source from consent_records
+         where child_id = $1::uuid order by purpose",
+    )
+    .bind(&child)
+    .fetch_all(db)
+    .await
+    .unwrap();
+    assert_eq!(
+        proof,
+        [
+            ("memory".to_string(), true, "2026-11".to_string(), "test".to_string()),
+            ("voice".to_string(), true, "2026-11".to_string(), "test".to_string()),
+        ]
+    );
+    assert_eq!(app.count("select count(*) from children").await, 1);
+
+    // Erasing one child removes what was written about that child too.
+    let (status, _) = app.call(Method::DELETE, &format!("/v1/children/{his_child}"), Some(&luis), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(app.count("select count(*) from outbox").await, 0);
+    assert_eq!(app.count("select count(*) from consent_records").await, 3, "the proof stays");
 }
 
 /// Moves a session's engine back in time: its clock counts from its first input.

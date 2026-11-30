@@ -1188,14 +1188,19 @@ pub async fn end_session(
         let started_at: chrono::DateTime<Utc> = row.try_get("", "started_at")?;
         let ended_at: chrono::DateTime<Utc> = row.try_get("", "ended_at")?;
         // How much each side spoke, counted now: the turns themselves are
-        // deleted after the review unless the family keeps transcripts.
+        // deleted after the review unless the family keeps transcripts. In a
+        // session the engine runs, what the student sent was counted as it
+        // came (`engine::count_child_turn`): the turns reported here are only
+        // those the tutor's model answered, and leave out what was typed.
         txn.execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "update sessions set
-               child_turns = (select count(*) from session_turns where session_id = $1 and role = 'child'),
+               child_turns = case when engine then coalesce(child_turns, 0) else
+                 (select count(*) from session_turns where session_id = $1 and role = 'child') end,
                tutor_turns = (select count(*) from session_turns where session_id = $1 and role = 'tutor'),
-               child_chars = (select coalesce(sum(char_length(content)), 0) from session_turns
-                              where session_id = $1 and role = 'child'),
+               child_chars = case when engine then coalesce(child_chars, 0) else
+                 (select coalesce(sum(char_length(content)), 0) from session_turns
+                  where session_id = $1 and role = 'child') end,
                tutor_chars = (select coalesce(sum(char_length(content)), 0) from session_turns
                               where session_id = $1 and role = 'tutor')
              where id = $1",

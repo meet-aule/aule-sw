@@ -717,7 +717,19 @@ pub struct EraseInput {
 }
 
 /// Erases the family: its guardians, children and everything derived from
-/// them. Devices go back to unclaimed. The consent records stay as proof.
+/// them, the events written about them and their pending sign-in codes
+/// included. Devices go back to unclaimed.
+///
+/// Two things stay, on purpose:
+///
+/// - The consent records (`consent_records`), as the proof of what a guardian
+///   agreed to while the data existed. A row has the purpose, the answer, the
+///   policy version, the locale, how it was given and when, and the ids of the
+///   family, the child and the guardian, which name nobody once those rows are
+///   gone: no name, no address, nothing said. The table has no link to them
+///   and refuses any delete or change, so that the proof cannot be edited.
+/// - The accounting and delivery records of what was paid (`billing`), with
+///   the family's link and the plan's contact cleared.
 pub async fn erase_family(
     guardian: Guardian,
     State(state): State<AppState>,
@@ -744,6 +756,18 @@ pub async fn erase_family(
         .filter(crate::entity::billing_checkout::Column::Kind.eq("plan"))
         .exec(&txn)
         .await?;
+    // While the family's rows still say which events and codes are its own.
+    crate::events::forget_family(&txn, guardian.family_id).await?;
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        // A code asked for and never used, a family's or the console's, is
+        // kept under the address: it goes now, not when it expires.
+        "delete from login_codes
+         where email::text in (select email::text from guardians where family_id = $1)
+            or email::text in (select 'team ' || email::text from guardians where family_id = $1)",
+        [guardian.family_id.into()],
+    ))
+    .await?;
     family::Entity::delete_by_id(guardian.family_id).exec(&txn).await?;
     txn.commit().await?;
     Ok(StatusCode::NO_CONTENT)
