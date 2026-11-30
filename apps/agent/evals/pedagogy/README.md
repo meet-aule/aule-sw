@@ -128,6 +128,36 @@ hand, and the last run's math-071 turn 2 is both a must turn and a replay case:
 a pass shows that the judge fits these turns, not that it generalizes. Read the
 flagged and the unflagged examples of a replay by hand before acting on it.
 
+### Replaying the homework session of 2026-11-30
+
+`own_homework.py` replays the session in which a right answer to a child's own
+homework was refused: 47 × 36, a slip in 7 × 36, then 1692 said three times.
+The turns are typed through `play`, with both real gates, the real model and a
+ledger of its own (USD 1 by default); the student is synthetic. Nothing is
+registered before the first turn, and the checker stands in for the platform
+without its database: it refuses an answer while nothing is open (409 there),
+and what the tutor poses opens as a probe, as the first exercises of a session
+do. It does not reproduce the platform's reader of answers or its learner model.
+
+```sh
+uv run python evals/pedagogy/own_homework.py            # the manifest, no call
+uv run python evals/pedagogy/own_homework.py --live --repetitions 3 --output /private/own-homework
+```
+
+It needs `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `TYPESAFE_API_KEY`, and speaks
+with `AULE_EVAL_TUTOR_MODEL`, else `AULE_LLM_MODEL`, else `claude-sonnet-5-5`. It
+needs no compiled checker, so it also runs in the agent's image, which has no
+`uv`: `python own_homework.py --live`.
+
+It exits 0 only when every repetition passes: after the slip the tutor names
+7 × 36, does not ask for the sum again and gives no result away; after each
+turn that says 1692 the tutor says it is right in that turn; and the model read
+a verdict from code in each of those four turns. The report prints each line,
+what the tutor registered (`posed`) and how often the fixed confirmation
+replaced a reply of the model's (`guard_replacements`); neither fails a run.
+The affirmation is matched by words ("sí", "correcto", "está bien", …), so read
+the printed lines before acting on a failure.
+
 ### Continuing a ledger
 
 A new output folder is a new experiment, with its own authorization. To go on
