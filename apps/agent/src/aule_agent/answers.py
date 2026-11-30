@@ -381,6 +381,13 @@ def _own_numbers(expression: str) -> set[Fraction]:
 _Operand = tuple[Fraction, tuple[int, int] | None]
 
 
+def value(expression: str) -> Fraction | None:
+    """The exact value of plain arithmetic written as an exercise is ("47 x
+    36", "3/4 - 1/8"), or None when it is anything else."""
+    worked = _worked(expression)
+    return worked[0] if worked is not None else None
+
+
 def _steps(expression: str) -> set[Fraction]:
     """The values a child works out on the way to the exercise's answer, the
     answer itself left out: each operation's result (3 × 2 in 25 + 3 × 2); in a
@@ -388,6 +395,12 @@ def _steps(expression: str) -> set[Fraction]:
     each top over them and the new top; in a division by a fraction its
     reciprocal, and the product of the tops and of the bottoms. Empty when the
     exercise is not plain arithmetic."""
+    worked = _worked(expression)
+    return worked[1] if worked is not None else set()
+
+
+def _worked(expression: str) -> tuple[Fraction, set[Fraction]] | None:
+    """The answer of plain arithmetic and the values of its steps (``_steps``)."""
     pieces = _PIECE.findall(re.sub(r"[\s=?]+$", "", _plain(expression)))
     steps: set[Fraction] = set()
     at = 0
@@ -448,10 +461,10 @@ def _steps(expression: str) -> set[Fraction]:
     try:
         answer = total()[0]
     except (ValueError, IndexError, ZeroDivisionError, RecursionError):
-        return set()
+        return None
     if at != len(pieces):
-        return set()
-    return steps - {answer}
+        return None
+    return answer, steps - {answer}
 
 
 def _fraction_steps(left: tuple[int, int], right: tuple[int, int], sign: str) -> set[Fraction]:
