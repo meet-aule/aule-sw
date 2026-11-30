@@ -20,7 +20,7 @@ use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{child, family, team_alert};
+use crate::entity::{child, family, guardian, team_alert};
 use crate::events::SAFETY_FLAGGED;
 use crate::notices;
 use crate::state::AppState;
@@ -118,6 +118,25 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     let at = event["time"].as_str().and_then(|time| DateTime::parse_from_rfc3339(time).ok());
     let at = at.map_or_else(Utc::now, |time| time.with_timezone(&Utc)).with_timezone(&offset);
     let guardian_told = notices::tells_the_guardian(data);
+    // A flag the family is not told of is not mailed to a guardian of that
+    // family who is also on the team: they may be the person.
+    let own: Vec<String> = if guardian_told {
+        Vec::new()
+    } else {
+        guardian::Entity::find()
+            .filter(guardian::Column::FamilyId.eq(family_id))
+            .select_only()
+            .column(guardian::Column::Email)
+            .into_tuple()
+            .all(&state.db)
+            .await?
+    };
+    let team: Vec<&String> = state
+        .config
+        .admin_emails
+        .iter()
+        .filter(|to| !own.iter().any(|email| email.eq_ignore_ascii_case(to)))
+        .collect();
 
     for topic in topics {
         let inserted = team_alert::Entity::insert(team_alert::ActiveModel {
@@ -141,7 +160,7 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
         let text = body(&Alert { topic, at, family_id, family: &family, session_id, guardian_told });
         let mut sent = false;
         if let Some(mailer) = &state.mailer {
-            for to in &state.config.admin_emails {
+            for to in &team {
                 match mailer.send(to, SUBJECT, &text).await {
                     Ok(()) => sent = true,
                     // The alert is kept without its time of mailing; the mail is not retried.
@@ -159,7 +178,7 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
                 .exec(&state.db)
                 .await?;
         } else {
-            // No mail service, no team address, or every send failed.
+            // No mail service, no team address to tell, or every send failed.
             tracing::error!(%session_id, topic, "a safeguarding flag was recorded and nobody on the team was mailed");
         }
     }

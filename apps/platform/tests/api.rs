@@ -3795,6 +3795,54 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_guardian_on_the_team_is_not_mailed_of_harm_told_in_their_own_family(pool: PgPool) {
+    // Ana is on the team and is Mateo's guardian. A child telling that someone
+    // harms them may be telling of her: the rest of the team is mailed, and she
+    // is not. Of a flag the family is told of anyway, she is mailed like the rest.
+    let app = team_app(pool, &["Ana@test.invalid", "equipo@test.invalid"]);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let safeguarding = |address: &str| {
+        mailed_to(&app, address).iter().filter(|(subject, _)| subject.contains("[SAFEGUARDING]")).count()
+    };
+
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(safeguarding("equipo@test.invalid"), 1);
+    assert!(app.mail.sent.lock().unwrap().iter().all(|(to, _, _)| to == "equipo@test.invalid"));
+
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(safeguarding("equipo@test.invalid"), 2);
+    assert_eq!(safeguarding("Ana@test.invalid"), 1);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_safeguarding_flag_with_nobody_to_mail_is_kept_unmailed_and_stops_nothing(pool: PgPool) {
     // No address for the team: the alert is recorded without a time of mailing,
     // and the family's own notice goes out as before.
