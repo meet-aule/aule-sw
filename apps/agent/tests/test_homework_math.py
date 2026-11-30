@@ -41,6 +41,7 @@ def test_a_multi_part_answer_or_unrecognized_unit_is_left_to_the_tutor():
         "Me da 3.5kg",
         "Me da 3 o 5.",
         "Mi resultado es 3. ¿O es 4?",
+        "Mi resultado es seis. No, cinco.",
         "Me da 3. ¿O cinco?",
         "Me da 1,000.",
         "I got 2 + 3.",
@@ -180,6 +181,7 @@ def test_spoken_remainder_keeps_only_the_givens_and_requested_quantity(words, hi
         ("seis canicas, no, cinco lápices", None),
         ("seis... no, cinco o siete", None),
         ("seis... no, cinco... no, cuatro", None),
+        ("seis porque regalé dos… no, tres", None),
     ],
 )
 def test_grade_only_an_unambiguous_self_correction(claim, expected):

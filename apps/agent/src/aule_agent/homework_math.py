@@ -126,8 +126,10 @@ def _remainder_amount(claim: str, qualifier: str | None) -> tuple[str, str] | No
         or _PROPOSAL.search(claim)
     ):
         return None
-    amount = re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)[0]
-    correction = _SELF_CORRECTION.split(amount, maxsplit=1)
+    explanation = re.split(r"\s+porque\s+", claim, maxsplit=1, flags=re.I)
+    if len(explanation) == 2 and _SELF_CORRECTION.search(explanation[1]):
+        return None  # The revision could refer to a step in the explanation.
+    correction = _SELF_CORRECTION.split(explanation[0], maxsplit=1)
     original = _counted_object(correction[0])
     if len(correction) == 1 or original is None:
         return original
@@ -243,6 +245,8 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
     if found is None or _PROPOSAL.search(words, found.end()):
         return None
     tail = words[found.end() :]
+    if language == "es" and _SELF_CORRECTION.search(tail):
+        return None  # This explicit answer was revised; never grade the discarded number.
     alternative = re.search(r"\b(?:o(?: es)?|or(?: is it)?)\s+(.+)", tail, re.I)
     if re.search(r"\d", tail) or (
         alternative
