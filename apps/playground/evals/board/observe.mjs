@@ -17,5 +17,8 @@ export function readTurn(prompt) {
       if (glyph.width > 0) lines.push({text:t.textContent, x:glyph.x, y:glyph.y, charWidth:glyph.width, group});
     }
   }
-  return {reply: Boolean(answer), answer, lines};
+  const options = [...document.querySelectorAll('#board-drawing button.choice-option')].filter(
+    button => button.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && button.getBoundingClientRect().width > 0,
+  ).map(button => button.textContent.trim());
+  return {reply: Boolean(answer), answer, lines, options};
 }

@@ -87,6 +87,17 @@ test('a fraction can be drawn with nothing written next to it', () => {
   assert.equal(validateVisual({ kind: 'fraction_bars', fractions: [{ ...fraction, labelled: 'no' }] }), false);
 });
 
+test('an exercise can offer two to four distinct answers alongside its question', () => {
+  const question = { kind: 'exercise', lines: ['How should the class decide?'] };
+  const options = ['Hear everyone', 'One person decides'];
+  assert.ok(validateVisual(question));
+  assert.ok(validateVisual({ ...question, options }));
+  for (const invalid of [['Only one'], ['', 'B'], ['A', '  '], ['A', 'A'], ['A', 'B', 'C', 'D', 'E']]) {
+    assert.equal(validateVisual({ ...question, options: invalid }), false);
+  }
+  assert.equal(validateVisual({ ...question, kind: 'code', options }), false);
+});
+
 // What the student can tap under the tutor's question: one schema and its examples.
 const choices = read('choices/choices.v1.schema.json');
 const validateChoices = new Ajv2020({ allErrors: true, strict: true }).compile(choices);

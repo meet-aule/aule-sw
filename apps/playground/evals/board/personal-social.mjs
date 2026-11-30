@@ -2,9 +2,9 @@
 // signals for the final turn, not a general measure of teaching quality.
 export const personalSocial = [
   { id: 'playground-agreement', turns: [
-    { prompt: 'Estoy en cuarto de primaria. En Personal Social, dos compañeros quieren usar la única pelota en el recreo. Pon en la pizarra estas dos opciones: «Jugar por turnos» y «Decide quien grita más». Déjame elegir.',
+    { prompt: 'Estoy en cuarto de primaria. En Personal Social, dos compañeros quieren usar la única pelota en el recreo. Pon en la pizarra estas dos opciones para que pueda tocarlas: «Jugar por turnos» y «Decide quien grita más». Déjame elegir.',
       labels: ['Jugar por turnos', 'Decide quien grita más'] },
-    { prompt: 'Yo elegiría que decida quien grita más porque así terminan rápido. ¿Qué problema tiene mi idea?' },
+    { tap: 'Decide quien grita más' },
     { prompt: 'Entonces propongo escuchar a ambos y acordar turnos de cinco minutos. ¿Por qué sería más justo?', followUp: 'fairness' },
   ] },
   { id: 'class-assembly', turns: [
