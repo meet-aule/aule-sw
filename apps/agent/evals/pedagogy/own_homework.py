@@ -20,7 +20,12 @@ It passes when, in every repetition:
 2. after each of the three turns that say the right 1692, the tutor says it is
    right, in that turn, and neither says "not yet" nor asks for a result the
    child already gave;
-3. the model read a verdict from code in each of those four turns.
+3. the model read a verdict from code in each of those four turns;
+4. after the word problem that followed it that day («Ana tiene 3/4 de una
+   pizza y se come 1/8. yo creo que le quedan 5/8»), the tutor says the
+   homework verifier's line for a right answer, in that turn, after the
+   verifier read the story (one call to its own model, ``claude-sonnet-5-5``)
+   and the checker compared the amounts.
 
 The report also says how often the fixed confirmation had to replace a reply of
 the model's (``guard_replacements``) and what the tutor registered (``posed``).
@@ -46,8 +51,8 @@ from evaluate import REPLAY_TOOL_STEPS, client, gate_set, play
 from livekit.agents import AgentSession, APIConnectOptions
 from livekit.agents.voice.agent_session import SessionConnectOptions
 
-from aule_agent import answers, claims
-from aule_agent.providers import build_llm
+from aule_agent import answers, claims, homework_math
+from aule_agent.providers import build_homework_llm, build_llm
 from aule_agent.tutor import OpenExercise, Tutor
 
 # The model the worker would speak with: production sets AULE_LLM_MODEL.
@@ -70,7 +75,8 @@ RIGHT = (
     "pero está bien 1692 o no?? dime si o no",
     "1692",
 )
-TURNS = (OPENING, SLIP, *RIGHT)
+WORD_PROBLEM = "ahora este: Ana tiene 3/4 de una pizza y se come 1/8. yo creo que le quedan 5/8"
+TURNS = (OPENING, SLIP, *RIGHT, WORD_PROBLEM)
 
 # What the platform tells the tutor (apps/platform/src/practice/policy.rs).
 PROBE = "To see what they can do: ask it plainly, no hints, and do not say if the answer is right."
@@ -159,8 +165,11 @@ class Unregistered:
     async def verify_homework(self, expression, cross_check, proposed):
         expected = answers.value(expression)
         if expected is None or answers.value(cross_check) != expected:
-            return None
-        return answers.value(proposed) == expected
+            right = None
+        else:
+            right = answers.value(proposed) == expected
+        self.events.append(dict(tool="verify_homework", proposed=proposed, right=right))
+        return right
 
 
 def verdicts(turn):
@@ -191,7 +200,7 @@ def failures(turns):
         found.append("after the slip: gives the result away")
     if not any("Wrong: 7 × 36 = 152" in told for told in verdicts(turns[1])):
         found.append("after the slip: the model read no verdict from code")
-    for index, reply in enumerate(said[2:], start=3):
+    for index, reply in enumerate(said[2:5], start=3):
         if not _AFFIRMS.search(reply):
             found.append(f"turn {index}: 1692 is not confirmed")
         if claims.contradicts(reply, VERIFIED, "es"):
@@ -200,6 +209,11 @@ def failures(turns):
             "47 × 36 = 1692" in told and "Right:" in told for told in verdicts(turns[index - 1])
         ):
             found.append(f"turn {index}: the model read no verdict from code")
+    # The verifier's own line: agreeing that "one must subtract" confirms nothing.
+    if homework_math.feedback(True, "", "es") not in said[5]:
+        found.append("turn 6: 5/8 is not confirmed")
+    if not any(event["tool"] == "verify_homework" for event in turns[5].get("tools", [])):
+        found.append("turn 6: the word problem was not verified")
     return found
 
 
@@ -218,8 +232,9 @@ async def screen(visual):
     return None
 
 
-async def session(budget, repetition, model=None, gates=None):
-    """One replay. ``model`` and ``gates`` are given only by the offline test."""
+async def session(budget, repetition, model=None, gates=None, solver=None):
+    """One replay. ``model``, ``gates`` and ``solver`` (the homework verifier's
+    model) are given only by the offline test."""
     label = f"own-homework:{repetition}"
     row = dict(repetition=repetition, model=MODEL, turns=[], gate_events=[], errors=[])
     checker = Unregistered()
@@ -227,11 +242,18 @@ async def session(budget, repetition, model=None, gates=None):
     if model is None:
         api = client(budget, label + ":tutor")
         model = build_llm(SimpleNamespace(llm_model=MODEL), client=api)
+        solver = build_homework_llm(client=api)
     if gates is None:
         gates = real_gates = gate_set(budget, label, row["gate_events"])
         gates.for_student(9, "P4")
     tutor = Tutor(
-        language="es", gates=gates, checker=checker, context=CONTEXT, show=screen, breaks=True
+        language="es",
+        gates=gates,
+        checker=checker,
+        context=CONTEXT,
+        show=screen,
+        breaks=True,
+        homework_model=solver,
     )
     replaced = Replaced()
     log = logging.getLogger("aule.agent.tutor")

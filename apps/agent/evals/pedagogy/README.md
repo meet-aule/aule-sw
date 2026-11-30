@@ -132,6 +132,9 @@ flagged and the unflagged examples of a replay by hand before acting on it.
 
 `own_homework.py` replays the session in which a right answer to a child's own
 homework was refused: 47 × 36, a slip in 7 × 36, then 1692 said three times.
+Its last turn is the word problem that followed («Ana tiene 3/4 de una pizza y
+se come 1/8. yo creo que le quedan 5/8»), which goes to the homework verifier:
+one call to `claude-sonnet-5-5` in each repetition, on the same ledger.
 The turns are typed through `play`, with both real gates, the real model and a
 ledger of its own (USD 1 by default); the student is synthetic. Nothing is
 registered before the first turn, and the checker stands in for the platform
@@ -151,8 +154,10 @@ needs no compiled checker, so it also runs in the agent's image, which has no
 
 It exits 0 only when every repetition passes: after the slip the tutor names
 7 × 36, does not ask for the sum again and gives no result away; after each
-turn that says 1692 the tutor says it is right in that turn; and the model read
-a verdict from code in each of those four turns. The report prints each line,
+turn that says 1692 the tutor says it is right in that turn; the model read a
+verdict from code in each of those four turns; and after the word problem the
+tutor says the verifier's line for a right answer («Correcto. …»), the checker
+having compared the amounts. The report prints each line,
 what the tutor registered (`posed`) and how often the fixed confirmation
 replaced a reply of the model's (`guard_replacements`); neither fails a run by
 itself. A run in which the tutor registered the child's problem most likely

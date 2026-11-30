@@ -125,3 +125,10 @@ the calculation and cross-check leaves the result unresolved. The tutor asks for
 Before a rejection, the tutor requests a fresh reading of the original problem and checks that
 both readings give exactly the same value. A disagreement asks the student to clarify the problem.
 This check gives no practice credit and is suppressed during diagnostic probes and scripted lessons.
+
+A proposal is the student's own remainder («creo que me quedan 5») or one for the
+person in a problem they read out («yo creo que le quedan 5/8», "I think she has
+5/8 left"): with «creo que» or "I think", or a closing check («¿verdad?»), and
+only for a story of theirs whose two clauses give quantities of the thing
+counted. Said as a fact, doubted, or with a second candidate, it stays with the
+tutor.

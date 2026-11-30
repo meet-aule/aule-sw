@@ -1340,7 +1340,7 @@ EVALS = {
     ),
     # The replay of the homework session of 2026-11-30, with what makes it pass.
     "evals/pedagogy/own_homework.py": (
-        "42b2a410a185d0f4efa57e22e9951e1f6008429a3882e109aa156399678d4cef"
+        "3d9bdad18b70af0cc73717acdcbf6984f84c20eb551f157615ca978f4c2b451b"
     ),
     "evals/pedagogy/test_budget.py": (
         "f2a9c61ea8785de0f7c6849806e299d5d8b9e37c3fd6f580cadddd7e120b3904"

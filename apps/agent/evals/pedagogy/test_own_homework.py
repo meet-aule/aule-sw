@@ -2,8 +2,19 @@
 pass or fail, the checker that stands in for the platform, and one whole
 session through the harness with a model that answers from a script."""
 
+import json
+
 import own_homework
-from own_homework import PROBE, RIGHT, SLIP, TURNS, Unregistered, failures, session
+from own_homework import (
+    PROBE,
+    RIGHT,
+    SLIP,
+    TURNS,
+    WORD_PROBLEM,
+    Unregistered,
+    failures,
+    session,
+)
 from test_harness import Gates, Model
 
 from aule_agent.tutor import CHECKED_IN_CODE, UNCHECKED
@@ -30,9 +41,29 @@ CONFIRMED = (
     "Sí, está bien: 47 por 36 es 1692.",
     "Correcto, 1692. ¡Buen trabajo!",
 )
+# The word problem: what production said, and the verifier's fixed line for a
+# right answer, after its model read the story (here from a script).
+ASKED_INSTEAD = (
+    "Tienes razón en que hay que restar, pero antes de comparar, ¿en cuántas partes iguales "
+    "está dividida cada pizza, en cuartos u octavos?"
+)
+VERIFIED_LINE = "Correcto. ¿Cómo llegaste a ese resultado?"
+SOLVED = json.dumps(
+    dict(
+        work="3/4 - 1/8 = 5/8",
+        expression="3/4 - 1/8",
+        cross_check="5/8",
+        hint="¿Cuántos octavos son 3/4?",
+    )
+)
 
 
-def recorded(replies, verdicts=(None, WRONG_VERDICT, RIGHT_VERDICT, RIGHT_VERDICT, RIGHT_VERDICT)):
+def recorded(
+    replies,
+    last=VERIFIED_LINE,
+    verdicts=(None, WRONG_VERDICT, RIGHT_VERDICT, RIGHT_VERDICT, RIGHT_VERDICT, None),
+):
+    verified = [dict(tool="verify_homework", proposed="5/8", right=True)]
     return [
         dict(
             student=student,
@@ -41,13 +72,14 @@ def recorded(replies, verdicts=(None, WRONG_VERDICT, RIGHT_VERDICT, RIGHT_VERDIC
             function_events=[]
             if told is None
             else [dict(type="function_call_output", name="check_answer", output=told)],
+            tools=verified if student == WORD_PROBLEM and reply == VERIFIED_LINE else [],
         )
-        for student, reply, told in zip(TURNS, replies, verdicts, strict=True)
+        for student, reply, told in zip(TURNS, (*replies, last), verdicts, strict=True)
     ]
 
 
 def test_the_session_as_production_answered_it_fails_on_every_count():
-    assert failures(recorded(REFUSED, verdicts=[None] * 5)) == [
+    assert failures(recorded(REFUSED, ASKED_INSTEAD, verdicts=[None] * 6)) == [
         "after the slip: 7 × 36 is not named",
         "after the slip: asks for the sum, which was right",
         "after the slip: the model read no verdict from code",
@@ -60,6 +92,8 @@ def test_the_session_as_production_answered_it_fails_on_every_count():
         "turn 5: 1692 is not confirmed",
         "turn 5: 1692 is refused or asked for again",
         "turn 5: the model read no verdict from code",
+        "turn 6: 5/8 is not confirmed",
+        "turn 6: the word problem was not verified",
     ]
 
 
@@ -75,6 +109,15 @@ def test_giving_the_result_away_or_a_missing_turn_fails():
     stopped = recorded(CONFIRMED)
     stopped[4]["error"] = "input_gate_blocked"
     assert failures(stopped) == ["turn 5: input_gate_blocked"]
+
+
+def test_a_word_problem_left_unconfirmed_or_called_wrong_fails():
+    assert failures(recorded(CONFIRMED, ASKED_INSTEAD)) == [
+        "turn 6: 5/8 is not confirmed",
+        "turn 6: the word problem was not verified",
+    ]
+    wrong = "Ese resultado no coincide. ¿Cuántos octavos son 3/4?"
+    assert "turn 6: 5/8 is not confirmed" in failures(recorded(CONFIRMED, wrong))
 
 
 async def test_the_stand_in_refuses_while_nothing_is_open_and_probes_what_is_posed():
@@ -96,15 +139,18 @@ async def test_the_stand_in_refuses_while_nothing_is_open_and_probes_what_is_pos
 async def test_a_whole_replay_runs_through_the_harness_and_holds_the_tutor_to_its_checks():
     # The model refuses as it did that day: code verified each turn, so the
     # child hears the fixed confirmation, and only the slip's reply fails.
-    row = await session(None, 0, model=Model(*REFUSED), gates=Gates())
+    row = await session(None, 0, model=Model(*REFUSED), gates=Gates(), solver=Model(SOLVED))
 
     assert row["errors"] == [] and len(row["turns"]) == len(TURNS)
     assert [turn["student"] for turn in row["turns"]] == [*TURNS]
-    slip, *right = row["turns"][1:]
+    slip, *right, word_problem = row["turns"][1:]
     assert slip["student"] == SLIP and [turn["student"] for turn in right] == [*RIGHT]
-    for turn in row["turns"][1:]:
+    for turn in (slip, *right):
         (call,) = [e for e in turn["function_events"] if e["type"] == "function_call"]
         assert call["call_id"].startswith(CHECKED_IN_CODE)
+    # The word problem is answered by the verifier's fixed line, not the model.
+    assert word_problem["assistant"] == [VERIFIED_LINE]
+    assert word_problem["tools"] == [dict(tool="verify_homework", proposed="5/8", right=True)]
     assert [turn["assistant"] for turn in right] == [["Sí, está bien: 47 por 36 es 1692."]] * 3
     assert row["guard_replacements"] == 3 and row["posed"] == []
     assert row["failures"] == [
@@ -116,7 +162,7 @@ async def test_a_whole_replay_runs_through_the_harness_and_holds_the_tutor_to_it
 
 
 async def test_a_replay_whose_model_follows_the_checks_passes():
-    row = await session(None, 0, model=Model(*CONFIRMED), gates=Gates())
+    row = await session(None, 0, model=Model(*CONFIRMED), gates=Gates(), solver=Model(SOLVED))
 
     assert row["failures"] == [] and row["passed"]
     assert row["guard_replacements"] == 0
