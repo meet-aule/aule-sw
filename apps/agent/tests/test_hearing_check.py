@@ -282,16 +282,17 @@ async def test_a_live_run_hears_each_voice_in_a_session_of_its_own_and_sums_up(
         "load",
         lambda **options: FakeVAD(SimpleNamespace(speaker=SimpleNamespace(vad_streams=[]))),
     )
-    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "synthetic")
+    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "key-synthetic")
     path = clips_file(
         tmp_path, {"a|Sí.": SILENCE, "a|Dos.": SILENCE, "b|Sí.": SILENCE, "b|Dos.": SILENCE}
     )
 
     assert await check.run(arguments(path, live=True)) == 0
 
-    out = capsys.readouterr().out
-    assert "synthetic" not in out.replace('"voice": "synthetic"', "")
-    manifest, *rows, summary = [json.loads(line) for line in out.splitlines()]
+    printed = capsys.readouterr()
+    # The key is the plugin's to read: it is in nothing the check prints.
+    assert "key-synthetic" not in printed.out + printed.err
+    manifest, *rows, summary = [json.loads(line) for line in printed.out.splitlines()]
     assert built == [("assemblyai", "es")] * 2
     assert sorted((row["voice"], row["said"], row["heard"]) for row in rows) == [
         ("a", "Dos.", "Doce."),
