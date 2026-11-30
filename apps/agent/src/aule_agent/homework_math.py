@@ -42,12 +42,12 @@ _SOLUTION_FORMAT = {
 }
 
 
-# Some structured replies render UTF-8 bytes through a Windows code page.
+# Some structured replies render UTF-8 bytes through a legacy code page.
 # Repair only known two-character spellings of Spanish punctuation and accents.
 _SPANISH_GLYPHS = {
     glyph.encode("utf-8").decode(encoding, errors="replace"): glyph
     for glyph in "¿¡áéíóúüñÁÉÍÓÚÜÑ"
-    for encoding in ("cp1250", "cp1251", "cp1252")
+    for encoding in ("iso8859_2", "cp1250", "cp1251", "cp1252")
     if "�" not in glyph.encode("utf-8").decode(encoding, errors="replace")
 }
 
