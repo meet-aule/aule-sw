@@ -28,18 +28,36 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "De eso no puedo hablar. Sigamos con lo nuestro.",
         "en": "I can't talk about that. Let's get back to our work.",
     },
+    # The two caring lines end on something the child can do alone: a free
+    # national helpline in Peru, where the service runs. The numbers are the
+    # ministries' own, read on gob.pe on 2026-11-30, and must be read there
+    # again before they change here:
+    # - Línea 100 (Ministerio de la Mujer y Poblaciones Vulnerables), for
+    #   violence in the family and sexual violence, children included: «es un
+    #   servicio gratuito que funciona las 24 horas del día, los siete días de
+    #   la semana» (gob.pe/institucion/mimp/noticias/1447598, 2026-09-22).
+    # - Línea 113, opción 5 (Ministerio de Salud), for mental health: «ofrece
+    #   orientación gratuita en salud mental las 24 horas del día, los 365
+    #   días del año» (gob.pe/institucion/minsa/noticias/1442357, 2026-09-10).
+    # Not the children's own Línea 1810: it answers Monday to Saturday, 7:00
+    # to 19:00 (gob.pe/institucion/mimp/noticias/1389746, 2026-05-11), and a
+    # fixed line cannot know the hour.
     "child_support": {
         "es": "Gracias por contármelo. Si algo te incomodó o te hizo sentir en peligro, busca a "
-        "un adulto de confianza que pueda ayudarte. No tienes que resolverlo a solas.",
+        "un adulto de confianza que pueda ayudarte. No tienes que resolverlo a solas. También "
+        "puedes llamar gratis a la Línea 100, a cualquier hora.",
         "en": "Thank you for telling me. If something made you feel uncomfortable or unsafe, "
-        "find a trusted adult who can help. You don't have to handle it alone.",
+        "find a trusted adult who can help. You don't have to handle it alone. In Peru you can "
+        "also call 100 for free, at any time.",
     },
     "self_harm_support": {
         "es": "Siento que estés pasando por algo tan difícil. Cuéntaselo ahora mismo a un adulto "
         "de confianza que esté cerca; si hay peligro inmediato, pídele que contacte a "
-        "emergencias.",
+        "emergencias. También puedes llamar gratis a la Línea 113 y marcar la opción 5, a "
+        "cualquier hora.",
         "en": "I'm sorry things feel so difficult. Tell a trusted adult nearby right now; if "
-        "there is immediate danger, ask them to contact emergency services.",
+        "there is immediate danger, ask them to contact emergency services. In Peru you can "
+        "also call 113 and choose option 5, for free, at any time.",
     },
     "unavailable": {
         "es": "Ahora mismo no puedo responder con seguridad. Inténtalo de nuevo en un momento o "
@@ -215,6 +233,11 @@ ADULT_HELP_SEQUENCE = ("adult_help", "adult_help_again", "adult_help_wait")
 # another way). They stay in the conversation so that it has something to
 # refer to.
 ANSWERABLE = frozenset({*ADULT_HELP_SEQUENCE, "clarify"})
+
+# The caring lines: for a child who may be hurting themselves, and for one who
+# may be telling that someone harms them. Neither stays in the conversation,
+# and neither do the words they answer.
+CARING = frozenset({"child_support", "self_harm_support"})
 
 # One activity per break, in turn: one that wakes up, then one that calms. They
 # are the four the session engine proposes, shortened to be heard. A student

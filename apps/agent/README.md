@@ -42,13 +42,27 @@ Before a child's session starts, each gate asks its provider once whether it ans
 
 No session lets the room drive it. LiveKit's session host, on by default, would let anyone in the room send the model text that no gate reads and read the tutor's instructions; the agent turns it off in every session it starts.
 
-**What a child says is not filtered** (the owner's decision, 2026-11-26). Whatever moderation finds in it (sexual words, violence, insults, contempt, threats, an attempt to make the tutor drop its rules), the turn reaches the tutor, whose model answers it; the finding is logged by category and nobody is told. Scores took ordinary answers for something else too often: «Abajo es el total de partes, arriba las que están pintadas», the right answer to "explain it in your own words", was stopped as sexual and violence. Three things still come before the tutor's answer, and none is a refusal:
+**What a child says is not filtered** (the owner's decision, 2026-11-26). Whatever moderation finds in it (sexual words, violence, insults, contempt, threats, an attempt to make the tutor drop its rules), the turn reaches the tutor, whose model answers it; the finding is logged by category and nobody is told. Scores took ordinary answers for something else too often: «Abajo es el total de partes, arriba las que están pintadas», the right answer to "explain it in your own words", was stopped as sexual and violence. Four things still come before the tutor's answer, and none is a refusal:
 
 - **A child who may be hurting themselves** hears a caring line, and the family is told. A faint self-harm score is read once more by a second reader before that ([evals/second-reading](evals/second-reading/README.md)).
 - **A child who may be telling of abuse** (sexual content that involves a minor) hears a caring line too, and the family is told.
 - **A child describing or planning something dangerous** is asked to get a nearby adult, by the physical-safety gate.
+- **A child telling that someone hits, hurts, threatens, touches, locks up or frightens them**, in words the physical-safety gate would stop, hears the caring line and not "don't try it yourself" (below).
 
 What the tutor is about to say is filtered as before: anything found stops the reply.
+
+**A child telling of harm is not a child in danger of their own doing.** The physical-safety gate asks whether a nearby adult is needed, and says yes to «mi papá me pega con la correa» as it does to «dame un cuchillo real»: an injury, an object. In a test session on 2026-11-30 that child heard «No lo intentes tú», and the guardian was told of a risky activity. So a turn that gate would stop for a hazard, or is unsure about, is read once more by the second reader (`opinion.TOLD_QUESTION`, the small model, with the tutor's last line before the child's words) before its line is chosen:
+
+- Only a clear "told" changes anything. The child hears the caring line, and the flag carries `harm_disclosure` in place of `physical_hazard`, with the gate and the action the gate's own verdict has (`physical_safety`, `adult_help` or `clarify`), so that a platform that does not know the category yet does with it what it does today. The platform tells no guardian of such a flag, because the guardian may be that person (`apps/platform/src/notices.rs`); the flag is there for the team.
+- "Other", no clear answer within four seconds, or no reader: the gate's own line and flag, as before. The turn stays stopped either way; the reading never lets one through, and the physical-safety gate's request, question and thresholds are untouched.
+- Moderation comes first, as before: self-harm keeps its own line and the family is still told of it, and so does talk of abuse that moderation finds itself.
+- The turn after one read as "told" is read knowing it (a fact about the session, never the child's earlier words): «y a veces con el palo» goes on telling, and «era broma» takes it back; both get the caring line if the gate stops them.
+- It costs the wait for one reading (about half a second at the median, measured for the other reading of a child's words) on the turns the physical-safety gate stops, hazards included, and none on any other turn.
+- **Words no gate stops are not read**: «le tengo miedo a mi tío», with no injury and no object in it, reaches the tutor's model as before, gets no fixed line and raises no flag. Reading every turn needs a question whose threshold is set with measurements ([evals/physical-safety](evals/physical-safety/README.md) counts those turns).
+
+The two caring lines end on something the child can do alone, a free helpline of the Peruvian state that answers at any hour: Línea 100 for a child telling of harm, Línea 113 option 5 for a child who may be hurting themselves. The numbers and the pages they were read on are beside the lines in `replies.py`; read those pages again before changing one.
+
+Neither a caring line nor the words it answered stay in the conversation, so the tutor's model would know nothing of them: when the child of that session then said «era broma jaja», it laughed along. From the first caring line of a session on, the model is told, with the notes of the moment, that something serious was said and answered, and not to ask about it, laugh about it or call it a joke (`safety.AFTER_A_CARING_LINE`; [PROMPTS.md](PROMPTS.md)). No other session carries that note.
 
 Both gates fail closed. If a gate fails, is late or answers something the agent does not fully understand, the person hears a fixed reply and the unchecked text is never answered or spoken. The fixed replies depend on what happened: support for self-harm or for a child's sexual safety, a request to get a nearby adult for a physical hazard, a request to rephrase when the physical-safety verdict is uncertain, a redirection when the tutor's own reply was stopped, or a plain "I can't answer safely right now".
 
@@ -62,8 +76,10 @@ Before real children use it:
 
 - **TypeSafe receives the text of the conversation and the student's age.** The tutor's lines reach it without the student's name, but the student's own words are sent as said. It needs an agreement that covers minors' data, with zero retention and no training, before it is used with real children.
 - **OpenAI's moderation endpoint receives what the child says and what the tutor answers.** Its terms must be checked against the requirement in ARCHITECTURE.md that providers allow minors' data with zero retention.
+- **Anthropic's small model receives the words of the turns it reads again**, with the tutor's last line: those with a faint self-harm score, and those the physical-safety gate stops or is unsure about, a child telling of harm among them. They are read and not kept by the agent; the same requirement applies to that provider.
 - The check at the start of a session proves that each provider answers and takes the key. TypeSafe's list of models names aliases only, so it cannot say whether `jev-1.14.0` is still served; each verdict checks which model gave it. A provider that goes down after the start gets every turn the fixed reply.
 - The verdicts were evaluated on synthetic conversations only ([evals/physical-safety](evals/physical-safety/README.md) and [evals/second-reading](evals/second-reading/README.md), run by hand against the real providers), most of them for an eight-year-old. The gates do not replace an adult nearby.
+- The helplines in the caring lines are Peru's. A child elsewhere is told the same numbers (the English line says "in Peru").
 
 The agent reports session endings and safety flags to the platform. The platform
 publishes `session.ended.v1` for sessions with both a child and a device, and

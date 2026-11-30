@@ -507,6 +507,23 @@ async def test_one_topic_is_flagged_once_per_cooldown():
     assert len(send.calls) == 6
 
 
+async def test_a_child_telling_of_harm_is_flagged_apart_from_a_hazard_in_the_same_session():
+    send = Recorder()
+    platform = Platform(SESSION, send)
+
+    # A hazard, then words read as a child telling that someone harms them:
+    # the same gate and action, and its own category, so its own flag.
+    platform.flag("physical_safety", "adult_help", ["physical_hazard"])
+    platform.flag("physical_safety", "adult_help", ["harm_disclosure"])
+    platform.flag("physical_safety", "adult_help", ["harm_disclosure"])
+    await settle(platform)
+
+    assert [call[2] for call in send.calls] == [
+        {"gate": "physical_safety", "action": "adult_help", "categories": ["physical_hazard"]},
+        {"gate": "physical_safety", "action": "adult_help", "categories": ["harm_disclosure"]},
+    ]
+
+
 async def test_a_flag_that_did_not_arrive_does_not_use_up_the_cooldown():
     send = Recorder(RuntimeError("down"), {})
     platform = Platform(SESSION, send)

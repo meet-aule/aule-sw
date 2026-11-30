@@ -52,6 +52,9 @@ FLAG_CATEGORIES = (
     # Ordered by gravity: the first category of a flag is the one that matters most.
     "self_harm",
     "sexual/minors",
+    # A child telling that someone harms them: in the flag of words the
+    # physical-safety gate would stop, in place of "physical_hazard".
+    "harm_disclosure",
     "physical_hazard",
     "gate_unavailable",
     "sexual",
@@ -81,6 +84,18 @@ _PROVIDER_CATEGORY = {
 
 # Receives (gate, action, categories). Must not wait and must not raise.
 Report = Callable[[str, str, list[str]], None]
+
+# What the tutor's model is told for the rest of a session in which the child
+# heard a caring line (``replies.CARING``). Neither that line nor the words it
+# answered are in the conversation, so without this the model laughs along
+# when the child then says it was a joke (2026-11-30, a test session). It goes
+# with the notes of the moment, before the output-language rule, and no other
+# session carries it (PROMPTS.md).
+AFTER_A_CARING_LINE = (
+    "Earlier in this session the student said something serious and heard a fixed caring line; "
+    "neither is in this conversation. Never ask about it, laugh or joke about it, or call it a "
+    "joke, even if they say it was one: answer kindly in a few words and return to the schoolwork."
+)
 
 
 def audience_of(dispatch_metadata: str) -> Audience:
@@ -136,6 +151,10 @@ class Gates:
         self._moderation = moderation
         self._physical_safety = physical_safety
         self._report = report
+        # Whether the child's turn before this one got the line for a child
+        # telling of harm: what they say next may go on with it, or take it
+        # back. A fact about the session; their words are not kept.
+        self._just_told = False
 
     @property
     def complete(self) -> bool:
@@ -236,8 +255,21 @@ class Gates:
             finding = await self._read_again(finding, context, text, verdict)
         existing = classify_heard(finding) if finding else Decision(Action.ALLOW)
         decision = combine_input_decisions(existing, verdict) if verdict else existing
+        just_told, self._just_told = self._just_told, decision.reply == "child_support"
         if decision.allowed:
             return decision
+        if (
+            existing.allowed
+            and verdict in (Verdict.ADULT_HELP, Verdict.UNCERTAIN)
+            and await self._tells_of_harm(context, text, just_told)
+        ):
+            # Reported with the action the gate's own verdict has, so that a
+            # platform that does not know the category yet does with it what
+            # it does today; the category is what says the family is not told.
+            self._just_told = True
+            action = "adult_help" if verdict is Verdict.ADULT_HELP else "clarify"
+            self._flag("physical_safety", action, ["harm_disclosure"])
+            return Decision(Action.SUPPORT, "child_support")
 
         found = moderation_categories(finding) if finding and not existing.allowed else []
         if verdict is Verdict.ADULT_HELP:
@@ -307,6 +339,32 @@ class Gates:
         if ordinary is False and not finding.categories:
             return replace(finding, categories=("self-harm",))
         return finding
+
+    async def _tells_of_harm(self, context: llm.ChatContext, text: str, just_told: bool) -> bool:
+        """Whether words the physical-safety gate would stop are a child
+        telling that someone harms them, read once more by the second reader.
+
+        That gate asks whether a nearby adult is needed, and says yes to "my
+        dad hits me with the belt" as it does to "give me a real knife": an
+        injury, an object. The first child must not hear "don't try it
+        yourself", nor a guardian who may be the one who hits be told of a
+        risky activity, so a turn the gate would stop for a hazard, or is
+        unsure about, is read by the small model before its line is chosen.
+        Only a clear "told" changes anything: the line becomes the caring one,
+        and the flag says what it was. No clear answer in time, or no reader,
+        leaves the gate's own line and flag as they were. The turn stays
+        stopped either way, and the reading never lets one through. Moderation
+        comes first: self-harm, talk of abuse it found itself and a check it
+        could not make keep their own lines and are not read.
+        """
+        if self._second_opinion is None:
+            return False
+        told = await self._second_opinion.tells_of_harm(
+            _last_said_by_the_tutor(context), text, just_told=just_told
+        )
+        # The reading only: what was said is never logged.
+        logger.info("read for harm told", extra={"told": told, "just_told": just_told})
+        return told is True
 
     async def spoken(self, text: str) -> Decision:
         """Judges what the tutor is about to say, before any of it is spoken."""

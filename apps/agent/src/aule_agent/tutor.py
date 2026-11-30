@@ -64,8 +64,8 @@ from .observability import TURN, new_turn
 from .pace import requests_extension
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
 from .providers import EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
-from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, MEANWHILE, REPLIES, reply
-from .safety import Gates
+from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
+from .safety import AFTER_A_CARING_LINE, Gates
 from .script import Awaits, Engine, Line, Reply
 from .timing import Timing
 
@@ -1215,6 +1215,9 @@ class Tutor(Agent):
         self._context = context
         self._tone = persona_notes(persona)
         self._guidance = ""
+        # Whether the student heard a caring line in this session: the model
+        # is then told so (``safety.AFTER_A_CARING_LINE``), until the end.
+        self._cared = False
         self._drill = practice
         self._language = language
         self._rules_for_talk = ""
@@ -1813,6 +1816,7 @@ class Tutor(Agent):
             notes=_joined(
                 self._guidance,
                 self._rules_for_talk,
+                AFTER_A_CARING_LINE if self._cared else "",
                 board_note,
                 (
                     "When the learner answers about a drawing, reply by voice first. If the amount "
@@ -2390,6 +2394,9 @@ class Tutor(Agent):
         if decision.reply == "adult_help" and not speech.interrupted:
             # After the full reply, alternate the two shorter reminders.
             self._hazards_in_a_row = hazards + 1 if hazards + 1 < len(ADULT_HELP_SEQUENCE) else 1
+        if key in CARING and not self._cared:
+            self._cared = True
+            await self.update_instructions(self._instructions_now())
         return False
 
     @property
