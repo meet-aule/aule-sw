@@ -1,7 +1,7 @@
 // playground.meetaule.com: the session page and its API, on the server.
 // The bare address opens the session page, with its query: a shared link's
-// ?src= says where the family came from. ORIGIN_URL is a secret of the
-// Worker (the server's address is not kept in this public repository).
+// ?src= says where the family came from. The server is reached through the
+// Cloudflare Tunnel that runs on it (the ORIGIN binding), and no other way.
 import deepgramRegions from "../../../contracts/speech/deepgram-regions.json" with { type: "json" };
 
 const speechLocaleByCountry = new Map();
@@ -11,10 +11,6 @@ for (const [locale, countries] of Object.entries(deepgramRegions)) {
 
 // The page's server as the tunnel reaches it: its own port on that machine.
 const INSIDE = "http://127.0.0.1:8090";
-// The largest write kept in memory to be sent a second time if the tunnel
-// fails: four times the largest either server reads (16 KiB). A larger one, or
-// one that does not say its size, is passed on as it arrives and has no second way.
-const KEPT_BODY_BYTES = 65_536;
 
 export default {
   async fetch(request, env) {
@@ -40,6 +36,8 @@ async function page(request, url, path, env) {
   if (url.pathname === "/" || url.pathname === "") {
     return new Response(null, { status: 302, headers: { Location: new URL(`/session/${url.search}`, url).toString() } });
   }
+  // A Worker with no way to the server (deployed without its binding) says so itself.
+  if (!env.ORIGIN) return Response.json({ error: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   // The incoming request's headers cannot be changed; a copy can.
   const headers = new Headers(request.headers);
   headers.delete("X-Aule-Mobile-Origin");
@@ -60,41 +58,20 @@ async function page(request, url, path, env) {
 }
 
 // How a request goes on to the server, and its answer comes back, never
-// followed. With the ORIGIN binding (a Workers VPC service) it goes through
-// the Cloudflare Tunnel that runs on the server, encrypted all the way, to the
-// address `inside`: a host and port on that machine, which only name the Host
-// the server sees, since the binding itself fixes where it leads. Without the
-// binding it goes to ORIGIN_URL in plain http, as before. During the
-// change-over the binding has ORIGIN_URL behind it: if the tunnel cannot be
-// reached (its fetch throws before anything is sent on), the request goes the
-// earlier way and one line says so in the Worker's logs. The forwarding
-// Workers that use the tunnel carry this same function (test_edge.py checks it).
-async function toServer(request, url, headers, env, inside) {
-  const address = (base) => {
-    const target = new URL(base);
-    target.pathname = url.pathname;
-    target.search = url.search;
-    return target.toString();
-  };
+// followed: through the Cloudflare Tunnel that runs on the server (the ORIGIN
+// binding, a Workers VPC service), encrypted all the way, to the address
+// `inside`: a host and port on that machine, which only name the Host the
+// server sees, since the binding itself fixes where it leads. There is no
+// other way: the server's ports answer that machine alone. If the tunnel
+// cannot be reached the binding's fetch throws, and the request fails as one
+// to a server that is down does. The forwarding Workers that pass a request's
+// parts carry this same function (test_edge.py checks it).
+function toServer(request, url, headers, env, inside) {
+  const target = new URL(inside);
+  target.pathname = url.pathname;
+  target.search = url.search;
   const written = request.method !== "GET" && request.method !== "HEAD";
-  const init = (body) => ({ method: request.method, headers, redirect: "manual", ...(written ? { body } : {}) });
-  if (!env.ORIGIN) return fetch(address(env.ORIGIN_URL), init(request.body));
-  // What a write carries can be sent once as it arrives. One that says it is
-  // small is read first, so the same bytes can go the other way.
-  const length = request.headers.get("content-length");
-  const small = length !== null && /^\d+$/.test(length) && Number(length) <= KEPT_BODY_BYTES;
-  const kept = written && request.body !== null && small && env.ORIGIN_URL ? await request.arrayBuffer() : null;
-  const again = !written || request.body === null || kept !== null;
-  const body = () => (kept ? kept.slice(0) : request.body);
-  try {
-    return await env.ORIGIN.fetch(address(inside), init(body()));
-  } catch (error) {
-    if (!env.ORIGIN_URL || !again) throw error;
-    // One line a failure, with why and nothing of the request: an address can carry a sign-in's code.
-    const why = String(error?.message ?? error).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<address>").replace(/\?\S*/g, "?").slice(0, 160);
-    console.error(`the tunnel to the server failed and the request went over ORIGIN_URL: ${why}`);
-    return fetch(address(env.ORIGIN_URL), init(body()));
-  }
+  return env.ORIGIN.fetch(target.toString(), { method: request.method, headers, redirect: "manual", ...(written ? { body: request.body } : {}) });
 }
 
 function mobileError(status) {
