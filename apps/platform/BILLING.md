@@ -31,6 +31,12 @@ created. The caller supplies a random UUID once per attempt; replaying it with
 different buyer details or quantity is rejected. Prices and delivery coverage
 are checked by the platform, not accepted from the browser.
 
+A device order may carry `terms_version`: the date of the Terms the buyer
+accepted, as the store publishes it (`2026-11-30`). It is optional, so an
+older store keeps working; anything that is not a date is a 400. It is kept
+with the order, in `buyer.offer.terms_version`, next to `terms_accepted`: the
+Terms promise the buyer a record of the version they accepted.
+
 Staff session: `GET /v1/admin/orders`, shown at the console's `/orders` page.
 It contains adult delivery and requested tax-receipt details. A paid-order email
 also goes to `AULE_ORDERS_EMAIL`. SUNAT tax receipts and shipping remain the
@@ -41,6 +47,56 @@ forwards to `/v1/payments/webhook`. The old store callback forwards to the same
 ledger. Configure **payment**, **subscription_preapproval** and
 **subscription_authorized_payment** in Mercado Pago, with the matching signing
 secret. Require HTTPS and preserve `data.id`, `x-signature` and `x-request-id`.
+
+## Complaints book
+
+`POST /v1/store/complaints`, with the store's token, keeps a sheet of the
+Libro de Reclamaciones and answers with its number. Peru's consumer code asks
+a virtual complaints book for a correlative number and a record that stays;
+the store used to mail each sheet, keep none, and number it with the date and
+four random digits.
+
+```json
+{ "id": "7b0e…-uuid", "language": "es",
+  "sheet": { "tipoDocumento": "DNI", "numeroDocumento": "12345678", "nombres": "…", "apellidos": "…",
+             "email": "…", "telefono": "…", "direccion": "…", "departamento": "Lima",
+             "tipoReclamo": "reclamo", "producto": "…", "monto": "…", "descripcion": "…", "pedido": "…",
+             "menorEdad": false, "tutorNombres": "", "tutorApellidos": "", "tutorDocumento": "" } }
+```
+
+- `id` is the store's key for the sheet: a random UUID made once for a
+  submission and sent again with every retry of it. The same key with the
+  same sheet answers `200` with the sheet already kept, and stores nothing;
+  with another sheet it is a `409`.
+- `sheet` is the form's `ComplaintInput` (`lib/complaints.ts` in the store),
+  as the store validated it. The platform checks it again: `tipoDocumento` is
+  `DNI`, `CE`, `PASAPORTE` or `RUC`; `tipoReclamo` is `reclamo` or `queja`;
+  `numeroDocumento` 6 to 20 characters, `nombres` and `apellidos` 2 to 120,
+  `telefono` 6 to 30, `descripcion` 10 to 2000, `email` an address;
+  `direccion` and `producto` up to 300, `departamento` and `pedido` up to 100,
+  `monto` up to 60; `menorEdad` a boolean, and with it the three `tutor…`
+  fields. Any other field is dropped. A refusal is a `400` whose message
+  names the field (`sheet.descripcion is missing or not valid`) and nothing
+  of what it held.
+- The answer, `201` for a new sheet: `{ "id", "number", "created_at" }`, with
+  `number` like `LR-2026-000001`: the sheet's place within its year, in the
+  configured local time. It is counted from the sheets kept, under a lock, in
+  the statement that stores the sheet: two at once never share a number and a
+  sheet that fails leaves no gap. The store shows and mails that number.
+- `401` without the store's token, `503` when the payments' settings, which
+  hold that token, are not there. The body is 16 KiB at most.
+
+Nothing of a sheet is logged: the log has its number. Sheets are linked to no
+family and are not touched when an account is erased; how long they are kept
+is the company's to decide, from what the regulation asks. The team reads
+them in the database for now: there is no page for them yet.
+
+Migration 0032 creates the table, `complaints`; nothing is in it until the
+store files a sheet. An image from before it does not start on a database
+that has run it. To go back: export the sheets first (they are a record the
+company must keep), then, with the platform and the worker stopped, `drop
+table complaints` and `delete from _sqlx_migrations where version = 32` in
+one transaction.
 
 ## Activation
 
