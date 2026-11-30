@@ -98,7 +98,7 @@ fallback plans from the matching skills and may offer another exercise.
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Signs the room tokens |
 | `AULE_LIVEKIT_PUBLIC_URL` | The LiveKit URL as the browser reaches it (falls back to `LIVEKIT_URL`) |
 | `PLAYGROUND_ACCESS_CODE` | At least 16 characters. Whoever has it can start a session through the API; the page does not offer it |
-| `PLAYGROUND_PUBLIC_URL` | Optional. Where people reach the page; GitHub, Meta and Apple sign-in come back to it, and are offered only with it and with their settings on the platform |
+| `PLAYGROUND_PUBLIC_URL` | Optional. Where people reach the page; GitHub, Meta and Apple sign-in come back to it, and are offered only with it and with their settings on the platform. It is also the only origin a browser may end or resume a session, or change billing, from (see «Reload recovery and session endings») |
 | `PLAYGROUND_HOST`, `PLAYGROUND_PORT` | Default `127.0.0.1:8090` |
 | `PLAYGROUND_BASE_PATH` | Default `/playground` |
 | `PLAYGROUND_SESSION_MINUTES` | How long a token lasts. Default 20 |
@@ -227,6 +227,14 @@ AES-256-GCM authenticates the cookie; HKDF derives a separate key from the exist
 LiveKit credentials and binds the ticket to the app's base path. These use
 [Node's crypto primitives](https://nodejs.org/docs/latest-v24.x/api/crypto.html).
 No new secret, database, volume or service is needed.
+
+Ending or resuming a session is refused (403 `wrong_origin`) when the browser
+names an origin that is not the page's own, as a billing write is; one rule
+decides both (`ownOrigin` in `src/access.ts`). The page's own origin is
+`PLAYGROUND_PUBLIC_URL`. The Host header is not compared with it: behind the
+edge Worker (`infra/edge`) a request arrives with the server's own address as
+its Host, never the one people open. Only a server with no public address set,
+as one run by hand, goes by the request's Host.
 
 Each recovery still rechecks family authorization, voice consent, remaining time
 and the live tutor. The ticket is routing, never permission to join: platform

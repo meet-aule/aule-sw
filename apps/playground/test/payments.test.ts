@@ -41,3 +41,16 @@ test("unsigned callbacks reach nothing and failed persistence requests a provide
   status=503;
   assert.equal((await post("/api/payments/webhook?data.id=123",{"x-signature":"ts=1,v1=test","x-request-id":"event-1"},{type:"payment",data:{id:"123"}})).status,503);
 });
+test("behind the edge a billing write takes the page's public origin, not the server's own address",async()=>{
+  // The edge fetches the server's own address, so Host is never the public one.
+  const edged=createPlayground(readSettings({...COMPLETE,AULE_PLATFORM_URL:`http://127.0.0.1:${(backend.address() as AddressInfo).port}`,AULE_ADMIN_TOKEN:"operator-token-never-forwarded",PLAYGROUND_PUBLIC_URL:"https://playground.example.org"}));
+  await new Promise<void>(resolve=>edged.listen(0,"127.0.0.1",resolve));
+  const own=`http://127.0.0.1:${(edged.address() as AddressInfo).port}`;
+  const write=(origin:string)=>fetch(`${own}/playground/api/billing/subscribe`,{method:"POST",headers:{"Content-Type":"application/json",Cookie:`aule_guardian=${TOKEN}`,Origin:origin},body:JSON.stringify({accept_recurring:true})});
+  try{
+    for(const origin of [own,"https://attacker.example","null"]) assert.equal((await write(origin)).status,403,origin);
+    assert.equal(seen.length,0);
+    assert.equal((await write("https://playground.example.org")).status,200);
+    assert.equal(seen[0]!.url,"/v1/me/billing/subscribe");
+  }finally{edged.close();}
+});

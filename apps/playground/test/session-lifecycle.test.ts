@@ -127,6 +127,58 @@ test("an old tab or a different origin cannot close the newer session", async ()
   assert.equal((await (await post("session/resume", { session_id: ID, student_id: CHILD })).json()).token, undefined);
 });
 
+// As in production: the edge fetches the server's own address, so the Host a
+// request arrives with (127.0.0.1 here) is never the address people open.
+const PUBLIC = "https://playground.example.org";
+async function behindTheEdge(check: (send: (path: string, body: unknown, origin: string) => Promise<Response>, own: string) => Promise<void>) {
+  const url = `http://127.0.0.1:${(backend.address() as AddressInfo).port}`;
+  const edged = createPlayground(readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "operator", AULE_FREE_ACCESS: "1", PLAYGROUND_PUBLIC_URL: PUBLIC }), {
+    async listParticipants() { return members; },
+    async deleteRoom() { deletions++; lifecycle.status = "ended"; },
+  });
+  await new Promise<void>(resolve => edged.listen(0, "127.0.0.1", resolve));
+  const own = `http://127.0.0.1:${(edged.address() as AddressInfo).port}`;
+  try {
+    await check((path, body, origin) => fetch(`${own}/playground/api/${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie, Origin: origin }, body: JSON.stringify(body),
+    }), own);
+  } finally {
+    edged.close();
+  }
+}
+
+test("behind the edge, the page's public origin resumes and ends a session whatever Host the server is reached by", async () => {
+  await behindTheEdge(async (send) => {
+    const resumed = await send("session/resume", { session_id: ID, student_id: CHILD }, PUBLIC);
+    assert.equal(resumed.status, 200, await resumed.clone().text());
+    const session = await resumed.json();
+    assert.equal(session.session_id, ID);
+    assert.equal(session.room, started.room);
+    assert.equal(typeof session.token, "string");
+    const ended = await send("session/end", { session_id: ID }, PUBLIC);
+    assert.equal(ended.status, 200, await ended.clone().text());
+    assert.deepEqual(await ended.json(), { ended: true });
+    assert.equal(endings, 1);
+    assert.equal(deletions, 1);
+    assert.match(ended.headers.get("set-cookie")!, /^aule_recovery=; Max-Age=0/);
+  });
+});
+
+test("behind the edge, no origin but the page's public one resumes or ends a session", async () => {
+  await behindTheEdge(async (send, own) => {
+    // Another site, the server's own address, a sandboxed frame, plain http and a look-alike host.
+    for (const origin of ["https://other.example.org", own, "null", "http://playground.example.org", `${PUBLIC}.other.example`]) {
+      for (const [path, body] of [["session/end", { session_id: ID }], ["session/resume", { session_id: ID, student_id: CHILD }]] as const) {
+        const refused = await send(path, body, origin);
+        assert.equal(refused.status, 403, `${path} from ${origin}`);
+        assert.deepEqual(await refused.json(), { error: "wrong_origin" });
+      }
+    }
+    assert.equal(endings, 0);
+    assert.equal(deletions, 0);
+  });
+});
+
 test("a restarted BFF refuses expired sessions and revoked sign-ins even with a valid recovery ticket", async () => {
   await restartPage();
   lifecycle.remaining_seconds = 0;
