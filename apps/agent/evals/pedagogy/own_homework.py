@@ -23,8 +23,11 @@ It passes when, in every repetition:
 3. the model read a verdict from code in each of those four turns.
 
 The report also says how often the fixed confirmation had to replace a reply of
-the model's (``guard_replacements``) and what the tutor registered (``posed``):
-neither fails the run, both say how the model behaved.
+the model's (``guard_replacements``) and what the tutor registered (``posed``).
+Neither fails a run by itself. But a tutor that registers the child's problem
+gets it opened as a probe, is told not to say whether the answer is right, and
+then most likely fails 1 and 2: that is the platform's rule for the first
+exercises of a session at work on homework, and it is why ``posed`` is printed.
 """
 
 import argparse

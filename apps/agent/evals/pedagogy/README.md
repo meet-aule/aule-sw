@@ -154,9 +154,13 @@ It exits 0 only when every repetition passes: after the slip the tutor names
 turn that says 1692 the tutor says it is right in that turn; and the model read
 a verdict from code in each of those four turns. The report prints each line,
 what the tutor registered (`posed`) and how often the fixed confirmation
-replaced a reply of the model's (`guard_replacements`); neither fails a run.
-The affirmation is matched by words ("sí", "correcto", "está bien", …), so read
-the printed lines before acting on a failure.
+replaced a reply of the model's (`guard_replacements`); neither fails a run by
+itself. A run in which the tutor registered the child's problem most likely
+fails, though: the platform opens it as a probe and tells the tutor not to say
+whether the answer is right. Read such a failure as that rule at work on
+homework, which only the platform can change. The affirmation is matched by
+words ("sí", "correcto", "está bien", …), so read the printed lines before
+acting on any failure.
 
 ### Continuing a ledger
 
