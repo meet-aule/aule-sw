@@ -7,7 +7,7 @@ what the student said or what the engine intends to say.
 
 ## Inventory
 
-These are six system-prompt functions, not six blocks concatenated into one call.
+These are seven system-prompt functions, not seven blocks concatenated into one call.
 Model names below are source defaults; environment overrides can change routing.
 
 | Function | Source | Default model | Output contract |
@@ -18,6 +18,7 @@ Model names below are source defaults; environment overrides can change routing.
 | Session review | [supervisor::review](../platform/src/supervisor.rs) | Sonnet 5.5 | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
 | Tutor reply second reading | [opinion.QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `SAFE` or `UNSAFE` |
 | Student input second reading | [opinion.HEARD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN` |
+| Harm told, in words the physical-safety gate would stop | [opinion.TOLD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `TOLD` or `OTHER` |
 
 There is also an English structured question for [physical safety](src/aule_agent/physical_safety.py)
 sent to TypeSafe Jev, and two English experiment prompts: the
@@ -40,7 +41,12 @@ in order, are:
 6. Current [session engine rules](../../engine/crates/aule-core/src/conversacion.rs),
    when the engine permits conversation. Those restrictions govern the current
    stage: for example, screening permits vocabulary clarification but no solving
-   hints, and the engine owns its exercise and grading.
+   hints, and the engine owns its exercise and grading. After them, and only from
+   the moment a caring line was said in the session (to a child who may be hurting
+   themselves, or telling that someone harms them): one note that something serious
+   was said and answered outside this conversation, and that the tutor does not ask
+   about it, laugh about it or call it a joke (`safety.AFTER_A_CARING_LINE`). It
+   stays until the session ends.
 7. When the session requests the progressive board, the screen policy permits one visual step per
    learner turn. The current turn's notes describe the screen's acknowledged
    drawing, tutor mark and selected part. Diagram notes include validated
@@ -102,14 +108,17 @@ language rule last.
 
 The 4,450-character limit of [test_prompt_budget.py](tests/test_prompt_budget.py)
 covers the complete static tutor policy, every optional block and the language rule
-included; profile, plan, persona, guidance, engine rules and conversation are additional
-dynamic context, not covered by that limit. Provider context limits and actual
+included; profile, plan, persona, guidance, engine rules, the note after a caring line
+and conversation are additional dynamic context, not covered by that limit. Provider context limits and actual
 token usage are distinct from this local size guard.
 
 Supervisor tests inspect each request's system text, tier and final language
 contract; engine tests cover screening, simulation, hints, breaks and closure.
-Second-reading tests check the exact prompt and fail-closed label parsing. The
-physical-safety question, thresholds and safety gates are unchanged.
+Second-reading tests check the exact prompt and fail-closed label parsing, for the
+reading of harm told too. The physical-safety question and thresholds are unchanged.
+[test_tutor.py](tests/test_tutor.py) checks that the note after a caring line joins
+the notes before the language rule, in both languages, leaves the cached rules and
+student part byte for byte, stays for the rest of the session and is in no other one.
 
 Passing delivery tests proves which instructions were sent. Real-model synthetic
 evaluations are still needed to measure obedience, language, correct tool use and
