@@ -310,6 +310,18 @@ class Platform:
             return None
         return reply_from(answer) or Reply()
 
+    async def verify_homework(
+        self, expression: str, cross_check: str, proposed: str
+    ) -> bool | None:
+        result = await self._call(
+            "POST",
+            "/v1/agent/session/homework/verify",
+            {"expression": expression, "cross_check": cross_check, "proposed": proposed},
+            CHECK_TIMEOUT_SECONDS,
+        )
+        verdict = (result or {}).get("correct")
+        return verdict if type(verdict) is bool else None
+
     async def pose(self, expression: str, skill_id: str | None, form: str | None) -> str | None:
         """Tells the platform which exercise is being asked. Returns what the
         tutor should do, or None when the platform cannot check this one."""
@@ -323,7 +335,9 @@ class Platform:
         )
         posed = (answer or {}).get("exercise")
         if type(posed) is int and (self.exercise is None or self.exercise.id != posed):
-            self.exercise = OpenExercise(id=posed, expression=expression.strip())
+            self.exercise = OpenExercise(
+                id=posed, expression=expression.strip(), probe=(answer or {}).get("probe") is True
+            )
         elif type(posed) is int and self.exercise is not None:
             # The same exercise stated again keeps its id, and how it was first
             # written; the tutor is back on it.

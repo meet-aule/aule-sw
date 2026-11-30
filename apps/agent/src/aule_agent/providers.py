@@ -348,13 +348,35 @@ def build_tts(settings: Settings, language: str) -> tts.TTS:
 
 
 def build_llm(settings: Settings, *, client: Any = None) -> llm.LLM:
+    return _anthropic_model(
+        settings.llm_model,
+        client=client,
+        notes_after_history=getattr(settings, "notes_after_history", False),
+        max_tokens=MAX_REPLY_TOKENS
+        if any(settings.llm_model.startswith(m) for m in SPOKEN_THINKING)
+        else MAX_TOKENS_WITH_THINKING,
+    )
+
+
+# A word problem needs room for a complete derivation and a separate numerical check.
+HOMEWORK_MATH_MODEL = "claude-sonnet-5-5"
+
+
+def build_homework_llm(*, client: Any = None) -> llm.LLM:
+    return _anthropic_model(
+        HOMEWORK_MATH_MODEL, client=client, notes_after_history=False, max_tokens=768
+    )
+
+
+def _anthropic_model(
+    name: str, *, client: Any, notes_after_history: bool, max_tokens: int
+) -> llm.LLM:
     from livekit.plugins import anthropic
 
     thinking = next(
-        (way for name, way in SPOKEN_THINKING.items() if settings.llm_model.startswith(name)),
+        (way for prefix, way in SPOKEN_THINKING.items() if name.startswith(prefix)),
         None,
     )
-    spoken = thinking is not None
 
     class TutorLLM(anthropic.LLM):
         def chat(self, **kwargs: Any) -> llm.LLMStream:
@@ -368,13 +390,10 @@ def build_llm(settings: Settings, *, client: Any = None) -> llm.LLM:
     # The prompt cache's markers are placed by ``layout``, not by the plugin,
     # around the client the model is given or else the plugin's own.
     model = TutorLLM(
-        model=settings.llm_model,
+        model=name,
         **({"client": client} if client is not None else {}),
-        max_tokens=MAX_REPLY_TOKENS if spoken else MAX_TOKENS_WITH_THINKING,
+        max_tokens=max_tokens,
     )
     # The tutoring evaluation (evals/pedagogy) names the model and nothing else.
-    notes_after_history = getattr(settings, "notes_after_history", False)
-    model._client = PromptLayout(
-        model._client, settings.llm_model, notes_after_history=notes_after_history
-    )
+    model._client = PromptLayout(model._client, name, notes_after_history=notes_after_history)
     return model

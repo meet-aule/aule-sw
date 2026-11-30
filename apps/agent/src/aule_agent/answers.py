@@ -614,6 +614,21 @@ def brief_fraction(said: str, language: str) -> Fraction | None:
     return Fraction(top, bottom) if top is not None and bottom else None
 
 
+def mentions_quantity(text: str, language: str) -> bool:
+    if re.search(r"\d", text):
+        return True
+    return next(_said_in_words(_WORD.findall(_plain(text)), language), None) is not None
+
+
+def spoken_integer(text: str, language: str) -> int | None:
+    """A whole numeric phrase, consuming every word so a unit or equation stays ungraded."""
+    words = _plain(text).replace("-", " ").split()
+    if not words:
+        return None
+    number = _number_at(words, 0, language)
+    return number[0] if number and number[1] == len(words) else None
+
+
 def _said_in_words(words: list[str], language: str) -> Iterator[int]:
     """The numbers said in ``words``, plain and one word each, in ``language``."""
     at = 0

@@ -156,6 +156,9 @@ class Service:
     def on(self, event: str, handler: Any) -> None:
         return None
 
+    async def aclose(self) -> None:
+        pass
+
 
 @pytest.fixture
 def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
@@ -185,7 +188,7 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         worker, "Platform", lambda linked, **options: Platform(linked, send=platform, **options)
     )
     monkeypatch.setattr(worker, "AgentSession", lambda **options: Session(happened))
-    for build in ("build_llm", "build_stt", "build_tts"):
+    for build in ("build_llm", "build_homework_llm", "build_stt", "build_tts"):
         monkeypatch.setattr(worker, build, lambda *args: Service())
     return happened
 

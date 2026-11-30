@@ -662,6 +662,9 @@ async def test_invalid_code_can_be_corrected_in_the_same_turn_before_the_one_dra
         ("Escribe en la pizarra los cuatro términos dados, en orden.", True),
         ("Dibuja en la pizarra el rectángulo y rotula sus medidas.", True),
         ("Pon en la pizarra los datos del problema.", True),
+        ("¿Cuánto cuesta? Organiza los datos de este problema en la pizarra.", True),
+        ("Organize the given values on the board.", True),
+        ("No organices los datos de este problema en la pizarra.", False),
         ("Pon en la pizarra las dos pistas para compararlas.", True),
         ("Can you draw the triangle on the board?", True),
         ("Write both clues without using the board.", False),
@@ -698,3 +701,15 @@ async def test_a_gated_code_request_selects_show_once_then_releases_the_model():
             async for _chunk in tutor.llm_node(llm.ChatContext.empty(), tutor.tools, settings):
                 pass
     assert choices == [{"type": "function", "function": {"name": "show"}}, settings.tool_choice]
+
+
+def test_requested_givens_keep_the_original_quantities_and_units():
+    problem = "Un libro cuesta 19,50 soles. Tiene 25 % de descuento. ¿Cuál era su precio?"
+    assert board.givens_visual(
+        problem + " Organiza los datos de este problema en la pizarra.", "es"
+    ) == {
+        "kind": "exercise",
+        "title": "¿Cuál era su precio?",
+        "lines": ["Un libro cuesta 19,50 soles.", "Tiene 25 % de descuento."],
+    }
+    assert board.givens_visual(problem + " Explica el descuento sin usar la pizarra.", "es") is None

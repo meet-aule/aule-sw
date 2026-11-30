@@ -44,7 +44,18 @@ from livekit.agents.voice.generation import (
     mark_instructions_cache_boundary,
 )
 
-from . import answers, asking, board, choices, closing, comparison, drill, farewell, visuals
+from . import (
+    answers,
+    asking,
+    board,
+    choices,
+    closing,
+    comparison,
+    drill,
+    farewell,
+    homework_math,
+    visuals,
+)
 from .greetings import greeting as written_greeting
 from .homework import Reading
 from .observability import TURN, new_turn
@@ -75,6 +86,7 @@ class OpenExercise:
     id: int
     expression: str
     aside: bool = False
+    probe: bool = False
 
 
 class Checker(Protocol):
@@ -86,6 +98,10 @@ class Checker(Protocol):
     async def pose(self, expression: str, skill_id: str | None, form: str | None) -> str | None: ...
 
     async def answer(self, said: str) -> str | None: ...
+
+    async def verify_homework(
+        self, expression: str, cross_check: str, proposed: str
+    ) -> bool | None: ...
 
 
 class Reader(Protocol):
@@ -189,6 +205,7 @@ class _Turn:
     view: board.View | None = None
     board_read: bool = False
     board_reply: str = ""
+    homework_proposal: homework_math.Proposal | None = None
     board_help: str = "explain"
     board_legacy: bool = False
     board_interrupted: bool = False
@@ -992,6 +1009,7 @@ class Tutor(Agent):
         persona: Persona | None = None,
         checker: Checker | None = None,
         student_name: str | None = None,
+        homework_model: llm.LLM | None = None,
         session_number: int | None = None,
         engine: Engine | None = None,
         reader: Reader | None = None,
@@ -1026,6 +1044,8 @@ class Tutor(Agent):
         # judged against the exercise before, or against none.
         self._checking = asyncio.Lock()
         self._checker = checker
+        self._homework_model = homework_model
+        self._homework_solution: homework_math.CheckedProblem | None = None
         # The student's turn now. Before the first nothing was stopped.
         self._turn = _Turn(passed=True)
         self._board = board_exchange
@@ -1417,8 +1437,36 @@ class Tutor(Agent):
             turn.board_reply = turn.board_reply or turn.view.fraction_reply(
                 self._said_since_the_student(), words, self._language
             )
+        if turn.request_display and self._engine is None:
+            givens = board.givens_visual(words, self._language)
+            if givens is not None:
+
+                async def display(visual: dict) -> bool:
+                    if turn is not self._turn or turn.board_interrupted or turn.board_used:
+                        return False
+                    turn.board_used = True
+                    return await self._replace_board(turn, visual)
+
+                if await present(givens, self._gates, display) == SHOWN:
+                    turn.board_reply = (
+                        "¿Qué cantidad necesitas encontrar con estos datos?"
+                        if self._language == "es"
+                        else "What quantity do you need to find using these facts?"
+                    )
+                    return []
         if self._checker is None:
             return []
+        probe = self._checker.exercise and self._checker.exercise.probe
+        if self._engine is None and not probe and not turn.after_a_stop and not turn.board_reply:
+            previous = [
+                message.text_content or ""
+                for message in self.chat_ctx.items
+                if message.type == "message" and message.role == "user"
+            ][-4:]
+            turn.homework_proposal = homework_math.proposal(words, previous, self._language)
+            if turn.homework_proposal:
+                self._drop_early_reply()
+                return []
         answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
         if not answers_a_line:
             turn.words = words
@@ -1462,6 +1510,48 @@ class Tutor(Agent):
                 "answer not checked after the gates", extra={"error": type(error).__name__}
             )
             return []
+
+    async def _homework_feedback(self, proposed: homework_math.Proposal) -> str:
+        # Solve without the student's number. Only the platform compares the two,
+        # independently of any smaller calculation the tutor asked along the way.
+        cached = self._homework_solution
+        try:
+            checker = self._checker
+            if checker is None:
+                return homework_math.feedback(None, "", self._language)
+            model = self._homework_model or self.session.llm
+            if cached and cached.problem == proposed.problem:
+                solution = cached.solution
+            else:
+                solution = await homework_math.solve(model, proposed.problem, self._language)
+                cached = homework_math.CheckedProblem(proposed.problem, solution)
+                self._homework_solution = cached
+            if solution is not None:
+                correct = await checker.verify_homework(
+                    solution.expression, solution.cross_check, proposed.number
+                )
+                if correct is False and not cached.reviewed:
+                    # Two different results can both differ from the student's. Verify that the
+                    # independent reading agrees on the actual value before rejecting the answer.
+                    review = await homework_math.solve(
+                        model, proposed.problem, self._language, review=True
+                    )
+                    agrees = review and await checker.verify_homework(
+                        review.expression, review.cross_check, solution.cross_check
+                    )
+                    if agrees is not True:
+                        if agrees is False or review is None:
+                            self._homework_solution = homework_math.CheckedProblem(
+                                proposed.problem, None
+                            )
+                        return homework_math.feedback(None, "", self._language)
+                    self._homework_solution = replace(cached, reviewed=True)
+                return homework_math.feedback(correct, solution.hint, self._language)
+        except Exception as error:
+            logger.warning(
+                "homework verification unavailable", extra={"error": type(error).__name__}
+            )
+        return homework_math.feedback(None, "", self._language)
 
     def _asked_something_else(self, exercise: OpenExercise) -> bool:
         """Whether what the tutor asked last is not ``exercise``, though it
@@ -2373,10 +2463,13 @@ class Tutor(Agent):
         # A new step: what the voice was given for an earlier one is not said now.
         self._drop_voice()
         turn = self._turn_answered()
-        if turn.board_reply:
+        if turn.homework_proposal or turn.board_reply:
 
             async def reference() -> AsyncIterable[str]:
-                yield turn.board_reply
+                if turn.homework_proposal:
+                    yield await self._homework_feedback(turn.homework_proposal)
+                else:
+                    yield turn.board_reply
 
             if turn is self._turn and not turn.board_interrupted:
                 async for chunk in self._said(reference(), [], took):
