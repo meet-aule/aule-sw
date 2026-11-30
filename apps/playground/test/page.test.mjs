@@ -450,6 +450,42 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
   }
 });
 
+test("a full service is said on the lobby, which stays as it is; a used free day is said as the plan's limits are, with no charge implied", () => {
+  const app = scripts["app.js"];
+  const start = bodyOf(app, "startSession");
+  // Said on A05, in the session's language, and nothing else is done: the lobby is not left (joinFailed
+  // goes back to the home), the preview is not stopped, and what was chosen for the session is untouched.
+  assert.match(start, /if \(body\.error === "service_full"\) \{\s*if \(!signal\.aborted\) showMessage\(recoveryText\("service_full"\), "error", sessionLanguage\(\)\);\s*return;\s*\}/);
+  const full = start.indexOf('body.error === "service_full"');
+  assert.ok(full !== -1 && full < start.indexOf("throw new Error(startError(body)"), "before the errors that go back to the home");
+  assert.ok(full < start.indexOf("stopPreview()"), "before the microphone's preview is given up");
+  assert.ok(full > start.indexOf('fetch("api/session"'), "it is the answer to the request to start");
+  // The same button sends the same request: the lobby's action clears the line and frees its buttons when it ends.
+  const lobby = bodyOf(app, "runLobbyAction");
+  assert.match(lobby, /showMessage\(""\);/);
+  assert.match(lobby, /finally \{\s*if \(shown === lobbyShown\) \{\s*joiningLobby = false;/);
+
+  // Its words: what is so, and when to try again, in one calm sentence a language (session-messages.test.mjs holds every such line to that).
+  assert.equal(es.recovery.service_full, "Aule está lleno en este momento; prueba otra vez en unos minutos.");
+  assert.equal(en.recovery.service_full, "Aule is full right now; try again in a few minutes.");
+  for (const words of [es, en]) assert.notEqual(words.recovery.service_full, words.recovery.failed);
+
+  // A family's free day used up: one of the plan's reasons, said by the same rule as the others.
+  assert.match(app, /const PLAN_LIMITS = \["trial_day_used", "week_used", "trial_over", "free_day_used"\];/);
+  assert.equal(es.plan.limit_free_day_used, "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.");
+  assert.equal(en.plan.limit_free_day_used, "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.");
+  for (const [language, words] of [["es", es], ["en", en]]) {
+    const line = words.plan.limit_free_day_used;
+    // Kind, for a parent, and nothing that reads as a bill: no price, plan, trial or payment, and no number of sessions.
+    assert.doesNotMatch(line, /S\/|\d|plan|prueba|trial|pag|pay|cobr|charg|suscri|subscri|[!¡]/i, language);
+    assert.match(line, language === "es" ? /mañana/ : /tomorrow/, language);
+    assert.match(line, language === "es" ? /sin costo/ : /no cost/, language);
+    // The home's own line for free access promises what stays true with a ceiling a day: that it costs nothing.
+    assert.doesNotMatch(words.plan.free, /sin límite|unlimited|ilimitad|\d/i, language);
+    assert.match(words.plan.free, language === "es" ? /no tienen costo/ : /cost nothing/, language);
+  }
+});
+
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   const app = scripts["app.js"];
   assert.match(bodyOf(app, "startError"), /if \(body\.error === "plan_limit"\) return PLAN_LIMITS\.includes\(body\.reason\) \? t\(`plan\.limit_\$\{body\.reason\}`\) : undefined;/);

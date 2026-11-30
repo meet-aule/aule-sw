@@ -73,7 +73,7 @@ const CHAT_TOPIC = "lk.chat";
 // language: the family's plan has none left now (the platform's reason, in the
 // plan's own words: words/es.js `plan` limit_*), or the sign-in or the session
 // changed meanwhile (`session`).
-const PLAN_LIMITS = ["trial_day_used", "week_used", "trial_over"];
+const PLAN_LIMITS = ["trial_day_used", "week_used", "trial_over", "free_day_used"];
 const ERRORS = {
   daily_limit: "session.daily_limit",
   not_signed_in: "common.session_closed",
@@ -2582,6 +2582,13 @@ async function startSession(signal) {
     });
     const body = await response.json();
     if (!response.ok) {
+      // Every place is taken for now. Said here, on A05, which stays as it is:
+      // what was chosen for the session, the microphone and the camera are
+      // kept, and the same button sends the same request in a few minutes.
+      if (body.error === "service_full") {
+        if (!signal.aborted) showMessage(recoveryText("service_full"), "error", sessionLanguage());
+        return;
+      }
       throw new Error(startError(body) ?? body.message ?? t("session.start_failed"));
     }
     createdId = body.session_id;

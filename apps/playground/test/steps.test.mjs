@@ -151,12 +151,15 @@ test("a pasted code keeps its six digits", () => {
 
 test("the plan line: free access is open with no number in both languages, and a used day or an ended trial is closed", () => {
   for (const [lang, text] of [
-    ["es", "Acceso gratuito: sesiones sin límite."],
-    ["en", "Free access: unlimited sessions."],
+    ["es", "Acceso gratuito: las sesiones no tienen costo."],
+    ["en", "Free access: sessions cost nothing."],
   ]) {
     const free = planLine({ plan: "free", left: null, allowed: null, ends_at: null }, lang);
     assert.equal(free.open, true);
     assert.equal(free.text, text);
+    // What free access is, never how many: the service may hold a family to so many sessions a day
+    // (the platform's AULE_FREE_SESSIONS_PER_DAY), and the plan it reports is the same with or without.
+    assert.doesNotMatch(free.text, /sin límite|unlimited|ilimitad|\d/i, lang);
   }
   const now = Date.parse("2026-11-23T12:00:00Z");
   assert.deepEqual(planLine({ plan: "trial", ends_at: "2026-11-28T12:00:00Z", left: 1 }, "es", now), {
