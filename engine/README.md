@@ -48,7 +48,9 @@ repository. The vocabulary is part of the specification (Alumno, Tamizaje,
 Nivel objetivo, Pistas...) and is used as written.
 
 Instructions addressed to the model (`ContextoChat::reglas`) are authored in
-English. Stage labels, exercise statements and fixed spoken lines remain in their
+English. During a Pausa activa they are the break's own and no other
+(`reglas_de_pausa`): no exercise is on the screen, so none of them returns to
+one. Stage labels, exercise statements and fixed spoken lines remain in their
 original language; the voice tutor applies its final output-language instruction.
 
 ## Running the tests

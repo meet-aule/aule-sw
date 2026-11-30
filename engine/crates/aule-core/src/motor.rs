@@ -3326,6 +3326,18 @@ impl Motor {
         self.act = Actividad::Pausa(p);
     }
 
+    /// [PROPUESTA] Si la pausa en curso interrumpió un ejercicio que el Alumno
+    /// ya tenía delante: la que pidió por cansancio (PAU-05), que al terminar
+    /// retoma ese mismo. La pausa programada entra en la frontera (PAU-04),
+    /// antes de presentar el ejercicio siguiente, que todavía no escuchó.
+    pub fn pausa_interrumpio_ejercicio(&self) -> bool {
+        matches!(&self.act, Actividad::Pausa(p) if p.por_cansancio
+            && matches!(
+                *p.previa,
+                Actividad::Tamizaje(_) | Actividad::Etapa2(_) | Actividad::Practica(_)
+            ))
+    }
+
     fn pausa_restante_s(&self, p: &Pausa) -> u64 {
         let pasado = self.ahora().saturating_sub(p.inicio_ms) / 1000;
         self.cfg.pausa_duracion_s.saturating_sub(pasado)

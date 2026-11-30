@@ -36,12 +36,17 @@ const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 /// Answers each kind of question with a fixed object.
 struct ScriptedLlm {
     asked: Mutex<Vec<String>>,
+    /// What each review was given to read.
+    reviewed: Mutex<Vec<String>>,
 }
 
 #[async_trait]
 impl Llm for ScriptedLlm {
     async fn answer(&self, request: LlmRequest<'_>) -> Result<Value, LlmError> {
         self.asked.lock().unwrap().push(request.answer.to_string());
+        if request.answer == "session_review" {
+            self.reviewed.lock().unwrap().push(request.user.to_string());
+        }
         Ok(match request.answer {
             "session_brief" => json!({
                 "goal": "Review adding fractions with football examples.",
@@ -252,7 +257,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
     };
     let mail = Arc::new(Outbox::default());
     let phones = Arc::new(Phones::default());
-    let llm = Arc::new(ScriptedLlm { asked: Mutex::new(Vec::new()) });
+    let llm = Arc::new(ScriptedLlm { asked: Mutex::new(Vec::new()), reviewed: Mutex::new(Vec::new()) });
     let rooms = Arc::new(PretendLiveKit::default());
     let webauthn = Arc::new(aule_platform::passkeys::relying_party(&config.admin_passkeys).unwrap());
     let state = AppState {
@@ -885,6 +890,155 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     assert!(jobs::work_once(&app.state).await.unwrap());
     assert_eq!(app.count("select count(*) from memories").await, 2);
     assert_eq!(app.count("select count(*) from attempts").await, 4);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_nothing(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    app.admin(
+        Method::PUT,
+        "/v1/skills",
+        Some(json!({ "skills": [{ "id": "multiplication.two-digit", "subject": "math", "name": "Multiplying" }] })),
+    )
+    .await;
+    let (session, token) = app.session(&child).await;
+    let agent = Some(token.as_str());
+    let pose = |expression: &'static str, brought: bool| {
+        app.call(
+            Method::POST,
+            "/v1/agent/session/exercises",
+            agent,
+            Some(json!({ "expression": expression, "skill_id": "multiplication.two-digit", "brought": brought })),
+        )
+    };
+    let answer = |said: &'static str| {
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": said })))
+    };
+
+    // Their own homework is never a question to find out what they can do,
+    // though it is the session's first exercise.
+    let (status, own) = pose("47 x 36", true).await;
+    assert_eq!(status, StatusCode::CREATED, "{own}");
+    assert_eq!((own["stage"].as_str(), own["probe"].as_bool()), (Some("practice"), Some(false)));
+    assert!(!own.to_string().contains("1692"), "{own}");
+    // A slip is helped, and never answered for them...
+    let (_, slip) = answer("1592").await;
+    assert_eq!(
+        (slip["verdict"].as_str(), slip["closed"].as_bool(), slip["next"].as_str()),
+        (Some("incorrect"), Some(false), Some("hint"))
+    );
+    assert_eq!(slip["reveal"], Value::Null);
+    // ...and the right answer is told so, in its turn.
+    let (_, right) = answer("1692").await;
+    assert_eq!((right["verdict"].as_str(), right["closed"].as_bool()), (Some("correct"), Some(true)));
+    assert_eq!(right["say"], "Correct. Say so.");
+    // It gives the learner model nothing, on a skill of the curriculum or not.
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+
+    // The tutor's own exercise on that skill is still its first question to
+    // find out: what the student brought is not on the skill's track.
+    let (_, first) = pose("23 x 14", false).await;
+    assert_eq!((first["stage"].as_str(), first["probe"].as_bool()), (Some("diagnose"), Some(true)));
+    let (_, probed) = answer("322").await;
+    assert!(probed["say"].as_str().unwrap().contains("Do not say if it was right"), "{probed}");
+    assert_eq!(app.count("select count(*) from attempts where source = 'tutor'").await, 1);
+
+    // The team sees which was whose.
+    let (_, view) = app.admin(Method::GET, &format!("/v1/sessions/{session}/supervisor"), None).await;
+    let brought: Vec<&Value> =
+        view["exercises"].as_array().unwrap().iter().map(|exercise| &exercise["brought"]).collect();
+    assert_eq!(brought, [&json!(true), &json!(false)], "{view}");
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_review_is_given_what_code_checked_next_to_what_the_tutor_said(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let (session, token) = app.session(&child).await;
+    let agent = Some(token.as_str());
+    let report = |turns: Value| {
+        app.call(Method::POST, "/v1/agent/session/turns", agent, Some(json!({ "turns": turns })))
+    };
+
+    // The student's own problem, checked here: wrong once, then right.
+    let own = json!({ "expression": "47 x 36", "brought": true });
+    assert_eq!(
+        app.call(Method::POST, "/v1/agent/session/exercises", agent, Some(own)).await.0,
+        StatusCode::CREATED
+    );
+    for said in ["1592", "1692"] {
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": said }))).await;
+    }
+
+    // What the agent verified goes with a child's turn only, a few and short, and nothing else with it.
+    let fact = json!({ "expression": "1440 + 252", "said": "1692", "right": true });
+    for refused in [
+        json!([{ "seq": 0, "role": "tutor", "content": "Suma otra vez.", "verified": [fact] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [fact, fact, fact, fact, fact, fact, fact, fact, fact] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [{ "expression": " ", "said": "1692", "right": true }] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [{ "expression": "1440 + 252", "said": "1692" }] }]),
+        json!([{ "seq": 0, "role": "child", "content": "1692",
+                 "verified": [{ "expression": "1440 + 252", "said": "1692", "right": true, "note": "x" }] }]),
+    ] {
+        assert_eq!(report(refused.clone()).await.0, StatusCode::BAD_REQUEST, "{refused}");
+    }
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
+
+    let (status, _) = report(json!([
+        { "seq": 0, "role": "child", "content": "40 por 36 es 1440 y 7 por 36 es 152",
+          "verified": [{ "expression": "40 × 36", "said": "1440", "right": true },
+                       { "expression": "7 × 36", "said": "152", "right": false }] },
+        { "seq": 1, "role": "tutor", "content": "Vuelve a sumar 1440 más 252." },
+        // What this arithmetic does not confirm is left out: a verdict that
+        // is not its own, and something it cannot work out.
+        { "seq": 2, "role": "child", "content": "1692",
+          "verified": [{ "expression": "1440 + 252", "said": "1692", "right": true },
+                       { "expression": "1440 + 252", "said": "1692", "right": false },
+                       { "expression": "la suma", "said": "1692", "right": true }] },
+        { "seq": 3, "role": "tutor", "content": "Todavía no." },
+    ]))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let kept: Vec<Option<Value>> =
+        sqlx::query_scalar("select verified from session_turns where session_id = $1::uuid order by seq")
+            .bind(&session)
+            .fetch_all(&app.state.pool)
+            .await
+            .unwrap();
+    let last = json!([{ "expression": "1440 + 252", "said": "1692", "right": true }]);
+    assert_eq!(
+        kept,
+        [
+            Some(json!([{ "expression": "40 × 36", "said": "1440", "right": true },
+                        { "expression": "7 × 36", "said": "152", "right": false }])),
+            None,
+            Some(last.clone()),
+            None,
+        ]
+    );
+
+    // The review reads both next to the tutor's words: the exercise the
+    // checker closed, and what each turn stated that was verified.
+    eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
+    app.call(Method::POST, "/v1/agent/session/end", agent, Some(json!({}))).await;
+    eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the review");
+    let read: Value = serde_json::from_str(app.llm.reviewed.lock().unwrap().last().unwrap()).unwrap();
+    assert_eq!(
+        read["checked_exercises"],
+        json!([{ "exercise": "47 x 36", "right_answer": "1692", "result": "right after a wrong try or a hint",
+                 "tries": 2, "hints": 1, "students_own_problem": true }])
+    );
+    assert_eq!(read["conversation"][2], json!({ "who": "child", "said": "1692", "checked": last }));
+    assert_eq!(read["conversation"][3], json!({ "who": "tutor", "said": "Todavía no." }));
+    // What a turn stated is what the child said: it goes with the turn.
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
 }
 
 /// How many times the supervisor was asked for a plan.
