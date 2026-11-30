@@ -521,6 +521,11 @@ function startClock(seconds, optionalSeconds) {
 
 // One line per transcription segment; a segment is streamed, so its line grows.
 const lines = new Map();
+// A reply of the tutor's can reach the page as pieces with nothing between
+// them, one sentence ending against the next («…relajarte.Volvamos a la
+// tarea.»). A space goes where a sentence's end meets an opening mark, or a
+// capital followed by a small letter: «EE.UU.», «3.5» and «a.m.» stay as they are.
+const spaced = (text) => text.replace(/([.!?…]["'»”)\]]*)(?=[¿¡]|\p{Lu}\p{Ll})/gu, "$1 ");
 // The person's lines since they last pressed the talk button. A hold's words can
 // arrive twice, once as the turn is sent and again when the speech service
 // finishes late, so a line that only repeats another is not shown.
@@ -561,11 +566,12 @@ async function onTranscription(reader, participant, isTutor) {
     $("transcript").append(line);
     followTranscript();
   }
-  // The person's speech arrives as whole revisions; the tutor's as increments.
+  // The person's speech arrives as whole revisions; the tutor's as increments,
+  // which are written with a space between two sentences that came without one.
   let text = "";
   for await (const chunk of reader) {
     if (room !== sourceRoom) return;
-    text += chunk;
+    text = mine ? text + chunk : spaced(text + chunk);
     line.textContent = text;
     if (heldLines.includes(line)) showHeldLines();
     followTranscript();

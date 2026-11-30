@@ -9,6 +9,8 @@ import { runInNewContext } from "node:vm";
 import { count, t } from "../public/i18n.js";
 
 const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+// The rule that writes a space between two sentences that came joined, as written in app.js.
+const spacedSource = app.match(/\nconst spaced = [^\n]*;/)?.[0];
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 
 /** A function of app.js, as written there. */
@@ -163,23 +165,26 @@ function cardPage() {
 test("lesson captions accept a completed tutor segment and leave student audio, partial text and other publishers out", async () => {
   const live = { narration: "" };
   const captions = [];
+  // Every line the conversation was given, as written.
+  const written = [];
   const track = sid => new Map([[sid, { trackSid: sid }]]);
   const app = {
     room: {
       localParticipant: { identity: "student", trackPublications: track("mic") },
       remoteParticipants: new Map([["teacher", { trackPublications: track("teacher-voice") }]]),
     },
-    document: { createElement() { return { dataset: {} }; } },
+    document: { createElement() { return written[written.push({ dataset: {} }) - 1]; } },
     $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
     boardQuestion: null, answeredChatOffer: null,
     closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed() {}, plain: s => s,
     boardHistory: { steps: [live], narrate: (step, text) => captions.push([step, text]) },
   };
-  const transcribe = runInNewContext(`${source("nextTutorQuestion")}\n${source("onTranscription")}\nonTranscription`, app);
-  async function say(identity, sid, text, final = "true") {
+  assert.ok(spacedSource, "spaced");
+  const transcribe = runInNewContext(`${spacedSource}\n${source("nextTutorQuestion")}\n${source("onTranscription")}\nonTranscription`, app);
+  async function say(identity, sid, text, final = "true", pieces = [text]) {
     const reader = {
       info: { id: text, attributes: { "lk.transcribed_track_id": sid, "lk.transcription_final": final } },
-      async *[Symbol.asyncIterator]() { yield text; },
+      async *[Symbol.asyncIterator]() { yield* pieces; },
     };
     await transcribe(reader, { identity }, id => id === "teacher");
   }
@@ -191,6 +196,38 @@ test("lesson captions accept a completed tutor segment and leave student audio, 
   await say("other", "other-track", "Someone else");
   await say("teacher", "teacher-voice", "Interim", "false");
   assert.deepEqual(captions, [[live, "A square has four equal sides."]]);
+  // A reply that reaches the page as pieces with nothing between them: its two sentences are
+  // written with a space, in the conversation and in the lesson's caption. Whatever piece the
+  // seam falls in, and only for the tutor: the student's words are theirs as they came.
+  const joined = "Respira hondo para relajarte.Volvamos a la tarea.";
+  for (const pieces of [[joined], ["Respira hondo para relajarte.", "Volvamos a la tarea."], ["Respira hondo para relajarte.V", "olvamos a la tarea."]]) {
+    written.length = 0;
+    captions.length = 0;
+    app.lines.clear();
+    await say("teacher", "teacher-voice", joined, "true", pieces);
+    assert.equal(written.at(-1).textContent, "Respira hondo para relajarte. Volvamos a la tarea.");
+    assert.deepEqual(captions, [[live, "Respira hondo para relajarte. Volvamos a la tarea."]]);
+  }
+  written.length = 0;
+  await say("student", "mic", "Vivo en Lima.Tengo 9");
+  assert.equal(written.at(-1).textContent, "Vivo en Lima.Tengo 9");
+});
+
+test("a space goes only where one sentence ends against the next: abbreviations, numbers and line breaks stay", () => {
+  const spaced = runInNewContext(`${spacedSource}\nspaced`);
+  for (const [came, written] of [
+    ["para relajarte.Volvamos a la tarea.", "para relajarte. Volvamos a la tarea."],
+    ["¿Listo?¡Vamos!", "¿Listo? ¡Vamos!"],
+    ["Mmm...Veamos", "Mmm... Veamos"],
+    ["Dijo «¿seguimos?»Sí", "Dijo «¿seguimos?» Sí"],
+    ["1.Suma 2.Resta", "1. Suma 2. Resta"],
+  ]) {
+    assert.equal(spaced(came), written);
+    assert.equal(spaced(written), written, "and once is enough");
+  }
+  for (const kept of ["Vive en EE.UU. desde 2020", "3.5 y 4.25", "a las 3 p.m. en punto", "Ya está. Bien.", "fin.\nOtra línea", "print(a.b)", "U.S.A."]) {
+    assert.equal(spaced(kept), kept);
+  }
 });
 
 const PIZZA = {
