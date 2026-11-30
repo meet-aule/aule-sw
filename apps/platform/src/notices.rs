@@ -47,6 +47,12 @@ fn attention_topic(flag: &Value) -> Option<&str> {
     flag["action"].as_str().filter(|_| told)
 }
 
+/// Whether a flag leaves the guardian a note: the team's mail about a flag
+/// says which it was (`alerts`).
+pub(crate) fn tells_the_guardian(flag: &Value) -> bool {
+    attention_topic(flag).is_some_and(|action| attention_text(action, "", "").is_some())
+}
+
 /// Title and body of an attention note, by what the gate did.
 fn attention_text(action: &str, language: &str, nickname: &str) -> Option<(String, String)> {
     let (title, body) = match (action, language) {

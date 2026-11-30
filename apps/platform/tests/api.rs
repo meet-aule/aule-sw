@@ -3625,8 +3625,12 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
     assert_eq!(notices[0]["body"], "Practicó sumas de fracciones y mejoró con una pista.");
     assert!(notices[1]["title"].as_str().unwrap().contains("Mateo"));
     assert!(!notices[1]["body"].as_str().unwrap().contains("self_harm"));
-    // Both were emailed to the guardian, once.
-    let mail = app.mail.sent.lock().unwrap().clone();
+    // Both were emailed to the guardian, once. The team was mailed too, of the
+    // child who may be hurting themselves (`alerts`).
+    let (team, mail): (Vec<_>, Vec<_>) =
+        app.mail.sent.lock().unwrap().iter().cloned().partition(|(to, _, _)| to == "team@example.org");
+    assert_eq!(team.len(), 1);
+    assert!(team[0].2.contains("Flag: self_harm") && !team[0].2.contains("Mateo"));
     assert_eq!(mail.len(), 2);
     assert!(mail.iter().all(|(to, _, _)| to == "ana@example.org"));
     for (_, _, text) in &mail {
@@ -3641,7 +3645,7 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
     sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
     app.deliver_events().await;
     assert_eq!(app.count("select count(*) from notices").await, 2);
-    assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 3);
 
     // The webhook got every event, signed over the exact body.
     let received = received.lock().unwrap().clone();
@@ -3672,6 +3676,214 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
         StatusCode::NO_CONTENT
     );
     assert_eq!(app.count("select count(*) from guardians where not notices_by_email").await, 1);
+}
+
+/// The subject and text of every mail sent to one address, in order.
+fn mailed_to(app: &App, address: &str) -> Vec<(String, String)> {
+    let sent = app.mail.sent.lock().unwrap();
+    sent.iter()
+        .filter(|(to, _, _)| to == address)
+        .map(|(_, subject, text)| (subject.clone(), text.clone()))
+        .collect()
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPool) {
+    let team = ["equipo@test.invalid", "guardia@test.invalid"];
+    let app = team_app(pool, &team);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let family_name: String =
+        sqlx::query_scalar("select name from families").fetch_one(&app.state.pool).await.unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (session, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let sent_to_the_team = || team.map(|address| mailed_to(&app, address));
+
+    // Flags that are not about safeguarding: a hazard, talk of abuse moderation
+    // found itself, a reply of the tutor that was stopped. Nobody on the team is mailed.
+    for (gate, action, categories) in [
+        ("physical_safety", "adult_help", &["physical_hazard"][..]),
+        ("moderation_input", "support", &["sexual", "sexual/minors"]),
+        ("moderation_output", "redirect", &["violence"]),
+    ] {
+        assert_eq!(flagged(&app, &agent, gate, action, categories).await, StatusCode::NO_CONTENT);
+    }
+    app.deliver_events().await;
+    assert_eq!(sent_to_the_team(), [vec![], vec![]]);
+    assert_eq!(app.count("select count(*) from team_alerts").await, 0);
+    let before = mailed_to(&app, "ana@test.invalid").len();
+
+    // A child tells that someone harms them. The guardian is told nothing, so
+    // each address of the team gets the fixed mail: which flag, when, in which
+    // family as the console names it, which session, and to look at it today.
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    let told = sent_to_the_team();
+    assert_eq!(told[0], told[1]);
+    assert_eq!(told[0].len(), 1);
+    let (subject, text) = &told[0][0];
+    assert_eq!(subject, "Aule [SAFEGUARDING]: a flag in a child's session needs a person today");
+    assert!(text.contains("should look at it today"), "{text}");
+    assert!(text.contains("Flag: harm_disclosure ("), "{text}");
+    assert!(text.contains(&format!("Family: {family_name} ({family})")), "{text}");
+    assert!(text.contains(&format!("Session: {session}")), "{text}");
+    assert!(text.contains("(UTC-05:00)"), "{text}");
+    assert!(text.contains("The family was not told"), "{text}");
+    // Nothing of the child: not their name, and the platform never had their words.
+    assert!(!text.contains("Mateo") && !subject.contains(&family_name));
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), before);
+
+    // Later the same child talks of dying: another kind of flag, another mail.
+    // The family had its note already, for the flags above, and the mail says so.
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["physical_hazard", "self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    let told = sent_to_the_team();
+    assert_eq!(told[0].len(), 2);
+    assert!(told[0][1].1.contains("Flag: self_harm ("));
+    assert!(told[0][1].1.contains("The family was told with a notice in the app"));
+
+    // More flags of both kinds, and every event delivered again: one mail for
+    // a session and kind of flag, to each address, and no more.
+    for (gate, action, categories) in [
+        ("physical_safety", "clarify", &["harm_disclosure"][..]),
+        ("physical_safety", "adult_help", &["harm_disclosure"]),
+        ("moderation_input", "support", &["self_harm"]),
+    ] {
+        assert_eq!(flagged(&app, &agent, gate, action, categories).await, StatusCode::NO_CONTENT);
+    }
+    app.deliver_events().await;
+    sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
+    app.deliver_events().await;
+    assert_eq!(sent_to_the_team().map(|mails| mails.len()), [2, 2]);
+    assert_eq!(app.count("select count(*) from team_alerts where mailed_at is not null").await, 2);
+    assert_eq!(
+        app.count("select count(*) from team_alerts where topic in ('harm_disclosure', 'self_harm')").await,
+        2
+    );
+
+    // Another session of the same child is another matter: its flag is mailed.
+    let (_, agent) = app.session(&child).await;
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(sent_to_the_team().map(|mails| mails.len()), [3, 3]);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_guardian_on_the_team_is_not_mailed_of_harm_told_in_their_own_family(pool: PgPool) {
+    // Ana is on the team and is Mateo's guardian. A child telling that someone
+    // harms them may be telling of her: the rest of the team is mailed, and she
+    // is not. Of a flag the family is told of anyway, she is mailed like the rest.
+    let app = team_app(pool, &["Ana@test.invalid", "equipo@test.invalid"]);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let safeguarding = |address: &str| {
+        mailed_to(&app, address).iter().filter(|(subject, _)| subject.contains("[SAFEGUARDING]")).count()
+    };
+
+    assert_eq!(
+        flagged(&app, &agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(safeguarding("equipo@test.invalid"), 1);
+    assert!(app.mail.sent.lock().unwrap().iter().all(|(to, _, _)| to == "equipo@test.invalid"));
+
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    assert_eq!(safeguarding("equipo@test.invalid"), 2);
+    assert_eq!(safeguarding("Ana@test.invalid"), 1);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_safeguarding_flag_with_nobody_to_mail_is_kept_unmailed_and_stops_nothing(pool: PgPool) {
+    // No address for the team: the alert is recorded without a time of mailing,
+    // and the family's own notice goes out as before.
+    let app = team_app(pool, &[]);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["self_harm"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+
+    assert_eq!(app.count("select count(*) from team_alerts where mailed_at is null").await, 1);
+    assert_eq!(app.count("select count(*) from notices where kind = 'attention'").await, 1);
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), 1);
+    assert_eq!(app.count("select count(*) from outbox where delivered_at is null").await, 0);
+
+    // Erasing the account takes the alert with the session.
+    let erase = json!({ "confirm_email": "ana@test.invalid" });
+    assert_eq!(app.call(Method::DELETE, "/v1/me", Some(&ana), Some(erase)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.count("select count(*) from team_alerts").await, 0);
 }
 
 async fn flagged(app: &App, agent: &str, gate: &str, action: &str, categories: &[&str]) -> StatusCode {
@@ -3731,7 +3943,7 @@ async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_
     );
     app.deliver_events().await;
     assert_eq!(app.count("select count(*) from notices").await, 0);
-    assert!(app.mail.sent.lock().unwrap().is_empty());
+    assert!(mailed_to(&app, "ana@test.invalid").is_empty());
     assert!(app.phones.pushed.lock().unwrap().is_empty());
     assert_eq!(
         app.count(
@@ -3765,11 +3977,10 @@ async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_
         titles().await,
         ["Mateo preguntó por algo que necesita a un adulto", "Mateo puede necesitarte"]
     );
-    let mail = app.mail.sent.lock().unwrap().clone();
+    let mail = mailed_to(&app, "ana@test.invalid");
     assert_eq!(mail.len(), 2);
-    assert!(mail.iter().all(|(to, _, _)| to == "ana@test.invalid"));
     // The text about a risky activity is the hazard's, never the child's who told of harm.
-    assert_eq!(mail.iter().filter(|(_, _, text)| text.contains("físicamente riesgoso")).count(), 1);
+    assert_eq!(mail.iter().filter(|(_, text)| text.contains("físicamente riesgoso")).count(), 1);
     assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
 
     // More flags of the same kinds, the child telling of harm again, and every
@@ -3794,7 +4005,7 @@ async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_
         app.count("select count(*) from notices where kind = 'attention' and topic = 'support'").await,
         1
     );
-    assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), 2);
     assert_eq!(app.phones.pushed.lock().unwrap().len(), 2);
     assert_eq!(app.count("select count(*) from session_flags").await, 7);
 }
