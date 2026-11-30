@@ -5,15 +5,16 @@
 // one; measures what a child can see and reach; and saves a picture of each size.
 //
 //   AULE_EVAL_BROWSER=<chromium> node session-layout.mjs [--out <folder>] [--state card|face|drawing|camera]
-//     [--returning] [--team] [--also] [--only <size>] [--webkit] [--public <folder>]
+//     [--words] [--open] [--returning] [--team] [--also] [--only <size>] [--webkit] [--public <folder>]
 //
 // --state: what the session shows. `card` (the default) is the engine's exercise with its
 // drawing; `face` and `drawing` are a session with no exercise, Aule's face or a drawing on the
-// stage; `camera` is the exercise while the student aims the camera. --returning: not a first
-// run (no A16 lines, no coach). --team: «Modo tinta» on. --also: the sizes around the required
-// ones too, --only <size>: one size by its name. --webkit: in Playwright's WebKit
-// (AULE_EVAL_BROWSER is then not used). --public: another copy of public/, to compare with.
-// Exits 1 when a required size fails a check.
+// stage; `camera` is the exercise while the student aims the camera. --words: the exercise has
+// no drawing, so Aule's face stays beside its card. --open: an open microphone, with its switch
+// in place of the talk button. --returning: not a first run (no A16 lines, no coach). --team:
+// «Modo tinta» on. --also: the sizes around the required ones too, --only <size>: one size by
+// its name. --webkit: in Playwright's WebKit (AULE_EVAL_BROWSER is then not used). --public:
+// another copy of public/, to compare with. Exits 1 when a required size fails a check.
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -51,9 +52,11 @@ const STEP = {
     statement: STATEMENT,
     asks_answer: true,
     asks_explanation: true,
-    visual: { kind: 'fraction_circle', fractions: [{ numerator: 3, denominator: 8, labelled: false }] },
+    ...(flag('--words') ? {} : { visual: { kind: 'fraction_circle', fractions: [{ numerator: 3, denominator: 8, labelled: false }] } }),
   },
 };
+// What the stage shows once the scenario is played.
+const shows = { face: 'face', camera: 'camera' }[state] ?? (state === 'card' && flag('--words') ? 'face' : 'drawing');
 const account = () => ({
   signed_in: true,
   team: flag('--team'),
@@ -247,8 +250,7 @@ function failures(m, end) {
       if (near && Math.abs(step.by) > step.room) said.push(`${what} is more than one scroll away (${step.by} px in ${step.room})`);
     }
   };
-  if (state === 'camera') {
-    if (m.board.shows !== 'camera') said.push(`the stage shows ${m.board.shows}`);
+  if (state === 'camera' && m.camera) {
     far(m.camera.send, '«Listo»', true);
     if (m.camera.send.moved.length) said.push('«Listo» is not in sight as the camera opens');
     if (m.board.inSight < m.board.stage.height) said.push(`the camera shows ${m.board.inSight} of its ${m.board.stage.height} px with «Listo» in sight`);
@@ -274,12 +276,13 @@ function failures(m, end) {
   if (!m.bar.end.whole || !m.bar.end.pressable) said.push('«Terminar» is not in sight');
   if (!m.bar.clock.whole) said.push('the clock is not in sight');
   if (!end.endInSight || !end.clockInSight) said.push('«Terminar» or the clock leave when the page scrolls');
-  if (state === 'face') {
-    if (m.board.shows !== 'face') said.push(`the stage shows ${m.board.shows}`);
-    else if (m.board.face !== null && m.board.face < 64) said.push(`Aule's face is ${m.board.face} px`);
-  } else if (state === 'camera') {
+  if (m.board.shows !== shows) said.push(`the stage shows ${m.board.shows}`);
+  else if (shows === 'face') {
+    // In its band beside a card, 52 px; alone on the stage, never under 64.
+    if (m.board.face !== null && m.board.face < (m.card ? 52 : 64)) said.push(`Aule's face is ${m.board.face} px`);
+  } else if (shows === 'camera') {
     if (m.board.stage.height < 180) said.push(`the camera's stage is ${m.board.stage.height} px tall`);
-  } else if (m.board.shows !== 'drawing' || !m.board.drawing) said.push('the board shows no drawing');
+  } else if (!m.board.drawing) said.push('the board shows no drawing');
   else if (Math.min(m.board.drawing.width, m.board.drawing.height) < 100) said.push(`the drawing is ${m.board.drawing.width} × ${m.board.drawing.height} px`);
   return said;
 }
@@ -332,8 +335,8 @@ async function session(browser, size) {
     await page.locator('#join').click();
     step = 'joining';
     await page.waitForFunction(() => document.documentElement.dataset.screen === 'session' && window.standIn);
-    await page.evaluate(() => window.standIn.tutorJoins());
-    await page.locator('#talk:not([hidden])').waitFor();
+    await page.evaluate((turns) => window.standIn.tutorJoins({ 'aule.turns': turns }), flag('--open') ? '' : 'manual');
+    await page.locator(flag('--open') ? '#mic-group:not([hidden])' : '#talk:not([hidden])').waitFor();
     // A student's screen ignores taps for a moment after it shows (D20).
     await page.waitForTimeout(500);
     step = 'the conversation';
@@ -354,7 +357,7 @@ async function session(browser, size) {
       step = 'the card';
       await page.evaluate((statement) => window.standIn.says(statement), STATEMENT);
       await page.locator('#card:not([hidden])').waitFor();
-      await page.waitForFunction(() => document.getElementById('stage').dataset.shows === 'drawing');
+      await page.waitForFunction((drawn) => document.getElementById('stage').dataset.shows === (drawn ? 'drawing' : 'face'), !flag('--words'));
     } else {
       step = 'the stage';
       if (state === 'drawing') await page.evaluate((drawing) => window.standIn.shows(drawing), DRAWING);

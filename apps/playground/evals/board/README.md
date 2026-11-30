@@ -79,7 +79,9 @@ AULE_EVAL_BROWSER=<chromium> node session-layout.mjs --out <folder>
 `--out` saves a picture of each size at the page's top, at «Responder» and at
 its end, with the numbers as JSON. `--state face` and `--state drawing` show a
 session with no exercise, and `--state camera` the camera while the student
-aims it. `--returning` is a session that is not a first run (no first-run
+aims it. `--words` gives the exercise no drawing, so Aule's face stays beside
+its card, and `--open` an open microphone, with its switch in place of the
+talk button. `--returning` is a session that is not a first run (no first-run
 lines, no coach above the talk button), `--team` turns «Modo tinta» on,
 `--also` adds the sizes around the required ones, `--only <size>` runs one,
 `--webkit` runs in Playwright's WebKit, and `--public <folder>` measures
