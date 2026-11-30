@@ -266,6 +266,14 @@ const TEAM_CONSOLE = "https://admin.meetaule.com/";
 // The family app's way to the platform (passthrough.ts).
 const APP_API = "/api/v1/";
 
+/**
+ * Whether the platform said it has no such student, or nothing of theirs by
+ * that id. It says the same of another family's student as of nobody's, and so
+ * does the page: a plain 404 with none of the platform's words, not the 502 of
+ * a platform that failed.
+ */
+const unknownHere = (error: unknown) => error instanceof PlatformError && error.status === 404;
+
 export function createPlayground(
   settings: Settings,
   rooms: Pick<RoomServiceClient, "listParticipants" | "deleteRoom"> = new RoomServiceClient(
@@ -531,31 +539,36 @@ export function createPlayground(
     // Everything below is about one student of the guardian's family.
     const id = body.student_id;
     if (typeof id !== "string" || !ID.test(id)) return json(response, 400, { error: "bad_request" });
-    if (path === "/api/student/read") return json(response, 200, await readStudent(settings, token, id));
-    if (path === "/api/student/save") {
-      const profile = profileFrom(body);
-      if (!profile) return json(response, 400, { error: "bad_request" });
-      return json(response, 200, await saveStudent(settings, token, id, profile));
-    }
-    if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
-    if (path === "/api/student/memories") {
-      if (body.before !== undefined && (typeof body.before !== "string" || body.before.length > 100)) {
-        return json(response, 400, { error: "bad_request" });
+    try {
+      if (path === "/api/student/read") return json(response, 200, await readStudent(settings, token, id));
+      if (path === "/api/student/save") {
+        const profile = profileFrom(body);
+        if (!profile) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await saveStudent(settings, token, id, profile));
       }
-      return json(response, 200, await memoryPage(settings, token, id, body.before));
-    }
-    // The student's latest sessions as facts, for the home (never what was said).
-    if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
-    if (path === "/api/student/forget") {
-      if (typeof body.memory_id !== "string" || !ID.test(body.memory_id)) {
-        return json(response, 400, { error: "bad_request" });
+      if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
+      if (path === "/api/student/memories") {
+        if (body.before !== undefined && (typeof body.before !== "string" || body.before.length > 100)) {
+          return json(response, 400, { error: "bad_request" });
+        }
+        return json(response, 200, await memoryPage(settings, token, id, body.before));
       }
-      await forget(settings, token, id, body.memory_id);
-      return json(response, 200, { forgotten: body.memory_id });
-    }
-    if (path === "/api/student/remove") {
-      await removeStudent(settings, token, id);
-      return json(response, 200, { removed: id });
+      // The student's latest sessions as facts, for the home (never what was said).
+      if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
+      if (path === "/api/student/forget") {
+        if (typeof body.memory_id !== "string" || !ID.test(body.memory_id)) {
+          return json(response, 400, { error: "bad_request" });
+        }
+        await forget(settings, token, id, body.memory_id);
+        return json(response, 200, { forgotten: body.memory_id });
+      }
+      if (path === "/api/student/remove") {
+        await removeStudent(settings, token, id);
+        return json(response, 200, { removed: id });
+      }
+    } catch (error) {
+      if (unknownHere(error)) return json(response, 404, { error: "not_found" });
+      throw error;
     }
     // "/api/session" for a signed-in guardian.
     const objective = objectiveFrom(body.objective);
@@ -587,6 +600,7 @@ export function createPlayground(
       if (error instanceof PlatformError && error.status === 402) {
         return json(response, 402, { error: "plan_limit", reason: error.message });
       }
+      if (unknownHere(error)) return json(response, 404, { error: "not_found" });
       throw error;
     }
   }
