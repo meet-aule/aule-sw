@@ -171,6 +171,7 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setenv("AULE_PLATFORM_URL", "http://platform")
     settings = SimpleNamespace(
         language="es",
+        stt="deepgram",
         push_to_talk=False,
         session_max_minutes=20,
         break_minutes=30,

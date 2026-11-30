@@ -23,6 +23,14 @@ wrangler secret put EDGE_SECRET -c wrangler.admin.jsonc       # the console's AD
 
 The shop and the brand site have their own Worker in the store's repository.
 
+The playground Worker strips any caller-supplied `X-Aule-Speech-Locale`.
+On `POST /session/api/session`, it looks up Cloudflare's IP-derived
+`request.cf.country` in the [regional speech configuration](../../contracts/speech/deepgram-regions.json).
+If a country matches, the Worker sends the corresponding locale in that header.
+The current rule suggests `es-419` for Spanish-speaking Latin America,
+including Puerto Rico. Missing or unlisted countries use the session's ordinary
+recognition language. The hint affects Deepgram speech recognition only.
+
 ## Family mobile API
 
 The playground Worker routes `/session/api/v1` and its subpaths to a dedicated

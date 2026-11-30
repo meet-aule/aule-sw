@@ -2,6 +2,13 @@
 // The bare address opens the session page, with its query: a shared link's
 // ?src= says where the family came from. ORIGIN_URL is a secret of the
 // Worker (the server's address is not kept in this public repository).
+import deepgramRegions from "../../../contracts/speech/deepgram-regions.json" with { type: "json" };
+
+const speechLocaleByCountry = new Map();
+for (const [locale, countries] of Object.entries(deepgramRegions)) {
+  for (const country of countries) speechLocaleByCountry.set(country, locale);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -19,6 +26,11 @@ export default {
     // The incoming request's headers cannot be changed; a copy can.
     const headers = new Headers(request.headers);
     headers.delete("X-Aule-Mobile-Origin");
+    headers.delete("X-Aule-Speech-Locale");
+    if (request.method === "POST" && path === "/session/api/session") {
+      const locale = speechLocaleByCountry.get(request.cf?.country);
+      if (locale) headers.set("X-Aule-Speech-Locale", locale);
+    }
     stripAnalyticsCookies(headers);
     return fetch(origin.toString(), {
       method: request.method,

@@ -3,7 +3,7 @@
 // guardian, never as the team, so the platform only answers for their family.
 
 import { LANGUAGES, type Language, type Settings } from "./config.ts";
-import { PlatformError, platform, type Session } from "./session.ts";
+import { PlatformError, platform, type Session, type SessionLanguages } from "./session.ts";
 
 export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"] as const;
 export type Grade = (typeof GRADES)[number];
@@ -506,14 +506,14 @@ export async function startSession(
   settings: Settings,
   token: string,
   id: string,
-  language: Language,
+  languages: SessionLanguages,
   objective?: Objective,
   practicing = false,
 ): Promise<Session> {
   const body = {
     audience: "child",
     progressive_board: true,
-    language,
+    ...languages,
     child_id: id,
     ...(objective ? { objective } : {}),
     // The engine selects its own exercise; the conversational tutor can use this sheet's question.

@@ -105,6 +105,9 @@ pub struct NewSession {
     audience: String,
     #[serde(default)]
     language: Option<String>,
+    /// A regional hint for speech recognition, independent of the teaching language.
+    #[serde(default)]
+    speech_locale: Option<String>,
     /// What the family says this session is for.
     #[serde(default)]
     objective: Option<ObjectiveInput>,
@@ -160,6 +163,22 @@ impl ObjectiveInput {
     }
 }
 
+fn speech_locale_for<'a>(locale: Option<&'a str>, language: &str) -> ApiResult<Option<&'a str>> {
+    let Some(locale) = locale else { return Ok(None) };
+    if let Some((base, region)) = locale.split_once('-')
+        && base.len() == 2
+        && base.bytes().all(|c| c.is_ascii_lowercase())
+        && match region.len() {
+            2 => region.bytes().all(|c| c.is_ascii_uppercase()),
+            3 => region.bytes().all(|c| c.is_ascii_digit()),
+            _ => false,
+        }
+    {
+        return Ok((base == language).then_some(locale));
+    }
+    Err(ApiError::bad_request("speech_locale must match xx-XX or xx-999 using ASCII letters and digits"))
+}
+
 pub async fn create_session(
     caller: Caller,
     State(state): State<AppState>,
@@ -197,6 +216,7 @@ pub async fn create_session(
         child,
         &body.audience,
         body.language,
+        body.speech_locale,
         None,
         objective,
         body.engine,
@@ -215,6 +235,7 @@ pub async fn open_session(
     child: Option<Child>,
     audience: &str,
     language: Option<String>,
+    speech_locale: Option<String>,
     device_id: Option<Uuid>,
     objective: Option<Value>,
     // Whether the session engine was asked for. It runs the session only for
@@ -224,6 +245,9 @@ pub async fn open_session(
     start_at: Option<engine::Kept>,
     progressive_board: bool,
 ) -> ApiResult<Value> {
+    let language =
+        language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
+    let speech_locale = speech_locale_for(speech_locale.as_deref(), &language)?;
     let livekit = state.config.livekit.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
     let rooms = state.rooms.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
 
@@ -248,8 +272,6 @@ pub async fn open_session(
         }
         None => (false, false),
     };
-    let language =
-        language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
     // Asked for, and able to: a child, and an objective the engine's bank covers.
     let runs_engine = engine && child.is_some() && engine::goal(objective.as_ref(), &language).is_some();
     // The minute of the day where the family lives, for the engine's night (PAU-07).
@@ -304,7 +326,7 @@ pub async fn open_session(
     // agent's token and the family's note reach the agent's job and nobody
     // else. The person's own token is only a key to the room.
     let tutor = crate::families::tutor(child.as_ref());
-    let dispatch_metadata = json!({
+    let mut dispatch_metadata = json!({
         "audience": audience,
         "language": language,
         "session_id": session_id,
@@ -315,6 +337,9 @@ pub async fn open_session(
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],
     });
+    if let Some(locale) = speech_locale {
+        dispatch_metadata["speech_locale"] = json!(locale);
+    }
     let opened = rooms
         .open(&NewRoom {
             name: &room,

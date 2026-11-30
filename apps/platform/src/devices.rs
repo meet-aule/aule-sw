@@ -573,9 +573,19 @@ pub async fn start_session(
         return Err(ApiError::Conflict("the device is not linked to a child yet"));
     };
     let child = find_child(&state.db, child_id).await?;
-    let session =
-        sessions::open_session(&state, Some(child), "child", None, Some(device_id), None, false, None, false)
-            .await?;
+    let session = sessions::open_session(
+        &state,
+        Some(child),
+        "child",
+        None,
+        None,
+        Some(device_id),
+        None,
+        false,
+        None,
+        false,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(session)))
 }
 

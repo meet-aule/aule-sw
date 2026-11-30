@@ -700,6 +700,56 @@ async fn no_session_without_consent_for_voice(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_language(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let profile = json!({ "nickname": "Mateo", "birth_year": 2016, "grade": "P4", "language": "en" });
+    assert_eq!(
+        app.admin(Method::PUT, &format!("/v1/children/{child}"), Some(profile)).await.0,
+        StatusCode::OK
+    );
+    for (mut body, language, locale) in [
+        (json!({ "language": "es", "speech_locale": "es-419" }), "es", Some("es-419")),
+        (json!({ "speech_locale": "en-GB" }), "en", Some("en-GB")),
+        (json!({ "language": "es", "speech_locale": "es-PE" }), "es", Some("es-PE")),
+        (json!({ "language": "es", "speech_locale": "en-GB" }), "es", None),
+        (json!({ "speech_locale": "es-419" }), "en", None),
+        (json!({ "language": "es" }), "es", None),
+    ] {
+        body["child_id"] = json!(child);
+        body["audience"] = json!("child");
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        let dispatch = app.dispatched(&session);
+        assert_eq!(dispatch["language"], language);
+        assert_eq!(dispatch.get("speech_locale"), locale.map(|tag| json!(tag)).as_ref());
+        assert!(session.get("speech_locale").is_none());
+        let path = format!("/v1/sessions/{}", session["session_id"].as_str().unwrap());
+        let (status, saved) = app.admin(Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(saved["language"], language);
+        assert!(saved.get("speech_locale").is_none());
+    }
+    let created = app.count("select count(*) from sessions").await;
+    for invalid in [
+        json!("en"),
+        json!("en-gb"),
+        json!("EN-GB"),
+        json!("eng-GB"),
+        json!("es-42"),
+        json!("es-4199"),
+        json!("en-GB-extra"),
+        json!("en-Ü"),
+        json!({"es-419": null}),
+    ] {
+        let body = json!({ "audience": "operator", "speech_locale": invalid });
+        assert_eq!(app.admin(Method::POST, "/v1/sessions", Some(body)).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(app.count("select count(*) from sessions").await, created);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
@@ -3280,6 +3330,7 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
     assert!(readable.get("roomConfig").is_none());
     let dispatch = app.dispatched(&started);
     assert_eq!(dispatch["audience"], "child");
+    assert!(dispatch.get("speech_locale").is_none());
     assert!(!readable.to_string().contains(dispatch["platform_token"].as_str().unwrap()));
 
     // The session's end is an event, and so was the claim.
