@@ -1,4 +1,4 @@
-// The access code and a limit on wrong guesses.
+// The access code, a limit on wrong guesses, and whether a write comes from the page itself.
 
 import { createHash, timingSafeEqual } from "node:crypto";
 
@@ -32,4 +32,21 @@ export class GuessLimiter {
   recordFailure(now = Date.now()): void {
     this.failures.push(now);
   }
+}
+
+/**
+ * Whether the Origin a browser sent with a write is the page's own. The page's
+ * public address decides (PLAYGROUND_PUBLIC_URL): behind the edge the Host
+ * header is the server's own address, never the one people open. Only a server
+ * with no public address, as one run by hand, goes by the request's Host.
+ */
+export function ownOrigin(given: string, publicUrl: string | null, host: string | undefined): boolean {
+  let origin: URL;
+  try {
+    origin = new URL(given);
+  } catch {
+    return false;
+  }
+  if (publicUrl) return origin.origin === new URL(publicUrl).origin;
+  return (origin.protocol === "http:" || origin.protocol === "https:") && origin.host === host;
 }

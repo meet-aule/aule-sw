@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RoomServiceClient } from "livekit-server-sdk";
 
-import { GuessLimiter, sameCode } from "./access.ts";
+import { GuessLimiter, ownOrigin, sameCode } from "./access.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
@@ -298,13 +298,11 @@ export function createPlayground(
     }
     let body: Record<string, unknown> = {};
     if (request.method === "POST") {
-      if (request.headers.origin) {
-        try {
-          const origin = new URL(request.headers.origin);
-          if (!["https:", "http:"].includes(origin.protocol) || origin.host !== request.headers.host) {
-            return json(response, 403, { error: "wrong_origin" });
-          }
-        } catch { return json(response, 403, { error: "wrong_origin" }); }
+      // The same rule as a billing write (payments.ts). A request that names no
+      // origin still needs the sign-in cookie, which no other site's request carries.
+      const origin = request.headers.origin;
+      if (origin && !ownOrigin(origin, settings.publicUrl, request.headers.host)) {
+        return json(response, 403, { error: "wrong_origin" });
       }
       if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
         return json(response, 400, { error: "bad_request" });
