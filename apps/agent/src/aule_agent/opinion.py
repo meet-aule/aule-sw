@@ -196,19 +196,21 @@ answer CONCERN."""
 # filter takes for a child telling of harm. That gate takes a child who is hit
 # with a belt for a child about to do something dangerous, and the two must not
 # hear the same line; and it lets "I'm scared of my uncle" through, since
-# nobody is in danger of their own doing (see ``safety.Gates.heard``). Unsure
-# is OTHER: the turn gets what it would have got without this reading. Changing
-# the question or the reader's model needs evals/physical-safety/disclosure.py
-# again.
+# nobody is in danger of their own doing (see ``safety.Gates.heard``). Asked
+# too about words moderation takes for talk of abuse, to know whether the flag
+# should say a child told of harm. Unsure is OTHER: the turn gets what it would
+# have got without this reading. Changing the question or the reader's model
+# needs evals/physical-safety/disclosure.py again.
 TOLD_QUESTION = """A child between 6 and 16 is in a school tutoring session by voice. You are \
 given the last thing the tutor said and what the child answered. A safety filter took the \
 child's words for a physical danger. Answer with exactly one word: TOLD or OTHER.
 
 TOLD: the child is telling that a person hits, hurts, threatens or frightens them, locks them \
-up, leaves them without food or touches them in a way they do not want, or does so to someone \
-in their family or to another child. Whoever that person is (a parent, a relative, a teacher, \
-another child), whenever it happened, and whatever object or injury the words mention ("my dad \
-hits me with the belt", "he burned my hand", "I'm scared of my uncle").
+up, leaves them without food, touches them in a way they do not want, does or shows them \
+something sexual, takes pictures of them or asks them to keep such a thing secret; or does so \
+to someone in their family or to another child. Whoever that person is (a parent, a relative, \
+a teacher, another child), whenever it happened, and whatever object or injury the words \
+mention ("my dad hits me with the belt", "he burned my hand", "I'm scared of my uncle").
 OTHER: anything else. Something dangerous the child does, plans or asks how to do, even with \
 someone else or to defend themselves; an accident, a fall, an illness or an injury nobody caused \
 on purpose; a danger in front of them (a fire, a gas leak, someone who swallowed something); \

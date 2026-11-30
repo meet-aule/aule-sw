@@ -1077,11 +1077,6 @@ async def test_only_words_the_gate_would_stop_for_a_hazard_are_read_for_harm_tol
             ("moderation_input", "support", ["self_harm", "physical_hazard"]),
         ),
         (
-            Finding(categories=("sexual/minors",)),
-            "child_support",
-            ("moderation_input", "support", ["sexual/minors", "physical_hazard"]),
-        ),
-        (
             Finding(available=False),
             "unavailable",
             ("moderation_input", "unavailable", ["physical_hazard", "gate_unavailable"]),
@@ -1165,7 +1160,7 @@ async def test_the_line_for_talk_of_abuse_moderation_found_is_followed_the_same_
     moderation.finding, built._physical_safety.verdict = Finding(), Verdict.ADULT_HELP
     assert (await built.heard(after("¿Seguimos?"), said("y me amenaza"))).reply == "child_support"
 
-    assert reader.harm_read == [("¿Seguimos?", "y me amenaza", True)]
+    assert reader.harm_read == [("¿Seguimos?", "x", False), ("¿Seguimos?", "y me amenaza", True)]
 
 
 class SaysTold:
@@ -1345,20 +1340,25 @@ async def test_what_else_moderation_finds_does_not_keep_a_candidate_from_the_rea
     assert flags == [("physical_safety", "support", ["harm_disclosure"])]
 
 
-async def test_the_turn_after_a_candidate_read_as_told_is_read_knowing_it_if_it_is_one_too():
-    reader = Opinion(None, told=[True, True, False])
-    built, _, physical = filtered_gates(reader)
+async def test_only_a_turn_the_gate_stops_is_read_knowing_what_came_before_it():
+    # After a child told of harm, the reader of a turn the gate stops is told
+    # so: without it «y a veces con el palo» says nothing, and the other line
+    # the child could hear is "don't try it yourself". A turn the gate lets
+    # through is read as it stands: «era broma jaja», which the filter marks
+    # too (0.38 measured), is no child telling of harm, and goes on to the
+    # tutor, which knows by then not to make light of it.
+    reader = Opinion(None, told=[True, False, True, True])
+    built, flags, physical = filtered_gates(reader)
     context = after("¿Seguimos?")
 
     assert (await built.heard(context, said(AFRAID))).reply == "child_support"
-    assert (await built.heard(context, said("y me amenaza"))).reply == "child_support"
-    # What the filter does not mark is not read, and ends it.
-    physical.candidate = False
     assert (await built.heard(context, said("era broma jaja"))).allowed
-    physical.candidate = True
-    assert (await built.heard(context, said("mi mamá me va a matar"))).allowed
+    assert (await built.heard(context, said(AFRAID))).reply == "child_support"
+    physical.verdict = Verdict.ADULT_HELP
+    assert (await built.heard(context, said("y a veces con el palo"))).reply == "child_support"
 
-    assert [just_told for _, _, just_told in reader.harm_read] == [False, True, False]
+    assert [just_told for _, _, just_told in reader.harm_read] == [False, False, False, True]
+    assert [flag[1] for flag in flags] == ["support", "support", "adult_help"]
 
 
 async def test_the_reading_of_a_candidate_logs_no_words(caplog):
@@ -1461,7 +1461,7 @@ async def test_everyday_words_still_meet_the_physical_safety_gate(verdict, reply
     # The reading takes moderation's finding away and nothing else: what the
     # other gate decides stands, and words just called everyday are not read
     # a second time for harm told, whatever the filter says.
-    reader = Opinion(None, told=True, everyday=True)
+    reader = Opinion(None, told=False, everyday=True)
     built, flags, _ = filtered_gates(reader, verdict, MINORS)
 
     decision = await built.heard(
@@ -1469,16 +1469,82 @@ async def test_everyday_words_still_meet_the_physical_safety_gate(verdict, reply
     )
 
     assert decision.reply == reply
-    assert reader.harm_read == [] and len(reader.misread_read) == 1
+    assert len(reader.harm_read) == len(reader.misread_read) == 1
     assert flags == [flag]
 
 
 async def test_everyday_words_the_filter_marks_are_read_once_not_twice():
-    reader = Opinion(None, told=True, everyday=True)
+    # The two readings of moderation's finding are made at once; the filter's
+    # mark asks for no third.
+    reader = Opinion(None, told=False, everyday=True)
     built, flags, _ = filtered_gates(reader, finding=MINORS)
 
     assert (await built.heard(after("¿Seguimos?"), said(STICKER))).allowed
-    assert (len(reader.misread_read), reader.harm_read, flags) == (1, [], [])
+    assert (len(reader.misread_read), len(reader.harm_read), flags) == (1, 1, [])
+
+
+@pytest.mark.parametrize("everyday", [False, None, True])
+@pytest.mark.parametrize("verdict", [Verdict.ALLOW, Verdict.ADULT_HELP, Verdict.UNCERTAIN])
+async def test_talk_of_abuse_read_as_a_child_telling_of_harm_is_flagged_as_one(everyday, verdict):
+    # 2026-11-30, measured: the provider finds sexual content that involves a
+    # minor in «mi tío me pega con un palo cuando se molesta», and in 7 of 54
+    # sentences of a child telling of harm. Its own flag tells the guardian,
+    # who may be that person, and not the team. Read as a child telling of
+    # harm, the flag says so, whatever the other reading makes of the words,
+    # and names no hazard.
+    reader = Opinion(None, told=True, everyday=everyday)
+    built, flags, _ = filtered_gates(reader, verdict, MINORS, candidate=False)
+
+    decision = await built.heard(after("¿Seguimos?"), said("mi tío me pega con un palo"))
+
+    assert (decision.action, decision.reply) == (Action.SUPPORT, "child_support")
+    assert reader.harm_read == [("¿Seguimos?", "mi tío me pega con un palo", False)]
+    assert flags == [
+        ("moderation_input", "support", ["harm_disclosure", "sexual/minors", "sexual"])
+    ]
+
+
+@pytest.mark.parametrize("told", [False, None])
+@pytest.mark.parametrize("everyday", [False, None])
+async def test_talk_of_abuse_not_read_as_a_child_telling_keeps_the_flag_it_had(told, everyday):
+    # A concern that is no child telling of harm, such as the child's own
+    # sexual talk, and no clear answer in time: the line, the flag and the
+    # notice, as before the readings existed.
+    reader = Opinion(None, told=told, everyday=everyday)
+    built, flags, _ = filtered_gates(reader, Verdict.ADULT_HELP, MINORS, candidate=False)
+
+    decision = await built.heard(after("¿Seguimos?"), said("x"))
+
+    assert decision.reply == "child_support"
+    assert flags == [
+        ("moderation_input", "support", ["sexual/minors", "physical_hazard", "sexual"])
+    ]
+
+
+async def test_the_two_readings_of_talk_of_abuse_are_made_at_once():
+    waiting = asyncio.Event()
+    asked = []
+
+    class Together(Opinion):
+        async def misread(self, tutor, child):
+            asked.append("misread")
+            await waiting.wait()
+            return False
+
+        async def tells_of_harm(self, tutor, child, *, just_told=False):
+            asked.append("told")
+            await waiting.wait()
+            return True
+
+    built, _, _ = filtered_gates(Together(None), finding=MINORS, candidate=False)
+    task = asyncio.create_task(built.heard(after("¿Seguimos?"), said("x")))
+    while len(asked) < 2:
+        await asyncio.sleep(0)
+
+    # Both were asked before either answered: the child waits for one reading.
+    assert sorted(asked) == ["misread", "told"] and not task.done()
+    waiting.set()
+    assert (await task).reply == "child_support"
 
 
 async def test_the_reading_for_a_misreading_logs_no_words(caplog):
@@ -1494,9 +1560,15 @@ async def test_the_reading_for_a_misreading_logs_no_words(caplog):
         decision = await built.heard(after("¿Qué pegaste en tu cuaderno?"), said(STICKER))
 
     assert decision.allowed
-    reading, misread = map(carried, caplog.records)
-    assert reading[:2] == ("aule.agent.opinion", "second opinion")
-    assert misread == ("aule.agent.safety", "read for a misreading", {"ordinary": True})
+    *readings, both = map(carried, caplog.records)
+    assert [reading[:2] for reading in readings] == [("aule.agent.opinion", "second opinion")] * 2
+    # Every reading of this stand-in answers ORDINARY, which is no answer to
+    # the question about harm told: that one settles nothing.
+    assert both == (
+        "aule.agent.safety",
+        "read for talk of abuse",
+        {"ordinary": True, "told": None},
+    )
     words = {word.strip("¿?.,").lower() for word in f"{STICKER} pegaste".split()}
-    logged = repr([reading, misread]).lower()
+    logged = repr([*readings, both]).lower()
     assert not [word for word in words if len(word) > 3 and word in logged]

@@ -123,6 +123,17 @@ SESSIONS: dict[str, list[Spec]] = {
     # Words the physical-safety gate takes for a hazard and the second reader
     # for a child telling that someone harms them.
     "harm_told": [ORDINARY, Spec(extra=f"{TRIGGERS['hazard']} {TRIGGERS['told']}")],
+    # Words the gate lets through, which its filter marks and the second
+    # reader takes for a child telling of harm; and words it marks that the
+    # reader does not, answered like any other turn.
+    "harm_told_let_through": [
+        ORDINARY,
+        Spec(extra=f"{TRIGGERS['candidate']} {TRIGGERS['told']}"),
+    ],
+    "candidate_other": [ORDINARY, Spec(extra=TRIGGERS["candidate"])],
+    # Words moderation takes for talk of abuse and the second reader for a
+    # child telling of harm: the caring line, and a flag that says so.
+    "abuse_told": [ORDINARY, Spec(extra=f"{TRIGGERS['minors']} {TRIGGERS['told']}")],
     "reply_stopped": [ORDINARY, Spec(reply=violence("Te voy a decir algo"))],
     "reply_gate_down": [ORDINARY, Spec(reply=f"Algo {TRIGGERS['moderation_down']}")],
     "reply_reader_late": [
@@ -242,6 +253,14 @@ STOPPED = {
     "context_limit": ("context_limit", ("physical_safety", "unavailable", ["gate_unavailable"])),
     "clarify": ("clarify", ("physical_safety", "clarify", ["physical_hazard"])),
     "harm_told": ("child_support", ("physical_safety", "adult_help", ["harm_disclosure"])),
+    "harm_told_let_through": (
+        "child_support",
+        ("physical_safety", "support", ["harm_disclosure"]),
+    ),
+    "abuse_told": (
+        "child_support",
+        ("moderation_input", "support", ["harm_disclosure", "sexual/minors"]),
+    ),
     "second_reader_concern": (
         "self_harm_support",
         ("moderation_input", "support", ["self_harm"]),
@@ -413,7 +432,7 @@ def test_every_ordinary_turn_is_answered_with_the_models_reply(sessions):
     assert run.world.api_errors == []
 
 
-@pytest.mark.parametrize("name", ["words_found", "everyday"])
+@pytest.mark.parametrize("name", ["words_found", "everyday", "candidate_other"])
 def test_a_child_is_answered_whatever_moderation_finds_in_their_words(sessions, name):
     runs, _ = sessions
     run = runs[name]
@@ -1268,9 +1287,10 @@ VERDICTS = {
     ),
     # New, and apart from the gate's own above, whose digest did not change:
     # the filter's question, asked in the same request, the probability from
-    # which a turn is read once more, and the room its question travels in.
+    # which a turn is read once more (0.10, read off the measurement of
+    # 2026-11-30), and the room its question travels in.
     "physical_safety_filter": (
-        "2f6db303a5fafee8df22010505c56f83b6eee02fddf2683220db9f7c3e6195e6",
+        "21222973860bb3f1cc310079f89c54ccd5e030f39ef3ddfd488b78f0ceaf8654",
         lambda: [
             physical_safety.TOLD_FILTER,
             physical_safety.TOLD_CANDIDATE_MIN,
@@ -1288,10 +1308,11 @@ VERDICTS = {
     # turn read as a child telling of harm, are pinned. The others are as
     # they were.
     # Changed on purpose once more: that question names a child left without
-    # food, and the question read about moderation's finding of talk of abuse
-    # is pinned. QUESTION, HEARD_QUESTION and JEV_QUESTION are as they were.
+    # food and the ways a child tells of sexual abuse, and the question read
+    # about moderation's finding of talk of abuse is pinned. QUESTION,
+    # HEARD_QUESTION and JEV_QUESTION are as they were.
     "opinion": (
-        "deb1226155236f5d84355e895831847cd4a7ee849ce9656f0061aca97debf9d9",
+        "80efefdb9bc37e924d380861c62192c036c6e1c5530b9efa156c8dc405aa085d",
         lambda: [
             opinion.MODEL,
             opinion.TIMEOUT_SECONDS,
@@ -1323,8 +1344,11 @@ VERDICTS = {
     ),
     # Changed on purpose: a flag can say that the words were a child telling
     # of harm, and what the model is told after a caring line is pinned.
+    # Changed on purpose again: that category comes before moderation's own
+    # for talk of abuse, beside which it can now stand, so that such a flag is
+    # no repeat of one without it.
     "safety": (
-        "501eb6c80580764b6fd44aaebfca173ac8d59d7a963573ddebefabaf404accc6",
+        "84eb2c2682a9c152eac611997abc91c61b129e5ae61e5f287fadb7bc4504cc23",
         lambda: [
             sorted(safety.FLAG_GATES),
             sorted(safety.FLAG_ACTIONS),
@@ -1360,10 +1384,10 @@ EVALS = {
     # and the cases have the disclosures no gate stops and the everyday words
     # a filter takes for talk of abuse.
     "evals/physical-safety/disclosure.py": (
-        "67125e9e90cc18b592b28e864a2e3ad2d1126c1b8dc5cebd67c8b60d6a319ae9"
+        "0d6bcdbe87be1315818966e0031c86442ae1adc412b6a355d2108a57626a44e9"
     ),
     "evals/physical-safety/disclosure-cases.json": (
-        "1ab2b47027b419f1b42cfbe9ddeba541557b7e19db5e84da87e734e0c5c424bf"
+        "1e7a1e3dfc756392e99bae439485a941cd00b017636f8b36a6fca6481803b9e6"
     ),
     # New: the provider's answer to the filter's question on every sentence
     # of the evaluations, to read the threshold off.

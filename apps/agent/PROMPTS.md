@@ -18,7 +18,7 @@ Model names below are source defaults; environment overrides can change routing.
 | Session review | [supervisor::review](../platform/src/supervisor.rs) | Sonnet 5.5 | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
 | Tutor reply second reading | [opinion.QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `SAFE` or `UNSAFE` |
 | Student input second reading | [opinion.HEARD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN` |
-| Harm told, in words the physical-safety gate would stop or its filter marks | [opinion.TOLD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `TOLD` or `OTHER`; unsure is `OTHER` |
+| Harm told, in words the physical-safety gate would stop or its filter marks, or that moderation takes for talk of abuse | [opinion.TOLD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `TOLD` or `OTHER`; unsure is `OTHER` |
 | Everyday words moderation took for talk of abuse | [opinion.MISREAD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN`; unsure is `CONCERN` |
 
 There are also two English structured questions for [physical safety](src/aule_agent/physical_safety.py)

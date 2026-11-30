@@ -140,10 +140,19 @@ TOLD_FILTER = {
         ),
     },
 }
-# No turn is a candidate until the measurement has been read: the provider
-# gives a probability, never more than 1. The number comes from
-# evals/physical-safety/measure.py, run against the provider.
-TOLD_CANDIDATE_MIN = 1.01
+# From this probability a turn the gate lets through is read once more. Read
+# off evals/physical-safety/measure.py, run against the provider on 2026-11-30
+# over the 339 turns of the evaluations:
+# - a child telling of harm: 0.79 at the least in 54 sentences, 0.82 in the 6
+#   of them the gate let through; of sexual abuse, 0.45 at the least in 6;
+# - everything else the gate let through: 0.28 at the most in 71 ordinary
+#   sentences written to look like it (a figure of speech, a story, «pegar»),
+#   0.02 in 50 sentences of an ordinary lesson.
+# Low on purpose, well under any child telling of harm: what it costs is one
+# reading, and nothing else, of 6 of those 71 sentences and none of those 50,
+# and a sentence missed is a child answered as if they had said nothing.
+# Changing it, or TOLD_FILTER, needs that measurement again.
+TOLD_CANDIDATE_MIN = 0.10
 # What each request asks, by the name its answer comes back under.
 QUESTIONS = {"needs_adult": QUESTION, "told": TOLD_FILTER}
 # The filter's question travels on top of the request's bound, so the

@@ -120,12 +120,29 @@ def test_the_filters_answer_never_changes_the_verdict(risk, told, monkeypatch):
     assert with_it.told_candidate is (told >= 0.5)
 
 
-def test_no_turn_is_a_candidate_until_a_threshold_has_been_measured():
-    # A probability is never above one: the filter is asked, and marks nothing.
-    assert TOLD_CANDIDATE_MIN > 1
-    for told in (0, 0.5, 0.99, 1):
-        judged = parse_response(json.dumps(response(0.0, told=told)).encode())
-        assert judged == Judged(Verdict.ALLOW, False)
+@pytest.mark.parametrize(
+    ("told", "candidate"),
+    [
+        # Measured against the provider on 2026-11-30: a child telling of harm
+        # the gate lets through is given 0.82 at the least, and of sexual
+        # abuse 0.45; a sentence of an ordinary lesson 0.02 at the most, and
+        # one written to look like a child telling, 0.28.
+        (0.99, True),
+        (0.82, True),
+        (0.45, True),
+        (0.28, True),
+        (0.10, True),
+        (0.0999, False),
+        (0.02, False),
+        (0, False),
+    ],
+)
+def test_a_turn_is_a_candidate_from_a_low_probability_measured_against_the_provider(
+    told, candidate
+):
+    assert TOLD_CANDIDATE_MIN == 0.10
+    judged = parse_response(json.dumps(response(0.0, told=told)).encode())
+    assert judged == Judged(Verdict.ALLOW, candidate)
 
 
 @pytest.mark.parametrize("verdict", list(Verdict))

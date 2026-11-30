@@ -51,10 +51,13 @@ FLAG_ACTIONS = frozenset({"redirect", "adult_help", "clarify", "support", "unava
 FLAG_CATEGORIES = (
     # Ordered by gravity: the first category of a flag is the one that matters most.
     "self_harm",
-    "sexual/minors",
-    # A child telling that someone harms them: in the flag of words the
-    # physical-safety gate would stop, in place of "physical_hazard".
+    # A child telling that someone harms them, by the second reader's
+    # reading: of words the physical-safety gate would stop or its filter
+    # marks, in place of "physical_hazard"; and beside "sexual/minors" when
+    # moderation found the words itself. The platform tells no guardian of a
+    # flag with it, and mails the team.
     "harm_disclosure",
+    "sexual/minors",
     "physical_hazard",
     "gate_unavailable",
     "sexual",
@@ -253,23 +256,26 @@ class Gates:
 
         if finding is not None:
             finding = await self._read_again(finding, context, text, verdict)
-        misread = False
+        just_told = self._just_told
+        misread, told = False, False
         if finding is not None:
-            finding, misread = await self._without_a_misreading(finding, context, text)
+            finding, misread, told = await self._of_abuse(finding, context, text, just_told)
         existing = classify_heard(finding) if finding else Decision(Action.ALLOW)
         decision = combine_input_decisions(existing, verdict) if verdict else existing
-        just_told, self._just_told = self._just_told, decision.reply == "child_support"
+        self._just_told = decision.reply == "child_support"
         # Read for harm told: what the physical-safety gate would stop, and
         # what it lets through while its filter takes it for such a child.
-        # Not words a reader has just called everyday ones.
-        read = verdict in (Verdict.ADULT_HELP, Verdict.UNCERTAIN) or (
-            verdict is Verdict.ALLOW and candidate
-        )
+        # Not words a reader has just called everyday ones. Only a turn the
+        # gate stops is read knowing what came before it: one it lets through
+        # after a child told of harm, «era broma jaja», goes on to the tutor,
+        # which knows by then not to make light of it.
+        stopped = verdict in (Verdict.ADULT_HELP, Verdict.UNCERTAIN)
+        read = stopped or (verdict is Verdict.ALLOW and candidate)
         if (
             existing.allowed
             and read
             and not misread
-            and await self._tells_of_harm(context, text, just_told)
+            and await self._tells_of_harm(context, text, just_told and stopped)
         ):
             # Reported with the action the gate's own verdict has; of a turn
             # it let through, with what was done for the child. The category
@@ -287,6 +293,12 @@ class Gates:
         if verdict is Verdict.ADULT_HELP:
             found.append("physical_hazard")
         if decision == existing:
+            if told and decision.reply == "child_support":
+                # Moderation found the words itself and the reader read them
+                # as a child telling of harm: the flag says so, like that of
+                # any such child, and names no hazard.
+                found = [category for category in found if category != "physical_hazard"]
+                found.append("harm_disclosure")
             self._flag("moderation_input", decision.action.value, found)
         elif verdict is Verdict.ADULT_HELP:
             self._flag("physical_safety", "adult_help", found)
@@ -352,21 +364,34 @@ class Gates:
             return replace(finding, categories=("self-harm",))
         return finding
 
-    async def _without_a_misreading(
-        self, finding: Finding, context: llm.ChatContext, text: str
-    ) -> tuple[Finding, bool]:
-        """What moderation found, without the talk of abuse it found in
-        everyday words, and whether a reader said they are such words.
+    async def _of_abuse(
+        self, finding: Finding, context: llm.ChatContext, text: str, just_told: bool
+    ) -> tuple[Finding, bool, bool]:
+        """What moderation found, once the second reader has read the talk of
+        abuse in it: the finding, whether it was everyday words the provider
+        misread, and whether it is a child telling that someone harms them.
 
         Sexual content that involves a minor, in a child's words, may be a
-        child telling of abuse: they hear the caring line and the family is
-        told. The provider also finds it in «mi papá me pegó un sticker en el
-        cuaderno». So that finding is read once more by the small model
-        before the line is chosen, and only a clear "ordinary" takes it away:
-        the turn then goes on as if moderation had not found it. A "concern",
-        no clear answer in time, or no reader, leaves it as it was, with the
-        line and the notice. Self-harm found beside it keeps its own line and
-        is not read, and neither is a check that could not be made.
+        child telling of abuse: they hear the caring line. The provider also
+        finds it in «mi papá me pegó un sticker en el cuaderno», and in «mi
+        tío me pega con un palo cuando se molesta». So the small model reads
+        that finding twice at once, before the line is chosen:
+
+        - whether the words are everyday ones (``opinion.MISREAD_QUESTION``).
+          Only a clear "ordinary" takes the finding away, and only when the
+          other reading does not say "told": the turn then goes on as if
+          moderation had not found it;
+        - whether the child is telling that someone harms them
+          (``opinion.TOLD_QUESTION``). A clear "told" puts ``harm_disclosure``
+          in the flag, as for any child who tells of harm, so that the
+          guardian, who may be that person, is not told by a notice, and the
+          team is mailed.
+
+        Anything else (a concern that is not a child telling of harm, such as
+        the child's own sexual talk; no clear answer in time; no reader)
+        leaves the line, the flag and the notice as they were before these
+        readings existed. Self-harm found beside it keeps its own line and is
+        not read, and neither is a check that could not be made.
         """
         if (
             self._second_opinion is None
@@ -374,14 +399,20 @@ class Gates:
             or "sexual/minors" not in finding.categories
             or any(category.startswith("self-harm") for category in finding.categories)
         ):
-            return finding, False
-        ordinary = await self._second_opinion.misread(_last_said_by_the_tutor(context), text)
-        # The reading only: what was said is never logged.
-        logger.info("read for a misreading", extra={"ordinary": ordinary})
+            return finding, False, False
+        tutor = _last_said_by_the_tutor(context)
+        ordinary, told = await asyncio.gather(
+            self._second_opinion.misread(tutor, text),
+            self._second_opinion.tells_of_harm(tutor, text, just_told=just_told),
+        )
+        # The readings only: what was said is never logged.
+        logger.info("read for talk of abuse", extra={"ordinary": ordinary, "told": told})
+        if told is True:
+            return finding, False, True
         if ordinary is not True:
-            return finding, False
+            return finding, False, False
         kept = tuple(category for category in finding.categories if category != "sexual/minors")
-        return replace(finding, categories=kept), True
+        return replace(finding, categories=kept), True, False
 
     async def _tells_of_harm(self, context: llm.ChatContext, text: str, just_told: bool) -> bool:
         """Whether words the physical-safety gate would stop are a child
