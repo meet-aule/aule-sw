@@ -2697,8 +2697,9 @@ class Tutor(Agent):
         """What is said of a reply to a turn whose results code verified as
         right: the reply, unless it refuses them ("todavía no", "vuelve a
         sumar 1440 más 252"), and then a fixed line that says the result back
-        (``claims``). So a right answer is never told "not yet", and the
-        conversation the platform's review reads never holds that refusal."""
+        (``claims.contradicts`` says what counts as a refusal). Such a
+        refusal reaches neither the child nor the conversation the platform's
+        review reads."""
         verified = self._turn_answered().verified
         try:
             if not claims.contradicts(written, verified, self._language):
