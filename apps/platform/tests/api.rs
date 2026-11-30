@@ -241,6 +241,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         // The console as the tests' browser would reach it.
         admin_passkeys: AdminPasskeys { rp_id: "localhost".into(), origin: "http://localhost:8092".into() },
         free_access: false,
+        max_open_sessions: None,
+        free_sessions_per_day: None,
         payments: None,
         github: None,
         meta: None,
@@ -269,6 +271,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         apple: None,
         watching: Arc::new(Mutex::new(HashSet::new())),
         claim_attempts: Arc::new(Mutex::new(HashMap::new())),
+        code_clients: Default::default(),
         engines: Default::default(),
         webauthn: Some(webauthn),
         passkey_ceremonies: Default::default(),
@@ -4310,6 +4313,221 @@ async fn free_access_allows_used_and_expired_trials_without_staff_privileges(poo
     let (status, refused) = app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body)).await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
     assert_eq!(refused["error"]["message"], "trial_over");
+}
+
+/// A family of its own whose guardian agreed to voice for its child: the
+/// guardian's token and the child's id.
+async fn family_ready(app: &App, email: &str) -> (String, String) {
+    let (status, family) = app
+        .admin(
+            Method::POST,
+            "/v1/families",
+            Some(json!({ "name": "Familia", "guardian": { "email": email, "name": "Tutor" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{family}");
+    let child = app.child_of(family["family_id"].as_str().unwrap()).await;
+    app.consent(&child, "voice", true).await;
+    (app.sign_in(email, "Tutor").await, child)
+}
+
+/// A guardian asks for a session for their child.
+async fn start_child_session(app: &App, guardian: &str, child: &str) -> (StatusCode, Value) {
+    app.call(
+        Method::POST,
+        "/v1/sessions",
+        Some(guardian),
+        Some(json!({ "child_id": child, "audience": "child" })),
+    )
+    .await
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.free_access = true;
+    config.max_open_sessions = Some(2);
+    app.router = http::router(app.state.clone());
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+
+    // The operator's sessions take a place like any other.
+    app.session(&child).await;
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    let (status, refused) = start_child_session(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(refused["error"]["code"], "service_full");
+    assert_eq!(app.count("select count(*) from sessions").await, 2, "a refused session leaves no row");
+    // The refusal says when to try again.
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/sessions")
+        .header("Authorization", format!("Bearer {ana}"))
+        .header("Content-Type", "application/json")
+        .body(Body::from(json!({ "child_id": child, "audience": "child" }).to_string()))
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["retry-after"], "120");
+    // The operator is never refused, full or not.
+    app.session(&child).await;
+    assert_eq!(app.count("select count(*) from sessions where status <> 'ended'").await, 3);
+
+    // A session that ends gives its place back.
+    sqlx::query("update sessions set status = 'ended', ended_at = now() where audience = 'operator'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    // One open past its own length and the grace of its room's token is
+    // stuck, not running: it holds no place.
+    sqlx::query("update sessions set created_at = now() - interval '2 hours' where status <> 'ended'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn families_asking_at_once_cannot_all_take_the_last_places(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.free_access = true;
+    config.max_open_sessions = Some(2);
+    app.router = http::router(app.state.clone());
+    let mut families = Vec::new();
+    for email in ["ana@example.org", "luis@example.org", "rosa@example.org", "inti@example.org"] {
+        families.push(family_ready(&app, email).await);
+    }
+
+    // Each has its own child, so nothing but the ceiling's lock orders them.
+    let start = |index: usize| start_child_session(&app, &families[index].0, &families[index].1);
+    let (one, two, three, four) = tokio::join!(start(0), start(1), start(2), start(3));
+    let statuses = [one.0, two.0, three.0, four.0];
+    let with = |wanted: StatusCode| statuses.iter().filter(|status| **status == wanted).count();
+    assert_eq!((with(StatusCode::CREATED), with(StatusCode::SERVICE_UNAVAILABLE)), (2, 2), "{statuses:?}");
+    assert_eq!(app.count("select count(*) from sessions where status <> 'ended'").await, 2);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.free_access = true;
+    config.free_sessions_per_day = Some(3);
+    app.router = http::router(app.state.clone());
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+    let (luis, his_child) = family_ready(&app, "luis@example.org").await;
+
+    // A session the service could not open is not the family's doing, and the
+    // operator's sessions with the child are not the family's.
+    app.rooms.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..4 {
+        assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+    app.rooms.down.store(false, std::sync::atomic::Ordering::SeqCst);
+    app.session(&child).await;
+
+    // Every session the family opens counts, started or not.
+    for _ in 0..3 {
+        assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    }
+    let (status, refused) = start_child_session(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(
+        (refused["error"]["code"].as_str(), refused["error"]["message"].as_str()),
+        (Some("plan_limit"), Some("free_day_used"))
+    );
+    // The plan reads as before: the ceiling is against abuse, not an offer.
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&ana), None).await;
+    assert_eq!((plan["plan"].as_str(), plan["left"].clone()), (Some("free"), Value::Null));
+    // Another family has its own day, and the operator is not held.
+    assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::CREATED);
+    app.session(&child).await;
+
+    // The next day starts again.
+    sqlx::query("update sessions set created_at = created_at - interval '1 day'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    }
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::PAYMENT_REQUIRED);
+
+    // A family of Aule's team is not held, as with the plans...
+    Arc::make_mut(&mut app.state.config).admin_emails = vec!["ana@example.org".into()];
+    app.router = http::router(app.state.clone());
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    // ...and without free access the plans decide alone, as before.
+    let config = Arc::make_mut(&mut app.state.config);
+    config.admin_emails = Vec::new();
+    config.free_access = false;
+    app.router = http::router(app.state.clone());
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+}
+
+/// Asks for a sign-in code as a service in front of the platform does, with
+/// the headers it sends.
+async fn ask_code(app: &App, email: &str, headers: &[(&str, &str)]) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/auth/start")
+        .header("Content-Type", "application/json");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let request = request.body(Body::from(json!({ "email": email }).to_string())).unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_client_the_operator_names_gets_only_so_many_codes_an_hour(pool: PgPool) {
+    let app = app(pool);
+    let operator = format!("Bearer {ADMIN}");
+    let one = [("Authorization", operator.as_str()), ("X-Aule-Client", "203.0.113.7")];
+    let other = [("Authorization", operator.as_str()), ("X-Aule-Client", "203.0.113.8")];
+    let mailed = || app.mail.sent.lock().unwrap().len();
+
+    // One client, one address after another: thirty codes, and then none.
+    for index in 0..30 {
+        let (status, body) = ask_code(&app, &format!("familia{index}@example.org"), &one).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{index}: {body}");
+    }
+    assert_eq!(mailed(), 30);
+    let (status, refused) = ask_code(&app, "otra@example.org", &one).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused["error"]["code"], "too_many_requests");
+    assert_eq!(mailed(), 30);
+    // The refused request used up nothing of that address's own hour, and
+    // another client is not held by the first.
+    assert_eq!(app.count("select count(*) from login_codes where email = 'otra@example.org'").await, 0);
+    assert_eq!(ask_code(&app, "otra@example.org", &other).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(mailed(), 31);
+
+    // Only the operator's token names a client. The same header from anyone
+    // else is not read: it neither holds them nor lets them choose a client.
+    let ana = format!("Bearer {}", app.sign_in("ana@example.org", "Ana").await);
+    let unnamed: [&[(&str, &str)]; 3] = [
+        &[("X-Aule-Client", "203.0.113.7")],
+        &[("Authorization", ana.as_str()), ("X-Aule-Client", "203.0.113.7")],
+        &[("Authorization", "Bearer 0123456789abcdef0123456789abcdee"), ("X-Aule-Client", "203.0.113.7")],
+    ];
+    for (index, headers) in unnamed.into_iter().enumerate() {
+        let sent = mailed();
+        let (status, body) = ask_code(&app, &format!("nueva{index}@example.org"), headers).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{index}: {body}");
+        assert_eq!(mailed(), sent + 1, "{index}");
+    }
+    // The operator's own mistake is told, and no code is sent for it.
+    let malformed = [("Authorization", operator.as_str()), ("X-Aule-Client", "two words")];
+    let sent = mailed();
+    assert_eq!(ask_code(&app, "nueva9@example.org", &malformed).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(mailed(), sent);
 }
 
 /// A family that signed up `days` ago, with one guardian, and the link it came by.

@@ -8,15 +8,23 @@
 //! new family when its first code is confirmed, and keeps the link it came
 //! from when the page passes one on.
 //!
+//! The platform is reached by Aule's own services, never by a person's
+//! browser, so it cannot tell one client from another. A service that can says
+//! who its client is (`client_of`), and a client then gets only so many codes
+//! an hour, whatever the addresses it asks them for.
+//!
 //! The team's console signs Aule's team in with codes of its own
 //! (`team_start`, `team_verify`): kept apart from a family's, they leave
 //! nothing a family's sign-in can read, and the session they open lasts hours,
 //! not a family's days.
 
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use rand::{Rng, RngExt};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, ExprTrait};
@@ -30,7 +38,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::auth::{Guardian, Input, bearer, token_hash};
+use crate::auth::{Guardian, Input, bearer, bearer_in, same_token, token_hash};
 use crate::entity::{child, device, family, guardian, guardian_session, login_code, notice};
 use crate::error::{ApiError, ApiResult};
 use crate::google::{Identity, IdentityError};
@@ -41,6 +49,20 @@ use crate::state::AppState;
 const CODE_MINUTES: i32 = 10;
 const MAX_ATTEMPTS: i32 = 5;
 const MAX_CODES_PER_HOUR: i32 = 5;
+/// The codes one client may ask for in an hour, whatever the addresses: room
+/// for the families behind one shared address, and an end to a script that
+/// has Aule mail codes without one.
+const MAX_CODES_PER_CLIENT_HOUR: u32 = 30;
+/// The header in which a service that knows its client names it (`client_of`).
+const CLIENT_HEADER: &str = "x-aule-client";
+const MAX_CLIENT_CHARS: usize = 128;
+/// The clients remembered before those whose hour is over are dropped.
+const CLIENTS_PRUNED_AT: usize = 4096;
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// For each client of this hour, by the hash of its name: the codes it asked
+/// for and when its hour started.
+pub type CodeClients = HashMap<[u8; 32], (u32, Instant)>;
 /// A family's session lasts this long from its last use (`auth::Caller` renews it).
 pub(crate) const SESSION_DAYS: i32 = 30;
 /// A session the team's console opens lasts this long, as the console's own does.
@@ -92,6 +114,46 @@ fn texts(language: &str, code: &str) -> (String, String) {
     }
 }
 
+/// Who a sign-in request is for, as the service that passes it on says: the
+/// `X-Aule-Client` of a request that carries the operator's token, and of no
+/// other. The playground holds that token and is told the address a request
+/// came from; the platform sees only the playground. A header from anyone else
+/// is not read, so nobody names their own client, and without one a request
+/// is limited by its address alone, as before. What the service sends is its
+/// to choose (an address, or a hash of one): only a hash of it is kept, in
+/// memory, and it is never logged.
+fn client_of(headers: &HeaderMap, admin_token: &str) -> ApiResult<Option<[u8; 32]>> {
+    let Some(client) = headers.get(CLIENT_HEADER) else { return Ok(None) };
+    if !bearer_in(headers).is_ok_and(|token| same_token(token, admin_token)) {
+        return Ok(None);
+    }
+    // A caller Aule wrote: a malformed name is its mistake, and is told.
+    let client = client.to_str().ok().filter(|client| {
+        (1..=MAX_CLIENT_CHARS).contains(&client.len()) && client.bytes().all(|byte| byte.is_ascii_graphic())
+    });
+    let Some(client) = client else {
+        return Err(ApiError::bad_request("X-Aule-Client must be 1 to 128 visible ASCII characters"));
+    };
+    Ok(Some(Sha256::digest(client.as_bytes()).into()))
+}
+
+/// Counts one more code asked by `client`; false once it has had its hour's worth.
+fn client_may_ask(clients: &mut CodeClients, client: [u8; 32], now: Instant) -> bool {
+    let over = |since: Instant| now.saturating_duration_since(since) >= HOUR;
+    if clients.len() >= CLIENTS_PRUNED_AT {
+        clients.retain(|_, (_, since)| !over(*since));
+    }
+    let asked = clients.entry(client).or_insert((0, now));
+    if over(asked.1) {
+        *asked = (0, now);
+    }
+    if asked.0 >= MAX_CODES_PER_CLIENT_HOUR {
+        return false;
+    }
+    asked.0 += 1;
+    true
+}
+
 #[derive(Deserialize)]
 pub struct StartInput {
     email: String,
@@ -99,9 +161,21 @@ pub struct StartInput {
     language: Option<String>,
 }
 
-pub async fn start(State(state): State<AppState>, Input(body): Input<StartInput>) -> ApiResult<StatusCode> {
+pub async fn start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Input(body): Input<StartInput>,
+) -> ApiResult<StatusCode> {
     let email = normalized_email(&body.email)?;
     let mailer = state.mailer.as_ref().ok_or(ApiError::Unavailable("sign-in needs mail to be configured"))?;
+    // Before the address's own count: a client past its hour uses up nobody's.
+    // The refusal is about the client, so it says nothing about any address.
+    if let Some(client) = client_of(&headers, &state.config.admin_token)? {
+        let may_ask = client_may_ask(&mut state.code_clients.lock().expect("lock"), client, Instant::now());
+        if !may_ask {
+            return Err(ApiError::TooMany("this client has asked for too many codes; try again in an hour"));
+        }
+    }
     let language = body.language.as_deref().unwrap_or("es");
     let sent = send_code(&state, mailer.as_ref(), &email, &email, |code| texts(language, code)).await?;
     if sent && !state.config.admin_emails.contains(&email) {
@@ -694,6 +768,61 @@ mod tests {
         ] {
             assert!(normalized_email(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_client_is_named_only_by_a_caller_with_the_operators_token() {
+        const ADMIN: &str = "0123456789abcdef0123456789abcdef";
+        let headers = |pairs: &[(&'static str, &str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(*name, value.parse().unwrap());
+            }
+            headers
+        };
+        let operator = format!("Bearer {ADMIN}");
+        let named = |client: &str| headers(&[("authorization", operator.as_str()), (CLIENT_HEADER, client)]);
+
+        let client = client_of(&named("203.0.113.7"), ADMIN).unwrap().expect("a client");
+        assert_eq!(client_of(&named("203.0.113.7"), ADMIN).unwrap(), Some(client));
+        assert_ne!(client_of(&named("203.0.113.8"), ADMIN).unwrap(), Some(client));
+        // Nobody else's header is read: no token, a family's, or a wrong one.
+        assert_eq!(client_of(&headers(&[(CLIENT_HEADER, "203.0.113.7")]), ADMIN).unwrap(), None);
+        for other in ["Bearer 0123456789abcdef0123456789abcdee", "Bearer ", ADMIN] {
+            let asked = headers(&[("authorization", other), (CLIENT_HEADER, "203.0.113.7")]);
+            assert_eq!(client_of(&asked, ADMIN).unwrap(), None, "{other}");
+        }
+        // Without the header there is no client, whoever asks.
+        assert_eq!(client_of(&headers(&[("authorization", operator.as_str())]), ADMIN).unwrap(), None);
+        // The operator's own mistake is told.
+        for bad in ["", "two words", &"a".repeat(MAX_CLIENT_CHARS + 1)] {
+            assert!(client_of(&named(bad), ADMIN).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_client_gets_its_codes_for_the_hour_and_then_none() {
+        let mut clients = CodeClients::new();
+        let (one, other) = ([1u8; 32], [2u8; 32]);
+        let start = Instant::now();
+        for _ in 0..MAX_CODES_PER_CLIENT_HOUR {
+            assert!(client_may_ask(&mut clients, one, start));
+        }
+        assert!(!client_may_ask(&mut clients, one, start + Duration::from_secs(3599)));
+        // Another client has its own hour, and the first gets a new one in time.
+        assert!(client_may_ask(&mut clients, other, start));
+        assert!(client_may_ask(&mut clients, one, start + HOUR));
+
+        // The clients whose hour is over are forgotten once there are many.
+        let mut clients = CodeClients::new();
+        for index in 0..CLIENTS_PRUNED_AT {
+            let mut client = [0u8; 32];
+            client[..8].copy_from_slice(&(index as u64).to_be_bytes());
+            assert!(client_may_ask(&mut clients, client, start));
+        }
+        assert_eq!(clients.len(), CLIENTS_PRUNED_AT);
+        assert!(client_may_ask(&mut clients, [9u8; 32], start + HOUR));
+        assert_eq!(clients.len(), 1);
     }
 
     #[test]
