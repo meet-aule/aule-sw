@@ -34,8 +34,8 @@ never in CI. The provider's key is read from the environment by its plugin
     uv run python evals/hearing/check.py clips.json.gz --stt deepgram --live --only "Sí."
 
 One JSON object per line: a manifest, one row per clip, a summary. The exit
-code is 0 when every clip was heard through to its commit. Nothing is judged:
-a person reads it.
+code is 0 when every clip went through to its commit and the hearing never
+failed. Nothing is judged: a person reads it.
 """
 
 import argparse
@@ -231,10 +231,17 @@ async def hear(
     session.input.audio = microphone
     page = Page()
     rows: list[dict[str, Any]] = []
+    # A hearing that cannot be reached hears nothing, like one that heard
+    # nothing: LiveKit's errors tell them apart. Counted, their type only.
+    failures: list[str] = []
+    session.on(
+        "error",
+        lambda event: failures.append(type(getattr(event.error, "error", event.error)).__name__),
+    )
     await session.start(listener, record=False)
     try:
         await worker.enable_push_to_talk(
-            SimpleNamespace(room=page),  # type: ignore[arg-type]
+            SimpleNamespace(room=page),
             session,
             timing,
             listener,
@@ -242,6 +249,9 @@ async def hear(
         )
         for said, samples in clips:
             listener.finals.clear()
+            # A turn that came too late for its own row is not the next one's.
+            while not listener.turns.empty():
+                listener.turns.get_nowait()
             row: dict[str, Any] = {"kind": "clip", "voice": voice, "said": said}
             try:
                 await page.rpcs["start_turn"](None)
@@ -283,7 +293,10 @@ async def hear(
     finally:
         await session.aclose()
     late = timing.summary().get("stt_finals_after_commit", 0)
-    return [*rows, {"kind": "session", "voice": voice, "finals_after_commit": late}]
+    told = {"kind": "session", "voice": voice, "finals_after_commit": late, "failures": failures}
+    if failures:
+        emit(told)
+    return [*rows, told]
 
 
 def _p90(values: list[int]) -> int:
@@ -293,6 +306,7 @@ def _p90(values: list[int]) -> int:
 
 def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     clips = [row for row in rows if row["kind"] == "clip"]
+    sessions = [row for row in rows if row["kind"] == "session"]
     heard = [row for row in clips if "error" not in row]
     waits = [row["complete_ms"] for row in heard]
     sure = [row for row in heard if row["confidence"] is not None and row["from"] == "final"]
@@ -304,9 +318,8 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "from_final": sum(row["from"] == "final" for row in heard),
         "from_interim": sum(row["from"] == "interim" for row in heard),
         "nothing": sum(row["from"] == "nothing" for row in heard),
-        "finals_after_commit": sum(
-            row["finals_after_commit"] for row in rows if row["kind"] == "session"
-        ),
+        "finals_after_commit": sum(row["finals_after_commit"] for row in sessions),
+        "hearing_failures": sum(len(row["failures"]) for row in sessions),
     }
     if waits:
         out |= {
@@ -398,7 +411,7 @@ async def run(args: argparse.Namespace) -> int:
         sessions = await asyncio.gather(*(one(voice, turns) for voice, turns in clips.items()))
     result = summary([row for rows in sessions for row in rows])
     emit(result)
-    return 0 if result["errors"] == 0 else 1
+    return 0 if result["errors"] == 0 and result["hearing_failures"] == 0 else 1
 
 
 def main() -> None:

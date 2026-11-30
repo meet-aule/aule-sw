@@ -17,9 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 from fakes import FakeVAD
-from livekit.agents import stt
+from livekit.agents import APIConnectionError, APIConnectOptions, stt
 from livekit.agents.language import LanguageCode
-from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 
 from aule_agent import worker
 
@@ -45,10 +44,13 @@ def final(text: str) -> stt.SpeechEvent:
 
 class Stream(stt.RecognizeStream):
     def __init__(self, hearing: "Hearing") -> None:
-        super().__init__(stt=hearing, conn_options=DEFAULT_API_CONNECT_OPTIONS)
+        # One try: a stand-in that fails is not asked again and again.
+        super().__init__(stt=hearing, conn_options=APIConnectOptions(max_retry=0))
         self._hearing = hearing
 
     async def _run(self) -> None:
+        if self._hearing.unreachable:
+            raise APIConnectionError("synthetic")
         answered = False
         async for item in self._input_ch:
             flushed = isinstance(item, self._FlushSentinel)
@@ -77,6 +79,7 @@ class Hearing(stt.STT):
         )
         self.turns = deque(turns)
         self.answers_after = 0.05
+        self.unreachable = False
 
     async def _recognize_impl(self, buffer, **options) -> stt.SpeechEvent:
         raise NotImplementedError
@@ -85,10 +88,13 @@ class Hearing(stt.STT):
         return Stream(self)
 
 
-async def heard(hearing: Hearing, clips: list[tuple[str, bytes]]) -> list[dict]:
+async def session(hearing: Hearing, clips: list[tuple[str, bytes]]) -> list[dict]:
     detector = FakeVAD(SimpleNamespace(speaker=SimpleNamespace(vad_streams=[])))
-    rows = await check.hear(hearing, detector, "es", "synthetic", clips, pause=0.0)
-    return [row for row in rows if row["kind"] == "clip"]
+    return await check.hear(hearing, detector, "es", "synthetic", clips, pause=0.0)
+
+
+async def heard(hearing: Hearing, clips: list[tuple[str, bytes]]) -> list[dict]:
+    return [row for row in await session(hearing, clips) if row["kind"] == "clip"]
 
 
 async def test_a_short_answer_is_heard_when_its_final_comes_only_once_asked(capsys):
@@ -136,6 +142,18 @@ async def test_a_hearing_that_finalizes_by_itself_is_committed_at_once():
     for row in rows:
         # The final came while the button was down: nothing was waited for.
         assert row["final_ms"] < 0 <= row["complete_ms"] < 200
+
+
+async def test_a_hearing_that_cannot_be_reached_is_told_apart_from_one_that_heard_nothing():
+    hearing = Hearing(["Sí."], manual_flush=True)
+    hearing.unreachable = True
+
+    row, told = await session(hearing, [("Sí.", SILENCE)])
+
+    assert (row["heard"], row["from"]) == ("", "nothing")
+    # The error's type only, never what it carried.
+    assert told["failures"] and set(told["failures"]) == {"APIConnectionError"}
+    assert check.summary([row, told])["hearing_failures"] == len(told["failures"])
 
 
 @pytest.mark.parametrize(
@@ -244,7 +262,7 @@ async def test_a_live_run_hears_each_voice_in_a_session_of_its_own_and_sums_up(
     ]
     assert (summary["clips"], summary["right"], summary["errors"]) == (4, 2, 0)
     assert (summary["from_final"], summary["from_interim"], summary["nothing"]) == (4, 0, 0)
-    assert summary["finals_after_commit"] == 0
+    assert (summary["finals_after_commit"], summary["hearing_failures"]) == (0, 0)
     assert summary["complete_ms_p50"] <= summary["complete_ms_p90"] <= summary["complete_ms_max"]
     # Every final was given 0.7: under the second line and the third, not the first.
     assert summary["confidence_under"] == {
