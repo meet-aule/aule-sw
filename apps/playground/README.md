@@ -177,7 +177,11 @@ is in `src/passthrough.ts`.
 
 The family API accepts connections only from the local host. Its Worker sends the
 bearer and body over a dedicated encrypted tunnel. The playground checks the
-Worker's origin credential before handling a mobile request. The Worker returns 503 when its protected origin
+Worker's origin credential before handling a mobile request. The page's own
+requests arrive from the local host as well, through the tunnel the Worker uses
+for them, so the credential is what closes the family API to them: the Worker
+takes it out of everything it forwards for a browser, and sends every address
+the server reads as the family API's by the API's own way. The Worker returns 503 when its protected origin
 is unavailable. Provision and verify that route before rolling out this server
 or distributing a native build to families. See the [mobile API rollout](../../infra/edge/README.md#family-mobile-api).
 

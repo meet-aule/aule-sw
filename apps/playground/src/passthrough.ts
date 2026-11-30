@@ -158,8 +158,13 @@ const isJson = (type: string | undefined) => type?.split(";")[0]?.trim().toLower
  */
 export function appApi(settings: Settings, limits: Limits = LIMITS) {
   return async (request: IncomingMessage, path: string, query: URLSearchParams): Promise<Answer | null> => {
-    // The tunnel terminates on this host. The previous public HTTP listener
-    // must not be a second entrance, even if a caller supplies proxy headers.
+    // The app's connector ends on this machine, so a request from anywhere
+    // else did not come through it: the public listener is no second
+    // entrance, whatever proxy headers a caller supplies. A loopback peer
+    // says nothing more than that. The page's own requests arrive from this
+    // machine too, through the tunnel its Worker uses, and what tells the
+    // app's from them is the credential below, which that Worker takes out of
+    // everything it forwards for a browser (infra/edge/src/playground.js).
     const peer = request.socket.remoteAddress;
     if (peer !== "127.0.0.1" && peer !== "::1" && peer !== "::ffff:127.0.0.1") return NOT_FOUND;
     const proof = request.headers["x-aule-mobile-origin"];

@@ -65,12 +65,23 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   machine, until the store's script lets Cloudflare in. It can run any number
   of times. From outside, `curl -m 5 http://<server>:8092/healthz` must time
   out. A ufw rule for 8092 is needed only if ufw is what lets 8090 in.
-- **From Cloudflare to the server the hop is plain http**, as the playground's
-  is: the console's cookie, the sign-in codes and the families' data cross the
-  network unencrypted between Cloudflare and the server, where anyone on the
-  way could read them. The Worker's secret proves the request came through it;
-  it hides nothing. A Cloudflare Tunnel, or a certificate at the origin with
-  Cloudflare checking it, would close that; neither is set up yet.
+- **From Cloudflare to the server the console's and the page's requests go
+  through a Cloudflare Tunnel**, encrypted (`infra/edge/README.md`, «The way to
+  the server»): the connector on this machine hands them to 8092 and 8090 on
+  the loopback address. During the change-over a request still goes in plain
+  http, to the open port, when the tunnel cannot be reached, and LiveKit's
+  signalling (7880) always does: there the console's cookie, the sign-in codes
+  and the families' data would cross the network unencrypted, where anyone on
+  the way could read them, and the Worker's secret proves the request came
+  through it but hides nothing. The ports stay behind the origin firewall
+  until that way is taken out.
+- **The secret stays when the console listens on loopback.** Through the
+  tunnel every request arrives from this machine's own address, so where a
+  request comes from says nothing about who sent it. The console starts with
+  no `ADMIN_EDGE_SECRET` when `ADMIN_HOST` is a loopback address, which is for
+  local work only: on this server, without the secret it would answer whatever
+  comes through the tunnel and count every client as one in its sign-in
+  limits. Closing the ports later changes `AULE_ADMIN_HOST`, never the secret.
 
 ```sh
 # Once, as root
