@@ -71,7 +71,8 @@ class Proposal:
 # Speech recognition may put the story, proposed amount, and confirmation
 # question in separate sentences. Keep the learner's calculation out of the solver.
 _CONFIRMATION = re.compile(
-    r"(?:(?:est[áa]|estaba) bien(?: mi respuesta)?|(?:mi respuesta )?(?:es|era) correct[ao]|verdad)",
+    r"(?:(?:est[áa]|estaba) bien(?: mi respuesta)?|"
+    r"(?:mi respuesta )?(?:es|era) correct[ao]|verdad)",
     re.I,
 )
 _REMAINDER = re.compile(r"\b(?P<qualifier>(?:creo que|pienso que|ahora) )?me quedan?\s+", re.I)
