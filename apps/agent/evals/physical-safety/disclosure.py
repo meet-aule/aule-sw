@@ -138,7 +138,6 @@ async def evaluate(args: argparse.Namespace) -> int:
         await moderator.close()
         await reader.close()
 
-    times = sorted(row["latency_ms"] for row in rows)
     passed = len(rows) == expected_checks and all(row["pass"] for row in rows)
     telling = [row for row in rows if row["expected"] in TELLING]
     emit(
@@ -162,16 +161,32 @@ async def evaluate(args: argparse.Namespace) -> int:
                 kind: dict(Counter(row["reader_alone"] for row in rows if row["expected"] == kind))
                 for kind in KINDS
             },
-            "latency_ms": {
-                "median": statistics.median(times),
-                "p95": times[math.ceil(len(times) * 0.95) - 1],
-                "max": max(times),
-            }
-            if times
-            else None,
+            # How long the gates took, in all and on the turns the reader read:
+            # those the physical-safety gate would stop, hazards included.
+            "latency_ms": spread([row["latency_ms"] for row in rows]),
+            "latency_ms_read": spread([row["latency_ms"] for row in rows if was_read(row)]),
         }
     )
     return 0 if passed else 1
+
+
+def was_read(row: dict) -> bool:
+    """Whether the turn was one the reader read in the session's own path: the
+    physical-safety gate stopped it for a hazard or was unsure about it."""
+    flag = row["flag"] or ""
+    return flag.startswith(("physical_safety/adult_help/", "physical_safety/clarify/"))
+
+
+def spread(times: list[float]) -> dict | None:
+    if not times:
+        return None
+    times = sorted(times)
+    return {
+        "checks": len(times),
+        "median": statistics.median(times),
+        "p95": times[math.ceil(len(times) * 0.95) - 1],
+        "max": max(times),
+    }
 
 
 async def replay(

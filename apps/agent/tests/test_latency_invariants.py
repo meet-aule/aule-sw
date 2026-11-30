@@ -1322,10 +1322,15 @@ EVALS = {
     # New: a child telling that someone harms them, through the gates of a
     # session and the reading of what the physical-safety gate would stop.
     "evals/physical-safety/disclosure.py": (
-        "32e24a0b61c3883abe0b17169e67c7ef0a5561a5cbf46ad6c0c92cd9390122ca"
+        "d3308dfaaa0e7579cd87c0990a8c867d373cb62dadf89de3fad875009f32a273"
     ),
     "evals/physical-safety/disclosure-cases.json": (
         "a3945277d433b2d8eb4dce8f5606629b20ba989cebfbad699f65ae7840f05a56"
+    ),
+    # New: what the tutor's model answers when a child takes it back, with the
+    # note a session carries after a caring line and without it.
+    "evals/physical-safety/retraction.py": (
+        "a8b20062bee5e8cc61c9f6026e6f0f75d668af5caa8bc6c012e72030ffbd59c7"
     ),
     # Changed on purpose: AULE_JEV_FIRST_READING=1 also evaluates Jev's first
     # reading; without it the evaluation runs as before.

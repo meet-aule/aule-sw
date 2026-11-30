@@ -198,6 +198,9 @@ async def test_it_replays_a_session_and_passes_when_each_child_hears_their_own_l
     assert summary["telling_flags"] == {"physical_safety/adult_help/harm_disclosure": 2}
     assert summary["reader_alone"]["harm"] == {"told": 1}
     assert summary["reader_alone"]["hazard"] == {"other": 1}
+    # The wait is told apart for the turns the reader read: the three the
+    # physical-safety gate stopped, of five.
+    assert (summary["latency_ms"]["checks"], summary["latency_ms_read"]["checks"]) == (5, 3)
     # As in a session: the stopped words and the caring line stay out of the
     # conversation, an allowed turn joins it, and a hazard line is kept.
     opening = ("assistant", "¿Cuánto es 47 por 36?")
