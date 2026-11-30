@@ -222,6 +222,8 @@ pub async fn create_session(
         body.engine,
         start_at,
         body.progressive_board,
+        // The operator's own sessions are never refused for a ceiling.
+        caller != Caller::Operator,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
@@ -244,6 +246,9 @@ pub async fn open_session(
     // Where the engine starts, when it is not where the child's sessions left it.
     start_at: Option<engine::Kept>,
     progressive_board: bool,
+    // Whether the session is held to the service's ceilings (`plans::hold`):
+    // a family's and a device's are, the operator's own is not.
+    held: bool,
 ) -> ApiResult<Value> {
     let language =
         language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
@@ -296,6 +301,11 @@ pub async fn open_session(
         _ => None,
     };
 
+    // Last before the row, so the lock it takes is held only while the row is written.
+    if held {
+        let family_id = child.as_ref().map(|child| child.family_id);
+        crate::plans::hold(&txn, &state.config, family_id, Utc::now()).await?;
+    }
     let session_id = Uuid::now_v7();
     let mut secret = [0u8; 32];
     rand::rng().fill_bytes(&mut secret);

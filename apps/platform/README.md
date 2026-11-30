@@ -40,6 +40,26 @@ rewritten. Setting it back to `0` (the default) restores the usual plans.
 Authentication, consent, family isolation, staff permissions, safety gates and
 each session's duration limit still apply.
 
+Two ceilings keep the service from being used up, each only when its setting is
+there (`plans::hold`); left out, nothing changes:
+
+- `AULE_MAX_OPEN_SESSIONS`: how many sessions may be open at once, whoever
+  opened them. One more is answered `503` with the code `service_full` and
+  `Retry-After: 120`: the page says Aule is full for now. A session counts
+  while it is not ended and not yet past its own length and the 5 minutes its
+  room's token outlives it; after that it is stuck, not running. The operator's
+  token is never refused, and its sessions take a place like any other.
+- `AULE_FREE_SESSIONS_PER_DAY`: while `AULE_FREE_ACCESS=1`, how many sessions a
+  family may open in a day, in the configured local time. One more is answered
+  `402` with the code `plan_limit` and the message `free_day_used`, as the
+  plans' own limits are. Every session opened for one of the family's children
+  counts, started or not and however short, except one whose room the service
+  could not open, and the operator's own. The families of Aule's team are not
+  held, and `/v1/me/plan` reads as before.
+
+A device's session is held to both. The counts and the new session's row are one
+step under one lock, so requests at once cannot all take the last place.
+
 Three kinds of caller use `Authorization: Bearer ...`:
 
 - the **operator**, with `AULE_ADMIN_TOKEN`, for running the server;
@@ -72,6 +92,18 @@ fewer than 29 days left sets it to 30 days from then (`auth::Caller`), so a
 session is written once a day at most and a parent who opens the app within a
 month never needs another code. Signing out and erasing the family still end it;
 an ended one stays ended, and the team's sessions of 12 hours keep their end.
+
+A code is limited by its address: 5 an hour. The platform is reached by Aule's
+own services, never by a browser, so it cannot tell one client from another. A
+service that can names its client in `X-Aule-Client` on `POST /v1/auth/start`
+(1 to 128 visible ASCII characters of its choosing, such as the address the
+request came from or a hash of it), and the header is read only on a request
+that also carries the operator's token: from anyone else it is ignored, so
+nobody names their own client. A named client gets 30 codes an hour, whatever
+the addresses; one more is answered `429` with the code `too_many_requests`,
+before the address's own count, so it uses up nobody's hour. The count is kept
+in memory, by a hash of the name, and starts again when the platform restarts.
+Without the header a request is limited by its address alone, as before.
 
 Every way of signing in also takes an optional `source`: the code of the link
 a family came from, which the playground passes on from `?src=` on its page. A
