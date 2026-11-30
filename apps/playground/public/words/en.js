@@ -165,6 +165,7 @@ export default {
     erased: "Your account and learning data were erased. Payment and delivery records are kept separately.",
     code_title: "Enter the code we sent you",
     code_help: "You can paste it. It should arrive within a minute.",
+    code_help_to: "We sent it to {email} and it should arrive within a minute. You can paste it.",
     code_label: "6-digit code",
     code_wait: "Checking your code. It usually takes a few seconds; if nothing happens, ask for a new one.",
     code_short: "Enter the six digits of the code.",

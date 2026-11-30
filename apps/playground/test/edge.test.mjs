@@ -211,6 +211,150 @@ test("an unavailable, redirecting or HTML origin returns an uncached API error w
 const EDGE_SECRET = "an-edge-secret-of-the-tests-0123456789abcdef";
 const ADMIN_ENV = { ORIGIN_URL: "http://origin.invalid:8092", EDGE_SECRET };
 
+// What every answer over https carries: a year, for the host alone.
+const HTTPS_ONLY = "max-age=31536000";
+
+test("plain http is neither served nor forwarded: a browser is sent to the same address in https", async (t) => {
+  const send = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected upstream request"));
+  const upgrade = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13" };
+  for (const [worker, env, address, location, init] of [
+    [playground, MOBILE_ENV, "http://playground.meetaule.com/session/", "https://playground.meetaule.com/session/"],
+    // The bare address first becomes https; the session page comes after, over https.
+    [playground, MOBILE_ENV, "http://playground.meetaule.com/", "https://playground.meetaule.com/"],
+    [playground, MOBILE_ENV, "http://playground.meetaule.com/session/guia?src=cesar&lang=en", "https://playground.meetaule.com/session/guia?src=cesar&lang=en"],
+    // https has its own port, whatever the plain one was.
+    [playground, MOBILE_ENV, "http://playground.meetaule.com:8080/session/", "https://playground.meetaule.com/session/"],
+    // Always this host: an address in the path stays a path.
+    [playground, MOBILE_ENV, "http://playground.meetaule.com//other.example/x?to=https://other.example", "https://playground.meetaule.com//other.example/x?to=https://other.example"],
+    // A write is not passed on either: its body and cookie go no further than the edge.
+    [playground, MOBILE_ENV, "http://playground.meetaule.com/session/api/session/end", "https://playground.meetaule.com/session/api/session/end",
+      { method: "POST", headers: { "content-type": "application/json", cookie: GUARDIAN }, body: "{}" }],
+    [livekit, { ORIGIN_URL: "http://origin.invalid:7880" }, "http://livekit.meetaule.com/", "https://livekit.meetaule.com/"],
+    [livekit, { ORIGIN_URL: "http://origin.invalid:7880" }, "http://livekit.meetaule.com/rtc/validate?access_token=token", "https://livekit.meetaule.com/rtc/validate?access_token=token"],
+    // A socket asked for in plain ws: not opened. A socket does not follow the answer, so it fails.
+    [livekit, { ORIGIN_URL: "http://origin.invalid:7880" }, "http://livekit.meetaule.com/rtc?access_token=token", "https://livekit.meetaule.com/rtc?access_token=token", { headers: upgrade }],
+  ]) {
+    const response = await worker.fetch(new Request(address, init), env);
+    assert.equal(response.status, 301, address);
+    assert.equal(response.headers.get("location"), location, address);
+    assert.equal(await response.text(), "", address);
+    // Not said over plain http, where a browser must not take it (RFC 6797, 7.2).
+    assert.equal(response.headers.get("strict-transport-security"), null, address);
+  }
+  // The app's API is refused, as before, and not redirected: an app set to http fails at once.
+  const api = await playground.fetch(new Request(MOBILE.replace("https:", "http:") + "/me", { headers: { authorization: `Bearer ${"ab".repeat(32)}` } }), MOBILE_ENV);
+  assert.equal(api.status, 403);
+  assert.equal(api.headers.get("location"), null);
+  assert.equal(api.headers.get("strict-transport-security"), null);
+  assert.equal(api.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(await api.json(), { error: { code: "forbidden", message: "request forbidden" } });
+  assert.equal(send.mock.callCount(), 0);
+});
+
+test("every answer over https says to keep to https for a year, for this host alone, and is otherwise as the server gave it", async (t) => {
+  const answers = {
+    page: () => new Response("<!doctype html>", {
+      status: 200,
+      headers: [
+        ["content-type", "text/html; charset=utf-8"], ["x-content-type-options", "nosniff"], ["cache-control", "no-store"],
+        ["set-cookie", "aule_guardian=abc; Path=/session/; HttpOnly; Secure; SameSite=Strict"],
+        ["set-cookie", "aule_source=; Max-Age=0; Path=/session/; HttpOnly; Secure; SameSite=None"],
+        // Whatever the server said about it, the edge's own word stands.
+        ["strict-transport-security", "max-age=1; includeSubDomains; preload"],
+      ],
+    }),
+    moved: () => new Response(null, { status: 303, headers: { location: "/session/?signin=failed", "set-cookie": "aule_signin=; Max-Age=0" } }),
+    fresh: () => new Response(null, { status: 304, headers: { etag: '"abc"' } }),
+    refused: () => new Response('{"error":"not_found"}', { status: 404, headers: { "content-type": "application/json; charset=utf-8" } }),
+  };
+  let next = answers.page;
+  const send = t.mock.method(globalThis, "fetch", async () => next());
+  for (const [file, worker, address, env] of WORKERS) {
+    next = answers.page;
+    const page = await worker.fetch(new Request(address), env);
+    assert.equal(page.status, 200, file);
+    assert.equal(page.headers.get("strict-transport-security"), HTTPS_ONLY, file);
+    assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8", file);
+    assert.equal(page.headers.get("x-content-type-options"), "nosniff", file);
+    assert.equal(page.headers.get("cache-control"), "no-store", file);
+    assert.deepEqual(page.headers.getSetCookie(), [
+      "aule_guardian=abc; Path=/session/; HttpOnly; Secure; SameSite=Strict",
+      "aule_source=; Max-Age=0; Path=/session/; HttpOnly; Secure; SameSite=None",
+    ], file);
+    assert.equal(await page.text(), "<!doctype html>", file);
+
+    next = answers.moved;
+    const moved = await worker.fetch(new Request(address), env);
+    assert.equal(moved.status, 303, `${file}: handed back, not followed`);
+    assert.equal(moved.headers.get("location"), "/session/?signin=failed", file);
+    assert.deepEqual(moved.headers.getSetCookie(), ["aule_signin=; Max-Age=0"], file);
+    assert.equal(moved.headers.get("strict-transport-security"), HTTPS_ONLY, file);
+
+    next = answers.fresh;
+    const fresh = await worker.fetch(new Request(address, { headers: { "if-none-match": '"abc"' } }), env);
+    assert.equal(fresh.status, 304, file);
+    assert.equal(fresh.headers.get("etag"), '"abc"', file);
+    assert.equal(fresh.headers.get("strict-transport-security"), HTTPS_ONLY, file);
+
+    next = answers.refused;
+    const refused = await worker.fetch(new Request(address, { method: "POST", body: "{}" }), env);
+    assert.equal(refused.status, 404, file);
+    assert.equal(await refused.text(), '{"error":"not_found"}', file);
+    assert.equal(refused.headers.get("strict-transport-security"), HTTPS_ONLY, file);
+  }
+  assert.equal(send.mock.callCount(), WORKERS.length * 4);
+
+  // The Workers' own answers, which no server wrote: the bare address, and the console with no secret.
+  const bare = await playground.fetch(new Request("https://playground.meetaule.com/?src=cesar"), {});
+  assert.equal(bare.status, 302);
+  assert.equal(bare.headers.get("strict-transport-security"), HTTPS_ONLY);
+  const unset = await admin.fetch(new Request("https://admin.meetaule.com/"), { ORIGIN_URL: "http://origin.invalid:8092" });
+  assert.equal(unset.status, 503);
+  assert.equal(unset.headers.get("strict-transport-security"), HTTPS_ONLY);
+  // The console over plain http is refused, as before, without it.
+  const plain = await admin.fetch(new Request("http://admin.meetaule.com/"), ADMIN_ENV);
+  assert.equal(plain.status, 403);
+  assert.equal(plain.headers.get("strict-transport-security"), null);
+});
+
+test("the app's API answers carry the https-only and no-sniffing headers, the edge's own refusals too", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response('{"error":{"code":"unauthorized"}}', {
+    status: 401,
+    headers: { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff", "x-robots-tag": "noindex", "set-cookie": "example=value" },
+  }));
+  const passed = await playground.fetch(new Request(MOBILE + "/me"), MOBILE_ENV);
+  assert.equal(passed.status, 401);
+  assert.deepEqual(Object.fromEntries(passed.headers), {
+    "cache-control": "no-store",
+    "content-type": "application/json; charset=utf-8",
+    "strict-transport-security": HTTPS_ONLY,
+    "x-content-type-options": "nosniff",
+  });
+  assert.equal(await passed.text(), '{"error":{"code":"unauthorized"}}');
+  for (const [address, env, status] of [
+    [MOBILE.replace("playground.meetaule.com", "preview.example.test") + "/me", MOBILE_ENV, 403],
+    [MOBILE + "/me", { ...MOBILE_ENV, MOBILE_API_ORIGIN: undefined }, 503],
+    [MOBILE + "/me", { ...MOBILE_ENV, MOBILE_API_ORIGIN_SECRET: "too-short" }, 503],
+  ]) {
+    const refused = await playground.fetch(new Request(address), env);
+    assert.equal(refused.status, status, address);
+    assert.equal(refused.headers.get("strict-transport-security"), HTTPS_ONLY, address);
+    assert.equal(refused.headers.get("x-content-type-options"), "nosniff", address);
+    assert.equal(refused.headers.get("cache-control"), "no-store", address);
+  }
+});
+
+test("a WebSocket's 101 comes back as the server gave it: the very answer, socket and all", async (t) => {
+  // Node cannot build a 101 Response; a Worker's has its socket in `webSocket`, which a copy would lose.
+  const opened = { status: 101, webSocket: {}, headers: new Headers({ upgrade: "websocket", connection: "Upgrade" }), body: null };
+  t.mock.method(globalThis, "fetch", async () => opened);
+  const upgrade = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13" };
+  for (const [file, worker, address, env] of WORKERS) {
+    assert.equal(await worker.fetch(new Request(address, { headers: upgrade }), env), opened, file);
+  }
+  assert.deepEqual(Object.fromEntries(opened.headers), { upgrade: "websocket", connection: "Upgrade" });
+});
+
 // Each Worker, an address it serves, its settings, where that address goes,
 // and the headers it adds of its own.
 const WORKERS = [

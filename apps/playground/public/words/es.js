@@ -177,6 +177,8 @@ export default {
     erased: "Tu cuenta y los datos de aprendizaje se borraron. Los registros de pagos y entregas se conservan por separado.",
     code_title: "Escribe el código que te enviamos",
     code_help: "Puedes pegarlo. Llega en un minuto.",
+    // The same line once the address is known: where the code went, to catch a mistyped one.
+    code_help_to: "Lo enviamos a {email} y llega en un minuto. Puedes pegarlo.",
     code_label: "Código de 6 dígitos",
     code_wait: "Revisando tu código. Suele tardar unos segundos; si no avanza, pide uno nuevo.",
     code_short: "Escribe los seis dígitos del código.",

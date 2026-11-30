@@ -14,6 +14,9 @@ const LIAM = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const SOFIA = "02a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const NEW = "03a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const MEMORY = "04a1f5f4-ede7-7028-a524-9d8e2f36b92c";
+// A student of another family, and an id that is nobody's.
+const OTHERS = "05a1f5f4-ede7-7028-a524-9d8e2f36b92c";
+const NOBODY = "06a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"];
 
 // Stands in for the platform: one family with two students. Sofía cannot be
@@ -22,6 +25,8 @@ const seen: { method: string; path: string; auth: string | undefined; body: unkn
 let keepsSubjects = true;
 // The platform's reviews answer 503 while this is set.
 let failReviews = false;
+// The platform's skills answer 500 while this is set.
+let failSkills = false;
 const liam = () => ({
   id: LIAM,
   family_id: "fam-1",
@@ -61,6 +66,11 @@ const platform = createServer(async (request, response) => {
       ...(keepsSubjects ? { subjects: SUBJECTS } : {}),
     });
   }
+  // As the platform does (families.rs child_for): another family's student does not exist for this guardian.
+  if ([OTHERS, NOBODY].some((id) => path.startsWith(`/v1/children/${id}`) || (path === "/v1/sessions" && body?.child_id === id))) {
+    return answer(404, { error: { code: "not_found", message: "child not found" } });
+  }
+  if (path === `/v1/children/${LIAM}/skills` && failSkills) return answer(500, { error: { message: "broken" } });
   if (path === `/v1/children/${LIAM}` && method === "GET") {
     return answer(200, { child: liam(), consent: { voice: true, memory: true, transcripts: false }, relationship: "GRMTH" });
   }
@@ -483,6 +493,65 @@ test("a student whose reviews cannot be read still has their latest sessions, an
     assert.equal(body.summaries, 0);
   } finally {
     failReviews = false;
+  }
+});
+
+test("a student who is not the family's, or is nobody's, is a plain 404 on every route, the same for both", async () => {
+  const routes: [string, Record<string, unknown>][] = [
+    ["student/read", {}],
+    ["student/known", {}],
+    ["student/memories", {}],
+    ["student/sessions", {}],
+    ["student/save", PROFILE],
+    ["student/forget", { memory_id: MEMORY }],
+    ["student/remove", {}],
+  ];
+  for (const [route, more] of routes) {
+    const answers: string[] = [];
+    for (const id of [OTHERS, NOBODY]) {
+      const response = await post(route, { student_id: id, ...more });
+      assert.equal(response.status, 404, `${route} for ${id}`);
+      assert.match(response.headers.get("content-type") ?? "", /^application\/json/);
+      answers.push(await response.text());
+    }
+    // Nothing of the platform's words, and nothing that tells one from the other.
+    assert.deepEqual(answers, ['{"error":"not_found"}', '{"error":"not_found"}'], route);
+  }
+  // A memory that is not this student's is no different.
+  const stray = await post("student/forget", { student_id: LIAM, memory_id: OTHERS });
+  assert.equal(stray.status, 404);
+  assert.deepEqual(await stray.json(), { error: "not_found" });
+});
+
+test("a session cannot be started for a student who is not the family's: the same plain 404", async () => {
+  // A server of its own: an attempt counts towards the day's sessions of the shared one.
+  const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
+  const own = createPlayground(readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin" }));
+  await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+  try {
+    for (const id of [OTHERS, NOBODY]) {
+      const response = await fetch(`http://127.0.0.1:${(own.address() as AddressInfo).port}/playground/api/session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: COOKIE },
+        body: JSON.stringify({ student_id: id, language: "es" }),
+      });
+      assert.equal(response.status, 404, id);
+      assert.equal(await response.text(), '{"error":"not_found"}');
+      assert.equal(response.headers.get("set-cookie"), null, "no recovery ticket for a session that was not started");
+    }
+  } finally {
+    own.close();
+  }
+});
+
+test("a platform that fails is still a 502, not a student who is missing", async () => {
+  failSkills = true;
+  try {
+    const response = await post("student/known", { student_id: LIAM });
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).error, "platform");
+  } finally {
+    failSkills = false;
   }
 });
 

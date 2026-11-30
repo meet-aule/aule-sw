@@ -14,7 +14,8 @@ import { LANGUAGES, language, languageFor, languageNamed, onLanguage, setLanguag
 // it. It is a preference the page needs to do what was asked of it, like
 // «Entendido» on the cookie notice (signin.js): written only when the person
 // picks a language, or leaves to sign in with the one their link asked for,
-// read by this page alone and never sent anywhere.
+// and read by this page alone. What a sign-in sends is the language the page
+// shows, so the code's mail is written in it (signin.js).
 const KEPT = "aule.language";
 
 function kept() {

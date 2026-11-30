@@ -10,7 +10,7 @@ export default {
     // Only over https: in plain http the page, a code or the session's cookie
     // could be read or changed on the way, before the browser keeps HSTS.
     if (url.protocol !== "https:") return refuse(403, "Entra por https://admin.meetaule.com\n");
-    if (!env.EDGE_SECRET) return refuse(503, "La consola no está configurada.\n");
+    if (!env.EDGE_SECRET) return withTransportSecurity(refuse(503, "La consola no está configurada.\n"));
     const origin = new URL(env.ORIGIN_URL);
     origin.pathname = url.pathname;
     origin.search = url.search;
@@ -24,19 +24,32 @@ export default {
     const client = request.headers.get("cf-connecting-ip");
     if (client) headers.set("X-Client-IP", client);
     else headers.delete("X-Client-IP");
-    return fetch(origin.toString(), {
+    const answer = await fetch(origin.toString(), {
       method: request.method,
       headers,
       body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
-      // The console never redirects; whatever the server answers comes back as it is.
+      // The console never redirects; whatever the server answers comes back, never followed.
       redirect: "manual",
     });
+    return withTransportSecurity(answer);
   },
 };
 
 /** An answer of the Worker's own, never kept. */
 function refuse(status, text) {
   return new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+// Every answer over https tells the browser to keep to https for this host for
+// a year, whatever the console set. Neither includeSubDomains nor preload: the
+// other hosts of meetaule.com are not this Worker's to commit. A WebSocket's
+// 101 goes back as it came, since a copy cannot carry its socket. The
+// forwarding Workers carry this same function (test_edge.py checks it).
+function withTransportSecurity(response) {
+  if (response.status === 101) return response;
+  const secured = new Response(response.body, response);
+  secured.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return secured;
 }
 
 // The brand site and the shop leave their analytics cookies on all of

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { cuy } from "../public/cuy.js";
-import { SPRITE, drawWhole, pixelsFor } from "../public/pixels.js";
+import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../public/pixels.js";
 
 const pub = new URL("../public/", import.meta.url);
 const read = (name) => readFile(new URL(name, pub), "utf8");
@@ -123,4 +123,47 @@ test("the mouth moves while Aule's voice sounds, and what is heard stays a level
   const follow = app.slice(app.indexOf("function followVoice(track)"), app.indexOf("function forgetVoice()"));
   assert.match(follow, /voiceMeter = startMeter\(new MediaStream\(\[track\.mediaStreamTrack\]\), null, \(level, now\) => \{/);
   assert.doesNotMatch(follow, /destination|fetch\(|publishData|sendText|localStorage/);
+});
+
+test("a browser with no WebGL2 is asked once, before the engine loads, and keeps no face for the engine to build", async () => {
+  // What it guards against: the engine throws where it cannot get WebGL2, each time it builds a face.
+  const engine = await readFile(join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "wobnimo.js"), "utf8");
+  assert.match(engine, /getContext\("webgl2"/);
+  assert.match(engine, /throw new Error\("WebGL2 is not available"\)/);
+
+  const asked = [];
+  let returned = 0;
+  const page = (context) => ({ createElement: (tag) => ({ getContext: (...how) => { asked.push([tag, ...how]); return context(); } }) });
+  const gl = { getExtension: (name) => (name === "WEBGL_lose_context" ? { loseContext: () => { returned += 1; } } : null) };
+  assert.equal(canDrawFaces(page(() => gl)), true);
+  assert.deepEqual(asked, [["canvas", "webgl2", { antialias: false, depth: false, stencil: false }]]);
+  assert.equal(returned, 1, "the context it asked for is given back");
+  assert.equal(canDrawFaces(page(() => ({ getExtension: () => null }))), true, "one that cannot be given back is still one");
+  assert.equal(canDrawFaces(page(() => null)), false, "no WebGL2");
+  assert.equal(canDrawFaces(page(() => { throw new Error("blocked"); })), false, "and nothing is thrown on");
+
+  // Left out: each face gives its place and its id to an element that shows nothing.
+  const placed = [];
+  const face = (id) => ({ id, replaceWith: (other) => placed.push([id, other]) });
+  leaveOut([face("mascot"), face("check-face")], { createElement: (tag) => ({ tag }) });
+  assert.deepEqual(placed, [
+    ["mascot", { tag: "span", id: "mascot", hidden: true }],
+    ["check-face", { tag: "span", id: "check-face", hidden: true }],
+  ]);
+
+  // In the page: asked once; with it the faces are drawn as before, without it every face is left out.
+  assert.equal(app.match(/canDrawFaces\(/g).length, 1);
+  assert.match(app, /if \(canDrawFaces\(\)\) \{\s*customElements\.whenDefined\("wobnimo-mascot"\)\.then\(/);
+  assert.match(app, /\} else \{\s*leaveOut\(document\.querySelectorAll\("wobnimo-mascot"\)\);\s*\}/);
+  assert.equal(html.match(/<wobnimo-mascot /g).length, 4, "the four faces, and no other for the engine to find");
+  // The state of a face that was left out is still set, on what took its place: by its id.
+  assert.match(app, /\$\("mascot"\)\.setAttribute\("state", face\)/);
+  assert.match(app, /\$\("check-face"\)\.setAttribute\("state", face\)/);
+  // The engine's script runs after the page's own, so the faces are gone before it looks for them.
+  const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
+  assert.ok(loaded.indexOf("app.js") !== -1 && loaded.indexOf("app.js") < loaded.indexOf("wobnimo.js"));
+  // Without a face its box is not shown, and the dot is: the same as where the engine cannot run.
+  assert.match(css, /\.mascot \{\s*display: none;/);
+  assert.match(css, /\.ended-face \{\s*display: none;/);
+  assert.match(css, /\.tutor\.has-mascot \.orb \{\s*display: none;\s*\}/);
 });

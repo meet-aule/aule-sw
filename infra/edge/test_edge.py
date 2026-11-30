@@ -90,6 +90,50 @@ class EdgeCookiesTests(unittest.TestCase):
         self.assertEqual(len(functions), 1)
 
 
+class EdgeHttpsTests(unittest.TestCase):
+    """apps/playground/test/edge.test.mjs runs these; this keeps them in the
+    files wrangler deploys."""
+
+    @staticmethod
+    def function(source: str, name: str) -> str:
+        start = source.index(f"\nfunction {name}(")
+        return source[start : source.index("\n}\n", start)]
+
+    def sources(self, *names: str) -> dict[str, str]:
+        return {name: (HERE / config(name)["main"]).read_text() for name in names}
+
+    def test_every_forwarding_worker_says_https_only_the_same_way(self) -> None:
+        sources = self.sources(
+            "wrangler.admin.jsonc", "wrangler.livekit.jsonc", "wrangler.playground.jsonc"
+        )
+        functions = {self.function(source, "withTransportSecurity") for source in sources.values()}
+        self.assertEqual(len(functions), 1)
+        (function,) = functions
+        # A year, for the host alone: the zone's other hosts are not committed.
+        self.assertIn('"Strict-Transport-Security", "max-age=31536000"', function)
+        self.assertNotIn("includeSubDomains", function)
+        self.assertNotIn("preload", function)
+        # A WebSocket's answer goes back as it came.
+        self.assertIn("if (response.status === 101) return response;", function)
+        for name, source in sources.items():
+            with self.subTest(name):
+                # Defined, and used.
+                self.assertGreaterEqual(source.count("withTransportSecurity("), 2)
+
+    def test_plain_http_is_answered_at_the_edge(self) -> None:
+        sources = self.sources("wrangler.livekit.jsonc", "wrangler.playground.jsonc")
+        self.assertEqual(len({self.function(source, "toHttps") for source in sources.values()}), 1)
+        for name, source in sources.items():
+            with self.subTest(name):
+                self.assertIn('if (url.protocol !== "https:")', source)
+                self.assertIn("toHttps(url)", source)
+                self.assertIn("status: 301", self.function(source, "toHttps"))
+        # The updater and the console refuse plain http themselves, with no redirect.
+        ota = (HERE / "src" / "ota.js").read_text()
+        self.assertIn('if (url.protocol !== "https:") return json(426', ota)
+        self.assertIn('"Strict-Transport-Security": "max-age=31536000"', ota)
+
+
 class AdminRoutingTests(unittest.TestCase):
     def test_the_console_has_its_own_address_and_no_other(self) -> None:
         admin = config("wrangler.admin.jsonc")
