@@ -451,6 +451,17 @@ SDK's immediate disconnect behavior.
 
 Cleanup reports fixed end reasons for the deadline, inactivity, a goodbye,
 provider failure or a participant that did not return. A previously recorded
-platform closure reason wins. Provider exceptions and conversation contents
+platform closure reason wins.
+
+A person who left is reported as a lost connection (`device_offline`) when
+nobody closed the session for them: the grace ran out, or the room went some
+other way while they were away (LiveKit closes a room 120 seconds after its
+last person left, and reports `ROOM_CLOSED`). When the room was deleted while
+they were away (`ROOM_DELETED`, before the grace ran out), someone ended the
+session: the page's «Terminar» leaves the room and then has its server delete
+it, and the tutor's report, which the platform keeps as the first close, is
+`child_ended`. This holds while only the page's end and the tutor's own close
+delete rooms. A close by anything else should record its reason with the
+platform before it deletes the room. Provider exceptions and conversation contents
 are never included in these status messages. Tests use synthetic participants;
 no physical IoT device has been validated for the reload UI.
