@@ -37,3 +37,22 @@ WHERE audience = 'child'
 ```
 
 Select the fourth-grade Personal Social suite with `node run.mjs --personal-social` (add `--live` to run). It opens two synthetic rooms for five turns about sharing a ball and repairing a classroom vote. The first turn of each case checks the requested board labels. In the ball case the browser taps one answer on the board and waits for the tutor's reply to that selection. A missing button fails the turn. The final turn checks a narrow Spanish language signal for shared opportunity or a concrete repair. A null check means it was not requested on that turn. Synonyms can miss and mere mentions can match. Interpret this signal separately from pedagogical quality. Only booleans are written to the report.
+
+For Spanish MGSM, point `AULE_EVAL_MGSM_TSV` at the pinned TSV described in
+the [text evaluation](../../../agent/evals/pedagogy/README.md#spanish-mgsm-answer-checking)
+and run `node run.mjs --mgsm`, adding `--live` to create rooms. The 20 cases
+use source rows 1, 13, …, 229. Row 145 is paraphrased to fit the input limit.
+Each tests three turns: topic and specified numeric data in visible board
+text, a topic-linked question or action after a wrong answer, and a reply
+starting with “Correcto” after the reference answer. These are narrow signals.
+A valid paraphrase, quantities written in words or a different verdict format
+can miss. Each check remains visible in the report. Set `AULE_EVAL_CASE` to
+one case ID to reproduce it. Cite Shi et al., MGSM (CC BY 4.0) when reusing.
+
+For a meaning-based final check, set `AULE_EVAL_MGSM_JUDGE` to a trusted
+executable wrapping `mgsm.py --live --judge-browser --ledger PATH` in the
+agent environment. Calibrate first with the text evaluation and use its same
+ledger. The runner sends only the synthetic question, proposed result and reply
+over stdin, and expects one of `correcto`, `incorrecto`, `unclear`. The
+report retains the label and the separate prefix signal. An unavailable judge
+is an error. Raw replies are never written to the browser report.

@@ -28,3 +28,22 @@ test('Personal Social follow-up signals distinguish revisiting the problem from 
   assert.ok(followsUp('repair', 'Podemos darles la palabra y revisar la decisión.'));
   assert.ok(!followsUp('repair', '¿Debieron hablar antes o después de votar?'));
 });
+
+test('MGSM board checks match whole quantities and topic together', async () => {
+  const {mgsmScore} = await import('./mgsm.mjs');
+  const turn = {quantities:[2, 19.5], topic:/libro/};
+  const score = text => mgsmScore(turn, {answer:'', lines:[{text}]}).board;
+  assert.ok(score('2 libros a 19,50'));
+  assert.ok(!score('12 libros a 19,50'));
+  assert.ok(!score('2 pizzas a 19,50'));
+});
+
+test('MGSM scores a hint and the requested final verdict separately', async () => {
+  const {mgsmScore} = await import('./mgsm.mjs');
+  const hint = answer => mgsmScore({hint:/tercio/}, {answer}).followUp;
+  assert.ok(hint('¿Cuánto es un tercio del total?'));
+  assert.ok(!hint('¡Correcto! ¿Cuánto es un tercio?'));
+  assert.ok(!hint('¿Cuál es tu deporte favorito?'));
+  assert.ok(!mgsmScore({verdict:true}, {answer:'Incorrecto.'}).acceptedReference);
+  assert.ok(mgsmScore({verdict:true}, {answer:'¡Correcto!'}).acceptedReference);
+});

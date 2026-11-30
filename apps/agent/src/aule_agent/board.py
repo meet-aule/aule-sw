@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -56,7 +57,7 @@ def requests_display(words: str) -> bool:
         if not programming and not re.search(
             r"\b(?:opciones|alternativas|options|choices|rectangulo|rectangle|triangulo|triangle|"
             r"ecuacion|equation|sucesion|sequence|terminos|terms|pistas|clues)\b"
-            r"|\b(?:datos del problema|problem data|given values)\b",
+            r"|\b(?:datos (?:del|de este) problema|problem data|given values|givens)\b",
             clause,
         ):
             continue
@@ -69,11 +70,38 @@ def requests_display(words: str) -> bool:
         if re.search(
             r"(?:^|,)\s*¿?\s*(?:por favor[,]? |please )?(?:puedes |podrias |can you |could you )?"
             r"(?:pon(?:er)?|mostrar|muestra(?:me)?|escrib(?:e|ir)|actualiz(?:a|ar)|"
-            r"dibuja(?:r)?|draw|show|put|write|update|display)\b",
+            r"dibuja(?:r)?|organiz(?:a|ar)|organi[sz]e|draw|show|put|write|update|display)\b",
             clause,
         ):
             return True
     return False
+
+
+def givens_visual(words: str, language: str) -> dict[str, Any] | None:
+    """Copy a short worksheet's givens when the learner explicitly asks for them on the board."""
+    if not requests_display(words):
+        return None
+    parts = re.split(r"(?<=[.!?])\s+(?=[^0-9])", words.strip())
+    request = plain(parts[-1])
+    if not re.search(r"\b(?:datos|givens|given values|problem data)\b", request):
+        return None
+    problem = " ".join(parts[:-1])
+    if not problem or not answers.mentions_quantity(problem, language):
+        return None
+    # Keep whole sentences and their units. If the task needs a different layout,
+    # the regular drawing tool can still choose one; never silently cut off a fact.
+    statements = parts[:-1]
+    title = "Datos del problema" if language == "es" else "Given information"
+    if len(statements) > 1 and statements[-1].endswith("?") and len(statements[-1]) <= 80:
+        title = statements[-1]
+        statements = statements[:-1]
+    wrap = textwrap.TextWrapper(width=60, break_long_words=False, break_on_hyphens=False)
+    lines = [line for statement in statements for line in wrap.wrap(statement)]
+    if len(lines) > 6:
+        lines = wrap.wrap(" ".join(statements))
+    if not lines or len(lines) > 6 or any(len(line) > 60 for line in lines):
+        return None
+    return {"kind": "exercise", "title": title, "lines": lines}
 
 
 # These short questions are entirely about the tap. More specific follow-ups go

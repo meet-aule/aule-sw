@@ -35,7 +35,7 @@ from .logs import keep_personal_fields_out
 from .observability import Observability
 from .pace import Pace, PrimaryPace, says_tired
 from .platform import HOMEWORK_CAPABILITY, Platform, platform_session
-from .providers import build_llm, build_stt, build_tts
+from .providers import build_homework_llm, build_llm, build_stt, build_tts
 from .reconnect import ReconnectGrace
 from .replies import reply
 from .safety import Audience, Gates, audience_of, build_gates, check_at_start
@@ -502,6 +502,15 @@ async def entrypoint(ctx: JobContext) -> None:
                 return '{"unsupported":true}'
             raise
 
+    homework_model = None
+    if platform and not platform.scripted:
+        homework_model = build_homework_llm()
+        homework_model.on("metrics_collected", usage.add)
+        if observer is not None:
+            homework_model.on("metrics_collected", observer.llm_metrics)
+            homework_model.on("error", observer.llm_error)
+        ctx.add_shutdown_callback(homework_model.aclose)
+
     tutor = Tutor(
         language=language,
         gates=gates,
@@ -518,6 +527,7 @@ async def entrypoint(ctx: JobContext) -> None:
         checker=platform if platform and not platform.scripted else None,
         engine=platform if platform and platform.scripted else None,
         reader=reader,
+        homework_model=homework_model,
         # The platform offers the breaks of a session, unless the engine runs
         # it and has breaks of its own.
         breaks=bool(platform and not platform.scripted),

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { writeFile } from 'node:fs/promises';
@@ -6,9 +6,17 @@ import { chromium } from 'playwright-core';
 import { readTurn } from './observe.mjs';
 import { personalSocial, plain, followsUp } from './personal-social.mjs';
 import { cases, matches } from './cases.mjs';
+import { mgsmCases, mgsmScore } from './mgsm.mjs';
 
+const mgsm = process.argv.includes('--mgsm');
 const personal = process.argv.includes('--personal-social');
-const queue = personal ? personalSocial : cases;
+if (mgsm && personal) throw Error('Choose a single suite');
+let suite = cases;
+if (personal) suite = personalSocial;
+if (mgsm) suite = mgsmCases(process.env.AULE_EVAL_MGSM_TSV);
+const caseId = process.env.AULE_EVAL_CASE;
+const queue = caseId ? suite.filter(testCase => testCase.id === caseId) : suite;
+if (!queue.length) throw Error('Unknown case ID');
 if (!process.argv.includes('--live')) {
   console.log('Dry run. Cases:', queue.map(c => c.id).join(', '));
   process.exit(0);
@@ -25,7 +33,23 @@ async function broker(action, id) {
   const { stdout } = await execute(command, [...args, action, ...(id ? [id] : [])], { timeout: 30000 });
   if (action === 'create') return JSON.parse(stdout);
 }
-async function observe(page, turn) {
+async function judgeReference(prompt, reply) {
+  const child = spawn(env.AULE_EVAL_MGSM_JUDGE, [], {stdio:['pipe','pipe','ignore'], timeout:45000});
+  let output = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+  const result = new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.stdin.on('error', reject);
+    child.on('close', code => {
+      const verdict = output.trim();
+      if (code === 0 && ['correcto', 'incorrecto', 'unclear'].includes(verdict)) resolve(verdict);
+      else reject(Error('MGSM judge unavailable'));
+    });
+  });
+  child.stdin.end(JSON.stringify({prompt, reply}));
+  return result;
+}
+async function observe(page, turn, problem) {
   if (turn.tap) {
     const option = page.locator('#board-drawing').getByRole('button', {name:turn.tap, exact:true});
     try {
@@ -39,6 +63,7 @@ async function observe(page, turn) {
     await page.locator('#type-send').click();
   }
   const until = Date.now() + 35000;
+  let criteria = {};
   let reply = false;
   let board = false;
   let sawBoardText = false;
@@ -49,21 +74,32 @@ async function observe(page, turn) {
     const state = await page.evaluate(readTurn, turn.tap ?? turn.prompt);
     reply ||= state.reply;
     sawBoardText ||= state.lines.length > 0 || state.options.length > 0;
-    if (personal) {
+    if (state.answer !== lastAnswer) {
+      lastAnswer = state.answer;
+      changedAt = Date.now();
+    }
+    const settled = reply && Date.now() - changedAt >= 3500;
+    if (mgsm) {
+      criteria = mgsmScore(turn, state);
+      // The meaning-based judge can read any settled final reply, including a paraphrase.
+      const readyToJudge = turn.verdict && env.AULE_EVAL_MGSM_JUDGE;
+      if (settled && (readyToJudge || Object.values(criteria).every(Boolean))) break;
+    } else if (personal) {
       const visible = plain([...state.lines.map(line => line.text), ...state.options].join(' ')).replace(/\s+/g, ' ');
       board = turn.labels ? turn.labels.every(label => visible.includes(plain(label))) : null;
       followUp = turn.followUp ? followsUp(turn.followUp, state.answer) : null;
-      if (state.answer !== lastAnswer) {
-        lastAnswer = state.answer;
-        changedAt = Date.now();
-      }
-      if (reply && board !== false && followUp !== false && Date.now() - changedAt >= 3500) break;
+      if (settled && board !== false && followUp !== false) break;
     } else {
       board = matches(state.lines, turn);
       if (reply && board) break;
     }
     await page.waitForTimeout(500);
   } while (Date.now() < until);
+  if (mgsm && turn.verdict && env.AULE_EVAL_MGSM_JUDGE && lastAnswer) {
+    const decision = await judgeReference(problem + ' ' + turn.prompt, lastAnswer);
+    return {reply, requestedPrefix:criteria.acceptedReference, decision, acceptedReference:decision === 'correcto'};
+  }
+  if (mgsm) return {reply, ...criteria};
   if (turn.tap) return {reply, tapped:true, board, sawBoardText, followUp};
   return personal ? {reply, board, sawBoardText, followUp} : {reply, board, sawBoardText};
 }
@@ -101,8 +137,14 @@ try {
       await page.waitForFunction(() => document.querySelector('#tutor')?.dataset.state === 'listening', null, {timeout:60000});
       await page.waitForTimeout(1200);
       stage = 'turn';
-      for (const turn of fixture.turns) result.turns.push(await observe(page, turn));
-      result.status = result.turns.every(t => t.reply && t.board !== false && t.followUp !== false) ? 'pass' : 'fail';
+      const problem = fixture.turns[0].prompt;
+      for (const turn of fixture.turns) {
+        result.turns.push(await observe(page, turn, problem));
+      }
+      const passed = result.turns.every(turn =>
+        turn.reply && turn.board !== false && turn.followUp !== false && turn.acceptedReference !== false
+      );
+      result.status = passed ? 'pass' : 'fail';
     } catch { result.failedStage = stage; }
     finally {
       if (room) {

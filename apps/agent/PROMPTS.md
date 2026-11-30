@@ -107,3 +107,14 @@ physical-safety question, thresholds and safety gates are unchanged.
 Passing delivery tests proves which instructions were sent. Real-model synthetic
 evaluations are still needed to measure obedience, language, correct tool use and
 mathematics. Neither proves learning gains or correctness for every child.
+
+### Checking the student's own arithmetic word problem
+
+After both input checks, an explicit final numeric answer can trigger the homework verifier.
+It receives the question and language. The student's proposed answer stays with the tutor.
+The verifier returns a calculation, a numerical cross-check and a first-step hint.
+The platform evaluates the expression using exact rational arithmetic. Disagreement between
+the calculation and cross-check leaves the result unresolved. The tutor asks for clarification.
+Before a rejection, the tutor requests a fresh reading of the original problem and checks that
+both readings give exactly the same value. A disagreement asks the student to clarify the problem.
+This check gives no practice credit and is suppressed during diagnostic probes and scripted lessons.

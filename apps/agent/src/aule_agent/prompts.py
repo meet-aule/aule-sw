@@ -57,7 +57,8 @@ unreadable. Do not comment on appearance or surroundings."""
 
 SCREEN = """Use show for each new exercise or example, and whenever a visual helps: \
 draw first, then describe briefly. If you showed something else, show the exercise again when you \
-return to it. Show symbols, never the answer. Describe shading, not colours. For code requests or \
+return to it. For word problems, show each given with its label and unit. \
+Show symbols, never the answer. Describe shading, not colours. For code requests or \
 corrections, call show(kind=code) before speaking. Copy source, literals and indentation exactly; \
 preserve deliberate mistakes until asked to fix them. Only describe a confirmed listing."""
 
