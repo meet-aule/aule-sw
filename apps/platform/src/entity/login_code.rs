@@ -14,6 +14,9 @@ pub struct Model {
     pub attempts: i32,
     pub sent_count: i32,
     pub window_started_at: DateTimeUtc,
+    /// Who asked for the pending code, when the service that passed the
+    /// request on named its client (`signin::client_of`): a hash, in hex.
+    pub client: Option<String>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

@@ -542,8 +542,10 @@ pub async fn sign_in(
         )
     };
     txn.execute_raw(update).await?;
-    let token =
-        open_session(&txn, found.try_get("", "guardian_id")?, 0, TEAM_SESSION_HOURS, Some(id)).await?;
+    let guardian_id: Uuid = found.try_get("", "guardian_id")?;
+    let token = open_session(&txn, guardian_id, 0, TEAM_SESSION_HOURS, Some(id)).await?;
+    // With the session, as for a code: the team is told of every one that opens.
+    crate::alerts::console_opened(&txn, guardian_id, true).await?;
     txn.commit().await?;
     tracing::info!(by = %who, "a team member signed in with a passkey");
     Ok(Json(json!({ "token": token, "expires_in_hours": TEAM_SESSION_HOURS, "email": email })))

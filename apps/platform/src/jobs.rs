@@ -85,6 +85,7 @@ async fn run(state: &AppState, kind: &str, payload: &Value) -> Result<(), String
         }
         REVIEW_SESSION => sessions::review_session(state, session_id()?).await,
         PLAN_AHEAD => sessions::plan_ahead(state, session_id()?).await,
+        crate::alerts::CONSOLE_OPENED => crate::alerts::tell_console_opened(state, payload).await,
         crate::billing::RECONCILE => crate::billing::reconcile(state, payload).await,
         crate::billing::ORDER_NOTICE => {
             crate::billing::send_order_notice(

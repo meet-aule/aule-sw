@@ -61,6 +61,18 @@ there (`plans::hold`); left out, nothing changes:
 A device's session is held to both. The counts and the new session's row are one
 step under one lock, so requests at once cannot all take the last place.
 
+Whatever the settings, a child is in one session at a time
+(`plans::one_at_a_time`): a new session for a child who still has one open is
+answered `409` with the code `session_open`. That is the whole rule, and the
+family's follows from it: every open session is one child's, so a family holds
+no more places than it has children, whatever its day's number allows. Open
+means what it means for a place: not ended, and not past its own length and
+the 5 minutes its room's token outlives it, so a session that got stuck keeps
+no child out. A guardian ends an open one with `POST /v1/sessions/{id}/end`.
+The operator's token is never refused, and its own sessions with a child's
+profile (`audience: operator`) are not the child's. A device is held like a
+family.
+
 Three kinds of caller use `Authorization: Bearer ...`:
 
 - the **operator**, with `AULE_ADMIN_TOKEN`, for running the server;
@@ -116,7 +128,29 @@ nobody names their own client. A named client gets 30 codes an hour, whatever
 the addresses; one more is answered `429` with the code `too_many_requests`,
 before the address's own count, so it uses up nobody's hour. The count is kept
 in memory, by a hash of the name, and starts again when the platform restarts.
-Without the header a request is limited by its address alone, as before.
+Without the header a request is limited by its address alone, as before: 5 an
+hour, each code replacing the one before.
+
+Named, a client cannot keep a family's code from it, though it knows the
+address (`signin::send_code`):
+
+- its requests for an address are its own: 5 an hour for each address, counted
+  in memory with the client's total. Past them nothing is sent;
+- an address is still mailed only so often: 15 codes an hour from named
+  clients all together, three clients' worth, so the family's own five go out
+  after one stranger has spent its five, and after a second has;
+- a code that is still good, neither expired nor burned by five wrong tries,
+  is replaced only for the client it was sent for (`login_codes.client`, a
+  hash of the name). Another client asking for that address is sent nothing:
+  the code in the mailbox goes on working, so the address's owner, asking
+  again from a second device, signs in with that one, and a stranger can
+  neither replace it nor have the address mailed again.
+
+The answer is the same `204` in every one of these cases, so it says nothing
+about an address. Migration 0034 adds the nullable `login_codes.client`; to go
+back past it, with the platform and the worker stopped, `alter table
+login_codes drop column client` and `delete from _sqlx_migrations where version
+= 34` in one transaction.
 
 Every way of signing in also takes an optional `source`: the code of the link
 a family came from, which the playground passes on from `?src=` on its page. A
@@ -229,10 +263,30 @@ required is the owner's decision, to be made in `signin::team_start` and
 `team_verify`; a member who lost every device would then need the operator to
 delete their rows in `team_passkeys`.
 
+So the code alone has to hold. The team's code is twelve characters of
+`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, the alphabet a device's code uses, with no
+look-alikes (no `0`, `1`, `I` or `O`): 32^12, about 1.2 x 10^18 codes. The
+limits are the ones a family's code has, five tries a code and five codes an
+hour for an address, which let an address be guessed at 219,000 times a year:
+against six digits that is one chance in five in a year, against twelve of
+these characters about one in 5 x 10^12. It is mailed in groups of four
+(`K7QF-2MXP-9RTA`) and taken in either case, with or without the hyphens, or
+with spaces; what is not twelve characters of the alphabet is the same `403`
+and costs the pending code no try. A family's code is unchanged: six digits.
+
+Whenever a session of the console is opened, by a code or by a passkey, every
+address in `AULE_ADMIN_EMAILS` is mailed one fixed line: who, when (in the
+configured local time) and how (`alerts::console_opened`), under a subject
+that names nobody. The member who signed in gets it too, and is the one to
+know it was not them. The mail is a job queued in the transaction that opens
+the session, so it goes out even if the platform stops right after and the
+sign-in does not wait for the mail server; the job keeps the member's id, not
+their address. It is tried again while no mail at all could be sent.
+
 | Route | What it does |
 |---|---|
-| `POST /v1/auth/team/start` | `{email}`: a six-digit code for the team's console, mailed only to an address in `AULE_ADMIN_EMAILS` that has a guardian account. Every address gets the same `204`. These codes are kept apart from a family's, so asking for one leaves nothing a family's sign-in can read or use up: they have their own five an hour |
-| `POST /v1/auth/team/verify` | `{email, code}`: `{token, expires_in_hours: 12}` for the code `team/start` mailed, a session of 12 hours instead of a family's 30 days. It never makes an account; anything else, a wrong or used code included, is the same `403`, and five wrong tries burn the code |
+| `POST /v1/auth/team/start` | `{email}`: a code for the team's console, twelve letters and digits (above), mailed only to an address in `AULE_ADMIN_EMAILS` that has a guardian account. Every address gets the same `204`. These codes are kept apart from a family's, so asking for one leaves nothing a family's sign-in can read or use up: they have their own five an hour |
+| `POST /v1/auth/team/verify` | `{email, code}`: `{token, expires_in_hours: 12}` for the code `team/start` mailed, a session of 12 hours instead of a family's 30 days. It never makes an account; anything else, a wrong or used code included, is the same `403`, and five wrong tries burn the code. The team is mailed that the session was opened |
 | `POST /v1/auth/team/passkey/options` | What the browser needs to sign in with a passkey, `{ceremony, options: {publicKey}}`, for `PublicKeyCredential.parseRequestOptionsFromJSON`: the same for everyone, with an empty allow list (the browser's picker shows whose passkeys they are), user verification required, and no forced autofill |
 | `POST /v1/auth/team/passkey/verify` | `{ceremony, credential}`, with `credential` as the browser's `credential.toJSON()` (16 KiB at most): `{token, expires_in_hours: 12, email}`, the session a code opens, for the team member whose passkey signed, and their address for the console's own check. Anything else is the same `403`: an unknown, used or expired ceremony, a ceremony the browser says ran in a frame of another site, a passkey nobody has, a user handle that is not its owner's, an owner no longer on the team, or one the library refuses (user verification, origin, RP id, signature, a change of backup eligibility, or a counter that did not go up, which also deletes the passkey) |
 | `POST /v1/admin/passkeys/options` | What the browser needs to create a passkey for the caller, `{ceremony, options: {publicKey}}`, for `PublicKeyCredential.parseCreationOptionsFromJSON`: discoverable, with user verification, attestation `none`, and the caller's own passkeys excluded. The ceremony is bound to this session, which must have been opened in the last 15 minutes (`409` otherwise: sign in again); a session has one at a time, and a new one replaces it. The user handle is random, the same for all of a member's passkeys, never their guardian id; the name shown is their address. `400` at 10 passkeys |

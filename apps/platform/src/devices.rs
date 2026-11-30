@@ -42,7 +42,8 @@ use crate::{events, sessions};
 
 const CLAIM_MINUTES: i32 = 10;
 /// No look-alike characters: the code is read from a small screen and typed.
-const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/// The team's sign-in code uses it too (`signin::team_code`).
+pub(crate) const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH: usize = 6;
 /// Wrong codes one guardian may type in an hour.
 const MAX_WRONG_CODES: u32 = 10;

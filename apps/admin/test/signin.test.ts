@@ -10,6 +10,7 @@ import {
   CEREMONY_COOKIE,
   CLEARED_CEREMONY,
   CODE,
+  MAILED_CODE,
   EDGE_SECRET,
   FakePlatform,
   GET_OPTIONS,
@@ -101,8 +102,9 @@ test("a malformed address or code is a 400, and a stranger's code a 403 with no 
     for (const email of ["", "ana", "ana@example", "an a@example.org", 42]) {
       assert.deepEqual(await answer(await write(base, "/api/signin/start", { email })), [400, { error: "bad_email" }], String(email));
     }
-    for (const [email, code] of [[TEAM, "12345"], [TEAM, "1234567"], [TEAM, "12a456"], ["ana", CODE], [TEAM, 123456]]) {
-      assert.deepEqual(await answer(await write(base, "/api/signin/verify", { email, code })), [400, { error: "bad_request" }]);
+    // Not a team's code: a family's six digits, one short, one long, a look-alike, other signs, a number.
+    for (const [email, code] of [[TEAM, "123456"], [TEAM, "K7QF2MXP9RT"], [TEAM, "K7QF2MXP9RTAB"], [TEAM, "K7QF-2MXP-9RT0"], [TEAM, "K7QF_2MXP_9RTA"], [TEAM, "K".repeat(65)], ["ana", CODE], [TEAM, 123456]]) {
+      assert.deepEqual(await answer(await write(base, "/api/signin/verify", { email, code })), [400, { error: "bad_request" }], String(code));
     }
     platform.heard.length = 0;
     const began = performance.now();
@@ -174,7 +176,8 @@ test("signed in, the cookie is the console's own, never the platform's token", a
   try {
     platform.heard.length = 0;
     platform.tokens.clear();
-    const response = await verify(base, TEAM, CODE);
+    // As the mail groups it, in small letters, with a space after: the platform is sent the code it keeps.
+    const response = await verify(base, TEAM, `${MAILED_CODE.toLowerCase()} `);
     assert.equal(response.status, 200);
     const text = await response.text();
     assert.equal(text, JSON.stringify({ signed_in: true }));

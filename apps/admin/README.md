@@ -226,6 +226,20 @@ image never hands it one (`test/image.test.ts`).
   a family's (`apps/platform`, «Aule's team»): asking for one leaves nothing that
   the family sign-in on the playground can read or use up, so no family-facing
   request can tell a team address by it.
+- **A code that is not guessed.** Twelve letters and digits with no look-alikes
+  (no `0`, `1`, `I` or `O`), mailed in groups of four: `K7QF-2MXP-9RTA`. The
+  platform says why that length (`apps/platform`, «Aule's team»). The page's
+  box takes it typed or pasted, in either case, with the hyphens, with spaces
+  or with neither, and the page and the console both bring it to the twelve
+  characters the platform keeps (`teamCode`). Anything else is not a team's
+  code: the page says so without asking, the console answers `400`, and
+  neither counts as a wrong try. The box has no keyboard of digits and is
+  longer than the code, so a code pasted with a space is not cut; what the
+  code looks like is said above the box, where a phone's keyboard does not
+  cover it.
+- **The team is told.** Each session opened here, by a code or by a passkey, is
+  mailed by the platform to every address of the team in one line: who, when
+  and how.
 - **The same answer for every failure.** A wrong, used or expired code, an
   address that is not the team's, a team address with no account, a person the
   platform does not count as the team, and a platform that fails: all are

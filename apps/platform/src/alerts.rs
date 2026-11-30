@@ -1,5 +1,7 @@
 //! What the team is told by mail: that a safeguarding flag was recorded in a
-//! child's session, so that a person looks at it the same day.
+//! child's session, so that a person looks at it the same day, and that a
+//! session of its console was opened (`console_opened`), so that a way in
+//! nobody on the team took does not go unseen.
 //!
 //! A guardian is told of some flags by a notice (`notices`), and of a child
 //! telling that someone harms them not at all, because the guardian may be
@@ -13,14 +15,15 @@
 //! a session and kind of flag, however many flags there were and however often
 //! an event is delivered.
 
-use chrono::{DateTime, FixedOffset, Offset, Utc};
+use chrono::{DateTime, FixedOffset, Offset, SecondsFormat, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
-use serde_json::Value;
+use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::{child, family, guardian, team_alert};
+use crate::error::{ApiError, ApiResult};
 use crate::events::SAFETY_FLAGGED;
 use crate::notices;
 use crate::state::AppState;
@@ -185,10 +188,85 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     Ok(())
 }
 
+// --- a session of the team's console ---------------------------------------
+
+/// The job that mails the team about a console session that was opened.
+pub const CONSOLE_OPENED: &str = "console_opened";
+
+/// The same words for every one: who it was is in the mail, not in what a
+/// locked phone shows.
+const CONSOLE_SUBJECT: &str = "Aule [CONSOLE]: a session of the team's console was opened";
+
+/// Queues the mail that tells the team a session of its console was opened,
+/// with a code or with a passkey, in the transaction that opens it: the mail
+/// goes out even if the platform stops right after, and signing in does not
+/// wait for the mail server. The job keeps the member's id, not their address.
+pub async fn console_opened(
+    db: &impl ConnectionTrait,
+    guardian_id: Uuid,
+    passkey: bool,
+) -> Result<(), DbErr> {
+    let at = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+    crate::jobs::enqueue(
+        db,
+        CONSOLE_OPENED,
+        &json!({ "guardian_id": guardian_id, "passkey": passkey, "at": at }),
+    )
+    .await
+}
+
+/// The one line the team is mailed: who, when, and how.
+fn console_line(who: &str, at: DateTime<FixedOffset>, passkey: bool) -> String {
+    format!(
+        "{who} opened a session of the team's console on {when}, with {how}.",
+        when = at.format("%Y-%m-%d at %H:%M (UTC%:z)"),
+        how = if passkey { "a passkey" } else { "a code mailed to that address" },
+    )
+}
+
+/// The job: mails every address of the team (`AULE_ADMIN_EMAILS`) that line,
+/// the member who signed in included, who is the one to know it was not them.
+/// Tried again later when no mail could be sent at all.
+pub async fn tell_console_opened(state: &AppState, payload: &Value) -> ApiResult<()> {
+    let guardian_id = payload["guardian_id"]
+        .as_str()
+        .and_then(|id| id.parse::<Uuid>().ok())
+        .ok_or_else(|| ApiError::Internal(format!("{CONSOLE_OPENED} needs guardian_id")))?;
+    let offset =
+        FixedOffset::east_opt(state.config.timezone_offset_minutes * 60).unwrap_or_else(|| Utc.fix());
+    let at = payload["at"].as_str().and_then(|at| DateTime::parse_from_rfc3339(at).ok());
+    let at = at.map_or_else(Utc::now, |at| at.with_timezone(&Utc)).with_timezone(&offset);
+    let who: Option<String> = guardian::Entity::find_by_id(guardian_id)
+        .select_only()
+        .column(guardian::Column::Email)
+        .into_tuple()
+        .one(&state.db)
+        .await?;
+    // Their account was erased between the sign-in and now: still told.
+    let who = who.unwrap_or_else(|| "Someone whose account has been erased since".to_string());
+    let text = console_line(&who, at, payload["passkey"] == true);
+
+    let team = &state.config.admin_emails;
+    let Some(mailer) = state.mailer.as_ref().filter(|_| !team.is_empty()) else {
+        tracing::error!("a console session was opened and nobody on the team could be mailed");
+        return Ok(());
+    };
+    let mut sent = false;
+    for to in team {
+        match mailer.send(to, CONSOLE_SUBJECT, &text).await {
+            Ok(()) => sent = true,
+            Err(error) => tracing::warn!(%error, "a mail about an opened console session was not sent"),
+        }
+    }
+    if sent {
+        Ok(())
+    } else {
+        Err(ApiError::Internal("no mail about an opened console session was sent".into()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn flag(categories: &[&str]) -> Value {
@@ -249,6 +327,21 @@ mod tests {
         assert!(distress.contains("Flag: self_harm (the child may be thinking of hurting themselves)"));
         assert!(distress.contains("The family was told with a notice in the app"));
         assert!(!distress.contains("was not told"));
+    }
+
+    #[test]
+    fn the_team_is_told_who_opened_a_console_session_when_and_how_in_one_line() {
+        let at = DateTime::parse_from_rfc3339("2026-11-30T19:05:09Z").unwrap();
+        let at = at.with_timezone(&FixedOffset::west_opt(5 * 3600).unwrap());
+        assert_eq!(
+            console_line("ana@example.org", at, false),
+            "ana@example.org opened a session of the team's console on 2026-11-30 at 14:05 (UTC-05:00), with a code mailed to that address."
+        );
+        let passkey = console_line("ana@example.org", at, true);
+        assert!(passkey.ends_with(", with a passkey."), "{passkey}");
+        assert!(!passkey.contains('\n'));
+        // Who it was is not in what a locked phone shows.
+        assert!(CONSOLE_SUBJECT.starts_with("Aule [CONSOLE]") && !CONSOLE_SUBJECT.contains('@'));
     }
 
     #[test]

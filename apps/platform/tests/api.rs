@@ -2546,7 +2546,7 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
         app.call(Method::POST, "/v1/auth/verify", None, Some(json!({ "email": email, "code": code })))
     };
     let mails = || app.mail.sent.lock().unwrap().clone();
-    let code_of = |mail: &(String, String, String)| mail.1[..6].to_string();
+    let code_of = |mail: &(String, String, String)| mail.1.split_whitespace().next().unwrap().to_string();
 
     // A team address with no account yet is sent nothing, and nothing is kept.
     assert_eq!(team_start("team@example.org").await.0, StatusCode::NO_CONTENT);
@@ -2569,6 +2569,11 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
     assert_eq!(mail.0, "team@example.org");
     assert!(mail.1.contains("panel del equipo"), "{}", mail.1);
     let code = code_of(&mail);
+    // Twelve characters with no look-alikes, mailed in groups of four: not a
+    // family's six digits.
+    let shape: Vec<usize> = code.split('-').map(str::len).collect();
+    assert_eq!(shape, [4, 4, 4], "{code}");
+    assert!(code.chars().all(|c| c == '-' || "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(c)), "{code}");
     assert_eq!(app.count("select count(*) from login_codes where email = 'team@example.org'").await, 0);
     assert_eq!(
         family_verify("team@example.org", &code).await.0,
@@ -2577,8 +2582,9 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
     );
     assert_eq!(team_verify("ana@example.org", &code).await.0, StatusCode::FORBIDDEN, "nor anyone else's");
 
-    // The right code opens a session of 12 hours that reaches the team's routes, once.
-    let (status, body) = team_verify("team@example.org", &code).await;
+    // The right code opens a session of 12 hours that reaches the team's routes, once,
+    // typed as it is mailed or in small letters without the hyphens.
+    let (status, body) = team_verify("team@example.org", &code.replace('-', "").to_lowercase()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["expires_in_hours"], 12);
     let token = body["token"].as_str().unwrap().to_string();
@@ -2607,10 +2613,18 @@ async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
     assert_eq!(mails().len(), before + 6, "the family's own code was sent");
     let family_code = code_of(mails().last().unwrap());
 
+    // What is not shaped like a team's code is no guess at one: it costs the code no try.
+    for odd in ["123456", "", "K7QF-2MXP-9RT0", "K7QF-2MXP-9RTAB"] {
+        assert_eq!(team_verify("team@example.org", odd).await.0, StatusCode::FORBIDDEN, "{odd}");
+    }
+    assert_eq!(
+        app.count("select attempts::bigint from login_codes where email = 'team team@example.org'").await,
+        0
+    );
     // Five wrong tries burn the team's code, and leave the family's as it was.
-    let wrong = if team_code == "000000" { "111111" } else { "000000" };
+    let wrong = format!("{}{}", if team_code.starts_with('A') { 'B' } else { 'A' }, &team_code[1..]);
     for _ in 0..5 {
-        assert_eq!(team_verify("team@example.org", wrong).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(team_verify("team@example.org", &wrong).await.0, StatusCode::FORBIDDEN);
     }
     assert_eq!(team_verify("team@example.org", &team_code).await.0, StatusCode::FORBIDDEN);
     assert_eq!(family_verify("team@example.org", &family_code).await.0, StatusCode::OK);
@@ -2625,12 +2639,79 @@ async fn team_token(app: &App, email: &str) -> String {
     let (status, _) =
         app.call(Method::POST, "/v1/auth/team/start", None, Some(json!({ "email": email }))).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let code = app.mail.sent.lock().unwrap().last().unwrap().1[..6].to_string();
+    // The code is the first word of the mail's subject.
+    let subject = app.mail.sent.lock().unwrap().last().unwrap().1.clone();
+    let code = subject.split_whitespace().next().unwrap();
     let (status, body) = app
         .call(Method::POST, "/v1/auth/team/verify", None, Some(json!({ "email": email, "code": code })))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["token"].as_str().unwrap().to_string()
+}
+
+/// The team is mailed one line whenever a session of its console is opened,
+/// by a code or by a passkey: every address of the team, who, when and how.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_team_is_mailed_whenever_a_console_session_is_opened(pool: PgPool) {
+    let app = team_app(pool, &["team@example.org", "otra@example.org"]);
+    let mailed = || app.mail.sent.lock().unwrap().len();
+    // What the team was mailed since `from`: to whom, and the one line.
+    let told = |from: usize| -> Vec<(String, String)> {
+        let sent = app.mail.sent.lock().unwrap();
+        sent[from..]
+            .iter()
+            .inspect(|mail| assert_eq!(mail.1, "Aule [CONSOLE]: a session of the team's console was opened"))
+            .map(|mail| (mail.0.clone(), mail.2.clone()))
+            .collect()
+    };
+
+    // A family's sign-in, a team member's own included, tells nobody.
+    app.sign_in("team@example.org", "Equipo").await;
+    assert!(!jobs::work_once(&app.state).await.unwrap());
+
+    // By code: both addresses of the team are told, the member who signed in too.
+    let team = team_token(&app, "team@example.org").await;
+    let before = mailed();
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the mail about the session");
+    assert!(!jobs::work_once(&app.state).await.unwrap(), "once");
+    let lines = told(before);
+    assert_eq!(
+        lines.iter().map(|(to, _)| to.as_str()).collect::<Vec<_>>(),
+        ["team@example.org", "otra@example.org"]
+    );
+    for (_, line) in &lines {
+        assert!(line.starts_with("team@example.org opened a session of the team's console on 20"), "{line}");
+        assert!(line.ends_with("(UTC-05:00), with a code mailed to that address."), "{line}");
+        assert_eq!(line.lines().count(), 1, "{line}");
+    }
+
+    // By passkey: the same line, with how.
+    let mut laptop = Authenticator::synced();
+    assert_eq!(add_passkey(&app, &team, &mut laptop, "Laptop").await.0, StatusCode::CREATED);
+    let (status, signed) = passkey_sign_in(&app, &mut laptop).await;
+    assert_eq!(status, StatusCode::OK, "{signed}");
+    let before = mailed();
+    assert!(jobs::work_once(&app.state).await.unwrap(), "the mail about the session");
+    let lines = told(before);
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|(_, line)| line.starts_with("team@example.org opened")
+        && line.ends_with("(UTC-05:00), with a passkey.")));
+
+    // A wrong code opens nothing, and nobody is told of it.
+    app.call(Method::POST, "/v1/auth/team/start", None, Some(json!({ "email": "team@example.org" }))).await;
+    let wrong = json!({ "email": "team@example.org", "code": "AAAA-AAAA-AAAA" });
+    assert_eq!(
+        app.call(Method::POST, "/v1/auth/team/verify", None, Some(wrong)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert!(!jobs::work_once(&app.state).await.unwrap());
+    // What waits to be mailed names the member by id, never by address.
+    let kept: Vec<Value> = sqlx::query_scalar("select payload from jobs where kind = 'console_opened'")
+        .fetch_all(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(kept.iter().all(|payload| !payload.to_string().contains('@')), "{kept:?}");
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -4670,15 +4751,16 @@ async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one
 
     // A session that ended within two minutes does not count.
     assert_eq!(start().await.0, StatusCode::CREATED);
-    set("update sessions set started_at = now() - interval '5 minutes', ended_at = now() - interval '4 minutes'")
-        .await
-        .unwrap();
+    set("update sessions set status = 'ended', started_at = now() - interval '5 minutes',
+                             ended_at = now() - interval '4 minutes'")
+    .await
+    .unwrap();
     assert_eq!(plan().await.1["left"], 1);
 
     // One that lasted uses the day, and starts the seven days. It starts now so
     // it stays in today's Lima day even when the test runs just after midnight.
     assert_eq!(start().await.0, StatusCode::CREATED);
-    set("update sessions set started_at = now(), ended_at = now() + interval '20 minutes'
+    set("update sessions set status = 'ended', started_at = now(), ended_at = now() + interval '20 minutes'
          where started_at is null")
     .await
     .unwrap();
@@ -4787,7 +4869,7 @@ async fn free_access_allows_used_and_expired_trials_without_staff_privileges(poo
             app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body.clone())).await.0,
             StatusCode::CREATED
         );
-        sqlx::query("update sessions set started_at = now() - interval '20 minutes', ended_at = now() where started_at is null")
+        sqlx::query("update sessions set status = 'ended', started_at = now() - interval '20 minutes', ended_at = now() where started_at is null")
             .execute(&app.state.pool).await.unwrap();
     }
     let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&ana), None).await;
@@ -4845,6 +4927,79 @@ async fn start_child_session(app: &App, guardian: &str, child: &str) -> (StatusC
     .await
 }
 
+/// Another child in the family of the signed-in guardian, with consent for voice.
+async fn sibling(app: &App, guardian: &str) -> String {
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(guardian), None).await;
+    let child = app.child_of(me["family_id"].as_str().unwrap()).await;
+    app.consent(&child, "voice", true).await;
+    child
+}
+
+/// Every child's session that is still open ends, as when the family leaves it.
+async fn children_leave(app: &App) {
+    sqlx::query("update sessions set status = 'ended', ended_at = now() where audience = 'child' and status <> 'ended'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_child_is_in_one_session_at_a_time_so_a_family_holds_no_more_than_it_has_children(pool: PgPool) {
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).free_access = true;
+    app.router = http::router(app.state.clone());
+    let (ana, mateo) = family_ready(&app, "ana@example.org").await;
+    let lucia = sibling(&app, &ana).await;
+    let open = "select count(*) from sessions where status <> 'ended' and audience = 'child'";
+
+    // A second session for a child who has one open is refused, by its own name.
+    let (status, first) = start_child_session(&app, &ana, &mateo).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, refused) = start_child_session(&app, &ana, &mateo).await;
+    assert_eq!(
+        (status, refused["error"]["code"].as_str()),
+        (StatusCode::CONFLICT, Some("session_open")),
+        "{refused}"
+    );
+    assert_eq!(app.count(open).await, 1, "a refused session leaves no row");
+    // The sibling has their own, and with it the family has as many as it has children.
+    assert_eq!(start_child_session(&app, &ana, &lucia).await.0, StatusCode::CREATED);
+    for child in [&mateo, &lucia] {
+        assert_eq!(start_child_session(&app, &ana, child).await.0, StatusCode::CONFLICT);
+    }
+    assert_eq!(app.count(open).await, 2);
+
+    // Asked twice at once for one child, one opens.
+    let (luis, pablo) = family_ready(&app, "luis@example.org").await;
+    let (one, two) =
+        tokio::join!(start_child_session(&app, &luis, &pablo), start_child_session(&app, &luis, &pablo));
+    let mut statuses = [one.0.as_u16(), two.0.as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [201, 409]);
+
+    // The operator is never refused, and its own sessions with a child's
+    // profile are not the child's: the family still starts one.
+    app.session(&mateo).await;
+    let (rosa, inti) = family_ready(&app, "rosa@example.org").await;
+    app.session(&inti).await;
+    assert_eq!(start_child_session(&app, &rosa, &inti).await.0, StatusCode::CREATED);
+
+    // Ended by the guardian, the child's place is theirs to take again.
+    let end = format!("/v1/sessions/{}/end", first["session_id"].as_str().unwrap());
+    assert_eq!(app.call(Method::POST, &end, Some(&ana), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CONFLICT);
+    // One still open past its own length and the grace of its room's token
+    // got stuck: it keeps no child out.
+    sqlx::query("update sessions set created_at = now() - interval '2 hours' where status <> 'ended'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    for child in [&mateo, &lucia] {
+        assert_eq!(start_child_session(&app, &ana, child).await.0, StatusCode::CREATED);
+    }
+}
+
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
     let mut app = app(pool);
@@ -4853,11 +5008,13 @@ async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
     config.max_open_sessions = Some(2);
     app.router = http::router(app.state.clone());
     let (ana, child) = family_ready(&app, "ana@example.org").await;
+    // A child holds one place, so the family's second is its other child's.
+    let other = sibling(&app, &ana).await;
 
     // The operator's sessions take a place like any other.
     app.session(&child).await;
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
-    let (status, refused) = start_child_session(&app, &ana, &child).await;
+    let (status, refused) = start_child_session(&app, &ana, &other).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(refused["error"]["code"], "service_full");
     assert_eq!(app.count("select count(*) from sessions").await, 2, "a refused session leaves no row");
@@ -4867,7 +5024,7 @@ async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
         .uri("/v1/sessions")
         .header("Authorization", format!("Bearer {ana}"))
         .header("Content-Type", "application/json")
-        .body(Body::from(json!({ "child_id": child, "audience": "child" }).to_string()))
+        .body(Body::from(json!({ "child_id": other, "audience": "child" }).to_string()))
         .unwrap();
     let response = app.router.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -4881,15 +5038,16 @@ async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
         .execute(&app.state.pool)
         .await
         .unwrap();
-    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
-    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(start_child_session(&app, &ana, &other).await.0, StatusCode::CREATED);
+    let (luis, his_child) = family_ready(&app, "luis@example.org").await;
+    assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::SERVICE_UNAVAILABLE);
     // One open past its own length and the grace of its room's token is
     // stuck, not running: it holds no place.
     sqlx::query("update sessions set created_at = now() - interval '2 hours' where status <> 'ended'")
         .execute(&app.state.pool)
         .await
         .unwrap();
-    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::CREATED);
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -4935,6 +5093,7 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
     // Every session the family opens counts, started or not.
     for _ in 0..3 {
         assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+        children_leave(&app).await;
     }
     let (status, refused) = start_child_session(&app, &ana, &child).await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
@@ -4956,6 +5115,7 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
         .unwrap();
     for _ in 0..3 {
         assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+        children_leave(&app).await;
     }
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::PAYMENT_REQUIRED);
 
@@ -4963,6 +5123,7 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
     Arc::make_mut(&mut app.state.config).admin_emails = vec!["ana@example.org".into()];
     app.router = http::router(app.state.clone());
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
     // ...and without free access the plans decide alone, as before.
     let config = Arc::make_mut(&mut app.state.config);
     config.admin_emails = Vec::new();
@@ -5031,6 +5192,115 @@ async fn a_client_the_operator_names_gets_only_so_many_codes_an_hour(pool: PgPoo
     let sent = mailed();
     assert_eq!(ask_code(&app, "nueva9@example.org", &malformed).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(mailed(), sent);
+}
+
+/// A stranger who knows a family's address cannot keep its code from it:
+/// named by the service in front, a client spends its own share of the
+/// address's codes and does not replace a code another client is waiting to
+/// type. Every answer is the same 204.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_stranger_cannot_use_up_a_familys_codes_or_replace_the_one_it_waits_for(pool: PgPool) {
+    let app = app(pool);
+    let operator = format!("Bearer {ADMIN}");
+    let named = |client: &'static str| vec![("Authorization", operator.as_str()), ("X-Aule-Client", client)];
+    let (family, stranger, second, third) =
+        (named("family"), named("stranger"), named("second"), named("third"));
+    let mailed = || app.mail.sent.lock().unwrap().len();
+    // Asks for a code, which is answered the same whatever happens, and says how many mails went out.
+    let ask = async |email: &str, headers: &[(&str, &str)]| -> usize {
+        let before = mailed();
+        let (status, body) = ask_code(&app, email, headers).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{email}: {body}");
+        mailed() - before
+    };
+    let last_code = || app.mail.sent.lock().unwrap().last().unwrap().1[..6].to_string();
+    let verify = |email: &'static str, code: String| {
+        let body = json!({ "email": email, "code": code, "name": "Familia" });
+        app.call(Method::POST, "/v1/auth/verify", None, Some(body))
+    };
+    // The pending code's ten minutes pass.
+    let expire = || async {
+        sqlx::query("update login_codes set expires_at = now() - interval '1 second'")
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    };
+
+    // The family asks and is mailed its code. The stranger asks for the same
+    // address again and again: nothing is mailed, and the family's code stands.
+    assert_eq!(ask("ana@example.org", &family[..]).await, 1);
+    let code = last_code();
+    for _ in 0..7 {
+        assert_eq!(ask("ana@example.org", &stranger[..]).await, 0);
+    }
+    assert_eq!(verify("ana@example.org", code).await.0, StatusCode::OK);
+
+    // The family's own client asks again and gets a new code in place of its own.
+    assert_eq!(ask("ines@example.org", &family[..]).await, 1);
+    let first = last_code();
+    assert_eq!(ask("ines@example.org", &family[..]).await, 1);
+    let again = last_code();
+    if first != again {
+        assert_eq!(verify("ines@example.org", first).await.0, StatusCode::FORBIDDEN, "the one before");
+    }
+    assert_eq!(verify("ines@example.org", again).await.0, StatusCode::OK);
+
+    // The stranger asked first: the family, asking from its own client, is
+    // mailed nothing more, and the code already in its mailbox is the one that works.
+    assert_eq!(ask("luis@example.org", &stranger[..]).await, 1);
+    let in_the_mailbox = last_code();
+    assert_eq!(ask("luis@example.org", &family[..]).await, 0);
+    assert_eq!(verify("luis@example.org", in_the_mailbox).await.0, StatusCode::OK);
+
+    // A client has five an hour for an address, and they are its own: when
+    // the stranger's are spent and its code has run out, the family is mailed.
+    for _ in 0..5 {
+        assert_eq!(ask("rosa@example.org", &stranger[..]).await, 1);
+    }
+    assert_eq!(ask("rosa@example.org", &stranger[..]).await, 0, "its sixth for this address");
+    assert_eq!(ask("rosa@example.org", &family[..]).await, 0, "the stranger's code is still good");
+    expire().await;
+    assert_eq!(ask("rosa@example.org", &family[..]).await, 1);
+    // An address is still mailed only so often, whoever asks: fifteen an hour
+    // from named clients. Two more strangers reach it, and then nobody is mailed.
+    for _ in 0..5 {
+        expire().await;
+        assert_eq!(ask("rosa@example.org", &second[..]).await, 1);
+    }
+    for sent in [1, 1, 1, 1, 0] {
+        expire().await;
+        assert_eq!(ask("rosa@example.org", &third[..]).await, sent);
+    }
+    expire().await;
+    assert_eq!(ask("rosa@example.org", &family[..]).await, 0, "the address's fifteen");
+    assert_eq!(
+        app.count("select sent_count::bigint from login_codes where email = 'rosa@example.org'").await,
+        15
+    );
+
+    // A code burned by wrong tries is no longer good: another client may ask for a new one.
+    assert_eq!(ask("inti@example.org", &family[..]).await, 1);
+    let good = last_code();
+    let wrong = if good == "000000" { "111111" } else { "000000" };
+    for _ in 0..5 {
+        assert_eq!(verify("inti@example.org", wrong.to_string()).await.0, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(verify("inti@example.org", good).await.0, StatusCode::FORBIDDEN, "burned");
+    assert_eq!(ask("inti@example.org", &second[..]).await, 1);
+    assert_eq!(verify("inti@example.org", last_code()).await.0, StatusCode::OK);
+
+    // With no client named, as before: each request replaces the code, five an hour for the address.
+    assert_eq!(ask("nina@example.org", &family[..]).await, 1);
+    for _ in 0..4 {
+        assert_eq!(ask("nina@example.org", &[]).await, 1);
+    }
+    assert_eq!(ask("nina@example.org", &[]).await, 0, "the address's five");
+    // A code nobody in particular asked for is not a named client's to replace while it is good...
+    assert_eq!(ask("nina@example.org", &family[..]).await, 0);
+    // ...and once it has run out the family is mailed, past the five.
+    expire().await;
+    assert_eq!(ask("nina@example.org", &family[..]).await, 1);
+    assert_eq!(verify("nina@example.org", last_code()).await.0, StatusCode::OK);
 }
 
 /// A family that signed up `days` ago, with one guardian, and the link it came by.
