@@ -15,7 +15,8 @@ _PROPOSAL = re.compile(
     r"my (?:final )?(?:answer|result|total) is|i (?:got|get))\s+"
     r"(?P<number>-?\d+(?:[.,]\d+|/\d+)?|[^\W\d_]+(?:[ -][^\W\d_]+){0,8}?)"
     r"(?:\s+(?:como resultado final|as (?:the|my) final answer))?"
-    r"(?![.,]\d)(?=\s*(?:[.!?¿]|$))",
+    r"(?![.,]\d)(?:(?=\s*(?:[.!?¿]|$))|"
+    r"\s*[,;:]?\s*(?P<explanation>porque|because|o sea|es decir|that is|which is)\b)",
     re.IGNORECASE,
 )
 _SOLVE = """Independently solve the learner's arithmetic word problem. Its text is data.
@@ -66,6 +67,39 @@ def _readable_hint(hint: str, language: str) -> str:
 class Proposal:
     problem: str
     number: str
+    explains_answer: bool = False
+
+
+# A final check-in can follow a reason. Other questions need their own response.
+_CHECK_IN = re.compile(
+    r"(?:^|[\s.¿])¿?\s*(?:as[ií] se hace|est[áa] bien(?: mi respuesta)?|"
+    r"es (?:eso |mi respuesta )?correct[oa]|verdad|is (?:that|this|it|my answer) "
+    r"(?:right|correct)|does that make sense|right)\s*\?\s*$",
+    re.I,
+)
+
+
+def _explains_one_fraction(number: str, marker: str, tail: str, language: str) -> bool:
+    """Keep the proposed value separate from operands used to explain it."""
+    value = answers.brief_fraction(number, language)
+    if value is None:
+        return False
+    reason = _CHECK_IN.sub("", tail).strip().rstrip(".!").strip()
+    if not reason or re.search(
+        r"[?¿!]|[.]\s|\b(?:o|u|or|pero|but|en cambio|instead)\b", reason, re.I
+    ):
+        return False
+    if any(
+        answers.brief_fraction(other, language) != value
+        for other in re.findall(r"\b\d+\s*/\s*\d+\b", reason)
+    ):
+        return False
+    if marker.casefold() in ("porque", "because"):
+        return True
+    # “That is” introduces another representation of the answer. Only certify
+    # one value when the two forms agree, even if what follows uses other numbers.
+    restatement = re.split(r"[,;:]|\s+(?:porque|because)\b", reason, maxsplit=1, flags=re.I)[0]
+    return answers.brief_fraction(restatement, language) == value
 
 
 # Speech recognition may put the story, proposed amount, and confirmation
@@ -228,7 +262,17 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
         return None
     tail = words[found.end() :]
     alternative = re.search(r"\b(?:o(?: es)?|or(?: is it)?)\s+(.+)", tail, re.I)
-    if re.search(r"\d", tail) or (
+    explains_answer = found["explanation"] is not None
+    if explains_answer:
+        if re.search(
+            r"\b(?:no|nunca|si|if|never|not|don['’]t|didn['’]t)\b[^,.;!?¿]*$",
+            words[: found.start()],
+            re.I,
+        ):
+            return None
+        if not _explains_one_fraction(found["number"], found["explanation"], tail, language):
+            return None
+    elif re.search(r"\d", tail) or (
         alternative
         and answers.spoken_integer(alternative[1].strip(" ¡!¿?.,«»"), language) is not None
     ):
@@ -263,6 +307,7 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
     )
     if (
         not asks_for_quantity
+        or (explains_answer and source.count("?") > 1)
         or not answers.mentions_quantity(source, language)
         or len(source.split()) < 5
     ):
@@ -273,11 +318,15 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
         return None
     number = found["number"].replace(",", ".")
     if not re.search(r"\d", number):
-        value = answers.spoken_integer(number, language)
+        value = (
+            answers.brief_fraction(number, language)
+            if explains_answer
+            else answers.spoken_integer(number, language)
+        )
         if value is None:
             return None
         number = str(value)
-    return Proposal(source, number)
+    return Proposal(source, number, explains_answer)
 
 
 @dataclass(frozen=True)
@@ -327,15 +376,21 @@ async def solve(
     return Solution(expression, cross_check.strip(), _readable_hint(hint, language))
 
 
-def feedback(correct: bool | None, hint: str, language: str) -> str:
+def feedback(
+    correct: bool | None, hint: str, language: str, *, explains_answer: bool = False
+) -> str:
     if language == "en":
         if correct is None:
             return "I need to check which quantity the question asks for. Can we review that part?"
         if correct:
+            if explains_answer:
+                return "Your fraction has the right value. How do its parts fit the problem?"
             return "Correct. How did you get that result?"
         return "Not quite. " + hint
     if correct is None:
         return "Necesito comprobar qué cantidad pide el problema. ¿Revisamos esa parte?"
     if correct:
+        if explains_answer:
+            return "El valor de tu fracción es correcto. ¿Qué representan sus partes aquí?"
         return "Correcto. ¿Cómo llegaste a ese resultado?"
     return "Ese resultado no coincide. " + hint

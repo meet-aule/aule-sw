@@ -286,3 +286,110 @@ def test_a_confirmation_does_not_turn_a_previous_guess_into_a_given_for_the_next
 def test_two_counts_of_different_things_do_not_establish_a_remainder():
     words = "Tengo nueve años y canté tres canciones. Creo que me quedan seis años. ¿Está bien?"
     assert math.proposal(words, []) is None
+
+
+@pytest.mark.parametrize(
+    "language,problem,claim,number",
+    [
+        (
+            "es",
+            "Hay 8 fichas verdes, 8 azules y 4 rojas. ¿Qué fracción de todas son rojas?",
+            "Me salió 4/16, o sea un cuarto: puse abajo las 8 verdes más las 8 azules. "
+            "¿Así se hace?",
+            "4/16",
+        ),
+        (
+            "en",
+            "There are 6 oaks, 5 elms and 4 pines. What fraction of the trees are oaks?",
+            "My answer is 6/15 because I added 6, 5 and 4 to get the total. Is that right?",
+            "6/15",
+        ),
+        (
+            "en",
+            "There are 9 red beads and 15 blue beads. What fraction are red?",
+            "I got 9/24, that is three eighths. Is that correct?",
+            "9/24",
+        ),
+    ],
+)
+def test_explained_fraction_excludes_all_of_the_learners_work_from_the_solver(
+    language, problem, claim, number
+):
+    assert math.proposal(claim, [problem], language) == math.Proposal(problem, number, True)
+    retry = "Mi respuesta es 1/5." if language == "es" else "My answer is 1/5."
+    assert math.proposal(retry, [problem, claim], language) == math.Proposal(problem, "1/5")
+
+
+@pytest.mark.parametrize(
+    "language,claim",
+    [
+        ("es", "Me salió 4/16, o sea un tercio: sumé las otras dos filas."),
+        ("es", "Me salió 4/16, o sea un cuarto o un quinto."),
+        ("es", "Me salió 4/16 porque sumé 8 y 8. Mi respuesta es 3/4."),
+        ("en", "I got 3/4 because I counted 3. How many were absent?"),
+        ("en", "I got 3/4 because I counted 3 or 4."),
+        ("en", "My answer is 1/0 because there are no tickets left."),
+        ("en", "My answer is 1/4 because I simplified it to 1/2."),
+        ("en", "I don't think my answer is 1/4 because I only counted one group."),
+        ("es", "No me salió 1/4, porque conté los dos grupos."),
+        ("es", "Si me salió 1/4, porque conté dos grupos, ¿así se hace?"),
+    ],
+)
+def test_conflicting_or_undefined_explained_fractions_stay_with_the_tutor(language, claim):
+    assert math.proposal(claim, [QUESTION], language) is None
+
+
+def test_a_fraction_cannot_answer_two_different_questions():
+    question = "Hay 6 rojas y 9 azules. ¿Qué fracción son rojas? ¿Qué fracción son azules?"
+    assert math.proposal("Me salió 2/5 porque conté 6.", [question]) is None
+
+
+@pytest.mark.parametrize(
+    "language,words",
+    [
+        ("en", "I got one quarter because I counted the groups."),
+        ("es", "Me salió un cuarto porque conté todos los grupos."),
+    ],
+)
+def test_spoken_explained_fractions_use_the_same_verified_value(language, words):
+    question = "There are two jars with 4 and 12 beads. What fraction are in the first jar?"
+    assert math.proposal(words, [question], language) == math.Proposal(question, "1/4", True)
+
+
+async def test_normal_turn_checks_the_fraction_in_an_explanation_before_giving_feedback(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from livekit.agents import ModelSettings
+    from test_tutor import ALLOW, ScriptedGates, Session, hear
+
+    from aule_agent.tutor import Tutor
+
+    question = "There are 4 red, 10 blue and 6 green buttons. What fraction is red?"
+    checker = MagicMock(exercise=None)
+    checker.verify_homework = AsyncMock(side_effect=[False, True, True])
+    solve = AsyncMock(return_value=math.Solution("4/(4+10+6)", "1/5", "Which colors count?"))
+    monkeypatch.setattr(math, "solve", solve)
+    gates = ScriptedGates(ALLOW, ALLOW, ALLOW, ALLOW)
+    tutor = Tutor(language="en", gates=gates, checker=checker, homework_model=MagicMock())
+    chat = tutor.chat_ctx.copy()
+    chat.add_message(role="user", content=question)
+    await tutor.update_chat_ctx(chat)
+    for words, expected in [
+        ("I got 4/16 because I counted 10 plus 6.", "Not quite."),
+        ("My answer is 4/20, which is one fifth.", "Your fraction has the right value."),
+    ]:
+        assert await hear(tutor, Session(), words)
+        chat = tutor.chat_ctx.copy()
+        chat.add_message(role="user", content=words)
+        await tutor.update_chat_ctx(chat)
+        said = "".join([part async for part in tutor.llm_node(chat, [], ModelSettings())])
+        assert said.startswith(expected)
+        assert gates.spoken_texts[-1] == said
+    assert all(call.args[1] == question for call in solve.await_args_list)
+    assert [call.args[-1] for call in checker.verify_homework.await_args_list] == [
+        "4/16",
+        "1/5",
+        "4/20",
+    ]

@@ -147,6 +147,10 @@ async def test_every_applicable_block_reaches_the_provider_after_every_update(
                 assert sent == tutor.instructions == tutor._instructions_now()
                 assert sent.count(INSTRUCTIONS) == 1
                 assert "AI tutor" in sent
+                assert "Check their claim before agreeing." in sent
+                assert "Keep the same whole when testing a part against a fraction of it." in sent
+                assert "Distinguish what was observed from what the clues suggest" in sent
+                assert "answer about the new one first using its givens" in sent
                 assert (
                     "Never seek secrecy or exclusivity, or pressure them to stay or return." in sent
                 )
