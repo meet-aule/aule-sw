@@ -105,7 +105,8 @@ durations only (`usage`, `timing`): what the model, the hearing and the voice us
 how long the tutor took to answer (`reply_ms`, from the end of speech the voice
 detector heard) and, with the talk button, each stage of a turn from the moment the
 page's `end_turn` arrives: the commit, the last final transcript (below zero when it
-came before the release), the input gates, the model's first chunk and first
+came before the release; never with a hearing that writes it only when the commit
+asks, where it is how long that took), the input gates, the model's first chunk and first
 sentence, the output gate, the voice's first audio and the tutor's first audio
 (`first_audio_ms`), each at p50 and p90. A release whose commit took no words is no
 turn and is not timed, and neither is a wait longer than 30 seconds. A final
@@ -472,7 +473,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | Variable | Meaning |
 |---|---|
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The LiveKit server |
-| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. |
+| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. `assemblyai` hears with `assemblyai-stt-3-7-realtime-agent` in manual turns: its own turn detection is off, and a turn's final transcript comes when LiveKit asks for it, at the release of the talk button (the commit waits for it: about a tenth of a second, 0.8 seconds at most) or when the voice detector ends the turn with the microphone open. In Spanish it is told which words to expect, the numbers to twenty and the parts of a fraction (`providers.key_terms`); in English, which was not measured, none. It gets the child's audio and nothing of what the tutor says. Production hears with `deepgram`; see [Checking a hearing](#checking-a-hearing) before changing it. |
 | `AULE_TTS` | `cartesia`, `elevenlabs`, `inworld` or `openai` |
 | `ANTHROPIC_API_KEY` | The language model is Claude |
 | `ASSEMBLYAI_API_KEY`, `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY`, `ELEVEN_API_KEY`, `INWORLD_API_KEY`, `OPENAI_API_KEY` | Only for the providers chosen above |
@@ -490,6 +491,20 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `AULE_NOTES_AFTER_HISTORY` | `1` puts the supervisor's guidance and the engine's rules for talk, and the output-language rule after them, after the conversation, as a system message (`claude-sonnet-5-5` only), so a change of them leaves the cached conversation readable. Default: at the end of the system prompt, as before. Check in a live session that the tutor never talks about them first (#56) |
 
 The worker refuses to start if a setting is missing and says which. Without both gate keys it starts, warns, and accepts operator sessions only. Once it runs, it asks each configured gate's provider whether it answers and says in its log which one does not and why: a refused key names the setting to check, never its value. A gate with a key always runs: there is no setting to turn it off. Before using a provider with children, check that its terms allow minors' data with zero retention.
+
+### Checking a hearing
+
+`evals/hearing/check.py` plays synthetic clips of short answers (a number, a fraction, one word) through the hearing `AULE_STT` names, on the path a released talk button takes: `providers.build_stt`, LiveKit's session, the worker's `start_turn` and `end_turn`, and the tutor's own `stt_node`, with no model, voice, gate or platform. For each clip it prints what the turn was committed with, whether that is what was said as the agent reads numbers, and how long after `end_turn` the commit was done. With `--live` it calls the hearing's provider, which costs a little: it is run by hand, never in CI, with synthetic audio only, since what is heard is printed. The tests run it with stand-in hearings.
+
+```bash
+# Prints what would be run. No calls, no key needed.
+uv run python evals/hearing/check.py clips.json.gz --stt assemblyai
+
+# Calls the provider: its key in the environment.
+uv run python evals/hearing/check.py clips.json.gz --stt assemblyai --live
+```
+
+The confidence a hearing gives its final transcripts is counted for each session (`stt_confidence_mean`, and `stt_low_confidence_share` for those under 0.6) and nothing the tutor does depends on it. Each provider scores itself its own way, so the two numbers do not compare between hearings.
 
 ## Develop
 
