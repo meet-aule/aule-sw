@@ -2936,8 +2936,7 @@ class Tutor(Agent):
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             async for chunk in stream:
                 chars += len(_text_of(chunk))
-                delta = getattr(chunk, "delta", None)
-                called += [call.name for call in (delta.tool_calls if delta else None) or []]
+                called += [call.name for call in _calls_of(chunk)]
                 yield chunk
         if not chars and not called and self._drew:
             # The model put its words in the steps that drew, which are not
