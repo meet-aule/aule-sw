@@ -39,6 +39,29 @@ older store keeps working; anything that is not a date is a 400. It is kept
 with the order, in `buyer.offer.terms_version`, next to `terms_accepted`: the
 Terms promise the buyer a record of the version they accepted.
 
+A device order's buyer may carry `tipoDocumento`: the identity document the
+receipt names. A boleta takes `DNI`, `CE` (carné de extranjería) or
+`PASAPORTE`; a factura takes `RUC`. `documento` must then fit the type:
+
+| `tipoDocumento` | Receipt | `documento` | SUNAT catalogue 06 code |
+|---|---|---|---|
+| `DNI` | boleta | 8 digits | 1 |
+| `CE` | boleta | 1 to 12 letters (A–Z) and digits | 4 |
+| `PASAPORTE` | boleta | 1 to 12 letters (A–Z) and digits | 7 |
+| `RUC` | factura | 11 digits | 6 |
+
+The lengths are SUNAT's for a receipt's buyer: DNI numeric 8 fixed, RUC
+numeric 11 fixed, carné de extranjería and pasaporte alphanumeric up to 12,
+variable ("Programa de Envío de Información - PEI", División Normativa de
+Servicios, SUNAT: <https://cpe.sunat.gob.pe/sites/default/files/inline-files/pei%201.pdf>,
+fields "Tipo de documento de identidad del cliente" and "Número de documento
+de identidad del cliente"). SUNAT gives no fewest characters for the variable
+ones. Without `tipoDocumento`, as an older store sends it, the rule is the one
+from before: 8 digits for a boleta, 11 for a factura, and nothing is added to
+the order. Anything else is a 400. The type is kept with the order in
+`buyer.tipoDocumento`; the paid-order email names it with its SUNAT code, and
+the console's order list shows it (a DNI or a RUC for an order without one).
+
 Staff session: `GET /v1/admin/orders`, shown at the console's `/orders` page.
 It contains adult delivery and requested tax-receipt details. A paid-order email
 also goes to `AULE_ORDERS_EMAIL`. SUNAT tax receipts and shipping remain the

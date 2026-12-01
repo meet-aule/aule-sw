@@ -31,7 +31,7 @@ pub const RECONCILE: &str = "reconcile_payment";
 pub const RECEIPT: &str = "payment_receipt";
 pub const ORDER_NOTICE: &str = "paid_order_notice";
 /// What a device order keeps of its buyer, in the order the team's notice lists it.
-const BUYER_FIELDS: [&str; 12] = [
+const BUYER_FIELDS: [&str; 13] = [
     "nombres",
     "apellidos",
     "email",
@@ -42,9 +42,79 @@ const BUYER_FIELDS: [&str; 12] = [
     "departamento",
     "referencia",
     "comprobante",
+    "tipoDocumento",
     "documento",
     "razonSocial",
 ];
+
+/// An identity document a receipt may name: the store's code for it, SUNAT's
+/// code in its catalogue 06, its name, the receipt it goes on, the fewest and
+/// the most characters, and whether letters are allowed. The lengths are
+/// SUNAT's for a receipt's buyer: DNI numeric 8 fixed, RUC numeric 11 fixed,
+/// carné de extranjería and pasaporte alphanumeric up to 12, variable
+/// (cpe.sunat.gob.pe, Programa de Envío de Información, tipo de documento de
+/// identidad del cliente). SUNAT gives no fewest for the variable ones.
+struct Document {
+    code: &'static str,
+    sunat: &'static str,
+    name: &'static str,
+    receipt: &'static str,
+    fewest: usize,
+    most: usize,
+    letters: bool,
+}
+const DOCUMENTS: [Document; 4] = [
+    Document { code: "DNI", sunat: "1", name: "DNI", receipt: "boleta", fewest: 8, most: 8, letters: false },
+    Document {
+        code: "CE",
+        sunat: "4",
+        name: "Carné de extranjería",
+        receipt: "boleta",
+        fewest: 1,
+        most: 12,
+        letters: true,
+    },
+    Document {
+        code: "PASAPORTE",
+        sunat: "7",
+        name: "Pasaporte",
+        receipt: "boleta",
+        fewest: 1,
+        most: 12,
+        letters: true,
+    },
+    Document {
+        code: "RUC",
+        sunat: "6",
+        name: "RUC",
+        receipt: "factura",
+        fewest: 11,
+        most: 11,
+        letters: false,
+    },
+];
+/// The buyer's document type. A store from before the choice sends none:
+/// then a boleta's document is a DNI and a factura's a RUC, as they always were.
+fn document(buyer: &Value) -> Option<&'static Document> {
+    let code = match &buyer["tipoDocumento"] {
+        Value::Null => match buyer["comprobante"].as_str() {
+            Some("boleta") => "DNI",
+            Some("factura") => "RUC",
+            _ => return None,
+        },
+        value => value.as_str()?,
+    };
+    DOCUMENTS.iter().find(|document| document.code == code)
+}
+/// Whether the buyer's document type fits the receipt and its number fits the type.
+fn valid_document(buyer: &Value) -> bool {
+    let number = buyer["documento"].as_str().unwrap_or_default();
+    document(buyer).is_some_and(|document| {
+        buyer["comprobante"].as_str() == Some(document.receipt)
+            && (document.fewest..=document.most).contains(&number.len())
+            && number.bytes().all(|b| b.is_ascii_digit() || (document.letters && b.is_ascii_alphabetic()))
+    })
+}
 
 fn configured(state: &AppState) -> ApiResult<(&Payments, &dyn Gateway)> {
     match (&state.config.payments, &state.payments) {
@@ -717,7 +787,7 @@ fn buyer_email(buyer: &Value) -> ApiResult<String> {
         ("distrito", 2, 100),
         ("provincia", 2, 100),
         ("departamento", 2, 100),
-        ("documento", 8, 11),
+        ("documento", 1, 12),
         ("comprobante", 6, 7),
     ] {
         let value = buyer[key].as_str().unwrap_or_default();
@@ -731,7 +801,6 @@ fn buyer_email(buyer: &Value) -> ApiResult<String> {
         }
     }
     let email = crate::signin::normalized_email(buyer["email"].as_str().unwrap_or_default())?;
-    let doc = buyer["documento"].as_str().unwrap_or_default();
     if buyer["comprobante"] == "factura" && buyer["razonSocial"].as_str().unwrap_or_default().trim().len() < 2
     {
         return Err(ApiError::bad_request("company name is required"));
@@ -743,9 +812,7 @@ fn buyer_email(buyer: &Value) -> ApiResult<String> {
     ) {
         return Err(ApiError::bad_request("delivery is available only in Lima Metropolitana and Callao"));
     }
-    if !doc.bytes().all(|v| v.is_ascii_digit())
-        || !matches!((buyer["comprobante"].as_str(), doc.len()), (Some("boleta"), 8) | (Some("factura"), 11))
-    {
+    if !valid_document(buyer) {
         return Err(ApiError::bad_request("invalid document"));
     }
     Ok(email)
@@ -998,6 +1065,15 @@ pub async fn send_order_notice(state: &AppState, id: &str) -> ApiResult<()> {
         if let Some(value) = order.buyer[key].as_str() {
             body.push_str(&format!("{key}: {value}\n"));
         }
+    }
+    // What the receipt's form asks for, named as SUNAT names it.
+    if let Some(document) = document(&order.buyer) {
+        body.push_str(&format!(
+            "Receipt document: {} (SUNAT catalogue 06, code {}) {}\n",
+            document.name,
+            document.sunat,
+            order.buyer["documento"].as_str().unwrap_or_default()
+        ));
     }
     body.push_str("\nConfirm approval in the team panel before dispatch. Issue the requested tax receipt through the company's invoicing process.\n");
     mailer

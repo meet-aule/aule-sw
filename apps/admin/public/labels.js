@@ -29,6 +29,17 @@ export const LANGUAGES = { es: "español", en: "inglés" };
 /** The speech recognition providers, by their own names (the platform's hearing::PROVIDERS). */
 export const HEARINGS = { deepgram: "Deepgram", assemblyai: "AssemblyAI", openai: "OpenAI" };
 
+/** The identity documents a receipt may name, with SUNAT's code in its catalogue 06 (the platform's billing::DOCUMENTS). */
+export const DOCUMENTS = { DNI: "DNI (1)", CE: "Carné de extranjería (4)", PASAPORTE: "Pasaporte (7)", RUC: "RUC (6)" };
+/**
+ * The buyer's kind of identity paper. An order from before the choice names
+ * none: a boleta then always named a DNI, and a factura a RUC.
+ */
+export function documentType(buyer) {
+  const code = buyer?.tipoDocumento ?? { boleta: "DNI", factura: "RUC" }[buyer?.comprobante];
+  return label(DOCUMENTS, code);
+}
+
 /**
  * The choice that is no choice: the provider the server is set to, named when
  * the platform says which it is, since it is where the family's voice goes.
