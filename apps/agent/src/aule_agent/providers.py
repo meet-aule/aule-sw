@@ -359,8 +359,8 @@ def session_hearing(
     given and the worker has that provider's key. Anything else is heard
     through the worker's own setting, whose key was checked when the worker
     started, and the log says so, with a provider's name and never what the
-    dispatch said: no session fails, and none is heard by a provider nobody
-    chose, for what a dispatch says.
+    dispatch said. So a dispatch can neither fail a session nor send a
+    child's voice to a provider nobody chose.
     """
     env = os.environ if env is None else env
     try:
