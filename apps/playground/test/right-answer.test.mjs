@@ -33,7 +33,9 @@ test("the page reads the contract's message: an id and nothing else", () => {
   // The page's own reading is the contract's: the same fields, the same id.
   assert.deepEqual(schema.required, ["id"]);
   assert.equal(schema.additionalProperties, false);
-  assert.deepEqual(Object.keys(schema.properties), ["id"]);
+  assert.deepEqual(Object.keys(schema.properties), ["id", "light"]);
+  assert.equal(rightAnswerOf({ id: "right_4f1c0b9a7d2e", light: true }), "right_4f1c0b9a7d2e");
+  assert.equal(rightAnswerOf({ id: "right_4f1c0b9a7d2e", light: false }), null);
   const id = new RegExp(schema.properties.id.pattern);
   for (const value of ["right_4f1c0b9a7d2e", "a".repeat(8), "A-b_9".repeat(12), "x".repeat(64)]) {
     assert.ok(id.test(value));
@@ -187,7 +189,7 @@ function page({ sounds = audio() } = {}) {
     `let room = { canPlaybackAudio: true, registerTextStreamHandler: (topic, handler) => { handlers[topic] = handler; } };
     let connectionLost = false, talking = false, closingTurn = false;
     ${notes}
-    ${["synth", "wellDone", "play", "soundRight"].map(source).join("\n")}
+    ${["synth", "wellDone", "noted", "play", "soundRight"].map(source).join("\n")}
     hearRightAnswers(room, (identity) => identity === "tutor", soundRight);
     ({
       heldBack: (held) => { if (room) room.canPlaybackAudio = !held; },
@@ -278,6 +280,14 @@ test("the sound follows the tutor's message alone: never its words, a card that 
   assert.match(source("teardown"), /delete \$\("stage"\)\.dataset\.rightSounds;/);
 });
 
+test("a question that found the level, answered right, sounds smaller than a solved exercise", () => {
+  const soft = source("noted");
+  // Two of the same three notes, shorter, at half the level.
+  assert.match(soft, /\[A5, E6\]\.forEach\(\(hz, i\) =>\s*synth\(t \+ i \* 0\.07, hz, 0\.1, /);
+  assert.match(soft, /loud: 0\.06,/);
+  assert.match(source("soundRight"), /light \? play\(noted\) : play\(wellDone\)/);
+});
+
 test("the sound is the page's own synth, short and soft, and there is none for a wrong answer", () => {
   const tune = source("wellDone");
   // Three notes of the joining chime's own scale, through the same synth: no file, no other source.
@@ -290,6 +300,6 @@ test("the sound is the page's own synth, short and soft, and there is none for a
   // joining chime at its peak. A louder one is measured again before it is written here.
   assert.match(tune, /\{ wave: "triangle", loud: 0\.12, spread: 4, open: 5000, close: 1500, q: 1 \}/);
   // One sound in all: the page has no tune for a wrong answer. play(tune) is play's own definition.
-  assert.deepEqual([...app.matchAll(/\bplay\((\w+)\)/g)].map(([, name]) => name).sort(), ["goodbye", "hello", "hello", "tune", "wellDone"]);
+  assert.deepEqual([...app.matchAll(/\bplay\((\w+)\)/g)].map(([, name]) => name).sort(), ["goodbye", "hello", "hello", "noted", "tune", "wellDone"]);
   assert.doesNotMatch(app, /function (wrong|buzzer|tryAgain)\(/);
 });

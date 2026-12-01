@@ -395,7 +395,7 @@ pub async fn open_exercise(db: &DatabaseConnection, session_id: Uuid) -> Result<
         json!({
             "exercise": row.expression,
             "step": if row.probe {
-                "finding out what the student can do: no hints, no right or wrong"
+                "finding out what the student can do: no hints, and only a right answer is said"
             } else if row.brought {
                 "the student's own homework problem: hints, and right or wrong"
             } else {

@@ -1121,7 +1121,7 @@ async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_
     let (_, first) = pose("23 x 14", false).await;
     assert_eq!((first["stage"].as_str(), first["probe"].as_bool()), (Some("diagnose"), Some(true)));
     let (_, probed) = answer("322").await;
-    assert!(probed["say"].as_str().unwrap().contains("Do not say if it was right"), "{probed}");
+    assert!(probed["say"].as_str().unwrap().contains("It was right: say so"), "{probed}");
     assert_eq!(app.count("select count(*) from attempts where source = 'tutor'").await, 1);
 
     // The team sees which was whose.
