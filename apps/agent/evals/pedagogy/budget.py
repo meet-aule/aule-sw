@@ -33,7 +33,13 @@ def price(model, usage):
 
 
 def stream_usage(raw):
-    usage = {}
+    return stream_answer(raw)["usage"]
+
+
+def stream_answer(raw):
+    """The served model, stop reason and usage of a streamed answer; usage is
+    None unless the stream reached its end."""
+    usage, model, stop = {}, None, None
     complete = False
     for line in raw.splitlines():
         if not line.startswith(b"data: "):
@@ -41,12 +47,22 @@ def stream_usage(raw):
         event = json.loads(line[6:])
         if event.get("type") == "message_start":
             usage.update(event["message"]["usage"])
+            model = event["message"].get("model")
         elif event.get("type") == "message_delta":
             # Anthropic deltas report cumulative output tokens, not increments.
             usage.update(event.get("usage", {}))
+            stop = event.get("delta", {}).get("stop_reason", stop)
         elif event.get("type") == "message_stop":
             complete = True
-    return usage if complete else None
+    return dict(model=model, stop_reason=stop, usage=usage if complete else None)
+
+
+def answer(raw):
+    """The same for an answer that was not streamed."""
+    body = json.loads(raw)
+    return dict(
+        model=body.get("model"), stop_reason=body.get("stop_reason"), usage=body.get("usage")
+    )
 
 
 class Budget:
@@ -125,8 +141,10 @@ class MeteredTransport(httpx.AsyncBaseTransport):
     latency. Only Anthropic Messages is admitted. No unmetered API fallback.
     """
 
-    def __init__(self, budget, label):
+    def __init__(self, budget, label, calls=None):
         self.budget, self.label = budget, label
+        # Where each answered call is recorded, when given.
+        self.calls = calls
         self.inner = httpx.AsyncHTTPTransport(retries=0)
 
     async def handle_async_request(self, request):
@@ -148,9 +166,19 @@ class MeteredTransport(httpx.AsyncBaseTransport):
         try:
             raw = await response.aread()
             if response.status_code == 200:
-                usage = stream_usage(raw) if payload.get("stream") else json.loads(raw).get("usage")
+                served = stream_answer(raw) if payload.get("stream") else answer(raw)
+                usage = served["usage"]
                 if usage is not None:
                     self.budget.settle(key, price(model, usage), usage)
+                if self.calls is not None:
+                    self.calls.append(
+                        dict(
+                            label=self.label,
+                            requested=model,
+                            usd=price(model, usage) if usage is not None else None,
+                            **served,
+                        )
+                    )
             return httpx.Response(
                 response.status_code,
                 headers={

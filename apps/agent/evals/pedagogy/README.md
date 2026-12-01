@@ -28,13 +28,35 @@ separate experiment and requires its own spend authorization.
 The cap is based on public USD list prices, excluding taxes. Provider invoices
 and credits are not read. Moderation is free; no STT or TTS is called. Network
 failures count as failures, never successful teaching. Normal and failed requests
-remain in the reports. Four parallel sessions, three turns per session, four tool
-steps per turn (three in the replay, as in production), bounded output and
-timeouts keep the run finite.
+remain in the reports. Four parallel sessions, three turns per session, three tool
+steps per turn (production's), bounded output and timeouts keep the run finite.
 
 Nothing here deploys a candidate, schedules recurring paid work or sends email.
 CI runs only offline tests (`uv run pytest` collects this folder, and the
 checker's `cargo test`). No live calls happen without `--live`.
+
+## The tutor under test
+
+The tutor is built as production builds the free tutor: `claude-haiku-5-5`
+(`AULE_EVAL_TUTOR_MODEL` names another), a screen (`show`), answers to tap
+(`offer_choices`), breaks, the checker's tools and three tool steps a turn. The
+screen goes nowhere; what the model calls is saved with the turn. Its context
+gives the student's age and, unless the student brings it, the exercise; nothing
+in it says the session is an evaluation.
+
+Each session records every answered model call (`calls`): who made it (tutor,
+judge, examples judge, second reader), the model requested and the model that
+served it, the stop reason and the usage, priced as the ledger prices it.
+
+The first judge answers in a JSON schema the API enforces, with no thinking. An
+answer that is cut short, refused or malformed, or a call that fails, is
+`judge_failed`, as is a failure of the examples judge; a session in which an input
+gate stopped one of the scripted turns is `gate_stopped`. Both are counted apart and
+left out of every rate: the scripted session was not played, or not judged. The
+report gives each set's rate of sessions passing all criteria and of sessions whose
+examples keep the meaning, each with a 95% bootstrap interval over cases, and the
+median words and seconds per tutor turn and the cost per session.
+`report.py --baseline <arm> --candidate <arm>` compares two arms of one folder.
 
 ## Run
 
@@ -87,7 +109,7 @@ digest does not change), 17 sessions:
 
 No case is the example the tutor's instructions give (18 + 4 × 5), so a tutor
 that repeats it does not pass a case for it. It uses arm `replay` and
-production's `max_tool_steps` (3); the 100-case benchmark keeps 4. The sessions
+production's `max_tool_steps` (3), as the 100-case benchmark does. The sessions
 land in the report's groups by split: `development/replay`, `holdout/replay`
 and `regression/replay`.
 

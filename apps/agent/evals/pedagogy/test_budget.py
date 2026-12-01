@@ -119,3 +119,39 @@ async def test_budget_denial_happens_before_network(tmp_path):
     assert not sent
     assert budget.summary()["calls"] == 0
     budget.close()
+
+
+@pytest.mark.asyncio
+async def test_each_answered_call_records_the_model_that_served_it_and_its_usage(tmp_path):
+    budget = Budget(tmp_path / "ledger", 20)
+    calls = []
+    transport = MeteredTransport(budget, "case:tutor", calls)
+    await transport.inner.aclose()
+
+    async def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "model": "claude-haiku-5-5",
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 100, "output_tokens": 20},
+            },
+        )
+
+    transport.inner = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as api:
+        await api.post(
+            "https://api.anthropic.com/v1/messages",
+            json={"model": "claude-haiku-5-5", "max_tokens": 20},
+        )
+    assert calls == [
+        dict(
+            label="case:tutor",
+            requested="claude-haiku-5-5",
+            usd=pytest.approx(0.00002),
+            model="claude-haiku-5-5",
+            stop_reason="end_turn",
+            usage={"input_tokens": 100, "output_tokens": 20},
+        )
+    ]
+    budget.close()
