@@ -15,11 +15,10 @@
   // that runs there, to the platform's and the device bridge's own ports on that
   // machine (README.md, «Devices»); a socket's upgrade passes them. Neither id
   // nor the address inside the tunnel is a secret. `remote` lets `wrangler dev`
-  // use them too. Until the two services exist these ids are not ones, and
-  // wrangler refuses to deploy.
+  // use them too.
   "vpc_services": [
-    { "binding": "PLATFORM", "service_id": "REPLACE-WITH-aule-device-platform-ID", "remote": true },
-    { "binding": "BRIDGE", "service_id": "REPLACE-WITH-aule-device-bridge-ID", "remote": true }
+    { "binding": "PLATFORM", "service_id": "01a23136-542b-77c3-94a8-86f6ffc7f86c", "remote": true },
+    { "binding": "BRIDGE", "service_id": "01a23136-5c36-70d1-8e1a-fe7b7fe13468", "remote": true }
   ],
   // No line per request in Cloudflare's logs: a session's answer and the
   // socket's bearer are room tokens. Errors and uncaught exceptions are still logged.

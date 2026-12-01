@@ -154,7 +154,7 @@ wrangler vpc service create aule-device-bridge --type http \
   --tunnel-id 71bd57ee-4fff-4055-ae49-89080ac98cf1 --ipv4 127.0.0.1 --http-port 8095
 ```
 
-Each prints its id; they replace the two `REPLACE-WITH-…` ids in `wrangler.device.jsonc` (wrangler refuses to deploy until they do). Then:
+They were created on 2026-12-01; their ids are the two in `wrangler.device.jsonc` (`aule-device-platform` `01a23136-542b-77c3-94a8-86f6ffc7f86c`, `aule-device-bridge` `01a23136-5c36-70d1-8e1a-fe7b7fe13468`). Then:
 
 ```sh
 cd infra/edge
