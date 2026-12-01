@@ -6,8 +6,10 @@ this message (``contracts/right-answer/right-answer.v1.schema.json``), so the
 screen can mark the moment first: the playground plays a short sound, and the
 voice follows.
 
-Only "right" exists. Nothing is sent for a wrong answer, a hint, an answer
-nothing could check, or a question asked to find the student's level, and no
+Only "right" exists, and a question asked to find the student's level,
+answered right, is marked ``light``: the screen marks it more softly than a
+solved exercise. Nothing is sent for a wrong answer, a hint or an answer
+nothing could check, and no
 model's words send it: the platform's checker, the student's own arithmetic
 verified exactly (``claims``), the homework verifier and the session engine's
 own check do. It carries nothing of what was said: an id of its own, unique
@@ -20,6 +22,10 @@ import uuid
 TOPIC = "aule.right_answer"
 
 
-def message() -> dict[str, str]:
-    """One answer found right: a new id, and nothing else."""
-    return {"id": f"right_{uuid.uuid4().hex[:12]}"}
+def message(*, light: bool = False) -> dict[str, str | bool]:
+    """One answer found right: a new id, and ``light`` for a question that
+    found the level."""
+    found: dict[str, str | bool] = {"id": f"right_{uuid.uuid4().hex[:12]}"}
+    if light:
+        found["light"] = True
+    return found
