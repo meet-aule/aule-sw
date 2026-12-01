@@ -132,16 +132,40 @@ class Reader(Protocol):
 POSE_EXERCISE: dict[str, Any] = {
     "name": "pose_exercise",
     "description": (
-        "Register the computation you are about to ask, written as on a board: '3/4 + 1/8'; "
-        "in algebra '2x + 3 = 11', '(x + 2)(x - 3)' to expand, 'x^2 - 5x + 6' to factor, "
-        "'x + y = 10; x - y = 2', '3x^2 - 1 para x = 2'."
+        "Register the computation you are about to ask the student, before you ask it, so that "
+        "their answers are checked in code with exact arithmetic. One exercise is open at a "
+        "time: a new one leaves the last behind, and the open one registered again changes "
+        "nothing. Not for a worked example you solve yourself. Returns how to open the "
+        "exercise, or that it cannot be checked, and then you carry on without checking. "
+        "Never returns its answer."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "expression": {"type": "string"},
-            "skill_id": {"type": "string"},
-            "form": {"type": "string", "enum": ["any", "simplified", "mixed"]},
+            "expression": {
+                "type": "string",
+                "description": (
+                    "The computation as on a board: '3/4 + 1/8'; in algebra '2x + 3 = 11', "
+                    "'(x + 2)(x - 3)' to expand, 'x^2 - 5x + 6' to factor, "
+                    "'x + y = 10; x - y = 2', '3x^2 - 1 para x = 2'."
+                ),
+            },
+            "skill_id": {
+                "type": "string",
+                "description": (
+                    "The skill id the session plan names for this exercise, unchanged. Leave "
+                    "it out when the plan names none: an id that is not in the curriculum "
+                    "counts as none."
+                ),
+            },
+            "form": {
+                "type": "string",
+                "enum": ["any", "simplified", "mixed"],
+                "description": (
+                    "The form a right answer must take: any (the default), simplified "
+                    "(lowest terms) or mixed (a mixed number such as 1 1/2)."
+                ),
+            },
         },
         "required": ["expression"],
     },
@@ -171,10 +195,25 @@ CHECK_PHRASE: dict[str, Any] = {
 }
 CHECK_ANSWER: dict[str, Any] = {
     "name": "check_answer",
-    "description": "Check the student's answer to the registered computation.",
+    "description": (
+        "Check the student's answer to the exercise registered with pose_exercise, in code "
+        "with exact arithmetic. Use it each time they answer that exercise, unless a "
+        "check_answer result for that answer is already in the conversation. Not for an "
+        "answer to a smaller step you asked. Returns the verdict (right, not yet, right amount "
+        "in the wrong form, or not an answer to this exercise) and what to do next. A result "
+        "that says it is not verifiable is no verdict. Never returns the exercise's answer."
+    ),
     "parameters": {
         "type": "object",
-        "properties": {"said": {"type": "string"}},
+        "properties": {
+            "said": {
+                "type": "string",
+                "description": (
+                    "Their answer in digits, as they gave it ('3/4', '1 1/2', '-2', 'x = 4'), "
+                    'or "I don\'t know" when they say so.'
+                ),
+            }
+        },
         "required": ["said"],
     },
 }

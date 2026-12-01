@@ -13,7 +13,7 @@ from aule_agent.prompts import INSTRUCTIONS, response_language
 from aule_agent.tutor import Tutor
 
 # Characters of static policy in the most complete session, the final language
-# rule included: es 4,401 and en 4,392, with the analogy rule, the checking rule
+# rule included: es 4,438 and en 4,429, with the analogy rule, the checking rule
 # for answers checked in code, the reply-length rule (#225) and the three rules
 # of the 2026-11-25 test session: every exercise and example is shown, each new
 # one has other numbers and a new setting, and the student explains an interest
@@ -21,10 +21,13 @@ from aule_agent.tutor import Tutor
 # and checking rules, approved together on 2026-11-25, did not fit beside the
 # length rule; from 4,100 for the three rules of that test session.
 INSTRUCTIONS_BUDGET = 4_450
-# Characters of the tools' JSON: 9,542. Raised on purpose from 9,000 (8,971
-# then) for offer_choices, the answers a student can tap under a question,
-# whose description the owner approved; no sentence of the prompt was added.
-TOOLS_BUDGET = 9_600
+# Characters of the tools' JSON: 10,631. Raised on purpose from 9,000
+# (8,971 then) for offer_choices, the answers a student can tap under a
+# question, whose description the owner approved; and from 9,600 for the
+# contracts of pose_exercise and check_answer (when to call each, what each
+# argument means, what each returns), which were one line each and left
+# skill_id and form undescribed; no sentence of the prompt was added.
+TOOLS_BUDGET = 11_000
 
 
 class Gates:
