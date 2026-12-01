@@ -1,18 +1,30 @@
-"""What a session used of each paid service: model tokens, seconds of audio
-heard, characters spoken. One line in the log when it ends, and the platform's
-cost estimate is made from it.
+"""What a session used of each paid service: model tokens, seconds of
+hearing, characters spoken. One line in the log when it ends, and the
+platform's cost estimate is made from it.
 
-Only counts are kept, never text. ``cached`` is the part of the input that was
+Only counts are kept, and the name of the provider that heard the session,
+never text of the session's. ``cached`` is the part of the input that was
 read from the prompt cache, which is billed at a fraction of the rest;
 ``cache_write`` is what was written to it, billed a little above the rest.
 """
 
 import logging
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .providers import EARLY, Early
 
 logger = logging.getLogger("aule.agent.usage")
+
+# The speech recognition providers that bill the time a session's connection
+# to them is open, whatever audio it carries; the others bill the audio they
+# are sent, which their plugins report. AssemblyAI's streaming recognition is
+# priced by the hour of open session (USD 0.45, read 2026-11-30). What its
+# plugin reports is neither that nor the audio sent: it tells the audio of a
+# stream only when a final transcript comes, and the talk button replaces the
+# stream at each press.
+BILLED_WHILE_OPEN = frozenset({"assemblyai"})
 
 
 @dataclass
@@ -22,13 +34,26 @@ class Usage:
     cached_tokens: int = 0
     output_tokens: int = 0
     cache_write_tokens: int = 0
-    # Speech to text bills the audio streamed to it; text to speech, the characters.
+    # The audio the speech-to-text plugin says it was sent; text to speech
+    # bills the characters.
     stt_seconds: float = 0.0
     tts_chars: int = 0
     # The requests made before the input gates let their turn through
     # (AULE_EARLY_REPLY), with the input each one read. Whether the tutor used
     # a reply is known only after its call is counted.
     early: list[tuple[Early, int]] = field(default_factory=list, repr=False)
+    # The provider that hears the session: the worker's setting, or the
+    # family's hearing (``providers.session_hearing``). It goes with the
+    # numbers, so that two sessions are compared knowing which heard each.
+    stt: str = ""
+    clock: Callable[[], float] = field(default=time.monotonic, repr=False)
+    # For a provider billed while open: the connection opens with the session,
+    # a moment after its counters are made, and closes with it.
+    _opened_at: float = field(init=False, repr=False)
+    _closed_at: float | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._opened_at = self.clock()
 
     def add(self, metrics: object) -> None:
         """Counts one model call from the metrics the model plugin emits."""
@@ -78,7 +103,7 @@ class Usage:
         logger.info("model call", extra={**call, "photo": 1})
 
     def heard(self, metrics: object) -> None:
-        """Counts the audio the speech-to-text plugin was sent."""
+        """Counts the audio the speech-to-text plugin says it was sent."""
         seconds = getattr(metrics, "audio_duration", 0.0)
         if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0:
             self.stt_seconds += float(seconds)
@@ -87,16 +112,27 @@ class Usage:
         """Counts the characters the text-to-speech plugin was given."""
         self.tts_chars += _count(metrics, "characters_count")
 
-    def summary(self) -> dict[str, int | float]:
-        out: dict[str, int | float] = {
+    def _billed_seconds(self) -> float:
+        """The seconds of hearing the session is billed for."""
+        if self.stt not in BILLED_WHILE_OPEN:
+            return self.stt_seconds
+        # The first summary is made when the session is over: it ends the count.
+        if self._closed_at is None:
+            self._closed_at = self.clock()
+        return self._closed_at - self._opened_at
+
+    def summary(self) -> dict[str, int | float | str]:
+        out: dict[str, int | float | str] = {
             "llm_calls": self.calls,
             "input_tokens": self.input_tokens,
             "cached_input_tokens": self.cached_tokens,
             "cache_write_tokens": self.cache_write_tokens,
             "output_tokens": self.output_tokens,
-            "stt_seconds": round(self.stt_seconds, 1),
+            "stt_seconds": round(self._billed_seconds(), 1),
             "tts_chars": self.tts_chars,
         }
+        if self.stt:
+            out["stt"] = self.stt
         if self.early:
             # Of the calls above, the early requests whose reply nobody heard.
             dropped = [tokens for early, tokens in self.early if not early.used]

@@ -295,6 +295,12 @@ pub async fn open_session(
     } else {
         None
     };
+    // The provider the team chose to hear this family, read once as well: the
+    // session keeps it to its end, whatever is chosen meanwhile.
+    let hearing = match &child {
+        Some(child) => crate::hearing::chosen(&txn, child.family_id).await?,
+        None => None,
+    };
     let planned_minutes = primary_pace.map_or(state.config.session_minutes, |pace| pace.planned_minutes);
     let limit_minutes = primary_pace.map_or(state.config.session_minutes, |pace| pace.limit_minutes);
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
@@ -354,6 +360,10 @@ pub async fn open_session(
     });
     if let Some(locale) = speech_locale {
         dispatch_metadata["speech_locale"] = json!(locale);
+    }
+    // Left out when the team chose none: the agent then hears through its own setting.
+    if let Some(hearing) = hearing {
+        dispatch_metadata["hearing"] = json!(hearing);
     }
     let opened = rooms
         .open(&NewRoom {
@@ -1134,7 +1144,8 @@ pub struct EndInput {
     speaking_seconds: Option<i32>,
     #[serde(default)]
     end_reason: Option<String>,
-    /// What the agent measured about the session: names and numbers only.
+    /// What the agent measured about the session: names and numbers only,
+    /// and the provider that heard it (`metrics::kept`).
     #[serde(default)]
     metrics: Option<Value>,
 }
@@ -1158,7 +1169,7 @@ pub async fn agent_end(
         .filter(session_exercise::Column::Status.eq("open"))
         .exec(&state.db)
         .await?;
-    if let Some(metrics) = body.metrics.as_ref().and_then(crate::metrics::numbers_only) {
+    if let Some(metrics) = body.metrics.as_ref().and_then(crate::metrics::kept) {
         session_row::Entity::update_many()
             .col_expr(session_row::Column::AgentMetrics, Expr::value(metrics))
             .filter(session_row::Column::Id.eq(session.id))

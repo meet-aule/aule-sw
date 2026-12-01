@@ -1205,6 +1205,119 @@ fn every_graded_exercise_is_evidence_for_the_learner_model() {
 }
 
 #[test]
+fn a_turn_is_marked_right_only_where_the_engine_tells_the_student_so() {
+    // The stages that tell, by the engine's own names for them, and no other.
+    for stage in ["etapa1:2:asistido", "etapa1:2:explicar", "etapa2:2:1", "tarea:3", "correccion:1"] {
+        assert!(tells(stage), "{stage}");
+    }
+    for stage in [
+        "tamizaje:1",
+        "simulacion:2",
+        "etapa1:2:teoria",
+        "etapa1:2:no_asistido",
+        "pausa",
+        "bienvenida",
+        "siguiente",
+        "terminada",
+        "",
+    ] {
+        assert!(!tells(stage), "{stage}");
+    }
+
+    // The screening grades an answer and says nothing of it: no turn of it is
+    // marked, right or wrong, to the tutor or in what is queued for it.
+    let mut student = in_screening();
+    for right in [true, false, true] {
+        let turn = student.answers(right);
+        assert!(!turn.right, "{turn:?}");
+        assert!(turn.reply().get("right").is_none() && turn.script().get("right").is_none(), "{turn:?}");
+    }
+
+    // A guided step of the discovery answered right is told, and so it is marked.
+    let mut student = in_screening();
+    student.answers(true);
+    for _ in 0..4 {
+        student.answers(false);
+    }
+    student.until("etapa1:2:asistido");
+    let step = student.answers(true);
+    assert!(step.right, "{step:?}");
+
+    // Practice: a wrong answer and a request for a hint are not marked; the
+    // right answer is, in the reply to the tutor and in a script alike.
+    let mut student = in_practice();
+    let wrong = student.answers(false);
+    assert!(!wrong.right && wrong.reply().get("right").is_none(), "{wrong:?}");
+    let hint = student.says("dame una pista");
+    assert!(!hint.right, "{hint:?}");
+    let right = student.answers(true);
+    assert!(right.right, "{right:?}");
+    assert_eq!((&right.reply()["right"], &right.script()["right"]), (&json!(true), &json!(true)));
+    // The mark is that turn's own: the next one starts without it.
+    let next = student.answers(false);
+    assert!(!next.right, "{next:?}");
+
+    // Typed in the page's answer box it is the same grade: the script the
+    // tutor collects carries the mark.
+    let mut student = in_practice();
+    let Esperando::Respuesta { respuesta, claves, .. } = student.engine.motor.esperando() else {
+        panic!("practice awaits an answer");
+    };
+    student.now += 1000;
+    let typed = student.engine.said(student.now, &respuesta, Some(&explanation(&claves, true)), true);
+    assert_eq!(typed.script()["right"], json!(true), "{typed:?}");
+
+    // The grade as it is handed to the engine: the right amount is not right
+    // yet while how it was worked out is thin, and it is once that holds too.
+    let mut student = in_practice();
+    student.engine.apply(student.now, graded(None, true, false, Some(false), false));
+    assert!(!student.engine.turn(Vec::new(), Reply::Scripted).right);
+    student.engine.apply(student.now, graded(None, true, false, Some(true), false));
+    assert!(student.engine.turn(Vec::new(), Reply::Scripted).right);
+    assert!(!student.engine.turn(Vec::new(), Reply::Scripted).right, "taken by the turn it was graded in");
+    // Nor is the right amount written in another form than the one asked for.
+    let mut student = in_practice();
+    student.engine.apply(student.now, graded(None, false, true, None, false));
+    assert!(!student.engine.turn(Vec::new(), Reply::Scripted).right);
+
+    // The simulated exam, like the screening, takes an answer and says nothing of it.
+    let mut student = Student::new(Goal::ExamPrep);
+    student.until("simulacion");
+    let noted = student.answers(true);
+    assert!(said_by_tutor(&noted).contains("Anotado."), "{noted:?}");
+    assert!(!noted.right && noted.reply().get("right").is_none(), "{noted:?}");
+}
+
+#[test]
+fn over_a_whole_session_a_marked_turn_is_an_answer_the_engine_found_right_and_said_so() {
+    let mut student = Student::new(Goal::Homework);
+    let mut marked = std::collections::BTreeSet::new();
+    for turn in 0..800 {
+        if student.engine.closed() {
+            break;
+        }
+        let (stage, outcomes) = (student.at(), student.engine.outcomes().len());
+        // Wrong now and then, so hints, worked examples and repeats are seen too.
+        let answered = student.answers(turn % 3 != 1);
+        if answered.right {
+            assert!(tells(&stage), "{stage}: {answered:?}");
+            assert!(!answered.lines.is_empty(), "the engine says so: {answered:?}");
+            marked.insert(stage.split(':').next().unwrap().to_string());
+        }
+        // Where the engine keeps an outcome for the learner model, marked is solved.
+        if ["etapa2:", "tarea:", "correccion:"].iter().any(|kept| stage.starts_with(kept)) {
+            let solved = student.engine.outcomes()[outcomes..].iter().any(|outcome| outcome.credit > 0.0);
+            assert_eq!(answered.right, solved, "{stage}: {answered:?}");
+        }
+    }
+    assert!(student.engine.closed(), "still at {}", student.at());
+    for stage in ["etapa1", "etapa2"] {
+        assert!(marked.contains(stage), "no right answer was marked in {stage}: {marked:?}");
+    }
+    assert!(!marked.contains("tamizaje") && !marked.contains("simulacion"), "{marked:?}");
+}
+
+#[test]
 fn every_exercise_of_the_bank_practises_a_skill_of_the_curriculum() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../curriculum/math-primaria.json");
     let catalog: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -1255,7 +1368,14 @@ fn time_acts_without_the_student_speaking() {
     let mut idle = engine(Goal::Homework);
     assert_eq!(
         idle.pass(60_000),
-        Turn { lines: Vec::new(), converse: None, board_help: None, closed: false, awaits: None }
+        Turn {
+            lines: Vec::new(),
+            converse: None,
+            board_help: None,
+            closed: false,
+            awaits: None,
+            right: false
+        }
     );
     assert!(!idle.started() && idle.unsaved().is_empty());
 

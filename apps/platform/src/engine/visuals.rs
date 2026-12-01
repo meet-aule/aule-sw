@@ -1,9 +1,9 @@
 //! The engine's drawings as visuals of `contracts/visuals/visual.v1.schema.json`.
 //!
-//! The engine draws its own SVG for a browser. Screens here draw from a
-//! description, so each drawing is translated to the closest kind. A drawing
-//! that has no faithful kind is not approximated: it becomes nothing, and the
-//! caller shows the statement as text instead.
+//! The engine describes a drawing in its own terms (`Grafico`). Screens here
+//! draw from the contract's description, so each drawing is translated to the
+//! closest kind. A drawing that has no faithful kind is not approximated: it
+//! becomes nothing, and the caller shows the statement as text instead.
 
 use aule_core::banco::Grafico;
 use aule_core::config::ActividadPausa;
