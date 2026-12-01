@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/device/check-in.response.v1.schema.json",
+  "title": "device.check-in.response.v1",
+  "description": "The platform's answer to a device's check-in, POST /ota/, in the xiaozhi-esp32 layout the firmware reads (aule-fw main/ota.cc, Ota::CheckVersion). A request without a known Serial-Number header gets only server_time. A registered device also gets firmware; while it is not linked, activation; once linked, websocket when the deployment names a bridge. mqtt is never sent: its presence would make the firmware choose MQTT.",
+  "type": "object",
+  "required": ["server_time"],
+  "additionalProperties": false,
+  "properties": {
+    "server_time": {
+      "type": "object",
+      "required": ["timestamp", "timezone_offset"],
+      "additionalProperties": false,
+      "properties": {
+        "timestamp": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unix time in milliseconds."
+        },
+        "timezone_offset": {
+          "const": 0,
+          "description": "Minutes the firmware adds to timestamp before setting its clock. Always 0: the device signs /ota/session with that clock in Unix seconds, and any other offset puts every signature outside the platform's 120 s skew."
+        }
+      }
+    },
+    "firmware": {
+      "type": "object",
+      "required": ["version", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "The newest published version for the device's model when it is newer than the one it runs; otherwise the version it reported."
+        },
+        "url": {
+          "type": "string",
+          "anyOf": [{ "const": "" }, { "pattern": "^https://" }],
+          "description": "Where to download that version, or empty for no update."
+        }
+      }
+    },
+    "activation": {
+      "type": "object",
+      "required": ["code", "message", "challenge", "timeout_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-HJ-NP-Z2-9]{6}$",
+          "description": "What the device shows and a guardian types. The same while it is valid (10 minutes)."
+        },
+        "message": {
+          "type": "string",
+          "description": "The text the firmware shows with the code."
+        },
+        "challenge": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "What the device signs for POST /ota/activate."
+        },
+        "timeout_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "websocket": {
+      "type": "object",
+      "required": ["url", "token", "version"],
+      "additionalProperties": false,
+      "description": "Where the linked device opens its voice WebSocket, the device bridge. The firmware saves each field in its flash.",
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^(wss://|ws://(127\\.0\\.0\\.1|localhost):)",
+          "description": "The bridge as devices reach it (AULE_DEVICE_WEBSOCKET_URL)."
+        },
+        "token": {
+          "const": "",
+          "description": "Clears any saved token. The bearer is the room token of the session /ota/session gave the device, held in memory only."
+        },
+        "version": {
+          "const": 1,
+          "description": "Binary framing: raw Opus frames, one per WebSocket binary message."
+        }
+      }
+    }
+  }
+}

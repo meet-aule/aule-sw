@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/device/session.response.v1.schema.json",
+  "title": "device.session.response.v1",
+  "description": "The session /ota/session opened: the same answer the family's page gets for one, so fields the device does not need may be added. The device keeps token in memory only and opens the WebSocket from check-in with it as its bearer (Authorization: Bearer <token>); the bridge joins the room with it. It is good for one room, one identity and the session's length. A device that loses its connection opens the WebSocket again with the same token; it does not ask for another session.",
+  "type": "object",
+  "required": ["session_id", "token", "room", "expiresInSeconds"],
+  "properties": {
+    "session_id": { "type": "string", "format": "uuid" },
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
+      "description": "A LiveKit room token (a JWT). Never logged, never saved in flash, never put in a URL."
+    },
+    "room": { "type": "string", "minLength": 1 },
+    "serverUrl": {
+      "type": "string",
+      "pattern": "^wss?://",
+      "description": "LiveKit as browsers reach it. A device ignores it: its audio goes through the bridge."
+    },
+    "agentName": { "type": "string" },
+    "expiresInSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How long the session may last."
+    },
+    "optionalSeconds": { "type": "integer", "minimum": 0 },
+    "engine": { "type": "boolean" }
+  }
+}

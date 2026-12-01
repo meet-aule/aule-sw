@@ -227,11 +227,11 @@ only the teaching language (`es` or `en`).
 | `GET /v1/devices` | guardian, operator | The family's devices |
 | `POST /v1/devices/claim` | guardian | Links the device that shows this code, optionally to a child |
 | `PUT`, `DELETE /v1/devices/{id}` | guardian, operator | Choose the child who uses it; unlink it |
-| `POST /ota/` | device | Check-in: the time, newer firmware if there is any, and the code to show while it is not linked |
+| `POST /ota/` | device | Check-in: the time (always UTC), newer firmware if there is any, the code to show while it is not linked, and once it is linked the device bridge's WebSocket address (`AULE_DEVICE_WEBSOCKET_URL`) |
 | `POST /ota/activate` | device | Signs the challenge that came with the code. 200 once linked, 202 while waiting for a guardian |
 | `POST /ota/session` | device | Starts a session for its child. Signed with a fresh timestamp; each signature works once |
 
-`/ota/` and `/ota/activate` follow the check-in and activation protocol of xiaozhi-esp32. `/ota/session` is Aule's own: the body is `{"serial_number", "timestamp", "hmac"}`, where `hmac` is HMAC-SHA256 of `session:<serial>:<timestamp>` under the device's key, in hex.
+`/ota/` and `/ota/activate` follow the check-in and activation protocol of xiaozhi-esp32. `/ota/session` is Aule's own: the body is `{"serial_number", "timestamp", "hmac"}`, where `hmac` is HMAC-SHA256 of `session:<serial>:<timestamp>` under the device's key, in hex. The requests and answers, the signed messages and test vectors are contracts in [`contracts/device/`](../../contracts/README.md#device-routes), and the tests check the routes against them.
 
 ### Reconnecting to a session
 

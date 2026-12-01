@@ -1,0 +1,10 @@
+{
+  "server_time": { "timestamp": 1796112000000, "timezone_offset": 0 },
+  "firmware": { "version": "0.0.3", "url": "https://firmware.example.org/aule-v0.2/0.0.3.bin" },
+  "activation": {
+    "code": "K7MPQ2",
+    "message": "aule\nK7MPQ2",
+    "challenge": "3f2a9c0d41e85b7761c0a9e2d4f50b18",
+    "timeout_ms": 30000
+  }
+}

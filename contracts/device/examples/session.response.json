@@ -1,0 +1,10 @@
+{
+  "session_id": "0193a6f0-7c1e-7b2a-9d3e-5f4a6b7c8d9e",
+  "serverUrl": "wss://live.example.org",
+  "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjaGlsZC0wMTkzYTZmMCJ9.c2lnbmF0dXJl",
+  "room": "0193a6f0-7c1e-7b2a-9d3e-5f4a6b7c8d9f",
+  "agentName": "aule-tutor",
+  "expiresInSeconds": 1200,
+  "optionalSeconds": 0,
+  "engine": false
+}

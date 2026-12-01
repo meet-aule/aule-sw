@@ -179,3 +179,57 @@ test('a right answer without an id, with words in it, or said to be wrong is rej
   assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', verdict: 'incorrect' }), false);
   assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', said: '3/4' }), false);
 });
+
+// The device routes: what the firmware sends the platform and what it gets back.
+const deviceAjv = new Ajv2020({ allErrors: true, strict: true });
+addFormats(deviceAjv);
+const device = Object.fromEntries(
+  ['check-in.response', 'activate.request', 'session.request', 'session.response'].map((name) => [
+    name,
+    deviceAjv.compile(read(`device/${name}.v1.schema.json`)),
+  ]),
+);
+const deviceExamples = readdirSync(new URL('device/examples/', root));
+
+test('every device example validates against the schema its name gives', () => {
+  for (const name of Object.keys(device)) {
+    assert.ok(deviceExamples.some((file) => file.startsWith(name.split('.')[0])), name);
+  }
+  for (const file of deviceExamples) {
+    const name = file.startsWith('check-in.') ? 'check-in.response' : file.replace('.json', '');
+    const validate = device[name];
+    assert.ok(validate, file);
+    assert.ok(validate(read(`device/examples/${file}`)), `${file}: ${JSON.stringify(validate.errors)}`);
+  }
+});
+
+test('the device examples are signed as the platform checks them, with the test key 00 01 .. 1f', async () => {
+  const { createHmac } = await import('node:crypto');
+  const key = Buffer.from([...Array(32).keys()]);
+  const sign = (message) => createHmac('sha256', key).update(message, 'utf8').digest('hex');
+  const activate = read('device/examples/activate.request.json');
+  assert.equal(activate.hmac, sign(activate.challenge));
+  const session = read('device/examples/session.request.json');
+  assert.equal(session.hmac, sign(`session:${session.serial_number}:${session.timestamp}`));
+});
+
+test('a check-in never sends a clock offset, MQTT, a saved token or a plain-text bridge', () => {
+  const checkIn = device['check-in.response'];
+  const linked = read('device/examples/check-in.linked.json');
+  assert.equal(checkIn({ server_time: { timestamp: 1, timezone_offset: -300 } }), false);
+  assert.equal(checkIn({ ...linked, mqtt: { endpoint: 'mqtt.example.org:8883' } }), false);
+  assert.equal(checkIn({ ...linked, websocket: { ...linked.websocket, token: 'eyJ.x.y' } }), false);
+  assert.equal(checkIn({ ...linked, websocket: { ...linked.websocket, url: 'ws://bridge.example.org/v1/' } }), false);
+  assert.equal(checkIn({ ...linked, websocket: { ...linked.websocket, version: 2 } }), false);
+});
+
+test('a device request without its signature, with a timestamp as text or a bad serial is rejected', () => {
+  const session = read('device/examples/session.request.json');
+  assert.equal(device['session.request']({ ...session, hmac: undefined }), false);
+  assert.equal(device['session.request']({ ...session, timestamp: String(session.timestamp) }), false);
+  assert.equal(device['session.request']({ ...session, hmac: 'zz'.repeat(32) }), false);
+  const activate = read('device/examples/activate.request.json');
+  assert.equal(device['activate.request']({ ...activate, serial_number: 'a b' }), false);
+  assert.equal(device['activate.request']({ ...activate, algorithm: 'md5' }), false);
+  assert.equal(device['session.response']({ ...read('device/examples/session.response.json'), token: 'x' }), false);
+});
