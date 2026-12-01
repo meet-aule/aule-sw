@@ -21,6 +21,9 @@ pub enum ApiError {
     Conflict(&'static str),
     #[error("{0}")]
     Unavailable(&'static str),
+    /// It existed and is over for good: asking again will not bring it back.
+    #[error("{0}")]
+    Gone(&'static str),
     /// The family's plan has no session left now; says which limit, for the page.
     #[error("{0}")]
     PlanLimit(&'static str),
@@ -52,6 +55,7 @@ impl ApiError {
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            Self::Gone(_) => (StatusCode::GONE, "gone"),
             Self::PlanLimit(_) => (StatusCode::PAYMENT_REQUIRED, "plan_limit"),
             Self::Full => (StatusCode::SERVICE_UNAVAILABLE, "service_full"),
             Self::SessionOpen => (StatusCode::CONFLICT, "session_open"),

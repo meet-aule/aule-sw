@@ -121,6 +121,9 @@ pub fn router(state: AppState) -> Router {
         .route("/ota/", post(devices::check_in))
         .route("/ota/activate", post(devices::activate))
         .route("/ota/session", post(devices::start_session))
+        // What the device bridge asks before it joins a device to its room
+        // (not one of the devices' Worker's routes: only this machine reaches it)
+        .route("/ota/session/check", get(devices::session_check))
         // Agent API, one session per token
         .route("/v1/agent/session/flags", post(sessions::agent_flag))
         .route("/v1/agent/session", get(sessions::agent_start))

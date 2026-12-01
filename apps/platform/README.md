@@ -230,6 +230,7 @@ only the teaching language (`es` or `en`).
 | `POST /ota/` | device | Check-in: the time (always UTC), newer firmware if there is any, the code to show while it is not linked, and once it is linked the device bridge's WebSocket address (`AULE_DEVICE_WEBSOCKET_URL`) |
 | `POST /ota/activate` | device | Signs the challenge that came with the code. 200 once linked, 202 while waiting for a guardian |
 | `POST /ota/session` | device | Starts a session for its child. Signed with a fresh timestamp; each signature works once |
+| `GET /ota/session/check` | device bridge | Whether the session of the room token in `Authorization` is open: 204, 410 once it ended, 401 for a token this platform did not sign or whose time is up. Behind the edge secret like the device routes, and not one of the devices' Worker's routes |
 
 `/ota/` and `/ota/activate` follow the check-in and activation protocol of xiaozhi-esp32. `/ota/session` is Aule's own: the body is `{"serial_number", "timestamp", "hmac"}`, where `hmac` is HMAC-SHA256 of `session:<serial>:<timestamp>` under the device's key, in hex. The requests and answers, the signed messages and test vectors are contracts in [`contracts/device/`](../../contracts/README.md#device-routes), and the tests check the routes against them. Devices reach these three routes through their own Cloudflare Worker and the tunnel (`infra/edge/README.md`, «Devices»); with `AULE_DEVICE_EDGE_SECRET` set, they answer 404 to any request without that Worker's secret in `X-Edge-Secret`.
 
