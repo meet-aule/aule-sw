@@ -52,9 +52,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
   const get = (name: string, fallback = "") => env[name]?.trim() || fallback;
   const problems: string[] = [];
 
-  // PLAYGROUND_LIVEKIT_URL is the earlier name of AULE_LIVEKIT_PUBLIC_URL.
-  const livekitUrl =
-    get("AULE_LIVEKIT_PUBLIC_URL") || get("PLAYGROUND_LIVEKIT_URL") || get("LIVEKIT_URL");
+  const livekitUrl = get("AULE_LIVEKIT_PUBLIC_URL") || get("LIVEKIT_URL");
   const livekitServiceUrl = (get("LIVEKIT_URL") || livekitUrl).replace(/^ws/, "http");
   if (!/^https?:\/\/[^\s/]+/.test(livekitServiceUrl)) problems.push("LIVEKIT_URL must be a valid LiveKit service URL");
   if (!/^wss?:\/\/[^\s/]+/.test(livekitUrl)) {
