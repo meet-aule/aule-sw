@@ -8,8 +8,8 @@ use chrono::{Duration, Months, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use sea_orm::ActiveValue::Set;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, Statement, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, IntoActiveModel, QueryFilter,
+    QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -88,7 +88,6 @@ async fn save_agreement(
         model.cancelled_at = Set(Some(Utc::now()));
         model.active_family_id = Set(None);
     }
-    use sea_orm::ActiveModelTrait;
     let updated = model.update(&txn).await?;
     txn.commit().await?;
     Ok(updated)
@@ -200,7 +199,6 @@ pub async fn subscribe(
             checked_at: Set(None),
             cancelled_at: Set(None),
         };
-        use sea_orm::ActiveModelTrait;
         (row.insert(&txn).await?, true)
     };
     txn.commit().await?;
@@ -433,7 +431,6 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         notified_status: Set(old.as_ref().and_then(|p| p.notified_status.clone())),
         merchant_notified_status: Set(old.as_ref().and_then(|p| p.merchant_notified_status.clone())),
     };
-    use sea_orm::ActiveModelTrait;
     if old.is_some() {
         model.update(&txn).await?;
     } else {
@@ -494,7 +491,6 @@ pub async fn reconcile_checkout(state: &AppState, id: Uuid) -> ApiResult<()> {
             apply_payment(state, &row, value).await?;
         }
     }
-    use sea_orm::ActiveModelTrait;
     let mut update = checkout::ActiveModel { id: Set(row.id), ..Default::default() };
     update.checked_at = Set(Some(Utc::now()));
     update.update(&state.db).await?;
@@ -636,7 +632,6 @@ pub async fn send_receipt(state: &AppState, id: &str) -> ApiResult<()> {
         .send(email, &format!("Aule · {state_text}"), &body)
         .await
         .map_err(|_| ApiError::Unavailable("payment receipt email failed"))?;
-    use sea_orm::ActiveModelTrait;
     let status = row.status.clone();
     let mut update = row.into_active_model();
     update.notified_status = Set(Some(status));
@@ -799,7 +794,6 @@ pub async fn device_order(
             .await
             .map_err(provider)?
             .ok_or(ApiError::Unavailable("checkout is being confirmed; try again shortly"))?;
-        use sea_orm::ActiveModelTrait;
         let mut update = row.into_active_model();
         update.provider_id = Set(Some(hosted.id));
         update.checkout_url = Set(Some(hosted.url));
@@ -807,7 +801,6 @@ pub async fn device_order(
         return Ok(Json(public_checkout(&update.update(&state.db).await?)));
     }
     let now = Utc::now();
-    use sea_orm::ActiveModelTrait;
     let mut row = checkout::ActiveModel {
         id: Set(body.id),
         family_id: Set(None),
@@ -965,7 +958,6 @@ pub async fn redeem(
         })
         .exec(&txn)
         .await?;
-        use sea_orm::ActiveModelTrait;
         let mut paid = receipt.into_active_model();
         paid.access_id = Set(Some(id));
         paid.update(&txn).await?;
@@ -1028,7 +1020,6 @@ pub async fn send_order_notice(state: &AppState, id: &str) -> ApiResult<()> {
         .send(&settings.orders_email, &format!("Aule · order {} · {}", order.id, paid.status), &body)
         .await
         .map_err(|_| ApiError::Unavailable("order email failed"))?;
-    use sea_orm::ActiveModelTrait;
     let status = paid.status.clone();
     let mut updated = paid.into_active_model();
     updated.merchant_notified_status = Set(Some(status));
