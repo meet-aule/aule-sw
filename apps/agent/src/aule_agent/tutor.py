@@ -103,10 +103,11 @@ class Checker(Protocol):
 
     # The exercise open now, as the checker last said; None when none is.
     exercise: OpenExercise | None
-    # Whether the answer it judged last was found right, on an exercise whose
-    # result the student is told: never a probe's. False until one is, and a
-    # stand-in that leaves it out is read as saying so.
+    # Whether the answer it judged last was found right, a probe's included.
+    # False until one is, and a stand-in that leaves it out is read as saying so.
     right: bool
+    # Whether that right answer was to a question that finds the level.
+    light: bool
 
     async def pose(
         self, expression: str, skill_id: str | None, form: str | None, *, brought: bool = False
@@ -1949,16 +1950,17 @@ class Tutor(Agent):
             return UNCHECKED
         # A stand-in that says nothing of it found nothing right to tell.
         if getattr(checker, "right", False) is True:
-            await self._found_right(turn, "checker")
+            await self._found_right(turn, "checker", light=getattr(checker, "light", False) is True)
         return told
 
-    async def _found_right(self, turn: _Turn | None, by: str) -> None:
+    async def _found_right(self, turn: _Turn | None, by: str, *, light: bool = False) -> None:
         """Tells the screen that code checked the answer just given and found
         it right (``right_answer``): once for a turn of the student, after it
         passed the input gates and before the reply that says so is voiced, so
         the screen marks the moment first and the voice follows. ``turn`` is
         None for an answer typed on the page, which is no turn of the tutor's;
-        ``by`` says what checked it, for the log.
+        ``by`` says what checked it, for the log; ``light``, that it was a
+        question to find the level, which the screen marks more softly.
 
         Never raises, and waits for the send only a moment: a message that
         does not leave costs the mark, never the reply."""
@@ -1968,7 +1970,7 @@ class Tutor(Agent):
             turn.right_told = True
         try:
             async with asyncio.timeout(RIGHT_SEND_SECONDS):
-                await self._right(right_answer.message())
+                await self._right(right_answer.message(light=light))
         except Exception as error:
             # The type only. What was checked is never logged, only what checked it.
             logger.info("right answer not told", extra={"by": by, "error": type(error).__name__})
@@ -2085,8 +2087,22 @@ class Tutor(Agent):
             if allowed
             else written_greeting(self._language, self._tutor_name, None, self._session_number)
         )
+        if not allowed:
+            await self._forget_the_name()
         await self.session.say(text, add_to_chat_ctx=True, allow_interruptions=True)
         self._voice_the_lines_ahead()
+
+    async def _forget_the_name(self) -> None:
+        """A name the gate stopped in the greeting is not said later either:
+        the platform's line that names the student goes from the model's
+        instructions (2026-12-01: with it there, the tutor's replies that
+        used the name were stopped one after another)."""
+        line = f"The student's name is {self._student_name}."
+        self._student_name = None
+        if line in self._context:
+            self._context = self._context.replace(line, "Do not call the student by name.")
+            self._base = self._prompt().system
+            await self.update_instructions(self._instructions_now())
 
     def _voice_the_lines_ahead(self) -> None:
         """Has the voice make the lines said while a tool works, once, out of

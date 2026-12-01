@@ -219,7 +219,7 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
 /** Every innermost rule of a stylesheet: [what comes before its brace, its body]. */
 const rules = (text) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
 
-test("what is kept about a child is the parent's to choose: both choices show before «Autorizo», and neither is ticked for them (D5)", () => {
+test("what is kept about a child is the parent's to choose: one optional box shows before «Autorizo», not ticked for them (D5)", () => {
   const panel = html.match(/<div class="keep-panel" id="keep-panel"[^>]*>/)?.[0];
   assert.ok(panel, "P04 has the panel");
   assert.doesNotMatch(panel, /\bhidden\b/, "the panel shows from the start");
@@ -227,14 +227,17 @@ test("what is kept about a child is the parent's to choose: both choices show be
   const box = (id) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
   // Remembering between sessions and the written conversation both start unticked, on P04 as in the
   // editor: consent is the parent's own tick (Ley 29733, DS 016-2024-JUS), never one made for them.
-  for (const id of ["keep-memory", "keep-transcripts", "student-remembers", "student-transcripts"]) {
+  for (const id of ["keep", "student-remembers", "student-transcripts"]) {
     assert.match(box(id), /type="checkbox"/, id);
     assert.doesNotMatch(box(id), /\bchecked\b/, `${id} is not ticked by default`);
   }
   // The parent's own consent is never ticked for them.
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
-  assert.ok(html.indexOf('id="keep-panel"') < html.indexOf('id="consent-ok"'), "the choices come before «Autorizo»");
+  assert.ok(html.indexOf('id="keep-panel"') < html.indexOf('id="consent-ok"'), "the choice comes before «Autorizo»");
+  // Two boxes on P04, not three: the required consent and one optional choice for both.
+  const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
+  assert.equal(p04.match(/type="checkbox"/g)?.length, 2);
   // And the onboarding sets them back to those defaults, and open, each time it starts again;
   // the editor shows a choice ticked only where the family made it.
   assert.match(scripts["onboarding.js"], /const DEFAULTS = \{ remembers: false, keepsTranscripts: false \};/);
@@ -1217,7 +1220,7 @@ test("consent leads to the name, which starts the first session: P12 is folded i
   const onboarding = scripts["onboarding.js"];
   // «Autorizo» goes to the name; the interview's answers are no longer held from P04.
   const [consent] = blocks(onboarding, '$("consent-form").addEventListener("submit"');
-  assert.match(consent, /held = \{ remembers: \$\("keep-memory"\)\.checked, keepsTranscripts: \$\("keep-transcripts"\)\.checked \};\s*go\("p10-name"\);/);
+  assert.match(consent, /held = \{ remembers: \$\("keep"\)\.checked, keepsTranscripts: \$\("keep"\)\.checked \};\s*go\("p10-name"\);/);
   assert.doesNotMatch(html, /data-screen="p12"|id="p12-/);
   // Two ways out of the name: the first session (handed to the child) only from «Empezar su
   // primera sesión», and only while the plan has a session; else the home says the child is made.

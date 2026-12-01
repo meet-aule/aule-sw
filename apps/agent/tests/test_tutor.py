@@ -956,6 +956,18 @@ async def test_a_name_the_gate_stops_is_left_out_of_the_greeting():
     assert session.said == [("Hi! Aule here. What was the best part of your day?", True, True)]
 
 
+async def test_a_name_the_gate_stops_is_taken_from_the_models_instructions_too():
+    stopped = ScriptedGates(Decision(Action.REDIRECT, "redirect"))
+    context = "The student's name is Penetroncito. They are about 9 years old."
+    tutor = Tutor(language="es", gates=stopped, student_name="Penetroncito", context=context)
+
+    await enter(tutor, Session())
+
+    assert "Penetroncito" not in tutor.instructions
+    assert "Do not call the student by name." in tutor.instructions
+    assert "They are about 9 years old." in tutor.instructions
+
+
 def test_greetings_are_taken_in_turn_carry_the_tutors_name_and_exist_in_every_language():
     for language in ("es", "en"):
         said = [

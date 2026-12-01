@@ -17,6 +17,7 @@ use aule_platform::livekit::{NewRoom, RoomError, Rooms};
 use aule_platform::llm::{Llm, LlmError, Request as LlmRequest};
 use aule_platform::mail::{MailError, Mailer};
 use aule_platform::memory::{DIMENSIONS, Embedder, MemoryError, NewMemory};
+use aule_platform::names::{NameCheck, Unavailable, Verdict};
 use aule_platform::oauth::CodeProvider;
 use aule_platform::push::{Delivery, Push, PushError, Pusher};
 use aule_platform::state::AppState;
@@ -104,6 +105,21 @@ impl Embedder for WordEmbedder {
                 vector
             })
             .collect())
+    }
+}
+
+/// Reads a child's name as the moderation provider would, without calling it:
+/// a name with "penetr" in it is unsafe, and "Silencio" gets no answer.
+struct PretendNames;
+
+#[async_trait]
+impl NameCheck for PretendNames {
+    async fn read(&self, name: &str) -> Result<Verdict, Unavailable> {
+        match name.to_lowercase() {
+            name if name.contains("penetr") => Ok(Verdict::Unsafe),
+            name if name == "silencio" => Err(Unavailable),
+            _ => Ok(Verdict::Fine),
+        }
     }
 }
 
@@ -248,6 +264,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         engine_homework: 0,
         supervisor: None,
         embeddings: None,
+        // The names are read by PretendNames, set on the state below.
+        moderation_key: None,
         mail: None,
         events_webhook,
         fcm_service_account: None,
@@ -280,6 +298,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         rooms: Some(rooms.clone()),
         llm: Some(llm.clone()),
         embedder: Some(Arc::new(WordEmbedder)),
+        names: Some(Arc::new(PretendNames)),
         mailer: Some(mail.clone()),
         pusher: Some(phones.clone()),
         google: Some(Arc::new(PretendGoogle)),
@@ -1104,7 +1123,7 @@ async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_
     let (_, first) = pose("23 x 14", false).await;
     assert_eq!((first["stage"].as_str(), first["probe"].as_bool()), (Some("diagnose"), Some(true)));
     let (_, probed) = answer("322").await;
-    assert!(probed["say"].as_str().unwrap().contains("Do not say if it was right"), "{probed}");
+    assert!(probed["say"].as_str().unwrap().contains("It was right: say so"), "{probed}");
     assert_eq!(app.count("select count(*) from attempts where source = 'tutor'").await, 1);
 
     // The team sees which was whose.
@@ -2010,6 +2029,37 @@ async fn a_guardian_signs_in_with_a_code_and_reaches_only_their_family(pool: PgP
     assert_eq!(app.count("select count(*) from guardian_children").await, 0);
     assert_eq!(app.count("select count(*) from consent_records").await, 1);
     assert_eq!(app.count("select count(*) from families").await, 1, "Luis is still there");
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_name_the_tutor_would_not_say_to_a_child_is_refused_when_made_or_renamed(pool: PgPool) {
+    let app = app(pool);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let path = format!("/v1/families/{family}/children");
+    let add =
+        |nickname: &str| app.call(Method::POST, &path, Some(&ana), Some(json!({ "nickname": nickname })));
+
+    let (status, body) = add("penetroncito").await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("name_refused"))
+    );
+    // A check that does not answer is no pass: the name waits.
+    assert_eq!(add("Silencio").await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(app.count("select count(*) from children").await, 0);
+
+    let (status, mati) = add("Mati").await;
+    assert_eq!(status, StatusCode::CREATED, "{mati}");
+    let child = format!("/v1/children/{}", mati["id"].as_str().unwrap());
+    let (status, body) =
+        app.call(Method::PUT, &child, Some(&ana), Some(json!({ "nickname": "Penetrón" }))).await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("name_refused"))
+    );
+    assert_eq!(app.count("select count(*) from children where nickname = 'Mati'").await, 1);
 }
 
 /// A consent record as it is kept: purpose, answer, policy, locale, source and guardian.

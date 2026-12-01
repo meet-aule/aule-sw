@@ -176,9 +176,11 @@ class Platform:
         # clears it. An answer that asks for a worked example sets it aside,
         # until it is posed again. A call that failed leaves it as it was.
         self.exercise: OpenExercise | None = None
-        # Whether the checker found the answer it judged last right, on an
-        # exercise whose result the student is told (``Checker.right``).
+        # Whether the checker found the answer it judged last right
+        # (``Checker.right``), and whether that was a question to find the
+        # level, which the screen marks more softly (``Checker.light``).
         self.right = False
+        self.light = False
 
     async def _http(
         self, method: str, path: str, body: dict[str, Any] | None, timeout: float
@@ -362,11 +364,11 @@ class Platform:
             CHECK_TIMEOUT_SECONDS,
             refused=self._none_open,
         )
-        # The checker's own verdict, and whether the exercise was a question to
-        # find the level, whose result is never told. A platform that does not
-        # say which it was is taken at its most careful: nothing was right.
+        # The checker's own verdict. A question to find the level answered
+        # right counts too: the student hears it was right (2026-12-01).
         judged = answer or {}
-        self.right = judged.get("verdict") == "correct" and judged.get("probe") is False
+        self.right = judged.get("verdict") == "correct"
+        self.light = self.right and judged.get("probe") is True
         if (answer or {}).get("closed") is True:
             self.exercise = None
         elif (answer or {}).get("next") == "worked_example" and self.exercise is not None:

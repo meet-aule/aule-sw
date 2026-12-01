@@ -38,8 +38,7 @@ function drop() {
   interviewing = null;
   $("consent").checked = false;
   $("consent-ok").disabled = true;
-  $("keep-memory").checked = DEFAULTS.remembers;
-  $("keep-transcripts").checked = DEFAULTS.keepsTranscripts;
+  $("keep").checked = DEFAULTS.remembers && DEFAULTS.keepsTranscripts;
   $("keep-panel").hidden = false;
   $("keep-toggle").setAttribute("aria-expanded", "true");
   $("expect").value = "";
@@ -63,8 +62,8 @@ onShow("p04", () => {
   // The box is never checked by default; coming back to it, it shows what was said.
   $("consent").checked = held !== null;
   $("consent-ok").disabled = held === null;
-  $("keep-memory").checked = held?.remembers ?? DEFAULTS.remembers;
-  $("keep-transcripts").checked = held?.keepsTranscripts ?? DEFAULTS.keepsTranscripts;
+  // One box for both: ticked only where both were kept.
+  $("keep").checked = (held?.remembers ?? DEFAULTS.remembers) && (held?.keepsTranscripts ?? DEFAULTS.keepsTranscripts);
 });
 
 $("consent").addEventListener("change", () => {
@@ -82,18 +81,16 @@ $("keep-toggle").addEventListener("click", () => {
 $("consent-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!$("consent").checked) return;
-  held = { remembers: $("keep-memory").checked, keepsTranscripts: $("keep-transcripts").checked };
+  held = { remembers: $("keep").checked, keepsTranscripts: $("keep").checked };
   go("p10-name");
 });
 
-// The choices in «Qué guardamos» are part of the answer even after it was given.
-for (const id of ["keep-memory", "keep-transcripts"]) {
-  $(id).addEventListener("change", () => {
-    if (!held) return;
-    held.remembers = $("keep-memory").checked;
-    held.keepsTranscripts = $("keep-transcripts").checked;
-  });
-}
+// The choice in «Qué guardamos» is part of the answer even after it was given.
+$("keep").addEventListener("change", () => {
+  if (!held) return;
+  held.remembers = $("keep").checked;
+  held.keepsTranscripts = $("keep").checked;
+});
 
 // --- In the place of P10 and P12 (web-only): the name, the grade, and the first session --
 
@@ -173,6 +170,7 @@ $("child-name-form").addEventListener("submit", async (event) => {
       setAccount(account);
       return go(landing(), { replace: true, fresh: true, message: sessionClosed() });
     }
+    if (error.message === "name_refused") return say(t("child.name_refused"));
     return say(t("common.save_failed"));
   }
   held = null;

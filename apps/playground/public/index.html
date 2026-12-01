@@ -181,19 +181,16 @@
                 <span data-i18n="consent.agree">Soy su padre, madre o apoderado y autorizo que Aule procese su voz para conversar con él y, si usa la cámara, las imágenes de su cuaderno para revisar sus ejercicios.</span>
               </label>
               <button type="button" class="link" id="keep-toggle" aria-expanded="true" aria-controls="keep-panel" data-i18n="consent.keep_toggle">Qué guardamos</button>
-              <!-- The Figma does not draw where «Qué guardamos» goes: the two choices the editor keeps, here (D5).
-                   Both start unticked: keeping anything is the parent's express choice, a tick of their own
-                   (Ley 29733, DS 016-2024-JUS), like the consent above. Open before «Autorizo», so both are seen. -->
+              <!-- The Figma does not draw where «Qué guardamos» goes: one optional choice for what the editor
+                   keeps, here (D5). Two boxes, not three: one required, one optional (César, 2026-11-30: three
+                   boxes make a parent stop and untick one). It starts unticked: keeping anything is the parent's
+                   express choice, a tick of their own (Ley 29733, DS 016-2024-JUS), like the consent above. Open
+                   before «Autorizo», so it is seen. The editor still sets the two apart. -->
               <div class="keep-panel" id="keep-panel">
                 <label class="check">
-                  <input type="checkbox" id="keep-memory" />
+                  <input type="checkbox" id="keep" />
                   <span class="box" aria-hidden="true"></span>
-                  <span data-i18n="consent.keep_memory">Recordar entre sesiones lo que aprende y lo que le gusta</span>
-                </label>
-                <label class="check">
-                  <input type="checkbox" id="keep-transcripts" />
-                  <span class="box" aria-hidden="true"></span>
-                  <span data-i18n="consent.keep_transcripts">Guardar por escrito la conversación de cada sesión</span>
+                  <span data-i18n="consent.keep">Opcional: recordar entre sesiones lo que aprende y lo que le gusta, y guardar por escrito la conversación de cada sesión</span>
                 </label>
                 <p class="small-help" data-i18n="consent.keep_note">El audio y el video nunca se guardan. Puedes cambiarlo cuando quieras en Configurar.</p>
                 <a class="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">Política de privacidad</a>

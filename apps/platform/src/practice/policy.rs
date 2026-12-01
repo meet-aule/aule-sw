@@ -55,9 +55,7 @@ impl Stage {
 
     pub(super) fn opening_instruction(self) -> &'static str {
         match self {
-            Stage::Diagnose => {
-                "To see what they can do: ask it plainly, no hints, and do not say if the answer is right."
-            }
+            Stage::Diagnose => "To see what they can do: ask it plainly, with no hints.",
             Stage::Practice => "Ask it and wait. Report their answer; never give the answer yourself.",
             Stage::Done => "Enough of this skill today; prefer the next skill in the plan.",
         }
@@ -229,12 +227,17 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         let after = with(status);
         let (next, say) = match after {
             // Right, the next probe reaches a little higher to find where they are.
+            // A right answer is praised, and the screen plays its sound: a child who
+            // solves every question to find the level otherwise never hears one
+            // (2026-12-01). A wrong one is only noted: the probe teaches nothing.
             Stage::Diagnose => (
                 Next::Probe,
-                format!(
-                    "Do not say if it was right. Say 'anotado' and ask one more of the same kind, {}. No hints.",
-                    if right_value { "a little harder" } else { "no harder" }
-                ),
+                if right_value {
+                    "It was right: say so in a few words and ask one more of the same kind, a little harder. No hints."
+                } else {
+                    "Do not say if it was right. Say 'anotado' and ask one more of the same kind, no harder. No hints."
+                }
+                .to_string(),
             ),
             Stage::Done => (
                 Next::MoveOn,
