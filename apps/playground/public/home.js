@@ -252,7 +252,7 @@ async function readAgain() {
     // Each module forgets what it drew about the family before signing in shows.
     setAccount(latest);
     const land = landing();
-    go(land, { replace: true, fresh: true, flow: "back", message: sessionClosed() });
+    go(land, { replace: true, fresh: true, message: sessionClosed() });
     return false;
   }
   const drawn = (account) => JSON.stringify([account.name, account.team, account.plan, account.students]);

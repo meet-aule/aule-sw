@@ -326,7 +326,7 @@ const MAX_NEXT = 3;
 
 type Reviews = { reviews?: { created_at?: unknown; summary?: unknown; next_step?: unknown }[] };
 
-/** The review's summaries Configurar shows for a student (`known`), newest first: what the home counts too. */
+/** The review's summaries Configurar shows for a student (`known`), newest first. */
 function summariesOf(reviews: Reviews): Known["sessions"] {
   return (reviews.reviews ?? [])
     .flatMap((review) =>
@@ -473,26 +473,15 @@ function factsOf(session: Record<string, unknown>): SessionFacts | null {
  * the platform's guardian-scoped GET /v1/children/{id}/sessions/facts: when, how
  * long, what for, which skills, the exercises and the breaks, and how it
  * ended. Anything else in the answer is left behind, and a session whose
- * start is not a date is not shown. With them, how many of the review's
- * summaries Configurar has (`summaries`, a count and never their words), so
- * the home links them only once there are some; a review that cannot be read
- * counts none and takes nothing from the lines.
+ * start is not a date is not shown.
  */
-export async function latestSessions(
-  settings: Settings,
-  token: string,
-  id: string,
-): Promise<{ sessions: SessionFacts[]; summaries: number }> {
-  const [answer, reviews] = (await Promise.all([
-    platform(settings, `${pathOf(id)}/sessions/facts?limit=${LATEST_SESSIONS}`, undefined, token),
-    platform(settings, `${pathOf(id)}/reviews`, undefined, token).catch(() => ({})),
-  ])) as [{ sessions?: unknown }, Reviews];
+export async function latestSessions(settings: Settings, token: string, id: string): Promise<{ sessions: SessionFacts[] }> {
+  const answer = (await platform(settings, `${pathOf(id)}/sessions/facts?limit=${LATEST_SESSIONS}`, undefined, token)) as { sessions?: unknown };
   const sessions = Array.isArray(answer.sessions) ? answer.sessions : [];
   return {
     sessions: sessions
       .flatMap((session) => (typeof session === "object" && session !== null ? (factsOf(session as Record<string, unknown>) ?? []) : []))
       .slice(0, LATEST_SESSIONS),
-    summaries: summariesOf(reviews).length,
   };
 }
 
