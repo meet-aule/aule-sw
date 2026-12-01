@@ -237,6 +237,7 @@ test("the provider that recognizes a family's speech is chosen and saved from th
   await $("hearing-form").fire("submit");
   assert.deepEqual(sent().at(-1), [path, { hearing: null }]);
   assert.deepEqual(choices($).map(([, , marked]) => marked), [true, false, false]);
+  assert.equal($("hearing-error").hidden, true);
   assert.equal($("message").hidden, true);
 });
 
@@ -262,10 +263,13 @@ test("a provider the platform refuses, or a save that fails, is told and the mar
   const { $ } = opened;
   mark($, "assemblyai");
   await $("hearing-form").fire("submit");
-  assert.equal($("message").textContent, "El servidor no acepta ese proveedor. Recarga la página.");
+  // Said by the control, not at the top of the page.
+  assert.equal($("hearing-error").textContent, "El servidor no acepta ese proveedor. Recarga la página.");
+  assert.equal($("hearing-error").hidden, false);
+  assert.equal($("message").hidden, true);
   status = 502;
   await $("hearing-form").fire("submit");
-  assert.equal($("message").textContent, "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
+  assert.equal($("hearing-error").textContent, "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
   assert.deepEqual(choices($).map(([, , marked]) => marked), [false, false, true]);
   assert.equal($("hearing-done").hidden, true);
   assert.equal($("hearing-save").disabled, false);
@@ -273,7 +277,7 @@ test("a provider the platform refuses, or a save that fails, is told and the mar
   status = 401;
   await $("hearing-form").fire("submit");
   assert.deepEqual(opened.moves, ["/signin"]);
-  assert.equal($("message").textContent, "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
+  assert.equal($("hearing-error").hidden, true);
 });
 
 test("a platform that says nothing of the provider, or does not name the server's, leaves no choice that is a guess", async () => {

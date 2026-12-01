@@ -110,13 +110,14 @@ async function saveHearing(event) {
   saving = true;
   $("hearing-save").disabled = true;
   say("", "hearing-done");
+  say("", "hearing-error");
   try {
     showHearing(await post(`/api/families/${id}/hearing`, { hearing: marked.input.value || null }));
-    say("");
     say("Guardado. Vale desde la próxima sesión de esta familia.", "hearing-done");
   } catch (error) {
     if (error.message !== "signed_out") {
-      say(error.status === 400 ? "El servidor no acepta ese proveedor. Recarga la página." : "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
+      const refused = error.status === 400;
+      say(refused ? "El servidor no acepta ese proveedor. Recarga la página." : "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.", "hearing-error");
     }
   } finally {
     saving = false;
