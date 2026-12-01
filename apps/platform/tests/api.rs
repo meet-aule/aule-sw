@@ -264,6 +264,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         engine_homework: 0,
         supervisor: None,
         embeddings: None,
+        // The names are read by PretendNames, set on the state below.
+        moderation_key: None,
         mail: None,
         events_webhook,
         fcm_service_account: None,
