@@ -36,6 +36,8 @@ than a change that breaks a feature.
 
 The design, and what is built and what is not, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 Pull request rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Long documents (design notes, measurements, history, the research benchmark) are in
+[meet-aule/aule-docs](https://github.com/meet-aule/aule-docs); this repository keeps what is needed to build, run, test and configure.
 
 ## Commands
 
