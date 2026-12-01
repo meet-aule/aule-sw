@@ -69,6 +69,11 @@ pub struct Config {
     /// devices reach it), sent at check-in. None sends no address, and a device
     /// keeps the one it saved.
     pub device_websocket_url: Option<String>,
+    /// The secret the devices' Worker adds to every request it forwards
+    /// (`X-Edge-Secret`). Set, the device routes answer nothing without it
+    /// (`devices::ThroughEdge`); None keeps them open to whoever reaches the
+    /// platform's port.
+    pub device_edge_secret: Option<String>,
     /// The commit the image was built from (see [`commit`]).
     pub commit: String,
 }
@@ -567,6 +572,16 @@ impl Config {
             }
         }
 
+        // Compared with what the devices' Worker adds; as long as the admin token.
+        let device_edge_secret = get("AULE_DEVICE_EDGE_SECRET").map(str::to_string);
+        if let Some(secret) = &device_edge_secret
+            && (secret.len() < MIN_ADMIN_TOKEN_LENGTH || !secret.chars().all(|c| c.is_ascii_graphic()))
+        {
+            problems.push(format!(
+                "AULE_DEVICE_EDGE_SECRET must have at least {MIN_ADMIN_TOKEN_LENGTH} printable characters and no spaces"
+            ));
+        }
+
         if !problems.is_empty() {
             return Err(ConfigError(problems.join("; ")));
         }
@@ -601,6 +616,7 @@ impl Config {
             apple,
             timezone_offset_minutes,
             device_websocket_url,
+            device_edge_secret,
             commit: commit(env),
         })
     }
@@ -663,6 +679,31 @@ mod tests {
         assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_ADMIN_EMAILS"));
         assert_eq!(config.timezone_offset_minutes, -300);
         assert_eq!(config.device_websocket_url, None);
+        assert_eq!(config.device_edge_secret, None);
+    }
+
+    #[test]
+    fn the_device_routes_secret_is_long_and_plain() {
+        for (secret, ok) in [
+            ("ed".repeat(32), true),
+            ("x".repeat(32), true),
+            ("x".repeat(31), false),
+            (format!("{} {}", "x".repeat(16), "x".repeat(16)), false),
+            (format!("{}\u{e9}", "x".repeat(32)), false),
+        ] {
+            let mut env = complete();
+            env.insert("AULE_DEVICE_EDGE_SECRET".into(), secret.clone());
+            match Config::from_map(&env) {
+                Ok(config) => {
+                    assert!(ok, "{secret}");
+                    assert_eq!(config.device_edge_secret.as_deref(), Some(secret.as_str()));
+                }
+                Err(problem) => {
+                    assert!(!ok, "{secret}");
+                    assert!(problem.to_string().contains("AULE_DEVICE_EDGE_SECRET"));
+                }
+            }
+        }
     }
 
     #[test]

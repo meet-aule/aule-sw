@@ -1,0 +1,35 @@
+{
+  // Where an Aule device talks to the server: its sign-in routes and its voice
+  // WebSocket. Deploy: wrangler deploy -c wrangler.device.jsonc
+  // What it adds to every request it forwards, the platform's and the bridge's
+  // AULE_DEVICE_EDGE_SECRET:
+  //   wrangler secret put EDGE_SECRET -c wrangler.device.jsonc
+  "name": "aule-device",
+  "main": "src/device.js",
+  "compatibility_date": "2025-11-01",
+  // Only at its own address: no workers.dev name and no preview addresses.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "device.meetaule.com", "custom_domain": true }],
+  // The ways to the server: Workers VPC services through the Cloudflare Tunnel
+  // that runs there, to the platform's and the device bridge's own ports on that
+  // machine (README.md, «Devices»); a socket's upgrade passes them. Neither id
+  // nor the address inside the tunnel is a secret. `remote` lets `wrangler dev`
+  // use them too. Until the two services exist these ids are not ones, and
+  // wrangler refuses to deploy.
+  "vpc_services": [
+    { "binding": "PLATFORM", "service_id": "REPLACE-WITH-aule-device-platform-ID", "remote": true },
+    { "binding": "BRIDGE", "service_id": "REPLACE-WITH-aule-device-bridge-ID", "remote": true }
+  ],
+  // No line per request in Cloudflare's logs: a session's answer and the
+  // socket's bearer are room tokens. Errors and uncaught exceptions are still logged.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Each client address (README.md, «Devices»): check-ins and activations,
+  // thirty a minute, and sessions with their sockets, ten a minute. Counted by
+  // Cloudflare in each of its locations, with no storage. A namespace's number
+  // is this account's: no other Worker may use these two.
+  "ratelimits": [
+    { "name": "DEVICE_CHECKIN", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
+    { "name": "DEVICE_SESSION", "namespace_id": "1004", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

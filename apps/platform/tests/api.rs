@@ -255,6 +255,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         apple: None,
         timezone_offset_minutes: -300,
         device_websocket_url: Some("wss://bridge.example.org/v1/".into()),
+        device_edge_secret: None,
         commit: "0123456789ab".into(),
     };
     let mail = Arc::new(Outbox::default());
@@ -3918,6 +3919,70 @@ async fn a_linked_device_is_told_where_to_talk_and_its_routes_follow_their_contr
     let no_bridge = app.check_in("CAP-0003", "0.0.2").await;
     follows(&check_in, &no_bridge);
     assert!(no_bridge.get("websocket").is_none());
+}
+
+/// With `AULE_DEVICE_EDGE_SECRET` set, the device routes answer only what the
+/// devices' Worker forwarded, with its secret; anything else is a 404 that
+/// reaches no handler, so nothing is checked in, signed or opened.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_device_routes_answer_only_the_devices_worker_once_it_has_a_secret(pool: PgPool) {
+    let mut app = app(pool);
+    let key = [7u8; 32];
+    let devices =
+        json!({ "devices": [{ "serial": "CAP-0004", "hmac_key": hex::encode(key), "model": "aule-v0.2" }] });
+    assert_eq!(app.admin(Method::POST, "/v1/devices", Some(devices)).await.0, StatusCode::CREATED);
+    let secret = "ed".repeat(32);
+    let mut config = (*app.state.config).clone();
+    config.device_edge_secret = Some(secret.clone());
+    app.state.config = Arc::new(config);
+    app.router = http::router(app.state.clone());
+
+    let ask = |path: &str, secret: Option<&str>, body: Value| {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .header("Content-Type", "application/json")
+            .header("Serial-Number", "CAP-0004");
+        if let Some(secret) = secret {
+            request = request.header("X-Edge-Secret", secret);
+        }
+        let request = request.body(Body::from(body.to_string())).unwrap();
+        let router = app.router.clone();
+        async move {
+            let response = router.oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+        }
+    };
+    let now = chrono::Utc::now().timestamp();
+    let session = json!({ "serial_number": "CAP-0004", "timestamp": now, "hmac": sign(&key, &format!("session:CAP-0004:{now}")) });
+    let activation = json!({ "serial_number": "CAP-0004", "challenge": "x", "hmac": sign(&key, "x") });
+    for given in [None, Some("wrong"), Some(&secret[1..])] {
+        assert_eq!(ask("/ota/", given, json!({})).await.0, StatusCode::NOT_FOUND, "{given:?}");
+        assert_eq!(ask("/ota/activate", given, activation.clone()).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(ask("/ota/session", given, session.clone()).await.0, StatusCode::NOT_FOUND);
+    }
+    // Refused before the handler: the device was never seen and no claim was made.
+    let unseen: (bool,) =
+        sqlx::query_as("select last_seen_at is null from devices where serial = 'CAP-0004'")
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert!(unseen.0);
+    let claims: (i64,) =
+        sqlx::query_as("select count(*) from device_claims").fetch_one(&app.state.pool).await.unwrap();
+    assert_eq!(claims.0, 0);
+
+    // The Worker's secret: the routes answer as before.
+    let (status, checked_in) =
+        ask("/ota/", Some(&secret), json!({ "application": { "version": "0.0.2" } })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(checked_in["activation"]["code"].is_string(), "{checked_in}");
+    // Signed correctly for a challenge that is not the current one: the handler's own refusal.
+    assert_eq!(ask("/ota/activate", Some(&secret), activation).await.0, StatusCode::FORBIDDEN);
+    // Not linked yet: the handler's own answer, so the signature was checked.
+    assert_eq!(ask("/ota/session", Some(&secret), session).await.0, StatusCode::CONFLICT);
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]

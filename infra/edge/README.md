@@ -1,6 +1,6 @@
 # Edge
 
-The three Cloudflare proxy Workers in front of the server: `playground.meetaule.com` (the session page and its API), `livekit.meetaule.com` (LiveKit's signalling, WebSocket included; audio and video go straight to the server on its UDP and TCP ports) and `admin.meetaule.com` (the team's console, `apps/admin`). All three reach the server through the Cloudflare Tunnel that runs on it (their `ORIGIN` binding, [below](#the-way-to-the-server)) and by no other way: the earlier one, the server's address over plain http, is gone from them. The server's ports for them answer that machine alone (`infra/server/README.md`).
+The three Cloudflare proxy Workers in front of the server: `playground.meetaule.com` (the session page and its API), `livekit.meetaule.com` (LiveKit's signalling, WebSocket included; audio and video go straight to the server on its UDP and TCP ports) and `admin.meetaule.com` (the team's console, `apps/admin`). A fourth, `device.meetaule.com`, is where an Aule device signs in and speaks ([Devices](#devices)); the firmware updater at `ota.meetaule.com` reaches no server ([OTA firmware](#ota-firmware)). All three reach the server through the Cloudflare Tunnel that runs on it (their `ORIGIN` binding, [below](#the-way-to-the-server)) and by no other way: the earlier one, the server's address over plain http, is gone from them. The server's ports for them answer that machine alone (`infra/server/README.md`).
 
 The console's Worker forwards every address as it came, the bare one included, and hands back whatever the console answers without following it; the console has its own sign-in and redirects nobody. It is reachable only at `admin.meetaule.com`: it has no workers.dev address and no preview URLs (`"workers_dev": false`, `"preview_urls": false`). It answers a plain http request itself with a 403, so the page, a code or the session's cookie never cross between the browser and Cloudflare unencrypted, and it adds two headers of its own over whatever the request carried: `X-Edge-Secret`, its secret `EDGE_SECRET`, without which the console gives every address the same 404 (the console's `ADMIN_EDGE_SECRET` is the same value), and `X-Client-IP`, the address Cloudflare saw (`CF-Connecting-IP`), which the console counts its sign-in limits by. Without `EDGE_SECRET` the Worker answers 503 and forwards nothing. From Cloudflare to the server the request travels through the tunnel, encrypted; only if the tunnel cannot be reached during the change-over does it go in plain http, where the secret shows the console the request came through this Worker but hides nothing on the way (`infra/server/README.md`).
 
@@ -123,13 +123,61 @@ The Worker also passes the client's address on to the page's server, as `X-Aule-
 
 What it is not: Cloudflare counts in each of its locations and the counts are eventually consistent, so the limit is close, not exact, and a client that reaches several locations has several counts. Clients behind one address (a school, a mobile carrier) share its count. If a count cannot be made the request goes on and one line says so in the Worker's logs. A namespace's number (`1001`, `1002`) is the account's: another Worker that used the same number would share the count. The console's Worker does not count: the console keeps its own limits by the client address that Worker passes on. `apps/playground/test/edge-signin-limit.test.mjs` runs the cases with a stand-in for the bindings and `test_edge.py` pins the configuration; this takes effect when the Worker is deployed again.
 
+## Devices
+
+`device.meetaule.com` (`src/device.js`, `wrangler.device.jsonc`, Worker `aule-device`) is where an Aule device talks to the server: the platform's three device routes and the device bridge's voice socket (`apps/device-bridge`). The firmware's `CONFIG_OTA_URL` is `https://device.meetaule.com/ota/`, and the platform's check-in names `wss://device.meetaule.com/v1/` to a linked device (`AULE_DEVICE_WEBSOCKET_URL`). It is a host of its own rather than more routes on `ota.meetaule.com`, so the updater stays a Worker with no way to any server and no credential; the firmware files stay there, and the platform's check-in offers them by their address on it.
+
+| Address | Method | Goes to | Counted in |
+|---|---|---|---|
+| `/ota/` | `POST` | the platform, `127.0.0.1:8091` (binding `PLATFORM`) | `DEVICE_CHECKIN`, 30 a minute |
+| `/ota/activate` | `POST` | the platform | `DEVICE_CHECKIN` |
+| `/ota/session` | `POST` | the platform | `DEVICE_SESSION`, 10 a minute |
+| `/v1/` (and `/v1`) | `GET`, WebSocket upgrade | the bridge, `127.0.0.1:8095` (binding `BRIDGE`) | `DEVICE_SESSION` |
+| `/healthz` | `GET` | the bridge: its version | not counted |
+
+Everything else is answered at the edge and reaches no server: another address, a doubled slash included (404), any query (400: nothing goes in an address), another method (405), `/v1/` without an upgrade (426), a body that says it is over 16 KiB (413), and plain http or ws (426, never a redirect, which a device would not follow anyway). Every answer, the server's or the Worker's own, goes back with `Cache-Control: no-store`, whatever the server set, so nothing on the way keeps a session's room token; over https it also carries `Strict-Transport-Security: max-age=31536000`. A WebSocket's 101 goes back as the bridge gave it. Its own answers are JSON in the platform's shape, `{"error":{"code":"…","message":"…"}}`.
+
+Each route goes through the Cloudflare Tunnel, by its own Workers VPC service (the two `vpc_services` of the wrangler file): what is forwarded is a Request built from the device's, which is what carries a socket's upgrade (as LiveKit's Worker sends its own), with any cookies taken out and `X-Edge-Secret` set to the Worker's secret `EDGE_SECRET` over whatever the device sent. The platform and the bridge each require that secret once their `AULE_DEVICE_EDGE_SECRET` holds the same value: without it, the platform's three routes answer 404 and the bridge's socket 404. Without `EDGE_SECRET`, or without the binding a route needs, the Worker answers 503 and forwards nothing. If the tunnel cannot be reached, or will not open the socket, the Worker answers 502 itself and writes one line with the kind of error only. Like the others, it writes no line per request (`invocation_logs: false`): the session's answer and the socket's bearer are room tokens.
+
+A client is counted as the page's Worker counts it (an IPv4 address as it is, an IPv6 address by its /64, by `CF-Connecting-IP`), in two rate-limit bindings of its own (namespaces `1003` and `1004`). A device checks in at boot and while it waits to be linked, and asks for its activation every few seconds while a guardian types the code, so thirty a minute leaves a household with two devices room; a session is one `/ota/session` and one socket, so ten a minute is five tries. A refused request gets `429` with `Retry-After: 60` and code `too_many_requests`. As for the page, the counts are per Cloudflare location and close, not exact; a count that cannot be made lets the request go on and says so in the logs. The platform's own limits still apply (ten wrong codes an hour, one signature per timestamp, one session at a time, a family's ceilings).
+
+`apps/playground/test/device-edge.test.mjs` runs the Worker through these cases with stand-ins for its bindings, and `test_edge.py` pins its configuration.
+
+### Setting it up
+
+The two VPC services, once, against the tunnel that already runs on the server (the bridge listens on `127.0.0.1:8095`, the platform on `127.0.0.1:8091`):
+
+```sh
+wrangler vpc service create aule-device-platform --type http \
+  --tunnel-id 71bd57ee-4fff-4055-ae49-89080ac98cf1 --ipv4 127.0.0.1 --http-port 8091
+wrangler vpc service create aule-device-bridge --type http \
+  --tunnel-id 71bd57ee-4fff-4055-ae49-89080ac98cf1 --ipv4 127.0.0.1 --http-port 8095
+```
+
+Each prints its id; they replace the two `REPLACE-WITH-…` ids in `wrangler.device.jsonc` (wrangler refuses to deploy until they do). Then:
+
+```sh
+cd infra/edge
+wrangler deploy --dry-run -c wrangler.device.jsonc      # lists env.PLATFORM and env.BRIDGE as VPC Services, two rate limits
+wrangler deploy -c wrangler.device.jsonc               # makes the custom domain's DNS record and its certificate
+wrangler secret put EDGE_SECRET -c wrangler.device.jsonc   # the value of AULE_DEVICE_EDGE_SECRET on the server
+curl -sS -D - https://device.meetaule.com/healthz       # 200 {"ok":true,"version":…}: tunnel and bridge
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
+  -d '{}' https://device.meetaule.com/ota/                # 200: the platform's check-in, the time only
+curl -sS -o /dev/null -w '%{http_code}\n' https://device.meetaule.com/v1/   # 426: not a socket
+curl -sS -o /dev/null -w '%{http_code}\n' http://device.meetaule.com/ota/   # 426: plain http
+```
+
+The way back is `wrangler rollback -c wrangler.device.jsonc` to an earlier version, or, to take the host off the air, removing its custom domain (Workers > aule-device > Settings > Domains & Routes); no device depends on it until one is configured with it.
+
 ## OTA firmware
 
 `ota.meetaule.com` is a separate, stateless Worker with its own static assets. It
 never contacts the origin server and holds no API key or platform credential.
 This prepares firmware delivery, not device enrollment or the IoT voice transport.
-The platform's existing `/ota/activate` and `/ota/session` remain private; the
-public updater returns 404 for them and for every administrative route.
+The platform's `/ota/activate` and `/ota/session` are not served here: the
+updater returns 404 for them and for every administrative route. Devices reach
+them at `device.meetaule.com` ([Devices](#devices)).
 
 - `POST /ota/`: xiaozhi-compatible check-in, requiring JSON (at most 16 KiB).
   Only `board.type == "aule-v0.2"` can receive firmware. A numeric
