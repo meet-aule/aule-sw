@@ -66,6 +66,37 @@ jobs:
       - name: Pedagogy evaluation budget (offline)
         run: uv run pytest evals/pedagogy/test_budget.py
 
+  device-bridge:
+    name: Device bridge (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/device-bridge
+    env:
+      # The bridge's tests run against LiveKit's own server, the version production runs.
+      LIVEKIT_VERSION: 1.13.11
+      LIVEKIT_SHA256: 1e9ee90ca301e1842b2887fc77cb122759756a9c8aeb4334ee91de3325ec43fb
+      AULE_BRIDGE_REQUIRE_LIVEKIT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: libopus and LiveKit's server
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libopus0
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/livekit.tar.gz" \
+            "https://github.com/livekit/livekit/releases/download/v${LIVEKIT_VERSION}/livekit_${LIVEKIT_VERSION}_linux_amd64.tar.gz"
+          echo "${LIVEKIT_SHA256}  $RUNNER_TEMP/livekit.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/livekit.tar.gz" -C "$RUNNER_TEMP" livekit-server
+          echo "LIVEKIT_SERVER=$RUNNER_TEMP/livekit-server" >> "$GITHUB_ENV"
+      - run: uv sync --locked
+      - run: uv run pytest
+
   platform:
     name: Platform (Rust)
     runs-on: ubuntu-latest
@@ -133,7 +164,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       matrix:
-        app: [admin, agent, playground, platform]
+        app: [admin, agent, device-bridge, playground, platform]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,7 +190,7 @@ jobs:
 
   required:
     name: Software CI
-    needs: [contracts, agent, platform, engine, images, version]
+    needs: [contracts, agent, device-bridge, platform, engine, images, version]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -168,14 +199,16 @@ jobs:
         env:
           NODE_RESULT: ${{ needs.contracts.result }}
           PYTHON_RESULT: ${{ needs.agent.result }}
+          BRIDGE_RESULT: ${{ needs.device-bridge.result }}
           RUST_RESULT: ${{ needs.platform.result }}
           ENGINE_RESULT: ${{ needs.engine.result }}
           IMAGES_RESULT: ${{ needs.images.result }}
           VERSION_RESULT: ${{ needs.version.result }}
         run: |
-          printf 'Node=%s Python=%s Rust=%s Engine=%s Images=%s Version=%s\n' "$NODE_RESULT" "$PYTHON_RESULT" "$RUST_RESULT" "$ENGINE_RESULT" "$IMAGES_RESULT" "$VERSION_RESULT"
+          printf 'Node=%s Python=%s Bridge=%s Rust=%s Engine=%s Images=%s Version=%s\n' "$NODE_RESULT" "$PYTHON_RESULT" "$BRIDGE_RESULT" "$RUST_RESULT" "$ENGINE_RESULT" "$IMAGES_RESULT" "$VERSION_RESULT"
           test "$NODE_RESULT" = success
           test "$PYTHON_RESULT" = success
+          test "$BRIDGE_RESULT" = success
           test "$RUST_RESULT" = success
           test "$ENGINE_RESULT" = success
           test "$IMAGES_RESULT" = success

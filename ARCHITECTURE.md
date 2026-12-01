@@ -126,13 +126,14 @@ Built:
 - The two safety gates in the agent: content moderation on what is heard and on what is about to be spoken, and the physical-safety check on what is heard. Both fail closed, a child's session does not start unless both are configured and their providers answer when it starts, and what they stop is reported as fixed categories. The physical-safety check is told the student's age, or the ages of their school grade, and nothing else from their profile; the tutor's lines are sent to it without the student's name. No session lets a participant in the room drive it past the gates (LiveKit's session host is off).
 - The playground: family sign-in, student setup and consent, voice and typed sessions, exercises and recovery of a still-running tutor after a browser or BFF restart. The platform remains responsible for authorization, quotas and session deadlines; recovery does not restart the session clock. It is also the family app's way to the platform: a pass-through for the routes the app calls and no others, with a guardian's bearer only.
 - The team's console (`apps/admin`): the panel the team used in the playground, which now sends its old address there, at admin.meetaule.com behind its own sign-in by emailed code for the team's addresses only, or by a passkey a team member made there, with the platform's Staff check on every call. The platform is the passkeys' relying party: it checks every ceremony with webauthn-rs and keeps only their public half. Beside the panel's numbers it shows who is in a session now, with one line that says whether a deploy can go, the families with search and filters by link and plan, and a page per family with its consents, plans, sessions and the notices it was sent (their kind and dates). It holds no data of its own, and nothing a child said: the platform's routes for the team never send it.
+- The device bridge (`apps/device-bridge`): it takes a device's place in its session's room, with the device's own room token, between the firmware's WebSocket protocol and LiveKit, and maps the talk button to the agent's turn RPCs. It is not in the compose file or deployed yet.
 - A compose file for all of it, next to an existing LiveKit server.
 
 Not built yet:
 
 - The inbox for incoming events, and with it entitlements from a store (`order.paid`).
 - Drawing visuals on the device's e-ink screen. Only the playground draws them today.
-- The device side of `/ota/session`: the firmware does not have its LiveKit transport yet.
+- The device side of `/ota/session`: the firmware does not ask for a session or open the bridge's WebSocket with its token yet.
 - Firmware signatures. The platform records a SHA-256 per version; verifying the image is left to the device's secure boot.
 
 Not validated:
@@ -140,6 +141,7 @@ Not validated:
 - The learner model's parameters come from public datasets (ASSISTments 2009 and 2017), not from Aule's children. Its forgetting term showed no measurable effect there. `apps/platform/examples/skill_model_eval.rs` refits them from a log of answers.
 - The supervisor has only run against scripted answers in tests. How good its plans, guidance and reviews are with real conversations has not been measured.
 - The device routes have only been exercised by tests that play the device. No board has talked to them.
+- The device bridge has only been exercised with a fake device and a stand-in tutor in a local LiveKit room, and its end-to-end check with the real tutor (its README) has to be run by a person on the server. No board has talked to it.
 - The family app has not called the platform yet: the pass-through and the routes it reaches have only been exercised by tests that play the app.
 - The session engine's routes have only been exercised by tests that play the agent and the page. Its texts were written for a page where the student types, and how they sound spoken, and how well speech is read as answers, has not been tried with a child.
 - Automated sign-in and notice tests use a stand-in mail service. Each deployment still needs to verify its configured SMTP delivery; a passing test does not establish inbox delivery.

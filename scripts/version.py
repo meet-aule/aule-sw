@@ -49,6 +49,8 @@ MARKED = (
     "engine/Cargo.toml",
     "apps/agent/pyproject.toml",
     "apps/agent/src/aule_agent/_version.py",
+    "apps/device-bridge/pyproject.toml",
+    "apps/device-bridge/src/aule_device_bridge/_version.py",
 )
 # JSON takes no comments, so these are listed instead: their top-level "version".
 JSON_COPIES = (
@@ -63,6 +65,7 @@ LOCKED = {
     "apps/platform/Cargo.lock": ("aule-platform", "aule-core", "contenido"),
     "engine/Cargo.lock": ("aule-core", "contenido"),
     "apps/agent/uv.lock": ("aule-agent",),
+    "apps/device-bridge/uv.lock": ("aule-device-bridge",),
 }
 
 # The changelog's sections, in order, and the commit types each one lists.
