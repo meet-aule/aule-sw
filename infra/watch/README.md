@@ -110,5 +110,9 @@ for it; the other three by the origin guard. The outside watch's mail says which
 
 The primary watch checks weekly restore completion as well. A missing or failed
 restore, or one not completed in eight days, uses the same alert/recovery delivery.
+The restore test and the home server's fetch each start on the same minute as
+the watch and end while it runs, so each time is compared with a clock read
+after it, not with the time the watch began: a time written a few seconds into
+the run is not one to come.
 New primary backups must be `.sql.gz`; an old encrypted file cannot mask failure
 to create the newly configured format.

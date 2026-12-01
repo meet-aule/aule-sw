@@ -136,20 +136,24 @@ backup_ok() {
   CHECK_DETAIL="no se encontró una copia .sql.gz de las últimas 7 h"
   [ -n "$(find /var/lib/aule/backups/aule-sw -name '*.sql.gz' -mmin -420 -print -quit)" ]
 }
+# A restore test every week (aule-restore-check.sh): one younger than eight
+# days. The clock is read again, after the stamp: the test and this watch start
+# on the same minute, and a test that ends while the watch runs is stamped
+# later than the time the watch began.
 restore_ok() {
-  local stamp
+  local stamp current
   CHECK_DETAIL="falta una prueba de restauración válida de los últimos 8 días"
   stamp=$(cat "$STATE_DIR/restore.ok") || return 1
-  [[ "$stamp" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$now" ] && [ $((now - stamp)) -lt $((8 * 86400)) ]
+  current=$(date +%s)
+  [[ "$stamp" =~ ^[1-9][0-9]{9}$ && "$current" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$current" ] && [ $((current - stamp)) -lt $((8 * 86400)) ]
 }
 # The home server fetches the backups every night, and the command its key is
 # tied to notes when a fetch finished (infra/server/aule-backup-fetch.sh). That
 # machine is also the one that watches this server from outside, so a day
 # without a fetch is the one sign this server gets that it is off: from
 # 2026-11-29 it was, for 36 hours, and nobody was told. A fetch every 24 hours:
-# one younger than 26. The clock is read again, after the note: the fetch and
-# this watch start on the same minute, and a fetch that ends while the watch
-# runs is noted later than the time the watch began.
+# one younger than 26. The clock is read again here too: the fetch starts on
+# the watch's minute as well.
 fetch_ok() {
   local stamp current
   CHECK_DETAIL="no hay registro de ninguna descarga: falta $STATE_DIR/backup-fetch.ok"
@@ -187,7 +191,6 @@ mail() { # subject, body
 }
 
 host=$(hostname)
-now=$(date +%s)
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
