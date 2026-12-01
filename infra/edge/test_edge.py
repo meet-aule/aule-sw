@@ -289,6 +289,11 @@ class DeviceEdgeTests(unittest.TestCase):
     def test_it_reaches_the_platform_and_the_bridge_through_the_tunnel_only(self) -> None:
         services = self.settings["vpc_services"]
         self.assertEqual([service["binding"] for service in services], ["PLATFORM", "BRIDGE"])
+        # The services made for them: aule-device-platform (8091) and aule-device-bridge (8095).
+        self.assertEqual(
+            [service["service_id"] for service in services],
+            ["01a23136-542b-77c3-94a8-86f6ffc7f86c", "01a23136-5c36-70d1-8e1a-fe7b7fe13468"],
+        )
         for service in services:
             self.assertIs(service["remote"], True)
             # Not another Worker's service: each leads to a port of its own.
