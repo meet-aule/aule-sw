@@ -1,7 +1,7 @@
 // A family's page (public/family.html, family.js) run in a fake document: the
 // id in the address checked before anything is asked, every section drawn as
-// text, its sessions and notices a page at a time, and its plan granted or
-// ended from the page.
+// text, its sessions and notices a page at a time, its plan granted or ended
+// from the page, and the provider that recognizes its speech chosen there.
 process.env.TZ = "America/Lima";
 
 import assert from "node:assert/strict";
@@ -40,12 +40,22 @@ const FAMILY = {
     { plan: "paid", starts_at: at("01"), ends_at: at("10"), note: null, granted_by: null, created_at: at("01"), cancelled_at: null },
   ],
   sessions: { started: 25, last_started_at: at("25", "17:02:00"), open: 1 },
+  hearing: { choice: null, default: "deepgram", choices: ["deepgram", "assemblyai"] },
 };
+// The one in progress has no hearing yet: its agent says which at the end.
 const SESSIONS = [
-  { created_at: at("25", "17:02:00"), started_at: at("25", "17:02:20"), seconds: null, status: "active", end_reason: null, engine: true, via: "web", child: "Mateo", audience: "child" },
-  { created_at: at("24", "15:00:00"), started_at: at("24", "15:00:20"), seconds: 1200, status: "ended", end_reason: "child_ended", engine: false, via: "device", child: "Lucía", audience: "child" },
-  { created_at: at("23", "15:00:00"), started_at: null, seconds: null, status: "ended", end_reason: "device_offline", engine: false, via: "web", child: "Mateo", audience: "child" },
+  { created_at: at("25", "17:02:00"), started_at: at("25", "17:02:20"), seconds: null, status: "active", end_reason: null, engine: true, via: "web", child: "Mateo", audience: "child", hearing: null },
+  { created_at: at("24", "15:00:00"), started_at: at("24", "15:00:20"), seconds: 1200, status: "ended", end_reason: "child_ended", engine: false, via: "device", child: "Lucía", audience: "child", hearing: "assemblyai" },
+  { created_at: at("23", "15:00:00"), started_at: null, seconds: null, status: "ended", end_reason: "device_offline", engine: false, via: "web", child: "Mateo", audience: "child", hearing: null },
 ];
+/** The family's hearing as the platform answers a choice of it. */
+const hearing = (choice) => ({ ...FAMILY.hearing, choice });
+/** The choices on the page: each one's text, what it sends and whether it is marked. */
+const choices = ($) => $("hearing-options").children.map(({ children: [input, words] }) => [words.textContent, input.value, input.checked]);
+/** Marks one choice, as a click on its radio button does to the others of its group. */
+function mark($, value) {
+  for (const { children: [input] } of $("hearing-options").children) input.checked = input.value === value;
+}
 const NOTICES = [
   { kind: "session_summary", created_at: at("25", "16:37:00"), child: "Mateo", read_at: null, emailed_at: at("25", "16:38:00"), pushed_at: null },
   { kind: "attention", created_at: at("24", "07:07:00"), child: null, read_at: at("24", "08:07:00"), emailed_at: null, pushed_at: at("24", "07:08:00") },
@@ -60,8 +70,10 @@ function platform(overrides = {}) {
     ...overrides,
   };
   return (path, init) => {
-    if (init.method === "POST") return { status: 201, body: { plan: "granted" } };
-    return answers[path] ?? { status: 404, body: { error: "not_found" } };
+    // A write answers as a granted plan does, unless the test says what this one answers.
+    if (init.method === "POST" && !(path in answers)) return { status: 201, body: { plan: "granted" } };
+    const answer = answers[path] ?? { status: 404, body: { error: "not_found" } };
+    return typeof answer === "function" ? answer(init) : answer;
   };
 }
 
@@ -106,10 +118,18 @@ test("the page shows the family's adults, children and consents, plan and trial,
   ]);
   assert.equal($("sessions-summary").textContent, "25 sesiones empezadas; la última el 25 nov., 12:02; 1 abierta ahora.");
   assert.deepEqual(rows($("sessions")), [
-    ["25 nov., 12:02", "Mateo", "—", "en curso", "motor", "web"],
-    ["24 nov., 10:00", "Lucía", "20 min", "la terminó el alumno", "libre", "aparato"],
-    ["23 nov., 10:00", "Mateo", "—", "nadie entró o se desconectó", "libre", "web"],
+    ["25 nov., 12:02", "Mateo", "—", "en curso", "motor", "web", "—"],
+    ["24 nov., 10:00", "Lucía", "20 min", "la terminó el alumno", "libre", "aparato", "AssemblyAI"],
+    ["23 nov., 10:00", "Mateo", "—", "nadie entró o se desconectó", "libre", "web", "—"],
   ]);
+  // The provider that recognizes its speech: the server's own, named, is in force.
+  assert.equal($("hearing-block").hidden, false);
+  assert.deepEqual(choices($), [
+    ["El del servidor (ahora Deepgram)", "", true],
+    ["Deepgram", "deepgram", false],
+    ["AssemblyAI", "assemblyai", false],
+  ]);
+  assert.equal($("hearing-done").hidden, true);
   assert.deepEqual(rows($("notices")), [
     ["25 nov., 11:37", "resumen de sesión", "Mateo", "—", "25 nov., 11:38", "—"],
     ["24 nov., 02:07", "atención", "—", "24 nov., 03:07", "—", "24 nov., 02:08"],
@@ -127,12 +147,13 @@ test("what the platform answers is drawn as text, never as HTML", async () => {
     guardians: [{ ...FAMILY.guardians[0], name: "<i>Rosa</i>", email: "<a href=x>r</a>@example.org", language: "<s>es</s>" }],
     children: [{ ...FAMILY.children[0], nickname: "<script>alert(2)</script>", grade: "<u>P4</u>", consent: { voice: { granted: true, at: at("05"), source: "<em>app</em>" } } }],
     plans: [{ ...FAMILY.plans[0], note: "</td><td>nota", granted_by: "<b>team</b>@example.org" }],
+    hearing: { choice: "<b>c</b>", default: "<i>d</i>", choices: ["<u>a</u>", "<b>c</b>"] },
   };
   const opened = await open("family.html", "family.js", {
     search: `?id=${ID}`,
     answer: platform({
       [`/api/families/${ID}`]: { status: 200, body: family },
-      [`/api/families/${ID}/sessions?limit=20`]: { status: 200, body: { sessions: [{ ...SESSIONS[1], child: "<b>Lucía</b>", end_reason: "<i>x</i>" }], next: null } },
+      [`/api/families/${ID}/sessions?limit=20`]: { status: 200, body: { sessions: [{ ...SESSIONS[1], child: "<b>Lucía</b>", end_reason: "<i>x</i>", hearing: "<s>h</s>" }], next: null } },
       [`/api/families/${ID}/notices?limit=20`]: { status: 200, body: { notices: [{ ...NOTICES[0], kind: "<i>k</i>", child: "<b>M</b>" }], next: null } },
     }),
   });
@@ -143,6 +164,13 @@ test("what the platform answers is drawn as text, never as HTML", async () => {
   assert.deepEqual(rows($("children"))[0].slice(0, 4), ["<script>alert(2)</script>", "10 años", "<u>P4</u>", "sí, 5 nov. (<em>app</em>)"]);
   assert.deepEqual(rows($("plans"))[0].slice(4), ["</td><td>nota", "<b>team</b>@example.org"]);
   assert.deepEqual(rows($("sessions"))[0].slice(1, 4), ["<b>Lucía</b>", "20 min", "<i>x</i>"]);
+  assert.equal(rows($("sessions"))[0].at(-1), "<s>h</s>");
+  assert.deepEqual(choices($), [
+    ["El del servidor (ahora <i>d</i>)", "", false],
+    ["<u>a</u>", "<u>a</u>", false],
+    ["<b>c</b>", "<b>c</b>", true],
+  ]);
+  assert.deepEqual([...new Set([...walk($("hearing-options"))].map((element) => element.tagName))].sort(), ["DIV", "INPUT", "LABEL"]);
   assert.deepEqual(rows($("notices"))[0].slice(1, 3), ["<i>k</i>", "<b>M</b>"]);
   for (const body of ["guardians", "children", "plans", "sessions", "notices"]) {
     const made = new Set([...walk($(body))].map((element) => element.tagName));
@@ -185,4 +213,84 @@ test("a plan granted or ended from the page goes to this family, and the page sh
     [`/api/families/${ID}/ungrant`, {}],
   ]);
   assert.equal(opened.asked.filter(({ path }) => path === `/api/families/${ID}`).length, 3, "the page after each write");
+});
+
+test("the provider that recognizes a family's speech is chosen and saved from the page, and the page shows what was kept", async () => {
+  const path = `/api/families/${ID}/hearing`;
+  const opened = await open("family.html", "family.js", {
+    search: `?id=${ID}`,
+    answer: platform({ [path]: (init) => ({ status: 200, body: hearing(JSON.parse(init.body).hearing) }) }),
+  });
+  const { $ } = opened;
+  const sent = () => opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body)]);
+  // Marking a choice sends nothing: only «Guardar cambios» does.
+  mark($, "assemblyai");
+  assert.deepEqual(sent(), []);
+  await $("hearing-form").fire("submit");
+  assert.deepEqual(sent(), [[path, { hearing: "assemblyai" }]]);
+  assert.deepEqual(choices($).map(([, , marked]) => marked), [false, false, true]);
+  assert.equal($("hearing-done").textContent, "Guardado. Vale desde la próxima sesión de esta familia.");
+  assert.equal($("hearing-done").hidden, false);
+  assert.equal($("hearing-save").disabled, false);
+  // Back to the server's own: no provider at all is sent.
+  mark($, "");
+  await $("hearing-form").fire("submit");
+  assert.deepEqual(sent().at(-1), [path, { hearing: null }]);
+  assert.deepEqual(choices($).map(([, , marked]) => marked), [true, false, false]);
+  assert.equal($("message").hidden, true);
+});
+
+test("a family that already has a provider chosen shows it marked", async () => {
+  const opened = await open("family.html", "family.js", {
+    search: `?id=${ID}`,
+    answer: platform({ [`/api/families/${ID}`]: { status: 200, body: { ...FAMILY, hearing: hearing("deepgram") } } }),
+  });
+  assert.deepEqual(choices(opened.$), [
+    ["El del servidor (ahora Deepgram)", "", false],
+    ["Deepgram", "deepgram", true],
+    ["AssemblyAI", "assemblyai", false],
+  ]);
+});
+
+test("a provider the platform refuses, or a save that fails, is told and the mark stays", async () => {
+  const path = `/api/families/${ID}/hearing`;
+  let status = 400;
+  const opened = await open("family.html", "family.js", {
+    search: `?id=${ID}`,
+    answer: platform({ [path]: () => ({ status, body: { error: "bad_request" } }) }),
+  });
+  const { $ } = opened;
+  mark($, "assemblyai");
+  await $("hearing-form").fire("submit");
+  assert.equal($("message").textContent, "El servidor no acepta ese proveedor. Recarga la página.");
+  status = 502;
+  await $("hearing-form").fire("submit");
+  assert.equal($("message").textContent, "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
+  assert.deepEqual(choices($).map(([, , marked]) => marked), [false, false, true]);
+  assert.equal($("hearing-done").hidden, true);
+  assert.equal($("hearing-save").disabled, false);
+  // Signed out meanwhile: the sign-in page, and nothing said.
+  status = 401;
+  await $("hearing-form").fire("submit");
+  assert.deepEqual(opened.moves, ["/signin"]);
+  assert.equal($("message").textContent, "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
+});
+
+test("a platform that says nothing of the provider, or does not name the server's, leaves no choice that is a guess", async () => {
+  const { hearing: _, ...older } = FAMILY;
+  const without = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform({ [`/api/families/${ID}`]: { status: 200, body: older } }) });
+  assert.equal(without.$("family").hidden, false);
+  assert.equal(without.$("hearing-block").hidden, true);
+  assert.deepEqual(choices(without.$), []);
+  await without.$("hearing-form").fire("submit");
+  assert.deepEqual(without.asked.filter(({ method }) => method === "POST"), []);
+
+  const unnamed = await open("family.html", "family.js", {
+    search: `?id=${ID}`,
+    answer: platform({ [`/api/families/${ID}`]: { status: 200, body: { ...FAMILY, hearing: { choice: null, default: null, choices: ["deepgram", 7, ""] } } } }),
+  });
+  assert.deepEqual(choices(unnamed.$), [
+    ["El del servidor", "", true],
+    ["Deepgram", "deepgram", false],
+  ]);
 });

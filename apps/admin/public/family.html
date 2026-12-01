@@ -71,12 +71,33 @@
           </table>
         </div>
 
+        <!-- Which provider recognizes this family's speech: its choices come from the platform (family.js),
+             and the block stays hidden with a platform that does not say. -->
+        <div id="hearing-block" hidden>
+          <h3 id="hearing-title">Reconocimiento de voz</h3>
+          <form id="hearing-form" class="hearing" aria-labelledby="hearing-title" novalidate>
+            <fieldset aria-describedby="hearing-hint">
+              <legend>Proveedor que reconoce lo que dicen los alumnos de esta familia</legend>
+              <div id="hearing-options"></div>
+            </fieldset>
+            <p id="hearing-hint" class="lead">
+              La voz de los alumnos de esta familia se envía a ese proveedor para reconocer lo que dicen, desde la
+              próxima sesión. Una sesión ya abierta sigue con el que tenía.
+            </p>
+            <p class="actions"><button type="submit" id="hearing-save">Guardar cambios</button></p>
+          </form>
+          <p id="hearing-done" class="message" data-tone="info" role="status" hidden></p>
+        </div>
+
         <h3>Sesiones</h3>
         <p id="sessions-summary" class="lead"></p>
         <div class="scroll">
           <table class="facts">
             <thead>
-              <tr><th>Fecha</th><th>Alumno</th><th>Duración</th><th>Cómo terminó</th><th>Modo</th><th>Vía</th></tr>
+              <tr>
+                <th>Fecha</th><th>Alumno</th><th>Duración</th><th>Cómo terminó</th><th>Modo</th><th>Vía</th>
+                <th>Reconocimiento</th>
+              </tr>
             </thead>
             <tbody id="sessions"></tbody>
           </table>

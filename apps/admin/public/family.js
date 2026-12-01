@@ -1,12 +1,13 @@
 // A family's page: its adults, its children with what each kind of consent
-// says now, its plan with the trial and every plan it has had, its sessions
-// and the notices it was sent. Never what was said: the platform does not
-// send it. The family is the one in the page's address, checked to be a
-// family's id before anything is asked.
+// says now, its plan with the trial and every plan it has had, the provider
+// that recognizes its speech, its sessions and the notices it was sent. Never
+// what was said: the platform does not send it. The family is the one in the
+// page's address, checked to be a family's id before anything is asked.
 
-import { $, FAMILY_ID, cell, get, grant, say, signOutButton, ungrant } from "./common.js";
+import { $, FAMILY_ID, cell, get, grant, post, say, signOutButton, ungrant } from "./common.js";
 import {
   CONSENTS,
+  HEARINGS,
   LANGUAGES,
   NONE,
   NOTICES,
@@ -24,6 +25,7 @@ import {
   noticesBy,
   planDays,
   planText,
+  serverHearing,
   trialText,
   way,
 } from "./labels.js";
@@ -65,6 +67,63 @@ function paged(path, list, body, button, draw) {
   return more;
 }
 
+// The choices on the page, each a radio button with the provider it stands
+// for: "" is the server's own, which is no choice.
+let hearings = [];
+
+/**
+ * The provider that recognizes the family's speech: the server's own first,
+ * then each one the platform says a family can be given, with the one in
+ * force marked. A platform that says nothing of it leaves the block hidden.
+ */
+function showHearing(hearing) {
+  const known = Array.isArray(hearing?.choices);
+  $("hearing-block").hidden = !known;
+  if (!known) return;
+  const chosen = typeof hearing.choice === "string" ? hearing.choice : "";
+  const names = hearing.choices.filter((name) => typeof name === "string" && name);
+  hearings = [["", serverHearing(hearing.default)], ...names.map((name) => [name, label(HEARINGS, name)])].map(([value, text], index) => {
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "hearing";
+    input.id = `hearing-${index}`;
+    input.value = value;
+    input.checked = value === chosen;
+    const words = document.createElement("label");
+    words.htmlFor = input.id;
+    words.textContent = text;
+    const choice = document.createElement("div");
+    choice.className = "choice";
+    choice.append(input, words);
+    return { input, choice };
+  });
+  $("hearing-options").replaceChildren(...hearings.map(({ choice }) => choice));
+}
+
+let saving = false;
+
+/** «Guardar cambios»: the marked provider goes to this family, and the page shows what the platform kept. */
+async function saveHearing(event) {
+  event.preventDefault();
+  const marked = hearings.find(({ input }) => input.checked);
+  if (saving || !marked) return;
+  saving = true;
+  $("hearing-save").disabled = true;
+  say("", "hearing-done");
+  try {
+    showHearing(await post(`/api/families/${id}/hearing`, { hearing: marked.input.value || null }));
+    say("");
+    say("Guardado. Vale desde la próxima sesión de esta familia.", "hearing-done");
+  } catch (error) {
+    if (error.message !== "signed_out") {
+      say(error.status === 400 ? "El servidor no acepta ese proveedor. Recarga la página." : "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
+    }
+  } finally {
+    saving = false;
+    $("hearing-save").disabled = false;
+  }
+}
+
 function show(family) {
   $("family-name").textContent = family.name;
   const facts = [family.source ? `Enlace: ${family.source}` : "Sin enlace", `Se registró el ${dayYear(family.created_at)}`];
@@ -98,6 +157,7 @@ function show(family) {
   const last = sessions.last_started_at ? `; la última el ${dayTime(sessions.last_started_at)}` : "";
   const open = sessions.open > 0 ? `; ${sessions.open} abierta${sessions.open === 1 ? "" : "s"} ahora` : "";
   $("sessions-summary").textContent = `${started}${last}${open}.`;
+  showHearing(family.hearing);
   $("family").hidden = false;
 }
 
@@ -122,12 +182,22 @@ if (!FAMILY_ID.test(id)) {
   say("Esa familia no existe.");
 } else {
   const sessions = paged(`/api/families/${id}/sessions`, "sessions", "sessions", "more-sessions", (session) =>
-    line(cell(dayTime(session.created_at)), cell(session.child), cell(length(session.seconds)), cell(ending(session)), cell(mode(session.engine)), cell(way(session.via))),
+    line(
+      cell(dayTime(session.created_at)),
+      cell(session.child),
+      cell(length(session.seconds)),
+      cell(ending(session)),
+      cell(mode(session.engine)),
+      cell(way(session.via)),
+      // The provider its agent said heard it, at the session's end: none before.
+      cell(label(HEARINGS, session.hearing)),
+    ),
   );
   const notices = paged(`/api/families/${id}/notices`, "notices", "notices", "more-notices", (notice) =>
     line(cell(dayTime(notice.created_at)), cell(label(NOTICES, notice.kind)), cell(notice.child ?? NONE), cell(dayTime(notice.read_at)), cell(dayTime(notice.emailed_at)), cell(dayTime(notice.pushed_at))),
   );
   // Granting and ending a plan here works as on «Familias»; the page then shows the plan as it is.
+  $("hearing-form").addEventListener("submit", saveHearing);
   $("grant").addEventListener("click", () => family && grant(family, load));
   $("ungrant").addEventListener("click", () => family && ungrant(family, load));
   load().then((found) => found && Promise.all([sessions(true), notices(true)]));

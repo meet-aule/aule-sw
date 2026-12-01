@@ -16,6 +16,8 @@
 //   GET  /api/sessions/open               GET /v1/admin/sessions/open
 //   POST /api/families/{id}/grant         POST /v1/admin/families/{id}/grant {days, note?}
 //   POST /api/families/{id}/ungrant       DELETE /v1/admin/families/{id}/grant
+//   POST /api/families/{id}/hearing       {hearing}: PUT /v1/admin/families/{id}/hearing {hearing},
+//                                         or DELETE for {hearing: null}
 //   GET  /api/passkeys                    GET /v1/admin/passkeys: the member's own
 //   POST /api/passkeys/options            POST /v1/admin/passkeys/options: {publicKey},
 //                                         and the ceremony in its cookie
@@ -56,8 +58,14 @@ export const READS: ReadonlyMap<string, string | null> = new Map([
   ["/api/passkeys", "/v1/admin/passkeys"],
 ]);
 
-/** A family's plan: «Regalar plan» and «Quitar». */
-export const WRITE = /^\/api\/families\/([^/]+)\/(grant|ungrant)$/;
+/** A family's plan, «Regalar plan» and «Quitar», and the provider that recognizes its speech. */
+export const WRITE = /^\/api\/families\/([^/]+)\/(grant|ungrant|hearing)$/;
+/**
+ * A speech recognition provider's name as the platform writes one
+ * (contracts/speech/hearings.json). Which of them a family can be given is
+ * the platform's to say: its page lists them, and it refuses any other.
+ */
+export const HEARING = /^[a-z][a-z0-9]{1,23}$/;
 /** A family's page, and its sessions and notices a page at a time. */
 export const FAMILY_READ = /^\/api\/families\/([^/]+)(?:\/(sessions|notices))?$/;
 /** «Crear passkey» (its options, then the passkey) and «Borrar». */
@@ -199,6 +207,22 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     body: Record<string, unknown>,
   ): Promise<void> {
     if (!FAMILY_ID.test(id)) return reply(response, 400, { error: "bad_request" });
+    if (action === "hearing") {
+      // A provider's name chooses it, null goes back to the server's own; nothing else is sent on.
+      const { hearing } = body;
+      if (hearing !== null && (typeof hearing !== "string" || !HEARING.test(hearing))) {
+        return reply(response, 400, { error: "bad_request" });
+      }
+      const target = `/v1/admin/families/${id}/hearing`;
+      return asTeam(request, response, 200, async () => {
+        const chosen = await (hearing === null
+          ? platform.teamCall(token, "DELETE", target)
+          : platform.teamCall(token, "PUT", target, { hearing }));
+        // That it was chosen, never for whom or which: the platform's log names who did.
+        log("hearing_chosen", { cleared: hearing === null });
+        return chosen;
+      });
+    }
     const grant = `/v1/admin/families/${id}/grant`;
     if (action === "ungrant") return asTeam(request, response, 200, () => platform.teamCall(token, "DELETE", grant));
     const days = body.days;
