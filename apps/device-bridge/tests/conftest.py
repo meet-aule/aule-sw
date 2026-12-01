@@ -1,4 +1,5 @@
-"""A local LiveKit server, the bridge in front of it, and tokens like the platform's.
+"""A local LiveKit server, the bridge in front of it, tokens like the platform's,
+and a stand-in for the platform's answer to whether a token's session is open.
 
 The server is LiveKit's own binary (``livekit-server``, the version production
 runs), started once for the tests on free loopback ports. Without it the tests
@@ -7,16 +8,20 @@ that a failure.
 """
 
 import asyncio
+import base64
+import json
 import os
 import secrets
 import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -62,6 +67,11 @@ class LiveKit:
     async def delete_room(self, room: str) -> None:
         async with api.LiveKitAPI(self.http_url, KEY, self.secret) as client:
             await client.room.delete_room(api.DeleteRoomRequest(room=room))
+
+    async def rooms(self) -> set[str]:
+        async with api.LiveKitAPI(self.http_url, KEY, self.secret) as client:
+            listed = await client.room.list_rooms(api.ListRoomsRequest())
+        return {room.name for room in listed.rooms}
 
 
 @pytest.fixture(scope="session")
@@ -109,6 +119,63 @@ logging:
         os.unlink(file.name)
 
 
+@dataclass
+class Platform:
+    """The platform's ``GET /ota/session/check`` as the bridge sees it: 204 for
+    an open session, 410 for one that ended (a room in ``ended``), 401 for a
+    token it did not give, and 500 while ``down``. The real one verifies the
+    token's signature (apps/platform: ``livekit::room_of``); this one reads the
+    room from it unverified, so a forged token reaches LiveKit, which refuses it."""
+
+    url: str = ""
+    ended: set[str] = field(default_factory=set)
+    down: bool = False
+    # The X-Edge-Secret of each request, in order.
+    secrets: list[str | None] = field(default_factory=list)
+
+    def answer(self, path: str, authorization: str | None, secret: str | None) -> int:
+        self.secrets.append(secret)
+        if self.down:
+            return 500
+        if path != "/ota/session/check" or not authorization:
+            return 404
+        try:
+            claims = authorization.removeprefix("Bearer ").split(".")[1]
+            room = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["video"][
+                "room"
+            ]
+        except (IndexError, KeyError, TypeError, ValueError):
+            return 401
+        return 410 if room in self.ended else 204
+
+
+@pytest.fixture(scope="session")
+def platform() -> Iterator[Platform]:
+    stand_in = Platform()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - the name http.server calls
+            status = stand_in.answer(
+                self.path, self.headers.get("Authorization"), self.headers.get("X-Edge-Secret")
+            )
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    stand_in.url = f"http://127.0.0.1:{server.server_address[1]}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield stand_in
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 @dataclass(frozen=True)
 class Running:
     url: str
@@ -119,21 +186,30 @@ EDGE_SECRET = "ed" * 32
 
 
 @pytest.fixture
-async def bridge(livekit: LiveKit) -> AsyncIterator[Running]:
-    async for running in serving(livekit, {}):
+async def bridge(livekit: LiveKit, platform: Platform) -> AsyncIterator[Running]:
+    platform.down = False
+    async for running in serving(livekit, platform, {}):
         yield running
 
 
 @pytest.fixture
-async def guarded_bridge(livekit: LiveKit) -> AsyncIterator[Running]:
+async def guarded_bridge(livekit: LiveKit, platform: Platform) -> AsyncIterator[Running]:
     """The bridge as production runs it: told the devices' Worker's secret."""
-    async for running in serving(livekit, {"AULE_DEVICE_EDGE_SECRET": EDGE_SECRET}):
+    platform.down = False
+    async for running in serving(livekit, platform, {"AULE_DEVICE_EDGE_SECRET": EDGE_SECRET}):
         yield running
 
 
-async def serving(livekit: LiveKit, more: dict[str, str]) -> AsyncIterator[Running]:
+async def serving(
+    livekit: LiveKit, platform: Platform, more: dict[str, str]
+) -> AsyncIterator[Running]:
     settings = Settings.from_env(
-        {"AULE_BRIDGE_ADDR": f"127.0.0.1:{free_port()}", "LIVEKIT_URL": livekit.url, **more}
+        {
+            "AULE_BRIDGE_ADDR": f"127.0.0.1:{free_port()}",
+            "LIVEKIT_URL": livekit.url,
+            "AULE_PLATFORM_URL": platform.url,
+            **more,
+        }
     )
     ready = asyncio.Event()
     task = asyncio.create_task(run(settings, ready))

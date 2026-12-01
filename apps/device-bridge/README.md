@@ -22,6 +22,18 @@ system's libopus (`libopus0` on Debian, `opus` in Homebrew).
   `LIVEKIT_API_KEY` or `LIVEKIT_API_SECRET` set), so it can do in the room
   what the device may and no more. LiveKit checks the token; a token it does
   not admit closes the socket with 1008 before any hello.
+- **Only an open session.** A device keeps its token in RAM and reuses it to
+  reconnect for the session's whole length, and LiveKit makes a room for any
+  valid token, so a press after the tutor ended the session would put the
+  child in an empty room. Before the upgrade the bridge asks the platform
+  (`GET /ota/session/check` at `AULE_PLATFORM_URL`, with the edge secret when
+  it has one) and answers the upgrade itself unless the session is open: 410
+  when it is over, 401 for a token the platform did not give or whose time is
+  up, 503 when the platform does not answer. No room is joined or made. A
+  refused upgrade fails the firmware's connect, and it drops the token and
+  asks `/ota/session` for a new session on the next press (aule-fw,
+  `ContinueOpenAudioChannel`). The log says `device refused reason=session_over`
+  (or `_refused`, `_unknown`), never the token.
 - **Hello.** The device's hello must say Opus, 16 kHz, mono. The bridge
   answers with 24 kHz, mono, 60 ms frames: the board's output rate.
 - **The child's voice.** Opus frames from the device are decoded and published
@@ -62,11 +74,12 @@ system's libopus (`libopus0` on Debian, `opus` in Homebrew).
 |---|---|---|
 | `AULE_BRIDGE_ADDR` | `127.0.0.1:8095` | Where devices connect: path `/v1/`; `GET /healthz` answers the version |
 | `LIVEKIT_URL` | `ws://127.0.0.1:7880` | LiveKit as this machine reaches it |
+| `AULE_PLATFORM_URL` | `http://127.0.0.1:8091` | The platform as this machine reaches it: asked whether a token's session is open |
 | `AULE_BRIDGE_MAX_CONNECTIONS` | `20` | Devices at once; more get 503 |
 | `AULE_DEVICE_EDGE_SECRET` | unset | The secret the devices' Worker adds as `X-Edge-Secret`; set, a socket without it gets 404 (`/healthz` does not need it). At least 32 printable characters |
 | `AULE_COMMIT` | `unknown` | Set by the image build |
 
-In production the compose file fixes `AULE_BRIDGE_ADDR` to `127.0.0.1:8095` and `LIVEKIT_URL` to `ws://127.0.0.1:7880`, and gives the bridge its own env file with only `AULE_DEVICE_EDGE_SECRET` (`infra/server/README.md`, «Device bridge»). Devices reach it at `wss://device.meetaule.com/v1/` through the devices' Worker (`infra/edge/README.md`, «Devices»).
+In production the compose file fixes `AULE_BRIDGE_ADDR` to `127.0.0.1:8095`, `LIVEKIT_URL` to `ws://127.0.0.1:7880` and `AULE_PLATFORM_URL` to `http://127.0.0.1:8091`, and gives the bridge its own env file with only `AULE_DEVICE_EDGE_SECRET` (`infra/server/README.md`, «Device bridge»). Devices reach it at `wss://device.meetaule.com/v1/` through the devices' Worker (`infra/edge/README.md`, «Devices»).
 
 ## Run and test
 
@@ -112,19 +125,22 @@ curl -s http://127.0.0.1:8095/healthz
 
 # The check: an operator session on the test child (AULE_ADMIN_TOKEN and
 # PLAYGROUND_CHILD_ID from the server's environment), the greeting, one
-# spoken turn through the talk button, the answer, the end of the session.
+# spoken turn through the talk button, the answer, the end of the session,
+# and the same token again after the end, which the bridge must refuse (410).
 sudo -n -u aule-admin docker run --rm --network host --env-file /etc/aule/aule.env \
   -v /tmp/aule-bridge-e2e/apps/device-bridge:/check:ro \
   aule-device-bridge:e2e python /check/scripts/e2e_check.py
 
-docker logs aule-device-bridge-e2e     # one "device joined" and one "device left ... turns=1"
+docker logs aule-device-bridge-e2e     # one "device joined", one "device left ... turns=1"
+                                       # and one "device refused reason=session_over"
 docker stop aule-device-bridge-e2e && docker image rm aule-device-bridge:e2e
 rm -rf /tmp/aule-bridge-e2e
 ```
 
 It prints a JSON report and exits 0 when the hello said 24 kHz, the tutor
-answered the spoken turn and more than half a second of its answer reached
-the device. `reply_seconds` is from letting go of the button to the answer's
+answered the spoken turn, more than half a second of its answer reached
+the device, and after the session was ended the same token was refused
+(`"rejoin_after_end": 410`). `reply_seconds` is from letting go of the button to the answer's
 first audio. Add `--show-words` to see what the tutor heard and said. With a
 linked test device, `--serial <serial> --key-file <file with its key in hex>`
 opens the session the way the device does (`/ota/session`) instead. The check

@@ -60,6 +60,34 @@ pub fn room_token(livekit: &LiveKit, token: &RoomToken, now: i64) -> String {
     sign(&claims, &livekit.api_secret)
 }
 
+/// The room a person's token lets its holder join, when the token is one this
+/// platform signed (`room_token`) and is in its lifetime; None for anything
+/// else. LiveKit makes a room for any valid token that names one, so whoever
+/// joins on a person's behalf (the device bridge) asks this first.
+pub fn room_of(livekit: &LiveKit, token: &str, now: i64) -> Option<String> {
+    let mut parts = token.split('.');
+    let (Some(header), Some(claims), Some(signature), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(livekit.api_secret.as_bytes()).expect("HMAC accepts any key length");
+    mac.update(format!("{header}.{claims}").as_bytes());
+    mac.verify_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?).ok()?;
+    let read = |part: &str| serde_json::from_slice::<Value>(&URL_SAFE_NO_PAD.decode(part).ok()?).ok();
+    if read(header)?["alg"] != "HS256" {
+        return None;
+    }
+    let claims = read(claims)?;
+    let in_lifetime = claims["exp"].as_i64().is_some_and(|exp| now < exp)
+        && claims["nbf"].as_i64().is_none_or(|nbf| nbf <= now);
+    if claims["iss"] != livekit.api_key.as_str() || !in_lifetime || claims["video"]["roomJoin"] != true {
+        return None;
+    }
+    claims["video"]["room"].as_str().filter(|room| !room.is_empty()).map(str::to_string)
+}
+
 /// A session's room, as the platform asks LiveKit to open it.
 pub struct NewRoom<'a> {
     pub name: &'a str,
@@ -211,6 +239,53 @@ mod tests {
                 "canPublishSources": ["microphone", "camera"],
             })
         );
+    }
+
+    #[test]
+    fn only_a_token_this_platform_signed_names_its_room_and_only_in_its_lifetime() {
+        let ours = livekit("http://127.0.0.1:7880");
+        let token = |identity: &str, ttl_seconds: i64| {
+            room_token(
+                &ours,
+                &RoomToken { room: "session-abc", identity, name: "Student", ttl_seconds },
+                1_000,
+            )
+        };
+        let jwt = token("child-1", 600);
+        assert_eq!(room_of(&ours, &jwt, 1_000).as_deref(), Some("session-abc"));
+        assert_eq!(room_of(&ours, &jwt, 1_599).as_deref(), Some("session-abc"));
+        assert_eq!(room_of(&ours, &jwt, 1_600), None, "expired");
+        assert_eq!(room_of(&ours, &jwt, 980), None, "not yet valid");
+
+        // Another deployment's secret, or another key with the same secret.
+        let mut other = livekit("http://127.0.0.1:7880");
+        other.api_secret = "another".into();
+        assert_eq!(room_of(&other, &jwt, 1_000), None);
+        let mut renamed = livekit("http://127.0.0.1:7880");
+        renamed.api_key = "another".into();
+        assert_eq!(room_of(&renamed, &jwt, 1_000), None);
+
+        // Claims changed after signing, a signature cut off, and what is no token.
+        let parts: Vec<&str> = jwt.split('.').collect();
+        let mut claims = decode(parts[1]);
+        claims["video"]["room"] = json!("session-other");
+        let forged = format!("{}.{}.{}", parts[0], URL_SAFE_NO_PAD.encode(claims.to_string()), parts[2]);
+        assert_eq!(room_of(&ours, &forged, 1_000), None);
+        assert_eq!(room_of(&ours, &format!("{}.{}.", parts[0], parts[1]), 1_000), None);
+        assert_eq!(room_of(&ours, &format!("{jwt}.more"), 1_000), None);
+        for nonsense in ["", "a.b.c", "not a token"] {
+            assert_eq!(room_of(&ours, nonsense, 1_000), None);
+        }
+
+        // Signed, but not a person's way into a room: the server API's own token.
+        assert_eq!(room_of(&ours, &api_token(&ours, 1_000), 1_000), None);
+        let unsigned_alg = format!(
+            "{}.{}.{}",
+            URL_SAFE_NO_PAD.encode(json!({ "alg": "none", "typ": "JWT" }).to_string()),
+            parts[1],
+            parts[2]
+        );
+        assert_eq!(room_of(&ours, &unsigned_alg, 1_000), None);
     }
 
     #[test]

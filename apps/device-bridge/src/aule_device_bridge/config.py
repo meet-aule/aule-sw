@@ -19,6 +19,9 @@ class Settings:
     # device's own room token, so it can do there what the device may and no more.
     livekit_url: str
     max_connections: int
+    # The platform as this machine reaches it. Before joining a device to its
+    # room the bridge asks it whether the token's session is still open.
+    platform_url: str = "http://127.0.0.1:8091"
     # What the devices' Worker adds to every request it forwards (X-Edge-Secret).
     # Set, a device's socket is refused without it; None asks nothing.
     edge_secret: str | None = None
@@ -41,6 +44,9 @@ class Settings:
         livekit_url = env.get("LIVEKIT_URL", "ws://127.0.0.1:7880").strip()
         if not livekit_url.startswith(("ws://", "wss://")):
             problems.append("LIVEKIT_URL must be a ws:// or wss:// URL")
+        platform_url = env.get("AULE_PLATFORM_URL", "http://127.0.0.1:8091").strip().rstrip("/")
+        if not platform_url.startswith(("http://", "https://")):
+            problems.append("AULE_PLATFORM_URL must be an http:// or https:// URL")
         most = env.get("AULE_BRIDGE_MAX_CONNECTIONS", "20")
         if not most.isdigit() or not 1 <= int(most) <= 1000:
             problems.append("AULE_BRIDGE_MAX_CONNECTIONS must be a whole number from 1 to 1000")
@@ -61,6 +67,7 @@ class Settings:
             port=int(port),
             livekit_url=livekit_url,
             max_connections=int(most),
+            platform_url=platform_url,
             edge_secret=edge_secret,
             commit=_commit(env.get("AULE_COMMIT", "")),
         )

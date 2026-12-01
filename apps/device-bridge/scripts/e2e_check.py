@@ -11,7 +11,9 @@ way a linked device does (a signed POST /ota/session). Then, as the device:
 3. holds the button, says the recorded line in real time and lets go;
 4. waits for the tutor's answer and measures the time from letting go to
    its first audio;
-5. leaves, and ends the session.
+5. leaves, and ends the session;
+6. connects again with the same token, as a device does on its next press,
+   and expects the bridge to refuse it with a 410: the session is over.
 
 It prints one JSON report and exits 0 only when every step passed. It prints
 no token; it prints what was heard and said only with --show-words (the test
@@ -29,6 +31,8 @@ import time
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
+
+from websockets.exceptions import InvalidStatus
 
 from aule_device_bridge.fake_device import FakeDevice, read_speech
 
@@ -121,6 +125,19 @@ async def converse(bridge: str, token: str, speech: bytes, report: dict[str, Any
         report["close_code"] = device.close_code
 
 
+async def rejoin(bridge: str, token: str) -> int:
+    """The status the bridge answers a device that comes back with this token:
+    101 if it let it in."""
+    device = FakeDevice(bridge, token, edge_secret=EDGE_SECRET)
+    try:
+        await device.open()
+        return 101
+    except InvalidStatus as refused:
+        return refused.response.status_code
+    finally:
+        await device.close()
+
+
 def main() -> None:
     here = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -148,11 +165,19 @@ def main() -> None:
         report["error"] = type(error).__name__
     finally:
         report["ended"] = end_session(platform, session_id)
+    # The token is still in its lifetime; the session is not.
+    report["rejoin_after_end"] = None
+    if report["ended"] == 204:
+        try:
+            report["rejoin_after_end"] = asyncio.run(rejoin(args.bridge, token))
+        except Exception as error:  # noqa: BLE001 - reported by kind, as above
+            report["rejoin_error"] = type(error).__name__
     report["passed"] = bool(
         "error" not in report
         and report.get("hello", {}).get("sample_rate") == 24000
         and report.get("reply_seconds") is not None
         and report.get("answer_audio_seconds", 0) > 0.5
+        and report["rejoin_after_end"] == 410
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     sys.exit(0 if report["passed"] else 1)

@@ -3768,6 +3768,18 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
     assert!(dispatch.get("speech_locale").is_none());
     assert!(!readable.to_string().contains(dispatch["platform_token"].as_str().unwrap()));
 
+    // The bridge asks whether the token's session is open before it joins the
+    // device to the room: it is now, and no token of another's is taken.
+    let platform = &app;
+    let check = |token: String| async move {
+        platform.call(Method::GET, "/ota/session/check", Some(&token), None).await.0
+    };
+    let device_token = started["token"].as_str().unwrap().to_string();
+    assert_eq!(check(device_token.clone()).await, StatusCode::NO_CONTENT);
+    let (head, _) = device_token.rsplit_once('.').unwrap();
+    assert_eq!(check(format!("{head}.c2lnbmF0dXJl")).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(check("not-a-token".into()).await, StatusCode::UNAUTHORIZED);
+
     // The session's end is an event, and so was the claim.
     let agent = dispatch["platform_token"].as_str().unwrap();
     let (status, _) = app
@@ -3786,6 +3798,9 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
         StatusCode::BAD_REQUEST
     );
     assert_eq!(events_follow_the_contracts(&app).await, ["device.claimed.v1", "session.ended.v1"]);
+    // Over: the token still has its lifetime, but the bridge is told not to join.
+    let (status, over) = app.call(Method::GET, "/ota/session/check", Some(&device_token), None).await;
+    assert_eq!((status, over["error"]["code"].as_str()), (StatusCode::GONE, Some("gone")));
 
     // Releasing the device unlinks it: it shows a new code and gets no sessions.
     let device = claimed["device_id"].as_str().unwrap();
@@ -3962,6 +3977,15 @@ async fn the_device_routes_answer_only_the_devices_worker_once_it_has_a_secret(p
         assert_eq!(ask("/ota/", given, json!({})).await.0, StatusCode::NOT_FOUND, "{given:?}");
         assert_eq!(ask("/ota/activate", given, activation.clone()).await.0, StatusCode::NOT_FOUND);
         assert_eq!(ask("/ota/session", given, session.clone()).await.0, StatusCode::NOT_FOUND);
+    }
+    for given in [None, Some("wrong")] {
+        let mut request =
+            Request::builder().uri("/ota/session/check").header("Authorization", "Bearer a.b.c");
+        if let Some(secret) = given {
+            request = request.header("X-Edge-Secret", secret);
+        }
+        let response = app.router.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{given:?}");
     }
     // Refused before the handler: the device was never seen and no claim was made.
     let unseen: (bool,) =

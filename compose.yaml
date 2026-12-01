@@ -192,6 +192,8 @@ services:
     environment:
       AULE_BRIDGE_ADDR: 127.0.0.1:8095
       LIVEKIT_URL: ws://127.0.0.1:7880
+      # Asked, before a device joins, whether its token's session is still open.
+      AULE_PLATFORM_URL: http://127.0.0.1:8091
     # The LiveKit SDK's native part and one room for each device connected.
     mem_limit: 512m
     # A device's voice passes through it: as the agent, it comes first.

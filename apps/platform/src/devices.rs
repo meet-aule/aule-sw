@@ -35,7 +35,7 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::auth::{Caller, Guardian, Input, Operator, same_token};
-use crate::entity::{device, device_claim, firmware};
+use crate::entity::{device, device_claim, firmware, session as session_row};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{child_for, find_child};
 use crate::state::AppState;
@@ -622,6 +622,35 @@ pub async fn start_session(
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
+}
+
+/// Whether the session a device's room token belongs to is still open: 204
+/// while it is, 410 once it has ended, 401 for a token this platform did not
+/// give or whose time is up. The device bridge asks before it joins a device
+/// to the room. A device keeps its token to reconnect for the session's whole
+/// length, and LiveKit makes a room for any valid token, so without this a
+/// press after the tutor ended the session would open an empty room.
+pub async fn session_check(
+    _: ThroughEdge,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<StatusCode> {
+    let livekit = state.config.livekit.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
+    let token = crate::auth::bearer_in(&headers)?;
+    let room =
+        crate::livekit::room_of(livekit, token, Utc::now().timestamp()).ok_or(ApiError::Unauthorized)?;
+    let status: Option<String> = session_row::Entity::find()
+        .filter(session_row::Column::Room.eq(&room))
+        .select_only()
+        .column(session_row::Column::Status)
+        .into_tuple()
+        .one(&state.db)
+        .await?;
+    match status.as_deref() {
+        None => Err(ApiError::Unauthorized),
+        Some("ended") => Err(ApiError::Gone("the session is over")),
+        Some(_) => Ok(StatusCode::NO_CONTENT),
+    }
 }
 
 #[cfg(test)]
