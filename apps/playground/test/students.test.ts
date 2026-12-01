@@ -23,8 +23,6 @@ const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "i
 // read, as when the platform is slow or the student was just removed.
 const seen: { method: string; path: string; auth: string | undefined; body: unknown }[] = [];
 let keepsSubjects = true;
-// The platform's reviews answer 503 while this is set.
-let failReviews = false;
 // The platform's skills answer 500 while this is set.
 let failSkills = false;
 const liam = () => ({
@@ -103,7 +101,6 @@ const platform = createServer(async (request, response) => {
     return answer(200, { memories: [{ id: MEMORY, content: "Un recuerdo anterior." }], next: null });
   }
   if (path === `/v1/children/${LIAM}/reviews`) {
-    if (failReviews) return answer(503, { error: { message: "unavailable" } });
     return answer(200, {
       reviews: [
         { session_id: "s-0", summary: "Practicó fracciones.", next_step: "Sigue comparar.", flags: [], created_at: "2026-11-17T23:10:00Z" },
@@ -462,8 +459,6 @@ test("a student's latest sessions are facts the page can show, and nothing else 
       // A session shorter than a minute is one minute; more right than tried is no count at all.
       { day: "2026-11-22T20:00:00Z", minutes: 1, kind: null, subject: null, skills: [], tried: 0, breaks: 0, ending: "idle" },
     ],
-    // How many of the review's summaries Configurar has: a count, so the home links them only then.
-    summaries: 1,
   });
   // A start that is not a date is not shown; three at most.
   assert.equal(body.sessions.length, 3);
@@ -477,23 +472,9 @@ test("a student's latest sessions are facts the page can show, and nothing else 
   assert.deepEqual(
     seen.map((call) => [call.method, call.path, call.auth]).sort(),
     [
-      ["GET", `/v1/children/${LIAM}/reviews`, `Bearer ${TOKEN}`],
       ["GET", `/v1/children/${LIAM}/sessions/facts?limit=3`, `Bearer ${TOKEN}`],
     ],
   );
-});
-
-test("a student whose reviews cannot be read still has their latest sessions, and no summaries to link", async () => {
-  failReviews = true;
-  try {
-    const response = await post("student/sessions", { student_id: LIAM });
-    assert.equal(response.status, 200);
-    const body = await response.json();
-    assert.equal(body.sessions.length, 3);
-    assert.equal(body.summaries, 0);
-  } finally {
-    failReviews = false;
-  }
 });
 
 test("a student who is not the family's, or is nobody's, is a plain 404 on every route, the same for both", async () => {
