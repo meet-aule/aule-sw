@@ -18,6 +18,7 @@ import {
   clock,
   clockSeconds,
   consentText,
+  documentType,
   day,
   dayTime,
   dayYear,
@@ -159,4 +160,14 @@ test("a speech recognition provider by its own name, and the server's own named 
   assert.equal(label(HEARINGS, null), NONE);
   assert.equal(serverHearing("deepgram"), "El del servidor (ahora Deepgram)");
   for (const unknown of [null, undefined, "", 7, {}]) assert.equal(serverHearing(unknown), "El del servidor", String(unknown));
+});
+
+test("an order's document type is named with SUNAT's code, and an order from before the choice reads as it was", () => {
+  assert.equal(documentType({ comprobante: "boleta", tipoDocumento: "CE", documento: "001234567" }), "Carné de extranjería (4)");
+  assert.equal(documentType({ comprobante: "boleta", tipoDocumento: "PASAPORTE" }), "Pasaporte (7)");
+  assert.equal(documentType({ comprobante: "factura", tipoDocumento: "RUC" }), "RUC (6)");
+  assert.equal(documentType({ comprobante: "boleta", documento: "12345678" }), "DNI (1)");
+  assert.equal(documentType({ comprobante: "factura", documento: "20123456789" }), "RUC (6)");
+  assert.equal(documentType({}), NONE);
+  assert.equal(documentType(undefined), NONE);
 });
