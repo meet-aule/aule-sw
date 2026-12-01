@@ -3927,22 +3927,6 @@ impl Motor {
 
     // ─────────── vista ───────────
 
-    /// ¿El chat general es conversación libre ahora? (En los momentos de conversación
-    /// guiada, como la teoría o la bienvenida, el texto sigue moviendo el flujo.)
-    pub fn chat_libre(&self) -> bool {
-        match &self.act {
-            Actividad::Tamizaje(_)
-            | Actividad::Etapa2(_)
-            | Actividad::Practica(_)
-            | Actividad::Pausa(_)
-            | Actividad::Terminada => true,
-            Actividad::Etapa1(e) => {
-                matches!(e.fase, FaseE1::Asistido { .. } | FaseE1::Explicar { .. })
-            }
-            _ => false,
-        }
-    }
-
     /// En los momentos de conversación guiada, ¿este texto mueve el flujo? ("sigue",
     /// "no entendí", una fecha, un tema…). Si no, es conversación libre y no avanza nada.
     pub fn texto_es_flujo(&self, t: &str) -> bool {
@@ -4593,14 +4577,6 @@ impl Motor {
         perfil.numero_sesion += 1;
         perfil.sugerencia_padre = None;
         (perfil, objetivos)
-    }
-
-    pub fn objetivos_pendientes(&self) -> Vec<Objetivo> {
-        self.objetivos
-            .iter()
-            .filter(|o| o.estado == EstadoObjetivo::Pendiente)
-            .cloned()
-            .collect()
     }
 }
 
