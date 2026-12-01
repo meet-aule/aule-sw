@@ -103,9 +103,8 @@ class Checker(Protocol):
 
     # The exercise open now, as the checker last said; None when none is.
     exercise: OpenExercise | None
-    # Whether the answer it judged last was found right, on an exercise whose
-    # result the student is told: never a probe's. False until one is, and a
-    # stand-in that leaves it out is read as saying so.
+    # Whether the answer it judged last was found right, a probe's included.
+    # False until one is, and a stand-in that leaves it out is read as saying so.
     right: bool
 
     async def pose(

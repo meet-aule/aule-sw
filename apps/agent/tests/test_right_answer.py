@@ -89,27 +89,27 @@ def test_the_message_follows_the_contract_and_is_an_id_and_nothing_else():
     assert list(VALID.iter_errors({**first, "said": "3/4"}))
 
 
-# (a) The platform's checker: its verdict is kept, and a probe's is never told.
+# (a) The platform's checker: its verdict is kept, a probe's too.
 
 
 @pytest.mark.parametrize(
     ("answer", "right"),
     [
         ({"verdict": "correct", "probe": False, "closed": True, "say": "Correct. Say so."}, True),
-        # A question that finds the level, answered right: nothing says so.
-        ({"verdict": "correct", "probe": True, "closed": True, "say": "Say 'anotado'."}, False),
+        # A question that finds the level, answered right, is praised and told.
+        ({"verdict": "correct", "probe": True, "closed": True, "say": "It was right: say so."}, True),
         ({"verdict": "wrong_form", "probe": False, "closed": False, "say": "Right amount."}, False),
         ({"verdict": "incorrect", "probe": False, "closed": False, "say": "Not yet."}, False),
         ({"verdict": "dont_know", "probe": False, "closed": False, "say": "A hint."}, False),
-        # A platform that does not say whether it was a probe is taken at its most careful.
-        ({"verdict": "correct", "closed": True, "say": "Correct."}, False),
-        ({"verdict": "correct", "probe": None, "closed": True, "say": "Correct."}, False),
+        # Whether it was a probe does not matter.
+        ({"verdict": "correct", "closed": True, "say": "Correct."}, True),
+        ({"verdict": "correct", "probe": None, "closed": True, "say": "Correct."}, True),
         ({"verdict": True, "probe": False, "say": "Correct."}, False),
         # No answer from it at all.
         (RuntimeError("down"), False),
     ],
 )
-async def test_the_checker_found_it_right_only_with_its_own_verdict_and_no_probe(answer, right):
+async def test_the_checker_found_it_right_only_with_its_own_verdict(answer, right):
     platform = Platform(SESSION, Recorder(answer))
 
     await platform.answer("siete octavos")
@@ -503,11 +503,14 @@ def test_the_worker_tells_the_room_once_after_the_gates_and_before_the_voice(run
     assert run.world.api_errors == []
 
 
-def test_the_worker_tells_nothing_for_a_question_that_finds_the_level(runs):
+def test_the_worker_tells_the_room_of_a_question_that_finds_the_level_answered_right(runs):
     run = runs["probe"]
-    # Answered right, and the checker said so to the tutor: the room hears nothing of it.
-    assert [said for _, said, _ in run.results[2].checks] == [RIGHT.words]
-    assert told(run.world) == []
+    # Answered right, and the checker said so: the room is told, before the voice.
+    right = run.results[2]
+    assert [said for _, said, _ in right.checks] == [RIGHT.words]
+    ((at, message),) = told(run.world)
+    assert list(VALID.iter_errors(message)) == []
+    assert right.played and at < min(segment.started_at for segment in right.played)
 
 
 def test_the_worker_tells_the_room_what_the_engine_found_right_before_its_line(runs):

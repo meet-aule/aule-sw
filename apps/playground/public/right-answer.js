@@ -8,9 +8,9 @@
 // follows.
 //
 // Only "right" exists: nothing arrives for a wrong answer, a hint or an answer
-// nothing could check, nor for a question that finds the student's level (a
-// probe, the engine's screening, its practice exam), which say nothing of
-// right or wrong. The tutor decides that, not the page: the page plays for
+// nothing could check, nor for the engine's screening and practice exam, which
+// say nothing of right or wrong. The tutor's own question to find the level,
+// answered right, is told: a child who solved every one heard nothing. The tutor decides that, not the page: the page plays for
 // what it is told and for nothing else, never for the tutor's words or for a
 // card that moved on. The message is an id and nothing of what was said.
 
