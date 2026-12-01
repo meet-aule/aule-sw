@@ -449,7 +449,7 @@ p {
 
 /* A family's speech recognition provider: a few choices, each on its own line with its radio button. */
 .admin .hearing fieldset { margin: 8px 0 0; padding: 0; border: 0; }
-.admin .hearing legend { padding: 0; font-weight: 600; }
+.admin .hearing legend { padding: 0; }
 .admin .hearing .choice { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .admin .hearing input[type="radio"] { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
 
