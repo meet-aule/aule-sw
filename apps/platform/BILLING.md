@@ -8,8 +8,10 @@ the hosted checkout; shipping details remain in Aule and its company email.
 
 ## Current offer
 
-- Device: S/100, delivery included within 30 days, only Lima Metropolitana and
-  Callao. Three calendar months of tutoring per device.
+- Device: S/100, a pre-order of the first batch with no delivery date yet (the
+  buyer is written to with the date once the first batch passes its bench tests,
+  and may cancel before delivery for a full refund), delivery included, only
+  Lima Metropolitana and Callao. Three calendar months of tutoring per device.
 - Tutoring: S/59 with explicit monthly renewal consent, when paid access opens.
 - **Keep `AULE_FREE_ACCESS=1` in platform and playground.** The current owner
   offer is free tutoring with no trial expiry or weekly plan quota. The platform
