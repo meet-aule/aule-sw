@@ -188,6 +188,7 @@ async def test_a_hearing_that_cannot_be_reached_is_told_apart_from_one_that_hear
     hearing.unreachable = True
 
     row, told = await session(hearing, [("Sí.", SILENCE)])
+    told |= {"stt_seconds": 0.4, "audio_reported_seconds": 0.0}
 
     assert (row["heard"], row["from"]) == ("", "nothing")
     # The error's type only, never what it carried.
@@ -231,6 +232,7 @@ def arguments(path: Path, **given) -> SimpleNamespace:
         "pause": 0.0,
         "at_once": 2,
         "live": False,
+        "dispatch_hearing": None,
     }
     return SimpleNamespace(clips=path, **{**options, **given})
 
@@ -249,8 +251,45 @@ async def test_without_live_it_says_what_it_would_run_and_builds_nothing(
     (manifest,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert manifest["kind"] == "manifest" and manifest["live"] is False
     assert (manifest["hearing"], manifest["clips"], manifest["voices"]) == ("assemblyai", 2, 2)
+    assert (manifest["worker"], manifest["dispatch"]) == ("assemblyai", {})
     # The words AssemblyAI is told to expect, in Spanish.
     assert manifest["key_terms"] == 28
+
+
+@pytest.mark.parametrize(
+    ("named", "key", "hears", "key_terms"),
+    [
+        # A family's hearing, as the worker takes it from a dispatch.
+        ("assemblyai", "synthetic", "assemblyai", 28),
+        # Without that provider's key, or with a name no family can be given: the worker's own.
+        ("assemblyai", None, "deepgram", 0),
+        ("openai", "synthetic", "deepgram", 0),
+    ],
+)
+async def test_a_dispatch_names_the_hearing_as_the_worker_would_take_it(
+    tmp_path, monkeypatch, capsys, named, key, hears, key_terms
+):
+    monkeypatch.setattr(check.providers, "build_stt", lambda settings, language: 1 / 0)
+    monkeypatch.delenv("ASSEMBLYAI_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    if key:
+        monkeypatch.setenv("ASSEMBLYAI_API_KEY", key)
+        monkeypatch.setenv("OPENAI_API_KEY", key)
+    path = clips_file(tmp_path, {"a|Sí.": SILENCE})
+    asked = arguments(path, stt="deepgram", dispatch_hearing=named)
+
+    def replace(given: SimpleNamespace, **changed) -> SimpleNamespace:
+        return SimpleNamespace(**{**vars(given), **changed})
+
+    assert await check.run(asked) == 0
+
+    (manifest,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (manifest["hearing"], manifest["worker"]) == (hears, "deepgram")
+    assert (manifest["dispatch"], manifest["key_terms"]) == ({"hearing": named}, key_terms)
+    if hears == "deepgram":
+        # Live, the key asked for is that of the provider that would hear.
+        assert await check.run(replace(asked, live=True)) == 2
+        assert capsys.readouterr().err.strip() == "DEEPGRAM_API_KEY is not set"
 
 
 async def test_live_without_the_providers_key_calls_nothing(tmp_path, monkeypatch, capsys):
@@ -294,6 +333,15 @@ async def test_a_live_run_hears_each_voice_in_a_session_of_its_own_and_sums_up(
     assert "key-synthetic" not in printed.out + printed.err
     manifest, *rows, summary = [json.loads(line) for line in printed.out.splitlines()]
     assert built == [("assemblyai", "es")] * 2
+    told = [row for row in rows if row["kind"] == "session"]
+    rows = [row for row in rows if row["kind"] == "clip"]
+    # Each voice's session is counted as the worker counts AssemblyAI's: the
+    # time its connection was open, whatever the plugin says it was sent.
+    assert sorted(row["voice"] for row in told) == ["a", "b"]
+    for row in told:
+        assert row["stt_seconds"] >= 0.6 and row["audio_reported_seconds"] == 0.0
+    assert summary["stt_seconds"] == round(sum(row["stt_seconds"] for row in told), 1)
+    assert summary["audio_reported_seconds"] == 0.0
     assert sorted((row["voice"], row["said"], row["heard"]) for row in rows) == [
         ("a", "Dos.", "Doce."),
         ("a", "Sí.", "Sí."),

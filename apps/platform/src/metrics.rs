@@ -39,6 +39,22 @@ pub fn numbers_only(metrics: &Value) -> Option<Value> {
     (!kept.is_empty()).then_some(Value::Object(kept))
 }
 
+/// The name under which the agent says which provider heard the session.
+const HEARD_BY: &str = "stt";
+
+/// What the agent reports of a session, as it is kept: its numbers
+/// (`numbers_only`) and, with them, the provider that heard the session when
+/// the agent names one of ours (`hearing::PROVIDERS`). It is the only text
+/// kept, and it can be nothing but one of those names.
+pub fn kept(metrics: &Value) -> Option<Value> {
+    let mut kept = numbers_only(metrics)?;
+    let heard_by = metrics.get(HEARD_BY).and_then(Value::as_str).and_then(crate::hearing::provider);
+    if let Some(provider) = heard_by {
+        kept[HEARD_BY] = json!(provider);
+    }
+    Some(kept)
+}
+
 // What a session costs ----------------------------------------------------------
 
 // List prices in US dollars as published on 2026-11-20. They change: check
@@ -48,6 +64,11 @@ pub fn numbers_only(metrics: &Value) -> Option<Value> {
 //   (five minutes) at 1.25 times it.
 // - Deepgram Nova-3 streaming: $0.0077 a minute of audio sent (list price; a
 //   promotion was at $0.0048).
+// - AssemblyAI's streaming speech recognition, for a session the team had
+//   heard through it (`hearing`): $0.45 an hour its connection is open,
+//   $0.0075 a minute (read 2026-11-30). The agent reports that open time as
+//   the session's `stt_seconds`, and it is priced at Deepgram's rate like any
+//   other: 2.7% above what AssemblyAI bills, on the smallest line of the three.
 // - AssemblyAI TTS-1: $15 per million characters.
 // The tutor's model is the agent's default, `claude-sonnet-5-5`: the agent
 // reports its tokens, not its model.
@@ -583,5 +604,23 @@ mod tests {
         assert_eq!(kept, json!({ "first_word_ms": 2600, "stt_confidence": 0.91 }));
         assert!(numbers_only(&json!({ "note": "words" })).is_none());
         assert!(numbers_only(&json!([1, 2, 3])).is_none());
+    }
+
+    #[test]
+    fn the_provider_that_heard_the_session_is_the_only_text_kept() {
+        let reported = json!({ "minutes": 12.5, "stt_seconds": 750.0, "stt": "assemblyai", "note": "words" });
+        assert_eq!(
+            kept(&reported).unwrap(),
+            json!({ "minutes": 12.5, "stt_seconds": 750.0, "stt": "assemblyai" })
+        );
+        // Anything else under that name is dropped like any other text.
+        for other in [json!("the student said hello"), json!("Deepgram"), json!(["deepgram"]), json!(null)] {
+            assert_eq!(kept(&json!({ "minutes": 1, "stt": other })).unwrap(), json!({ "minutes": 1 }));
+        }
+        // A number under it is a number like the rest, and names no provider.
+        assert_eq!(kept(&json!({ "minutes": 1, "stt": 3 })).unwrap(), json!({ "minutes": 1, "stt": 3 }));
+        // The name comes with the session's numbers, never alone.
+        assert!(kept(&json!({ "stt": "deepgram" })).is_none());
+        assert!(kept(&json!([1, 2, 3])).is_none());
     }
 }

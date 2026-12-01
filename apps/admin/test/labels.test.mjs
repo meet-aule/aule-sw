@@ -3,10 +3,12 @@
 process.env.TZ = "America/Lima";
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import {
   ENDINGS,
+  HEARINGS,
   NONE,
   NOTICES,
   PLANS,
@@ -27,6 +29,7 @@ import {
   noticesBy,
   planDays,
   planText,
+  serverHearing,
   since,
   trialText,
   verdict,
@@ -145,4 +148,15 @@ test("dates in the team's own words", () => {
     assert.equal(day(nothing), "", String(nothing));
     assert.equal(dayTime(nothing), NONE, String(nothing));
   }
+});
+
+test("a speech recognition provider by its own name, and the server's own named when it is known", async () => {
+  // Every provider the agent can be set to has its name (contracts/speech/hearings.json, providers).
+  const contract = JSON.parse(await readFile(new URL("../../../contracts/speech/hearings.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(HEARINGS).sort(), [...contract.providers].sort());
+  assert.equal(label(HEARINGS, "assemblyai"), "AssemblyAI");
+  assert.equal(label(HEARINGS, "another"), "another", "a newer provider shows as the platform names it");
+  assert.equal(label(HEARINGS, null), NONE);
+  assert.equal(serverHearing("deepgram"), "El del servidor (ahora Deepgram)");
+  for (const unknown of [null, undefined, "", 7, {}]) assert.equal(serverHearing(unknown), "El del servidor", String(unknown));
 });

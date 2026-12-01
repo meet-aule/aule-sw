@@ -26,6 +26,15 @@ export const NOTICES = { session_summary: "resumen de sesión", attention: "aten
 /** The kinds of consent, in the order the family page shows them (the platform's families::PURPOSES). */
 export const CONSENTS = { voice: "Voz", transcripts: "Transcripciones", memory: "Memoria" };
 export const LANGUAGES = { es: "español", en: "inglés" };
+/** The speech recognition providers, by their own names (the platform's hearing::PROVIDERS). */
+export const HEARINGS = { deepgram: "Deepgram", assemblyai: "AssemblyAI", openai: "OpenAI" };
+
+/**
+ * The choice that is no choice: the provider the server is set to, named when
+ * the platform says which it is, since it is where the family's voice goes.
+ */
+export const serverHearing = (name) =>
+  typeof name === "string" && name ? `El del servidor (ahora ${label(HEARINGS, name)})` : "El del servidor";
 
 /** The words for a code, the code itself when there are none for it, and «—» for nothing. */
 export function label(words, code) {

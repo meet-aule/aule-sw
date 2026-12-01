@@ -18,6 +18,7 @@ from aule_agent.homework import Course
 from aule_agent.moderation import PROBE_TEXT, THRESHOLDS, Moderator, Probe
 from aule_agent.physical_safety import PhysicalSafetyGuard
 from aule_agent.platform import Platform, PlatformSession, Refused
+from aule_agent.providers import ASSEMBLYAI_STT_MODEL
 from aule_agent.replies import reply
 from aule_agent.safety import Gates
 from aule_agent.timing import Timing
@@ -685,6 +686,84 @@ async def test_the_talk_button_is_told_whether_the_hearing_finalizes_only_when_a
     finally:
         for cleanup in shutdown:
             await cleanup()
+
+
+BOTH = ("ASSEMBLYAI_API_KEY", "DEEPGRAM_API_KEY")
+
+
+@pytest.mark.parametrize(
+    ("server", "asked", "keys", "hears", "language"),
+    [
+        # The family's hearing, with all that follows from it: the language
+        # AssemblyAI takes, and a released talk button that waits for it.
+        ("deepgram", "assemblyai", BOTH, "assemblyai", "es"),
+        ("assemblyai", "deepgram", BOTH, "deepgram", "es-419"),
+        # No choice, the worker's own, or one it cannot take: its own setting.
+        ("deepgram", None, BOTH, "deepgram", "es-419"),
+        ("assemblyai", "assemblyai", BOTH, "assemblyai", "es"),
+        ("deepgram", "assemblyai", ("DEEPGRAM_API_KEY",), "deepgram", "es-419"),
+        ("deepgram", "openai", (*BOTH, "OPENAI_API_KEY"), "deepgram", "es-419"),
+        ("deepgram", "el alumno dijo hola", BOTH, "deepgram", "es-419"),
+        ("assemblyai", ["deepgram"], BOTH, "assemblyai", "es"),
+    ],
+)
+async def test_a_session_is_heard_through_its_familys_hearing_when_the_worker_can(
+    monkeypatch, caplog, server, asked, keys, hears, language
+):
+    sessions, shutdown, told = [], [], []
+    # Only the keys the case names: the worker's own is always among them.
+    env = {name: value for name, value in ENV.items() if name not in BOTH}
+    env |= {"AULE_STT": server, "AULE_PUSH_TO_TALK": "1", **dict.fromkeys(keys, "synthetic")}
+    for name in BOTH:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        return Gates(), ""
+
+    async def push_to_talk(ctx, session, timing, hearing, gates, *, manual_flush):
+        told.append(manual_flush)
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    monkeypatch.setattr(worker, "enable_push_to_talk", push_to_talk)
+    room = Room()
+    dispatch = {"language": "es", "speech_locale": "es-419"}
+    if asked is not None:
+        dispatch["hearing"] = asked
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata=json.dumps(dispatch), room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    with caplog.at_level("INFO"):
+        await worker.entrypoint(ctx)
+        for cleanup in shutdown:
+            await cleanup()
+
+    (session,) = sessions
+    built = session.options["stt"]
+    assert built.provider.lower() == hears
+    if hears == "assemblyai":
+        # As it was measured, and never with Deepgram's regional locale.
+        assert (built.model, built._opts.mode) == (ASSEMBLYAI_STT_MODEL, "manual")
+        assert built._opts.language_codes == [language]
+    else:
+        assert (built.model, built._opts.language) == ("nova-3", language)
+    assert told == [hears == "assemblyai"]
+    # The session's numbers name the provider that heard it.
+    (usage,) = [record for record in caplog.records if record.message == "session usage"]
+    assert usage.stt == hears
+    # The log names a provider and never what the dispatch said.
+    assert "el alumno dijo hola" not in caplog.text
+    for record in caplog.records:
+        assert "el alumno dijo hola" not in str(vars(record))
 
 
 @pytest.mark.parametrize(

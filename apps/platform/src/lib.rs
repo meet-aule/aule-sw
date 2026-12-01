@@ -16,6 +16,7 @@ pub mod events;
 pub mod exercise;
 pub mod families;
 pub mod google;
+pub mod hearing;
 pub mod http;
 pub mod jobs;
 pub mod learning;

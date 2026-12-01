@@ -36,7 +36,7 @@ from .logs import keep_personal_fields_out
 from .observability import Observability
 from .pace import Pace, PrimaryPace, says_tired
 from .platform import HOMEWORK_CAPABILITY, Platform, platform_session
-from .providers import build_homework_llm, build_llm, build_stt, build_tts
+from .providers import build_homework_llm, build_llm, build_stt, build_tts, session_hearing
 from .reconnect import ReconnectGrace
 from .replies import reply
 from .safety import Audience, Gates, audience_of, build_gates, check_at_start
@@ -453,6 +453,13 @@ async def entrypoint(ctx: JobContext) -> None:
     linked = platform_session(ctx.job.metadata)
     primary = PrimaryPace.from_dispatch(ctx.job.metadata) if linked else None
     settings = Settings.from_env(primary_limit_minutes=primary.limit_minutes if primary else None)
+    # The family's hearing, when Aule's team chose one for it: for this
+    # session, with all that follows from which provider hears (the language
+    # it is given, how a released talk button waits for it, what its use is
+    # counted as).
+    stt = session_hearing(ctx.job.metadata, settings)
+    if stt != settings.stt:
+        settings = replace(settings, stt=stt)
     observer = Observability.configured(settings)
     if observer is not None:
         ctx.add_shutdown_callback(observer.close)
@@ -513,7 +520,7 @@ async def entrypoint(ctx: JobContext) -> None:
     timing = Timing()
     if observer is not None:
         timing.on_staged = observer.turn
-    usage = Usage()
+    usage = Usage(stt=settings.stt)
     voice = build_tts(settings, language)
     voice.on("metrics_collected", usage.spoke)
     # Only the engine asks for a photo of the homework, and it is read against

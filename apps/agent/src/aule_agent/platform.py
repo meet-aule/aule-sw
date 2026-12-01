@@ -529,9 +529,10 @@ class Platform:
                 await asyncio.sleep(REPORT_RETRY_SECONDS)
                 self._wake.set()
 
-    async def end(self, measures: Mapping[str, float] | None = None) -> None:
+    async def end(self, measures: Mapping[str, float | str] | None = None) -> None:
         """Reports what is left and closes the session, with the agent's own
-        numbers about it (how long it lasted, what the model used)."""
+        numbers about it (how long it lasted, what the model used) and the
+        name of the provider that heard it."""
         if self.gone:
             # Refused already: nothing to flush and nobody to tell.
             for task in self._flags:

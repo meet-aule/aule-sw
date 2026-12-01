@@ -221,6 +221,7 @@ struct FamilyRow {
     name: String,
     source: Option<String>,
     created_at: DateTime<Utc>,
+    hearing: Option<String>,
 }
 
 /// A guardian as the team sees them: no id, no sign-in.
@@ -265,7 +266,8 @@ struct PlanRow {
 
 /// One family's page: its guardians, its children with what each kind of
 /// consent says now, the plan it has now with its trial and every plan it has
-/// had, and how many sessions it started. Never a child's notes, interests or
+/// had, how many sessions it started, and which speech recognition provider
+/// hears them (`hearing::page`). Never a child's notes, interests or
 /// tutor, the id of a guardian or a child, who recorded a consent, a card's
 /// token, or anything said in a session.
 pub async fn family(
@@ -275,7 +277,7 @@ pub async fn family(
 ) -> ApiResult<Json<Value>> {
     let db = &state.db;
     let found = family::Entity::find_by_id(family_id).into_partial_model::<FamilyRow>().one(db).await?;
-    let FamilyRow { name, source, created_at } = found.ok_or(ApiError::NotFound("family"))?;
+    let FamilyRow { name, source, created_at, hearing } = found.ok_or(ApiError::NotFound("family"))?;
     let guardians = guardian::Entity::find()
         .filter(guardian::Column::FamilyId.eq(family_id))
         .order_by_asc(guardian::Column::CreatedAt)
@@ -382,14 +384,17 @@ pub async fn family(
         },
         "plans": plans,
         "sessions": sessions,
+        "hearing": crate::hearing::page(hearing.as_deref(), &state.config),
     })))
 }
 
 /// A family's sessions, newest first, as facts: when, how long, how it ended,
-/// whether the engine ran it, from the web or a device, and which child. Open
-/// ones and ones that never started are there too: the list shows what was
-/// tried, and why it ended. A session the housekeeping closed has no known
-/// length. Never what was said or what it was for.
+/// whether the engine ran it, from the web or a device, which child, and the
+/// speech recognition provider that heard it. Open ones and ones that never
+/// started are there too: the list shows what was tried, and why it ended. A
+/// session the housekeeping closed has no known length, and one whose agent
+/// has not reported yet (it does at the end) no known hearing. Never what was
+/// said or what it was for.
 pub async fn family_sessions(
     _: Staff,
     State(state): State<AppState>,
@@ -403,7 +408,7 @@ pub async fn family_sessions(
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "select s.id, s.created_at, s.started_at, s.status, s.end_reason, s.engine, s.audience,
-                    s.device_id is not null as device, c.nickname,
+                    s.device_id is not null as device, c.nickname, s.agent_metrics->>'stt' as hearing,
                     case when s.started_at is not null and s.ended_at is not null
                               and s.ended_at < s.created_at + make_interval(hours => $2)
                          then extract(epoch from (s.ended_at - s.started_at))::float8 end as seconds
@@ -435,6 +440,11 @@ pub async fn family_sessions(
                 "via": if row.try_get::<bool>("", "device")? { "device" } else { "web" },
                 "child": row.try_get::<String>("", "nickname")?,
                 "audience": row.try_get::<String>("", "audience")?,
+                // As the agent named it with the session's numbers, and only a provider's name.
+                "hearing": row
+                    .try_get::<Option<String>>("", "hearing")?
+                    .as_deref()
+                    .and_then(crate::hearing::provider),
             }))
         })
         .collect::<Result<_, DbErr>>()?;
