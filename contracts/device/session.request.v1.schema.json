@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/device/session.request.v1.schema.json",
+  "title": "device.session.request.v1",
+  "description": "POST /ota/session, Aule's own route: a linked device asks for a session for its child. hmac is HMAC-SHA256 of the UTF-8 string session:<serial_number>:<timestamp> under the device's key, timestamp written in decimal as sent. The timestamp must be within 120 s of the server's clock and greater than any the device used before. Answers: 201 with device.session.response.v1; 403 for an unknown serial, a wrong signature, a timestamp too far off or already used, or a child without the consents a session needs; 409 when the device is not linked to a child or the child already has a session open; 402 when the family's plan has no session left; 503 when the service is full (with Retry-After) or the room could not be opened. Error bodies are the platform's usual {\"error\": {\"code\", \"message\"}}; the firmware acts on the status.",
+  "type": "object",
+  "required": ["serial_number", "timestamp", "hmac"],
+  "additionalProperties": false,
+  "properties": {
+    "serial_number": { "type": "string", "pattern": "^[A-Za-z0-9._-]{4,32}$" },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix seconds from the device's clock, set at check-in."
+    },
+    "hmac": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+  }
+}

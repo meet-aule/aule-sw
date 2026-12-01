@@ -1,0 +1,6 @@
+{
+  "algorithm": "hmac-sha256",
+  "serial_number": "AULE-0001",
+  "challenge": "3f2a9c0d41e85b7761c0a9e2d4f50b18",
+  "hmac": "faa12356086d34b688944cd2cd1cce69c5d091a37702af7d6a2c705a7f38293e"
+}

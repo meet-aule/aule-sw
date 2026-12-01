@@ -65,6 +65,10 @@ pub struct Config {
     /// Minutes east of UTC of the deployment's local time: day boundaries,
     /// reports and alerts. Devices are always told UTC (`devices::check_in`).
     pub timezone_offset_minutes: i32,
+    /// Where a linked device opens its voice WebSocket (the device bridge, as
+    /// devices reach it), sent at check-in. None sends no address, and a device
+    /// keeps the one it saved.
+    pub device_websocket_url: Option<String>,
     /// The commit the image was built from (see [`commit`]).
     pub commit: String,
 }
@@ -552,6 +556,17 @@ impl Config {
             None
         };
 
+        // A device sends its session's room token on this connection, so only TLS,
+        // except to a bridge on this machine while testing.
+        let device_websocket_url = get("AULE_DEVICE_WEBSOCKET_URL").map(str::to_string);
+        if let Some(url) = &device_websocket_url {
+            let local = ["ws://127.0.0.1:", "ws://localhost:"].iter().any(|prefix| url.starts_with(prefix));
+            let plain = url.len() <= 200 && !url.chars().any(|c| c.is_whitespace() || c.is_control());
+            if !((url.starts_with("wss://") || local) && plain) {
+                problems.push("AULE_DEVICE_WEBSOCKET_URL must be a wss:// URL".into());
+            }
+        }
+
         if !problems.is_empty() {
             return Err(ConfigError(problems.join("; ")));
         }
@@ -585,6 +600,7 @@ impl Config {
             meta,
             apple,
             timezone_offset_minutes,
+            device_websocket_url,
             commit: commit(env),
         })
     }
@@ -646,6 +662,31 @@ mod tests {
         env.insert("AULE_ADMIN_EMAILS".into(), "admin@example.org; nobody".into());
         assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_ADMIN_EMAILS"));
         assert_eq!(config.timezone_offset_minutes, -300);
+        assert_eq!(config.device_websocket_url, None);
+    }
+
+    #[test]
+    fn devices_are_sent_to_a_bridge_over_tls_or_on_this_machine() {
+        for (url, ok) in [
+            ("wss://bridge.example.org/v1/", true),
+            ("ws://127.0.0.1:8095/v1/", true),
+            ("ws://bridge.example.org/v1/", false),
+            ("https://bridge.example.org/v1/", false),
+            ("wss://bridge.example.org/v1/ x", false),
+        ] {
+            let mut env = complete();
+            env.insert("AULE_DEVICE_WEBSOCKET_URL".into(), url.into());
+            match Config::from_map(&env) {
+                Ok(config) => {
+                    assert!(ok, "{url}");
+                    assert_eq!(config.device_websocket_url.as_deref(), Some(url));
+                }
+                Err(problem) => {
+                    assert!(!ok, "{url}");
+                    assert!(problem.to_string().contains("AULE_DEVICE_WEBSOCKET_URL"));
+                }
+            }
+        }
     }
 
     #[test]

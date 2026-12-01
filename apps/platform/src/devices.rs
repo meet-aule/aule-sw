@@ -459,6 +459,15 @@ pub async fn check_in(
         None => json!({ "version": current, "url": "" }),
     };
 
+    if let (Some(_), Some(url)) = (claimed_at, &state.config.device_websocket_url) {
+        // Where its voice goes once it has a session (`start_session`). The
+        // firmware saves each string here and sends `token` as its bearer: the
+        // empty one keeps an old room token from resting in its flash, since
+        // it carries the one `/ota/session` gave it instead. Version 1 is raw
+        // Opus frames, the bridge's only framing.
+        answer["websocket"] = json!({ "url": url, "token": "", "version": 1 });
+    }
+
     if claimed_at.is_none() {
         // The code stays the same while it is valid, so the screen does not
         // change under the person typing it.

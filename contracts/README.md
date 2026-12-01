@@ -11,6 +11,7 @@ choices/               answers the student can tap under the tutor's question, w
 right-answer/          the tutor telling a screen that an answer was checked and found right
 speech/                regional Deepgram recognition locales and the countries that suggest them,
                        and the speech recognition providers a session can be heard through
+device/                the device routes: check-in, activation and a signed session, with examples
 ```
 
 The [Deepgram regions file](speech/deepgram-regions.json) maps each supported
@@ -115,3 +116,37 @@ Code decides it, never a model's words:
 - in a session the engine runs, the engine's own check found the answer right in a stage that tells the student so (`"right": true` in the platform's reply to the agent).
 
 There is no message for a wrong answer, a hint, an answer nothing could check, or a question asked to find the student's level (a probe, the engine's screening, its simulated exam): those say nothing of right or wrong, and neither does the screen. The message carries nothing of what was said.
+
+## Device routes
+
+How an Aule device signs in and gets a session, as the platform serves it
+(`apps/platform/src/devices.rs`) and the firmware (`aule-fw`, branch `aule`,
+`main/ota.cc`) reads it. Each schema's description has the statuses.
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /ota/` (check-in) | the firmware's system information; the platform reads only `application.version` | [check-in.response.v1](device/check-in.response.v1.schema.json) |
+| `POST /ota/activate` | [activate.request.v1](device/activate.request.v1.schema.json) | 200 linked, 202 waiting for a guardian, 403 refused |
+| `POST /ota/session` | [session.request.v1](device/session.request.v1.schema.json) | 201 [session.response.v1](device/session.response.v1.schema.json) |
+
+The device is known by its `Serial-Number` header (check-in) or `serial_number`
+(the other two), and trusted only for what it signs with the 32-byte key burned
+into it. Two messages are signed, each with HMAC-SHA256 under that key, sent as
+64 hex characters:
+
+- activation: the `challenge` string from check-in, as it came;
+- a session: `session:<serial_number>:<timestamp>`, the timestamp in Unix seconds
+  and in decimal, within 120 s of the server's clock and greater than the last one
+  the device used.
+
+The examples are signed with the test key `000102…1f` (the bytes 0 to 31), so a
+firmware's signing code can be checked against them.
+
+The flow: check-in sets the device's clock (`timezone_offset` is always 0, or
+every signature would be hours off) and, while the device is not linked, gives it
+a code to show and a challenge to sign. Once a guardian has typed the code and
+the device has signed, check-in instead names the WebSocket `url` of the device
+bridge (when the deployment sets `AULE_DEVICE_WEBSOCKET_URL`) and clears any
+saved `token`. To talk, the device asks `/ota/session` for a session and opens
+that WebSocket with the session's `token` as `Authorization: Bearer <token>`,
+held in memory only.

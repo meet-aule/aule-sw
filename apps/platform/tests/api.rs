@@ -254,6 +254,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         meta: None,
         apple: None,
         timezone_offset_minutes: -300,
+        device_websocket_url: Some("wss://bridge.example.org/v1/".into()),
         commit: "0123456789ab".into(),
     };
     let mail = Arc::new(Outbox::default());
@@ -3842,6 +3843,81 @@ async fn a_device_signs_its_session_with_the_clock_check_in_gave_it(pool: PgPool
     });
     let (status, session) = app.call(Method::POST, "/ota/session", None, Some(signed)).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
+}
+
+/// A schema of the device routes, from `contracts/device/`.
+fn device_contract(name: &str) -> jsonschema::Validator {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../contracts/device/{name}.v1.schema.json"));
+    jsonschema::validator_for(&serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap())
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_linked_device_is_told_where_to_talk_and_its_routes_follow_their_contracts(pool: PgPool) {
+    let mut app = app(pool);
+    let check_in = device_contract("check-in.response");
+    let follows = |validator: &jsonschema::Validator, value: &Value| {
+        let errors: Vec<String> = validator.iter_errors(value).map(|error| error.to_string()).collect();
+        assert!(errors.is_empty(), "{value}: {errors:?}");
+    };
+    follows(&check_in, &app.check_in("CAP-9999", "1.0.0").await);
+
+    let key = [5u8; 32];
+    let devices =
+        json!({ "devices": [{ "serial": "CAP-0003", "hmac_key": hex::encode(key), "model": "aule-v0.2" }] });
+    assert_eq!(app.admin(Method::POST, "/v1/devices", Some(devices)).await.0, StatusCode::CREATED);
+    let waiting = app.check_in("CAP-0003", "0.0.2").await;
+    follows(&check_in, &waiting);
+    assert!(waiting.get("websocket").is_none(), "nowhere to talk before it is linked");
+
+    let challenge = waiting["activation"]["challenge"].as_str().unwrap().to_string();
+    let activation = json!({
+        "algorithm": "hmac-sha256",
+        "serial_number": "CAP-0003",
+        "challenge": challenge,
+        "hmac": sign(&key, &challenge),
+    });
+    follows(&device_contract("activate.request"), &activation);
+    assert_eq!(app.call(Method::POST, "/ota/activate", None, Some(activation)).await.0, StatusCode::ACCEPTED);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let child = app.child_of(me["family_id"].as_str().unwrap()).await;
+    let code = waiting["activation"]["code"].as_str().unwrap();
+    assert_eq!(claim(&app, &ana, code, Some(&child)).await.0, StatusCode::OK);
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+
+    let linked = app.check_in("CAP-0003", "0.0.2").await;
+    follows(&check_in, &linked);
+    assert_eq!(
+        linked["websocket"],
+        json!({ "url": "wss://bridge.example.org/v1/", "token": "", "version": 1 })
+    );
+    assert!(linked.get("activation").is_none() && linked.get("mqtt").is_none());
+
+    let now = chrono::Utc::now().timestamp();
+    let request = json!({ "serial_number": "CAP-0003", "timestamp": now, "hmac": sign(&key, &format!("session:CAP-0003:{now}")) });
+    follows(&device_contract("session.request"), &request);
+    let (status, session) = app.call(Method::POST, "/ota/session", None, Some(request)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    follows(&device_contract("session.response"), &session);
+    // The device's token is the room token, as is: the bridge joins with it.
+    assert_eq!(claims(&session)["video"]["room"], session["room"]);
+
+    // A deployment without a bridge names none, and the device keeps what it saved.
+    let mut config = (*app.state.config).clone();
+    config.device_websocket_url = None;
+    app.state.config = Arc::new(config);
+    app.router = http::router(app.state.clone());
+    let no_bridge = app.check_in("CAP-0003", "0.0.2").await;
+    follows(&check_in, &no_bridge);
+    assert!(no_bridge.get("websocket").is_none());
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]

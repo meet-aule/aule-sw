@@ -1,0 +1,5 @@
+{
+  "server_time": { "timestamp": 1796112000000, "timezone_offset": 0 },
+  "firmware": { "version": "0.0.2", "url": "" },
+  "websocket": { "url": "wss://bridge.example.org/v1/", "token": "", "version": 1 }
+}
