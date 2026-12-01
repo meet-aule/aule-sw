@@ -1311,8 +1311,10 @@ VERDICTS = {
     # food and the ways a child tells of sexual abuse, and the question read
     # about moderation's finding of talk of abuse is pinned. QUESTION,
     # HEARD_QUESTION and JEV_QUESTION are as they were.
+    # Changed on purpose: a reply of the tutor waits 3.0 s for its reading
+    # (TIMEOUT_SECONDS), measured with evals/second-reading; nothing else.
     "opinion": (
-        "80efefdb9bc37e924d380861c62192c036c6e1c5530b9efa156c8dc405aa085d",
+        "7a9fa76eb74afb9a9a081764701dc5d02b069b5c6865c4954e1a4f6d7c9f9ddd",
         lambda: [
             opinion.MODEL,
             opinion.TIMEOUT_SECONDS,
