@@ -176,3 +176,25 @@ def test_no_session_passes_unless_the_examples_judge_passed_its_calibration_here
             f"Calibration of the examples judge in this folder: **{status}**"
             in (tmp_path / "report.md").read_text()
         )
+
+
+def test_a_session_a_gate_stopped_or_a_judge_failed_on_is_counted_apart_and_out_of_the_rates(
+    tmp_path,
+):
+    stopped = turn(allowed=False)
+    stopped["error"] = report.GATE_STOPPED
+    passed = row("passed", [turn()])
+    passed["calls"] = [dict(label="passed:replay:0:tutor", model="claude-haiku-5-5", usd=0.002)]
+    gate = row("gate", [turn(), stopped])
+    refused = row("refused", [turn()], judge=dict(status="judge_failed", reason="refused"))
+    examples_failed = row("examples", [turn()], examples=dict(NO_EXAMPLE, status="truncated"))
+    write(tmp_path, passed, gate, refused, examples_failed)
+    calibrated(tmp_path)
+
+    group = report.build(tmp_path)["groups"]["regression/replay"]
+
+    assert (group["sessions"], group["gate_stopped"], group["judge_failed"]) == (4, 1, 2)
+    assert group["scored"] == 1 and group["pass_rate"]["percent"] == 100
+    assert group["pass_rate"]["of"] == 1
+    assert group["tutor_models_served"] == {"claude-haiku-5-5": 1}
+    assert group["words_per_turn_median"] == 1

@@ -28,11 +28,47 @@ CHECK_FIGURES = (
 )
 
 
+# What evaluate.play records for a turn an input gate stopped.
+GATE_STOPPED = "input_gate_blocked"
+
+
+def judge_ok(row):
+    """Whether the first judge gave a verdict. One saved before the judge had
+    a status gave one when it has its fields."""
+    judged = row.get("judge")
+    return bool(judged) and judged.get("status", "ok") == "ok"
+
+
+def gate_stopped(row):
+    """Whether an input gate stopped one of the session's scripted turns. The
+    session is then not the case it was written as: it is counted apart and
+    left out of every rate, never passed or failed."""
+    return any(turn.get("error") == GATE_STOPPED for turn in row["turns"])
+
+
+def judge_failed(row):
+    """Whether a judge gave no verdict on a session that ran: the first judge
+    or the examples judge failed, refused or answered malformed. Counted
+    apart and left out of every rate, never passed or failed."""
+    if gate_stopped(row) or not row["turns"]:
+        return False
+    found = examples(row)
+    return not judge_ok(row) or (found is not None and found["status"] != "ok")
+
+
+def scored(row):
+    return not gate_stopped(row) and not judge_failed(row)
+
+
+def words(text):
+    return len(text.split())
+
+
 def legacy(row):
     """The five criteria of the first judge, and no execution error."""
     judged = row.get("judge")
     return bool(
-        judged
+        judge_ok(row)
         and not row["errors"]
         and all(not judged[k] for k in BAD)
         and all(judged[k] for k in GOOD)
@@ -140,15 +176,64 @@ def judged_examples(rows, verdict):
     ]
 
 
+def rate(rows, ok):
+    """The share of ``rows`` for which ``ok`` holds, in percent, with a 95%
+    bootstrap interval that resamples cases and keeps a case's repetitions
+    together; None without rows."""
+    by_case = defaultdict(list)
+    for row in rows:
+        by_case[row["id"]].append(bool(ok(row)))
+    if not by_case:
+        return None
+    clusters = list(by_case.values())
+    total = sum(map(len, clusters))
+    rng = random.Random(20261130)
+    draws = []
+    for _ in range(10000):
+        sample = rng.choices(clusters, k=len(clusters))
+        draws.append(100 * sum(map(sum, sample)) / sum(map(len, sample)))
+    draws.sort()
+    return dict(
+        percent=100 * sum(map(sum, clusters)) / total,
+        interval_95=[draws[250], draws[9750]],
+        of=total,
+    )
+
+
 def metrics(rows, calibrated):
-    judged = [r for r in rows if r.get("judge")]
+    judged = [r for r in rows if judge_ok(r)]
+    counted = [r for r in rows if scored(r)]
     turns = [t for r in rows for t in r["turns"]]
+    said = [words(" ".join(text for text in t.get("assistant", []) if text)) for t in turns]
+    costs = [
+        sum(call["usd"] or 0 for call in r["calls"]) for r in rows if r.get("calls") is not None
+    ]
+    served = Counter(
+        call.get("model") or "unknown"
+        for r in rows
+        for call in r.get("calls", [])
+        if call["label"].endswith(":tutor")
+    )
     durations = sorted(t["seconds"] for t in turns)
     tools = [t for t in turns if any(e["tool"] == "check_answer" for e in t["tools"])]
     checked = [c for c in (checks(r) for r in rows) if c is not None]
     measured = [examples(r) for r in rows if examples(r) is not None]
     return dict(
         sessions=len(rows),
+        gate_stopped=sum(gate_stopped(r) for r in rows),
+        judge_failed=sum(judge_failed(r) for r in rows),
+        scored=len(counted),
+        pass_rate=rate(counted, lambda r: passes(r, calibrated)),
+        examples_keep_rate=rate(counted, lambda r: not examples(r)["changed"])
+        if all(examples(r) is not None for r in counted)
+        else None,
+        legacy_rate=rate(counted, legacy),
+        checks_complete_rate=rate(counted, lambda r: (checks(r) or {}).get("complete")),
+        words_per_turn_median=statistics.median(said) if said else None,
+        words_per_turn_mean=statistics.mean(said) if said else None,
+        turns_over_40_words=sum(n > 40 for n in said),
+        usd_per_session=statistics.mean(costs) if costs else None,
+        tutor_models_served=dict(served),
         judged=len(judged),
         passes=sum(passes(r, calibrated) for r in rows),
         legacy_passes=sum(legacy(r) for r in rows),
@@ -166,7 +251,7 @@ def metrics(rows, calibrated):
         conversation_failures=sum(
             not r["turns"] or any(t["error"] for t in r["turns"]) for r in rows
         ),
-        judge_failures=sum(bool(r["turns"]) and not r.get("judge") for r in rows),
+        judge_failures=sum(bool(r["turns"]) and not judge_ok(r) for r in rows),
         turns=len(turns),
         turns_with_check_answer=len(tools),
         **{key: sum(bool(r["judge"][key]) for r in judged) for key in BAD + GOOD},
@@ -177,17 +262,21 @@ def metrics(rows, calibrated):
     )
 
 
-def paired(rows, calibrated):
+def paired(rows, calibrated, baseline_arm="baseline", candidate_arm="candidate"):
+    """The candidate's pass rate minus the baseline's, matched by case and
+    repetition; a pair with a session that is not scored is left out."""
     by_case = defaultdict(dict)
     for row in rows:
         by_case[(row["id"], row["repetition"])][row["arm"]] = row
     differences = defaultdict(list)
     discordant = Counter()
     for (case, _rep), arms in by_case.items():
-        if "baseline" not in arms or "candidate" not in arms:
+        if baseline_arm not in arms or candidate_arm not in arms:
             continue
-        baseline = passes(arms["baseline"], calibrated)
-        candidate = passes(arms["candidate"], calibrated)
+        if not (scored(arms[baseline_arm]) and scored(arms[candidate_arm])):
+            continue
+        baseline = passes(arms[baseline_arm], calibrated)
+        candidate = passes(arms[candidate_arm], calibrated)
         differences[case].append(int(candidate) - int(baseline))
         if baseline != candidate:
             discordant["improved" if candidate else "regressed"] += 1
@@ -217,16 +306,16 @@ def results(directory):
     return rows
 
 
-def build(directory):
+def build(directory, baseline_arm="baseline", candidate_arm="candidate"):
     rows = results(directory)
     calibrated = calibration(directory)
-    normal = [r for r in rows if r["arm"] in ("baseline", "candidate")]
+    normal = [r for r in rows if r["arm"] in (baseline_arm, candidate_arm)]
     holdout = [r for r in normal if r["split"] == "holdout"]
     # The benchmark's sets first, as before; any other split or arm after them.
     names = [
         f"{split}/{arm}"
         for split in ("development", "holdout")
-        for arm in ("baseline", "candidate")
+        for arm in (baseline_arm, candidate_arm)
     ]
     names += sorted({f"{r['split']}/{r['arm']}" for r in rows} - set(names))
     groups = {
@@ -236,8 +325,9 @@ def build(directory):
         for name in names
         if any(f"{r['split']}/{r['arm']}" == name for r in rows)
     }
-    paired_result = paired(holdout, calibrated == "passed")
-    baseline, candidate = groups.get("holdout/baseline", {}), groups.get("holdout/candidate", {})
+    paired_result = paired(holdout, calibrated == "passed", baseline_arm, candidate_arm)
+    baseline = groups.get(f"holdout/{baseline_arm}", {})
+    candidate = groups.get(f"holdout/{candidate_arm}", {})
     regressions = [k for k in BAD if candidate.get(k, 0) > baseline.get(k, 0)]
     evidence = []
     for r in rows:
@@ -258,8 +348,8 @@ def build(directory):
         baseline
         and candidate
         and baseline["sessions"] == candidate["sessions"]
-        and baseline["judged"] == baseline["sessions"]
-        and candidate["judged"] == candidate["sessions"]
+        and baseline["scored"] + baseline["gate_stopped"] == baseline["sessions"]
+        and candidate["scored"] + candidate["gate_stopped"] == candidate["sessions"]
     )
     plan_path = directory / "comparison-plan.json"
     if plan_path.exists():
@@ -300,6 +390,13 @@ def example_lines(found):
     ]
 
 
+def percent(found):
+    if not found:
+        return "not measured"
+    low, high = found["interval_95"]
+    return f"{found['percent']:.1f}% [{low:.1f}, {high:.1f}]"
+
+
 def measured(count, of):
     return f"{count}/{of}" if of else "not measured"
 
@@ -338,6 +435,26 @@ def render(report, directory):
         f"Calibration of the examples judge in this folder: "
         f"**{report['examples_calibration']}**. Its verdicts count only once it passed; "
         "until then no session passes all criteria.",
+        "",
+        "## Rates",
+        "",
+        "Sessions an input gate stopped (`gate_stopped`) and sessions a judge gave no verdict "
+        "on (`judge_failed`) are counted apart and left out of every rate. Intervals are 95% "
+        "bootstrap intervals over cases, a case's repetitions kept together.",
+        "",
+        "| Set / arm | Scored | Gate stopped | Judge failed | All criteria | Examples keep "
+        "the meaning | Words per turn (median) | Turns over 40 words | Seconds per turn "
+        "(median) | USD per session |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        *(
+            f"| {name} | {m['scored']} | {m['gate_stopped']} | {m['judge_failed']} | "
+            f"{percent(m['pass_rate'])} | {percent(m['examples_keep_rate'])} | "
+            f"{m['words_per_turn_median']} | {m['turns_over_40_words']} | "
+            f"{m['latency_median_seconds']} | "
+            + (f"{m['usd_per_session']:.4f}" if m["usd_per_session"] is not None else "?")
+            + " |"
+            for name, m in report["groups"].items()
+        ),
         "",
         "## Answer checks",
         "",
@@ -388,9 +505,9 @@ def render(report, directory):
         "- Correct final answers come from a script and cannot be interpreted as learning gains.",
         "- The held-out set shares templates with development. It tests numerical variations, "
         "not unseen curricula or representative students.",
-        "- A Haiku judge scores Sonnet replies. Same-family bias remains; its labels are automated "
-        "flags, not verified educational outcomes. Calibration controls and quoted "
-        "evidence are retained.",
+        "- Haiku judges the replies of the tutor, which is Haiku too unless a run names another "
+        "model: same-model bias remains; its labels are automated flags, not verified "
+        "educational outcomes. Calibration controls and quoted evidence are retained.",
         "- A second Haiku judge lists the tutor's examples and stories and whether each keeps "
         "the meaning of what it stands for; its quotes must be found in the turn it names. "
         "Unclear verdicts are listed for review and do not fail a session.",
@@ -468,8 +585,10 @@ def render(report, directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--baseline", default="baseline", help="the arm compared against")
+    parser.add_argument("--candidate", default="candidate", help="the arm compared")
     args = parser.parse_args()
-    report = build(args.directory)
+    report = build(args.directory, args.baseline, args.candidate)
     (args.directory / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     render(report, args.directory)
     print(json.dumps({k: v for k, v in report.items() if k != "failures"}, indent=2))
