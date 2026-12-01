@@ -6,10 +6,12 @@ refuses to start. AI observability is the exception: it is optional, so a
 value that cannot be used turns it off and says why (``posthog_problem``).
 """
 
+import json
 import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 # The environment variable each provider's LiveKit plugin reads its key from.
 STT_KEYS = {
@@ -42,6 +44,16 @@ POSTHOG_TOKEN = re.compile(r"phc_[A-Za-z0-9]{20,100}")
 
 class ConfigError(ValueError):
     """The environment cannot run a worker. The message lists every problem."""
+
+
+def dispatched(metadata: str) -> dict[str, Any]:
+    """A session's dispatch metadata as an object: empty when there is none,
+    or when it is not a JSON object."""
+    try:
+        found = json.loads(metadata or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def build_commit(env: Mapping[str, str] | None = None) -> str:
