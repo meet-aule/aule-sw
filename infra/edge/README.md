@@ -57,8 +57,8 @@ LiveKit's is the voice's way in, so it is checked with a real session: start one
 
 If the tunnel itself fails and cannot be brought back (both connectors restarted, Cloudflare's side of it down), the earlier way can be opened again, in two steps that are each one command:
 
-1. On the server, let Cloudflare's addresses reach the three ports again: `sudo /etc/aule/aule-origin-guard.sh --cloudflare` (`infra/server/README.md`).
-2. Return each Worker to its last version that had the earlier way behind the tunnel: `wrangler rollback -c wrangler.playground.jsonc`, and the same for `wrangler.admin.jsonc` and `wrangler.livekit.jsonc`, choosing the version before the one that took it out. That version needs its `ORIGIN_URL` secret, so the three secrets are left where they are until the way back is given up for good; the Workers here do not read them.
+1. On the server, let Cloudflare's addresses reach the ports again: `sudo /etc/aule/aule-origin-guard.sh --cloudflare` (`infra/server/README.md`, «The way back»). It loads Cloudflare's ranges itself, so it works after a reboot too, and ends by saying, port by port, whether Cloudflare can reach it: «open to Cloudflare» needs ufw's rules for that port as well, which 8090 and 7880 have and 8092 has only once they are added. If it says it could load nothing, the ports are as they were and this way back is not open.
+2. Return each Worker to its last version that had the earlier way behind the tunnel: `wrangler rollback -c wrangler.playground.jsonc`, and the same for `wrangler.admin.jsonc` and `wrangler.livekit.jsonc`, choosing the version before the one that took it out. Roll a Worker back only if step 1 said its port is open to Cloudflare (8090 the page's, 8092 the console's, 7880 LiveKit's). That version needs its `ORIGIN_URL` secret, so the three secrets are left where they are until the way back is given up for good; the Workers here do not read them.
 
 With the tunnel down, those versions send every request the earlier way and log a line for each. Once the tunnel is back: deploy the Workers again from `main`, then `sudo /etc/aule/aule-origin-guard.sh` closes the ports.
 
