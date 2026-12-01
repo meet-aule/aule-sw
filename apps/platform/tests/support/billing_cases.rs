@@ -117,7 +117,7 @@ fn configured(pool: PgPool) -> (App, Arc<Provider>) {
         store_token: "test-store-token-at-least-32-characters".into(),
         device_price_cents: Some(10000),
         shipping_cents: 0,
-        delivery: "Within 30 days, Lima Metropolitana and Callao".into(),
+        delivery: "Pre-order of the first batch, no delivery date yet; Lima Metropolitana and Callao".into(),
         orders_email: "orders@example.org".into(),
     });
     let provider = Arc::new(Provider::default());

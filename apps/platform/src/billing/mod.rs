@@ -704,9 +704,9 @@ pub async fn send_receipt(state: &AppState, id: &str) -> ApiResult<()> {
             row.amount_cents as f64 / 100.0,
             order.id,
             if en {
-                "Delivery included within 30 days, in Lima Metropolitana and Callao. Includes three months of tutoring per device. Sign in with this email to activate them; no automatic renewal is started."
+                "It is a pre-order of the first batch and there is no delivery date yet: we will write to you with the date as soon as the first batch passes its bench tests. Delivery included in Lima Metropolitana and Callao. You can cancel at any time before delivery and we refund everything you paid, through the same means of payment. Includes three months of tutoring per device. Sign in with this email to activate them; no automatic renewal is started."
             } else {
-                "Envío incluido en hasta 30 días, a Lima Metropolitana y Callao. Incluye tres meses de tutoría por dispositivo. Entra con este correo para activarlos; no se inicia una renovación automática."
+                "Es una preventa del primer lote y todavía no hay fecha de entrega: te escribiremos con la fecha en cuanto el primer lote supere sus pruebas en banco. Envío incluido a Lima Metropolitana y Callao. Puedes cancelar en cualquier momento antes de la entrega y te devolvemos todo lo que pagaste, por el mismo medio de pago. Incluye tres meses de tutoría por dispositivo. Entra con este correo para activarlos; no se inicia una renovación automática."
             },
             state.config.payments.as_ref().map(|p| p.public_url.as_str()).unwrap_or_default()
         )
