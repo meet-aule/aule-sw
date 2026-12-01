@@ -3799,6 +3799,51 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
     assert_eq!(session(now + 3, signed(now + 3)).await.0, StatusCode::CONFLICT);
 }
 
+/// The firmware sets its clock from check-in, adding `timezone_offset` minutes
+/// (`Ota::CheckVersion`), and signs its session requests with that clock. The
+/// platform's own offset (Lima's, -300, in these tests) must not reach it.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_device_signs_its_session_with_the_clock_check_in_gave_it(pool: PgPool) {
+    let app = app(pool);
+    assert_eq!(app.state.config.timezone_offset_minutes, -300);
+    let key = [9u8; 32];
+    let devices =
+        json!({ "devices": [{ "serial": "CAP-0002", "hmac_key": hex::encode(key), "model": "aule-v0.2" }] });
+    assert_eq!(app.admin(Method::POST, "/v1/devices", Some(devices)).await.0, StatusCode::CREATED);
+
+    let checked_in = app.check_in("CAP-0002", "1.0.0").await;
+    assert_eq!(checked_in["server_time"]["timezone_offset"], 0);
+    let challenge = checked_in["activation"]["challenge"].as_str().unwrap().to_string();
+    let code = checked_in["activation"]["code"].as_str().unwrap().to_string();
+    let activation =
+        json!({ "serial_number": "CAP-0002", "challenge": challenge, "hmac": sign(&key, &challenge) });
+    assert_eq!(app.call(Method::POST, "/ota/activate", None, Some(activation)).await.0, StatusCode::ACCEPTED);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let child = app.child_of(me["family_id"].as_str().unwrap()).await;
+    assert_eq!(claim(&app, &ana, &code, Some(&child)).await.0, StatusCode::OK);
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+
+    // The device's clock, as the firmware computes it.
+    let server_time = &checked_in["server_time"];
+    let millis = server_time["timestamp"].as_i64().unwrap()
+        + server_time["timezone_offset"].as_i64().unwrap() * 60_000;
+    let device_now = millis / 1000;
+    let signed = json!({
+        "serial_number": "CAP-0002",
+        "timestamp": device_now,
+        "hmac": sign(&key, &format!("session:CAP-0002:{device_now}")),
+    });
+    let (status, session) = app.call(Method::POST, "/ota/session", None, Some(signed)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+}
+
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool) {
     // A stand-in for whoever receives the platform's events.
