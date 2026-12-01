@@ -238,7 +238,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             ),
             Stage::Done => (
                 Next::MoveOn,
-                "They can already do this. Say so warmly and move to the next skill, or something harder."
+                "They can already do this. Say so warmly, then ask if they want something harder or the next topic, naming it and why, and wait."
                     .to_string(),
             ),
             Stage::Practice => (
@@ -291,7 +291,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             (
                 after,
                 Next::MoveOn,
-                "Correct. Say what they did well in one sentence, then the next skill or wrap up."
+                "Correct. Say what they did well in one sentence, then ask if they want the next topic, naming it, and wait."
                     .to_string(),
             )
         } else {
