@@ -642,6 +642,19 @@ def spoken_integer(text: str, language: str) -> int | None:
     return number[0] if number and number[1] == len(words) else None
 
 
+def number_words(language: str, largest: int) -> list[str]:
+    """The numbers up to ``largest`` that are said in one word, as the reader
+    above keeps them: without accents, the units before the rest. The
+    articles are left out: "un" and "una" are in most sentences."""
+    tables = (_UNITS, _TEENS, _TENS)
+    return [
+        word
+        for table in tables
+        for word, value in table.get(language, {}).items()
+        if value <= largest and word not in _ARTICLES
+    ]
+
+
 def _said_in_words(words: list[str], language: str) -> Iterator[int]:
     """The numbers said in ``words``, plain and one word each, in ``language``."""
     at = 0

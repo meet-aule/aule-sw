@@ -181,6 +181,9 @@ class Platform:
         # clears it. An answer that asks for a worked example sets it aside,
         # until it is posed again. A call that failed leaves it as it was.
         self.exercise: OpenExercise | None = None
+        # Whether the checker found the answer it judged last right, on an
+        # exercise whose result the student is told (``Checker.right``).
+        self.right = False
 
     async def _http(
         self, method: str, path: str, body: dict[str, Any] | None, timeout: float
@@ -364,6 +367,11 @@ class Platform:
             CHECK_TIMEOUT_SECONDS,
             refused=self._none_open,
         )
+        # The checker's own verdict, and whether the exercise was a question to
+        # find the level, whose result is never told. A platform that does not
+        # say which it was is taken at its most careful: nothing was right.
+        judged = answer or {}
+        self.right = judged.get("verdict") == "correct" and judged.get("probe") is False
         if (answer or {}).get("closed") is True:
             self.exercise = None
         elif (answer or {}).get("next") == "worked_example" and self.exercise is not None:
@@ -521,9 +529,10 @@ class Platform:
                 await asyncio.sleep(REPORT_RETRY_SECONDS)
                 self._wake.set()
 
-    async def end(self, measures: Mapping[str, float] | None = None) -> None:
+    async def end(self, measures: Mapping[str, float | str] | None = None) -> None:
         """Reports what is left and closes the session, with the agent's own
-        numbers about it (how long it lasted, what the model used)."""
+        numbers about it (how long it lasted, what the model used) and the
+        name of the provider that heard it."""
         if self.gone:
             # Refused already: nothing to flush and nobody to tell.
             for task in self._flags:

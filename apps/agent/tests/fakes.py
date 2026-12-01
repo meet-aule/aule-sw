@@ -1411,6 +1411,9 @@ class FakePlatform:
         self.opens_exercises = False
         self.open: int | None = None
         self._exercises: dict[str, int] = {}
+        # Whether the exercises it opens are questions to find the level, whose
+        # result the student is never told: its verdict on an answer says so.
+        self.probes = False
         # Every so many reports the supervisor has new guidance, and once a
         # late plan. How often is not known: this cadence makes the share of
         # input read from the cache today about what production measured.
@@ -1511,7 +1514,9 @@ class FakePlatform:
             closed = self.open is not None and _has(str(body["said"]), "correct")
             if closed:
                 self.open = None
-            return {**answer, "closed": closed}
+            # The checker's verdict, as the platform sends it with what to say.
+            verdict = "correct" if closed else "incorrect"
+            return {**answer, "closed": closed, "verdict": verdict, "probe": self.probes}
         return {}
 
 

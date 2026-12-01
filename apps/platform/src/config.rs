@@ -15,6 +15,12 @@ pub struct Config {
     pub admin_token: String,
     pub livekit: Option<LiveKit>,
     pub agent_name: String,
+    /// The speech recognition provider the agent hears through unless the
+    /// team chose another for a family (`hearing`): the agent's own `AULE_STT`,
+    /// which it reads and checks itself. Kept here only so the team's console
+    /// can name it; none when this process is not told it, or does not know
+    /// the name.
+    pub agent_hearing: Option<String>,
     pub session_minutes: u32,
     pub agent_max_minutes: Option<u32>,
     /// Minutes of work after which a break is offered.
@@ -555,6 +561,9 @@ impl Config {
             admin_token,
             livekit,
             agent_name: get("AULE_AGENT_NAME").unwrap_or("aule-tutor").to_string(),
+            agent_hearing: get("AULE_STT")
+                .and_then(|name| crate::hearing::provider(&name.to_ascii_lowercase()))
+                .map(str::to_string),
             session_minutes,
             agent_max_minutes,
             break_every_minutes,
@@ -637,6 +646,22 @@ mod tests {
         env.insert("AULE_ADMIN_EMAILS".into(), "admin@example.org; nobody".into());
         assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_ADMIN_EMAILS"));
         assert_eq!(config.timezone_offset_minutes, -300);
+    }
+
+    #[test]
+    fn the_agents_hearing_is_named_only_when_it_is_told_and_known() {
+        assert_eq!(Config::from_map(&complete()).unwrap().agent_hearing, None);
+        for (told, named) in [
+            ("deepgram", Some("deepgram")),
+            (" AssemblyAI ", Some("assemblyai")),
+            ("openai", Some("openai")),
+            // The agent refuses to start with a name it does not know; here it is only not named.
+            ("whisper", None),
+        ] {
+            let mut env = complete();
+            env.insert("AULE_STT".into(), told.into());
+            assert_eq!(Config::from_map(&env).unwrap().agent_hearing.as_deref(), named, "{told}");
+        }
     }
 
     #[test]

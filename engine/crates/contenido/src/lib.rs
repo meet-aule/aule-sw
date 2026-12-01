@@ -505,19 +505,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn graficos_generan_svg() {
-        let b = cargar().unwrap();
-        for n in &b.niveles {
-            for e in &n.ejercicios {
-                if let Some(g) = &e.grafico {
-                    assert!(graficos::svg(g).starts_with("<svg"));
-                }
-                assert!(
-                    graficos::svg(&e.pista_grafica.as_ref().unwrap().grafico).contains("</svg>")
-                );
-            }
-        }
-    }
 }

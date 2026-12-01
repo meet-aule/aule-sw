@@ -49,6 +49,19 @@ The tab retains up to 64 steps and at most 2,400 characters of finalized tutor c
 
 The words of these steps are the page's (`public/words/`, group `first`), said by `public/first-steps.js` in the student's language, whatever the interface's, from A04 and A05 to the session's line under Aule's face and its own words around the stage («La sesión empezó.», «Terminar», «Enviar», the conversation's «Tú»): one short sentence an element, and, for a microphone or a camera only an adult can fix, a smaller line for the adult under the child's (FIGMA.md D33). `public/session-messages.js` says the endings' and the recovery's words (groups `ending` and `recovery`), one sentence each too, in the session's language. First run is held in the page's memory only: nothing new goes into the browser's storage.
 
+### What a session sounds like
+
+Aule's voice, and three sounds of the page's own, drawn in code with the browser's audio by one synth in `public/app.js`: no file, nothing fetched. A chime as the session joins, which «Probar el sonido» plays on A05; one as it ends; and a short one when an answer was checked and found right: three soft notes going up, a third of a second, about 6 dB under the joining chime at its peak. Nothing sounds for a wrong answer, a hint or a step passed over.
+
+The right answer's sound follows a check made in code, never the tutor's words. The tutor sends the page one message on the text-stream topic `aule.right_answer` ([`contracts/right-answer`](../../contracts/README.md#right-answers)) when the platform's checker, the student's own arithmetic verified exactly, the homework verifier or the session engine's own check found the answer right, in every kind of session; it comes after the turn passed the tutor's input gates and before the tutor says so, so the sound is first and the voice follows. The page (`public/right-answer.js`, `soundRight` in `public/app.js`):
+
+- takes the message only from the tutor of this room, by its identity, as it takes a drawing; nobody else in the room can make it sound;
+- plays once for an answer: the message is an id and nothing else, and an id the session already had does nothing. Nothing is replayed after a reload or in a session carried on, and replaying the board never asks for it;
+- knows nothing of right or wrong beyond that. There is no message for a wrong answer, and none for a question that finds the student's level (a probe of the tutor's, the engine's screening, its practice exam), which say nothing of an answer: that is decided where the answer is checked, and the page plays for what it is told and for nothing else;
+- leaves the sound out, and never plays it late: while the browser holds the session's sound back («Escuchar a Aule»), with the connection down, on an audio context that is not running, or while the talk button is held, so that it is not sent as the child's voice.
+
+While the session shows, `#stage` counts each one played in `data-right-sounds`.
+
 ### What a family sees after a session
 
 The student's ending screen shows the same pixel-art cuy at rest above its title and explanation, with the return or reconnect controls below. It reuses the session's character and renderer, without loading another image or opening a room.
@@ -123,21 +136,33 @@ cached and do not accept a destination from the request.
 
 ### Links per source and the family guide
 
-A link to the page can say where it was shared: `<page>/?src=cesar`. While
-nobody is signed in, the page, and the family guide, keep a short lower-case
-code (letters, digits and hyphens, starting with a letter, 24 at most) in an
-HttpOnly cookie, `aule_source`, for 30 days; anything else in `src` is ignored.
-The next sign-in, by any provider, passes it to the platform, which keeps it
-on the family it creates, and the cookie is cleared. Every redirect on the way
-keeps the query: the bare host's (the Worker in `infra/edge`), the base path's
-and the guide's.
+Choose the destination for a campaign when sharing its link. Use a group
+label such as `piloto-docentes` and keep personal or student identifiers out
+of both URLs.
 
-The guide for families is `<base path>/guia`, and in English `<base path>/guide`:
-two static pages in the paper look, with no script. They are also reached
-with a trailing slash or without the base path. They say how to
-sign in, the trial, what a session is like, the plan and how to continue after
-the trial in the landing's words, and privacy in two sentences; change both
-together.
+| Where the link takes the reader | What the team can measure |
+| --- | --- |
+| [Public landing with a campaign label](https://meetaule.com/?utm_source=piloto-docentes) | PostHog counts public page views and clicks to try the tutor. Opening the tutor from the landing drops the campaign parameters. |
+| [Playground with a source code](https://playground.meetaule.com/session/?src=piloto-docentes) | The [pilot panel](https://admin.meetaule.com/#pilot) groups new families by source and signup week to report activation and return. |
+
+PostHog runs on the public website and shop. A public click records an event.
+The platform measures tutoring from its own records. A shared campaign label
+can describe a group in both reports. Individual clicks and family accounts
+have no join key.
+
+While signed out, opening the Playground or either family guide with a valid
+`src` sets the HttpOnly cookie `aule_source` for 30 days. The code starts
+with a lowercase letter and contains up to 24 lowercase letters, digits or
+hyphens in total. The next successful sign-in passes the code to the platform
+and clears the cookie. The platform records the source only when creating a
+family. The bare-host, base-path and guide redirects preserve the query.
+
+The family guides are `<base path>/guia` in Spanish and `<base path>/guide`
+in English. The server prepares the HTML for both when it loads the assets.
+They work without JavaScript. With `AULE_FREE_ACCESS=1`, they explain the
+current free access and the possible daily limit. In paid mode they explain
+the trial, its start and the plan. Keep the wording in both languages aligned
+with [the billing configuration](../platform/BILLING.md).
 
 Rooms wait up to two minutes after a network disconnect so LiveKit can rejoin
 the same session. This applies both with the platform and to operator sessions

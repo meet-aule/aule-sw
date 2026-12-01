@@ -120,44 +120,25 @@ export function take(...counts: Count[]): boolean {
   return true;
 }
 
-/** The sign-in's counters (README, «Sign-in»). */
-export type SignInLimits = {
-  /**
-   * Every sign-in request together: a breaker far above the team's own use,
-   * 600 a minute. A request counts here only with its client's own counters,
-   * so one past them adds nothing.
-   */
-  all: Counter;
-  /** Code requests: 3 an hour per address and client. */
-  codes: Counter;
-  /** Code requests: 10 an hour per client, whatever the address. */
-  clientCodes: Counter;
-  /** Wrong codes per address and client: 5 an hour and 10 a day. A success clears them. */
-  wrongHour: Counter;
-  wrongDay: Counter;
-  /** Wrong codes per client, whatever the address: 10 an hour and 20 a day. A success clears them. */
-  clientWrongHour: Counter;
-  clientWrongDay: Counter;
-  /** Passkey sign-ins started: 20 an hour per client. */
-  passkeyStarts: Counter;
-  /**
-   * Failed passkey sign-ins: 10 an hour per client. Apart from wrong codes: a
-   * signature cannot be guessed, so a passkey that keeps failing must not hold
-   * back the code, nor wrong codes a passkey. A success clears them.
-   */
-  passkeyFailures: Counter;
-};
-
-export function signInLimits(now: () => number = Date.now, maxKeys = 10_000): SignInLimits {
+/** The sign-in's counters (README, «Sign-in»). A success clears the wrong codes and the failed passkeys. */
+export function signInLimits(now: () => number = Date.now, maxKeys = 10_000) {
   return {
+    // Every sign-in request together: a breaker far above the team's own use. A
+    // request counts here only with its client's own counters, so one past them adds nothing.
     all: new Counter(600, MINUTE, now, 1),
+    // Code requests per address and client, and per client whatever the address.
     codes: new Counter(3, HOUR, now, maxKeys),
     clientCodes: new Counter(10, HOUR, now, maxKeys),
+    // Wrong codes per address and client, and per client whatever the address.
     wrongHour: new Counter(5, HOUR, now, maxKeys),
     wrongDay: new Counter(10, DAY, now, maxKeys),
     clientWrongHour: new Counter(10, HOUR, now, maxKeys),
     clientWrongDay: new Counter(20, DAY, now, maxKeys),
     passkeyStarts: new Counter(20, HOUR, now, maxKeys),
+    // Apart from wrong codes: a signature cannot be guessed, so a passkey that keeps
+    // failing must not hold back the code, nor wrong codes a passkey.
     passkeyFailures: new Counter(10, HOUR, now, maxKeys),
   };
 }
+
+export type SignInLimits = ReturnType<typeof signInLimits>;

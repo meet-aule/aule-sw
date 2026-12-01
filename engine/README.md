@@ -14,7 +14,7 @@ to the rules of the demo are marked `[PROPUESTA]` in the code.
 | Path | What |
 |---|---|
 | `crates/aule-core` | The engine (`motor.rs`), the model of a session, checking of answers, the report for the family. No IO |
-| `crates/contenido` | The bank of exercises for fractions (5th grade, five levels) as TOML in `data/`, and the drawings as SVG |
+| `crates/contenido` | The bank of exercises for fractions (5th grade, five levels) as TOML in `data/`, and the checks each exercise and drawing must pass |
 | `docs/spec-demo-web.md` | The rules, each with an id (`TAM-02`, `E2-03`, `PIS-01`...). The code cites the id of the rule it implements |
 
 ## The course of a session

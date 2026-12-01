@@ -90,6 +90,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/admin/families/{family_id}/grant",
             post(crate::plans::grant).delete(crate::plans::ungrant),
         )
+        .route(
+            "/v1/admin/families/{family_id}/hearing",
+            put(crate::hearing::choose).delete(crate::hearing::clear),
+        )
         .route("/v1/admin/families/{family_id}/sessions", get(crate::team::family_sessions))
         .route("/v1/admin/families/{family_id}/notices", get(crate::team::family_notices))
         .route("/v1/admin/sessions/open", get(crate::team::open_sessions))
