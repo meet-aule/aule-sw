@@ -254,23 +254,16 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
       return api.read(path, url.searchParams, request, response, token);
     }
     const write = WRITE.exec(path);
-    if (write || path === `${PRIMARY_PACE}/save`) {
-      if (method !== "POST") return notAllowed(response, "POST");
-      const body = await writeBody(request, response, path);
-      if (!body) return;
-      const token = sessions.tokenFor(request);
-      if (!token) return reply(response, 401, { error: "signed_out" });
-      if (!write) return api.savePace(request, response, token, body);
-      return api.write(write[1]!, write[2]!, request, response, token, body);
-    }
     const passkey = PASSKEY_WRITE.exec(path);
-    if (passkey) {
+    if (write || passkey || path === `${PRIMARY_PACE}/save`) {
       if (method !== "POST") return notAllowed(response, "POST");
       const body = await writeBody(request, response, path);
       if (!body) return;
       const token = sessions.tokenFor(request);
       if (!token) return reply(response, 401, { error: "signed_out" });
-      return api.passkeyWrite(passkey, request, response, token, body);
+      if (write) return api.write(write[1]!, write[2]!, request, response, token, body);
+      if (passkey) return api.passkeyWrite(passkey, request, response, token, body);
+      return api.savePace(request, response, token, body);
     }
 
     const asset = (await assets.get()).get(path);
