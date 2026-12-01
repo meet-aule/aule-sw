@@ -58,6 +58,7 @@ class EdgeLogsTests(unittest.TestCase):
             names,
             [
                 "wrangler.admin.jsonc",
+                "wrangler.device.jsonc",
                 "wrangler.livekit.jsonc",
                 "wrangler.ota.jsonc",
                 "wrangler.playground.jsonc",
@@ -79,8 +80,10 @@ class EdgeCookiesTests(unittest.TestCase):
         definition = "\nfunction stripAnalyticsCookies(headers) {\n"
         functions = set()
         for path in sorted(HERE.glob("wrangler.*.jsonc")):
-            if path.name == "wrangler.ota.jsonc":
-                continue  # OTA never forwards incoming headers at all.
+            if path.name in ("wrangler.ota.jsonc", "wrangler.device.jsonc"):
+                # OTA never forwards incoming headers at all; a device has no
+                # cookies, so the devices' Worker drops them all (DeviceEdgeTests).
+                continue
             with self.subTest(path.name):
                 source = (HERE / config(path.name)["main"]).read_text()
                 self.assertIn(definition, source)
@@ -264,6 +267,69 @@ class SignInLimitTests(unittest.TestCase):
         for name in ("wrangler.admin.jsonc", "wrangler.livekit.jsonc", "wrangler.ota.jsonc"):
             with self.subTest(name):
                 self.assertNotIn("ratelimits", config(name))
+
+
+class DeviceEdgeTests(unittest.TestCase):
+    """The devices' Worker: the platform's sign-in routes and the bridge's
+    socket, each through its own tunnel binding; apps/playground/test/device-edge.test.mjs
+    runs it."""
+
+    def setUp(self) -> None:
+        self.settings = config("wrangler.device.jsonc")
+        self.source = (HERE / self.settings["main"]).read_text()
+
+    def test_it_has_its_own_address_and_no_other(self) -> None:
+        self.assertEqual(self.settings["main"], "src/device.js")
+        self.assertIs(self.settings["workers_dev"], False)
+        self.assertIs(self.settings["preview_urls"], False)
+        self.assertEqual(
+            self.settings["routes"], [{"pattern": "device.meetaule.com", "custom_domain": True}]
+        )
+
+    def test_it_reaches_the_platform_and_the_bridge_through_the_tunnel_only(self) -> None:
+        services = self.settings["vpc_services"]
+        self.assertEqual([service["binding"] for service in services], ["PLATFORM", "BRIDGE"])
+        for service in services:
+            self.assertIs(service["remote"], True)
+            # Not another Worker's service: each leads to a port of its own.
+            self.assertNotIn(
+                service["service_id"], [id for id, _ in EdgeTunnelTests.SERVICES.values()]
+            )
+        self.assertIn('const PLATFORM = "http://127.0.0.1:8091";', self.source)
+        self.assertIn('const BRIDGE = "http://127.0.0.1:8095";', self.source)
+        self.assertEqual(self.source.count("127.0.0.1"), 2)
+        self.assertEqual(self.source.count(".fetch(forwarded)"), 1)
+        self.assertNotIn("ORIGIN", self.source)
+        self.assertNotIn("globalThis.fetch", self.source)
+        # A Request built from the device's carries a socket's upgrade; cookies
+        # go and the Worker's own secret is set over whatever came.
+        self.assertIn("new Request(target.toString(), request)", self.source)
+        self.assertIn('forwarded.headers.delete("cookie");', self.source)
+        self.assertIn('forwarded.headers.set("X-Edge-Secret", env.EDGE_SECRET);', self.source)
+        self.assertIn("!env.EDGE_SECRET", self.source)
+
+    def test_it_counts_each_client_as_the_page_does(self) -> None:
+        limits = {limit["name"]: limit for limit in self.settings["ratelimits"]}
+        self.assertEqual(sorted(limits), ["DEVICE_CHECKIN", "DEVICE_SESSION"])
+        self.assertEqual(limits["DEVICE_CHECKIN"]["simple"], {"limit": 30, "period": 60})
+        self.assertEqual(limits["DEVICE_SESSION"]["simple"], {"limit": 10, "period": 60})
+        # A namespace is one count: none is shared with the page's Worker.
+        page = {limit["namespace_id"] for limit in config("wrangler.playground.jsonc")["ratelimits"]}
+        namespaces = [limit["namespace_id"] for limit in limits.values()]
+        self.assertEqual(len(set(namespaces)), 2)
+        self.assertFalse(page & set(namespaces))
+        playground = (HERE / "src" / "playground.js").read_text()
+        self.assertEqual(
+            EdgeHttpsTests.function(self.source, "clientKey"),
+            EdgeHttpsTests.function(playground, "clientKey"),
+        )
+        self.assertIn('request.headers.get("cf-connecting-ip")', self.source)
+
+    def test_no_answer_is_kept_and_plain_http_is_refused(self) -> None:
+        function = EdgeHttpsTests.function(self.source, "uncached")
+        self.assertIn('secured.headers.set("Cache-Control", "no-store");', function)
+        self.assertIn("if (response.status === 101) return response;", function)
+        self.assertIn('if (url.protocol !== "https:") return uncached(answer(426', self.source)
 
 
 if __name__ == "__main__":

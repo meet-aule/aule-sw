@@ -231,7 +231,7 @@ only the teaching language (`es` or `en`).
 | `POST /ota/activate` | device | Signs the challenge that came with the code. 200 once linked, 202 while waiting for a guardian |
 | `POST /ota/session` | device | Starts a session for its child. Signed with a fresh timestamp; each signature works once |
 
-`/ota/` and `/ota/activate` follow the check-in and activation protocol of xiaozhi-esp32. `/ota/session` is Aule's own: the body is `{"serial_number", "timestamp", "hmac"}`, where `hmac` is HMAC-SHA256 of `session:<serial>:<timestamp>` under the device's key, in hex. The requests and answers, the signed messages and test vectors are contracts in [`contracts/device/`](../../contracts/README.md#device-routes), and the tests check the routes against them.
+`/ota/` and `/ota/activate` follow the check-in and activation protocol of xiaozhi-esp32. `/ota/session` is Aule's own: the body is `{"serial_number", "timestamp", "hmac"}`, where `hmac` is HMAC-SHA256 of `session:<serial>:<timestamp>` under the device's key, in hex. The requests and answers, the signed messages and test vectors are contracts in [`contracts/device/`](../../contracts/README.md#device-routes), and the tests check the routes against them. Devices reach these three routes through their own Cloudflare Worker and the tunnel (`infra/edge/README.md`, «Devices»); with `AULE_DEVICE_EDGE_SECRET` set, they answer 404 to any request without that Worker's secret in `X-Edge-Secret`.
 
 ### Reconnecting to a session
 

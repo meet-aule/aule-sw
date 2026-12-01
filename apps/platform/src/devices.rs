@@ -17,7 +17,8 @@
 //! xiaozhi-esp32, which the Aule firmware is built on.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{FromRequestParts, Path, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use chrono::Utc;
 use hmac::{Hmac, KeyInit, Mac};
@@ -33,7 +34,7 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 use uuid::Uuid;
 
-use crate::auth::{Caller, Guardian, Input, Operator};
+use crate::auth::{Caller, Guardian, Input, Operator, same_token};
 use crate::entity::{device, device_claim, firmware};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{child_for, find_child};
@@ -409,6 +410,23 @@ async fn newer_firmware(
         .map(|row| (row.version, row.url)))
 }
 
+/// A request the devices' Worker forwarded, when the deployment says which
+/// secret that Worker adds (`AULE_DEVICE_EDGE_SECRET`). Through the Cloudflare
+/// Tunnel a device's request arrives from this machine's own address, so the
+/// secret is what says it came from there. Without it every device route
+/// answers 404, as if it were not there. Unset, nothing is asked.
+pub struct ThroughEdge;
+
+impl FromRequestParts<AppState> for ThroughEdge {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let Some(expected) = &state.config.device_edge_secret else { return Ok(Self) };
+        let given = parts.headers.get("X-Edge-Secret").and_then(|value| value.to_str().ok()).unwrap_or("");
+        if same_token(given, expected) { Ok(Self) } else { Err(ApiError::NotFound("route")) }
+    }
+}
+
 fn serial_of(headers: &HeaderMap) -> Option<&str> {
     headers
         .get("Serial-Number")
@@ -420,6 +438,7 @@ fn serial_of(headers: &HeaderMap) -> Option<&str> {
 /// The device's regular check-in: the time, whether there is newer firmware,
 /// and, while it is not linked to a family, the code to show.
 pub async fn check_in(
+    _: ThroughEdge,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Option<Json<Value>>,
@@ -511,6 +530,7 @@ pub struct ActivateInput {
 /// The device signs its challenge. 200 once it is linked to a family, 202
 /// while it is still waiting for a guardian to type the code.
 pub async fn activate(
+    _: ThroughEdge,
     State(state): State<AppState>,
     Input(body): Input<ActivateInput>,
 ) -> ApiResult<StatusCode> {
@@ -556,6 +576,7 @@ pub struct DeviceSessionInput {
 /// A linked device asks for a session for its child. The request is signed
 /// with the device's key and a fresh timestamp, and cannot be replayed.
 pub async fn start_session(
+    _: ThroughEdge,
     State(state): State<AppState>,
     Input(body): Input<DeviceSessionInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
