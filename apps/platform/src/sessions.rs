@@ -655,11 +655,16 @@ async fn late_brief(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
     Ok(row.and_then(|row| brief_of(row.brief)))
 }
 
-/// The plan in the words the tutor gets: whole in a session its model leads;
+/// The plan in the words the tutor gets: whole in a session its model leads,
+/// offered as choices when the family set no objective;
 /// in one the engine runs, only what it says about the student, since the
 /// engine decides what is worked on and a plan to follow would work against it.
 fn plan_for_the_tutor(session: &Session, brief: &Brief) -> Option<String> {
-    if engine::runs(session) { brief.as_notes() } else { Some(brief.as_instructions()) }
+    if engine::runs(session) {
+        brief.as_notes()
+    } else {
+        Some(brief.as_instructions(session.objective.is_some()))
+    }
 }
 
 /// What the tutor is told about the student, in words.
