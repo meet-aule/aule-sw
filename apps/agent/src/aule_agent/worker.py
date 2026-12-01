@@ -29,7 +29,7 @@ from livekit.plugins import silero
 from . import board, choices, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
-from .config import LANGUAGES, ConfigError, Settings, build_commit
+from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatched
 from .events import contracts_dir
 from .homework import HomeworkReader
 from .logs import keep_personal_fields_out
@@ -53,11 +53,8 @@ AGENT_NAME = os.environ.get("AULE_AGENT_NAME", "").strip() or "aule-tutor"
 
 def session_languages(dispatch_metadata: str, settings: Settings) -> tuple[str, str]:
     """Resolve the tutor language and the speech recognizer's language."""
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        metadata = None
-    language = metadata.get("language") if isinstance(metadata, dict) else None
+    metadata = dispatched(dispatch_metadata)
+    language = metadata.get("language")
     if language not in LANGUAGES:
         return settings.language, settings.language
     locale = metadata.get("speech_locale")
@@ -75,22 +72,13 @@ def session_languages(dispatch_metadata: str, settings: Settings) -> tuple[str, 
 def board_enabled(dispatch_metadata: str, override: bool | None) -> bool:
     if override is not None:
         return override
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        return False
-    return isinstance(metadata, dict) and metadata.get("progressive_board") is True
+    return dispatched(dispatch_metadata).get("progressive_board") is True
 
 
 def persona_of(dispatch_metadata: str) -> Persona:
     """The tutor's persona from the dispatch metadata. Always present (defaults
     when there is no child); the platform's GET body overrides it when set."""
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        metadata = {}
-    if not isinstance(metadata, dict):
-        metadata = {}
+    metadata = dispatched(dispatch_metadata)
     return persona_from(
         metadata.get("tutor_name"),
         metadata.get("tutor_persona"),
@@ -584,8 +572,6 @@ async def entrypoint(ctx: JobContext) -> None:
         breaks=bool(platform and not platform.scripted),
         timing=timing,
         early_reply=settings.early_reply,
-        # The session's own voice: the lines said while a tool works are voiced
-        # ahead with it, and with the setting a reply's first sentence too.
         voice=voice,
         voice_ahead=settings.voice_ahead,
     )
@@ -633,12 +619,15 @@ async def entrypoint(ctx: JobContext) -> None:
     tasks = [asyncio.create_task(pace.run()), asyncio.create_task(pace.watch())]
     asides: set[asyncio.Task[None]] = set()
 
+    def aside(saying) -> None:
+        task = asyncio.create_task(saying)
+        asides.add(task)
+        task.add_done_callback(asides.discard)
+
     def goodbye() -> None:
         # In its own task: the turn that said goodbye ends at once, and the
         # tutor says it back once it is quiet.
-        task = asyncio.create_task(pace.farewell())
-        asides.add(task)
-        task.add_done_callback(asides.discard)
+        aside(pace.farewell())
 
     tutor.on_goodbye = goodbye
     tutor.accept_extension = pace.accept_extension
@@ -664,9 +653,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     def model_unavailable() -> None:
         # In its own task, as the goodbye: the step that gave up ends at once.
-        task = asyncio.create_task(close_without_a_model())
-        asides.add(task)
-        task.add_done_callback(asides.discard)
+        aside(close_without_a_model())
 
     tutor.on_unavailable = model_unavailable
 
@@ -711,12 +698,7 @@ async def entrypoint(ctx: JobContext) -> None:
             # leaves without a word instead of talking to nobody's account.
             session.shutdown()
 
-        def aside(saying) -> None:
-            # In its own task: the reports do not wait for the tutor to speak.
-            task = asyncio.create_task(saying)
-            asides.add(task)
-            task.add_done_callback(asides.discard)
-
+        # In their own tasks: the reports do not wait for the tutor to speak.
         async def pause() -> None:
             aside(pace.take_a_break())
 

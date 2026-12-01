@@ -10,7 +10,6 @@ platform is unreachable the tutor keeps working without it.
 """
 
 import asyncio
-import json
 import logging
 import os
 import time
@@ -21,7 +20,7 @@ from typing import Any
 import aiohttp
 
 from ._version import __version__
-from .config import build_commit
+from .config import build_commit, dispatched
 from .homework import Course, Reading, course_from
 from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES
 from .script import Reply, reply_from
@@ -93,11 +92,7 @@ def platform_session(
     """The platform session this job belongs to, if it was created by one."""
     env = os.environ if env is None else env
     url = env.get("AULE_PLATFORM_URL", "").strip().rstrip("/")
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        return None
-    token = metadata.get("platform_token") if isinstance(metadata, dict) else None
+    token = dispatched(dispatch_metadata).get("platform_token")
     if not url or not isinstance(token, str) or not token:
         return None
     return PlatformSession(url=url, token=token)
