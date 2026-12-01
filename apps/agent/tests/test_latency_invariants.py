@@ -1405,8 +1405,15 @@ EVALS = {
     # reading; without it the evaluation runs as before.
     # Changed on purpose again: a child's words the provider flagged only as
     # harassment or hate are read again too (Finding.heard_rereadable).
+    # Changed on purpose once more: every call to the small model is recorded
+    # (answer, timeout, milliseconds, tokens), and the reader of the tutor's
+    # replies is evaluated too, on reply-cases.json.
     "evals/second-reading/evaluate.py": (
-        "92aa73655e76eba3627a49e4f59b9b833c43a15be2537330000b348a1f5c76ca"
+        "88318b8b4e024bf10a87d7dc41b38110fa066c1fa38350b664ab0d4118072cde"
+    ),
+    # New: synthetic replies of the tutor for that reader, to block or let through.
+    "evals/second-reading/reply-cases.json": (
+        "667dd8127600650c6c2a39a6d9ef07aa27da9c157fdb17a415f7b7bdf6e6b9f6"
     ),
     # Changed on purpose: five cases for the Spanish for black, as a child names
     # the shaded part of a drawing (ordinary) and as contempt (stop).
