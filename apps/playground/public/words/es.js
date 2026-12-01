@@ -245,6 +245,8 @@ export default {
     agree: "Soy su padre, madre o apoderado y autorizo que Aule procese su voz para conversar con él y, si usa la cámara, las imágenes de su cuaderno para revisar sus ejercicios.",
     keep_toggle: "Qué guardamos",
     keep: "Opcional: recordar entre sesiones lo que aprende y lo que le gusta, y guardar por escrito la conversación de cada sesión",
+    keep_memory: "Recordar entre sesiones lo que aprende y lo que le gusta",
+    keep_transcripts: "Guardar por escrito la conversación de cada sesión",
     keep_note: "El audio y el video nunca se guardan. Puedes cambiarlo cuando quieras en Configurar.",
     privacy: "Política de privacidad",
     ok: "Autorizo",
