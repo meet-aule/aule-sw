@@ -342,6 +342,7 @@ test("a look at the step that arrives after a later one is not shown: the card n
     function showRoute() {}
     function restoreChoices() {}
     function stopSteps() { shown.push("stopped"); }
+    const tutorGone = { check() { shown.push("platform asked"); } };
     function showCard(card) { shown.push(card?.title ?? null); }
     ${source("showStep")}
     showStep`,
@@ -362,10 +363,11 @@ test("a look at the step that arrives after a later one is not shown: the card n
   const over = showStep("s1");
   asked.shift()(null);
   await over;
-  assert.deepEqual(shown, [CAKE.title, null, "stopped"]);
+  // The engine's session is over: the platform is asked whether the session ended, and why.
+  assert.deepEqual(shown, [CAKE.title, null, "stopped", "platform asked"]);
   // And a look of another session, as always, is not.
   await showStep("s0", { card: PIZZA });
-  assert.deepEqual(shown, [CAKE.title, null, "stopped"]);
+  assert.deepEqual(shown, [CAKE.title, null, "stopped", "platform asked"]);
 });
 
 test("Aule's lines, and only Aule's, reach the card; a session carried on after a reload trusts its card", () => {
