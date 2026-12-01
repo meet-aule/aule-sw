@@ -1,6 +1,8 @@
 import contextvars
 from types import SimpleNamespace
 
+import pytest
+
 from aule_agent.providers import EARLY, Early
 from aule_agent.usage import Usage
 
@@ -136,9 +138,10 @@ def test_a_provider_billed_for_the_audio_it_is_sent_is_reported_as_its_plugin_co
     assert usage.summary()["stt_seconds"] == 585.0
 
 
-def test_assemblyai_is_reported_for_the_time_its_connection_was_open():
+@pytest.mark.parametrize("provider", ["assemblyai", "openai"])
+def test_assemblyai_and_openai_are_reported_for_the_time_the_session_was_open(provider):
     now = [100.0]
-    usage = Usage(stt="assemblyai", clock=lambda: now[0])
+    usage = Usage(stt=provider, clock=lambda: now[0])
     # What its plugin tells: the audio of the streams that ended with a final.
     usage.heard(SimpleNamespace(audio_duration=41.5))
     now[0] = 1300.25

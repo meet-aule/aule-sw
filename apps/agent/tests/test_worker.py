@@ -695,14 +695,15 @@ BOTH = ("ASSEMBLYAI_API_KEY", "DEEPGRAM_API_KEY")
     ("server", "asked", "keys", "hears", "language"),
     [
         # The family's hearing, with all that follows from it: the language
-        # AssemblyAI takes, and a released talk button that waits for it.
+        # AssemblyAI and OpenAI take, and a released talk button that waits
+        # for it.
         ("deepgram", "assemblyai", BOTH, "assemblyai", "es"),
         ("assemblyai", "deepgram", BOTH, "deepgram", "es-419"),
         # No choice, the worker's own, or one it cannot take: its own setting.
         ("deepgram", None, BOTH, "deepgram", "es-419"),
         ("assemblyai", "assemblyai", BOTH, "assemblyai", "es"),
         ("deepgram", "assemblyai", ("DEEPGRAM_API_KEY",), "deepgram", "es-419"),
-        ("deepgram", "openai", (*BOTH, "OPENAI_API_KEY"), "deepgram", "es-419"),
+        ("deepgram", "openai", (*BOTH, "OPENAI_API_KEY"), "openai", "es"),
         ("deepgram", "el alumno dijo hola", BOTH, "deepgram", "es-419"),
         ("assemblyai", ["deepgram"], BOTH, "assemblyai", "es"),
     ],
@@ -749,14 +750,17 @@ async def test_a_session_is_heard_through_its_familys_hearing_when_the_worker_ca
 
     (session,) = sessions
     built = session.options["stt"]
-    assert built.provider.lower() == hears
+    # The plugins name themselves; OpenAI's by its host.
+    assert built.provider.lower().removeprefix("api.").removesuffix(".com") == hears
     if hears == "assemblyai":
         # As it was measured, and never with Deepgram's regional locale.
         assert (built.model, built._opts.mode) == (ASSEMBLYAI_STT_MODEL, "manual")
         assert built._opts.language_codes == [language]
+    elif hears == "openai":
+        assert (built.model, built._opts.languages) == ("gpt-transcribe", [language])
     else:
         assert (built.model, built._opts.language) == ("nova-3", language)
-    assert told == [hears == "assemblyai"]
+    assert told == [hears in ("assemblyai", "openai")]
     # The session's numbers name the provider that heard it.
     (usage,) = [record for record in caplog.records if record.message == "session usage"]
     assert usage.stt == hears

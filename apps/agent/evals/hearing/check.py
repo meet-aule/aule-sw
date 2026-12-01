@@ -400,7 +400,7 @@ async def run(args: argparse.Namespace) -> int:
             "dispatch": dispatch,
             "language": args.language,
             "key_terms": len(providers.key_terms(args.language))
-            if settings.stt == "assemblyai"
+            if settings.stt in ("assemblyai", "openai")
             else 0,
             "clips": count,
             "voices": len(clips),

@@ -1,4 +1,4 @@
 {
   "providers": ["assemblyai", "deepgram", "openai"],
-  "family_choices": ["deepgram", "assemblyai"]
+  "family_choices": ["deepgram", "assemblyai", "openai"]
 }

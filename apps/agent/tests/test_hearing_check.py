@@ -261,9 +261,9 @@ async def test_without_live_it_says_what_it_would_run_and_builds_nothing(
     [
         # A family's hearing, as the worker takes it from a dispatch.
         ("assemblyai", "synthetic", "assemblyai", 28),
-        # Without that provider's key, or with a name no family can be given: the worker's own.
+        ("openai", "synthetic", "openai", 28),
+        # Without that provider's key: the worker's own.
         ("assemblyai", None, "deepgram", 0),
-        ("openai", "synthetic", "deepgram", 0),
     ],
 )
 async def test_a_dispatch_names_the_hearing_as_the_worker_would_take_it(

@@ -335,15 +335,16 @@ class _Messages:
 # has manual turns.
 ASSEMBLYAI_STT_MODEL = "assemblyai-stt-3-7-realtime-agent"
 # The parts of a fraction as a Spanish answer names them. With the numbers to
-# twenty (``answers.number_words``) they are what AssemblyAI is told to expect
-# (``key_terms``). These are the names the hearing benchmark says and no
+# twenty (``answers.number_words``) they are what AssemblyAI and OpenAI are
+# told to expect (``key_terms``). These are the names the hearing benchmark says and no
 # others: sevenths and tenths were not measured.
 FRACTION_KEY_TERMS = ("medio", "tercios", "cuartos", "quintos", "sextos", "octavos", "novenos")
 
 
 def key_terms(language: str) -> list[str]:
-    """The words AssemblyAI is told to expect, which costs nothing more: what a
-    child answers a graded step with, a bare number or a fraction.
+    """The words AssemblyAI and OpenAI are told to expect, which costs nothing
+    more: what a child answers a graded step with, a bare number or a
+    fraction.
 
     Measured on 2026-11-30 with the hearing benchmark (330 short answers in
     ten synthetic Spanish voices, sent as the talk button sends them, three
@@ -434,9 +435,14 @@ def build_stt(settings: Settings, language: str) -> stt.STT:
         # Children's voices: not kept to train Deepgram's models (no change in
         # price for pay-as-you-go, per Deepgram's changelog of 2026-03-05).
         return deepgram.STT(language=language, mip_opt_out=True)
-    from livekit.plugins import openai
+    from .openai_hearing import Hearing
 
-    return openai.STT(language=language)
+    # Manual turns, as AssemblyAI above: the release commits the turn and its
+    # final transcript answers at once, told the same words to expect. With
+    # these, on the hearing check's 330 short answers (2026-11-30, two runs),
+    # it heard 316 and 317 right, as many as AssemblyAI (316 and 316), about
+    # half a second after the release where AssemblyAI takes a tenth.
+    return Hearing(language=language, keywords=key_terms(language))
 
 
 def build_tts(settings: Settings, language: str) -> tts.TTS:

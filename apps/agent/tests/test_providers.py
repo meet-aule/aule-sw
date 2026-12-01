@@ -17,7 +17,7 @@ from fakes import CURRENT_WORLD, THOUGHT, Delays, TurnPlan, World
 from livekit.agents import Agent, llm
 from livekit.agents.utils import is_given
 
-from aule_agent import answers
+from aule_agent import answers, openai_hearing
 from aule_agent.config import STT_KEYS, Settings
 from aule_agent.prompts import response_language
 from aule_agent.providers import (
@@ -617,7 +617,7 @@ MEASURED_KEY_TERMS = (
 
 def hearing(monkeypatch, name, language):
     """The hearing a session in ``language`` gets when the settings name it."""
-    key = {"assemblyai": "ASSEMBLYAI_API_KEY", "deepgram": "DEEPGRAM_API_KEY"}[name]
+    key = STT_KEYS[name]
     monkeypatch.setenv(key, "synthetic")
     return build_stt(Settings.from_env({**ENV, "AULE_STT": name, key: "synthetic"}), language)
 
@@ -654,6 +654,72 @@ def test_every_key_term_is_a_word_the_answer_reader_reads():
     ]
 
 
+@pytest.mark.parametrize(("language", "terms"), [("es", MEASURED_KEY_TERMS), ("en", [])])
+def test_openai_hears_with_gpt_transcribe_in_manual_turns_told_the_key_terms(
+    monkeypatch, language, terms
+):
+    built = hearing(monkeypatch, "openai", language)
+
+    assert built.model == openai_hearing.MODEL == "gpt-transcribe"
+    # Over the realtime API, each turn ended by the talk button's commit.
+    assert built.capabilities.streaming is True and built.capabilities.manual_flush is True
+    assert built._vad is None
+    assert built._opts.turn_detection.silence_duration_ms == openai_hearing.DETECTOR_SILENCE_MS
+    assert built._opts.languages == [language]
+    assert built._opts.keywords == terms
+
+
+class Socket:
+    closed = False
+
+    def __init__(self):
+        self.sent = []
+
+    async def send_json(self, event):
+        self.sent.append(event)
+
+
+def a_stream(socket):
+    """The stream's flush and commit alone, without its connection."""
+    from livekit.agents.utils import aio
+
+    stream = object.__new__(openai_hearing._Stream)
+    stream._uncommitted = 0.0
+    stream._input_ch = aio.Chan()
+    stream._ws = socket
+    return stream
+
+
+def test_an_openai_commit_goes_once_the_turns_audio_is_sent():
+    async def run():
+        socket = Socket()
+        stream = a_stream(socket)
+        stream._input_ch.send_nowait("the turn's last audio")
+        commit = asyncio.create_task(stream._commit())
+        await asyncio.sleep(0.02)
+        assert socket.sent == []
+        stream._input_ch.recv_nowait()
+        await asyncio.wait_for(commit, 1)
+        assert socket.sent == [{"type": "input_audio_buffer.commit"}]
+
+    asyncio.run(run())
+
+
+def test_an_openai_flush_commits_only_a_tenth_of_a_second_or_more():
+    async def run(seconds):
+        socket = Socket()
+        stream = a_stream(socket)
+        stream._uncommitted = seconds
+        with patch.object(openai_hearing.plugin.SpeechStream, "flush"):
+            stream.flush()
+        await asyncio.sleep(0.05)
+        return socket.sent, stream._uncommitted
+
+    # A shorter press would be refused, and the refusal would end the stream.
+    assert asyncio.run(run(0.08)) == ([], 0.08)
+    assert asyncio.run(run(0.6)) == ([{"type": "input_audio_buffer.commit"}], 0.0)
+
+
 @pytest.mark.parametrize("language", ["es", "es-419"])
 def test_deepgram_is_built_as_it_was(monkeypatch, language):
     built = hearing(monkeypatch, "deepgram", language)
@@ -676,8 +742,8 @@ def worker_set_to(stt):
 
 
 def test_a_family_can_be_given_only_what_the_contract_lists_and_the_worker_builds():
-    assert family_hearings() == {"deepgram", "assemblyai"}
-    assert family_hearings() < set(STT_KEYS)
+    assert family_hearings() == {"deepgram", "assemblyai", "openai"}
+    assert family_hearings() <= set(STT_KEYS)
 
 
 @pytest.mark.parametrize(
@@ -687,6 +753,7 @@ def test_a_family_can_be_given_only_what_the_contract_lists_and_the_worker_build
         ("deepgram", '{"hearing":"assemblyai"}', KEYS, "assemblyai"),
         ("assemblyai", '{"hearing":"deepgram"}', KEYS, "deepgram"),
         ("openai", '{"hearing":"deepgram","language":"es"}', KEYS, "deepgram"),
+        ("deepgram", '{"hearing":"openai"}', KEYS, "openai"),
         # None chosen, or the worker's own.
         ("deepgram", "{}", KEYS, "deepgram"),
         ("deepgram", '{"hearing":null}', KEYS, "deepgram"),
@@ -709,8 +776,7 @@ def test_a_session_is_heard_through_its_familys_hearing(server, dispatch, keys, 
         # A provider the worker has no key for, or an empty one.
         ('{"hearing":"assemblyai"}', {"DEEPGRAM_API_KEY": "synthetic"}, "no_key", "assemblyai"),
         ('{"hearing":"assemblyai"}', {**KEYS, "ASSEMBLYAI_API_KEY": "  "}, "no_key", "assemblyai"),
-        # One the worker can be set to, but no family can be given.
-        ('{"hearing":"openai"}', KEYS, "not_a_choice", None),
+        ('{"hearing":"openai"}', {"DEEPGRAM_API_KEY": "synthetic"}, "no_key", "openai"),
         # Anything else.
         ('{"hearing":"el alumno dijo hola"}', KEYS, "not_a_choice", None),
         ('{"hearing":"Assemblyai"}', KEYS, "not_a_choice", None),

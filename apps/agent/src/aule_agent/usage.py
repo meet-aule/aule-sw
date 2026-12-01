@@ -23,8 +23,11 @@ logger = logging.getLogger("aule.agent.usage")
 # priced by the hour of open session (USD 0.45, read 2026-11-30). What its
 # plugin reports is neither that nor the audio sent: it tells the audio of a
 # stream only when a final transcript comes, and the talk button replaces the
-# stream at each press.
-BILLED_WHILE_OPEN = frozenset({"assemblyai"})
+# stream at each press. OpenAI bills the audio it is sent (USD 0.0045 a minute
+# for gpt-transcribe, read 2026-11-30), and it is sent the microphone for as
+# long as the session is open, so the two come to the same; its plugin reports
+# no audio for a turn the release commits (measured: none in 660 turns).
+BILLED_WHILE_OPEN = frozenset({"assemblyai", "openai"})
 
 
 @dataclass
