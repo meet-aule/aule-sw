@@ -140,7 +140,12 @@ impl Brief {
     }
 
     /// The brief as the tutor reads it, added to its own instructions.
-    pub fn as_instructions(&self) -> String {
+    /// `chosen` is whether the family wrote today's topic. Without one («No
+    /// lo sé», or «Aprender algo nuevo» with no topic) the tutor first asks
+    /// what they are seeing in class and offers the plan's topics, rather
+    /// than starting one (2026-11-30: a tester who chose «Aprender algo
+    /// nuevo» was taken straight into probability, twice, never asked).
+    pub fn as_instructions(&self, chosen: bool) -> String {
         let mut lines = vec!["Plan for this session, from the supervisor:".to_string()];
         if !self.goal.is_empty() {
             lines.push(format!("Goal: {}", self.goal));
@@ -155,6 +160,12 @@ impl Brief {
             lines.push(format!("- Approach: {item}"));
         }
         lines.extend(self.about_the_student());
+        if !chosen && !self.skills.is_empty() {
+            lines.push(
+                "No topic was chosen for today. After the greeting, ask what they are seeing in class or want help with, offering the plan's topics as short choices, and start only what they pick."
+                    .to_string(),
+            );
+        }
         lines.push(
             "Follow the plan only while the student wants that topic. When they choose different schoolwork, put this plan aside and start that work now."
                 .to_string(),
@@ -814,7 +825,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         let brief = fallback_brief(&candidates);
 
         assert_eq!(brief.skills.iter().map(|skill| skill.skill_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-        assert!(brief.as_instructions().contains("Work on a: Known before and due for review."));
+        assert!(brief.as_instructions(true).contains("Work on a: Known before and due for review."));
         assert!(fallback_brief(&[]).goal.contains("Find out"));
         // Nothing is known about the student there, so a session the engine
         // runs gets nothing from it.
@@ -831,7 +842,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         );
         // Only the plain brief is deserialized at the model and tutor boundaries.
         let teaching: Brief = serde_json::from_value(stored).unwrap();
-        assert!(!teaching.as_instructions().contains(&latest.to_string()));
+        assert!(!teaching.as_instructions(true).contains(&latest.to_string()));
         let legacy = serde_json::to_value(&teaching).unwrap();
         let cached: StoredBrief = serde_json::from_value(legacy.clone()).unwrap();
         assert_eq!(serde_json::to_value(cached).unwrap(), legacy);
@@ -850,13 +861,32 @@ language. Keep schema keys, enums and skill IDs unchanged."
             remember: vec!["Likes football.".into(), "Mixes up the two numbers.".into()],
         };
 
-        let whole = brief.as_instructions();
+        let whole = brief.as_instructions(true);
         assert!(whole.contains("Start with: Count the pieces of this bar."));
         assert!(whole.contains("- About this student: Likes football."));
         assert_eq!(
             brief.as_notes().as_deref(),
             Some("- About this student: Likes football.\n- About this student: Mixes up the two numbers.")
         );
+    }
+
+    #[test]
+    fn with_no_topic_chosen_the_plan_is_offered_not_started() {
+        let brief = Brief {
+            goal: "Practise the skills below, one at a time.".into(),
+            skills: vec![BriefSkill {
+                skill_id: "fractions.add".into(),
+                why: "Due.".into(),
+                start_with: "Count the pieces of this bar.".into(),
+            }],
+            ..Brief::default()
+        };
+        let offer = "No topic was chosen";
+
+        assert!(brief.as_instructions(false).contains(offer));
+        assert!(!brief.as_instructions(true).contains(offer));
+        // With no topic to offer there is nothing to choose between.
+        assert!(!Brief::default().as_instructions(false).contains(offer));
     }
 
     #[tokio::test]
