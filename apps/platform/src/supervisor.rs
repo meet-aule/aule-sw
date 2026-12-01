@@ -491,6 +491,12 @@ pub struct Evidence {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Review {
     pub guardian_summary: String,
+    /// What the student did well, a short line each, for the family's summary.
+    #[serde(default)]
+    pub did_well: Vec<String>,
+    /// What to do differently next time, a short line each, for the family.
+    #[serde(default)]
+    pub to_improve: Vec<String>,
     #[serde(default)]
     pub next_step: Option<String>,
     #[serde(default)]
@@ -512,9 +518,30 @@ pub const MAX_EVIDENCE: usize = 40;
 pub const MAX_MEMORIES: usize = 6;
 
 impl Review {
+    /// What the family reads, in the child's language: the summary, then what
+    /// went well and what to improve as bullets under their headings (César,
+    /// 2026-12-01: a paragraph was hard to scan). A review without lists is
+    /// its summary alone, as before.
+    pub fn for_the_family(&self, language: &str, nickname: &str) -> String {
+        let (well, better) = match language {
+            "en" => (format!("What {nickname} did well:"), "To improve next time:".to_string()),
+            _ => (format!("Lo que {nickname} hizo muy bien:"), "Para mejorar la próxima vez:".to_string()),
+        };
+        let mut text = self.guardian_summary.clone();
+        for (heading, items) in [(well, &self.did_well), (better, &self.to_improve)] {
+            if !items.is_empty() {
+                let bullets = items.iter().map(|item| format!("• {item}")).collect::<Vec<_>>().join("\n");
+                text.push_str(&format!("\n\n{heading}\n{bullets}"));
+            }
+        }
+        text
+    }
+
     fn checked(self) -> Self {
         Self {
             guardian_summary: cut(&self.guardian_summary, 900),
+            did_well: cut_list(self.did_well, 3, 200),
+            to_improve: cut_list(self.to_improve, 3, 200),
             next_step: self.next_step.map(|step| cut(&step, 300)).filter(|step| !step.is_empty()),
             evidence: self
                 .evidence
@@ -533,9 +560,11 @@ fn review_schema() -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["guardian_summary", "next_step", "evidence", "memories", "flags"],
+        "required": ["guardian_summary", "did_well", "to_improve", "next_step", "evidence", "memories", "flags"],
         "properties": {
-            "guardian_summary": { "type": "string", "description": "Three or four sentences for the parent, in the student's language: what was worked on, what went well, what was hard. No quotes of the student." },
+            "guardian_summary": { "type": "string", "description": "One or two sentences for the parent, in the student's language: what was worked on today and how far it got. If schoolwork is unfinished and due soon, say so and suggest another session today. No quotes of the student." },
+            "did_well": { "type": "array", "description": "One to three things the student did well, each one short, concrete line: what they could do, named as the school names it.", "items": { "type": "string" } },
+            "to_improve": { "type": "array", "description": "Zero to three things to do differently next time, each one short line a parent can act on (have the homework ready, a step to practise). Kind, never blaming. Empty when nothing stands out.", "items": { "type": "string" } },
             "next_step": { "type": "string", "description": "One sentence for the planner of the next session, or an empty string." },
             "evidence": {
                 "type": "array",
@@ -942,6 +971,8 @@ language. Keep schema keys, enums and skill IDs unchanged."
     async fn a_review_is_checked_before_it_is_used() {
         let llm = FakeLlm::replying(json!({
             "guardian_summary": "  Trabajó fracciones.  ",
+            "did_well": ["Nombró el numerador y el denominador"],
+            "to_improve": [],
             "next_step": "",
             "evidence": [
                 { "skill_id": "fractions.add", "correct": true, "credit": 1.7 },
@@ -989,6 +1020,10 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert_eq!(user["conversation"][1], json!({ "who": "child", "said": "turn 1" }));
         assert!(asked[0].3.ends_with("Output language: guardian_summary in the student's profile language; memories in the language the student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, enums and skill IDs unchanged."));
         assert_eq!(review.guardian_summary, "Trabajó fracciones.");
+        assert_eq!(
+            review.for_the_family("es", "Mati"),
+            "Trabajó fracciones.\n\nLo que Mati hizo muy bien:\n• Nombró el numerador y el denominador"
+        );
         assert_eq!(review.next_step, None);
         assert_eq!(
             review.evidence,

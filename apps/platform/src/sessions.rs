@@ -1429,7 +1429,7 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
         session_review::Entity::insert(session_review::ActiveModel {
             session_id: Set(session.id),
             child_id: Set(Some(child_id)),
-            guardian_summary: Set(review.guardian_summary.clone()),
+            guardian_summary: Set(review.for_the_family(&child.language, &child.nickname)),
             next_step: Set(review.next_step.clone()),
             flags: Set(review.flags.clone()),
             ..Default::default()
