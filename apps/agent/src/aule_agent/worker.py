@@ -633,12 +633,15 @@ async def entrypoint(ctx: JobContext) -> None:
     tasks = [asyncio.create_task(pace.run()), asyncio.create_task(pace.watch())]
     asides: set[asyncio.Task[None]] = set()
 
+    def aside(saying) -> None:
+        task = asyncio.create_task(saying)
+        asides.add(task)
+        task.add_done_callback(asides.discard)
+
     def goodbye() -> None:
         # In its own task: the turn that said goodbye ends at once, and the
         # tutor says it back once it is quiet.
-        task = asyncio.create_task(pace.farewell())
-        asides.add(task)
-        task.add_done_callback(asides.discard)
+        aside(pace.farewell())
 
     tutor.on_goodbye = goodbye
     tutor.accept_extension = pace.accept_extension
@@ -664,9 +667,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     def model_unavailable() -> None:
         # In its own task, as the goodbye: the step that gave up ends at once.
-        task = asyncio.create_task(close_without_a_model())
-        asides.add(task)
-        task.add_done_callback(asides.discard)
+        aside(close_without_a_model())
 
     tutor.on_unavailable = model_unavailable
 
@@ -711,12 +712,7 @@ async def entrypoint(ctx: JobContext) -> None:
             # leaves without a word instead of talking to nobody's account.
             session.shutdown()
 
-        def aside(saying) -> None:
-            # In its own task: the reports do not wait for the tutor to speak.
-            task = asyncio.create_task(saying)
-            asides.add(task)
-            task.add_done_callback(asides.discard)
-
+        # In their own tasks: the reports do not wait for the tutor to speak.
         async def pause() -> None:
             aside(pace.take_a_break())
 

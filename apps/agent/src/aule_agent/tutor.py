@@ -2269,9 +2269,7 @@ class Tutor(Agent):
         except BaseException:
             self._drop_early_reply()
             raise
-        watch = asyncio.create_task(self._report_a_missing_reply(time.monotonic()))
-        self._watches.add(watch)
-        watch.add_done_callback(self._watches.discard)
+        self._in_background(self._report_a_missing_reply(time.monotonic()))
 
     async def _report_a_missing_reply(self, accepted_at: float) -> None:
         """Says in the log when an accepted turn got nothing back.
