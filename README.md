@@ -107,7 +107,6 @@ contracts/    the events they exchange, as JSON Schema
 engine/       deterministic session stages, exercises, hints and report (Rust)
 curriculum/   skill catalogs and prerequisites
 infra/        deployment, backups, health monitors and edge routing
-research/     reproducible experiments, separate from operational learner models
 compose.yaml  everything above with its database, next to your LiveKit server
 ```
 
@@ -120,7 +119,7 @@ pnpm install --frozen-lockfile && pnpm test  # contracts, curriculum, playground
 
 Coding agents: read [AGENTS.md](AGENTS.md) first.
 
-The [student performance benchmark](research/student-performance/README.md)
+The [student performance benchmark](https://github.com/meet-aule/aule-docs/blob/main/research/student-performance/README.md)
 evaluates grade prediction on public data and includes an offline explorer.
 It does not outperform repeating the previous grade and is not used by the tutor.
 
