@@ -25,8 +25,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    CredentialID, DiscoverableAuthentication, DiscoverableKey, Passkey, PasskeyRegistration,
-    PublicKeyCredential, RegisterPublicKeyCredential, Url, WebauthnError,
+    CredentialID, DiscoverableAuthentication, Passkey, PasskeyRegistration, PublicKeyCredential,
+    RegisterPublicKeyCredential, Url, WebauthnError,
 };
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
@@ -189,7 +189,7 @@ pub async fn register_options(member: TeamMember, State(state): State<AppState>)
     let mut exclude: Vec<CredentialID> = Vec::with_capacity(existing.len());
     let mut user_handle = None;
     for row in &existing {
-        exclude.push(row.try_get::<Vec<u8>>("", "credential_id")?.into());
+        exclude.push(row.try_get::<Vec<u8>>("", "credential_id")?);
         user_handle = Some(row.try_get::<Uuid>("", "user_handle")?);
     }
     // A member's passkeys share one random handle: it is synced with them to
@@ -493,11 +493,7 @@ pub async fn sign_in(
             NOT_CONFIRMED
         })?;
     let id: Uuid = found.try_get("", "id")?;
-    let result = match rp.finish_discoverable_authentication(
-        &credential,
-        authentication,
-        &[DiscoverableKey::from(&passkey)],
-    ) {
+    let result = match rp.finish_discoverable_authentication_v2(&credential, authentication, &passkey) {
         Ok(result) => result,
         // A counter that did not go up, with the signature already checked:
         // two copies of the key are in use, and which one is the device is not
@@ -672,6 +668,41 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_passkey_stored_with_webauthn_0_5() {
+        // The old JSONB representation of an ES256 passkey, using the public P-256 base point.
+        let stored = json!({
+            "cred": {
+                "cred_id": "AQID",
+                "cred": {
+                    "type_": "ES256",
+                    "key": { "EC_EC2": {
+                        "curve": "SECP256R1",
+                        "x": "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY",
+                        "y": "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"
+                    }}
+                },
+                "counter": 4,
+                "transports": null,
+                "user_verified": true,
+                "backup_eligible": false,
+                "backup_state": false,
+                "registration_policy": "required",
+                "extensions": {
+                    "cred_protect": "NotRequested",
+                    "hmac_create_secret": "NotRequested",
+                    "appid": "NotRequested",
+                    "cred_props": "NotRequested"
+                },
+                "attestation": { "data": "None", "metadata": "None" },
+                "attestation_format": "none"
+            }
+        });
+        let passkey: Passkey = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(passkey.cred_id().as_slice(), &[1, 2, 3]);
+        assert_eq!(serde_json::to_value(passkey).unwrap(), stored);
+    }
+
+    #[test]
     fn the_browser_is_asked_for_a_discoverable_verified_passkey_with_no_null() {
         let (options, _) = rp()
             .start_passkey_registration(Uuid::new_v4(), "team@example.org", "team@example.org", Some(vec![]))
@@ -687,7 +718,8 @@ mod tests {
         assert_eq!(public_key["timeout"], 240_000);
         let algorithms: Vec<&Value> =
             public_key["pubKeyCredParams"].as_array().unwrap().iter().map(|p| &p["alg"]).collect();
-        assert_eq!(algorithms, [&json!(-7), &json!(-257)]);
+        // ES256, ES384 and RS256 in the library's preference order.
+        assert_eq!(algorithms, [&json!(-7), &json!(-35), &json!(-257)]);
         // The browser's parseCreationOptionsFromJSON refuses a null.
         assert!(!options.to_string().contains("null"), "{options}");
     }
