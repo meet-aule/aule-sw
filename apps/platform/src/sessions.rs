@@ -84,7 +84,7 @@ pub async fn end_by_caller(
 ) -> ApiResult<StatusCode> {
     let session = owned_session(&state, &caller, id).await?;
     let reason = if seconds_left(&state, &session) == 0 { "budget_reached" } else { "parent_ended" };
-    end_session(&state.db, id, None, reason).await?;
+    end_session(&state.db, id, reason).await?;
     engine::forget(&state, id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -375,7 +375,7 @@ pub async fn open_session(
     if let Err(error) = opened {
         tracing::warn!(%session_id, %error, "the session's room could not be opened");
         // Nobody can join it. Closed now, it never started and counts for nothing.
-        end_session(&state.db, session_id, None, "error").await?;
+        end_session(&state.db, session_id, "error").await?;
         return Err(ApiError::Unavailable("the session's room could not be opened"));
     }
 
@@ -891,16 +891,18 @@ async fn pause(
     ))
     .await?;
 
-    let due = db
+    // A break is due: it is offered, and stays offered until taken or declined.
+    let offered = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "select true from sessions s
+            "update sessions s set pause_offered_at = coalesce(s.pause_offered_at, now())
              where s.id = $1 and s.status = 'active' and s.stop_step is distinct from 'end'
                and now() < coalesce(s.started_at, s.created_at) + make_interval(mins => coalesce(s.planned_minutes, $3) - $4)
                and (now() >= coalesce(s.last_break_at, s.started_at, s.created_at) + make_interval(mins => $2)
                     or s.tired_at is not null
                     or s.pause_offered_at is not null)
-               and not exists (select 1 from session_exercises e where e.session_id = s.id and e.status = 'open')",
+               and not exists (select 1 from session_exercises e where e.session_id = s.id and e.status = 'open')
+             returning true",
             [
                 session.id.into(),
                 (state.config.break_every_minutes as i32).into(),
@@ -909,16 +911,7 @@ async fn pause(
             ],
         ))
         .await?;
-    if due.is_none() {
-        return Ok(None);
-    }
-    db.execute_raw(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "update sessions set pause_offered_at = coalesce(pause_offered_at, now()) where id = $1",
-        [session.id.into()],
-    ))
-    .await?;
-    Ok(Some("offer"))
+    Ok(offered.map(|_| "offer"))
 }
 
 /// The agent reports what was just said and collects any guidance written
@@ -1141,8 +1134,6 @@ async fn count_not_trying(state: &AppState, session: &Session, not_trying: bool)
 #[derive(Deserialize)]
 pub struct EndInput {
     #[serde(default)]
-    speaking_seconds: Option<i32>,
-    #[serde(default)]
     end_reason: Option<String>,
     /// What the agent measured about the session: names and numbers only,
     /// and the provider that heard it (`metrics::kept`).
@@ -1160,7 +1151,6 @@ pub async fn agent_end(
     if !END_REASONS.contains(&reason) {
         return Err(ApiError::bad_request(format!("end_reason must be one of: {}", END_REASONS.join(", "))));
     }
-    let speaking_seconds = body.speaking_seconds.filter(|seconds| (0..=86_400).contains(seconds));
     // An exercise still open when the session closes was left, not failed.
     session_exercise::Entity::update_many()
         .col_expr(session_exercise::Column::Status, Expr::value("dropped"))
@@ -1177,25 +1167,20 @@ pub async fn agent_end(
             .exec(&state.db)
             .await?;
     }
-    end_session(&state.db, session.id, speaking_seconds, reason).await?;
+    end_session(&state.db, session.id, reason).await?;
     engine::forget(&state, session.id);
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn end_session(
-    db: &DatabaseConnection,
-    session_id: Uuid,
-    speaking_seconds: Option<i32>,
-    end_reason: &str,
-) -> Result<bool, DbErr> {
+pub async fn end_session(db: &DatabaseConnection, session_id: Uuid, end_reason: &str) -> Result<bool, DbErr> {
     let txn = db.begin().await?;
     let ended = txn
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "update sessions set status = 'ended', ended_at = now(), speaking_seconds = $2, end_reason = $3
+            "update sessions set status = 'ended', ended_at = now(), end_reason = $2
              where id = $1 and status <> 'ended'
              returning child_id, device_id, coalesce(started_at, created_at) as started_at, ended_at",
-            [session_id.into(), speaking_seconds.into(), end_reason.into()],
+            [session_id.into(), end_reason.into()],
         ))
         .await?;
     if let Some(row) = &ended {

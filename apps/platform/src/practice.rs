@@ -24,10 +24,7 @@ use crate::exercise::Form;
 use crate::learning::{self, NewAttempt};
 use crate::state::AppState;
 
-use policy::Posed;
-pub use policy::{
-    Current, Directive, HINTS, Next, Outcome, PRACTICE_TARGET, PROBES, Past, Stage, Status, judge, stage,
-};
+use policy::{Current, Past, Posed, Stage, Status, judge, stage};
 
 /// What an answer is worth to the learner model when it needed help.
 const ASSISTED_CREDIT: f64 = 0.5;

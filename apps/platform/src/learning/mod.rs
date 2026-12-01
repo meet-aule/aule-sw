@@ -11,8 +11,8 @@ use chrono::{DateTime, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Statement, TransactionSession, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, DerivePartialModel, EntityTrait,
+    QueryFilter, QueryOrder, QuerySelect, Statement, TransactionSession, TransactionTrait,
 };
 use serde::de::{IntoDeserializer, value::Error as ValueError};
 use serde::{Deserialize, Serialize};
@@ -126,7 +126,6 @@ async fn history(
         attempts.push(TraceAttempt {
             source: Some(source),
             skill_id: row.skill_id,
-            question_id: row.question_id,
             correct: row.correct,
             credit: row.credit,
             at: row.at,
@@ -297,7 +296,8 @@ pub async fn record(
     Ok(ordered.len())
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, DerivePartialModel)]
+#[sea_orm(entity = "skill::Entity")]
 pub struct Skill {
     pub id: String,
     pub subject: String,
@@ -310,22 +310,8 @@ pub struct Skill {
     pub prerequisites: Vec<String>,
 }
 
-impl From<skill::Model> for Skill {
-    fn from(row: skill::Model) -> Self {
-        Self {
-            id: row.id,
-            subject: row.subject,
-            name: row.name,
-            grade: row.grade,
-            description: row.description,
-            prerequisites: row.prerequisites,
-        }
-    }
-}
-
 pub async fn catalog(db: &DatabaseConnection) -> ApiResult<Vec<Skill>> {
-    let rows = skill::Entity::find().order_by_asc(skill::Column::Id).all(db).await?;
-    Ok(rows.into_iter().map(Skill::from).collect())
+    Ok(skill::Entity::find().order_by_asc(skill::Column::Id).into_partial_model().all(db).await?)
 }
 
 pub async fn upsert_skills(db: &DatabaseConnection, skills: &[Skill]) -> ApiResult<usize> {
@@ -400,19 +386,9 @@ pub const MAX_CANDIDATES_PER_REASON: usize = 3;
 
 /// Lower case without accents, cut into words.
 fn words(text: &str) -> Vec<String> {
-    let plain: String = text
-        .to_lowercase()
-        .chars()
-        .map(|letter| match letter {
-            'á' | 'à' | 'ä' => 'a',
-            'é' | 'è' | 'ë' => 'e',
-            'í' | 'ì' | 'ï' => 'i',
-            'ó' | 'ò' | 'ö' => 'o',
-            'ú' | 'ù' | 'ü' => 'u',
-            other => other,
-        })
-        .collect();
-    plain
+    // The checker's lower case without accents; the signs it also rewrites
+    // separate words either way.
+    crate::exercise::plain(text)
         .split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(String::from)
@@ -592,7 +568,6 @@ mod tests {
             .map(|(index, correct)| TraceAttempt {
                 source: None,
                 skill_id: skill.into(),
-                question_id: None,
                 correct: *correct,
                 credit: None,
                 at: day(first_day) + chrono::TimeDelta::minutes(index as i64),
