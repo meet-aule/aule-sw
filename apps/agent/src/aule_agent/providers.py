@@ -6,14 +6,20 @@ it is configured for. Each plugin reads its own key from the environment;
 """
 
 import contextvars
-from collections.abc import Callable
+import json
+import logging
+import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from livekit.agents import llm, stt, tts
 
 from . import answers
-from .config import Settings
+from .config import STT_KEYS, Settings
+from .events import contracts_dir
+
+logger = logging.getLogger("aule.agent.providers")
 
 # Replies are spoken, so a long one is a bug: keep the model from producing it.
 # The whole reply is generated before any of it is spoken (the output gate
@@ -327,7 +333,66 @@ def key_terms(language: str) -> list[str]:
     return [*answers.number_words("es", largest=20), *FRACTION_KEY_TERMS]
 
 
+def family_hearings() -> frozenset[str]:
+    """The speech recognition providers Aule's team can choose for a family
+    (``family_choices`` of the shared contract), of those built below. None
+    when the contract cannot be read."""
+    path = contracts_dir() / "speech" / "hearings.json"
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))["family_choices"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return frozenset()
+    if not isinstance(listed, list):
+        return frozenset()
+    return frozenset(name for name in listed if isinstance(name, str) and name in STT_KEYS)
+
+
+def session_hearing(
+    dispatch_metadata: str, settings: Settings, env: Mapping[str, str] | None = None
+) -> str:
+    """The speech recognition provider this session is heard through.
+
+    The worker's own is ``AULE_STT``. Aule's team can choose another for a
+    family in its console, to compare two with the families that take part:
+    the platform then puts the choice in the dispatch of that family's
+    sessions, as ``hearing``. It is taken when it is one a family can be
+    given and the worker has that provider's key. Anything else is heard
+    through the worker's own setting, whose key was checked when the worker
+    started, and the log says so, with a provider's name and never what the
+    dispatch said: no session fails, and none is heard by a provider nobody
+    chose, for what a dispatch says.
+    """
+    env = os.environ if env is None else env
+    try:
+        metadata = json.loads(dispatch_metadata or "{}")
+    except ValueError:
+        metadata = None
+    asked = metadata.get("hearing") if isinstance(metadata, dict) else None
+    if asked is None or asked == settings.stt:
+        return settings.stt
+    why = None
+    if not isinstance(asked, str) or asked not in family_hearings():
+        why = "not_a_choice"
+    elif not env.get(STT_KEYS[asked], "").strip():
+        why = "no_key"
+    if why is not None:
+        logger.warning(
+            "the family's hearing is not used",
+            extra={
+                "why": why,
+                # A name only once it is known to be a provider's.
+                **({"asked": asked} if why == "no_key" else {}),
+                "stt": settings.stt,
+            },
+        )
+        return settings.stt
+    logger.info("the family's hearing is used", extra={"stt": asked})
+    return asked
+
+
 def build_stt(settings: Settings, language: str) -> stt.STT:
+    """The hearing ``settings.stt`` names: the worker's own, or for one
+    session the family's (``session_hearing``)."""
     if settings.stt == "assemblyai":
         from livekit.plugins import assemblyai
 
