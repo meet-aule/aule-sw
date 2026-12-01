@@ -8,6 +8,7 @@ def test_defaults_listen_on_loopback_and_join_the_local_livekit():
     assert (settings.host, settings.port) == ("127.0.0.1", 8095)
     assert settings.livekit_url == "ws://127.0.0.1:7880"
     assert settings.max_connections == 20
+    assert settings.platform_url == "http://127.0.0.1:8091"
     assert settings.commit == "unknown"
     assert settings.edge_secret is None
     assert Settings.from_env({"AULE_COMMIT": "0123456789ABcdef"}).commit == "0123456789ab"
@@ -26,6 +27,7 @@ def test_the_bridge_refuses_to_start_with_a_livekit_key(name):
         ("AULE_BRIDGE_ADDR", "8095"),
         ("AULE_BRIDGE_ADDR", "127.0.0.1:99999"),
         ("LIVEKIT_URL", "http://127.0.0.1:7880"),
+        ("AULE_PLATFORM_URL", "127.0.0.1:8091"),
         ("AULE_BRIDGE_MAX_CONNECTIONS", "0"),
         ("AULE_BRIDGE_MAX_CONNECTIONS", "many"),
     ],

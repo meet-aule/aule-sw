@@ -174,6 +174,41 @@ async def test_a_token_livekit_does_not_admit_is_closed_without_a_hello(bridge, 
     await device.close()
 
 
+async def test_a_token_whose_session_ended_is_refused_before_any_room_is_made(
+    bridge, livekit, platform, room
+):
+    tutor = await joined(livekit, room)
+    device = await device_in(bridge, livekit, room)
+    await asyncio.sleep(0.5)
+    await device.close()
+    # The tutor ends the session: the platform marks it, the room goes.
+    platform.ended.add(room)
+    await tutor.leave()
+    await livekit.delete_room(room)
+
+    # A later press reuses the token, still in its lifetime.
+    again = FakeDevice(bridge.url, device.token)
+    with pytest.raises(InvalidStatus) as refused:
+        await again.open()
+    await again.close()
+    # Refused at the upgrade, so the firmware's connect fails and it asks for a
+    # new session; and LiveKit made no room for nobody.
+    assert refused.value.response.status_code == 410
+    assert room not in await livekit.rooms()
+
+
+async def test_no_answer_from_the_platform_is_not_taken_as_an_open_session(
+    bridge, livekit, platform, room
+):
+    platform.down = True
+    device = FakeDevice(bridge.url, livekit.token(room, "child-device"))
+    with pytest.raises(InvalidStatus) as refused:
+        await device.open()
+    await device.close()
+    assert refused.value.response.status_code == 503
+    assert room not in await livekit.rooms()
+
+
 @pytest.mark.parametrize(
     ("headers", "status"),
     [({}, 401), ({"Authorization": "Bearer not-a-token"}, 401), ({"Protocol-Version": "2"}, 400)],
@@ -214,7 +249,7 @@ async def test_a_bridge_told_the_edge_secret_refuses_a_socket_without_it(
 
 
 async def test_a_bridge_told_the_edge_secret_takes_the_workers_requests(
-    guarded_bridge, livekit, room
+    guarded_bridge, livekit, platform, room
 ):
     from urllib.request import urlopen
 
@@ -226,6 +261,8 @@ async def test_a_bridge_told_the_edge_secret_takes_the_workers_requests(
         assert hello["audio_params"]["sample_rate"] == 24000
     finally:
         await device.close()
+    # It asked the platform as the Worker would, with the same secret.
+    assert platform.secrets[-1] == EDGE_SECRET
     # Its health answers this machine's own check, which has no secret.
     url = guarded_bridge.url.replace("ws://", "http://").replace("/v1/", "/healthz")
     body = await asyncio.to_thread(lambda: json.loads(urlopen(url, timeout=5).read()))

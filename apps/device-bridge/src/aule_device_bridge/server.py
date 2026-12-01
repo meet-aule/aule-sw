@@ -5,6 +5,10 @@
 ``GET /healthz`` answers ``{"ok": true, "version": ...}``. ``/v1/`` takes a
 device: its ``Authorization: Bearer <room token>`` (from ``/ota/session``) is
 its credential, checked by LiveKit when the bridge joins the room with it.
+Before the upgrade the bridge asks the platform whether the token's session is
+still open (``platform.session_state``): a session that is over gets a 410 and
+an unknown token a 401, before any room is joined or made. The firmware drops
+a token whose channel did not open and asks ``/ota/session`` for a new one.
 With ``AULE_DEVICE_EDGE_SECRET`` set, a device's socket must also come through
 the devices' Worker, which adds that secret as ``X-Edge-Secret``.
 Logs carry a connection id, durations, byte counts and kinds of error: never
@@ -29,6 +33,7 @@ from . import protocol
 from ._version import __version__
 from .bridge import Refused, Session
 from .config import ConfigError, Settings
+from .platform import SessionState, session_state
 
 logger = logging.getLogger("aule_device_bridge")
 
@@ -47,8 +52,9 @@ class Bridge:
         self.settings = settings
         self.active = 0
 
-    def check(self, connection: ServerConnection, request: Request) -> Response | None:
-        """Answers anything that is not a device's well-formed upgrade, before it is one."""
+    async def check(self, connection: ServerConnection, request: Request) -> Response | None:
+        """Answers anything that is not a device's well-formed upgrade for an open
+        session, before it is one."""
         path = request.path.split("?", 1)[0]
         if path == "/healthz":
             body = json.dumps({"ok": True, "version": __version__, "commit": self.settings.commit})
@@ -56,7 +62,8 @@ class Bridge:
             return connection.respond(HTTPStatus.OK, body)
         if path not in PATHS or not self.through_edge(request):
             return connection.respond(HTTPStatus.NOT_FOUND, "not found\n")
-        if protocol.bearer(request.headers.get("Authorization")) is None:
+        token = protocol.bearer(request.headers.get("Authorization"))
+        if token is None:
             return connection.respond(HTTPStatus.UNAUTHORIZED, "a room token is needed\n")
         if request.headers.get("Protocol-Version", protocol.FRAMING_VERSION) != (
             protocol.FRAMING_VERSION
@@ -64,7 +71,23 @@ class Bridge:
             return connection.respond(HTTPStatus.BAD_REQUEST, "only framing version 1\n")
         if self.active >= self.settings.max_connections:
             return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "busy\n")
-        return None
+        return await self.open_session(connection, token)
+
+    async def open_session(self, connection: ServerConnection, token: str) -> Response | None:
+        """None when the token's session is open; otherwise the answer that
+        refuses the upgrade. A refused upgrade fails the firmware's connect at
+        once, and it then asks for a new session."""
+        settings = self.settings
+        state = await session_state(settings.platform_url, token, settings.edge_secret)
+        if state is SessionState.OPEN:
+            return None
+        logger.info("device refused reason=session_%s", state.value)
+        if state is SessionState.OVER:
+            return connection.respond(HTTPStatus.GONE, "the session is over\n")
+        if state is SessionState.REFUSED:
+            return connection.respond(HTTPStatus.UNAUTHORIZED, "the room token was not admitted\n")
+        # The platform did not say: joining could open a room with nobody in it.
+        return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "unavailable\n")
 
     def through_edge(self, request: Request) -> bool:
         """Whether the devices' Worker forwarded it, when the bridge is told its
