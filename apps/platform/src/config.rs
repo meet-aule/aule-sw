@@ -62,7 +62,8 @@ pub struct Config {
     pub github: Option<OAuthApp>,
     pub meta: Option<OAuthApp>,
     pub apple: Option<AppleSignIn>,
-    /// Minutes east of UTC that devices are told, for their clock.
+    /// Minutes east of UTC of the deployment's local time: day boundaries,
+    /// reports and alerts. Devices are always told UTC (`devices::check_in`).
     pub timezone_offset_minutes: i32,
     /// The commit the image was built from (see [`commit`]).
     pub commit: String,
