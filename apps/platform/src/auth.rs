@@ -246,11 +246,8 @@ impl FromRequestParts<AppState> for Guardian {
 pub struct Session {
     pub id: Uuid,
     pub child_id: Option<Uuid>,
-    pub audience: String,
-    pub room: String,
     pub language: String,
     pub status: String,
-    pub keep_transcript: bool,
     pub use_memory: bool,
     pub created_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
@@ -263,11 +260,8 @@ impl From<crate::entity::session::Model> for Session {
         Self {
             id: row.id,
             child_id: row.child_id,
-            audience: row.audience,
-            room: row.room,
             language: row.language,
             status: row.status,
-            keep_transcript: row.keep_transcript,
             use_memory: row.use_memory,
             created_at: row.created_at,
             ended_at: row.ended_at,

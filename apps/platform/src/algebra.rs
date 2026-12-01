@@ -415,21 +415,13 @@ impl Expr {
     }
 }
 
-fn number(f: &mut fmt::Formatter<'_>, value: Rational) -> fmt::Result {
-    if value.is_whole() {
-        write!(f, "{}", value.numerator())
-    } else {
-        write!(f, "{}/{}", value.numerator(), value.denominator())
-    }
-}
-
 impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fn grouped(f: &mut fmt::Formatter<'_>, e: &Expr, when: bool) -> fmt::Result {
             if when { write!(f, "({e})") } else { write!(f, "{e}") }
         }
         match self {
-            Self::Number(value) => number(f, *value),
+            Self::Number(value) => f.write_str(&show(*value)),
             Self::Unknown(name) => write!(f, "{name}"),
             Self::Sum(terms) => {
                 for (i, term) in terms.iter().enumerate() {

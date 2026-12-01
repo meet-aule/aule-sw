@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, Statement};
 use serde_json::{Value, json};
 
-use super::{Tokens, agent_costs, cents, tokens_cost};
+use super::{Tokens, audio_costs, cents, tokens_cost};
 
 pub(super) async fn summary(db: &DatabaseConnection, team: &str) -> Result<Value, DbErr> {
     let rows = db
@@ -30,17 +30,14 @@ pub(super) async fn summary(db: &DatabaseConnection, team: &str) -> Result<Value
             totals.push(0.0);
             continue;
         }
-        let tokens = Tokens {
-            input: row.try_get("", "input")?,
-            cache_read: row.try_get("", "cache_read")?,
-            cache_write: row.try_get("", "cache_write")?,
-            output: row.try_get("", "output")?,
+        // Tokens by model, for the tutor and for the platform's own calls.
+        let priced = |column: &str| -> Result<f64, DbErr> {
+            let models: BTreeMap<String, Tokens> = serde_json::from_value(row.try_get("", column)?)
+                .map_err(|error| DbErr::Custom(error.to_string()))?;
+            Ok(models.into_iter().map(|(model, usage)| tokens_cost(&model, usage)).sum())
         };
-        let (tutor, stt, tts) = agent_costs(tokens, row.try_get("", "heard")?, row.try_get("", "spoken")?);
-        let models: BTreeMap<String, Tokens> = serde_json::from_value(row.try_get("", "models")?)
-            .map_err(|error| DbErr::Custom(error.to_string()))?;
-        let platform: f64 = models.into_iter().map(|(model, usage)| tokens_cost(&model, usage)).sum();
-        totals.push(tutor + stt + tts + platform);
+        let (stt, tts) = audio_costs(row.try_get("", "heard")?, row.try_get("", "spoken")?);
+        totals.push(priced("tutor_models")? + stt + tts + priced("models")?);
     }
     totals.sort_by(f64::total_cmp);
     // Continuous percentiles interpolate between observations before rounding.
