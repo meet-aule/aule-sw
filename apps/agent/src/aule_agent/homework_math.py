@@ -25,7 +25,8 @@ numbers, + - * /, decimal points and parentheses. For discrete quantities apply 
 rounding or strict inequality, e.g. breaking even is different from making a profit.
 First derive the expression. Independently check the result by substituting it into the story.
 Write "cross_check" as a bare number in the requested units, without unit names or separators
-for thousands. Use an integer, decimal or fraction. If materially different
+for thousands. Use an integer, decimal or fraction; write a fraction such as 5/6 when the decimal
+would not end, never a rounded decimal. If materially different
 answers fit the wording, abstain. Use a short equation for work. Write one specific first-step
 question in the learner's language about one concrete operation and its quantities, without
 the result.

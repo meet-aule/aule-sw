@@ -32,10 +32,15 @@ from livekit.agents.utils import images
 
 logger = logging.getLogger("aule.agent.homework")
 
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
 TIMEOUT_SECONDS = 8.0
-# The JSON is a few dozen tokens; thinking is off.
-MAX_TOKENS = 256
+# Haiku 5.5 thinks before it answers (adaptive, at medium effort): on drawn
+# pages of every level it read the level as well as the earlier model, and
+# with thinking off it read some a level too high (2026-12-01). The JSON is a
+# few dozen tokens; the thinking counts against the ceiling, so it has room.
+THINKING = {"type": "adaptive"}
+EFFORT = "medium"
+MAX_TOKENS = 2048
 # The longest side of the photo the model gets, as when the tutor looks at
 # the camera (``tutor.FRAME_SIDE``): enough to read handwriting.
 IMAGE_SIDE = 1024
@@ -219,10 +224,9 @@ class HomeworkReader:
                 answer = await self._client.messages.create(
                     model=MODEL,
                     max_tokens=MAX_TOKENS,
-                    # Sonnet 5.5's way to turn thinking off ("disabled" is refused).
-                    thinking={"type": "between_tools"},
+                    thinking=THINKING,
                     output_config={
-                        "effort": "low",
+                        "effort": EFFORT,
                         "format": {"type": "json_schema", "schema": self._schema},
                     },
                     system=self._question,

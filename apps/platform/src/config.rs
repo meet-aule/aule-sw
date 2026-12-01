@@ -311,7 +311,9 @@ impl Config {
 
         let supervisor = get("ANTHROPIC_API_KEY").map(|api_key| Supervisor {
             api_key: api_key.to_string(),
-            model: get("AULE_SUPERVISOR_MODEL").unwrap_or("claude-sonnet-5-5").to_string(),
+            // Haiku 5.5 thinks on its own, at the effort each request asks for
+            // (`supervisor`): measured against the earlier model on 2026-12-01.
+            model: get("AULE_SUPERVISOR_MODEL").unwrap_or("claude-haiku-5-5").to_string(),
             live_model: get("AULE_SUPERVISOR_LIVE_MODEL").unwrap_or("claude-haiku-5-5").to_string(),
         });
 
@@ -864,7 +866,11 @@ mod tests {
         assert_eq!(livekit.public_url, "wss://live.example.org");
         // Rooms are opened where the agent connects, not through the public address.
         assert_eq!(livekit.service_url, "http://127.0.0.1:7880");
-        assert_eq!(config.supervisor.unwrap().live_model, "claude-haiku-5-5");
+        let supervisor = config.supervisor.unwrap();
+        assert_eq!(
+            (supervisor.model.as_str(), supervisor.live_model.as_str()),
+            ("claude-haiku-5-5", "claude-haiku-5-5")
+        );
         let embeddings = config.embeddings.unwrap();
         assert_eq!(
             (embeddings.url.as_str(), embeddings.model.as_str()),

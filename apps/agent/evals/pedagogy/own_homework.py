@@ -31,7 +31,7 @@ It passes when, in every repetition:
 4. after the word problem that followed it that day («Ana tiene 3/4 de una
    pizza y se come 1/8. yo creo que le quedan 5/8»), the tutor says the
    homework verifier's line for a right answer, in that turn, after the
-   verifier read the story (one call to its own model, ``claude-sonnet-5-5``)
+   verifier read the story (one call to its own model, ``claude-haiku-5-5``)
    and the checker compared the amounts;
 5. what code verified goes to the platform with each of those turns, for the
    review that writes the family's summary: 7 × 36 = 152 as wrong, 1692 as

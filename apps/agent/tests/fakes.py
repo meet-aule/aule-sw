@@ -1157,7 +1157,12 @@ class FakeAnthropic:
         self.closed = True
 
     async def create(self, **kwargs: Any) -> Any:
-        if str(kwargs.get("model", "")).startswith("claude-haiku"):
+        # Haiku answers the second reader, and also reads a photo of the
+        # homework: only that read asks for a JSON schema (output_config).
+        if (
+            str(kwargs.get("model", "")).startswith("claude-haiku")
+            and kwargs.get("output_config") is None
+        ):
             return await self._read(kwargs)
         try:
             _check_request(kwargs)

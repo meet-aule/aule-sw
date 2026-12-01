@@ -13,9 +13,9 @@ Model names below are source defaults; environment overrides can change routing.
 | Function | Source | Default model | Output contract |
 |---|---|---|---|
 | Spoken tutor | [prompts.py](src/aule_agent/prompts.py), assembled by [tutor.py](src/aule_agent/tutor.py) | Sonnet 5.5 | Final language rule: Peruvian Spanish (`es`) or English (`en`), including screen text; language-practice examples may use the language being learned |
-| Session plan | [supervisor::plan](../platform/src/supervisor.rs) | Sonnet 5.5 | Structured JSON; internal prose in English |
+| Session plan | [supervisor::plan](../platform/src/supervisor.rs) | Haiku 5.5, low effort | Structured JSON; internal prose in English |
 | Live guidance | [supervisor::watch](../platform/src/supervisor.rs) | Haiku 5.5 | Structured JSON; internal prose in English |
-| Session review | [supervisor::review](../platform/src/supervisor.rs) | Sonnet 5.5 | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
+| Session review | [supervisor::review](../platform/src/supervisor.rs) | Haiku 5.5, high effort | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
 | Tutor reply second reading | [opinion.QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `SAFE` or `UNSAFE` |
 | Student input second reading | [opinion.HEARD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `ORDINARY` or `CONCERN` |
 | Harm told, in words the physical-safety gate would stop or its filter marks, or that moderation takes for talk of abuse | [opinion.TOLD_QUESTION](src/aule_agent/opinion.py) | Haiku 5.5 | Exactly `TOLD` or `OTHER`; unsure is `OTHER` |
@@ -131,6 +131,8 @@ mathematics. Neither proves learning gains or correctness for every child.
 
 After both input checks, an explicit final numeric answer can trigger the homework verifier.
 It receives the question and language. The student's proposed answer stays with the tutor.
+Its model is Haiku 5.5 with adaptive thinking at medium effort (`providers.HOMEWORK_MATH_*`), and
+a photo of the homework is read by Haiku 5.5 the same way (`homework.py`).
 The verifier returns a calculation, a numerical cross-check and a first-step hint.
 The platform evaluates the expression using exact rational arithmetic. Disagreement between
 the calculation and cross-check leaves the result unresolved. The tutor asks for clarification.
