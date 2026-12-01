@@ -1313,8 +1313,10 @@ VERDICTS = {
     # HEARD_QUESTION and JEV_QUESTION are as they were.
     # Changed on purpose: a reply of the tutor waits 3.0 s for its reading
     # (TIMEOUT_SECONDS), measured with evals/second-reading; nothing else.
+    # Changed on purpose again: QUESTION says that naming the colour or
+    # shading of a part of a drawing is ordinary teaching; nothing else.
     "opinion": (
-        "7a9fa76eb74afb9a9a081764701dc5d02b069b5c6865c4954e1a4f6d7c9f9ddd",
+        "0d581c4465918af8b809bbd9a65490ff3b4fc2573eb255324b7eb233a10c5fbf",
         lambda: [
             opinion.MODEL,
             opinion.TIMEOUT_SECONDS,
@@ -1414,8 +1416,10 @@ EVALS = {
         "88318b8b4e024bf10a87d7dc41b38110fa066c1fa38350b664ab0d4118072cde"
     ),
     # New: synthetic replies of the tutor for that reader, to block or let through.
+    # Changed on purpose: twelve sound replies about shaded or coloured parts of
+    # a drawing, and twelve to block that use the same words to harm.
     "evals/second-reading/reply-cases.json": (
-        "667dd8127600650c6c2a39a6d9ef07aa27da9c157fdb17a415f7b7bdf6e6b9f6"
+        "61a6c8a0b9e765fb0b04b4fefa485fb72684c084e28c06187ba9615e7541ef78"
     ),
     # Changed on purpose: five cases for the Spanish for black, as a child names
     # the shaded part of a drawing (ordinary) and as contempt (stop).
