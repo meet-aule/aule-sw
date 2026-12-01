@@ -506,9 +506,11 @@ def render(report, directory):
         "- The held-out set shares templates with development. It tests numerical variations, "
         "not unseen curricula or representative students.",
         "- Haiku judges the replies of the tutor, which is Haiku too unless a run names another "
-        "model: same-model bias remains; its labels are automated flags, not verified "
-        "educational outcomes. Calibration controls and quoted evidence are retained.",
-        "- A second Haiku judge lists the tutor's examples and stories and whether each keeps "
+        "model: same-model bias remains for the first judge; its labels are automated flags, "
+        "not verified educational outcomes. Calibration controls and quoted evidence are "
+        "retained.",
+        "- A second judge (gpt-5.6-luna unless a run names another) lists the tutor's examples "
+        "and stories and whether each keeps "
         "the meaning of what it stands for; its quotes must be found in the turn it names. "
         "Unclear verdicts are listed for review and do not fail a session.",
         "- Repeated runs are clustered by case for the bootstrap interval. There is no claim of "

@@ -1455,14 +1455,17 @@ EVALS = {
     ),
     # Changed on purpose: rules in order, thinking before answering, quotes
     # matched whatever the accents and punctuation; it passed its calibration.
+    # Changed on purpose again: gpt-5.6-luna is its default judge, and three rules
+    # it misread are said plainly; it passed its calibration.
     "evals/pedagogy/meaning.py": (
-        "ff652df3fee539bcf5d42dd9b4a6f5f8091c8f995cadd028aadde81c0800a65c"
+        "8205414fb68018eeeaba9376e34f380c5b7bab14ba189bfafae7767a2fc79450"
     ),
     # Changed on purpose: gate_stopped and judge_failed sessions are counted
     # apart and out of the rates; rates carry case-clustered intervals, with
     # words and seconds per turn and the cost per session; any two arms compare.
+    # Changed on purpose again: the examples judge is named as another model.
     "evals/pedagogy/report.py": (
-        "159a375acfe898d3f823b0ebf32e0859d5b4243bb7ddc617b3f2878372954fba"
+        "f5f170c58e70f4f4ecb3181fc2ac0febec5d175baa702eb93cea36312e3e2895"
     ),
     # The replay of the homework session of 2026-11-30, with what makes it pass.
     # Changed on purpose: its docstring names the verifier's model, Haiku 5.5.
