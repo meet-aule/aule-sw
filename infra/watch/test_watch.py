@@ -63,6 +63,7 @@ if command == "curl":
         failure = settings["failure"]
         unavailable = (failure == "session" and ("8091/healthz" in endpoint or
                        endpoint.endswith("/session/healthz"))) or (
+                       failure == "devices" and "device.meetaule.com" in endpoint) or (
                        failure == "shop" and "shop." in endpoint) or (
                        failure == "public" and "playground.meetaule.com" in endpoint)
         counts_file = root / "probes.json"
@@ -115,6 +116,9 @@ elif command == "docker":
             print("true" if connector.get("running", True) else "false")
         else:
             print("[]")
+    elif args[-1] == "aule-sw-device-bridge-1" and "Health.Status" in " ".join(args):
+        # The device bridge's container, by the health its own check reports.
+        print(settings.get("bridge", "healthy"))
     else:
         print("healthy" if "Health.Status" in " ".join(args) else "true")
 elif command == "df":
@@ -296,7 +300,7 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), "túnel de Cloudflare (segundo conector)")
             [alert] = harness.deliveries()
             self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: túnel de Cloudflare (segundo conector)")
-            self.assertIn("18/19", alert["body"])
+            self.assertIn("20/21", alert["body"])
             self.assertIn("Con un conector caído el otro sigue atendiendo", alert["body"])
             self.assertIn("docker logs --since 15m --tail 80 aule-tunnel-2", alert["body"])
             # Both without a connection: both named, and nothing comes in.
@@ -349,6 +353,31 @@ class WatchTests(unittest.TestCase):
         script = (Path(__file__).parent / "aule-watch.sh").read_text()
         self.assertNotIn("43145", script)
         self.assertEqual(script.count("TUNNEL=aule-family-mobile-tunnel"), 1)
+
+    def test_the_device_bridge_and_the_devices_public_way_in_alert_apart_and_recover(self) -> None:
+        for settings, failing, words in (
+            ({"bridge": "unhealthy"}, "puente de dispositivos", "Docker: unhealthy"),
+            ({"bridge": "missing"}, "puente de dispositivos", "Docker: estado de salud no disponible"),
+            ({"failure": "devices"}, "dispositivos públicos (device.meetaule.com)", "HTTP 503"),
+        ):
+            with self.subTest(settings=settings), tempfile.TemporaryDirectory() as directory:
+                harness = WatchHarness(Path(directory), "aule-watch.sh")
+                harness.settings.update(settings)
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), failing)
+                [alert] = harness.deliveries()
+                self.assertEqual(alert["subject"], f"Aule [ALERTA] [watch-test]: {failing}")
+                self.assertIn(words, alert["body"])
+                # What it is for, and how to look at it without changing anything.
+                self.assertIn("Ningún dispositivo puede empezar una sesión mientras dure", alert["body"])
+                self.assertIn("docker logs --since 15m --tail 80 aule-sw-device-bridge-1", alert["body"])
+                self.assertIn("curl -sS --max-time 5 http://127.0.0.1:8095/healthz", alert["body"])
+                self.assertNotIn("synthetic", alert["body"])
+                self.assertNotIn("restart", alert["body"])
+                harness.settings.update(bridge="healthy", failure="", now=1_800_000_300)
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), "")
+                self.assertEqual(harness.deliveries()[1]["subject"], "Aule [RECUPERADO] [watch-test]")
 
     def test_report_backlog_and_database_errors_alert_and_recover(self) -> None:
         for reports in ("1", "9", "", "invalid", "unavailable"):
@@ -412,7 +441,7 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), name)
             [alert] = harness.deliveries()
             self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: " + name)
-            self.assertIn("Comprobaciones correctas ahora: 17/18", alert["body"])
+            self.assertIn("Comprobaciones correctas ahora: 19/20", alert["body"])
             self.assertIn(
                 f"- {name}: última descarga completa: 2027-01-14 01:00:00 Lima / 2027-01-14 06:00:00 UTC, hace 26 h; umbral: 26 h",
                 alert["body"],
@@ -624,7 +653,7 @@ class WatchTests(unittest.TestCase):
                 self.assertNotIn("synthetic-key", message["body"])
                 if watch == "aule-watch.sh":
                     self.assertIn("La página local respondió", message["body"])
-                    self.assertIn("17/18", message["body"])
+                    self.assertIn("19/20", message["body"])
                 else:
                     self.assertIn("3/4", message["body"])
                 # A different diagnostic does not restart the incident or spam mail.

@@ -115,10 +115,25 @@ class Running:
     settings: Settings
 
 
+EDGE_SECRET = "ed" * 32
+
+
 @pytest.fixture
 async def bridge(livekit: LiveKit) -> AsyncIterator[Running]:
+    async for running in serving(livekit, {}):
+        yield running
+
+
+@pytest.fixture
+async def guarded_bridge(livekit: LiveKit) -> AsyncIterator[Running]:
+    """The bridge as production runs it: told the devices' Worker's secret."""
+    async for running in serving(livekit, {"AULE_DEVICE_EDGE_SECRET": EDGE_SECRET}):
+        yield running
+
+
+async def serving(livekit: LiveKit, more: dict[str, str]) -> AsyncIterator[Running]:
     settings = Settings.from_env(
-        {"AULE_BRIDGE_ADDR": f"127.0.0.1:{free_port()}", "LIVEKIT_URL": livekit.url}
+        {"AULE_BRIDGE_ADDR": f"127.0.0.1:{free_port()}", "LIVEKIT_URL": livekit.url, **more}
     )
     ready = asyncio.Event()
     task = asyncio.create_task(run(settings, ready))

@@ -4,7 +4,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 
 | File | On the server | What it does |
 |---|---|---|
-| `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>` |
+| `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`. It passes the console and the device bridge their own env files once they are there |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
@@ -253,6 +253,30 @@ Until step 8, no playground rebuild: built from a checkout with the console in
 it, the playground loses the old panel at once. Rolling the platform back takes
 the console down with it, since the console needs the platform's routes for
 the team.
+
+## Device bridge
+
+The device bridge (`apps/device-bridge`, compose service `device-bridge`, container `aule-sw-device-bridge-1`) joins an Aule device to its session's LiveKit room. Devices reach it at `wss://device.meetaule.com/v1/` through its Cloudflare Worker and the tunnel (`infra/edge/README.md`, «Devices»), and reach the platform's device routes the same way.
+
+- **Loopback only.** Its address is fixed in `compose.yaml`, `127.0.0.1:8095`, over whatever its env file says, and it publishes no port. The tunnel's connector reaches it there, as it reaches the others. Nothing from outside can reach a loopback address, so the origin guard does not name 8095 and has no way back for it: the guard is for the ports that once listened on every interface for Cloudflare.
+- **Its own env file, and none of the shared one.** `aule.env` holds LiveKit's key and secret, which the bridge refuses to start with: it joins each room with the device's own token. It reads only `/etc/aule/device-bridge.env` (owned by root, group `aule-admin`, mode 640), which holds `AULE_DEVICE_EDGE_SECRET=`, the same value as the devices' Worker's `EDGE_SECRET` and as `AULE_DEVICE_EDGE_SECRET` in `aule.env`. `aule-compose.sh` passes the file once it is there. With the secret, the bridge answers a socket without it with a 404, as the platform's device routes do; `/healthz` stays open to this machine's own check.
+- **Health and logs.** Its health check asks `/healthz` every 30 s (its image has Python and neither wget nor curl). Its logs are capped like every service's (10 MB, three files) and carry a connection id, durations, byte counts, turns and kinds of error, never a token, audio or words. The server's watch checks its container's health and `https://device.meetaule.com/healthz`, which only answers when the Worker, the tunnel and the bridge all work (`infra/watch`).
+- **Restarting it** ends the devices' sessions in progress (each device's room waits 120 s for it to come back). Rebuild it alone, with no device session open; it needs no other service to restart:
+
+```sh
+sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh up -d --build --no-deps device-bridge'
+```
+
+The first deploy goes in this order:
+
+1. the two Workers VPC services, then the devices' Worker without its secret, which answers 503 and forwards nothing (`infra/edge/README.md`, «Devices»);
+2. `/etc/aule/device-bridge.env` with `AULE_DEVICE_EDGE_SECRET=$(openssl rand -hex 32)`, mode 640, and this `aule-compose.sh` into `/etc/aule/`, the previous copy kept;
+3. the bridge: `up -d --build --no-deps device-bridge`, then `docker inspect -f '{{.State.Health.Status}}' aule-sw-device-bridge-1` is `healthy` and `curl -s 127.0.0.1:8095/healthz` names this commit;
+4. the same secret as `AULE_DEVICE_EDGE_SECRET` in `aule.env`, with `AULE_DEVICE_WEBSOCKET_URL=wss://device.meetaule.com/v1/`, then the platform and its worker restarted with no session open (`--no-deps --no-build platform worker`);
+5. the Worker's secret, `wrangler secret put EDGE_SECRET -c wrangler.device.jsonc`, and the checks from outside;
+6. the watch's two new checks (`infra/watch/README.md`).
+
+The way back: `/etc/aule/aule-compose.sh stop device-bridge` takes devices' voice off (nothing else uses it); taking `AULE_DEVICE_WEBSOCKET_URL` out of `aule.env` and restarting the platform stops naming it to devices. Taking `AULE_DEVICE_EDGE_SECRET` out of both files (and restarting both) stops asking for the secret.
 
 ## The home server's fetch
 

@@ -4,12 +4,16 @@
 
 ``GET /healthz`` answers ``{"ok": true, "version": ...}``. ``/v1/`` takes a
 device: its ``Authorization: Bearer <room token>`` (from ``/ota/session``) is
-the only credential, checked by LiveKit when the bridge joins the room with it.
+its credential, checked by LiveKit when the bridge joins the room with it.
+With ``AULE_DEVICE_EDGE_SECRET`` set, a device's socket must also come through
+the devices' Worker, which adds that secret as ``X-Edge-Secret``.
 Logs carry a connection id, durations, byte counts and kinds of error: never
 a token, audio or words.
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import signal
@@ -50,7 +54,7 @@ class Bridge:
             body = json.dumps({"ok": True, "version": __version__, "commit": self.settings.commit})
             body += "\n"
             return connection.respond(HTTPStatus.OK, body)
-        if path not in PATHS:
+        if path not in PATHS or not self.through_edge(request):
             return connection.respond(HTTPStatus.NOT_FOUND, "not found\n")
         if protocol.bearer(request.headers.get("Authorization")) is None:
             return connection.respond(HTTPStatus.UNAUTHORIZED, "a room token is needed\n")
@@ -61,6 +65,19 @@ class Bridge:
         if self.active >= self.settings.max_connections:
             return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, "busy\n")
         return None
+
+    def through_edge(self, request: Request) -> bool:
+        """Whether the devices' Worker forwarded it, when the bridge is told its
+        secret. Through the tunnel a request arrives from this machine's own
+        address, so the secret is what says it came from there. Compared in
+        constant time, whatever the lengths."""
+        expected = self.settings.edge_secret
+        if expected is None:
+            return True
+        given = request.headers.get("X-Edge-Secret", "")
+        return hmac.compare_digest(
+            hashlib.sha256(given.encode()).digest(), hashlib.sha256(expected.encode()).digest()
+        )
 
     async def handle(self, connection: ServerConnection) -> None:
         token = protocol.bearer(connection.request.headers.get("Authorization"))
