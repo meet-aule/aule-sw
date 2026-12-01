@@ -5,7 +5,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | File | On the server | What it does |
 |---|---|---|
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>` |
-| `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps the ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back |
+| `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
@@ -67,26 +67,40 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   closed before anything listens there. It can run any number of times. From
   outside, `curl -m 5 http://<server>:8092/healthz` must time out, and so must
   8090 and 7880, from a Cloudflare address too; the outside watch asks all
-  three every five minutes (`infra/watch`).
-- **Who owns what there.** The store's repository has the other half:
-  its `deploy/origin-firewall.sh` makes and refreshes the Cloudflare ranges
-  (the `cf4` and `cf6` ipsets) and the chain `AULE_ORIGIN` that lets them in,
-  and keeps its own port's jump to it; `aule-origin-firewall.timer` runs it
-  every week. It touches neither `AULE_LOCAL` nor the jumps of these three
-  ports, so it opens nothing here, and the guard never touches its ranges, its
-  chain's rules or its port. ufw still has the rules that let Cloudflare's
-  ranges reach 8090 and 7880 and anyone reach 8092 behind the raw chain; they
-  are left as they are, since the raw table is read first and what it drops
-  never reaches them, and they are what makes the way back one command. Take
-  them out (`sudo ufw status numbered`, then `sudo ufw delete <number>` from the
-  highest down) only once the way back is given up. LiveKit's media ports
-  (7881/tcp, 7882/udp) and ssh are not the guard's and stay as they are.
+  three, and the store's 8080, every five minutes (`infra/watch`).
+- **Who owns what there.** Since 2026-11-30 the store keeps nothing in the
+  firewall: its `deploy/origin-firewall.sh` is gone from its repository, its
+  unit and its weekly `aule-origin-firewall.timer` from this server (the two
+  unit files are kept in `/etc/aule/retired`), and its port's jump from the
+  raw table. Its port (8080) is closed by ufw alone, which
+  has no rule for it: the store listens on the host's network, so ufw's
+  default, deny incoming, covers it, and this machine's own address, where the
+  tunnel's connectors call, is always let in. The guard neither names that
+  port nor reads ufw; the outside watch asks it with the other three.
+- **What the store's script left.** The chain `AULE_ORIGIN` and the Cloudflare
+  ranges it lets in (the `cf4` and `cf6` ipsets) are now this repository's to
+  keep or delete, and nothing makes or refreshes them: they stand in the
+  kernel as that script's last run filled them, until the next reboot. The
+  guard only jumps to that chain, with `--cloudflare`; it never fills it. ufw
+  still has the rules that let Cloudflare's ranges reach 8090 and 7880 and
+  anyone reach 8092 behind the raw chain; they are left as they are, since the
+  raw table is read first and what it drops never reaches them, and they are
+  what makes the way back one command. Take them out
+  (`sudo ufw status numbered`, then `sudo ufw delete <number>` from the highest
+  down) only once the way back is given up. LiveKit's media ports (7881/tcp,
+  7882/udp) and ssh are not the guard's and stay as they are.
 - **The way back.** `sudo /etc/aule/aule-origin-guard.sh --cloudflare` gives the
   three ports their jump to `AULE_ORIGIN` again, so Cloudflare's addresses
   reach them as before the tunnel; it lasts until the guard is run without the
   argument, or the next boot. It is the server's half of going back to the
   earlier way when the tunnel fails; the Workers' half is in
-  `infra/edge/README.md`, «The way back».
+  `infra/edge/README.md`, «The way back». It lets Cloudflare in only while
+  `AULE_ORIGIN` still holds its ranges (`sudo iptables -t raw -S AULE_ORIGIN`
+  has a line with `--match-set cf4 src`): as the store's last run left them,
+  no longer refreshed, and gone with the next reboot. Without that chain the
+  command makes one that lets in this machine only, ends well and says
+  Cloudflare all the same, and nothing from outside reaches the ports. The
+  store's port has its own way back, in ufw (the store's `deploy/README.md`).
 - **Two connectors.** The tunnel is the only way in, so two `cloudflared`
   processes run on this machine with the same token: Cloudflare allows up to
   25 replicas of a tunnel, each holding four connections, and sends a request

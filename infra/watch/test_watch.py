@@ -84,15 +84,10 @@ if command == "curl":
         out.write(json.dumps(delivery) + "\n")
     sys.exit(0 if settings["mail_ok"] else 22)
 elif command == "date":
-    if args == ["+%s"] and settings.get("clock"):
-        # The clock moves while the watch runs: one reading for each time it is
-        # asked, and the last one again after that.
-        asked_file = root / "clock-asked"
-        asked = int(asked_file.read_text()) + 1 if asked_file.exists() else 1
-        asked_file.write_text(str(asked))
-        print(settings["clock"][min(asked, len(settings["clock"])) - 1])
-    elif args == ["+%s"]:
-        print(settings["now"])
+    if args == ["+%s"]:
+        # The clock moves on once what a test says happened meanwhile has happened.
+        later = root / "later"
+        print(later.read_text() if later.exists() else settings["now"])
     else:
         stamp = int(args[args.index("-d") + 1][1:]) if "-d" in args else settings["now"]
         zone = ZoneInfo(os.environ.get("TZ", "UTC"))
@@ -125,6 +120,13 @@ elif command == "docker":
 elif command == "df":
     print("Use%\n" + str(settings.get("disk", 15)) + "%")
 elif command == "find":
+    # The backup check, which runs just before the restore's and the fetch's. What a
+    # test says ended while the watch ran ends here: its time is written as the job
+    # writes it, and the clock moves on.
+    meanwhile = settings.get("meanwhile")
+    if meanwhile:
+        (root / "state" / meanwhile["file"]).write_text(str(meanwhile["stamp"]) + "\n")
+        (root / "later").write_text(str(meanwhile["now"]))
     print("/synthetic-backup.sql.gz.gpg")
 elif command == "hostname":
     print("watch-test")
@@ -439,17 +441,21 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.run().returncode, 0)
             self.assertEqual(len(harness.deliveries()), 3)
 
-    def test_a_fetch_that_ends_while_the_watch_runs_is_not_taken_for_a_time_to_come(self) -> None:
+    def test_a_job_that_ends_while_the_watch_runs_is_not_taken_for_a_time_to_come(self) -> None:
         now = 1_800_000_000
-        with tempfile.TemporaryDirectory() as directory:
-            harness = WatchHarness(Path(directory), "aule-watch.sh")
-            # Both start on the same minute. The watch began at `now`; the fetch
-            # ended five seconds in, and the watch reads its time seven seconds in.
-            harness.settings["clock"] = [now, now + 7]
-            harness.fetched.write_text(f"{now + 5}\n")
-            self.assertEqual(harness.run().returncode, 0)
-            self.assertEqual(harness.deliveries(), [])
-            self.assertFalse(harness.state.exists())
+        # The weekly restore test and the nightly fetch each start on the same minute as
+        # the watch. Seven seconds after the watch began the job ends and writes its
+        # time; nine seconds in, the watch reads it.
+        for file, name in (("restore.ok", "restauración"), ("backup-fetch.ok", "servidor de casa")):
+            with self.subTest(file=file), tempfile.TemporaryDirectory() as directory:
+                harness = WatchHarness(Path(directory), "aule-watch.sh")
+                # Until then the file holds last week's time, or last night's.
+                (harness.state_dir / file).write_text(f"{now - 3600}\n")
+                harness.settings["meanwhile"] = {"file": file, "stamp": now + 7, "now": now + 9}
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual((harness.state_dir / file).read_text(), f"{now + 7}\n")
+                self.assertEqual(harness.deliveries(), [], name)
+                self.assertFalse(harness.state.exists())
 
     def test_a_missing_or_unreadable_fetch_time_alerts(self) -> None:
         name = "servidor de casa (no descargó los respaldos en 26 h)"
