@@ -342,8 +342,8 @@ $("student-editor").addEventListener("submit", async (event) => {
   try {
     const saved = await call("api/student/save", { student_id: editing.id, ...profile });
     close(saved.id);
-  } catch {
-    say(t("common.save_failed"));
+  } catch (error) {
+    say(t(error.message === "name_refused" ? "child.name_refused" : "common.save_failed"));
   } finally {
     $("save-student").disabled = false;
   }

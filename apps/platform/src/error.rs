@@ -35,6 +35,9 @@ pub enum ApiError {
     /// to go on with or to end, not a failure of the service.
     #[error("this child already has a session open: go on with it, or end it before starting another")]
     SessionOpen,
+    /// A child's name the tutor would not say to a child (`names`).
+    #[error("this name cannot be used: choose another")]
+    NameRefused,
     /// One client asked for more than it may in the time it has.
     #[error("{0}")]
     TooMany(&'static str),
@@ -59,6 +62,7 @@ impl ApiError {
             Self::PlanLimit(_) => (StatusCode::PAYMENT_REQUIRED, "plan_limit"),
             Self::Full => (StatusCode::SERVICE_UNAVAILABLE, "service_full"),
             Self::SessionOpen => (StatusCode::CONFLICT, "session_open"),
+            Self::NameRefused => (StatusCode::UNPROCESSABLE_ENTITY, "name_refused"),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }

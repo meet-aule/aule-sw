@@ -278,6 +278,8 @@ const FULL_RETRY_SECONDS = 120;
  * a platform that failed.
  */
 const unknownHere = (error: unknown) => error instanceof PlatformError && error.status === 404;
+// A name the tutor would not say to a child: the family is asked for another.
+const nameRefused = (error: unknown) => error instanceof PlatformError && error.code === "name_refused";
 
 export function createPlayground(
   settings: Settings,
@@ -531,7 +533,12 @@ export function createPlayground(
       // Nothing is created without the guardian's explicit yes on the page.
       if (!profile || body.consent !== true) return json(response, 400, { error: "bad_request" });
       const who = await account(settings, token);
-      return json(response, 201, await createStudent(settings, token, who.familyId, profile));
+      try {
+        return json(response, 201, await createStudent(settings, token, who.familyId, profile));
+      } catch (error) {
+        if (nameRefused(error)) return json(response, 422, { error: "name_refused" });
+        throw error;
+      }
     }
     if (path === "/api/account/erase") {
       // The address is typed again on the page; the platform checks it is theirs.
@@ -585,6 +592,7 @@ export function createPlayground(
       }
     } catch (error) {
       if (unknownHere(error)) return json(response, 404, { error: "not_found" });
+      if (nameRefused(error)) return json(response, 422, { error: "name_refused" });
       throw error;
     }
     // "/api/session" for a signed-in guardian.
