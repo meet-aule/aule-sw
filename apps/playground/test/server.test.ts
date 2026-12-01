@@ -90,23 +90,43 @@ test("serves the page and its scripts with a strict policy", async () => {
   await font.arrayBuffer();
 });
 
-test("the family guide is served in Spanish and in English as a page", async () => {
-  for (const [path, words] of [
-    ["/guia", /Guía para familias/],
-    ["/guide", /A guide for families/],
-  ] as const) {
-    const response = await fetch(base + path);
-    assert.equal(response.status, 200, path);
-    assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
-    assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'none'/);
-    const page = await response.text();
-    assert.match(page, words);
-    // Its stylesheet is the page's own, fingerprinted; the build is written in.
-    assert.match(page, /href="style\.css\?v=[0-9a-f]{12}"/);
-    assert.doesNotMatch(page, /\{\{(version|commit)\}\}/);
-  }
-});
+for (const freeAccess of [true, false]) {
+  test(`family guides show the active offer with free access ${freeAccess ? "on" : "off"}`, async (t) => {
+    const playground = createPlayground(readSettings({ ...COMPLETE, AULE_FREE_ACCESS: freeAccess ? "1" : "0" }));
+    await new Promise<void>((resolve) => playground.listen(0, "127.0.0.1", resolve));
+    t.after(() => playground.close());
+    const origin = `http://127.0.0.1:${(playground.address() as AddressInfo).port}/playground`;
+    const guides = [
+      {
+        path: "/guia", title: "Guía para familias", price: "S/59 al mes", quota: "3 sesiones cada 7 días",
+        free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "un máximo de sesiones al día", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
+        paid: ["7 días gratis", "una sesión al día", "incluso si fue durante el acceso gratuito", "Continuar a Mercado Pago"],
+      },
+      {
+        path: "/guide", title: "A guide for families", price: "S/59 a month", quota: "3 sessions in any 7 days",
+        free: ["Tutoring is free for now", "No card is needed", "a daily limit", "When free access ends", "won’t be charged during free access"],
+        paid: ["7 days free", "one session a day", "even if it took place during free access", "Continue to Mercado Pago"],
+      },
+    ];
+    for (const { path, title, price, quota, free, paid } of guides) {
+      const response = await fetch(origin + path);
+      assert.equal(response.status, 200, path);
+      assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+      const html = await response.text();
+      assert.match(html, /href="style\.css\?v=[0-9a-f]{12}"/);
+      assert.doesNotMatch(html, /\{\{(version|commit)\}\}|<!-- (free|paid)-access/);
+      const page = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      for (const words of [title, price, quota, ...(freeAccess ? free : paid)]) {
+        assert.ok(page.includes(words), `${path} shows ${words}`);
+      }
+      for (const words of freeAccess ? paid : free) {
+        assert.ok(!html.includes(words), `${path} omits ${words}`);
+      }
+    }
+  });
+}
 
 test("documentation has a public address, translated assets, deep links and a working visual example", async () => {
   for (const path of ["/docs", "/docs/", "/playground/docs/"]) {
