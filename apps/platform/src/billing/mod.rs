@@ -30,6 +30,21 @@ use gateway::{Agreement, Gateway, Payment, cents, reference, safe_checkout, vali
 pub const RECONCILE: &str = "reconcile_payment";
 pub const RECEIPT: &str = "payment_receipt";
 pub const ORDER_NOTICE: &str = "paid_order_notice";
+/// What a device order keeps of its buyer, in the order the team's notice lists it.
+const BUYER_FIELDS: [&str; 12] = [
+    "nombres",
+    "apellidos",
+    "email",
+    "telefono",
+    "direccion",
+    "distrito",
+    "provincia",
+    "departamento",
+    "referencia",
+    "comprobante",
+    "documento",
+    "razonSocial",
+];
 
 fn configured(state: &AppState) -> ApiResult<(&Payments, &dyn Gateway)> {
     match (&state.config.payments, &state.payments) {
@@ -756,20 +771,7 @@ pub async fn device_order(
     let terms = terms_version(body.terms_version.as_deref())?;
     let email = buyer_email(&body.buyer)?;
     let mut buyer = json!({});
-    for key in [
-        "nombres",
-        "apellidos",
-        "email",
-        "telefono",
-        "direccion",
-        "distrito",
-        "provincia",
-        "departamento",
-        "referencia",
-        "documento",
-        "comprobante",
-        "razonSocial",
-    ] {
+    for key in BUYER_FIELDS {
         if let Some(value) = body.buyer[key].as_str() {
             buyer[key] = json!(value.trim());
         }
@@ -992,20 +994,7 @@ pub async fn send_order_notice(state: &AppState, id: &str) -> ApiResult<()> {
         order.amount_cents as f64 / 100.0,
         order.buyer["offer"]["delivery"].as_str().unwrap_or_default()
     );
-    for key in [
-        "nombres",
-        "apellidos",
-        "email",
-        "telefono",
-        "direccion",
-        "distrito",
-        "provincia",
-        "departamento",
-        "referencia",
-        "comprobante",
-        "documento",
-        "razonSocial",
-    ] {
+    for key in BUYER_FIELDS {
         if let Some(value) = order.buyer[key].as_str() {
             body.push_str(&format!("{key}: {value}\n"));
         }
