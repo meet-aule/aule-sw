@@ -360,6 +360,96 @@ async fn a_device_order_keeps_the_version_of_the_terms_that_were_accepted(pool: 
     body["terms_version"] = json!("2026-12-01");
     assert_eq!(place(body).await.0, StatusCode::CONFLICT);
 }
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_device_order_takes_each_document_a_receipt_may_name(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let place = |body: Value| app.call(Method::POST, "/v1/store/orders", Some(STORE), Some(body));
+    let kept = async |id: Uuid| checkout::Entity::find_by_id(id).one(&app.state.db).await.unwrap();
+    let with = |receipt: &str, kind: Option<&str>, number: &str| {
+        let id = Uuid::new_v4();
+        let mut body = order(id);
+        body["buyer"]["comprobante"] = json!(receipt);
+        body["buyer"]["documento"] = json!(number);
+        if receipt == "factura" {
+            body["buyer"]["razonSocial"] = json!("Test Company S.A.C.");
+        }
+        if let Some(kind) = kind {
+            body["buyer"]["tipoDocumento"] = json!(kind);
+        }
+        (id, body)
+    };
+
+    // Each type with a number of its shape is taken, and its type is kept.
+    for (receipt, kind, number) in [
+        ("boleta", "DNI", "12345678"),
+        ("boleta", "CE", "001234567"),
+        ("boleta", "CE", "A1"),
+        ("boleta", "PASAPORTE", "AB1234567"),
+        ("boleta", "PASAPORTE", "123456789012"),
+        ("factura", "RUC", "20123456789"),
+    ] {
+        let (id, body) = with(receipt, Some(kind), number);
+        let (status, value) = place(body).await;
+        assert_eq!(status, StatusCode::OK, "{kind} {number}: {value}");
+        let buyer = kept(id).await.unwrap().buyer;
+        assert_eq!(
+            (buyer["tipoDocumento"].as_str(), buyer["documento"].as_str()),
+            (Some(kind), Some(number))
+        );
+    }
+
+    // A store from before the choice sends no type: today's rule, and nothing added.
+    for (receipt, number, taken) in [
+        ("boleta", "12345678", true),
+        ("factura", "20123456789", true),
+        ("boleta", "AB123456", false),
+        ("boleta", "20123456789", false),
+        ("factura", "12345678", false),
+    ] {
+        let (id, body) = with(receipt, None, number);
+        assert_eq!(place(body).await.0 == StatusCode::OK, taken, "{receipt} {number}");
+        if taken {
+            assert!(kept(id).await.unwrap().buyer.get("tipoDocumento").is_none());
+        }
+    }
+
+    // A number that does not fit its type, or a type that does not fit the receipt, is refused.
+    for (receipt, kind, number) in [
+        ("boleta", "DNI", "1234567"),
+        ("boleta", "DNI", "123456789"),
+        ("boleta", "DNI", "1234567A"),
+        ("boleta", "CE", "1234567890123"),
+        ("boleta", "CE", "00-123456"),
+        ("boleta", "PASAPORTE", "AB 123456"),
+        ("boleta", "PASAPORTE", "ÁB123456"),
+        ("boleta", "PASAPORTE", ""),
+        ("boleta", "RUC", "20123456789"),
+        ("factura", "RUC", "2012345678"),
+        ("factura", "RUC", "2012345678A"),
+        ("factura", "DNI", "12345678"),
+        ("factura", "CE", "001234567"),
+        ("boleta", "dni", "12345678"),
+        ("boleta", "OTRO", "12345678"),
+    ] {
+        let (id, body) = with(receipt, Some(kind), number);
+        assert_eq!(place(body).await.0, StatusCode::BAD_REQUEST, "{receipt} {kind} {number}");
+        assert!(kept(id).await.is_none());
+    }
+    let (_, mut body) = with("boleta", None, "12345678");
+    body["buyer"]["tipoDocumento"] = json!(1);
+    assert_eq!(place(body).await.0, StatusCode::BAD_REQUEST);
+
+    // The team's notice names the document as the receipt's form asks for it.
+    let (id, body) = with("boleta", Some("PASAPORTE"), "AB1234567");
+    assert_eq!(place(body).await.0, StatusCode::OK);
+    let row = kept(id).await.unwrap();
+    billing::apply_payment(&app.state, &row, approved(&row, 105)).await.unwrap();
+    while jobs::work_once(&app.state).await.unwrap() {}
+    let notice = app.mail.sent.lock().unwrap().iter().find(|(to, ..)| to == "orders@example.org").cloned();
+    let (_, _, text) = notice.expect("the team is told of the paid order");
+    assert!(text.contains("tipoDocumento: PASAPORTE\ndocumento: AB1234567\n"), "{text}");
+    assert!(text.contains("Receipt document: Pasaporte (SUNAT catalogue 06, code 7) AB1234567\n"), "{text}");
+}
 fn sheet() -> Value {
     json!({"tipoDocumento":"DNI","numeroDocumento":"12345678","nombres":"Test","apellidos":"Buyer","email":"buyer@example.org","telefono":"999999999","direccion":"Test street 123","departamento":"Lima","tipoReclamo":"reclamo","producto":"Aule","monto":"S/ 100","descripcion":"The device did not arrive within the time promised.","pedido":"","menorEdad":false,"tutorNombres":"","tutorApellidos":"","tutorDocumento":""})
 }
