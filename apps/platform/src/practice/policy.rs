@@ -55,9 +55,7 @@ impl Stage {
 
     pub(super) fn opening_instruction(self) -> &'static str {
         match self {
-            Stage::Diagnose => {
-                "To see what they can do: ask it plainly, with no hints."
-            }
+            Stage::Diagnose => "To see what they can do: ask it plainly, with no hints.",
             Stage::Practice => "Ask it and wait. Report their answer; never give the answer yourself.",
             Stage::Done => "Enough of this skill today; prefer the next skill in the plan.",
         }
