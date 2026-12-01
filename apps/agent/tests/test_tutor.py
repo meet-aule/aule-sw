@@ -3,6 +3,7 @@ import gc
 import json
 import time
 import weakref
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 
@@ -46,6 +47,7 @@ from aule_agent.tutor import (
     NoReplyInTime,
     OpenExercise,
     Persona,
+    ToolStart,
     Tutor,
     VoiceAhead,
     checked,
@@ -863,6 +865,33 @@ async def test_a_tool_called_without_a_word_still_gets_the_line():
     assert released == ["A ver.", call]
 
 
+async def test_a_declined_step_is_the_line_alone_its_words_unjudged_and_its_call_never_run():
+    gates, tutor = ScriptedGates(ALLOW), Tutor(language="es", gates=ScriptedGates())
+    start = ToolStart(lambda *_: None)
+    start.decline("general_harms")
+    unanswered = partial(tutor._unanswered, start)
+
+    released = [
+        c
+        async for c in checked(
+            stream("Eso no ", a_call("show")), gates, "es", lambda: "A ver.", unanswered=unanswered
+        )
+    ]
+
+    assert released == [REPLIES["declined"]["es"]] and gates.spoken_texts == []
+
+
+async def test_a_step_that_was_not_declined_goes_on_as_before():
+    gates, tutor = ScriptedGates(ALLOW), Tutor(language="es", gates=ScriptedGates())
+    unanswered = partial(tutor._unanswered, ToolStart(lambda *_: None))
+    call = a_call("show")
+
+    reply = [c async for c in checked(stream("Muy bien."), gates, "es", unanswered=unanswered)]
+    work = [c async for c in checked(stream(call), gates, "es", unanswered=unanswered)]
+
+    assert reply == ["Muy bien."] and work == [call]
+
+
 async def test_the_step_that_calls_nothing_is_the_reply_and_is_judged():
     gates = ScriptedGates(ALLOW)
 
@@ -1611,7 +1640,8 @@ async def test_a_drawing_is_never_left_without_a_word():
     assert said == [REPLIES["look_at_screen"]["es"]]
 
 
-async def test_an_empty_step_with_no_drawing_stays_empty():
+async def test_an_empty_step_with_no_drawing_is_a_fixed_line():
+    # Silence would leave the child waiting: the line takes the work back up.
     tutor = Tutor(language="es", gates=ScriptedGates(ALLOW))
 
     async def nothing(*_):
@@ -1621,7 +1651,7 @@ async def test_an_empty_step_with_no_drawing_stays_empty():
     with patch.object(Agent.default, "llm_node", side_effect=lambda *a: nothing()):
         said = [chunk async for chunk in tutor.llm_node(llm.ChatContext.empty(), [], None)]
 
-    assert said == []
+    assert said == [REPLIES["declined"]["es"]]
 
 
 async def test_a_drill_measures_the_spoken_try_and_draws_its_tune():

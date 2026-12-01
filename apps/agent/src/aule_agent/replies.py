@@ -1,6 +1,7 @@
 """The fixed replies a person hears when a safety gate stops a turn, when a
 session is stopped because the student is not working, when the clock asks
-for a break or says the end is near, and when the tutor's model fails.
+for a break or says the end is near, and when the tutor's model fails or
+declines.
 
 They are written and reviewed by people, in every supported language, and are
 never generated or translated by a model: what is said after a gate stops a
@@ -197,6 +198,13 @@ REPLIES: dict[str, dict[str, str]] = {
     "hold_on": {
         "es": "Dame un momentito, se me enredaron las ideas.",
         "en": "Give me a moment, my ideas got all tangled up.",
+    },
+    # Said in place of a reply the tutor's model declined (its safety
+    # classifiers stopped it) or left without a word: the session goes on, and
+    # nothing says what was declined or why.
+    "declined": {
+        "es": "Mejor sigamos con tu tarea. ¿En qué te ayudo?",
+        "en": "Let's get back to your homework. What can I help you with?",
     },
     # Said when the tutor's model cannot answer for the rest of the session,
     # which then ends.

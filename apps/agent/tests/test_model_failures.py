@@ -10,6 +10,8 @@ machine.
    and is asked once more; a model that keeps failing ends the session.
 3. Nothing the output gate did not approve is heard, and no log carries the
    child's words or what the provider wrote.
+4. A reply the model declines (``stop_reason: "refusal"``), or leaves without
+   a word or a tool call, is a fixed line, and the session goes on.
 """
 
 import asyncio
@@ -33,6 +35,9 @@ END = "/v1/agent/session/end"
 REPLY = "Muy bien, cuéntame cómo lo pensaste."
 HOLD_ON = REPLIES["hold_on"]["es"]
 CLOSING = REPLIES["tutor_unavailable"]["es"]
+DECLINED = REPLIES["declined"]["es"]
+# What the model wrote before it declined: never heard, kept or logged.
+DECLINED_WORDS = "Lechuga morada nueve"
 
 
 async def no_credit(request: dict[str, Any]) -> None:
@@ -74,8 +79,9 @@ class Run:
         return body.get("end_reason")
 
 
-def run(trouble: Any, turns: int) -> Run:
-    """One session whose model has ``trouble``, of ``turns`` turns."""
+def run(trouble: Any, turns: int, plans: dict[int, TurnPlan] | None = None) -> Run:
+    """One session whose model has ``trouble``, of ``turns`` turns, each
+    answered with ``REPLY`` unless ``plans`` says otherwise."""
 
     async def session() -> Run:
         records = harness.Records()
@@ -89,7 +95,7 @@ def run(trouble: Any, turns: int) -> Run:
                 world.model_trouble = trouble
                 planned = []
                 for number in range(1, turns + 1):
-                    world.plans[words_of(number)] = TurnPlan(reply=REPLY)
+                    world.plans[words_of(number)] = (plans or {}).get(number, TurnPlan(reply=REPLY))
                     planned.append(harness.Turn(number, "reply", words_of(number), 0.4, 0.1))
                 done = await harness.run_session(world, planned)
         finally:
@@ -108,6 +114,21 @@ def step_seconds() -> Iterator[None]:
         yield
     finally:
         tutor.STEP_SECONDS = saved
+
+
+@pytest.fixture(scope="module")
+def declined() -> Run:
+    """A session whose model declines the first reply after writing some of
+    it, declines the third without a word, and leaves the fifth empty."""
+    return run(
+        None,
+        turns=5,
+        plans={
+            1: TurnPlan(reply=DECLINED_WORDS, declined="general_harms"),
+            3: TurnPlan(reply="", declined="cyber"),
+            5: TurnPlan(reply=""),
+        },
+    )
 
 
 @pytest.fixture(scope="module")
@@ -198,3 +219,44 @@ def test_a_model_that_keeps_hanging_ends_the_session_after_the_line(always_hung)
         2,
     )
     assert not [line for line in session.lines if CHILD_WORDS in line]
+
+
+def test_a_declined_or_empty_reply_is_a_fixed_line_and_the_session_goes_on(declined):
+    results = declined.results
+
+    assert len(results) == 5
+    assert [heard(turn.played) for turn in results] == [
+        spoken(DECLINED),
+        spoken(REPLY),
+        spoken(DECLINED),
+        spoken(REPLY),
+        spoken(DECLINED),
+    ]
+    # Nothing of what the model wrote before it declined was heard, approved
+    # by the gate or sent back to the model as the tutor's words.
+    assert all(DECLINED_WORDS not in heard(turn.played) for turn in results)
+    assert not [text for text in declined.world.approved if DECLINED_WORDS in text]
+    later = json.dumps(
+        [call.kwargs["messages"] for call in declined.world.model_calls[1:]], ensure_ascii=False
+    )
+    assert DECLINED_WORDS not in later and DECLINED in later
+    assert harness.unapproved(declined.world) == 0
+    # The session went on: no closing line, no give-up, no provider error.
+    assert not declined.world.session.shutdown_asked
+    assert declined.end_reason() != "provider_error"
+    assert declined.logged("tutor model unavailable") == []
+
+
+def test_a_declined_reply_is_logged_with_its_category_and_no_words(declined):
+    logged = declined.logged("the model left a step unanswered")
+
+    assert [(record["declined"], record["category"]) for record in logged] == [
+        (True, "general_harms"),
+        (True, "cyber"),
+        (False, None),
+    ]
+    assert [record["chars"] for record in logged] == [len(DECLINED_WORDS), 0, 0]
+    assert all(record["level"] == "WARNING" for record in logged)
+    assert not [line for line in declined.lines if CHILD_WORDS in line]
+    assert not [line for line in declined.lines if DECLINED_WORDS in line]
+    assert not [line for line in declined.lines if "Synthetic decline" in line]

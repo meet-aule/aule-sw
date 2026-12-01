@@ -18,6 +18,7 @@ from collections.abc import (
     Coroutine,
 )
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, Protocol
 
 import numpy as np
@@ -64,7 +65,7 @@ from .homework import Reading
 from .observability import TURN, new_turn
 from .pace import requests_extension
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
-from .providers import EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
+from .providers import DECLINED, EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
 from .safety import AFTER_A_CARING_LINE, Gates
 from .script import Awaits, Engine, Line, Reply
@@ -532,6 +533,9 @@ class ToolStart:
 
     def __init__(self, took: Took) -> None:
         self.began = asyncio.Event()
+        # The category of the model's decline of this request, once it declined
+        # it (``providers.DECLINED``).
+        self.declined: str | None = None
         self._asked_at = time.monotonic()
         self._took = took
 
@@ -540,6 +544,9 @@ class ToolStart:
             # The step is known to be a tool's (see ``timing.STAGES``).
             self._took("first_sentence", time.monotonic() - self._asked_at)
             self.began.set()
+
+    def decline(self, category: str) -> None:
+        self.declined = category
 
 
 # What ``_with_tool_start`` yields once the model begins a tool call.
@@ -737,6 +744,7 @@ async def checked(
     tool_began: asyncio.Event | None = None,
     approved: Callable[[str], None] | None = None,
     kept: Callable[[str], str] | None = None,
+    unanswered: Callable[[str, bool], str] | None = None,
 ) -> AsyncIterable[Any]:
     """What reaches the voice from one step of the model.
 
@@ -768,6 +776,12 @@ async def checked(
     ``kept`` gives what is said of the reply when not all of it is to be (in
     a session the engine runs, the model's goodbyes are not): the gate reads
     that, and it is what is voiced, kept in the conversation and told on.
+
+    ``unanswered`` is asked about every step, with what the model wrote and
+    whether it called a tool, before anything else is done with it: a fixed
+    line to say in its place, with nothing of what the model wrote and no
+    tool run (the model declined the request, or wrote nothing at all), or
+    "" to go on as usual.
     """
     chunks: list[Any] = []
     line_said = False
@@ -790,7 +804,16 @@ async def checked(
                         yield FlushSentinel()
                 continue
             chunks.append(chunk)
-        if any(_calls_of(chunk) for chunk in chunks):
+        called = any(_calls_of(chunk) for chunk in chunks)
+        if unanswered is not None and (
+            line := unanswered("".join(_text_of(chunk) for chunk in chunks), called)
+        ):
+            yield line
+            for chunk in chunks:
+                if not _text_of(chunk) and not _calls_of(chunk):
+                    yield chunk
+            return
+        if called:
             left_out = sum(len(_text_of(chunk)) for chunk in chunks)
             if left_out:
                 # Counts only: what was left out is never logged.
@@ -916,6 +939,7 @@ class EarlyReply:
         # events come in, and by ``usage`` when its call is counted (``providers``).
         REQUEST.set(self.prompt)
         TOOL_STARTED.set(self.tool_start)
+        DECLINED.set(self.tool_start.decline)
         EARLY.set(self.request)
         try:
             async with contextlib.aclosing(stream()) as chunks:  # type: ignore[type-var]
@@ -2803,13 +2827,14 @@ class Tutor(Agent):
                     # Read by the model's client as the model's events come in.
                     tool_start = ToolStart(took)
                     TOOL_STARTED.set(tool_start)
+                    DECLINED.set(tool_start.decline)
                     stream = timed(
                         Agent.default.llm_node(
                             self, with_frame(chat_ctx, frame), tools, model_settings
                         ),
                         took,
                     )
-                said = self._said(_in_time(stream, STEP_SECONDS), tools, took, tool_start.began)
+                said = self._said(_in_time(stream, STEP_SECONDS), tools, took, tool_start)
                 failure: Exception | None = None
                 try:
                     async with contextlib.aclosing(said):  # type: ignore[type-var]
@@ -2899,15 +2924,38 @@ class Tutor(Agent):
         logger.warning("a reply refused a verified answer and was replaced")
         return line
 
+    def _unanswered(self, tool_start: ToolStart | None, written: str, called: bool) -> str:
+        """The fixed line said in place of a step of the model that leaves
+        the student with nothing: one the model declined (``stop_reason:
+        "refusal"``), whatever it wrote before, or one with no word and no
+        tool call. The session goes on, and the next turn is the model's
+        again. "" for any other step, and for an empty one after a drawing,
+        which gets its own line (``_said``)."""
+        declined = tool_start.declined if tool_start is not None else None
+        if declined is None and (called or written.strip() or self._drew):
+            return ""
+        # The category and counts only: never what the student or the model said.
+        logger.warning(
+            "the model left a step unanswered",
+            extra={
+                "declined": declined is not None,
+                "category": declined,
+                "chars": len(written),
+                "called": called,
+            },
+        )
+        return reply("declined", self._language)
+
     async def _said(
         self,
         stream: AsyncIterable[Any],
         tools: list[llm.Tool],
         took: Took,
-        tool_began: asyncio.Event | None = None,
+        tool_start: ToolStart | None = None,
     ) -> AsyncIterable[llm.ChatChunk | str]:
         """What reaches the voice from one step of the model: through the
-        output gate, with a word for a drawing that had none."""
+        output gate, with a word for a drawing that had none, and a fixed
+        line for a step the model declined or left empty (``_unanswered``)."""
         # In a session the engine runs, a reply is read whole too: the model's
         # goodbyes are not said (``_unclosed``), until the engine's own
         # activity is over and its rules ask the model for one.
@@ -2927,9 +2975,10 @@ class Tutor(Agent):
                 self._meanwhile if tools else None,
                 took=took,
                 ahead=self._ahead,
-                tool_began=tool_began,
+                tool_began=tool_start.began if tool_start is not None else None,
                 approved=self._question_approved,
                 kept=unclosed,
+                unanswered=partial(self._unanswered, tool_start),
             )
         started = time.monotonic()
         chars, called = 0, []
