@@ -134,7 +134,7 @@ test("an ordinary ending adds nothing; an unusual one is said last", () => {
   assert.equal(line({ ending: "idle", breaks: 1 }).what, "Aule eligió el tema · 1 pausa · se cerró porque no hubo respuesta");
   assert.equal(line({ ending: "not_working" }).what, "Aule eligió el tema · Aule la cerró antes de tiempo");
   assert.equal(line({ ending: "device_offline" }).what, "Aule eligió el tema · se cortó la conexión");
-  for (const ending of ["provider_error", "error"]) {
+  for (const ending of ["provider_error", "error", "agent_lost"]) {
     assert.equal(line({ ending }).what, "Aule eligió el tema · se cortó por un problema de Aule", ending);
     assert.equal(line({ ending }, "en").what, "Aule chose the topic · stopped by a problem on Aule's side", ending);
   }

@@ -14,7 +14,7 @@ import { SOURCE, countIn, keysOf, languageOf, localeOf, wordsIn } from "./i18n.j
 // own locale: «21 nov.», “21 Nov”.
 const KINDS = ["homework", "exam_prep", "exam_review", "explore"];
 // The ways a session ends that say nothing more: the child's own end, the family's.
-const ENDINGS = ["budget_reached", "idle", "not_working", "device_offline", "provider_error", "error"];
+const ENDINGS = ["budget_reached", "idle", "not_working", "device_offline", "provider_error", "error", "agent_lost"];
 
 /** Every key of the home's words; each is in every language. */
 export const KEYS = keysOf("summary");

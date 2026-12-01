@@ -55,7 +55,7 @@ test("when Aule does not arrive, the title, the line under it and the end screen
 });
 
 test("no ending says goodbye with an exclamation mark, in either language: calm, as the tutor speaks", () => {
-  const reasons = ["child_ended", "parent_ended", "budget_reached", "idle", "device_offline", "not_working", "provider_error", "error", "unknown"];
+  const reasons = ["child_ended", "parent_ended", "budget_reached", "idle", "device_offline", "not_working", "provider_error", "error", "agent_lost", "unknown"];
   assert.deepEqual([...ENDINGS], reasons);
   for (const language of ["es", "en"]) {
     for (const reason of reasons) assert.doesNotMatch(endedMessage(reason, language), /[!¡]/, `${reason} in ${language}`);

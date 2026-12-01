@@ -252,7 +252,22 @@ state and uses the existing session's allowance. The session's normal time
 limit, consent checks and explicit end still apply.
 
 This grace period covers short transport interruptions, not a device reboot,
-an expired token or a crashed tutor. The firmware's LiveKit transport and
+an expired token or a crashed tutor.
+
+### A tutor that is gone
+
+A tutor whose agent crashed, or whose worker restarted, never reports the end
+of its session. Every 15 seconds the worker asks LiveKit's server API
+(`ListParticipants`, with a token for that one room) whether each open
+session's room still has an agent in it. A session whose room LiveKit says has
+no agent, or no longer exists, at two checks 30 seconds or more apart is closed
+with `end_reason: "agent_lost"`. From then on the device
+bridge's check answers 410, the family's page says the session ended, and the
+child can start another at once: a session closed this way does not count
+towards the family's sessions of the day. When LiveKit cannot answer, or
+answers with anything but its own "room not found", nothing is closed and the
+wait starts again; the housekeeping's close after 3 hours (`device_offline`)
+stays for that case. The firmware's LiveKit transport and
 recovery still need implementation and tests on a board; the signed device
 route alone does not prove that a device can reconnect. Clients should show
 that they are reconnecting, retry with bounded backoff, and preserve the
@@ -472,6 +487,17 @@ went out. It holds no name, no address and nothing of what was said, and its row
 with their session. No row exists until such a flag is published. To revert past 0033, stop the platform and worker, then `drop table
 team_alerts` and `delete from _sqlx_migrations where version = 33` in one transaction,
 before starting the previous images: which alerts were mailed is lost, and nothing else.
+
+Migration 0036 lets `sessions.end_reason` be `agent_lost`: the worker closes a
+session with it when LiveKit says the session's room has had no tutor for 30
+seconds ([A tutor that is gone](#a-tutor-that-is-gone)). Rows from before are
+unchanged. To roll the image back past it, first close the reason out (`update
+sessions set end_reason = 'error' where end_reason = 'agent_lost'`), then put
+back 0020's check (`alter table sessions drop constraint
+sessions_end_reason_check, add constraint sessions_end_reason_check check
+(end_reason in ('child_ended', 'idle', 'budget_reached', 'parent_ended',
+'device_offline', 'not_working', 'error', 'provider_error'))`) and `delete from
+_sqlx_migrations where version = 36`, in one transaction.
 
 Migration 0031 adds `session_exercises.brought` (false for every exercise from before) and nullable `session_turns.verified`. An image from before it does not start on a database that has run it: to go back, stop the platform and the worker, `alter table session_exercises drop column brought`, `alter table session_turns drop column verified` and `delete from _sqlx_migrations where version = 31`, in one transaction.
 

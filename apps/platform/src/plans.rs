@@ -288,13 +288,15 @@ pub async fn hold(
     {
         // Every session opened for the family's children today counts, started
         // or not and however short: each one took a room and a plan. One the
-        // service itself could not start does not, nor does the operator's own.
+        // service itself could not start does not, nor one whose tutor it lost,
+        // nor the operator's own.
         let row = db
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "select count(*) as opened from sessions join children on children.id = sessions.child_id
                  where children.family_id = $1 and sessions.audience = 'child' and sessions.created_at >= $2
-                   and not (sessions.started_at is null and sessions.end_reason is not distinct from 'error')",
+                   and not (sessions.started_at is null and sessions.end_reason is not distinct from 'error')
+                   and sessions.end_reason is distinct from 'agent_lost'",
                 [family_id.into(), start_of_day(now, config.timezone_offset_minutes).into()],
             ))
             .await?;

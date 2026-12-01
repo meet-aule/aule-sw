@@ -145,11 +145,13 @@ impl Pusher for Phones {
 }
 
 /// Stands in for LiveKit's server API: keeps each room it is asked to open
-/// with the dispatch the agent's job would get, and can play an outage.
+/// with the dispatch the agent's job would get, has the tutor in every room
+/// but those it `left`, and can play an outage.
 #[derive(Default)]
 struct PretendLiveKit {
     opened: Mutex<Vec<(String, String, Value)>>,
     down: std::sync::atomic::AtomicBool,
+    left: Mutex<HashSet<String>>,
 }
 
 #[async_trait]
@@ -164,6 +166,13 @@ impl Rooms for PretendLiveKit {
             room.dispatch_metadata.clone(),
         ));
         Ok(())
+    }
+
+    async fn tutor_in(&self, room: &str) -> Result<bool, RoomError> {
+        if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(RoomError("pretend outage".into()));
+        }
+        Ok(!self.left.lock().unwrap().contains(room))
     }
 }
 
@@ -5390,6 +5399,83 @@ async fn a_child_is_in_one_session_at_a_time_so_a_family_holds_no_more_than_it_h
     for child in [&mateo, &lucia] {
         assert_eq!(start_child_session(&app, &ana, child).await.0, StatusCode::CREATED);
     }
+}
+
+/// A tutor whose agent crashed, or whose worker restarted, never says its
+/// session ended. The worker finds its room without it and closes the session
+/// soon after: the device bridge is told not to join, and the child starts
+/// another at once, even on the last session of the family's day.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_session_whose_tutor_vanished_is_closed_and_the_child_can_start_again(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.free_access = true;
+    config.free_sessions_per_day = Some(1);
+    app.router = http::router(app.state.clone());
+    let (ana, mateo) = family_ready(&app, "ana@example.org").await;
+    let (luis, pablo) = family_ready(&app, "luis@example.org").await;
+    let (status, lost) = start_child_session(&app, &ana, &mateo).await;
+    assert_eq!(status, StatusCode::CREATED, "{lost}");
+    assert_eq!(start_child_session(&app, &luis, &pablo).await.0, StatusCode::CREATED);
+    let room = lost["room"].as_str().unwrap().to_string();
+    let token = lost["token"].as_str().unwrap().to_string();
+    let open = "select count(*) from sessions where status <> 'ended'";
+    let start = tokio::time::Instant::now();
+    let at = |seconds: u64| start + std::time::Duration::from_secs(seconds);
+    let mut unattended = jobs::Unattended::new();
+    let mut sweep =
+        async |seconds: u64| jobs::close_lost_agents(&app.state, &mut unattended, at(seconds)).await.unwrap();
+
+    // With their tutors in the rooms, nothing closes, however long it runs.
+    for seconds in [0, 15, 30, 600] {
+        assert_eq!(sweep(seconds).await, 0);
+    }
+    assert_eq!(app.count(open).await, 2);
+
+    // The tutor is gone. Seen gone for less than the wait, the session stays:
+    // a tutor that comes back starts the wait again.
+    app.rooms.left.lock().unwrap().insert(room.clone());
+    assert_eq!(sweep(1_000).await, 0);
+    assert_eq!(sweep(1_015).await, 0);
+    app.rooms.left.lock().unwrap().remove(&room);
+    assert_eq!(sweep(1_030).await, 0);
+    app.rooms.left.lock().unwrap().insert(room.clone());
+    assert_eq!(sweep(1_045).await, 0);
+    // LiveKit not answering says nothing about the tutor: nothing closes, and
+    // the wait starts again.
+    app.rooms.down.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(sweep(1_080).await, 0);
+    app.rooms.down.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(sweep(1_095).await, 0);
+    assert_eq!(sweep(1_110).await, 0);
+    assert_eq!(app.count(open).await, 2);
+    // Gone for the whole wait: closed, and only that one.
+    assert_eq!(sweep(1_125).await, 1);
+    assert_eq!(sweep(1_140).await, 0, "closed once");
+    assert_eq!(app.count(open).await, 1, "the healthy session stays open");
+    let (status, why) = app
+        .call(
+            Method::GET,
+            &format!("/v1/sessions/{}", lost["session_id"].as_str().unwrap()),
+            Some(&ana),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    assert_eq!((why["status"].as_str(), why["end_reason"].as_str()), (Some("ended"), Some("agent_lost")));
+    assert_eq!(
+        app.count("select count(*) from jobs where kind = 'review_session' and done_at is null").await,
+        1,
+        "its review is queued like any other's"
+    );
+
+    // A device with the room's token is told not to join the empty room.
+    let (status, over) = app.call(Method::GET, "/ota/session/check", Some(&token), None).await;
+    assert_eq!((status, over["error"]["code"].as_str()), (StatusCode::GONE, Some("gone")));
+    // And the child starts another at once: the lost one held no place and
+    // was not the family's session of the day.
+    let (status, again) = start_child_session(&app, &ana, &mateo).await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]

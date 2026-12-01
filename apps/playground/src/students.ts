@@ -410,6 +410,7 @@ export const END_REASONS = [
   "not_working",
   "provider_error",
   "error",
+  "agent_lost",
 ] as const;
 export type EndReason = (typeof END_REASONS)[number];
 

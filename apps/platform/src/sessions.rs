@@ -1078,7 +1078,9 @@ async fn watch(state: &AppState, session: &Session) -> ApiResult<()> {
     Ok(())
 }
 
-pub const END_REASONS: [&str; 8] = [
+/// How a session can end. `agent_lost` is the worker's: a tutor gone from its
+/// room without a word (`jobs::close_lost_agents`).
+pub const END_REASONS: [&str; 9] = [
     "child_ended",
     "idle",
     "budget_reached",
@@ -1087,6 +1089,7 @@ pub const END_REASONS: [&str; 8] = [
     "not_working",
     "error",
     "provider_error",
+    "agent_lost",
 ];
 
 /// Turns in a row in which the student is plainly not working before the
