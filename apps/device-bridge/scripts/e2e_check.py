@@ -37,10 +37,17 @@ ANSWER_SECONDS = 60.0
 QUIET_SECONDS = 2.5
 
 
+# What the devices' Worker adds, when the platform and the bridge ask for it:
+# the same value is in the server's env file.
+EDGE_SECRET = os.environ.get("AULE_DEVICE_EDGE_SECRET", "").strip() or None
+
+
 def call(url: str, body: dict[str, Any], token: str | None = None) -> tuple[int, dict[str, Any]]:
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if EDGE_SECRET and "/ota/" in url:
+        headers["X-Edge-Secret"] = EDGE_SECRET
     request = Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
         with urlopen(request, timeout=20) as answer:
@@ -80,7 +87,7 @@ def end_session(platform: str, session_id: str) -> int:
 
 
 async def converse(bridge: str, token: str, speech: bytes, report: dict[str, Any]) -> None:
-    device = FakeDevice(bridge, token)
+    device = FakeDevice(bridge, token, edge_secret=EDGE_SECRET)
     try:
         hello = await device.open()
         report["hello"] = hello.get("audio_params")

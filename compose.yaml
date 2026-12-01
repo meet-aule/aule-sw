@@ -1,6 +1,6 @@
 # Aule's server, next to a LiveKit server you already run: the platform
 # and its worker, their database, a local embedding model, the voice tutor,
-# the playground and the team's console. Settings come from one env file (see
+# the playground, the team's console and the device bridge. Settings come from one env file (see
 # .env.example):
 #
 #   AULE_ENV_FILE=/etc/aule/aule.env docker compose up -d --build
@@ -20,6 +20,8 @@
 #                                        reads: its Worker's secret (ADMIN_EDGE_SECRET)
 #   AULE_BILLING_ENV_FILE                payment credentials, read only by platform and worker
 #   AULE_MOBILE_ORIGIN_ENV_FILE          mobile Worker credential, read only by the playground
+#   AULE_DEVICE_BRIDGE_ENV_FILE          the device bridge's own env file, the only one it reads:
+#                                        the devices' Worker's secret (AULE_DEVICE_EDGE_SECRET)
 #
 # The services of this repository use the host network (Linux) and listen on
 # loopback only: put your reverse proxy in front of the playground and the
@@ -168,6 +170,38 @@ services:
       test:
         - CMD-SHELL
         - wget -qO /dev/null "http://127.0.0.1:$${ADMIN_PORT:-8092}/healthz"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Joins an Aule device to its session's LiveKit room (apps/device-bridge), at
+  # device.meetaule.com through its Worker and the tunnel. It reads none of the
+  # shared settings: it must hold no LiveKit key, and refuses to start with one.
+  # Its address is fixed here, on loopback: the tunnel's connector reaches it there
+  # and nothing else needs to. Restarting it ends the devices' sessions in progress.
+  device-bridge:
+    <<: *service
+    build:
+      context: .
+      dockerfile: apps/device-bridge/Dockerfile
+      args:
+        AULE_COMMIT: ${AULE_COMMIT:-unknown}
+    env_file:
+      - path: ${AULE_DEVICE_BRIDGE_ENV_FILE:-.env.device-bridge}
+        required: false
+    environment:
+      AULE_BRIDGE_ADDR: 127.0.0.1:8095
+      LIVEKIT_URL: ws://127.0.0.1:7880
+    # The LiveKit SDK's native part and one room for each device connected.
+    mem_limit: 512m
+    # A device's voice passes through it: as the agent, it comes first.
+    cpu_shares: 2048
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8095/healthz", timeout=4)
       interval: 30s
       timeout: 5s
       retries: 3

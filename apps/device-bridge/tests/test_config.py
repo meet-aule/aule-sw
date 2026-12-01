@@ -9,6 +9,7 @@ def test_defaults_listen_on_loopback_and_join_the_local_livekit():
     assert settings.livekit_url == "ws://127.0.0.1:7880"
     assert settings.max_connections == 20
     assert settings.commit == "unknown"
+    assert settings.edge_secret is None
     assert Settings.from_env({"AULE_COMMIT": "0123456789ABcdef"}).commit == "0123456789ab"
     assert Settings.from_env({"AULE_COMMIT": "main; rm"}).commit == "unknown"
 
@@ -32,3 +33,11 @@ def test_the_bridge_refuses_to_start_with_a_livekit_key(name):
 def test_a_bad_setting_is_named(name, value):
     with pytest.raises(ConfigError, match=name):
         Settings.from_env({name: value})
+
+
+def test_the_edge_secret_is_long_and_plain():
+    assert Settings.from_env({"AULE_DEVICE_EDGE_SECRET": " " + "ed" * 32}).edge_secret == "ed" * 32
+    assert Settings.from_env({"AULE_DEVICE_EDGE_SECRET": ""}).edge_secret is None
+    for secret in ("x" * 31, "x" * 16 + " " + "x" * 16, "x" * 32 + "\u00e9"):
+        with pytest.raises(ConfigError, match="AULE_DEVICE_EDGE_SECRET"):
+            Settings.from_env({"AULE_DEVICE_EDGE_SECRET": secret})

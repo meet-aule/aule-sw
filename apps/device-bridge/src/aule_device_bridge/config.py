@@ -4,6 +4,8 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+MIN_SECRET_LENGTH = 32
+
 
 class ConfigError(Exception):
     pass
@@ -17,6 +19,9 @@ class Settings:
     # device's own room token, so it can do there what the device may and no more.
     livekit_url: str
     max_connections: int
+    # What the devices' Worker adds to every request it forwards (X-Edge-Secret).
+    # Set, a device's socket is refused without it; None asks nothing.
+    edge_secret: str | None = None
     # The commit the image was built from (RELEASING.md), or "unknown".
     commit: str = "unknown"
 
@@ -39,6 +44,16 @@ class Settings:
         most = env.get("AULE_BRIDGE_MAX_CONNECTIONS", "20")
         if not most.isdigit() or not 1 <= int(most) <= 1000:
             problems.append("AULE_BRIDGE_MAX_CONNECTIONS must be a whole number from 1 to 1000")
+        # The platform's same setting and rule (apps/platform/src/config.rs).
+        edge_secret = env.get("AULE_DEVICE_EDGE_SECRET", "").strip() or None
+        if edge_secret is not None and (
+            len(edge_secret) < MIN_SECRET_LENGTH
+            or not all(33 <= ord(c) <= 126 for c in edge_secret)
+        ):
+            problems.append(
+                f"AULE_DEVICE_EDGE_SECRET must have at least {MIN_SECRET_LENGTH} printable"
+                " characters and no spaces"
+            )
         if problems:
             raise ConfigError("; ".join(problems))
         return cls(
@@ -46,6 +61,7 @@ class Settings:
             port=int(port),
             livekit_url=livekit_url,
             max_connections=int(most),
+            edge_secret=edge_secret,
             commit=_commit(env.get("AULE_COMMIT", "")),
         )
 

@@ -194,7 +194,7 @@ host=$(hostname)
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco, respaldo cada 6 horas, su restauración semanal y que el servidor de casa descargue los respaldos cada noche. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
+  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, puente de dispositivos (en el servidor y en device.meetaule.com), túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco, respaldo cada 6 horas, su restauración semanal y que el servidor de casa descargue los respaldos cada noche. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
   exit $?
 fi
 
@@ -205,6 +205,8 @@ check "consola pública (admin.meetaule.com)" http https://admin.meetaule.com/he
 check "tutor (agente de voz)" http http://127.0.0.1:8081/
 check "modelo del tutor (Anthropic: crédito o clave)" model_ok
 check "LiveKit (audio)" http http://127.0.0.1:7880/
+check "puente de dispositivos" healthy aule-sw-device-bridge-1
+check "dispositivos públicos (device.meetaule.com)" http https://device.meetaule.com/healthz
 check "túnel de Cloudflare (entrada pública)" tunnel_ok "$TUNNEL"
 if docker inspect "$TUNNEL_SPARE" >/dev/null 2>&1; then check "túnel de Cloudflare (segundo conector)" tunnel_ok "$TUNNEL_SPARE"; fi
 check "base de datos" healthy aule-sw-postgres-1
@@ -233,6 +235,14 @@ if [[ " ${failing[*]} " == *"túnel de Cloudflare"* ]]; then
 docker ps --all --filter name=tunnel
 docker logs --since 15m --tail 80 $TUNNEL
 docker logs --since 15m --tail 80 $TUNNEL_SPARE
+
+$help"
+fi
+if [[ " ${failing[*]} " == *"dispositivos"* ]]; then
+  help="Los dispositivos Aule entran por device.meetaule.com: su Worker lleva sus rutas a la plataforma y su voz al puente de dispositivos, por el túnel. Si falla solo «dispositivos públicos», el puente responde en el servidor: revisa el Worker aule-device y el túnel (infra/edge/README.md, «Devices»). Ningún dispositivo puede empezar una sesión mientras dure.
+docker ps --all --filter name=device-bridge
+docker logs --since 15m --tail 80 aule-sw-device-bridge-1
+curl -sS --max-time 5 http://127.0.0.1:8095/healthz
 
 $help"
 fi

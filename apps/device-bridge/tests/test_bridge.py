@@ -9,6 +9,7 @@ import json
 import logging
 
 import pytest
+from conftest import EDGE_SECRET
 from stub_agent import HEARD_WORDS, VISUAL, StubAgent, rms, tone
 from websockets.exceptions import InvalidStatus
 
@@ -195,3 +196,37 @@ async def test_health_answers_with_the_version(bridge):
     url = bridge.url.replace("ws://", "http://").replace("/v1/", "/healthz")
     body = await asyncio.to_thread(lambda: json.loads(urlopen(url, timeout=5).read()))
     assert body["ok"] is True and body["version"] and body["commit"] == "unknown"
+
+
+@pytest.mark.parametrize("given", [None, "wrong", EDGE_SECRET[1:], EDGE_SECRET + "x"])
+async def test_a_bridge_told_the_edge_secret_refuses_a_socket_without_it(
+    guarded_bridge, livekit, room, given
+):
+    from websockets.asyncio.client import connect
+
+    headers = {"Authorization": f"Bearer {livekit.token(room, 'child-device')}"}
+    if given is not None:
+        headers["X-Edge-Secret"] = given
+    with pytest.raises(InvalidStatus) as refused:
+        await connect(guarded_bridge.url, additional_headers=headers)
+    # The same answer as an address that is not there.
+    assert refused.value.response.status_code == 404
+
+
+async def test_a_bridge_told_the_edge_secret_takes_the_workers_requests(
+    guarded_bridge, livekit, room
+):
+    from urllib.request import urlopen
+
+    device = FakeDevice(
+        guarded_bridge.url, livekit.token(room, "child-device"), edge_secret=EDGE_SECRET
+    )
+    try:
+        hello = await device.open()
+        assert hello["audio_params"]["sample_rate"] == 24000
+    finally:
+        await device.close()
+    # Its health answers this machine's own check, which has no secret.
+    url = guarded_bridge.url.replace("ws://", "http://").replace("/v1/", "/healthz")
+    body = await asyncio.to_thread(lambda: json.loads(urlopen(url, timeout=5).read()))
+    assert body["ok"] is True

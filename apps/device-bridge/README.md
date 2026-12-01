@@ -63,7 +63,10 @@ system's libopus (`libopus0` on Debian, `opus` in Homebrew).
 | `AULE_BRIDGE_ADDR` | `127.0.0.1:8095` | Where devices connect: path `/v1/`; `GET /healthz` answers the version |
 | `LIVEKIT_URL` | `ws://127.0.0.1:7880` | LiveKit as this machine reaches it |
 | `AULE_BRIDGE_MAX_CONNECTIONS` | `20` | Devices at once; more get 503 |
+| `AULE_DEVICE_EDGE_SECRET` | unset | The secret the devices' Worker adds as `X-Edge-Secret`; set, a socket without it gets 404 (`/healthz` does not need it). At least 32 printable characters |
 | `AULE_COMMIT` | `unknown` | Set by the image build |
+
+In production the compose file fixes `AULE_BRIDGE_ADDR` to `127.0.0.1:8095` and `LIVEKIT_URL` to `ws://127.0.0.1:7880`, and gives the bridge its own env file with only `AULE_DEVICE_EDGE_SECRET` (`infra/server/README.md`, «Device bridge»). Devices reach it at `wss://device.meetaule.com/v1/` through the devices' Worker (`infra/edge/README.md`, «Devices»).
 
 ## Run and test
 
@@ -90,7 +93,10 @@ cuartos», Piper's open es_MX voice raised to a child's pitch). Without
 
 A fake device talks to the real tutor through the bridge, with the test child.
 It needs no board and changes nothing deployed: the bridge runs as a
-throwaway container on loopback. On the server, from a checkout of the branch
+throwaway container on loopback. Once the bridge runs in compose, port 8095 is taken: skip
+the throwaway container and run only the check, against the running bridge. The
+check sends `AULE_DEVICE_EDGE_SECRET` from the env file as the devices' Worker
+would, to the platform's `/ota/session` and to the bridge. On the server, from a checkout of the branch
 (not the deployed copy):
 
 ```bash

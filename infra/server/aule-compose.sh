@@ -16,6 +16,12 @@ fi
 if [ -r /etc/aule/admin.env ]; then
   export AULE_ADMIN_ENV_FILE=/etc/aule/admin.env AULE_ADMIN_HOST=0.0.0.0
 fi
+# The device bridge reads only its own env file: the devices' Worker's secret
+# (AULE_DEVICE_EDGE_SECRET), the same value as in aule.env. Never aule.env, which holds the LiveKit
+# key the bridge refuses to start with. Until the file is there the bridge asks devices for no secret.
+if [ -r /etc/aule/device-bridge.env ]; then
+  export AULE_DEVICE_BRIDGE_ENV_FILE=/etc/aule/device-bridge.env
+fi
 # The commit the images are built from, which they report (RELEASING.md). The
 # checkout can belong to another user than the one running this, and git then
 # refuses to read it unless it is named safe; a setting given here counts.

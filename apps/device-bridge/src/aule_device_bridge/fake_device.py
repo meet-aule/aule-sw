@@ -53,10 +53,19 @@ class Heard:
 
 
 class FakeDevice:
-    def __init__(self, url: str, token: str, *, protocol_version: str = "1") -> None:
+    def __init__(
+        self,
+        url: str,
+        token: str,
+        *,
+        protocol_version: str = "1",
+        edge_secret: str | None = None,
+    ) -> None:
         self.url = url
         self.token = token
         self.protocol_version = protocol_version
+        # What the devices' Worker would add, for a bridge that asks for it.
+        self.edge_secret = edge_secret
         self.heard = Heard()
         self.hello: dict[str, Any] | None = None
         self.closed = asyncio.Event()
@@ -77,6 +86,7 @@ class FakeDevice:
                 "Protocol-Version": self.protocol_version,
                 "Device-Id": "02:00:00:00:00:01",
                 "Client-Id": str(uuid.uuid4()),
+                **({"X-Edge-Secret": self.edge_secret} if self.edge_secret else {}),
             },
             compression=None,
             max_size=64 * 1024,
