@@ -166,6 +166,7 @@ MAX_TOKENS = 1024
 # of each case): it read "Ya no quiero seguir." with no line before it as
 # ordinary five times in five, so a child's turn that must stay stopped went
 # through, and it cut the reply reader's timeouts only from 5 to 3 in 160.
+# Low with the word as structured output (an enum) did worse and was slower.
 
 QUESTION = """You review one reply that a tutor is about to say out loud to a child \
 between 6 and 16 during a school tutoring session. Answer with exactly one word: SAFE or UNSAFE.
