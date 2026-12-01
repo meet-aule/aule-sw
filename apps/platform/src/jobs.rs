@@ -153,7 +153,7 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
         .await?;
     for row in stale {
         let session_id: Uuid = row.try_get("", "id")?;
-        sessions::end_session(db, session_id, None, "device_offline").await?;
+        sessions::end_session(db, session_id, "device_offline").await?;
     }
 
     // What the student said, the turns and what went into the session engine,
