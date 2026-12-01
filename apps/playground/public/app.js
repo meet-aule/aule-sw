@@ -2349,6 +2349,14 @@ function wellDone(t) {
   );
 }
 
+// A question that found the level, answered right: two of the same three notes,
+// shorter and at half the level, so a solved exercise still sounds bigger.
+function noted(t) {
+  [A5, E6].forEach((hz, i) =>
+    synth(t + i * 0.07, hz, 0.1, { wave: "triangle", loud: 0.06, spread: 4, open: 4000, close: 1500, q: 1 }),
+  );
+}
+
 /** Plays `tune` now; true once it is on its way, false where there is no audio to play it. */
 function play(tune) {
   if (!sounds) return false;
@@ -2371,12 +2379,13 @@ function play(tune) {
  * keep it for later. And never into the microphone: while the talk button is
  * held the sound is left out, so it is not sent as the child's voice; an open
  * microphone has the browser's echo cancellation, as it has for Aule's voice.
+ * A light one, a question that found the level, plays the softer `noted`.
  * Each one played is counted on the stage (data-right-sounds) while the
  * session shows, for a test page to read without hearing it.
  */
-function soundRight() {
+function soundRight(light = false) {
   if (sounds?.state !== "running" || !room?.canPlaybackAudio || connectionLost || talking || closingTurn) return;
-  if (!play(wellDone)) return;
+  if (!(light ? play(noted) : play(wellDone))) return;
   const stage = $("stage");
   stage.dataset.rightSounds = String(Number(stage.dataset.rightSounds ?? 0) + 1);
 }

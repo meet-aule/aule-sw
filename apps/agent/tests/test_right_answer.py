@@ -79,6 +79,8 @@ def test_the_message_follows_the_contract_and_is_an_id_and_nothing_else():
     first, second = right_answer.message(), right_answer.message()
 
     assert list(VALID.iter_errors(first)) == [] and list(first) == ["id"]
+    light = right_answer.message(light=True)
+    assert list(VALID.iter_errors(light)) == [] and light["light"] is True
     assert first["id"] != second["id"], "unique to the answer"
     assert right_answer.TOPIC == "aule.right_answer"
     # The examples the screens are tested with are what the agent sends.
@@ -97,7 +99,7 @@ def test_the_message_follows_the_contract_and_is_an_id_and_nothing_else():
     [
         ({"verdict": "correct", "probe": False, "closed": True, "say": "Correct. Say so."}, True),
         # A question that finds the level, answered right, is praised and told.
-        ({"verdict": "correct", "probe": True, "closed": True, "say": "It was right: say so."}, True),
+        ({"verdict": "correct", "probe": True, "closed": True, "say": "Right: say so."}, True),
         ({"verdict": "wrong_form", "probe": False, "closed": False, "say": "Right amount."}, False),
         ({"verdict": "incorrect", "probe": False, "closed": False, "say": "Not yet."}, False),
         ({"verdict": "dont_know", "probe": False, "closed": False, "say": "A hint."}, False),
@@ -509,7 +511,7 @@ def test_the_worker_tells_the_room_of_a_question_that_finds_the_level_answered_r
     right = run.results[2]
     assert [said for _, said, _ in right.checks] == [RIGHT.words]
     ((at, message),) = told(run.world)
-    assert list(VALID.iter_errors(message)) == []
+    assert list(VALID.iter_errors(message)) == [] and message["light"] is True, "a softer mark"
     assert right.played and at < min(segment.started_at for segment in right.played)
 
 

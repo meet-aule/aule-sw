@@ -10,8 +10,9 @@
 // Only "right" exists: nothing arrives for a wrong answer, a hint or an answer
 // nothing could check, nor for the engine's screening and practice exam, which
 // say nothing of right or wrong. The tutor's own question to find the level,
-// answered right, is told: a child who solved every one heard nothing. The tutor decides that, not the page: the page plays for
-// what it is told and for nothing else, never for the tutor's words or for a
+// answered right, is told as `light`, and the page marks it more softly: a
+// child who solved every one heard nothing. The tutor decides that, not the
+// page: the page plays for what it is told and for nothing else, never for the tutor's words or for a
 // card that moved on. The message is an id and nothing of what was said.
 
 export const TOPIC = "aule.right_answer";
@@ -21,16 +22,18 @@ const ID = /^[A-Za-z0-9_-]{8,64}$/;
 // The ids a session keeps, to tell an answer it was already told of.
 const KEPT = 256;
 
-/** The id of a message that follows the contract, or null: an id and nothing else. */
+/** The id of a message that follows the contract, or null: an id, and `light` only ever true. */
 export function rightAnswerOf(message) {
   if (!message || typeof message !== "object" || Array.isArray(message)) return null;
-  const { id, ...more } = message;
-  if (Object.keys(more).length || typeof id !== "string" || !ID.test(id)) return null;
+  const { id, light, ...more } = message;
+  if (Object.keys(more).length || (light !== undefined && light !== true)) return null;
+  if (typeof id !== "string" || !ID.test(id)) return null;
   return id;
 }
 
 /**
- * Has `told` called once for each answer the tutor says was found right, for
+ * Has `told` called once for each answer the tutor says was found right, with
+ * true for a light one (a question that found the level), for
  * as long as `room` lasts. Only the tutor's messages count (`isTutor`, by the
  * sender's identity, asked again once the message is read: the session may
  * have ended meanwhile), and an id this room already had does nothing. A
@@ -41,14 +44,17 @@ export function hearRightAnswers(room, isTutor, told) {
   room.registerTextStreamHandler(TOPIC, async (reader, participant) => {
     if (!isTutor(participant?.identity)) return;
     let id = null;
+    let light = false;
     try {
-      id = rightAnswerOf(JSON.parse(await reader.readAll()));
+      const message = JSON.parse(await reader.readAll());
+      id = rightAnswerOf(message);
+      light = message?.light === true;
     } catch {
       return;
     }
     if (!id || had.has(id) || !isTutor(participant.identity)) return;
     had.add(id);
     if (had.size > KEPT) had.delete(had.values().next().value);
-    told();
+    told(light);
   });
 }

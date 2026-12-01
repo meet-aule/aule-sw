@@ -177,8 +177,10 @@ class Platform:
         # until it is posed again. A call that failed leaves it as it was.
         self.exercise: OpenExercise | None = None
         # Whether the checker found the answer it judged last right
-        # (``Checker.right``).
+        # (``Checker.right``), and whether that was a question to find the
+        # level, which the screen marks more softly (``Checker.light``).
         self.right = False
+        self.light = False
 
     async def _http(
         self, method: str, path: str, body: dict[str, Any] | None, timeout: float
@@ -366,6 +368,7 @@ class Platform:
         # right counts too: the student hears it was right (2026-12-01).
         judged = answer or {}
         self.right = judged.get("verdict") == "correct"
+        self.light = self.right and judged.get("probe") is True
         if (answer or {}).get("closed") is True:
             self.exercise = None
         elif (answer or {}).get("next") == "worked_example" and self.exercise is not None:
