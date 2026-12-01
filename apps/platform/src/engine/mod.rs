@@ -743,7 +743,7 @@ fn lines_of(messages: Vec<Mensaje>, echoes: bool, out: &mut Vec<Line>) {
     for message in messages {
         out.push(Line {
             show: message.adjunto.as_ref().and_then(visuals::attachment),
-            reword: matches!(message.redaccion, Redaccion::Ia { .. }),
+            reword: matches!(message.redaccion, Redaccion::Ia),
             // What the engine asks with known answers: they are its own words.
             choices: choices(&message.opciones),
             say: message.texto,
