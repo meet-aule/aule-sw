@@ -1603,6 +1603,37 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_tutors_tokens_are_priced_by_the_model_its_session_names(pool: PgPool) {
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    // A million tokens in and out on Haiku: 0.10 + 0.50. A million in on a
+    // session that names no model, priced as the dearer one: 2.00.
+    for metrics in [
+        json!({ "input_tokens": 1_000_000, "output_tokens": 1_000_000, "llm_model": "claude-haiku-5-5" }),
+        json!({ "input_tokens": 1_000_000, "output_tokens": 0, "llm_model": "Not a model!" }),
+    ] {
+        let (_, token) = app.session(&child).await;
+        let end = json!({ "metrics": metrics });
+        let (status, _) = app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(end)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let kept: Vec<Value> = sqlx::query_scalar("select agent_metrics from sessions order by created_at")
+        .fetch_all(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept[0]["llm_model"], "claude-haiku-5-5");
+    assert!(kept[1].get("llm_model").is_none(), "only a model's name is kept: {}", kept[1]);
+
+    let (status, metrics) = app.admin(Method::GET, "/v1/metrics/daily?days=3", None).await;
+    assert_eq!(status, StatusCode::OK, "{metrics}");
+    let days = metrics["days"].as_array().unwrap();
+    let cost = days.iter().map(|day| &day["cost_usd"]).find(|cost| !cost.is_null()).expect("a priced day");
+    assert_eq!(cost["sessions"], 2);
+    assert_eq!(cost["tutor"], json!(2.6));
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_kept_transcript_expires_and_an_abandoned_session_is_closed(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
