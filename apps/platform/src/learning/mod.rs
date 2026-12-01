@@ -386,19 +386,9 @@ pub const MAX_CANDIDATES_PER_REASON: usize = 3;
 
 /// Lower case without accents, cut into words.
 fn words(text: &str) -> Vec<String> {
-    let plain: String = text
-        .to_lowercase()
-        .chars()
-        .map(|letter| match letter {
-            'á' | 'à' | 'ä' => 'a',
-            'é' | 'è' | 'ë' => 'e',
-            'í' | 'ì' | 'ï' => 'i',
-            'ó' | 'ò' | 'ö' => 'o',
-            'ú' | 'ù' | 'ü' => 'u',
-            other => other,
-        })
-        .collect();
-    plain
+    // The checker's lower case without accents; the signs it also rewrites
+    // separate words either way.
+    crate::exercise::plain(text)
         .split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(String::from)
