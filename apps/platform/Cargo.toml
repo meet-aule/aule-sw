@@ -45,7 +45,7 @@ sea-orm = { version = "2.0.4", default-features = false, features = ["sqlx-postg
 # The team console's passkeys. Pinned exactly: 0.6 fails the RustSec check
 # (rsa 0.10.0-rc through crypto-glue). No attestation: passkeys are made
 # with attestation "none". conditional-ui is the discoverable sign-in.
-webauthn-rs = { version = "=0.5.5", default-features = false, features = ["conditional-ui"] }
+webauthn-rs = { version = "=0.6.2", default-features = false, features = ["conditional-ui"] }
 
 [dev-dependencies]
 # Only the schema check and the migration command diff the entities against a
