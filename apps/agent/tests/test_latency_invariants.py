@@ -1330,8 +1330,10 @@ VERDICTS = {
     # in both languages no longer promises an exact interval before closing.
     # Changed on purpose: the two caring lines end on a free helpline the
     # child can call alone, and which lines are the caring ones is pinned.
+    # Changed on purpose: a line for a reply the tutor's model declined or left
+    # without a word ("declined"); no other line changed.
     "replies": (
-        "6bf934d08d5bb3db1b9bf60f7ac79a7ca291436d27e4e7a7ebbf0893ff9e5452",
+        "0097c0e044195da4d216f4483cf20d8dbd522f4f48c8add954daba685bd5c44f",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,

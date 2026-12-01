@@ -89,6 +89,13 @@ WARMING: contextvars.ContextVar[bool] = contextvars.ContextVar("aule_warming", d
 TOOL_STARTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar(
     "aule_tool_started", default=None
 )
+# Told, for the request being made, when the model declines it
+# (``stop_reason: "refusal"``), with the decline's category ("none" when it
+# names none). The plugin drops the stop reason, so whatever text came before
+# the decline would otherwise be said as a reply. Set like ``REQUEST``.
+DECLINED: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar(
+    "aule_declined", default=None
+)
 
 
 @dataclass
@@ -228,8 +235,10 @@ class PromptLayout:
         if not early:
             self._previous = kept
         stream = await self._client.messages.create(**sent)
-        tool_started = TOOL_STARTED.get()
-        return stream if tool_started is None else _ToolStartTap(stream, tool_started)
+        tool_started, declined = TOOL_STARTED.get(), DECLINED.get()
+        if tool_started is None and declined is None:
+            return stream
+        return _ToolStartTap(stream, tool_started, declined)
 
     async def _warm(self, request: dict[str, Any]) -> Any:
         """Writes the cache up to the system blocks, and nothing else: the
@@ -253,12 +262,19 @@ class PromptLayout:
 
 class _ToolStartTap:
     """The model's stream of events as the plugin reads it, telling
-    ``tool_started`` as soon as a tool call begins. Every event passes
-    through unchanged and in order."""
+    ``tool_started`` as soon as a tool call begins and ``declined`` when the
+    model declines the request. Every event passes through unchanged and in
+    order."""
 
-    def __init__(self, stream: Any, tool_started: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        stream: Any,
+        tool_started: Callable[[], None] | None,
+        declined: Callable[[str], None] | None = None,
+    ) -> None:
         self._stream = stream
         self._tool_started = tool_started
+        self._declined = declined
 
     async def __aenter__(self) -> "_ToolStartTap":
         await self._stream.__aenter__()
@@ -273,7 +289,14 @@ class _ToolStartTap:
     async def __anext__(self) -> Any:
         event = await self._stream.__anext__()
         if event.type == "content_block_start" and event.content_block.type == "tool_use":
-            self._tool_started()
+            if self._tool_started is not None:
+                self._tool_started()
+        elif event.type == "message_delta" and self._declined is not None:
+            delta = event.delta
+            if getattr(delta, "stop_reason", None) == "refusal":
+                details = getattr(delta, "stop_details", None)
+                category = getattr(details, "category", None)
+                self._declined(category if isinstance(category, str) and category else "none")
         return event
 
     async def close(self) -> None:

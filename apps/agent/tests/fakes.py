@@ -227,6 +227,10 @@ class TurnPlan:
     preamble: str = ""
     # Tools called in further steps of the same turn, before the reply.
     more_tools: tuple[str, ...] = ()
+    # The model declines the reply's step, after writing ``reply`` (or nothing),
+    # as its safety classifiers do: ``stop_reason: "refusal"``, with this
+    # category.
+    declined: str | None = None
 
 
 class World:
@@ -1204,16 +1208,24 @@ class FakeAnthropic:
         speed = world.rng.uniform(*world.delays.tokens_per_second) / world.delays.scale
         return _Stream(self._events(kwargs, call, first, speed, keys), call)
 
-    def _step(self, kwargs: dict[str, Any]) -> list[tuple[str, str, str]]:
-        """What the model writes in this step: ("text", words, "") and
-        ("tool_use", name, arguments) blocks."""
+    def _plan(self, kwargs: dict[str, Any]) -> tuple[TurnPlan, int]:
         said, answered = _last_user(kwargs)
         plan = next(
             (plan for words, plan in self._world.plans.items() if words and words in said),
             None,
         )
-        if plan is None:
-            plan = TurnPlan(reply="Muy bien, sigamos con el siguiente.")
+        return plan or TurnPlan(reply="Muy bien, sigamos con el siguiente."), answered
+
+    def _declined(self, kwargs: dict[str, Any]) -> str | None:
+        """The category of this step's decline, when the plan declines the reply's step."""
+        plan, answered = self._plan(kwargs)
+        tools = ((plan.tool,) if plan.tool else ()) + plan.more_tools
+        return plan.declined if answered >= len(tools) else None
+
+    def _step(self, kwargs: dict[str, Any]) -> list[tuple[str, str, str]]:
+        """What the model writes in this step: ("text", words, "") and
+        ("tool_use", name, arguments) blocks."""
+        plan, answered = self._plan(kwargs)
         tools = ((plan.tool,) if plan.tool else ()) + plan.more_tools
         if answered >= len(tools):
             return [("text", plan.reply_after_tool or plan.reply, "")]
@@ -1317,9 +1329,20 @@ class FakeAnthropic:
                             delta=wire.InputJSONDelta(type="input_json_delta", partial_json=piece),
                         )
                 yield wire.RawContentBlockStopEvent(type="content_block_stop", index=index)
+            declined = self._declined(kwargs)
             yield wire.RawMessageDeltaEvent(
                 type="message_delta",
-                delta={"stop_reason": "end_turn", "stop_sequence": None},
+                delta={"stop_reason": "end_turn", "stop_sequence": None}
+                if declined is None
+                else {
+                    "stop_reason": "refusal",
+                    "stop_sequence": None,
+                    "stop_details": {
+                        "type": "refusal",
+                        "category": declined,
+                        "explanation": "Synthetic decline.",
+                    },
+                },
                 usage=wire.MessageDeltaUsage(output_tokens=tokens),
             )
             yield wire.RawMessageStopEvent(type="message_stop")

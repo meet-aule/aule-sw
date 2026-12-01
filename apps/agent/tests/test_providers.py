@@ -22,6 +22,7 @@ from aule_agent.config import STT_KEYS, Settings
 from aule_agent.prompts import response_language
 from aule_agent.providers import (
     ASSEMBLYAI_STT_MODEL,
+    DECLINED,
     EARLY,
     REQUEST,
     TOOL_STARTED,
@@ -581,6 +582,27 @@ async def test_a_reply_without_a_tool_tells_nothing_and_nothing_else_changes(wor
     assert reply and told == ["began"]
     # The events reach the plugin unchanged: it hands over the same chunks.
     assert kept(tapped) == kept(plain) and kept(tapped)[-1][1][0][0] == "show"
+
+
+async def test_the_client_tells_a_decline_with_its_category_and_the_text_still_reaches_the_plugin(
+    world,
+):
+    world.plans["cuéntame"] = TurnPlan(reply="Eso no", declined="general_harms")
+    world.plans["dime"] = TurnPlan(reply="", declined=None)
+    model = build_llm(Settings.from_env(ENV))
+    told: list[str] = []
+    token = DECLINED.set(told.append)
+    try:
+        declined = await written(model, "cuéntame algo")
+        answered = await written(model, "dime algo")
+    finally:
+        DECLINED.reset(token)
+
+    # Only the declined request is told, with its category: the plugin drops
+    # the stop reason, and what came before the decline still reaches it.
+    assert told == ["general_harms"]
+    assert "".join(text or "" for text, _ in kept(declined)) == "Eso no"
+    assert kept(answered) is not None
 
 
 # --- The hearing -----------------------------------------------------------
