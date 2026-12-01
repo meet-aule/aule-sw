@@ -122,6 +122,7 @@ const OWN_SCRIPTS = new Set([
   "/board-print.js",
   "/choices.js",
   "/right-answer.js",
+  "/tutor-gone.js",
   "/cuy.js",
   "/pixels.js",
 ]);

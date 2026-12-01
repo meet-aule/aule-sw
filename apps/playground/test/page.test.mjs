@@ -145,11 +145,13 @@ test("the page's own modules import each other without a cycle, as the plan draw
   assert.deepEqual(graph["board-scene.js"], []);
   assert.deepEqual([...graph["visuals.js"]].sort(), ["board-scene.js", "choices.js", "i18n.js"]);
   assert.deepEqual(graph["board-rpc.js"], []);
-  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board-rpc.js", "board-scene.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "lobby-entry.js", "pixels.js", "right-answer.js", "screens.js", "session-messages.js", "visuals.js"]);
+  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board-rpc.js", "board-scene.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "lobby-entry.js", "pixels.js", "right-answer.js", "screens.js", "session-messages.js", "tutor-gone.js", "visuals.js"]);
   // The answers to tap are drawn from what the tutor sent, with the words they are handed.
   assert.deepEqual(graph["choices.js"], []);
   // The tutor's message that an answer was found right is read on its own.
   assert.deepEqual(graph["right-answer.js"], []);
+  // Whether the tutor left for good is the platform's word, asked for by the page.
+  assert.deepEqual(graph["tutor-gone.js"], []);
   // And none, followed through, comes back to itself.
   const visiting = new Set();
   const done = new Set();

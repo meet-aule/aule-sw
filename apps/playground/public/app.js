@@ -16,6 +16,7 @@ import { changedDiagramParts, perimeterWidths } from "./board-scene.js";
 import { BOARD_RPC, registerBoard } from "./board-rpc.js";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.js";
 import { hearRightAnswers } from "./right-answer.js";
+import { TutorGone } from "./tutor-gone.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
@@ -158,6 +159,25 @@ const lobbyEntry = new LobbyEntry();
 // The language a session's words are in: the student's, when the page has
 // words in it, else Spanish, the page's own.
 const sessionLanguage = () => languageOf(sessionRequest()?.language);
+// The tutor left the room while the session shows: the page asks the platform
+// until it comes back or the session is closed (tutor-gone.js). Only the
+// platform's word ends the page, so a tutor that drops for a moment does not.
+const tutorGone = new TutorGone({
+  ask: async () => {
+    const id = sessionId;
+    if (!id) return null;
+    const response = await fetch("api/session/recovery");
+    if (!response.ok) return null;
+    const answer = await response.json();
+    // Another session is this sign-in's now, or this one ended for this page already.
+    return answer.session_id === id && sessionId === id ? answer : null;
+  },
+  ended: (answer) => {
+    if (!room || answer.session_id !== sessionId) return;
+    const language = answer.language ?? sessionRequest()?.language;
+    leave(endedMessage(answer.end_reason, language), recoveryText("ended", language), endedOptions(answer.end_reason, language));
+  },
+});
 // The words for how a session ends or goes on, in that language unless another is given.
 const recoveryText = (key, language = sessionLanguage()) => recoveryMessage(key, language);
 
@@ -285,7 +305,7 @@ async function explainClose(id, connectionLost) {
       if (answer.end_reason) {
         // In the session's language as the platform kept it: the title and the line alike.
         const language = answer.language ?? sessionRequest()?.language;
-        return tellEnded(recoveryText("ended", language), endedMessage(answer.end_reason, language), { language });
+        return tellEnded(recoveryText("ended", language), endedMessage(answer.end_reason, language), endedOptions(answer.end_reason, language));
       }
     } catch { break; }
   }
@@ -795,8 +815,12 @@ async function showStep(id, given) {
   const step = given ?? (await engineCall("api/step", id));
   if (id !== sessionId || asked < stepShown) return;
   stepShown = asked;
-  // Not the engine's session, or it is over: nothing more to follow.
-  if (!step) return stopSteps();
+  // Not the engine's session, or it is over: nothing more to follow, and the
+  // platform is asked whether the session ended (the tutor that would have said so may be gone).
+  if (!step) {
+    stopSteps();
+    return tutorGone.check();
+  }
 
   showRoute(step.route ?? []);
   showCard(step.card ?? null);
@@ -1291,6 +1315,7 @@ function displayVisual(visual) {
 function watchTutor(participant) {
   if (participant.kind !== ParticipantKind.AGENT) return;
   clearTimeout(tutorTimer);
+  tutorGone.back();
   tutorIdentity = participant.identity;
   if (participant.attributes[BOARD_RPC] === "1") progressiveBoard?.enable();
   if (!tutorCame) tutorArrived();
@@ -1339,7 +1364,26 @@ async function showConnection(lost) {
     (participant) => participant.kind === ParticipantKind.AGENT,
   );
   if (tutor) watchTutor(tutor);
+  else if (tutorCame) tutorLeft();
   else setTutorState("left");
+}
+
+// The tutor is not in the room: its tile says so, and the page asks the
+// platform until it comes back or the session is closed.
+function tutorLeft() {
+  setTutorState("left");
+  tutorGone.left();
+}
+
+// Someone left the session's room. A tutor that left while another is in the
+// room (one that came back before this one's departure was seen) is served by
+// that other one.
+function tutorDeparted(connectedRoom, participant) {
+  if (participant.kind !== ParticipantKind.AGENT) return;
+  const remaining = [...connectedRoom.remoteParticipants.values()]
+    .find((other) => other.kind === ParticipantKind.AGENT && other.identity !== participant.identity);
+  if (remaining) watchTutor(remaining);
+  else tutorLeft();
 }
 
 // Open only when the tutor is there and turns end by themselves; with a talk
@@ -1839,9 +1883,7 @@ async function join(session, signal, { resumed = false } = {}) {
     })
     .on(RoomEvent.ParticipantConnected, inRoom(watchTutor))
     .on(RoomEvent.ParticipantAttributesChanged, inRoom((_changed, participant) => watchTutor(participant)))
-    .on(RoomEvent.ParticipantDisconnected, inRoom((participant) => {
-      if (participant.kind === ParticipantKind.AGENT) setTutorState("left");
-    }))
+    .on(RoomEvent.ParticipantDisconnected, inRoom((participant) => tutorDeparted(connectedRoom, participant)))
     .on(RoomEvent.TrackSubscribed, inRoom((track, _publication, participant) => {
       if (track.kind !== Track.Kind.Audio) return;
       $("audio").append(track.attach());
@@ -2355,6 +2397,7 @@ function teardown({ quiet = false } = {}) {
   if (!quiet) play(goodbye);
   clearInterval(clock);
   clearTimeout(tutorTimer);
+  tutorGone.stop();
   stopSteps();
   delete $("stage").dataset.rightSounds;
   stopTalkMeter();
@@ -2428,9 +2471,9 @@ function forgetWords() {
 }
 
 /** A session that ended: the end screen says how, in place of the session. */
-function leave(line, title = recoveryText("ended")) {
+function leave(line, title = recoveryText("ended"), options) {
   if (!teardown()) return;
-  tellEnded(title, line);
+  tellEnded(title, line, options);
   // The session is over: Back steps neither into it nor into the lobby before it.
   go("session-end", { replace: true, fresh: true });
 }
@@ -2457,18 +2500,29 @@ need("ended", () => ended !== null);
  * the session can still go on. One that can offers «Seguir con la sesión»,
  * which leads to A05 and its web-only state; «Volver» then becomes the link.
  */
-function tellEnded(title, line, { resumable = false, language = sessionLanguage() } = {}) {
-  ended = { resumable };
+function tellEnded(title, line, { resumable = false, restart = false, language = sessionLanguage() } = {}) {
+  ended = { resumable, restart };
+  const onward = resumable || restart;
   write($("ended-title"), title, language);
   write($("ended-text"), line, language);
-  write($("ended-resume"), recoveryText("resume", language), language);
-  $("ended-resume").hidden = !resumable;
-  $("ended-back").hidden = !resumable;
-  $("ended-spacer").hidden = resumable;
-  $("ended-home").hidden = resumable;
+  write($("ended-resume"), recoveryText(resumable ? "resume" : "restart", language), language);
+  $("ended-resume").hidden = !onward;
+  $("ended-back").hidden = !onward;
+  $("ended-spacer").hidden = onward;
+  $("ended-home").hidden = onward;
 }
 
-// The student is still chosen, so A05 asks again whether the session is open.
+// Reasons whose words say another session can start at once: the end screen
+// then offers «Empezar otra sesión», which leads to A05 for the same student.
+const RESTARTS = new Set(["agent_lost"]);
+
+/** How the end screen shows a session the platform ended for `reason`. */
+function endedOptions(reason, language) {
+  return { language, restart: RESTARTS.has(reason) };
+}
+
+// The student is still chosen, so A05 asks again whether the session is open:
+// it offers to carry on with one cut but open, and to start one that ended.
 $("ended-resume").addEventListener("click", () => go("a05"));
 
 // Back at the family's students, or signed out, the end screen has nothing to
@@ -2696,7 +2750,7 @@ async function resumeSession(signal) {
   if (!session.token) {
     showRecoverable(null);
     const language = session.language ?? sessionRequest()?.language;
-    tellEnded(recoveryText("ended", language), endedMessage(session.end_reason, language), { language });
+    tellEnded(recoveryText("ended", language), endedMessage(session.end_reason, language), endedOptions(session.end_reason, language));
     return go("session-end", { replace: true, fresh: true });
   }
   stopPreview();
