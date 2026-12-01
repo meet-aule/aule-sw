@@ -29,6 +29,7 @@ from livekit.plugins import silero
 from . import board, choices, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
+from .photos import Photos
 from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatched
 from .events import contracts_dir
 from .homework import HomeworkReader
@@ -109,6 +110,9 @@ COMMIT_TRANSCRIPT_TIMEOUT_SECONDS = 0.8
 # which runs beside the job's other shutdown callbacks and reports the
 # requests it stops.
 LAST_EVENTS_SECONDS = 3.0
+# How long a photo the student chose may take to finish arriving once the
+# screen asks the tutor to look at it (contracts/photo).
+FRESH_PHOTO_SECONDS = 2.0
 
 
 class Hearing(Protocol):
@@ -475,6 +479,7 @@ async def entrypoint(ctx: JobContext) -> None:
         return
     gates, context = admitted
     camera = Camera(ctx.room)
+    photos = Photos(ctx.room)
 
     async def show(visual: dict[str, Any]) -> None:
         # Every Aule screen (the playground today, the device's e-ink
@@ -732,6 +737,7 @@ async def entrypoint(ctx: JobContext) -> None:
             task.cancel()
         await asyncio.gather(*tasks, *asides, return_exceptions=True)
         camera.stop()
+        photos.stop()
         logger.info("session usage", extra=usage.summary())
         logger.info("session timing", extra=timing.summary())
         if settings.early_reply:
@@ -806,6 +812,7 @@ async def entrypoint(ctx: JobContext) -> None:
         record=False,
     )
     camera.start()
+    photos.start()
     # While the greeting is said: the first reply then reads its prompt from the cache.
     tasks.append(asyncio.create_task(tutor.warm_the_model()))
 
@@ -817,6 +824,17 @@ async def entrypoint(ctx: JobContext) -> None:
 
     ctx.room.local_participant.register_rpc_method("show_work", show_work)
 
+    async def show_photo(data: rtc.RpcInvocationData) -> str:
+        # A photo the student chose (contracts/photo): the payload is the id of
+        # the byte stream it came in. "no_photo" when none such arrived.
+        pace.student_spoke()
+        photo = await photos.take(data.payload, FRESH_PHOTO_SECONDS)
+        if photo is None:
+            return "no_photo"
+        return "ok" if await tutor.show_work(photo) else "no_photo"
+
+    ctx.room.local_participant.register_rpc_method("show_photo", show_photo)
+
     async def answered(_: rtc.RpcInvocationData) -> str:
         # The page sent the engine an answer the student typed. What the engine
         # wrote back comes with the next report, so the report is made now.
@@ -827,7 +845,9 @@ async def entrypoint(ctx: JobContext) -> None:
 
     ctx.room.local_participant.register_rpc_method("answered", answered)
     # Tells the page that the button has somebody to answer it.
-    await ctx.room.local_participant.set_attributes({"aule.show_work": "rpc"})
+    await ctx.room.local_participant.set_attributes(
+        {"aule.show_work": "rpc", "aule.photos": "stream"}
+    )
     if progressive_board:
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
     if settings.push_to_talk:

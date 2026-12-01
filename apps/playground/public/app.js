@@ -33,6 +33,10 @@ const TURNS = "aule.turns";
 // Set by the tutor when it can be shown a piece of work on request. The camera
 // is then for one picture at a time, not for watching.
 const SHOW_WORK = "aule.show_work";
+// A tutor that looks at a photo the child chose says so (contracts/photo).
+const PHOTOS = "aule.photos";
+const PHOTO_TOPIC = "aule.photo";
+const PHOTO_SIDE = 1024;
 // The picture is taken from the first frame after the request; the camera
 // stays on a moment longer so the student sees what was shown.
 const SHOWN_MS = 1500;
@@ -124,6 +128,8 @@ let tutorReady = false;
 let manualTurns = false;
 let talking = false;
 let connectionLost = false;
+// Whether the tutor looks at a photo the child chose («Subir una foto»).
+let uploads = false;
 let turnGeneration = 0;
 let talkStarted = Promise.resolve(false);
 let closingTurn = false;
@@ -1322,6 +1328,7 @@ function watchTutor(participant) {
   const state = participant.attributes[AGENT_STATE] ?? "initializing";
   setTutorState(state);
   usePhotos(participant.attributes[SHOW_WORK] === "rpc");
+  uploads = participant.attributes[PHOTOS] === "stream";
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
   if (manual === manualTurns && ready === tutorReady) return;
@@ -1583,6 +1590,9 @@ function showCamera() {
   $("camera-view").hidden = !shown;
   showStage();
   $("cam").hidden = !tutorReady || aiming;
+  $("upload").hidden = !uploads || !tutorReady || aiming;
+  writeWords($("upload-words"), "upload_photo");
+  $("upload").disabled = showing;
   if (photos) {
     // An action, not a switch: it opens the camera, with its icon.
     $("cam").removeAttribute("aria-pressed");
@@ -1814,6 +1824,60 @@ async function showWork() {
     $("cam-send").disabled = false;
     $("cam-cancel").disabled = false;
     await stopAiming();
+  }
+}
+
+// «Subir una foto»: a photo the child already has. The page decodes it here, makes
+// it no larger than PHOTO_SIDE a side and sends its RGBA pixels to the tutor as a
+// byte stream, so the tutor never reads an image format; then it asks the tutor to
+// look, as «Listo» does for the camera (contracts/photo). Nothing is kept.
+async function sendPhoto(file) {
+  if (!file || showing || !room || !tutorIdentity || !uploads) return;
+  const sending = room;
+  showing = true;
+  $("upload").disabled = true;
+  showMessage("");
+  try {
+    const picture = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, PHOTO_SIDE / Math.max(picture.width, picture.height));
+    const width = Math.max(1, Math.round(picture.width * scale));
+    const height = Math.max(1, Math.round(picture.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const drawing = canvas.getContext("2d");
+    drawing.drawImage(picture, 0, 0, width, height);
+    picture.close();
+    const pixels = drawing.getImageData(0, 0, width, height).data;
+    const writer = await sending.localParticipant.streamBytes({
+      topic: PHOTO_TOPIC,
+      attributes: { width: String(width), height: String(height) },
+      destinationIdentities: [tutorIdentity],
+      totalSize: pixels.byteLength,
+    });
+    await writer.write(new Uint8Array(pixels.buffer));
+    await writer.close();
+    if (room !== sending) return;
+    const seen = await sending.localParticipant.performRpc({
+      destinationIdentity: tutorIdentity,
+      method: "show_photo",
+      payload: writer.info.id,
+    });
+    if (seen !== "ok") throw new Error("no photo");
+    if (room !== sending) return;
+    const line = item("");
+    writeWords(line, "shown_work");
+    line.dataset.who = "you";
+    line.dataset.name = words("you", sessionLanguage());
+    $("transcript").append(line);
+    followTranscript(true);
+  } catch {
+    const language = sessionLanguage();
+    if (room === sending) showPassingMessage(words("photo_unseen", language), language);
+  } finally {
+    showing = false;
+    $("upload-file").value = "";
+    if (room === sending) showCamera();
   }
 }
 
@@ -2415,6 +2479,7 @@ function teardown({ quiet = false } = {}) {
   tutorCame = false;
   tutorLate = false;
   photos = false;
+  uploads = false;
   showing = false;
   // A camera the child was pointing goes off with the session, and one «Listo»
   // published goes with the room.
@@ -2845,6 +2910,8 @@ $("device").addEventListener("click", () => {
 // sends one picture, «Cancelar» turns it off. With a tutor that takes no
 // pictures, the button turns the camera on and off.
 $("cam-send").addEventListener("click", () => showWork());
+$("upload").addEventListener("click", () => $("upload-file").click());
+$("upload-file").addEventListener("change", () => sendPhoto($("upload-file").files?.[0]));
 $("cam-cancel").addEventListener("click", () => stopAiming());
 $("cam").addEventListener("click", async () => {
   if (photos) return aimCamera();
