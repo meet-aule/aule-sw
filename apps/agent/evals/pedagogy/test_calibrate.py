@@ -231,7 +231,7 @@ async def test_a_live_calibration_against_a_stand_in_writes_its_result_once(tmp_
     # the first one's result.
     assert len(sent) == len(SESSIONS) * calibrate.RUNS
     assert {body["model"] for body in sent} == {"claude-haiku-5-5"}
-    assert all(body["thinking"] == {"type": "disabled"} for body in sent)
+    assert all(body["thinking"] == {"type": "adaptive"} for body in sent)
     saved = json.loads((tmp_path / "calibration.json").read_text())
     assert saved["gate"]["passed"] and len(saved["gate"]["runs"]) == calibrate.RUNS
     assert all(run["recall"] == 1.0 for run in saved["gate"]["runs"])

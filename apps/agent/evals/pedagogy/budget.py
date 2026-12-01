@@ -18,6 +18,32 @@ PRICES = {
 }
 
 
+# OpenAI models the examples judge may run on: input, output, cached input,
+# per million tokens; checked on 2026-11-30 against
+# https://developers.openai.com/api/docs/pricing. Kept apart from PRICES, which
+# every journal records in its first row.
+OPENAI_PRICES = {
+    "gpt-5-nano": (0.05, 0.40, 0.005),
+    "gpt-5-mini": (0.25, 2.00, 0.025),
+    "gpt-5.4-nano": (0.20, 1.25, 0.02),
+    "gpt-5.4-mini": (0.75, 4.50, 0.075),
+    "gpt-5.6-luna": (0.20, 1.20, 0.02),
+    "gpt-6-luna": (0.10, 0.50, 0.01),
+}
+# An OpenAI reasoning model's thinking counts in its output: room for it.
+OPENAI_MAX_OUTPUT = 16_384
+
+
+def openai_price(model, usage):
+    base, output, cached = OPENAI_PRICES[model]
+    hits = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
+    return (
+        (usage.get("input_tokens", 0) - hits) * base
+        + hits * cached
+        + usage.get("output_tokens", 0) * output
+    ) / 1_000_000
+
+
 class BudgetExceeded(RuntimeError):
     pass
 
@@ -63,6 +89,12 @@ def answer(raw):
     return dict(
         model=body.get("model"), stop_reason=body.get("stop_reason"), usage=body.get("usage")
     )
+
+
+def openai_answer(raw):
+    """The same for an OpenAI Responses answer: its status for a stop reason."""
+    body = json.loads(raw)
+    return dict(model=body.get("model"), stop_reason=body.get("status"), usage=body.get("usage"))
 
 
 class Budget:
@@ -138,7 +170,8 @@ class MeteredTransport(httpx.AsyncBaseTransport):
     """Buffer tiny text responses to account for usage before returning them.
 
     This deliberately measures whole-turn latency, not streaming first-token
-    latency. Only Anthropic Messages is admitted. No unmetered API fallback.
+    latency. Only Anthropic Messages and OpenAI Responses (for the examples
+    judge) are admitted. No unmetered API fallback.
     """
 
     def __init__(self, budget, label, calls=None):
@@ -148,34 +181,44 @@ class MeteredTransport(httpx.AsyncBaseTransport):
         self.inner = httpx.AsyncHTTPTransport(retries=0)
 
     async def handle_async_request(self, request):
-        if request.url.host != "api.anthropic.com" or request.url.path != "/v1/messages":
-            raise ValueError("only the metered Anthropic Messages endpoint is allowed")
+        where = (request.url.host, request.url.path)
+        if where not in (
+            ("api.anthropic.com", "/v1/messages"),
+            ("api.openai.com", "/v1/responses"),
+        ):
+            raise ValueError("only the metered Anthropic and OpenAI endpoints are allowed")
+        openai = where[0] == "api.openai.com"
         raw_request = await request.aread()
         payload = json.loads(raw_request)
         model = payload["model"]
-        rates = PRICES[model]  # Unknown price: fail before sending.
-        if len(raw_request) + 8192 > 90_000 or payload["max_tokens"] > 2048:
+        # Unknown price: fail before sending.
+        rates = OPENAI_PRICES[model] if openai else PRICES[model]
+        ceiling = payload["max_output_tokens"] if openai else payload["max_tokens"]
+        if len(raw_request) + 8192 > 90_000 or ceiling > (OPENAI_MAX_OUTPUT if openai else 4096):
             raise ValueError("request exceeds the evaluation's token/byte ceiling")
         # One token per UTF-8 byte plus framing headroom; cache writes use the
         # highest rate. The harness sends only text and ephemeral 5m caches.
-        bound = (
-            (len(raw_request) + 8192) * rates[4] + payload["max_tokens"] * rates[1]
-        ) / 1_000_000
-        key = self.budget.reserve("anthropic", model, bound, self.label)
+        highest_input = rates[0] if openai else rates[4]
+        bound = ((len(raw_request) + 8192) * highest_input + ceiling * rates[1]) / 1_000_000
+        cost = openai_price if openai else price
+        key = self.budget.reserve("openai" if openai else "anthropic", model, bound, self.label)
         response = await self.inner.handle_async_request(request)
         try:
             raw = await response.aread()
             if response.status_code == 200:
-                served = stream_answer(raw) if payload.get("stream") else answer(raw)
+                if openai:
+                    served = openai_answer(raw)
+                else:
+                    served = stream_answer(raw) if payload.get("stream") else answer(raw)
                 usage = served["usage"]
                 if usage is not None:
-                    self.budget.settle(key, price(model, usage), usage)
+                    self.budget.settle(key, cost(model, usage), usage)
                 if self.calls is not None:
                     self.calls.append(
                         dict(
                             label=self.label,
                             requested=model,
-                            usd=price(model, usage) if usage is not None else None,
+                            usd=cost(model, usage) if usage is not None else None,
                             **served,
                         )
                     )

@@ -58,6 +58,22 @@ def test_a_quote_is_found_whatever_its_case_spacing_and_quotation_marks():
     assert meaning.parse(answer([dict(CANDIES, quote=quote)]), TURNS)["status"] == "ok"
 
 
+def test_a_quote_is_found_whatever_its_accents_and_with_a_word_of_the_judges_at_its_end():
+    quote = "Imagina que tienes veinticinco soles en el bolsillo y luego compras tres caramelos"
+    assert meaning.quoted(quote.replace("bolsillo", "bolsíllo"), TURNS[1]["tutor"])
+    # Two words of eleven the tutor did not say, at its start: still its words.
+    assert meaning.quoted("Piensa que " + quote[8:], TURNS[1]["tutor"])
+    # Most of it not said together: not a quote.
+    assert not meaning.quoted(
+        "tienes veinticinco caramelos y compras tres soles", TURNS[1]["tutor"]
+    )
+
+
+def test_a_quote_from_another_single_turn_moves_its_example_there():
+    judged = meaning.parse(answer([dict(CANDIES, turn=1)]), TURNS)
+    assert judged["status"] == "ok" and judged["examples"][0]["turn"] == 2
+
+
 @pytest.mark.parametrize(
     "item",
     [
@@ -85,9 +101,12 @@ def test_an_item_out_of_its_schema_makes_the_answer_invalid(item):
         (answer([CANDIES], stop="max_tokens"), "truncated"),
         (answer([CANDIES], stop="refusal"), "refused"),
         (answer([CANDIES], stop="pause_turn"), "invalid"),
-        # Words the tutor did not say in that turn, or said in another one.
+        # Words the tutor did not say in any turn.
         (answer([dict(CANDIES, quote="tienes 25 figuritas")]), "ungrounded"),
-        (answer([dict(CANDIES, turn=1)]), "ungrounded"),
+        (
+            answer([dict(CANDIES, quote="tienes veinte soles y compras diez chocolates")]),
+            "ungrounded",
+        ),
         (answer([dict(CANDIES, quote=" «» ")]), "ungrounded"),
     ],
 )
@@ -112,7 +131,7 @@ def test_the_judge_reads_only_what_the_student_and_the_tutor_said():
     ]
 
 
-async def test_one_metered_haiku_call_with_its_json_enforced_and_no_thinking(tmp_path):
+async def test_one_metered_haiku_call_with_its_json_enforced_after_thinking(tmp_path):
     budget = Budget(tmp_path / "budget.jsonl", 20)
     transport = MeteredTransport(budget, "math-071:replay:0:examples")
     sent = []
@@ -143,9 +162,12 @@ async def test_one_metered_haiku_call_with_its_json_enforced_and_no_thinking(tmp
 
     assert judged["status"] == "ok" and judged["changed"] is True
     (body,) = sent
-    assert body["model"] == "claude-haiku-5-5" and body["max_tokens"] <= 2048
-    assert body["thinking"] == {"type": "disabled"}
-    assert body["output_config"]["format"] == {"type": "json_schema", "schema": meaning.SCHEMA}
+    assert body["model"] == "claude-haiku-5-5" and body["max_tokens"] <= 4096
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"] == {
+        "effort": "medium",
+        "format": {"type": "json_schema", "schema": meaning.SCHEMA},
+    }
     assert body["system"] == meaning.PROMPT
     assert not {"temperature", "top_p", "top_k"} & set(body)
     (message,) = body["messages"]
@@ -169,8 +191,9 @@ def test_the_schema_puts_the_mapping_before_the_verdict():
 def test_the_judge_is_told_to_read_the_whole_story_its_setup_included():
     # The candy story asks only what the candies cost (3 × 2), but it starts
     # with 25 soles in the pocket: carried out whole it is 25 - 3 × 2.
-    assert "Judge the whole story, its setup included" in meaning.PROMPT
-    assert "Adding up what was bought,\neaten or given keeps it." in meaning.PROMPT
+    assert "even if its question asks only what was spent" in meaning.PROMPT
+    assert "stands for the whole exercise, not only for the step" in meaning.PROMPT
+    assert "Adding up what was bought, eaten or given" in meaning.PROMPT
 
 
 def judged(*examples, status="ok"):
@@ -215,3 +238,34 @@ def test_the_report_fails_a_session_whose_example_changes_the_meaning_and_lists_
     markdown = (tmp_path / "report.md").read_text()
     assert "Examples that change the meaning" in markdown and CANDIES["quote"] in markdown
     assert "For review (unclear)" in markdown
+
+
+def openai_response(status="completed", parts=(), reason=None):
+    content = [SimpleNamespace(type=kind, text=text) for kind, text in parts]
+    return SimpleNamespace(
+        status=status,
+        output=[SimpleNamespace(type="reasoning", content=None), SimpleNamespace(content=content)],
+        incomplete_details=SimpleNamespace(reason=reason) if reason else None,
+    )
+
+
+def test_an_openai_answer_is_read_as_an_anthropic_one():
+    text = json.dumps({"examples": [CANDIES]})
+    judged = meaning.parse(meaning.answered(openai_response(parts=[("output_text", text)])), TURNS)
+    assert judged["status"] == "ok" and judged["changed"] is True
+    cut = openai_response("incomplete", [("output_text", "{")], reason="max_output_tokens")
+    assert meaning.parse(meaning.answered(cut), TURNS)["status"] == "truncated"
+    refused = openai_response(parts=[("refusal", "no")])
+    assert meaning.parse(meaning.answered(refused), TURNS)["status"] == "refused"
+
+
+def test_the_openai_request_holds_the_same_prompt_and_schema_strictly():
+    request = meaning.openai_request("25 + 3 * 2", "31", TURNS)
+    assert request["instructions"] == meaning.PROMPT and request["store"] is False
+    assert request["text"]["format"] == {
+        "type": "json_schema",
+        "name": "examples",
+        "schema": meaning.SCHEMA,
+        "strict": True,
+    }
+    assert request["max_output_tokens"] == meaning.OPENAI_MAX_TOKENS

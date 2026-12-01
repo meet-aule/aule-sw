@@ -126,10 +126,17 @@ with its setup included, each number's role) and then rules: `keeps`,
 `changes` or `unclear`. It judges the whole story: a child who starts with an
 amount and then buys, spends, eats or gives away the other part has turned an
 addition into a subtraction, even when the question asks only for that part.
-Its JSON is enforced by the API, thinking is off, and each quote must be found
-in the turn it names; an answer cut short, refused, malformed or with a quote
-not found is a judge failure. `unclear` examples are listed for review and do
-not fail a session.
+It decides by four rules in order (what is eaten, spent or given away is
+gone; taking a part multiplies and sharing among people swaps a division; amounts
+of different kinds are not added, whatever the question asks; otherwise the
+same operations with each number in its role keep it). It thinks first
+(adaptive thinking, effort `medium`); its JSON is enforced by the API; and each
+quote must be found in a turn: its words, whatever the case, accents and
+punctuation, said together and in order, a quarter of a quote of four words or
+more allowed at its ends. A quote found only in another single turn moves the
+example to that turn. An answer cut short, refused, malformed or with a quote
+found nowhere is a judge failure. `unclear` examples are listed for review and
+do not fail a session.
 
 Its verdicts count only after calibration (`fixtures/examples-calibration.json`)
 on every turn of 27 sessions of two earlier runs and of 9 hand-written ones,
@@ -146,6 +153,21 @@ story of the same exercise must pass), at most one miss among the changed
 turns, at most one false alarm among the others, first and last turns
 included, no judge failure. It previews by default, calls only with `--live`,
 and pays once per output folder.
+
+On 2026-11-30 the judge as it was before (no thinking, a quote matched as
+written in the turn it named) failed both runs: recall 0.75 and 0.70, four false
+alarms in each, three must turns wrong and two or three quotes not found. Its
+rules were rewritten against these turns, and thinking turned on, until both
+runs passed; the labels did not change. Three draws of the final judge passed
+five runs of six (recall 1.0, 0.95 and 0.95, 1.0, 0.9; at most one false
+alarm). OpenAI reasoning models, tried with the same prompt and schema through
+`AULE_EVAL_EXAMPLES_MODEL` and `AULE_EVAL_EXAMPLES_EFFORT`, did not pass:
+`gpt-5-nano` at effort `low` (recall 0.30 and 0.45) and `gpt-5-mini` at `low`
+(0.80 and 0.70), and `gpt-5-nano` at `medium` spent its 4,096 output tokens
+thinking. Of the newer models, `gpt-6-luna` failed at `low` and `medium`, and
+`gpt-5.6-luna` failed at `low` and passed at `medium` (recall 1.0 and 1.0, one
+and no false alarm) with 16,384 output tokens. A calibration costs about USD 0.05
+on Haiku, USD 0.08 on `gpt-5.6-luna` at `medium` and USD 0.17 on `gpt-5-mini`.
 
 This is development data. The judge's prompt was written with these runs at
 hand, and the last run's math-071 turn 2 is both a must turn and a replay case:

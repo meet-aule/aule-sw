@@ -155,3 +155,34 @@ async def test_each_answered_call_records_the_model_that_served_it_and_its_usage
         )
     ]
     budget.close()
+
+
+@pytest.mark.asyncio
+async def test_an_openai_responses_call_is_metered_at_its_own_prices(tmp_path):
+    budget = Budget(tmp_path / "ledger", 20)
+    calls = []
+    transport = MeteredTransport(budget, "case:examples", calls)
+    await transport.inner.aclose()
+
+    async def handler(request):
+        usage = {
+            "input_tokens": 1000,
+            "input_tokens_details": {"cached_tokens": 200},
+            "output_tokens": 500,
+        }
+        return httpx.Response(
+            200, json={"model": "gpt-5-mini", "status": "completed", "usage": usage}
+        )
+
+    transport.inner = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as api:
+        await api.post(
+            "https://api.openai.com/v1/responses",
+            json={"model": "gpt-5-mini", "max_output_tokens": 4096},
+        )
+        with pytest.raises(ValueError):
+            await api.post("https://api.openai.com/v1/chat/completions", json={})
+    expected = (800 * 0.25 + 200 * 0.025 + 500 * 2.0) / 1_000_000
+    assert budget.committed == pytest.approx(expected)
+    assert calls[0]["stop_reason"] == "completed" and calls[0]["usd"] == pytest.approx(expected)
+    budget.close()
