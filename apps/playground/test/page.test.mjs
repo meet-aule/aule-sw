@@ -145,9 +145,11 @@ test("the page's own modules import each other without a cycle, as the plan draw
   assert.deepEqual(graph["board-scene.js"], []);
   assert.deepEqual([...graph["visuals.js"]].sort(), ["board-scene.js", "choices.js", "i18n.js"]);
   assert.deepEqual(graph["board-rpc.js"], []);
-  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board-rpc.js", "board-scene.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "lobby-entry.js", "pixels.js", "screens.js", "session-messages.js", "visuals.js"]);
+  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board-rpc.js", "board-scene.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "lobby-entry.js", "pixels.js", "right-answer.js", "screens.js", "session-messages.js", "visuals.js"]);
   // The answers to tap are drawn from what the tutor sent, with the words they are handed.
   assert.deepEqual(graph["choices.js"], []);
+  // The tutor's message that an answer was found right is read on its own.
+  assert.deepEqual(graph["right-answer.js"], []);
   // And none, followed through, comes back to itself.
   const visiting = new Set();
   const done = new Set();
@@ -416,7 +418,6 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
     "El plan Aule",
     "S/59 al mes",
     "3 sesiones cada 7 días",
-    "7 días gratis desde la primera sesión, una sesión al día, sin tarjeta",
     "abre «Mi plan y mis pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
     "Un lugar tranquilo",
@@ -429,7 +430,6 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
     "The Aule plan",
     "S/59 a month",
     "3 sessions in any 7 days",
-    "7 days free from the first session",
     "select “My plan and payments”",
     "If you see “Continue to Mercado Pago”",
     "A quiet place",

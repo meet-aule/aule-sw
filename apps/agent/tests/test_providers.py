@@ -1,10 +1,13 @@
 """How the tutor's model is called: the real plugin and the real client
 wrapper, with the Anthropic client stood in for (``fakes``). The stand-in
 refuses what the real API would answer 400 to and bills prompt-cache reads
-the way the API does. No network and no paid calls."""
+the way the API does. And how each hearing is built: the real plugins, which
+connect to nothing until a session streams to them. No network and no paid
+calls."""
 
 import asyncio
 import json
+from fractions import Fraction
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,9 +17,11 @@ from fakes import CURRENT_WORLD, THOUGHT, Delays, TurnPlan, World
 from livekit.agents import Agent, llm
 from livekit.agents.utils import is_given
 
-from aule_agent.config import Settings
+from aule_agent import answers
+from aule_agent.config import STT_KEYS, Settings
 from aule_agent.prompts import response_language
 from aule_agent.providers import (
+    ASSEMBLYAI_STT_MODEL,
     EARLY,
     REQUEST,
     TOOL_STARTED,
@@ -25,7 +30,11 @@ from aule_agent.providers import (
     Prompt,
     PromptLayout,
     build_llm,
+    build_stt,
+    family_hearings,
+    key_terms,
     layout,
+    session_hearing,
 )
 from aule_agent.tutor import WARM_UP, Tutor
 from aule_agent.usage import Usage
@@ -572,3 +581,162 @@ async def test_a_reply_without_a_tool_tells_nothing_and_nothing_else_changes(wor
     assert reply and told == ["began"]
     # The events reach the plugin unchanged: it hands over the same chunks.
     assert kept(tapped) == kept(plain) and kept(tapped)[-1][1][0][0] == "show"
+
+
+# --- The hearing -----------------------------------------------------------
+
+# The key terms of the hearing benchmark's run of 2026-11-30, as it sent them.
+MEASURED_KEY_TERMS = (
+    "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
+    "dieciseis diecisiete dieciocho diecinueve veinte medio tercios cuartos quintos sextos "
+    "octavos novenos"
+).split()
+
+
+def hearing(monkeypatch, name, language):
+    """The hearing a session in ``language`` gets when the settings name it."""
+    key = {"assemblyai": "ASSEMBLYAI_API_KEY", "deepgram": "DEEPGRAM_API_KEY"}[name]
+    monkeypatch.setenv(key, "synthetic")
+    return build_stt(Settings.from_env({**ENV, "AULE_STT": name, key: "synthetic"}), language)
+
+
+def test_assemblyai_hears_as_it_was_measured_manual_turns_the_language_and_the_key_terms(
+    monkeypatch, caplog
+):
+    with caplog.at_level("WARNING"):
+        built = hearing(monkeypatch, "assemblyai", "es")
+
+    assert built.model == ASSEMBLYAI_STT_MODEL == "assemblyai-stt-3-7-realtime-agent"
+    # LiveKit ends each turn: the talk button's commit asks for the final.
+    assert built._opts.mode == "manual" and built.capabilities.manual_flush is True
+    assert built._opts.language_codes == ["es"]
+    assert built._opts.keyterms_prompt == MEASURED_KEY_TERMS
+    # Not by the plugin's earlier name for the language, which it warns about.
+    assert not caplog.records
+
+
+def test_in_english_assemblyai_is_told_no_key_terms_as_none_were_measured(monkeypatch):
+    built = hearing(monkeypatch, "assemblyai", "en")
+
+    assert built._opts.mode == "manual" and built.capabilities.manual_flush is True
+    assert built._opts.language_codes == ["en"]
+    assert not is_given(built._opts.keyterms_prompt) and key_terms("en") == []
+
+
+def test_every_key_term_is_a_word_the_answer_reader_reads():
+    numbers, parts = MEASURED_KEY_TERMS[:21], MEASURED_KEY_TERMS[21:]
+    assert key_terms("es") == [*numbers, *parts]
+    assert [answers.spoken_integer(word, "es") for word in numbers] == list(range(21))
+    assert [answers.brief_fraction(f"dos {word}", "es") for word in parts] == [
+        Fraction(2, bottom) for bottom in (2, 3, 4, 5, 6, 8, 9)
+    ]
+
+
+@pytest.mark.parametrize("language", ["es", "es-419"])
+def test_deepgram_is_built_as_it_was(monkeypatch, language):
+    built = hearing(monkeypatch, "deepgram", language)
+
+    assert (built.model, built._opts.language) == ("nova-3", language)
+    # Children's voices are not kept to train its models.
+    assert built._opts.mip_opt_out is True
+    assert built._opts.keyterm == [] and built._opts.keywords == []
+    # Its finals come by themselves: nothing is asked for at the commit.
+    assert built.capabilities.manual_flush is False
+
+
+# --- Which provider hears a session -----------------------------------------
+
+KEYS = {"ASSEMBLYAI_API_KEY": "synthetic", "DEEPGRAM_API_KEY": "synthetic", "OPENAI_API_KEY": "sk"}
+
+
+def worker_set_to(stt):
+    return Settings.from_env({**ENV, **KEYS, "AULE_STT": stt})
+
+
+def test_a_family_can_be_given_only_what_the_contract_lists_and_the_worker_builds():
+    assert family_hearings() == {"deepgram", "assemblyai"}
+    assert family_hearings() < set(STT_KEYS)
+
+
+@pytest.mark.parametrize(
+    ("server", "dispatch", "keys", "hears"),
+    [
+        # The family's hearing.
+        ("deepgram", '{"hearing":"assemblyai"}', KEYS, "assemblyai"),
+        ("assemblyai", '{"hearing":"deepgram"}', KEYS, "deepgram"),
+        ("openai", '{"hearing":"deepgram","language":"es"}', KEYS, "deepgram"),
+        # None chosen, or the worker's own.
+        ("deepgram", "{}", KEYS, "deepgram"),
+        ("deepgram", '{"hearing":null}', KEYS, "deepgram"),
+        ("assemblyai", '{"hearing":"assemblyai"}', KEYS, "assemblyai"),
+        ("deepgram", "", KEYS, "deepgram"),
+    ],
+)
+def test_a_session_is_heard_through_its_familys_hearing(server, dispatch, keys, hears, caplog):
+    with caplog.at_level("INFO", logger="aule.agent.providers"):
+        assert session_hearing(dispatch, worker_set_to(server), keys) == hears
+
+    told = [(record.levelname, record.message, record.stt) for record in caplog.records]
+    # Said once when it is not the worker's own, with the provider's name.
+    assert told == ([("INFO", "the family's hearing is used", hears)] if hears != server else [])
+
+
+@pytest.mark.parametrize(
+    ("dispatch", "keys", "why", "asked"),
+    [
+        # A provider the worker has no key for, or an empty one.
+        ('{"hearing":"assemblyai"}', {"DEEPGRAM_API_KEY": "synthetic"}, "no_key", "assemblyai"),
+        ('{"hearing":"assemblyai"}', {**KEYS, "ASSEMBLYAI_API_KEY": "  "}, "no_key", "assemblyai"),
+        # One the worker can be set to, but no family can be given.
+        ('{"hearing":"openai"}', KEYS, "not_a_choice", None),
+        # Anything else.
+        ('{"hearing":"el alumno dijo hola"}', KEYS, "not_a_choice", None),
+        ('{"hearing":"Assemblyai"}', KEYS, "not_a_choice", None),
+        ('{"hearing":""}', KEYS, "not_a_choice", None),
+        ('{"hearing":["assemblyai"]}', KEYS, "not_a_choice", None),
+        ('{"hearing":{"assemblyai":true}}', KEYS, "not_a_choice", None),
+        ('{"hearing":1}', KEYS, "not_a_choice", None),
+    ],
+)
+def test_a_hearing_the_worker_cannot_take_falls_back_to_its_own_and_says_so(
+    dispatch, keys, why, asked, caplog
+):
+    with caplog.at_level("INFO", logger="aule.agent.providers"):
+        assert session_hearing(dispatch, worker_set_to("deepgram"), keys) == "deepgram"
+
+    (record,) = caplog.records
+    assert (record.levelname, record.message) == ("WARNING", "the family's hearing is not used")
+    assert (record.why, record.stt, getattr(record, "asked", None)) == (why, "deepgram", asked)
+    # A provider's name at most: never what the dispatch said, nor a key.
+    assert "el alumno dijo hola" not in str(vars(record))
+    assert "synthetic" not in str(vars(record))
+
+
+@pytest.mark.parametrize("dispatch", ["not json", "[]", '"assemblyai"', '{"language":"es"}'])
+def test_a_dispatch_that_names_no_hearing_is_the_workers_own_and_nothing_is_said(dispatch, caplog):
+    with caplog.at_level("INFO", logger="aule.agent.providers"):
+        assert session_hearing(dispatch, worker_set_to("deepgram"), KEYS) == "deepgram"
+    assert not caplog.records
+
+
+def test_without_the_contract_no_hearing_is_taken(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("AULE_CONTRACTS_DIR", str(tmp_path))
+    assert family_hearings() == frozenset()
+    (tmp_path / "speech").mkdir()
+    for written in (
+        "not json",
+        "[]",
+        '{"providers":["assemblyai"]}',
+        '{"family_choices":"assemblyai"}',
+    ):
+        (tmp_path / "speech" / "hearings.json").write_text(written, encoding="utf-8")
+        assert family_hearings() == frozenset(), written
+
+    with caplog.at_level("WARNING", logger="aule.agent.providers"):
+        hears = session_hearing('{"hearing":"assemblyai"}', worker_set_to("deepgram"), KEYS)
+    assert (hears, caplog.records[0].why) == ("deepgram", "not_a_choice")
+
+    # Only names the worker builds are taken from it.
+    listed = '{"family_choices":["assemblyai","whisper",3]}'
+    (tmp_path / "speech" / "hearings.json").write_text(listed, encoding="utf-8")
+    assert family_hearings() == {"assemblyai"}

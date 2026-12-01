@@ -8,7 +8,6 @@ the student is not talking, never over either of them.
 
 import asyncio
 import itertools
-import json
 import logging
 import re
 import time
@@ -17,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .config import MAX_SESSION_MINUTES
+from .config import MAX_SESSION_MINUTES, dispatched
 from .replies import BREAKS, RESTS, reply
 
 logger = logging.getLogger("aule.agent.pace")
@@ -60,11 +59,8 @@ class PrimaryPace:
 
     @classmethod
     def from_dispatch(cls, metadata: str) -> "PrimaryPace | None":
-        try:
-            data = json.loads(metadata or "{}")
-        except ValueError:
-            return None
-        if not isinstance(data, dict) or data.get("audience") != "child":
+        data = dispatched(metadata)
+        if data.get("audience") != "child":
             return None
         pace = data.get("primary_pace")
         if not isinstance(pace, dict):

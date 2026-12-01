@@ -59,6 +59,9 @@ class Reply:
     over: bool = False
     # The engine owns hints and measurements. Older platforms leave them to it.
     board_help: Literal["off", "identify", "explain"] = "off"
+    # The engine's own check found the answer right, in a stage that tells the
+    # student so: the screen is told before the lines are said (``right_answer``).
+    right: bool = False
 
 
 class Engine(Protocol):
@@ -121,4 +124,6 @@ def reply_from(value: object) -> Reply | None:
         awaits=awaits,
         over=over,
         board_help=help_mode if help_mode in ("identify", "explain") else "off",
+        # Anything but a plain "yes" is taken as "no".
+        right=value.get("right") is True,
     )

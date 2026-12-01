@@ -56,6 +56,7 @@ from . import (
     drill,
     farewell,
     homework_math,
+    right_answer,
     visuals,
 )
 from .greetings import greeting as written_greeting
@@ -75,6 +76,8 @@ logger = logging.getLogger("aule.agent.tutor")
 Show = Callable[[dict[str, Any]], Awaitable[None]]
 # Puts answers the student can tap under the question just asked (``choices``).
 Offer = Callable[[dict[str, Any]], Coroutine[Any, Any, None]]
+# Tells the screen that the answer just given was checked and found right (``right_answer``).
+Right = Callable[[dict[str, Any]], Coroutine[Any, Any, None]]
 
 
 @dataclass(frozen=True)
@@ -99,6 +102,10 @@ class Checker(Protocol):
 
     # The exercise open now, as the checker last said; None when none is.
     exercise: OpenExercise | None
+    # Whether the answer it judged last was found right, on an exercise whose
+    # result the student is told: never a probe's. False until one is, and a
+    # stand-in that leaves it out is read as saying so.
+    right: bool
 
     async def pose(
         self, expression: str, skill_id: str | None, form: str | None, *, brought: bool = False
@@ -183,6 +190,10 @@ UNCHECKED = (
 WORK_AT_HAND_MESSAGES = 12
 # How a check made in code starts its call id, to tell it from the model's own.
 CHECKED_IN_CODE = "aule_check_"
+# How long a turn waits for the screen to be told its answer was found right
+# (``Tutor._found_right``): the message leaves in a few milliseconds, and one
+# that does not is given up, so it never holds the reply back.
+RIGHT_SEND_SECONDS = 0.3
 
 
 @dataclass(frozen=True)
@@ -234,6 +245,8 @@ class _Turn:
     board_used: bool = False
     request_display: bool = False
     written_rectangle: tuple[int, int, str] | None = None
+    # Whether the screen was told this turn's answer was found right: once a turn.
+    right_told: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1065,11 +1078,14 @@ class Tutor(Agent):
         voice_ahead: bool = False,
         offer: Offer | None = None,
         board_exchange: board.Exchange | None = None,
+        right: Right | None = None,
     ) -> None:
         # `context` is what the platform knows about this student and the
         # supervisor's plan for the session; empty when there is no platform.
         # `show` is given when the student has a screen to draw on, and
         # `offer` when it can put answers to tap under a question (``choices``).
+        # `right` tells that screen an answer was checked and found right,
+        # before the tutor says so (``right_answer``).
         # `voice` is the session's voice: the short lines said while a tool
         # works are voiced with it once, and with `voice_ahead` the first
         # sentence of a reply while the output gate judges it (``HeldVoice``).
@@ -1304,6 +1320,7 @@ class Tutor(Agent):
         # it is about to ask, until that reply is over (``_after_the_question``).
         self._offer = offer
         self._asked: choices.Asked | None = None
+        self._right = right
         self._model_done_at = 0.0
         self._watches: set[asyncio.Task[None]] = set()
         self._tutor_name = persona.name
@@ -1540,6 +1557,8 @@ class Tutor(Agent):
                 unresolved = homework_math.feedback(None, "", self._language)
                 if found is not None and turn.homework_reply != unresolved:
                     turn.reported = tuple(claims.reported([claims.Fact(*found)]))
+                    if found[2]:
+                        await self._found_right(turn, "homework")
                 return []
         answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
         if not answers_a_line:
@@ -1563,7 +1582,7 @@ class Tutor(Agent):
                 if exercise is not None and reading.said is not None:
                     said = reading.said
                     started = time.monotonic()
-                    told = await self._told(self._checker, said)
+                    told = await self._told(self._checker, said, turn)
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(
@@ -1607,6 +1626,13 @@ class Tutor(Agent):
                     said, told = words[: answers.MAX_SAID_CHARS], claims.told(verified.facts)
                     # A count only: never the words, the operations or the verdicts.
                     logger.info("own arithmetic verified", extra={"results": len(verified.facts)})
+                    # Every number of the turn right, for what was just asked or
+                    # written in it: no reply may refuse that (``_stands_by_the_check``),
+                    # so the screen may mark it. Not while a question that finds the
+                    # level is open: nothing says right or wrong then.
+                    probing = exercise is not None and exercise.probe
+                    if verified.right and verified.direct and not probing:
+                        await self._found_right(turn, "own_work")
                     if brought:
                         told = await self._result_told(exercise, verified.facts, check, turn, told)
                 else:
@@ -1700,7 +1726,7 @@ class Tutor(Agent):
         )
         if given is None or self._checker is None:
             return told
-        heard = await self._told(self._checker, given.said)
+        heard = await self._told(self._checker, given.said, turn)
         turn.check = replace(check, told=heard, by=("code",))
         return told if given.right or heard == UNCHECKED else f"{told} {heard}"
 
@@ -1807,7 +1833,7 @@ class Tutor(Agent):
                 return done.told
             if exercise is None and turn.verified.facts:
                 return claims.told(turn.verified.facts)
-            told = await self._told(checker, said)
+            told = await self._told(checker, said, turn)
             if told == UNCHECKED and exercise is None and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
@@ -1838,23 +1864,53 @@ class Tutor(Agent):
         reading = answers.to_check(turn.words, posed.expression, self._language)
         if not reading.restated or reading.said is None:
             return told
-        answer = await self._told(checker, reading.said)
+        answer = await self._told(checker, reading.said, turn)
         turn.check = TurnCheck(kind=reading.kind, exercise=posed.id, told=answer, by=("pose",))
         # The kind only: never the words, nor what the checker said.
         logger.info("answer checked after a pose", extra={"kind": reading.kind})
         return f"{told} Their answer in this turn, checked: {answer}"
 
-    async def _told(self, checker: Checker, said: str) -> str:
+    async def _told(self, checker: Checker, said: str, turn: _Turn) -> str:
         """What the checker says of ``said``; UNCHECKED when it could not tell.
-        Not tried again: a call that timed out may still have been counted."""
+        Not tried again: a call that timed out may still have been counted.
+        When it found the answer right, on an exercise whose result is told,
+        the screen is told for ``turn``, the student's turn that gave it.
+        Called with the checker's lock, so what it found is this answer's."""
         try:
-            return await checker.answer(said) or UNCHECKED
+            told = await checker.answer(said) or UNCHECKED
         except asyncio.CancelledError:
             raise
         except Exception as error:
             # The type only: an error may quote what was sent.
             logger.warning("answer not checked", extra={"error": type(error).__name__})
             return UNCHECKED
+        # A stand-in that says nothing of it found nothing right to tell.
+        if getattr(checker, "right", False) is True:
+            await self._found_right(turn, "checker")
+        return told
+
+    async def _found_right(self, turn: _Turn | None, by: str) -> None:
+        """Tells the screen that code checked the answer just given and found
+        it right (``right_answer``): once for a turn of the student, after it
+        passed the input gates and before the reply that says so is voiced, so
+        the screen marks the moment first and the voice follows. ``turn`` is
+        None for an answer typed on the page, which is no turn of the tutor's;
+        ``by`` says what checked it, for the log.
+
+        Never raises, and waits for the send only a moment: a message that
+        does not leave costs the mark, never the reply."""
+        if self._right is None or (turn is not None and turn.right_told):
+            return
+        if turn is not None:
+            turn.right_told = True
+        try:
+            async with asyncio.timeout(RIGHT_SEND_SECONDS):
+                await self._right(right_answer.message())
+        except Exception as error:
+            # The type only. What was checked is never logged, only what checked it.
+            logger.info("right answer not told", extra={"by": by, "error": type(error).__name__})
+            return
+        logger.info("right answer told", extra={"by": by})
 
     async def advise(self, guidance: str) -> None:
         """Applies the supervisor's latest guidance to the turns that follow.
@@ -2106,6 +2162,10 @@ class Tutor(Agent):
         self._script_over = said.over
         self._asked_by_the_engine(said)
         await self.session.interrupt()
+        if said.right:
+            # The engine found the answer typed on the page right: the screen
+            # marks it before its lines are said.
+            await self._found_right(None, "engine")
         if said.lines:
             await self._say(said.lines)
         if said.closed:
@@ -2134,6 +2194,10 @@ class Tutor(Agent):
             await self.update_instructions(self._instructions_now())
         if reply is None:
             return False
+        if reply.right:
+            # The engine's own check found it right, where it tells the student
+            # so: the screen marks it before the engine's lines are said.
+            await self._found_right(self._turn_answered(), "engine")
         if reply.lines:
             await self._say(reply.lines)
         if reply.closed:
@@ -2205,9 +2269,7 @@ class Tutor(Agent):
         except BaseException:
             self._drop_early_reply()
             raise
-        watch = asyncio.create_task(self._report_a_missing_reply(time.monotonic()))
-        self._watches.add(watch)
-        watch.add_done_callback(self._watches.discard)
+        self._in_background(self._report_a_missing_reply(time.monotonic()))
 
     async def _report_a_missing_reply(self, accepted_at: float) -> None:
         """Says in the log when an accepted turn got nothing back.
@@ -2874,8 +2936,7 @@ class Tutor(Agent):
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             async for chunk in stream:
                 chars += len(_text_of(chunk))
-                delta = getattr(chunk, "delta", None)
-                called += [call.name for call in (delta.tool_calls if delta else None) or []]
+                called += [call.name for call in _calls_of(chunk)]
                 yield chunk
         if not chars and not called and self._drew:
             # The model put its words in the steps that drew, which are not
