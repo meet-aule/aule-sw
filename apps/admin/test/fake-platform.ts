@@ -76,6 +76,8 @@ export const USED = {
 };
 /** What the console sends on of it. */
 export const USED_SENT = { id: "AQIDBA", rawId: "AQIDBA", type: "public-key", response: USED.response, clientExtensionResults: {} };
+/** The speech recognition providers the platform lets a family be given. */
+export const HEARINGS = ["deepgram", "assemblyai"];
 /** A passkey as the platform lists it. */
 export const PASSKEY = { id: PASSKEY_ID, label: "MacBook de Ana", created_at: "2026-11-25T15:00:00Z", last_used_at: null };
 
@@ -226,7 +228,16 @@ export class FakePlatform {
       if (method === "POST") return { status: 201, body: { plan: "granted" } };
       if (method === "DELETE") return { status: 200, body: { plan: "trial" } };
     }
-    if (/^\/v1\/admin\/families\/[^/]+\/grant$/.test(path)) return error(404, "not_found", "family not found");
+    // The provider that hears a family: one of the two a family can be given, or none.
+    if (path === `/v1/admin/families/${FAMILY}/hearing`) {
+      const chosen = (choice: unknown) => ({ status: 200, body: { choice, default: "deepgram", choices: HEARINGS } });
+      if (method === "DELETE") return chosen(null);
+      if (method === "PUT") {
+        const asked = Object.keys(body ?? {}).join() === "hearing" ? body?.hearing : undefined;
+        return HEARINGS.includes(asked as string) ? chosen(asked) : error(400, "bad_request", "hearing must be one of: deepgram, assemblyai");
+      }
+    }
+    if (/^\/v1\/admin\/families\/[^/]+\/(grant|hearing)$/.test(path)) return error(404, "not_found", "family not found");
     // The member's own passkeys: a ceremony is the one this platform handed out.
     if (method === "POST" && path === "/v1/admin/passkeys/options") {
       if (this.staleSignIn) return error(409, "conflict", "sign in again to add a passkey");

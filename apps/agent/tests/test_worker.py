@@ -18,6 +18,7 @@ from aule_agent.homework import Course
 from aule_agent.moderation import PROBE_TEXT, THRESHOLDS, Moderator, Probe
 from aule_agent.physical_safety import PhysicalSafetyGuard
 from aule_agent.platform import Platform, PlatformSession, Refused
+from aule_agent.providers import ASSEMBLYAI_STT_MODEL
 from aule_agent.replies import reply
 from aule_agent.safety import Gates
 from aule_agent.timing import Timing
@@ -642,6 +643,130 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypat
 
 
 @pytest.mark.parametrize(
+    ("stt", "key", "only_when_asked"),
+    [("assemblyai", "ASSEMBLYAI_API_KEY", True), ("deepgram", "DEEPGRAM_API_KEY", False)],
+)
+async def test_the_talk_button_is_told_whether_the_hearing_finalizes_only_when_asked(
+    monkeypatch, stt, key, only_when_asked
+):
+    sessions, shutdown, told = [], [], []
+    env = {**ENV, "AULE_STT": stt, key: "synthetic", "AULE_PUSH_TO_TALK": "1"}
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        return Gates(), ""
+
+    async def push_to_talk(ctx, session, timing, hearing, gates, *, manual_flush):
+        told.append((isinstance(hearing, Tutor), manual_flush))
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    monkeypatch.setattr(worker, "enable_push_to_talk", push_to_talk)
+    room = Room()
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata="{}", room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    await worker.entrypoint(ctx)
+    try:
+        (session,) = sessions
+        # The hearing the settings name, as ``build_stt`` builds it.
+        assert session.options["stt"].capabilities.manual_flush is only_when_asked
+        assert told == [(True, only_when_asked)]
+        # What the tutor says is not sent to the hearing, whichever it is.
+        assert session.options["stt_context_options"] == {"forward_chat_context": False}
+        assert session.options["turn_handling"] is worker.PUSH_TO_TALK_TURNS
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
+
+
+BOTH = ("ASSEMBLYAI_API_KEY", "DEEPGRAM_API_KEY")
+
+
+@pytest.mark.parametrize(
+    ("server", "asked", "keys", "hears", "language"),
+    [
+        # The family's hearing, with all that follows from it: the language
+        # AssemblyAI takes, and a released talk button that waits for it.
+        ("deepgram", "assemblyai", BOTH, "assemblyai", "es"),
+        ("assemblyai", "deepgram", BOTH, "deepgram", "es-419"),
+        # No choice, the worker's own, or one it cannot take: its own setting.
+        ("deepgram", None, BOTH, "deepgram", "es-419"),
+        ("assemblyai", "assemblyai", BOTH, "assemblyai", "es"),
+        ("deepgram", "assemblyai", ("DEEPGRAM_API_KEY",), "deepgram", "es-419"),
+        ("deepgram", "openai", (*BOTH, "OPENAI_API_KEY"), "deepgram", "es-419"),
+        ("deepgram", "el alumno dijo hola", BOTH, "deepgram", "es-419"),
+        ("assemblyai", ["deepgram"], BOTH, "assemblyai", "es"),
+    ],
+)
+async def test_a_session_is_heard_through_its_familys_hearing_when_the_worker_can(
+    monkeypatch, caplog, server, asked, keys, hears, language
+):
+    sessions, shutdown, told = [], [], []
+    # Only the keys the case names: the worker's own is always among them.
+    env = {name: value for name, value in ENV.items() if name not in BOTH}
+    env |= {"AULE_STT": server, "AULE_PUSH_TO_TALK": "1", **dict.fromkeys(keys, "synthetic")}
+    for name in BOTH:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        return Gates(), ""
+
+    async def push_to_talk(ctx, session, timing, hearing, gates, *, manual_flush):
+        told.append(manual_flush)
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    monkeypatch.setattr(worker, "enable_push_to_talk", push_to_talk)
+    room = Room()
+    dispatch = {"language": "es", "speech_locale": "es-419"}
+    if asked is not None:
+        dispatch["hearing"] = asked
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata=json.dumps(dispatch), room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    with caplog.at_level("INFO"):
+        await worker.entrypoint(ctx)
+        for cleanup in shutdown:
+            await cleanup()
+
+    (session,) = sessions
+    built = session.options["stt"]
+    assert built.provider.lower() == hears
+    if hears == "assemblyai":
+        # As it was measured, and never with Deepgram's regional locale.
+        assert (built.model, built._opts.mode) == (ASSEMBLYAI_STT_MODEL, "manual")
+        assert built._opts.language_codes == [language]
+    else:
+        assert (built.model, built._opts.language) == ("nova-3", language)
+    assert told == [hears == "assemblyai"]
+    # The session's numbers name the provider that heard it.
+    (usage,) = [record for record in caplog.records if record.message == "session usage"]
+    assert usage.stt == hears
+    # The log names a provider and never what the dispatch said.
+    assert "el alumno dijo hola" not in caplog.text
+    for record in caplog.records:
+        assert "el alumno dijo hola" not in str(vars(record))
+
+
+@pytest.mark.parametrize(
     ("push_to_talk", "engine", "course", "reads"),
     [
         # With the talk button or without it: the web page has both it and a camera.
@@ -687,12 +812,13 @@ async def test_an_engine_session_reads_homework_photos_when_the_platform_sends_i
         return Gates(), ""
 
     provider = SimpleNamespace(on=lambda event, callback: None)
+    hearing = SimpleNamespace(on=provider.on, capabilities=SimpleNamespace(manual_flush=False))
     monkeypatch.setattr(worker, "admit", admit)
     monkeypatch.setattr(worker, "Platform", linked_platform)
     monkeypatch.setattr(worker, "HomeworkReader", Reader)
     monkeypatch.setattr(worker, "AgentSession", started(sessions))
     monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
-    monkeypatch.setattr(worker, "build_stt", lambda settings, language: provider)
+    monkeypatch.setattr(worker, "build_stt", lambda settings, language: hearing)
     monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
     room = Room()
     ctx = SimpleNamespace(
@@ -928,6 +1054,42 @@ async def test_a_released_button_waits_for_a_final_only_when_one_may_still_come(
 
     assert waited == [waits]
     assert heard.holds == 1
+
+
+@pytest.mark.parametrize(
+    ("user_state", "in_flight"),
+    [("listening", False), ("speaking", False), ("listening", True), ("speaking", True)],
+)
+async def test_a_hearing_that_finalizes_only_when_asked_is_always_waited_for_and_no_longer(
+    user_state, in_flight
+):
+    # AssemblyAI with manual turns: the turn's final is written when the
+    # commit asks for it. Committed without a wait, a «Sí» the hearing had
+    # said nothing of yet would be lost.
+    waited = []
+
+    class Session:
+        def __init__(self):
+            self.user_state = user_state
+
+        def interrupt(self):
+            pass
+
+        def clear_user_turn(self):
+            pass
+
+        async def commit_user_turn(self, *, transcript_timeout):
+            waited.append(transcript_timeout)
+            return ""
+
+    room = Room()
+    await worker.enable_push_to_talk(
+        SimpleNamespace(room=room), Session(), None, Heard(in_flight), manual_flush=True
+    )
+    await room.local_participant.rpcs["start_turn"](None)
+    await room.local_participant.rpcs["end_turn"](None)
+
+    assert waited == [worker.COMMIT_TRANSCRIPT_TIMEOUT_SECONDS]
 
 
 async def test_a_press_gets_the_gates_connections_ready_without_waiting_for_them():

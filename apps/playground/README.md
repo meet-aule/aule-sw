@@ -49,6 +49,19 @@ The tab retains up to 64 steps and at most 2,400 characters of finalized tutor c
 
 The words of these steps are the page's (`public/words/`, group `first`), said by `public/first-steps.js` in the student's language, whatever the interface's, from A04 and A05 to the session's line under Aule's face and its own words around the stage («La sesión empezó.», «Terminar», «Enviar», the conversation's «Tú»): one short sentence an element, and, for a microphone or a camera only an adult can fix, a smaller line for the adult under the child's (FIGMA.md D33). `public/session-messages.js` says the endings' and the recovery's words (groups `ending` and `recovery`), one sentence each too, in the session's language. First run is held in the page's memory only: nothing new goes into the browser's storage.
 
+### What a session sounds like
+
+Aule's voice, and three sounds of the page's own, drawn in code with the browser's audio by one synth in `public/app.js`: no file, nothing fetched. A chime as the session joins, which «Probar el sonido» plays on A05; one as it ends; and a short one when an answer was checked and found right: three soft notes going up, a third of a second, about 6 dB under the joining chime at its peak. Nothing sounds for a wrong answer, a hint or a step passed over.
+
+The right answer's sound follows a check made in code, never the tutor's words. The tutor sends the page one message on the text-stream topic `aule.right_answer` ([`contracts/right-answer`](../../contracts/README.md#right-answers)) when the platform's checker, the student's own arithmetic verified exactly, the homework verifier or the session engine's own check found the answer right, in every kind of session; it comes after the turn passed the tutor's input gates and before the tutor says so, so the sound is first and the voice follows. The page (`public/right-answer.js`, `soundRight` in `public/app.js`):
+
+- takes the message only from the tutor of this room, by its identity, as it takes a drawing; nobody else in the room can make it sound;
+- plays once for an answer: the message is an id and nothing else, and an id the session already had does nothing. Nothing is replayed after a reload or in a session carried on, and replaying the board never asks for it;
+- knows nothing of right or wrong beyond that. There is no message for a wrong answer, and none for a question that finds the student's level (a probe of the tutor's, the engine's screening, its practice exam), which say nothing of an answer: that is decided where the answer is checked, and the page plays for what it is told and for nothing else;
+- leaves the sound out, and never plays it late: while the browser holds the session's sound back («Escuchar a Aule»), with the connection down, on an audio context that is not running, or while the talk button is held, so that it is not sent as the child's voice.
+
+While the session shows, `#stage` counts each one played in `data-right-sounds`.
+
 ### What a family sees after a session
 
 The student's ending screen shows the same pixel-art cuy at rest above its title and explanation, with the return or reconnect controls below. It reuses the session's character and renderer, without loading another image or opening a room.

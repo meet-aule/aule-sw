@@ -231,6 +231,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
             api_secret: "secret".into(),
         }),
         agent_name: "aule-tutor".into(),
+        agent_hearing: Some("deepgram".into()),
         session_minutes: 20,
         agent_max_minutes: None,
         break_every_minutes: 30,
@@ -520,6 +521,8 @@ async fn every_route_needs_its_credentials(pool: PgPool) {
         (Method::GET, "/v1/admin/families/00000000-0000-0000-0000-000000000000"),
         (Method::GET, "/v1/admin/families/00000000-0000-0000-0000-000000000000/sessions"),
         (Method::GET, "/v1/admin/families/00000000-0000-0000-0000-000000000000/notices?limit=5"),
+        (Method::PUT, "/v1/admin/families/00000000-0000-0000-0000-000000000000/hearing"),
+        (Method::DELETE, "/v1/admin/families/00000000-0000-0000-0000-000000000000/hearing"),
     ] {
         let (status, body) = app.call(method.clone(), path, None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
@@ -755,6 +758,154 @@ async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_langua
         assert_eq!(app.admin(Method::POST, "/v1/sessions", Some(body)).await.0, StatusCode::BAD_REQUEST);
     }
     assert_eq!(app.count("select count(*) from sessions").await, created);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions_carry_it(pool: PgPool) {
+    let app = app(pool);
+    let db = &app.state.pool;
+    let team = app.sign_in("team@example.org", "Equipo").await;
+    let rosa = app.sign_in("rosa@example.org", "Rosa").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&rosa), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let child = app.child_of(&family).await;
+    app.consent(&child, "voice", true).await;
+    // Another family, which nobody chooses anything for.
+    let other = app.child().await;
+    app.consent(&other, "voice", true).await;
+
+    let path = format!("/v1/admin/families/{family}/hearing");
+    let page = format!("/v1/admin/families/{family}");
+    // The answer of both writes and the page's part: the choice, the agent's own, what can be chosen.
+    let choice = |hearing: Value| json!({ "choice": hearing, "default": "deepgram", "choices": ["deepgram", "assemblyai"] });
+    let saved = async || {
+        sqlx::query_scalar::<_, Option<String>>("select hearing from families where id = $1::uuid")
+            .bind(&family)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    };
+    // What the agent's job is told of the hearing, for a new session of `child`.
+    let dispatched = async |child: Option<&str>| {
+        let body = match child {
+            Some(child) => json!({ "child_id": child, "audience": "child" }),
+            None => json!({ "audience": "operator" }),
+        };
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        // The person's own answer never says it.
+        assert!(session.get("hearing").is_none());
+        app.dispatched(&session).get("hearing").cloned()
+    };
+
+    // Nothing chosen: the page names the agent's own setting, and the dispatch says nothing.
+    let (status, before) = app.call(Method::GET, &page, Some(&team), None).await;
+    assert_eq!((status, &before["hearing"]), (StatusCode::OK, &choice(Value::Null)));
+    assert_eq!(dispatched(Some(&child)).await, None);
+
+    // Chosen by the team: this family's sessions carry it from the next one, and nobody else's.
+    let (status, chosen) =
+        app.call(Method::PUT, &path, Some(&team), Some(json!({ "hearing": "assemblyai" }))).await;
+    assert_eq!((status, &chosen), (StatusCode::OK, &choice(json!("assemblyai"))));
+    assert_eq!(saved().await.as_deref(), Some("assemblyai"));
+    let (_, after) = app.call(Method::GET, &page, Some(&team), None).await;
+    assert_eq!(after["hearing"], choice(json!("assemblyai")));
+    assert_eq!(dispatched(Some(&child)).await, Some(json!("assemblyai")));
+    assert_eq!(dispatched(Some(&other)).await, None);
+    assert_eq!(dispatched(None).await, None, "a session with no child has no family");
+    // The team's own test with the family's child is heard as the family is.
+    let (session, agent) = app.session(&child).await;
+    assert_eq!(app.rooms.opened.lock().unwrap().last().unwrap().2["hearing"], "assemblyai");
+
+    // The other provider, with the operator's token as well.
+    let (status, changed) = app.admin(Method::PUT, &path, Some(json!({ "hearing": "deepgram" }))).await;
+    assert_eq!((status, &changed), (StatusCode::OK, &choice(json!("deepgram"))));
+    assert_eq!(dispatched(Some(&child)).await, Some(json!("deepgram")));
+    // What is no choice changes nothing.
+    for refused in [
+        json!({ "hearing": "openai" }),
+        json!({ "hearing": "Deepgram" }),
+        json!({ "hearing": "" }),
+        json!({ "hearing": null }),
+        json!({ "hearing": 1 }),
+        json!({ "hearing": ["deepgram"] }),
+        json!({ "hearing": "assemblyai", "voice": "assemblyai" }),
+        json!({}),
+    ] {
+        let (status, _) = app.call(Method::PUT, &path, Some(&team), Some(refused.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    }
+    // Nor does a family's own guardian, or nobody.
+    for method in [Method::PUT, Method::DELETE] {
+        let body = (method == Method::PUT).then(|| json!({ "hearing": "assemblyai" }));
+        let (status, refused) = app.call(method.clone(), &path, Some(&rosa), body.clone()).await;
+        assert_eq!(
+            (status, refused["error"]["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("forbidden")),
+            "{method}"
+        );
+        assert_eq!(app.call(method.clone(), &path, None, body.clone()).await.0, StatusCode::UNAUTHORIZED);
+        let missing = format!("/v1/admin/families/{}/hearing", uuid::Uuid::now_v7());
+        let (status, none) = app.call(method.clone(), &missing, Some(&team), body.clone()).await;
+        assert_eq!(
+            (status, none["error"]["message"].as_str()),
+            (StatusCode::NOT_FOUND, Some("family not found")),
+            "{method}"
+        );
+        let malformed = "/v1/admin/families/not-an-id/hearing";
+        assert_eq!(
+            app.call(method.clone(), malformed, Some(&team), body).await.0,
+            StatusCode::BAD_REQUEST,
+            "{method}"
+        );
+    }
+    assert_eq!(saved().await.as_deref(), Some("deepgram"));
+    // The table itself holds nothing but a choice.
+    let odd = sqlx::query("update families set hearing = 'openai' where id = $1::uuid")
+        .bind(&family)
+        .execute(db)
+        .await;
+    assert!(odd.is_err(), "the check lets in only what a family can be given");
+
+    // Cleared: the agent's own setting again, from the next session.
+    let (status, cleared) = app.call(Method::DELETE, &path, Some(&team), None).await;
+    assert_eq!((status, &cleared), (StatusCode::OK, &choice(Value::Null)));
+    assert_eq!(saved().await, None);
+    assert_eq!(dispatched(Some(&child)).await, None);
+
+    // Which provider did hear a session is what its agent says at the end,
+    // with its numbers; nothing else it writes is kept.
+    let end = json!({ "metrics": {
+        "minutes": 3.5, "stt_seconds": 210.5, "stt": "assemblyai", "note": "what the student said"
+    } });
+    let (status, _) = app.call(Method::POST, "/v1/agent/session/end", Some(&agent), Some(end)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let kept: Value = sqlx::query_scalar("select agent_metrics from sessions where id = $1::uuid")
+        .bind(&session)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(kept, json!({ "minutes": 3.5, "stt_seconds": 210.5, "stt": "assemblyai" }));
+    // An agent that names no provider of ours, or something else under that name.
+    let (_, unnamed) = app.session(&child).await;
+    let end = json!({ "metrics": { "minutes": 1.5, "stt": "what the student said" } });
+    let (status, _) = app.call(Method::POST, "/v1/agent/session/end", Some(&unnamed), Some(end)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, listed) = app.call(Method::GET, &format!("{page}/sessions"), Some(&team), None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let heard: Vec<&Value> =
+        listed["sessions"].as_array().unwrap().iter().map(|row| &row["hearing"]).collect();
+    // Newest first: the one that named nothing of ours, three still open, the
+    // one AssemblyAI heard, and the first, open as well.
+    assert_eq!(
+        heard,
+        [&Value::Null, &Value::Null, &Value::Null, &json!("assemblyai"), &Value::Null, &Value::Null]
+    );
+    assert!(!listed.to_string().contains("what the student said"));
+    // The day's numbers are still numbers: a name is not averaged.
+    let (status, daily) = app.admin(Method::GET, "/v1/metrics/daily?days=3", None).await;
+    assert_eq!(status, StatusCode::OK, "{daily}");
+    assert!(!daily.to_string().contains("assemblyai"), "{daily}");
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -5963,15 +6114,19 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "at",
             "cancelled_at",
             "children",
+            "choice",
+            "choices",
             "consent",
             "created_at",
             "currency",
+            "default",
             "email",
             "ends_at",
             "grade",
             "granted",
             "granted_by",
             "guardians",
+            "hearing",
             "id",
             "language",
             "last_started_at",
@@ -6125,7 +6280,18 @@ async fn the_team_pages_through_a_familys_sessions_and_notices(pool: PgPool) {
     fields.sort();
     assert_eq!(
         fields,
-        ["audience", "child", "created_at", "end_reason", "engine", "seconds", "started_at", "status", "via"]
+        [
+            "audience",
+            "child",
+            "created_at",
+            "end_reason",
+            "engine",
+            "hearing",
+            "seconds",
+            "started_at",
+            "status",
+            "via"
+        ]
     );
 
     // 20 to a page unless asked, at least 1 and at most 50.
@@ -6474,6 +6640,7 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     );
     let (_, wrong) = answer("dos quintos").await;
     assert_eq!((wrong["verdict"].as_str(), wrong["read"].as_str()), (Some("incorrect"), Some("2/5")));
+    assert_eq!(wrong["probe"], true);
     assert_eq!(
         (wrong["misconception"].as_str(), wrong["next"].as_str()),
         (Some("added_across"), Some("probe"))
@@ -6491,6 +6658,8 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         (second["verdict"].as_str(), second["stage"].as_str(), second["next"].as_str()),
         (Some("correct"), Some("practice"), Some("teach"))
     );
+    // Right, and a probe: the tutor is told it was one, so nothing marks it for the student.
+    assert_eq!(second["probe"], true);
 
     // Then practice: the same exercise until it is solved, with help that grows.
     let (_, third) = pose("3/4 + 1/8").await;
@@ -6513,6 +6682,7 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         (solved["verdict"].as_str(), solved["closed"].as_bool(), solved["next"].as_str()),
         (Some("correct"), Some(true), Some("next_exercise"))
     );
+    assert_eq!(solved["probe"], false);
 
     // Stuck to the end: hint, hint, worked example, and only then the answer, to work it out together.
     pose("1/2 + 1/4").await;
@@ -6810,10 +6980,12 @@ impl Pupil<'_> {
             .unwrap()
             .keys()
             .map(String::as_str)
-            .filter(|field| *field != "awaits" && (!board || *field != "board_help"))
+            .filter(|field| !["awaits", "right"].contains(field) && (!board || *field != "board_help"))
             .collect();
         assert_eq!(fields, ["closed", "converse", "lines"], "{response}");
         assert!(response.get("awaits").is_none_or(|awaits| awaits == "homework_photo"), "{response}");
+        // Only for an answer the engine graded right and tells the student of, and then true.
+        assert!(response.get("right").is_none_or(|right| right == true), "{response}");
         assert!(response["closed"].is_boolean(), "{response}");
         assert!(response["converse"].is_null() || response["converse"].is_string(), "{response}");
         assert_lines(&self.contract, &response["lines"]);
@@ -6943,9 +7115,12 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     for response in &screening {
         assert_eq!(response["converse"], Value::Null, "{response}");
         assert!(said_in(response).contains("¡Gracias! Lo anoto."), "{response}");
+        // Nor does the reply mark one for the screen.
+        assert!(response.get("right").is_none(), "{response}");
     }
     let last = pupil.answers(true).await;
     assert!(said_in(&last).contains("Etapa 1: Descubrimiento"), "{last}");
+    assert!(last.get("right").is_none(), "{last}");
     // The explanation ends with the engine's own question, and its two answers can be tapped.
     let asked = last["lines"].as_array().unwrap().last().unwrap();
     let go_on = json!({ "options": ["Entendido, sigue", "No entendí"], "multiple": false });
@@ -6985,6 +7160,7 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     assert_eq!(exercise["progress"], "Nivel 2 · Ejercicio 1 de 5");
     let wrong = pupil.answers(false).await;
     assert!(said_in(&wrong).contains("Te dejo una pregunta para pensar"), "{wrong}");
+    assert!(wrong.get("right").is_none(), "{wrong}");
     assert_eq!(pupil.step().await["card"], exercise["card"]);
 
     // The engine is rebuilt from its stored inputs when the process loses it.
@@ -7004,6 +7180,8 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     // said without the total, since practice may end before the fifth; the screen keeps it.
     let right = pupil.answers(true).await;
     assert!(said_in(&right).contains("Ejercicio 2."), "{right}");
+    // The tutor is told the engine found it right, for the screen to mark the moment.
+    assert_eq!(right["right"], true, "{right}");
     assert_eq!(pupil.progress().await, "Nivel 2 · Ejercicio 2 de 5");
 
     // An answer typed on the page, with the explanation box when the exercise
@@ -7021,6 +7199,8 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     assert_lines(&pupil.contract, &report["script"]["lines"]);
     assert!(said_in(&report["script"]).contains("Ejercicio 3."), "{report}");
     assert_eq!(report["script"]["closed"], false);
+    // Typed and right: what the tutor collects says so, as a spoken answer's reply does.
+    assert_eq!(report["script"]["right"], true, "{report}");
     assert!(report["pause"].is_null() && report["stop"].is_null() && report["guidance"].is_array());
     let (_, report) =
         app.call(Method::POST, "/v1/agent/session/turns", agent, Some(json!({ "turns": [] }))).await;

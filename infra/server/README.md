@@ -75,32 +75,89 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   raw table. Its port (8080) is closed by ufw alone, which
   has no rule for it: the store listens on the host's network, so ufw's
   default, deny incoming, covers it, and this machine's own address, where the
-  tunnel's connectors call, is always let in. The guard neither names that
-  port nor reads ufw; the outside watch asks it with the other three.
-- **What the store's script left.** The chain `AULE_ORIGIN` and the Cloudflare
-  ranges it lets in (the `cf4` and `cf6` ipsets) are now this repository's to
-  keep or delete, and nothing makes or refreshes them: they stand in the
-  kernel as that script's last run filled them, until the next reboot. The
-  guard only jumps to that chain, with `--cloudflare`; it never fills it. ufw
-  still has the rules that let Cloudflare's ranges reach 8090 and 7880 and
-  anyone reach 8092 behind the raw chain; they are left as they are, since the
-  raw table is read first and what it drops never reaches them, and they are
-  what makes the way back one command. Take them out
-  (`sudo ufw status numbered`, then `sudo ufw delete <number>` from the highest
-  down) only once the way back is given up. LiveKit's media ports (7881/tcp,
-  7882/udp) and ssh are not the guard's and stay as they are.
-- **The way back.** `sudo /etc/aule/aule-origin-guard.sh --cloudflare` gives the
-  three ports their jump to `AULE_ORIGIN` again, so Cloudflare's addresses
-  reach them as before the tunnel; it lasts until the guard is run without the
-  argument, or the next boot. It is the server's half of going back to the
+  tunnel's connectors call, is always let in. The guard never names that
+  port; the outside watch asks it with the other three.
+- **Cloudflare's ranges.** The chain `AULE_ORIGIN` and the two ipsets it lets
+  in (`cf4`, `cf6`) are the guard's own and are for the way back alone.
+  Nothing else makes or refreshes them, and a reboot takes them away: at boot
+  the guard makes `AULE_LOCAL` and nothing more, needing neither the network
+  nor ipset. `--cloudflare` fills both sets itself, every time, before any
+  port points at the chain. It takes the lists Cloudflare publishes
+  (`https://www.cloudflare.com/ips-v4` and `ips-v6`) when both can be fetched
+  and every line reads as a network of its family, no wider than Cloudflare
+  has ever published; otherwise the list kept in the script, with its date,
+  for both. A set in use is swapped whole and never emptied. When Cloudflare
+  changes its ranges, update the kept list and its date.
+- **What ufw has to let in.** ufw is read after the raw table, and the guard
+  reads it and never changes it. In tunnel-only running ufw's rules for these
+  ports decide nothing, since the raw table has already dropped everything
+  from outside; in the way back they are the second door. ufw has a rule for
+  each of Cloudflare's ranges on 8090 and on 7880, and since 2026-11-30 none
+  for 8092: the one it had let anyone in, behind the raw chain, and was taken
+  out. So as the server stands, the way back reaches the page and LiveKit and
+  not the team's console, and the guard says so. To have the console in it
+  too, give 8092 what the other two have, for Cloudflare's ranges and nobody
+  else:
+
+  ```sh
+  for list in ips-v4 ips-v6; do
+    curl -fsS "https://www.cloudflare.com/$list" | while read -r range || [ -n "$range" ]; do
+      sudo ufw allow proto tcp from "$range" to any port 8092 comment 'Aule team console: Cloudflare only, behind the raw chain'
+    done
+  done
+  ```
+
+  Never a rule without a source for these ports: the raw chain would be all
+  that stood between the port and everyone, and it is not there until the
+  guard has run. Keep the rules for as long as the way back is kept; to take
+  them out, `sudo ufw status numbered`, then `sudo ufw delete <number>` from
+  the highest down. LiveKit's media ports (7881/tcp, 7882/udp) and ssh are not
+  the guard's and stay as they are.
+- **The way back.** `sudo /etc/aule/aule-origin-guard.sh --cloudflare` lets
+  Cloudflare's addresses reach the three ports as before the tunnel, on a
+  machine that has just booted too; it lasts until the guard is run without
+  the argument, or the next boot. It is the server's half of going back to the
   earlier way when the tunnel fails; the Workers' half is in
-  `infra/edge/README.md`, «The way back». It lets Cloudflare in only while
-  `AULE_ORIGIN` still holds its ranges (`sudo iptables -t raw -S AULE_ORIGIN`
-  has a line with `--match-set cf4 src`): as the store's last run left them,
-  no longer refreshed, and gone with the next reboot. Without that chain the
-  command makes one that lets in this machine only, ends well and says
-  Cloudflare all the same, and nothing from outside reaches the ports. The
-  store's port has its own way back, in ufw (the store's `deploy/README.md`).
+  `infra/edge/README.md`, «The way back». It ends by saying what it left:
+
+  ```
+  origin guard: Cloudflare's ranges: 15 IPv4 and 7 IPv6, from the network
+  origin guard: raw table: tcp 8090 7880 8092 let in this machine and those ranges, for IPv4 and IPv6, until the next run without --cloudflare or the next boot
+  origin guard: 8090: ufw has a rule for 22 of the 22 ranges: open to Cloudflare
+  origin guard: 7880: ufw has a rule for 22 of the 22 ranges: open to Cloudflare
+  origin guard: 8092: ufw has a rule for 0 of the 22 ranges: still closed to Cloudflare (README.md, «What ufw has to let in»)
+  ```
+
+  The first line says «from the list kept in this script» when Cloudflare's
+  own could not be fetched or used. A port is open to Cloudflare only where
+  both tables say so: «0 of the 22» is a port ufw still closes, and a number
+  in between is a port open to those ranges only. If the sets cannot be
+  filled (no ipset, not root), no rule is changed, it says so and exits 1:
+  no port is pointed at a chain that lets in this machine alone under
+  Cloudflare's name. If it stops on an error before those lines, what it had
+  done stays, and no port is open to more than Cloudflare: run it again, or
+  without the argument. `sudo /etc/aule/aule-origin-guard.sh` closes the ports
+  again and says «tunnel only». The store's port has its own way back, in ufw
+  (the store's `deploy/README.md`).
+- **Rehearsing it.** With the Workers left as they are, every request still
+  comes through the tunnel, so opening and closing the raw table for a few
+  minutes carries no family's traffic another way:
+
+  ```sh
+  sudo /etc/aule/aule-origin-guard.sh --cloudflare    # the lines above
+  sudo iptables -t raw -S PREROUTING | grep AULE_     # three jumps to AULE_ORIGIN, none to AULE_LOCAL (ip6tables too)
+  sudo iptables -t raw -S AULE_ORIGIN                 # the cf4 set and 127.0.0.0/8 return, then DROP
+  sudo ipset list cf4 | grep -c /                     # 15 (cf6: 7)
+  sudo ipset test cf4 173.245.48.1                    # is in set: an address of Cloudflare's
+  sudo ipset test cf4 <the address you come from>     # is NOT in set
+  curl -m 5 http://<server>:8090/session/healthz      # from outside: still times out, and so do 7880 and 8092
+  sudo /etc/aule/aule-origin-guard.sh                 # «tunnel only»
+  sudo iptables -t raw -S PREROUTING | grep AULE_     # three jumps to AULE_LOCAL, none to AULE_ORIGIN
+  ```
+
+  The pages, a session and the console answer throughout, and the outside
+  watch stays quiet: no port answers anyone who is not Cloudflare at any
+  moment.
 - **Two connectors.** The tunnel is the only way in, so two `cloudflared`
   processes run on this machine with the same token: Cloudflare allows up to
   25 replicas of a tunnel, each holding four connections, and sends a request

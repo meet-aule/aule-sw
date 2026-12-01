@@ -66,6 +66,7 @@ and cannot attribute a change in learning to the tutor.
 | GET | `/api/sessions/open` | a session | The platform's `GET /v1/admin/sessions/open` |
 | POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?}`: the platform's `POST /v1/admin/families/{id}/grant` |
 | POST | `/api/families/{id}/ungrant` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/grant` |
+| POST | `/api/families/{id}/hearing` | a session, the write rules | `{hearing}`: a provider's name is the platform's `PUT /v1/admin/families/{id}/hearing`, and `null` its `DELETE`. `200` with the family's hearing as its page has it |
 | GET | `/api/passkeys` | a session | The platform's `GET /v1/admin/passkeys`: the member's own, by name and dates |
 | POST | `/api/passkeys/options` | a session, the write rules | The platform's `POST /v1/admin/passkeys/options`: `200 {publicKey}` for the browser, and the ceremony in its own cookie. `409 {"error":"sign_in_again"}` when the sign-in is more than 15 minutes old; the session stays |
 | POST | `/api/passkeys/create` | a session, the write rules, 16 KB | `{label, credential}`: the platform's `POST /v1/admin/passkeys`, with the ceremony from its cookie. `201 {id, label, created_at, last_used_at}`, or `409 {"error":"sign_in_again"}` when the sign-in grew too old meanwhile; the cookie is cleared whatever the answer |
@@ -154,6 +155,21 @@ date, child, read, mailed, pushed, with «Más avisos»). «Regalar plan» and
 and asks nothing; a family the platform no longer has is told so too. What a
 child said, a session's review and a notice's words are not there: the platform
 does not send them.
+
+«Reconocimiento de voz», on the same page, is which speech recognition provider
+hears this family's sessions: the server's own, which the page names («El del
+servidor (ahora Deepgram)»), or one of those the platform says a family can be
+given, Deepgram and AssemblyAI today. It is how the team compares two providers
+by ear with a family that takes part, without a deploy and without touching the
+server's settings: the voice of that family's children is sent to the chosen
+provider for recognition, from its next session on, and a session already open
+keeps the one it had. Marking a choice changes nothing until «Guardar cambios»;
+the page then shows what the platform kept. Each session in the list says the
+provider that heard it («Reconocimiento»), as its agent reports when the session
+ends: «—» until then, and for one that never reported. «En vivo» does not say
+it, for that reason. What the choice is and who may make it is the
+[platform's](../platform/README.md#which-provider-hears-a-family); the page
+shows nothing of it when the platform does not say.
 
 ## Passkeys
 
@@ -355,7 +371,9 @@ only: never an address, a code, a token, a cookie, a body, a request's address,
 a client's address or the platform's words. A passkey made or deleted is
 `passkey_created` or `passkey_deleted`, a sign-in by passkey is `signed_in`
 with `passkey=true`, and a passkey of someone off this console's list is
-`passkey_off_team`, with nothing of the passkey.
+`passkey_off_team`, with nothing of the passkey. A family's speech recognition
+provider chosen or cleared is `hearing_chosen` with `cleared`, never the family
+or the provider: the platform's log names who chose it.
 
 ## Running it locally
 
@@ -393,7 +411,8 @@ fake document (`test/dom.mjs`) that cannot read HTML from a string: «En vivo»'
 line, its table, what it draws as text, and how it asks again
 (`test/live.test.mjs`); «Familias»'s filters from the address, its rows and
 links, its pages and its grants (`test/families.test.mjs`); and a family's page,
-its id checked, every section drawn as text, and its lists a page at a time
+its id checked, every section drawn as text, its lists a page at a time, and its
+speech recognition provider chosen, saved, refused and left alone
 (`test/family.test.mjs`); and «Passkeys», with a stand-in for the browser's
 WebAuthn: its list as text, «Crear passkey» from the name to the passkey sent
 back, what each failure says, a browser that cannot, and «Borrar»
