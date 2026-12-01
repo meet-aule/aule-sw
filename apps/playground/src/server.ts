@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { RoomServiceClient } from "livekit-server-sdk";
 
 import { clientNamer, GuessLimiter, ownOrigin, sameCode } from "./access.ts";
-import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
+import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stamp, stillFresh } from "./assets.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
 import {
@@ -290,7 +290,13 @@ export function createPlayground(
   // Read on the first request and kept in memory until a file in public/
   // changes, so an edit to the page shows on the next reload. The pages say
   // which build they come from.
-  const assets = keptUntilEdited(publicDir, () => loadAssets(STATIC, OWN_SCRIPTS, stamps(settings.commit)));
+  const build = stamps(settings.commit);
+  const access = settings.freeAccess ? "free" : "paid";
+  const renderPage = (html: string) => stamp(html, build).replace(
+    /<!-- (free|paid)-access -->([\s\S]*?)<!-- \/access -->/g,
+    (_, mode: string, content: string) => mode === access ? content : "",
+  );
+  const assets = keptUntilEdited(publicDir, () => loadAssets(STATIC, OWN_SCRIPTS, renderPage));
   const assetFor = async (path: string) => (await assets.get()).get(path);
   const limiter = new GuessLimiter();
   const clientName = clientNamer(settings);

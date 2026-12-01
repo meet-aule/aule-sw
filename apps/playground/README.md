@@ -136,21 +136,33 @@ cached and do not accept a destination from the request.
 
 ### Links per source and the family guide
 
-A link to the page can say where it was shared: `<page>/?src=cesar`. While
-nobody is signed in, the page, and the family guide, keep a short lower-case
-code (letters, digits and hyphens, starting with a letter, 24 at most) in an
-HttpOnly cookie, `aule_source`, for 30 days; anything else in `src` is ignored.
-The next sign-in, by any provider, passes it to the platform, which keeps it
-on the family it creates, and the cookie is cleared. Every redirect on the way
-keeps the query: the bare host's (the Worker in `infra/edge`), the base path's
-and the guide's.
+Choose the destination for a campaign when sharing its link. Use a group
+label such as `piloto-docentes` and keep personal or student identifiers out
+of both URLs.
 
-The guide for families is `<base path>/guia`, and in English `<base path>/guide`:
-two static pages in the paper look, with no script. They are also reached
-with a trailing slash or without the base path. They say how to
-sign in, the trial, what a session is like, the plan and how to continue after
-the trial in the landing's words, and privacy in two sentences; change both
-together.
+| Where the link takes the reader | What the team can measure |
+| --- | --- |
+| [Public landing with a campaign label](https://meetaule.com/?utm_source=piloto-docentes) | PostHog counts public page views and clicks to try the tutor. Opening the tutor from the landing drops the campaign parameters. |
+| [Playground with a source code](https://playground.meetaule.com/session/?src=piloto-docentes) | The [pilot panel](https://admin.meetaule.com/#pilot) groups new families by source and signup week to report activation and return. |
+
+PostHog runs on the public website and shop. A public click records an event.
+The platform measures tutoring from its own records. A shared campaign label
+can describe a group in both reports. Individual clicks and family accounts
+have no join key.
+
+While signed out, opening the Playground or either family guide with a valid
+`src` sets the HttpOnly cookie `aule_source` for 30 days. The code starts
+with a lowercase letter and contains up to 24 lowercase letters, digits or
+hyphens in total. The next successful sign-in passes the code to the platform
+and clears the cookie. The platform records the source only when creating a
+family. The bare-host, base-path and guide redirects preserve the query.
+
+The family guides are `<base path>/guia` in Spanish and `<base path>/guide`
+in English. The server prepares the HTML for both when it loads the assets.
+They work without JavaScript. With `AULE_FREE_ACCESS=1`, they explain the
+current free access and the possible daily limit. In paid mode they explain
+the trial, its start and the plan. Keep the wording in both languages aligned
+with [the billing configuration](../platform/BILLING.md).
 
 Rooms wait up to two minutes after a network disconnect so LiveKit can rejoin
 the same session. This applies both with the platform and to operator sessions

@@ -35,7 +35,8 @@ aule-platform version   # which build this is (also --version); needs no setting
 
 `AULE_FREE_ACCESS=1` temporarily lets signed-in families start sessions without
 plan quotas or trial expiry. Set it on the platform and playground together.
-The page shows free unlimited access and bypasses its own daily session cap.
+The playground shows the temporary free offer and bypasses its own daily cap.
+The platform still enforces any configured free-family and service-wide limits.
 Usage is still measured; existing subscriptions and trial history are not
 rewritten. Setting it back to `0` (the default) restores the usual plans.
 Authentication, consent, family isolation, staff permissions, safety gates and

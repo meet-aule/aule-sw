@@ -47,14 +47,13 @@ export function stamp(text: string, values: ReadonlyMap<string, string>): string
  * Reads the files and settles their hashes. A file's hash depends on the
  * hashes it writes into its references, so they are worked out from the
  * leaves up, repeating until nothing changes. A file that cannot be read is
- * left out, and asking for it is a 404. Pages, and only pages, are stamped
- * with `stamps` (see build.ts): a page is never fingerprinted or kept, so what
- * it says about the build moves no other file's address.
+ * left out, and asking for it is a 404. Only HTML is rendered for this
+ * installation. Pages are never fingerprinted or kept.
  */
 export async function loadAssets(
   sources: Record<string, AssetSource>,
   own: ReadonlySet<string>,
-  stamps: ReadonlyMap<string, string> = new Map(),
+  renderPage: (text: string) => string = (text) => text,
 ): Promise<Map<string, Asset>> {
   const raw = new Map<string, { body: Buffer; type: string }>();
   await Promise.all(
@@ -75,7 +74,7 @@ export async function loadAssets(
     for (const [path, { body, type }] of raw) {
       const next = rewritten(path, type) ? Buffer.from(rewrite(body.toString("utf8"), versions)) : body;
       if (isPage(type)) {
-        bodies.set(path, Buffer.from(stamp(next.toString("utf8"), stamps)));
+        bodies.set(path, Buffer.from(renderPage(next.toString("utf8"))));
         continue;
       }
       bodies.set(path, next);
