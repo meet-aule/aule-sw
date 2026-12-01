@@ -777,7 +777,7 @@ async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions
     let path = format!("/v1/admin/families/{family}/hearing");
     let page = format!("/v1/admin/families/{family}");
     // The answer of both writes and the page's part: the choice, the agent's own, what can be chosen.
-    let choice = |hearing: Value| json!({ "choice": hearing, "default": "deepgram", "choices": ["deepgram", "assemblyai"] });
+    let choice = |hearing: Value| json!({ "choice": hearing, "default": "deepgram", "choices": ["deepgram", "assemblyai", "openai"] });
     let saved = async || {
         sqlx::query_scalar::<_, Option<String>>("select hearing from families where id = $1::uuid")
             .bind(&family)
@@ -817,13 +817,18 @@ async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions
     let (session, agent) = app.session(&child).await;
     assert_eq!(app.rooms.opened.lock().unwrap().last().unwrap().2["hearing"], "assemblyai");
 
+    // OpenAI, which the table's check lets in too.
+    let (status, changed) = app.admin(Method::PUT, &path, Some(json!({ "hearing": "openai" }))).await;
+    assert_eq!((status, &changed), (StatusCode::OK, &choice(json!("openai"))));
+    assert_eq!(dispatched(Some(&child)).await, Some(json!("openai")));
+
     // The other provider, with the operator's token as well.
     let (status, changed) = app.admin(Method::PUT, &path, Some(json!({ "hearing": "deepgram" }))).await;
     assert_eq!((status, &changed), (StatusCode::OK, &choice(json!("deepgram"))));
     assert_eq!(dispatched(Some(&child)).await, Some(json!("deepgram")));
     // What is no choice changes nothing.
     for refused in [
-        json!({ "hearing": "openai" }),
+        json!({ "hearing": "whisper" }),
         json!({ "hearing": "Deepgram" }),
         json!({ "hearing": "" }),
         json!({ "hearing": null }),
