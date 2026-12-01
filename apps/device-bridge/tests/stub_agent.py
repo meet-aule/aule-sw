@@ -29,6 +29,7 @@ class StubAgent:
         self.speaking = False
         self.device_left = asyncio.Event()
         self.device_mic: str | None = None
+        self.device_identity: str | None = None
         self._source = rtc.AudioSource(RATE, 1)
         self._voice: rtc.LocalTrackPublication | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -75,6 +76,7 @@ class StubAgent:
     ) -> None:
         if track.kind == rtc.TrackKind.KIND_AUDIO:
             self.device_mic = publication.sid
+            self.device_identity = participant.identity
             self._spawn(self._listen(track))
 
     async def _listen(self, track: rtc.Track) -> None:
@@ -86,14 +88,17 @@ class StubAgent:
 
     async def _answer(self) -> None:
         await self.room.local_participant.set_attributes({"lk.agent.state": "thinking"})
-        await self.room.local_participant.send_text(
-            HEARD_WORDS,
+        # As LiveKit Agents' room_io does: on the child's behalf, sent as them.
+        writer = await self.room.local_participant.stream_text(
             topic="lk.transcription",
+            sender_identity=self.device_identity,
             attributes={
                 "lk.transcribed_track_id": self.device_mic or "",
                 "lk.transcription_final": "true",
             },
         )
+        await writer.write(HEARD_WORDS)
+        await writer.aclose()
         await self.say(bytes(self.heard), SAID_WORDS)
         await self.room.local_participant.send_text(json.dumps(VISUAL), topic="aule.visual")
 
