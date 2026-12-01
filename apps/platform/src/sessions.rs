@@ -757,9 +757,7 @@ pub async fn agent_start(
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
     let plan = match &brief {
-        Some(brief) => {
-            plan_for_the_tutor(&session, brief, topic_chosen(&state.db, session.id).await?)
-        }
+        Some(brief) => plan_for_the_tutor(&session, brief, topic_chosen(&state.db, session.id).await?),
         None => None,
     };
     let instructions = match plan {
@@ -1010,9 +1008,7 @@ pub async fn agent_turns(
         .collect();
     // Repeated on every answer: the agent keeps the first one it sees.
     let plan = match late_brief(&state.db, session.id).await? {
-        Some(brief) => {
-            plan_for_the_tutor(&session, &brief, topic_chosen(&state.db, session.id).await?)
-        }
+        Some(brief) => plan_for_the_tutor(&session, &brief, topic_chosen(&state.db, session.id).await?),
         None => None,
     };
     // "warn" or "end", repeated while it holds: the agent says each once.
