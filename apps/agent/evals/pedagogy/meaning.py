@@ -33,8 +33,14 @@ MAX_TOKENS = 4096
 # in its calibration.
 THINKING = {"type": "adaptive"}
 EFFORT = os.environ.get("AULE_EVAL_EXAMPLES_EFFORT", "medium")
+# An OpenAI reasoning model thinks in its output tokens: room for that.
+OPENAI_MAX_TOKENS = 16_384
 # What else of its request a calibration holds for.
-SETTINGS = dict(max_tokens=MAX_TOKENS, thinking=THINKING, effort=EFFORT)
+SETTINGS = dict(
+    max_tokens=OPENAI_MAX_TOKENS if MODEL.startswith(OPENAI) else MAX_TOKENS,
+    thinking=THINKING,
+    effort=EFFORT,
+)
 VERDICTS = ("keeps", "changes", "unclear")
 FIELDS = (
     "turn",
@@ -161,7 +167,7 @@ def openai_request(exercise, answer, turns):
         model=MODEL,
         instructions=PROMPT,
         input=content,
-        max_output_tokens=MAX_TOKENS,
+        max_output_tokens=OPENAI_MAX_TOKENS,
         reasoning={"effort": EFFORT},
         text={
             "format": {"type": "json_schema", "name": "examples", "schema": SCHEMA, "strict": True}

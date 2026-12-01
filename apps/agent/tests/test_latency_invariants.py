@@ -1429,12 +1429,12 @@ EVALS = {
     # Changed on purpose again: it meters the OpenAI Responses calls an examples
     # judge on an OpenAI model makes, at OpenAI's prices.
     "evals/pedagogy/budget.py": (
-        "c73a973ce2f7ec83e5574c38eb0f4f5cea8a5550bbda70ea91a943a712070c56"
+        "1482cfb84b4279ab6e38d4ee7ef89cf1dedb0e5bbfd97f3d051c5aac3bc32f5f"
     ),
     # Changed on purpose: the calibration holds the judge's settings (model,
     # thinking, effort) and calls OpenAI for an OpenAI judge.
     "evals/pedagogy/calibrate.py": (
-        "a0e8245740ec71c6c66074fe10a023fef6bfcde7f92c3ab5b5a81ba12f765ad9"
+        "f2af3a5a9ed6c91623211ae80ba3ba7c6c8ef5956737ecdc8cedf4ecbc4a5854"
     ),
     "evals/pedagogy/cases.py": ("5bff946b879ab883ccc7208fb8e1c6fa2422f16fd1e509d5eb020426c0a636c3"),
     # Changed on purpose: its checker stand-in takes ``brought`` with a pose,
@@ -1454,7 +1454,7 @@ EVALS = {
     # Changed on purpose: rules in order, thinking before answering, quotes
     # matched whatever the accents and punctuation; it passed its calibration.
     "evals/pedagogy/meaning.py": (
-        "1794c65c3fc8a23db6fc391b923378aac9433646d777933987d16f3b6b80eafd"
+        "ff652df3fee539bcf5d42dd9b4a6f5f8091c8f995cadd028aadde81c0800a65c"
     ),
     # Changed on purpose: gate_stopped and judge_failed sessions are counted
     # apart and out of the rates; rates carry case-clustered intervals, with

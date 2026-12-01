@@ -164,7 +164,10 @@ alarm). OpenAI reasoning models, tried with the same prompt and schema through
 `AULE_EVAL_EXAMPLES_MODEL` and `AULE_EVAL_EXAMPLES_EFFORT`, did not pass:
 `gpt-5-nano` at effort `low` (recall 0.30 and 0.45) and `gpt-5-mini` at `low`
 (0.80 and 0.70), and `gpt-5-nano` at `medium` spent its 4,096 output tokens
-thinking. A calibration on Haiku costs about USD 0.05; on `gpt-5-mini` USD 0.17.
+thinking. Of the newer models, `gpt-6-luna` failed at `low` and `medium`, and
+`gpt-5.6-luna` failed at `low` and passed at `medium` (recall 1.0 and 1.0, one
+and no false alarm) with 16,384 output tokens. A calibration costs about USD 0.05
+on Haiku, USD 0.08 on `gpt-5.6-luna` at `medium` and USD 0.17 on `gpt-5-mini`.
 
 This is development data. The judge's prompt was written with these runs at
 hand, and the last run's math-071 turn 2 is both a must turn and a replay case:

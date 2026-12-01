@@ -268,4 +268,4 @@ def test_the_openai_request_holds_the_same_prompt_and_schema_strictly():
         "schema": meaning.SCHEMA,
         "strict": True,
     }
-    assert request["max_output_tokens"] == meaning.MAX_TOKENS
+    assert request["max_output_tokens"] == meaning.OPENAI_MAX_TOKENS

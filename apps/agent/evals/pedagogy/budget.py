@@ -27,7 +27,11 @@ OPENAI_PRICES = {
     "gpt-5-mini": (0.25, 2.00, 0.025),
     "gpt-5.4-nano": (0.20, 1.25, 0.02),
     "gpt-5.4-mini": (0.75, 4.50, 0.075),
+    "gpt-5.6-luna": (0.20, 1.20, 0.02),
+    "gpt-6-luna": (0.10, 0.50, 0.01),
 }
+# An OpenAI reasoning model's thinking counts in its output: room for it.
+OPENAI_MAX_OUTPUT = 16_384
 
 
 def openai_price(model, usage):
@@ -190,7 +194,7 @@ class MeteredTransport(httpx.AsyncBaseTransport):
         # Unknown price: fail before sending.
         rates = OPENAI_PRICES[model] if openai else PRICES[model]
         ceiling = payload["max_output_tokens"] if openai else payload["max_tokens"]
-        if len(raw_request) + 8192 > 90_000 or ceiling > 4096:
+        if len(raw_request) + 8192 > 90_000 or ceiling > (OPENAI_MAX_OUTPUT if openai else 4096):
             raise ValueError("request exceeds the evaluation's token/byte ceiling")
         # One token per UTF-8 byte plus framing headroom; cache writes use the
         # highest rate. The harness sends only text and ephemeral 5m caches.

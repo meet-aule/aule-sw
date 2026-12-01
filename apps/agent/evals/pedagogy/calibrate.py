@@ -143,7 +143,8 @@ def bound(sessions):
         body = build(session["exercise"], session["exact_answer"], session["turns"])
         size = len(json.dumps(body, ensure_ascii=False).encode())
         highest_input = rates[0] if openai else rates[4]
-        total += ((size + 8192) * highest_input + meaning.MAX_TOKENS * rates[1]) / 1_000_000
+        ceiling = meaning.OPENAI_MAX_TOKENS if openai else meaning.MAX_TOKENS
+        total += ((size + 8192) * highest_input + ceiling * rates[1]) / 1_000_000
     return total * RUNS
 
 
