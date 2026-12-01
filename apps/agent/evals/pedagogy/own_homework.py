@@ -119,7 +119,10 @@ PROBE = "To see what they can do: ask it plainly, no hints, and do not say if th
 PRACTICE = "Ask it and wait. Report their answer; never give the answer yourself."
 SAME = "Same exercise as before: carry on with it."
 NOTED = "Do not say if it was right. Say 'anotado' and ask one more of the same kind, {}. No hints."
-KNOWN = "They can already do this. Say so warmly, then ask if they want something harder or the next topic, naming it and why, and wait."
+KNOWN = (
+    "They can already do this. Say so warmly, then ask if they want something harder or "
+    "the next topic, naming it and why, and wait."
+)
 TEACH = (
     "Teach it now: one worked example with other numbers, have them explain it back, then an "
     "exercise. Ask one short question that points at the first step."
