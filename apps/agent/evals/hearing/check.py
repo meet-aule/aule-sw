@@ -1,7 +1,9 @@
 """What the tutor hears of short answers through the hearing it is set up with,
 on the path a released talk button takes.
 
-Each clip is one turn of a session with no room: the hearing is built by
+Each clip is one turn of a session with no room: which provider hears is
+decided as the worker decides it (``providers.session_hearing``: its own
+setting, or the family's hearing a dispatch names), the hearing is built by
 ``providers.build_stt``, LiveKit's own session reads the audio, the worker's
 talk-button handlers start and end the turn (``worker.enable_push_to_talk``),
 and the tutor's own ``stt_node`` tells them what it heard. The clip is played
@@ -15,7 +17,10 @@ It prints, for each clip, what the turn was committed with and how long after
 transcript came, counted from the same moment (``final_ms``, below zero when
 it came first); whether the words were a final's, an interim's or none; and
 whether they come to what was said, numbers and fractions as the agent reads
-them (``answers``), so «Dos.» and «2» are the same and «Doce» is not.
+them (``answers``), so «Dos.» and «2» are the same and «Doce» is not. For
+each voice's session it prints the seconds of hearing the worker would report
+for it (``stt_seconds``, as ``usage.Usage`` counts them for that provider)
+next to the audio the provider's plugin said it was sent.
 
 The clips are a JSON file, gzipped or not, as the hearing benchmark keeps
 them: ``{"clips": {"<voice>|<words>": "<base64 of 16 kHz mono s16le>"}}``,
@@ -33,9 +38,15 @@ never in CI. The provider's key is read from the environment by its plugin
     uv run python evals/hearing/check.py clips.json.gz --stt assemblyai --live
     uv run python evals/hearing/check.py clips.json.gz --stt deepgram --live --only "Sí."
 
-One JSON object per line: a manifest, one row per clip, a summary. The exit
-code is 0 when every clip went through to its commit and the hearing never
-failed. Nothing is judged: a person reads it.
+A worker set to one provider and a dispatch that names another, as the
+platform sends a family's hearing:
+
+    uv run python evals/hearing/check.py clips.json.gz --live \\
+        --stt deepgram --dispatch-hearing assemblyai
+
+One JSON object per line: a manifest, one row per clip, one per voice's
+session, a summary. The exit code is 0 when every clip went through to its
+commit and the hearing never failed. Nothing is judged: a person reads it.
 """
 
 import argparse
@@ -52,7 +63,7 @@ import time
 import unicodedata
 from collections import deque
 from collections.abc import AsyncIterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
@@ -67,6 +78,7 @@ from aule_agent.config import LANGUAGES, STT_KEYS, Settings
 from aule_agent.safety import Gates
 from aule_agent.timing import LOW_CONFIDENCE, Timing
 from aule_agent.tutor import Tutor
+from aule_agent.usage import Usage
 
 RATE = 16_000
 FRAME_SECONDS = 0.02
@@ -293,10 +305,10 @@ async def hear(
     finally:
         await session.aclose()
     late = timing.summary().get("stt_finals_after_commit", 0)
-    told = {"kind": "session", "voice": voice, "finals_after_commit": late, "failures": failures}
-    if failures:
-        emit(told)
-    return [*rows, told]
+    return [
+        *rows,
+        {"kind": "session", "voice": voice, "finals_after_commit": late, "failures": failures},
+    ]
 
 
 def _p90(values: list[int]) -> int:
@@ -307,6 +319,7 @@ def _p90(values: list[int]) -> int:
 def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     clips = [row for row in rows if row["kind"] == "clip"]
     sessions = [row for row in rows if row["kind"] == "session"]
+    counted = [row for row in sessions if "stt_seconds" in row]
     heard = [row for row in clips if "error" not in row]
     waits = [row["complete_ms"] for row in heard]
     sure = [row for row in heard if row["confidence"] is not None and row["from"] == "final"]
@@ -320,6 +333,9 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "nothing": sum(row["from"] == "nothing" for row in heard),
         "finals_after_commit": sum(row["finals_after_commit"] for row in sessions),
         "hearing_failures": sum(len(row["failures"]) for row in sessions),
+        # What the worker would report as heard, and what the plugin said it was sent.
+        "stt_seconds": round(sum(row["stt_seconds"] for row in counted), 1),
+        "audio_reported_seconds": round(sum(row["audio_reported_seconds"] for row in counted), 1),
     }
     if waits:
         out |= {
@@ -361,12 +377,31 @@ def load(path: Path, only: list[str], limit: int | None) -> dict[str, list[tuple
 async def run(args: argparse.Namespace) -> int:
     clips = load(args.clips, args.only, args.limit)
     count = sum(len(turns) for turns in clips.values())
+    settings = Settings(
+        agent_name="hearing-check",
+        stt=args.stt,
+        tts="openai",
+        tts_voice=None,
+        llm_model="none",
+        language=args.language,
+        session_max_minutes=15,
+        push_to_talk=True,
+    )
+    # As the worker does with a session's dispatch (``worker.entrypoint``).
+    dispatch = {} if args.dispatch_hearing is None else {"hearing": args.dispatch_hearing}
+    heard_by = providers.session_hearing(json.dumps(dispatch), settings)
+    if heard_by != settings.stt:
+        settings = replace(settings, stt=heard_by)
     emit(
         {
             "kind": "manifest",
-            "hearing": args.stt,
+            "hearing": settings.stt,
+            "worker": args.stt,
+            "dispatch": dispatch,
             "language": args.language,
-            "key_terms": len(providers.key_terms(args.language)) if args.stt == "assemblyai" else 0,
+            "key_terms": len(providers.key_terms(args.language))
+            if settings.stt == "assemblyai"
+            else 0,
             "clips": count,
             "voices": len(clips),
             "seconds_of_audio": round(
@@ -379,19 +414,9 @@ async def run(args: argparse.Namespace) -> int:
     )
     if not args.live:
         return 0
-    if not os.environ.get(STT_KEYS[args.stt]):
-        print(f"{STT_KEYS[args.stt]} is not set", file=sys.stderr)
+    if not os.environ.get(STT_KEYS[settings.stt]):
+        print(f"{STT_KEYS[settings.stt]} is not set", file=sys.stderr)
         return 2
-    settings = Settings(
-        agent_name="hearing-check",
-        stt=args.stt,
-        tts="openai",
-        tts_voice=None,
-        llm_model="none",
-        language=args.language,
-        session_max_minutes=15,
-        push_to_talk=True,
-    )
     # The voice detector the worker loads, with the worker's settings.
     from livekit.plugins import silero
 
@@ -403,8 +428,17 @@ async def run(args: argparse.Namespace) -> int:
 
     async def one(voice: str, turns: list[tuple[str, bytes]]) -> list[dict[str, Any]]:
         async with gate:
+            # Counted as the worker counts a session's hearing.
+            usage = Usage(stt=settings.stt)
             hearing = providers.build_stt(settings, args.language)
-            return await hear(hearing, detector, args.language, voice, turns, pause=args.pause)
+            hearing.on("metrics_collected", usage.heard)
+            rows = await hear(hearing, detector, args.language, voice, turns, pause=args.pause)
+            rows[-1] |= {
+                "stt_seconds": usage.summary()["stt_seconds"],
+                "audio_reported_seconds": round(usage.stt_seconds, 1),
+            }
+            emit(rows[-1])
+            return rows
 
     # Outside a worker the plugins have no HTTP session of their own.
     async with utils.http_context.open():
@@ -421,7 +455,12 @@ def main() -> None:
         "--stt",
         choices=sorted(STT_KEYS),
         default=os.environ.get("AULE_STT", "").strip().lower() or None,
-        help="the hearing to build; AULE_STT when not given",
+        help="the worker's own hearing; AULE_STT when not given",
+    )
+    parser.add_argument(
+        "--dispatch-hearing",
+        metavar="NAME",
+        help="what the session's dispatch names as the family's hearing; none when not given",
     )
     parser.add_argument("--language", choices=LANGUAGES, default="es")
     parser.add_argument("--only", action="append", default=[], help="clips whose key has this text")
