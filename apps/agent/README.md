@@ -18,6 +18,7 @@ Aule's voice tutor: a [LiveKit Agents](https://github.com/livekit/agents) worker
 | `replies` | The fixed replies a person hears when a gate stops a turn, in Spanish and English |
 | `visuals` | What the tutor can show on the student's screen, checked against the shared contract before it is sent |
 | `choices` | Answers the student can tap under the tutor's question, checked against the shared contract and sent once the question has been heard |
+| `right_answer` | The message that tells a screen an answer was checked and found right, sent before the tutor says so: an id and nothing of what was said |
 | `camera` | The latest camera frame, held in memory and never stored |
 | `asking` | The questions a model asks of its own while a question of the session engine's is open ("now it's your turn: how much is…"), left out of its replies, and the engine's open question, said after them |
 | `closing` | The sentences with which a model closes a session (a goodbye, "that's all for today", the day summed up), left out of its replies while the session engine is still running the session |
@@ -354,6 +355,19 @@ Under a question with a few possible answers the page can show them as buttons (
 - **The model's** come from its `offer_choices` tool (two to four short options, and `multiple`), in free sessions and in the turns the engine leaves to the model. They are checked as a visual is: against the contract, then by the gate on what the tutor says, before anything goes to the page; a refusal tells the model why. They are kept until that reply is over, and sent only if the reply passed the output gate with words in it and was heard to its end: a question the gate replaced with a fixed line, one the student cut off or a reply with no words gets none.
 
 Only counts and kinds are logged: never an option.
+
+## A right answer, told to the screen
+
+When code has checked the answer a student has just given and found it right, the tutor tells the screen before it says so ([`contracts/right-answer`](../../contracts/README.md#right-answers), on the text-stream topic `aule.right_answer`): the page plays a short sound, and the voice follows. The message is an id of its own and nothing of what was said. It is sent once for a turn of the student, after the turn passed both input gates and before its reply is voiced; the send is waited for 0.3 seconds at most, and one that fails costs the sound, never the turn (`Tutor._found_right`).
+
+Code decides it, never a model's words, and no prompt says anything about it:
+
+- **The platform's checker** returned `verdict: "correct"` for an exercise that is not a probe (`Platform.answer` keeps both; a platform that does not say `probe` is told nothing was right). That holds for the check made in code after the gates, for the answer a turn brought with the exercise its reply then poses, and for the model's own `check_answer`, where the answer checked is the one the model passed.
+- **The student's own arithmetic** was verified with every number of the turn right, for what was just asked or written in that turn (`claims.Checked.right` and `direct`): the turns whose verdict no reply may refuse. A right number that only matches an earlier operation is left to the model, and so is anything said while a probe is open.
+- **The homework verifier** agreed with the result they proposed (`verify_homework` returned true).
+- **The session engine** said so (`"right": true` in its answer, or in the script for an answer typed on the page): its own check, in a stage that tells the student. The screen is told before the engine's lines are said.
+
+Nothing is sent for a wrong answer, the right amount in another form, a hint, an answer nothing could check, or a question that finds the level (a probe, the engine's screening, its simulated exam). The log says only that one was told and what checked it (`checker`, `own_work`, `homework`, `engine`). [`evals/pedagogy/right_answer_signal.py`](evals/pedagogy/README.md#whether-the-screen-is-told-of-a-right-answer) checks all of it on the real model.
 
 ## Pedagogy regression experiment
 

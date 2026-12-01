@@ -181,6 +181,37 @@ the child's that the tutor registers is no probe any more, so its verdict is
 not withheld. The affirmation is matched by words ("sí", "correcto", "está
 bien", …), so read the printed lines before acting on any failure.
 
+### Whether the screen is told of a right answer
+
+`right_answer_signal.py` checks, on the real tutor, the message that makes the
+page play a sound when an answer was checked and found right
+([`contracts/right-answer`](../../../../contracts/README.md#right-answers)). It
+types three short conversations through `play`, with both real gates, the real
+model and the same stand-in for the platform's checker as `own_homework.py`,
+and prints for every turn whether the message was sent:
+
+- `right`: the child's own arithmetic for 47 × 36, all of it right, and then
+  the word problem with the right remainder, which the homework verifier
+  reads (one call to its own model). Sent for each, before its reply.
+- `wrong`: a slip in 7 × 36, and the word problem with a wrong remainder (the
+  verifier's model reads it twice). Not sent.
+- `probe`: the child asks for an exercise; the one the tutor makes up is a
+  question to find the level, the child gives its right answer and the checker
+  finds it right. Not sent.
+
+```sh
+uv run python evals/pedagogy/right_answer_signal.py            # the manifest, no call
+uv run python evals/pedagogy/right_answer_signal.py --live --output /private/right-answer
+```
+
+It needs the same three keys, speaks with the same model and keeps a ledger of
+its own (USD 1 by default; a run is about ten calls). Like `own_homework.py` it
+needs no compiled checker, so it runs in the agent's image with this folder
+mounted: `python right_answer_signal.py --live`. It exits 0 only when every
+turn got the message, or did not, as above, each one before any word of its
+reply. When the tutor poses no exercise in the third conversation, nothing was
+tried there: it says so and fails, and is run again.
+
 ### Continuing a ledger
 
 A new output folder is a new experiment, with its own authorization. To go on

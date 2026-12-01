@@ -26,7 +26,7 @@ from livekit.agents import (
 )
 from livekit.plugins import silero
 
-from . import board, choices, observability, visuals
+from . import board, choices, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
 from .config import LANGUAGES, ConfigError, Settings, build_commit
@@ -494,6 +494,11 @@ async def entrypoint(ctx: JobContext) -> None:
             json.dumps(options, ensure_ascii=False), topic=choices.TOPIC
         )
 
+    async def right(message: dict[str, Any]) -> None:
+        # A screen marks the moment an answer was checked and found right: the
+        # playground plays a short sound before the tutor says so.
+        await ctx.room.local_participant.send_text(json.dumps(message), topic=right_answer.TOPIC)
+
     # The persona: the dispatch metadata is always present; the platform's GET
     # body wins when it set one (it is read from the database). The family note
     # is moderated once here and dropped if it is unsafe or the gate is down, so
@@ -557,6 +562,7 @@ async def entrypoint(ctx: JobContext) -> None:
         show=show,
         board_exchange=board_exchange if progressive_board else None,
         offer=offer,
+        right=right,
         persona=persona,
         student_name=platform.student_name if platform else None,
         session_number=platform.session_number if platform else None,
