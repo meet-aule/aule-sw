@@ -124,14 +124,43 @@ fn api_token(livekit: &LiveKit, now: i64) -> String {
     sign(&claims, &livekit.api_secret)
 }
 
+/// A token for the server API that may read one room and nothing else.
+fn room_admin_token(livekit: &LiveKit, room: &str, now: i64) -> String {
+    let claims = json!({
+        "iss": livekit.api_key,
+        "nbf": now - 10,
+        "exp": now + API_TOKEN_SECONDS,
+        "video": { "roomAdmin": true, "room": room },
+    });
+    sign(&claims, &livekit.api_secret)
+}
+
+/// Whether LiveKit's `ListParticipants` answer has the tutor in it. LiveKit
+/// names an agent's kind "AGENT" (4 as a number); its identity starts with
+/// "agent-" in every version that sends no kind.
+fn has_agent(answer: &Value) -> bool {
+    answer["participants"].as_array().is_some_and(|participants| {
+        participants.iter().any(|participant| {
+            participant["kind"] == "AGENT"
+                || participant["kind"] == 4
+                || participant["identity"].as_str().is_some_and(|identity| identity.starts_with("agent-"))
+        })
+    })
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("LiveKit did not open the room: {0}")]
 pub struct RoomError(pub String);
 
-/// Opens a session's room with the tutor asked for in it.
+/// Opens a session's room with the tutor asked for in it, and says whether
+/// the tutor is still there.
 #[async_trait]
 pub trait Rooms: Send + Sync {
     async fn open(&self, room: &NewRoom<'_>) -> Result<(), RoomError>;
+    /// True while a tutor is in the room; false when the room has none or
+    /// LiveKit has no such room. An error when LiveKit cannot say, which
+    /// must never be read as "gone".
+    async fn tutor_in(&self, room: &str) -> Result<bool, RoomError>;
 }
 
 /// LiveKit's server API, at the address the agent connects to.
@@ -163,6 +192,33 @@ impl Rooms for LiveKitRooms {
             return Err(RoomError(format!("LiveKit answered {}", response.status().as_u16())));
         }
         Ok(())
+    }
+
+    async fn tutor_in(&self, room: &str) -> Result<bool, RoomError> {
+        let response = self
+            .http
+            .post(format!("{}/twirp/livekit.RoomService/ListParticipants", self.livekit.service_url))
+            .bearer_auth(room_admin_token(&self.livekit, room, Utc::now().timestamp()))
+            .json(&json!({ "room": room }))
+            .send()
+            .await
+            .map_err(|error| RoomError(error.without_url().to_string()))?;
+        let status = response.status();
+        let answer: Value = response.json().await.unwrap_or(Value::Null);
+        // LiveKit 1.13 lists no one in a room that does not exist; a version
+        // that answers "not found" says the same. A 404 from anything in
+        // between (a proxy, a wrong address) says nothing.
+        if status == reqwest::StatusCode::NOT_FOUND && answer["code"] == "not_found" {
+            return Ok(false);
+        }
+        if !status.is_success() {
+            return Err(RoomError(format!("LiveKit answered {}", status.as_u16())));
+        }
+        // No participants (`[]`, or left out) is no tutor.
+        if !answer.is_object() {
+            return Err(RoomError("LiveKit's answer was not JSON".into()));
+        }
+        Ok(has_agent(&answer))
     }
 }
 
@@ -315,6 +371,86 @@ mod tests {
         assert_eq!(claims["video"], json!({ "roomCreate": true }));
         assert_eq!(claims["exp"], 1_060);
         assert!(claims.get("sub").is_none());
+    }
+
+    #[test]
+    fn the_token_to_read_a_room_reads_that_room_only_and_soon_expires() {
+        let claims = verified(&room_admin_token(&livekit("http://127.0.0.1:7880"), "session-abc", 1_000));
+        assert_eq!(claims["video"], json!({ "roomAdmin": true, "room": "session-abc" }));
+        assert_eq!(claims["exp"], 1_060);
+        assert!(claims.get("sub").is_none());
+        // Not a way into a room for whoever finds it.
+        assert_eq!(
+            room_of(&livekit("http://127.0.0.1:7880"), &room_admin_token(&livekit("x"), "r", 1_000), 1_000),
+            None
+        );
+    }
+
+    /// LiveKit's `ListParticipants`, answering `status` and `body` and keeping
+    /// what it was asked.
+    async fn participants(
+        status: StatusCode,
+        body: &str,
+    ) -> (LiveKitRooms, Arc<Mutex<Vec<(String, Value)>>>) {
+        let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let kept = seen.clone();
+        let body = body.to_string();
+        let server = Router::new().route(
+            "/twirp/livekit.RoomService/ListParticipants",
+            post(move |headers: HeaderMap, asked: String| async move {
+                let authorization = headers.get("authorization").unwrap().to_str().unwrap().to_string();
+                kept.lock().unwrap().push((authorization, serde_json::from_str(&asked).unwrap()));
+                (status, [("content-type", "application/json")], body)
+            }),
+        );
+        (LiveKitRooms::new(livekit(&serve(server).await)), seen)
+    }
+
+    #[tokio::test]
+    async fn the_tutor_is_in_the_room_while_livekit_lists_an_agent_there() {
+        let child = r#"{"sid": "PA_1", "identity": "child-abc", "state": "JOINED", "kind": "STANDARD"}"#;
+        let agent = r#"{"sid": "PA_2", "identity": "agent-AJ_x", "kind": "AGENT"}"#;
+        for (body, there) in [
+            (format!(r#"{{"participants": [{child}, {agent}]}}"#), true),
+            (r#"{"participants": [{"identity": "x", "kind": 4}]}"#.to_string(), true),
+            (r#"{"participants": [{"identity": "agent-AJ_y"}]}"#.to_string(), true),
+            // The child alone, and a room nobody is in or that does not exist,
+            // which LiveKit 1.13 answers alike.
+            (format!(r#"{{"participants": [{child}]}}"#), false),
+            (r#"{"participants": []}"#.to_string(), false),
+            ("{}".to_string(), false),
+        ] {
+            let (rooms, seen) = participants(StatusCode::OK, &body).await;
+            assert_eq!(rooms.tutor_in("session-abc").await.unwrap(), there, "{body}");
+            let seen = seen.lock().unwrap();
+            let (authorization, asked) = &seen[0];
+            assert_eq!(asked, &json!({ "room": "session-abc" }));
+            let claims = verified(authorization.strip_prefix("Bearer ").unwrap());
+            assert_eq!(claims["video"], json!({ "roomAdmin": true, "room": "session-abc" }));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_livekit_s_own_room_not_found_says_the_tutor_is_gone() {
+        let (rooms, _) = participants(
+            StatusCode::NOT_FOUND,
+            r#"{"code": "not_found", "msg": "requested room does not exist"}"#,
+        )
+        .await;
+        assert!(!rooms.tutor_in("session-abc").await.unwrap());
+
+        // Anything else is LiveKit not saying: a 404 from something in
+        // between, a refusal, a failure, an answer that is not LiveKit's, nobody.
+        for (status, body) in [
+            (StatusCode::NOT_FOUND, "404 page not found"),
+            (StatusCode::UNAUTHORIZED, r#"{"code": "unauthenticated", "msg": "invalid token"}"#),
+            (StatusCode::INTERNAL_SERVER_ERROR, r#"{"code": "internal"}"#),
+            (StatusCode::OK, "<html>a proxy's page</html>"),
+        ] {
+            let (rooms, _) = participants(status, body).await;
+            assert!(rooms.tutor_in("session-abc").await.is_err(), "{status} {body}");
+        }
+        assert!(LiveKitRooms::new(livekit("http://127.0.0.1:9")).tutor_in("session-abc").await.is_err());
     }
 
     async fn serve(router: Router) -> String {

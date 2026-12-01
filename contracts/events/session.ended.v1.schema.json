@@ -48,7 +48,8 @@
         "device_offline",
         "not_working",
         "error",
-        "provider_error"
+        "provider_error",
+        "agent_lost"
       ]
     },
     "turns": {

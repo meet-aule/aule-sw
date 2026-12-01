@@ -3,11 +3,13 @@
 //! purpose. Jobs live in Postgres, so they commit together with the change
 //! that caused them and no broker is needed.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use sea_orm::ActiveValue::Set;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, Statement};
 use serde_json::Value;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::entity::job;
@@ -21,8 +23,16 @@ const MAX_ATTEMPTS: i32 = 5;
 /// Hours a transcript survives a session whose review keeps failing, when the
 /// guardian did not agree to keep transcripts.
 const UNREVIEWED_TRANSCRIPT_HOURS: i32 = 2;
-/// Hours after which a session that never reported its end is closed.
+/// Hours after which a session that never reported its end is closed, when
+/// LiveKit could not say its tutor was gone (`close_lost_agents`).
 pub const STALE_SESSION_HOURS: i32 = 3;
+/// How often the worker asks LiveKit whether each open session's tutor is
+/// still in its room.
+pub const AGENT_CHECK_EVERY: Duration = Duration::from_secs(15);
+/// How long a session's room may be seen without its tutor before the session
+/// is closed as `agent_lost`: longer than a tutor takes to join a room just
+/// opened, and than it takes to report an end it is already reporting.
+pub const AGENT_LOST_AFTER: Duration = Duration::from_secs(30);
 
 /// Queues a job, in the caller's transaction.
 pub async fn enqueue(db: &impl ConnectionTrait, kind: &str, payload: &Value) -> Result<(), sea_orm::DbErr> {
@@ -181,9 +191,71 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
     Ok(())
 }
 
+/// Open sessions whose room was seen without its tutor, and since when.
+/// Lost at a restart, which only delays a close.
+pub type Unattended = HashMap<Uuid, Instant>;
+
+/// Closes each open session whose tutor has been gone from its room for
+/// `AGENT_LOST_AFTER`, seen at two checks at least that far apart: an agent
+/// that crashed or whose worker restarted never says the session ended, and
+/// until it is closed the family cannot start another and a device would
+/// rejoin a room nobody serves. A session is closed only on LiveKit's word:
+/// when LiveKit cannot say, nothing is closed and the wait starts again.
+/// Returns how many sessions were closed.
+pub async fn close_lost_agents(
+    state: &AppState,
+    unattended: &mut Unattended,
+    now: Instant,
+) -> Result<usize, DbErr> {
+    let Some(rooms) = state.rooms.as_ref() else { return Ok(0) };
+    let open = state
+        .db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "select id, room from sessions where status <> 'ended' order by created_at",
+        ))
+        .await?;
+    let mut still_open = Vec::with_capacity(open.len());
+    let mut closed = 0;
+    for row in open {
+        let session_id: Uuid = row.try_get("", "id")?;
+        let room: String = row.try_get("", "room")?;
+        match rooms.tutor_in(&room).await {
+            Ok(true) => {
+                unattended.remove(&session_id);
+            }
+            Ok(false) => {
+                let since = *unattended.entry(session_id).or_insert(now);
+                if now.duration_since(since) < AGENT_LOST_AFTER {
+                    still_open.push(session_id);
+                } else if sessions::end_session(&state.db, session_id, "agent_lost").await? {
+                    tracing::warn!(%session_id, "the tutor left the session's room without ending it: closed");
+                    closed += 1;
+                }
+            }
+            Err(error) => {
+                // One answer LiveKit cannot give says the others would fail too.
+                tracing::warn!(%error, "LiveKit could not say whether the tutors are in their rooms");
+                unattended.clear();
+                return Ok(closed);
+            }
+        }
+    }
+    unattended.retain(|session_id, _| still_open.contains(session_id));
+    Ok(closed)
+}
+
 pub async fn run_worker(state: AppState) {
     let mut last_housekeeping = tokio::time::Instant::now() - Duration::from_secs(3600);
+    let mut last_agent_check = tokio::time::Instant::now() - AGENT_CHECK_EVERY;
+    let mut unattended = Unattended::new();
     loop {
+        if last_agent_check.elapsed() >= AGENT_CHECK_EVERY {
+            if let Err(error) = close_lost_agents(&state, &mut unattended, Instant::now()).await {
+                tracing::error!(%error, "sessions without their tutor could not be checked");
+            }
+            last_agent_check = tokio::time::Instant::now();
+        }
         if last_housekeeping.elapsed() >= Duration::from_secs(60) {
             if let Err(error) = housekeeping(&state).await {
                 tracing::error!(%error, "housekeeping failed");
