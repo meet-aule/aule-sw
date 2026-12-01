@@ -580,6 +580,8 @@ export default {
     camera_busy: "Another app is using the camera.",
     camera_busy_help: "A grown-up can close it and tap “Show my homework” again.",
     camera_unseen: "Bring your homework closer to the camera and try again.",
+    // The device lost its network in a session (the browser's «offline»).
+    offline: "No internet. Check the Wi-Fi or mobile data: Aule is waiting and goes on when the connection is back.",
     end_session: "End",
     clock_label: "Session clock",
     type_label: "Message for Aule",
@@ -681,6 +683,7 @@ export default {
     session_changed: "The session changed in another tab. Choose the student again.",
     recovery_unavailable: "We could not check the session. Wait a moment and try again.",
     start_failed: "The session could not be started.",
+    offline: "There is no internet connection. Connect and try again.",
     mic_blocked: "The browser blocked the microphone. Allow it and start again.",
     answer: "Your answer",
     explanation: "How did you work it out?",

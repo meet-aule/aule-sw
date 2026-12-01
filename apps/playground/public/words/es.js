@@ -643,6 +643,8 @@ export default {
     camera_busy: "Otra app está usando la cámara.",
     camera_busy_help: "Un adulto puede cerrarla y volver a tocar «Mostrar mi tarea».",
     camera_unseen: "Acerca tu tarea a la cámara e inténtalo otra vez.",
+    // The device lost its network in a session (the browser's «offline»).
+    offline: "Sin internet. Revisa el Wi-Fi o los datos: Aule te espera y sigue cuando vuelva la conexión.",
     // The session's own words around the stage: «Terminar», the clock's name, the typed
     // message, the conversation and who said each line, and what went wrong with a turn.
     end_session: "Terminar",
@@ -759,6 +761,7 @@ export default {
     session_changed: "La sesión cambió en otra pestaña. Vuelve a elegir al alumno.",
     recovery_unavailable: "No pudimos comprobar la sesión. Espera un momento y vuelve a intentarlo.",
     start_failed: "No se pudo empezar la sesión.",
+    offline: "No hay conexión a internet. Conéctate y vuelve a intentarlo.",
     mic_blocked: "El navegador bloqueó el micrófono. Permítelo y empieza otra vez.",
     answer: "Tu respuesta",
     explanation: "¿Cómo lo pensaste?",
