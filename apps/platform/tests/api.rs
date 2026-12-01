@@ -820,7 +820,7 @@ async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions
     // OpenAI, which the table's check lets in too.
     let (status, changed) = app.admin(Method::PUT, &path, Some(json!({ "hearing": "openai" }))).await;
     assert_eq!((status, &changed), (StatusCode::OK, &choice(json!("openai"))));
-    assert_eq!(dispatched(Some(&child)).await, Some(json!("openai")));
+    assert_eq!(saved().await.as_deref(), Some("openai"));
 
     // The other provider, with the operator's token as well.
     let (status, changed) = app.admin(Method::PUT, &path, Some(json!({ "hearing": "deepgram" }))).await;
