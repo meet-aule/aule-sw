@@ -427,7 +427,10 @@ pub async fn check_in(
     let mut answer = json!({
         "server_time": {
             "timestamp": Utc::now().timestamp_millis(),
-            "timezone_offset": state.config.timezone_offset_minutes,
+            // The firmware adds this offset to the clock it sets, and signs its
+            // session requests with that clock in Unix seconds (`start_session`):
+            // any offset but 0 puts every signature outside CLOCK_SKEW_SECONDS.
+            "timezone_offset": 0,
         }
     });
     // A device that is not one of ours still gets the time, and nothing else.
