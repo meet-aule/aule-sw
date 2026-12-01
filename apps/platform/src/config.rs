@@ -15,6 +15,12 @@ pub struct Config {
     pub admin_token: String,
     pub livekit: Option<LiveKit>,
     pub agent_name: String,
+    /// The speech recognition provider the agent hears through unless the
+    /// team chose another for a family (`hearing`): the agent's own `AULE_STT`,
+    /// which it reads and checks itself. Kept here only so the team's console
+    /// can name it; none when this process is not told it, or does not know
+    /// the name.
+    pub agent_hearing: Option<String>,
     pub session_minutes: u32,
     pub agent_max_minutes: Option<u32>,
     /// Minutes of work after which a break is offered.
@@ -172,6 +178,18 @@ pub fn commit(env: &HashMap<String, String>) -> String {
         .to_string()
 }
 
+/// An HTTPS address with a host and no credentials, query or fragment.
+fn plain_https(text: &str) -> bool {
+    Url::parse(text).ok().is_some_and(|url| {
+        url.scheme() == "https"
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
+}
+
 /// The console's origin as a passkey's is checked: `https://<host>[:<port>]`,
 /// or `http://localhost:<port>` to work locally, with no path. The console's
 /// own ADMIN_PUBLIC_URL takes the same, and 127.0.0.1 besides, which is no
@@ -320,15 +338,7 @@ impl Config {
                 let public_url = get("AULE_MAIL_PUBLIC_URL")
                     .unwrap_or("https://playground.meetaule.com/session")
                     .trim_end_matches('/');
-                let valid = Url::parse(public_url).ok().is_some_and(|url| {
-                    url.scheme() == "https"
-                        && url.host_str().is_some()
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                        && url.query().is_none()
-                        && url.fragment().is_none()
-                });
-                if !valid {
+                if !plain_https(public_url) {
                     problems.push(
                         "AULE_MAIL_PUBLIC_URL must be an HTTPS URL without credentials, query or fragment"
                             .into(),
@@ -490,14 +500,7 @@ impl Config {
                 get("AULE_PAYMENTS_PUBLIC_URL").unwrap_or_default().trim_end_matches('/').to_string();
             let store_url = get("AULE_STORE_URL").unwrap_or_default().trim_end_matches('/').to_string();
             for (name, value) in [("AULE_PAYMENTS_PUBLIC_URL", &public_url), ("AULE_STORE_URL", &store_url)] {
-                if !Url::parse(value).ok().is_some_and(|u| {
-                    u.scheme() == "https"
-                        && u.host_str().is_some()
-                        && u.username().is_empty()
-                        && u.password().is_none()
-                        && u.query().is_none()
-                        && u.fragment().is_none()
-                }) {
+                if !plain_https(value) {
                     problems
                         .push(format!("{name} must be an HTTPS URL without credentials, query or fragment"));
                 }
@@ -555,6 +558,9 @@ impl Config {
             admin_token,
             livekit,
             agent_name: get("AULE_AGENT_NAME").unwrap_or("aule-tutor").to_string(),
+            agent_hearing: get("AULE_STT")
+                .and_then(|name| crate::hearing::provider(&name.to_ascii_lowercase()))
+                .map(str::to_string),
             session_minutes,
             agent_max_minutes,
             break_every_minutes,
@@ -637,6 +643,22 @@ mod tests {
         env.insert("AULE_ADMIN_EMAILS".into(), "admin@example.org; nobody".into());
         assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_ADMIN_EMAILS"));
         assert_eq!(config.timezone_offset_minutes, -300);
+    }
+
+    #[test]
+    fn the_agents_hearing_is_named_only_when_it_is_told_and_known() {
+        assert_eq!(Config::from_map(&complete()).unwrap().agent_hearing, None);
+        for (told, named) in [
+            ("deepgram", Some("deepgram")),
+            (" AssemblyAI ", Some("assemblyai")),
+            ("openai", Some("openai")),
+            // The agent refuses to start with a name it does not know; here it is only not named.
+            ("whisper", None),
+        ] {
+            let mut env = complete();
+            env.insert("AULE_STT".into(), told.into());
+            assert_eq!(Config::from_map(&env).unwrap().agent_hearing.as_deref(), named, "{told}");
+        }
     }
 
     #[test]

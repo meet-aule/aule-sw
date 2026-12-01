@@ -20,21 +20,7 @@ cuy alone, a bolder drawing of it at a tab's size: `public/aule-logo.svg` and
 `public/icon.svg`, copies of the playground's (`apps/playground/FIGMA.md`,
 D49). The console is on paper only, so it has no logo for a dark background.
 
-The overview counts family email codes accepted by the mail provider and codes
-successfully redeemed, by the local day of each action. Resends count again.
-Neither team addresses nor team-console codes count. Collection starts with
-the platform update. Missing days show a dash. These are operation totals;
-the separate weekly cohorts show unique families, those with a student
-profile, and those reaching a ten-minute tutoring session across sign-in methods.
-
-The fraction follow-up tracks each student's first exercise graded by the fraction
-engine in the displayed weeks. Among students whose nine-day window has ended,
-the panel shows follow-up coverage and the share of assessed students who earned
-full credit on the first new, open-response exercise for that skill in another
-session, 6 to <9 days after the initial attempt. A new bank ID means no earlier
-graded attempt for that student. The panel shows missing and pending follow-ups
-separately. This observational rate measures documented performance in the bank
-and cannot attribute a change in learning to the tutor.
+Design notes, measurements and history that are not needed to build, run, test or configure this are in [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/admin/README.md).
 
 ## Routes
 
@@ -66,6 +52,7 @@ and cannot attribute a change in learning to the tutor.
 | GET | `/api/sessions/open` | a session | The platform's `GET /v1/admin/sessions/open` |
 | POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?}`: the platform's `POST /v1/admin/families/{id}/grant` |
 | POST | `/api/families/{id}/ungrant` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/grant` |
+| POST | `/api/families/{id}/hearing` | a session, the write rules | `{hearing}`: a provider's name is the platform's `PUT /v1/admin/families/{id}/hearing`, and `null` its `DELETE`. `200` with the family's hearing as its page has it |
 | GET | `/api/passkeys` | a session | The platform's `GET /v1/admin/passkeys`: the member's own, by name and dates |
 | POST | `/api/passkeys/options` | a session, the write rules | The platform's `POST /v1/admin/passkeys/options`: `200 {publicKey}` for the browser, and the ceremony in its own cookie. `409 {"error":"sign_in_again"}` when the sign-in is more than 15 minutes old; the session stays |
 | POST | `/api/passkeys/create` | a session, the write rules, 16 KB | `{label, credential}`: the platform's `POST /v1/admin/passkeys`, with the ceremony from its cookie. `201 {id, label, created_at, last_used_at}`, or `409 {"error":"sign_in_again"}` when the sign-in grew too old meanwhile; the cookie is cleared whatever the answer |
@@ -85,115 +72,6 @@ refusals come back in the console's words, never in the platform's: 400, 404,
 **No redirects.** No answer carries a `Location`. A page's script sends a
 signed-out visitor to the fixed path `/signin`, and a sign-in goes to `/`; no
 address to go back to is ever taken from a request.
-
-## Paid family costs
-
-The overview also reports median and 90th-percentile estimated USD service cost
-per paying family over the last 30 days. Each family with an approved tutoring
-payment linked to a paid entitlement overlapping the window counts once. The
-sample includes only families whose child sessions started in paid time and
-all have final agent usage and a completed review. A family with no sessions
-in paid time contributes zero. Coverage reports all eligible families, inactive
-families, and measured sessions out of those started. Estimates apply the
-existing daily list rates to recorded usage. Infrastructure and unrecorded
-provider charges are outside this measure.
-
-## En vivo
-
-`/live` lists who is in a session now: the family, whose name links to its page,
-the child's nickname, since when, whether it is starting or running, «motor» or «libre» (the session engine
-or the tutor on its own), and «web» or «aparato». Above it, one line:
-
-- «Ninguna sesión abierta: se puede desplegar.», in ink, only when the platform
-  says that no session is open;
-- otherwise how many are open and «no despliegues ahora», in red. Every open
-  session counts, the team's tests too: restarting the playground or the agent
-  ends the sessions in progress (`infra/server/README.md`);
-- a session open longer than the session's length and 50 minutes more is said
-  apart, as perhaps stuck; it still counts, and the platform's housekeeping
-  closes it after 3 hours.
-
-The page asks again every 15 seconds while it is in view, at once when it comes
-back into view, and on «Actualizar». A failed answer takes the line away rather
-than leave an older «se puede desplegar» standing, and an answer that comes
-after a newer one is dropped. A line older than 20 seconds gives way to
-«Comprobando…» as soon as the next question goes, so a tab come back to after a
-while, or an answer that does not come, never leaves an old «se puede
-desplegar» on screen. Right before a restart, the runbook still asks the
-database itself (`infra/server/README.md`). A child's conversation is in none of it: the
-platform does not send it (`apps/platform`, «Aule's team»).
-
-## Familias
-
-`/families` lists the families, newest first, 100 at a time with «Más
-familias»: the family's name, which links to its page, the link it came by, its
-guardians' addresses, its children, its plan, its sessions in 7 and 30 days, its
-minutes and its last session, with «Regalar plan» and «Quitar» as on the old
-panel. After either, only that row asks for the family's plan again: the pages
-already loaded and the filters stay as they were. The dialogs name the family
-in one short line between «», whatever its name holds. A search box finds a family by any part of a guardian's address or of its
-name, a list of links (with how many families came by each) and a list of plans
-filter it. The filters live in the page's address (`?q=&source=&status=`, written
-with `history.replaceState`), so a reload or Back keeps them; each value read
-from the address is checked as the console checks it, and one that is no good
-is left out. A plan is known only once the platform works it out family by
-family, so a search by plan looks at 300 families at a time: its page can come
-back short, and «Seguir buscando» goes on.
-
-## Familia
-
-`/family?id=<uuid>` shows one family: its adults (name, address, language, how
-they get notices), its children (nickname, age, grade, and what each kind of
-consent says now, with when and how it was given), its plan now and its trial's
-dates, every plan it has had with its days, its note and who granted it
-(«operador» for the operator's token), its sessions (how many started and the
-latest, then date, child, length, how it ended, «motor» or «libre», «web» or
-«aparato», 20 at a time with «Más sesiones») and the notices it was sent (kind,
-date, child, read, mailed, pushed, with «Más avisos»). «Regalar plan» and
-«Quitar» work as on «Familias». An address that names no family's id is told so
-and asks nothing; a family the platform no longer has is told so too. What a
-child said, a session's review and a notice's words are not there: the platform
-does not send them.
-
-## Passkeys
-
-`/passkeys` lists the signed-in team member's own passkeys: the name they gave
-it, when it was made and when it was last used, with «Borrar» on each, which
-asks first and names the passkey in one short line. «Crear passkey» takes a
-name (1 to 60 characters, one line), then asks the console for the options,
-opens the browser's own dialog (fingerprint, face or PIN), and sends the
-passkey back. The page uses the browser's own WebAuthn JSON methods
-(`PublicKeyCredential.parseCreationOptionsFromJSON` and the credential's
-`toJSON`): no library and no change to the CSP. Some password managers hand
-the page a credential whose `toJSON` fails; `public/credential.js` then writes
-the same fields by hand, and a credential it cannot read either is told as the
-password manager's failure. A browser without the parser is told it cannot,
-and the page offers nothing else. At 10 passkeys, the most there can be, the
-button is off.
-
-- **The platform decides.** It checks every passkey with webauthn-rs and keeps
-  only its public half (`apps/platform`, «Aule's team»), and mails the member
-  about every passkey added. Adding one needs a sign-in from the last 15
-  minutes, when it starts and when it is kept: an older session is told to
-  sign in again, and stays. The page says so before anyone tries. Deleting one
-  needs a session only, and ends the sessions that passkey opened.
-- **A passkey the console did not keep.** Once the browser has made one, a
-  refusal leaves it on the device, where it would open nothing. The page then
-  asks the browser to forget it (`PublicKeyCredential.signalUnknownCredential`,
-  where the browser has it), says to delete it there, and lists the passkeys
-  again; after a failure that may have kept it, it only says to look.
-- **The ceremony stays out of the page.** The platform's handle for it travels
-  in its own cookie, `__Host-aule_admin_passkey`
-  (`Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Strict`), never in a body
-  a script can read, and is cleared once it is used.
-- **Nothing is passed on as it came.** The console builds the browser's
-  credential again from the fields the platform reads (`src/passkeys.ts`),
-  each checked for its shape and length, and checks the name as the platform
-  does.
-- **Deleting a passkey here does not delete it from the device.** The dialog
-  says to delete it there too, from the device or the password manager, and
-  that the sessions it opened end: this one included, if it came in with
-  that passkey, and the page then goes to the sign-in.
 
 ## Settings
 
@@ -355,7 +233,9 @@ only: never an address, a code, a token, a cookie, a body, a request's address,
 a client's address or the platform's words. A passkey made or deleted is
 `passkey_created` or `passkey_deleted`, a sign-in by passkey is `signed_in`
 with `passkey=true`, and a passkey of someone off this console's list is
-`passkey_off_team`, with nothing of the passkey.
+`passkey_off_team`, with nothing of the passkey. A family's speech recognition
+provider chosen or cleared is `hearing_chosen` with `cleared`, never the family
+or the provider: the platform's log names who chose it.
 
 ## Running it locally
 
@@ -393,7 +273,8 @@ fake document (`test/dom.mjs`) that cannot read HTML from a string: «En vivo»'
 line, its table, what it draws as text, and how it asks again
 (`test/live.test.mjs`); «Familias»'s filters from the address, its rows and
 links, its pages and its grants (`test/families.test.mjs`); and a family's page,
-its id checked, every section drawn as text, and its lists a page at a time
+its id checked, every section drawn as text, its lists a page at a time, and its
+speech recognition provider chosen, saved, refused and left alone
 (`test/family.test.mjs`); and «Passkeys», with a stand-in for the browser's
 WebAuthn: its list as text, «Crear passkey» from the name to the passkey sent
 back, what each failure says, a browser that cannot, and «Borrar»

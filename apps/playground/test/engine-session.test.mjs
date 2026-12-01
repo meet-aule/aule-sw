@@ -332,6 +332,42 @@ test("a session carried on after a reload shows the card it is on, and the steps
   assert.equal(guided.statement(), null, "no card from the engine, no card on the screen");
 });
 
+test("a look at the step that arrives after a later one is not shown: the card never steps back", async () => {
+  // Every look the page was given, by the card's title, and each request for the step still open.
+  const shown = [];
+  const asked = [];
+  const showStep = runInNewContext(
+    `let sessionId = "s1", stepAsked = 0, stepShown = 0;
+    const engineCall = () => new Promise((resolve) => asked.push(resolve));
+    function showRoute() {}
+    function restoreChoices() {}
+    function stopSteps() { shown.push("stopped"); }
+    function showCard(card) { shown.push(card?.title ?? null); }
+    ${source("showStep")}
+    showStep`,
+    { shown, asked },
+  );
+  // A poll asked for while PIZZA is on the card, still on its way when the answer typed on the
+  // card comes back with the next exercise.
+  const late = showStep("s1");
+  await showStep("s1", { card: CAKE });
+  assert.deepEqual(shown, [CAKE.title]);
+  asked.shift()({ card: PIZZA });
+  await late;
+  assert.deepEqual(shown, [CAKE.title], "the exercise already answered does not come back");
+  // The looks that follow are shown as before, the end of the engine's session too.
+  const next = showStep("s1");
+  asked.shift()({ card: null });
+  await next;
+  const over = showStep("s1");
+  asked.shift()(null);
+  await over;
+  assert.deepEqual(shown, [CAKE.title, null, "stopped"]);
+  // And a look of another session, as always, is not.
+  await showStep("s0", { card: PIZZA });
+  assert.deepEqual(shown, [CAKE.title, null, "stopped"]);
+});
+
 test("Aule's lines, and only Aule's, reach the card; a session carried on after a reload trusts its card", () => {
   assert.match(source("onTranscription"), /\n  if \(!mine\) aulePosed\(`words:\$\{plain\(text\)\}`\);/);
   assert.match(source("followSteps"), /stopSteps\(\);\s*trustCard = resumed;/);

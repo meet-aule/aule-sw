@@ -8,7 +8,9 @@ events/                one schema per event type and version, for the envelope's
 examples/              one valid example per event type, used by the tests of both sides
 visuals/               what the tutor shows on a screen: one schema and an example per kind
 choices/               answers the student can tap under the tutor's question, with examples
-speech/                regional Deepgram recognition locales and the countries that suggest them
+right-answer/          the tutor telling a screen that an answer was checked and found right
+speech/                regional Deepgram recognition locales and the countries that suggest them,
+                       and the speech recognition providers a session can be heard through
 ```
 
 The [Deepgram regions file](speech/deepgram-regions.json) maps each supported
@@ -16,6 +18,18 @@ regional recognition locale to its uppercase ISO 3166-1 alpha-2 country codes.
 List each country once. The playground Worker uses this mapping for session
 launches. A session uses the suggested locale only when its base language
 matches the student's session language.
+
+The [hearings file](speech/hearings.json) names the speech recognition
+providers. `providers` are the ones the agent can be set to hear through
+(`AULE_STT`), written as the agent names the one a session used when it reports
+the session's numbers (`stt`). `family_choices` are those of them Aule's team
+can choose for one family in its console. The platform keeps a family's choice
+and puts it in the dispatch of each session of that family's children, as
+`hearing`; a dispatch without one means the agent's own setting. The agent takes
+a `hearing` only from `family_choices`, and only when it has that provider's
+key: anything else is heard through its own setting. A child's voice goes to
+the provider that hears the session, so a provider is added to `family_choices`
+only once it may be sent one.
 
 ## Rules
 
@@ -90,3 +104,14 @@ dimensions when the student asks a follow-up.
 An `exercise` visual can carry one question in `lines` and two to four single-answer labels in `options`. A Playground that supports buttons advertises `exerciseOptions: true` in the board acknowledgement. Tapping a label sends its text as one learner turn through the same input path as the chat. On an older screen, the agent includes the labels in the exercise lines so the learner can still read and answer them.
 
 `choices/choices.v1.schema.json` describes the answers a student can tap under the question the tutor has just asked: one to four short options, and `multiple` when several may be marked and sent together. The session engine offers its own (its questions with known answers, and an exercise's options); the tutor's model offers them with its `offer_choices` tool, which takes two to four, and they pass the gate on what the tutor says before any screen gets them. The agent sends them to the room on the text-stream topic `aule.choices` once the question has been said, and the screen draws them under that line. A tapped option is the student's turn: the screen sends its words as a typed message, so it passes the input gates like anything typed; several marked go as one turn, joined by commas («1/2, 2/4»).
+
+## Right answers
+
+`right-answer/right-answer.v1.schema.json` is what the tutor sends a screen when the answer the student has just given was checked in code and found right: an `id`, unique to that answer within the session, and nothing else. The agent sends it to the room on the text-stream topic `aule.right_answer`, after the input gates and before it says so in words, so a screen can mark the moment first (the Playground plays a short sound) and the voice follows. A screen takes it only from the tutor, and does nothing with an `id` it already has.
+
+Code decides it, never a model's words:
+
+- in a session the tutor runs, the platform's checker returned `correct` for an exercise that is not a probe, or the student's own arithmetic was verified whole and right for what was just asked or written, or the homework verifier agreed with the result they proposed;
+- in a session the engine runs, the engine's own check found the answer right in a stage that tells the student so (`"right": true` in the platform's reply to the agent).
+
+There is no message for a wrong answer, a hint, an answer nothing could check, or a question asked to find the student's level (a probe, the engine's screening, its simulated exam): those say nothing of right or wrong, and neither does the screen. The message carries nothing of what was said.

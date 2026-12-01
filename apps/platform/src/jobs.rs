@@ -64,40 +64,25 @@ async fn claim(db: &DatabaseConnection) -> Result<Option<(i64, String, Value, i3
 }
 
 async fn run(state: &AppState, kind: &str, payload: &Value) -> Result<(), String> {
-    let session_id = || -> Result<Uuid, String> {
-        payload["session_id"]
-            .as_str()
-            .and_then(|id| id.parse().ok())
-            .ok_or_else(|| format!("{kind} needs session_id"))
+    let id = |key: &str| -> Result<Uuid, String> {
+        payload[key].as_str().and_then(|id| id.parse().ok()).ok_or_else(|| format!("{kind} needs {key}"))
     };
+    let payment_id = || payload["payment_id"].as_str().ok_or("missing payment id");
     let done = match kind {
         "compact_memories" => {
-            let child_id: Uuid = payload["child_id"]
-                .as_str()
-                .and_then(|id| id.parse().ok())
-                .ok_or("compact_memories needs child_id")?;
             sqlx::query("select compact_child_memories($1)")
-                .bind(child_id)
+                .bind(id("child_id")?)
                 .execute(&state.pool)
                 .await
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
-        REVIEW_SESSION => sessions::review_session(state, session_id()?).await,
-        PLAN_AHEAD => sessions::plan_ahead(state, session_id()?).await,
+        REVIEW_SESSION => sessions::review_session(state, id("session_id")?).await,
+        PLAN_AHEAD => sessions::plan_ahead(state, id("session_id")?).await,
         crate::alerts::CONSOLE_OPENED => crate::alerts::tell_console_opened(state, payload).await,
         crate::billing::RECONCILE => crate::billing::reconcile(state, payload).await,
-        crate::billing::ORDER_NOTICE => {
-            crate::billing::send_order_notice(
-                state,
-                payload["payment_id"].as_str().ok_or("missing payment id")?,
-            )
-            .await
-        }
-        crate::billing::RECEIPT => {
-            crate::billing::send_receipt(state, payload["payment_id"].as_str().ok_or("missing payment id")?)
-                .await
-        }
+        crate::billing::ORDER_NOTICE => crate::billing::send_order_notice(state, payment_id()?).await,
+        crate::billing::RECEIPT => crate::billing::send_receipt(state, payment_id()?).await,
         other => return Err(format!("unknown job kind {other}")),
     };
     done.map_err(|error| match error {
@@ -153,7 +138,7 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
         .await?;
     for row in stale {
         let session_id: Uuid = row.try_get("", "id")?;
-        sessions::end_session(db, session_id, None, "device_offline").await?;
+        sessions::end_session(db, session_id, "device_offline").await?;
     }
 
     // What the student said, the turns and what went into the session engine,

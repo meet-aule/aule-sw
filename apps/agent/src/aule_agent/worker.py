@@ -26,17 +26,17 @@ from livekit.agents import (
 )
 from livekit.plugins import silero
 
-from . import board, choices, observability, visuals
+from . import board, choices, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
-from .config import LANGUAGES, ConfigError, Settings, build_commit
+from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatched
 from .events import contracts_dir
 from .homework import HomeworkReader
 from .logs import keep_personal_fields_out
 from .observability import Observability
 from .pace import Pace, PrimaryPace, says_tired
 from .platform import HOMEWORK_CAPABILITY, Platform, platform_session
-from .providers import build_homework_llm, build_llm, build_stt, build_tts
+from .providers import build_homework_llm, build_llm, build_stt, build_tts, session_hearing
 from .reconnect import ReconnectGrace
 from .replies import reply
 from .safety import Audience, Gates, audience_of, build_gates, check_at_start
@@ -53,11 +53,8 @@ AGENT_NAME = os.environ.get("AULE_AGENT_NAME", "").strip() or "aule-tutor"
 
 def session_languages(dispatch_metadata: str, settings: Settings) -> tuple[str, str]:
     """Resolve the tutor language and the speech recognizer's language."""
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        metadata = None
-    language = metadata.get("language") if isinstance(metadata, dict) else None
+    metadata = dispatched(dispatch_metadata)
+    language = metadata.get("language")
     if language not in LANGUAGES:
         return settings.language, settings.language
     locale = metadata.get("speech_locale")
@@ -75,22 +72,13 @@ def session_languages(dispatch_metadata: str, settings: Settings) -> tuple[str, 
 def board_enabled(dispatch_metadata: str, override: bool | None) -> bool:
     if override is not None:
         return override
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        return False
-    return isinstance(metadata, dict) and metadata.get("progressive_board") is True
+    return dispatched(dispatch_metadata).get("progressive_board") is True
 
 
 def persona_of(dispatch_metadata: str) -> Persona:
     """The tutor's persona from the dispatch metadata. Always present (defaults
     when there is no child); the platform's GET body overrides it when set."""
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        metadata = {}
-    if not isinstance(metadata, dict):
-        metadata = {}
+    metadata = dispatched(dispatch_metadata)
     return persona_from(
         metadata.get("tutor_name"),
         metadata.get("tutor_persona"),
@@ -138,13 +126,17 @@ async def enable_push_to_talk(
     timing: Timing | None = None,
     hearing: Hearing | None = None,
     gates: Gates | None = None,
+    *,
+    manual_flush: bool = False,
 ) -> None:
     """Hand turn-taking to the client's talk button. The attribute tells the page
     to show the hold-to-talk control; the RPCs it sends drive each turn: start on
     press, commit on release, cancel on abandon. ``timing`` times each turn
     from the moment end_turn arrives; ``hearing`` says whether a final
     transcript may still come; ``gates`` get their connections ready while the
-    child speaks.
+    child speaks. ``manual_flush`` is the speech recognition's capability of
+    that name: it writes a turn's final transcript only when the commit asks
+    for it (AssemblyAI with manual turns), never on its own.
     """
     await ctx.room.local_participant.set_attributes({"aule.turns": "manual"})
     warming: set[asyncio.Task[None]] = set()
@@ -180,8 +172,19 @@ async def enable_push_to_talk(
         # interim is committed as it stands. Otherwise the child stopped
         # before letting go and every word is in: LiveKit would wait the whole
         # time for a final that cannot come.
+        #
+        # A hearing with ``manual_flush`` is never settled. No final of this
+        # turn has come: the commit's flush is what asks for it, and LiveKit
+        # then waits for it only as long as it is told here. Told not to
+        # wait, it commits what is interim, or nothing when a short «Sí»
+        # ended before any interim, and the final that comes a moment later
+        # is too late. Each flush is answered, with an empty final when
+        # nothing was said, so the wait ends with the answer, not the clock.
         settled = (
-            hearing is not None and session.user_state != "speaking" and not hearing.words_in_flight
+            not manual_flush
+            and hearing is not None
+            and session.user_state != "speaking"
+            and not hearing.words_in_flight
         )
         heard = await session.commit_user_turn(
             transcript_timeout=0.0 if settled else COMMIT_TRANSCRIPT_TIMEOUT_SECONDS
@@ -241,6 +244,16 @@ PUSH_TO_TALK_TURNS: dict[str, Any] = {
     "turn_detection": "manual",
     "endpointing": {"min_delay": 0.0, "max_delay": TURNS["endpointing"]["max_delay"]},
 }
+
+
+# What the tutor says is not handed to the speech recognition, which is sent
+# the child's audio and nothing else. LiveKit would send each reply, as text,
+# to one that takes it as context for the next words (AssemblyAI's; Deepgram's
+# and OpenAI's take none). The hearing was not measured that way: with a fixed
+# question as context it heard no more (316 to 318 of 330 against 318 to 320,
+# ``providers.key_terms``), and a real reply, which can name the child or the
+# answer it waits for, was never tried.
+HEARING_CONTEXT: dict[str, Any] = {"forward_chat_context": False}
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -428,6 +441,13 @@ async def entrypoint(ctx: JobContext) -> None:
     linked = platform_session(ctx.job.metadata)
     primary = PrimaryPace.from_dispatch(ctx.job.metadata) if linked else None
     settings = Settings.from_env(primary_limit_minutes=primary.limit_minutes if primary else None)
+    # The family's hearing, when Aule's team chose one for it: for this
+    # session, with all that follows from which provider hears (the language
+    # it is given, how a released talk button waits for it, what its use is
+    # counted as).
+    stt = session_hearing(ctx.job.metadata, settings)
+    if stt != settings.stt:
+        settings = replace(settings, stt=stt)
     observer = Observability.configured(settings)
     if observer is not None:
         ctx.add_shutdown_callback(observer.close)
@@ -469,6 +489,11 @@ async def entrypoint(ctx: JobContext) -> None:
             json.dumps(options, ensure_ascii=False), topic=choices.TOPIC
         )
 
+    async def right(message: dict[str, Any]) -> None:
+        # A screen marks the moment an answer was checked and found right: the
+        # playground plays a short sound before the tutor says so.
+        await ctx.room.local_participant.send_text(json.dumps(message), topic=right_answer.TOPIC)
+
     # The persona: the dispatch metadata is always present; the platform's GET
     # body wins when it set one (it is read from the database). The family note
     # is moderated once here and dropped if it is unsafe or the gate is down, so
@@ -483,7 +508,7 @@ async def entrypoint(ctx: JobContext) -> None:
     timing = Timing()
     if observer is not None:
         timing.on_staged = observer.turn
-    usage = Usage()
+    usage = Usage(stt=settings.stt)
     voice = build_tts(settings, language)
     voice.on("metrics_collected", usage.spoke)
     # Only the engine asks for a photo of the homework, and it is read against
@@ -532,6 +557,7 @@ async def entrypoint(ctx: JobContext) -> None:
         show=show,
         board_exchange=board_exchange if progressive_board else None,
         offer=offer,
+        right=right,
         persona=persona,
         student_name=platform.student_name if platform else None,
         session_number=platform.session_number if platform else None,
@@ -546,8 +572,6 @@ async def entrypoint(ctx: JobContext) -> None:
         breaks=bool(platform and not platform.scripted),
         timing=timing,
         early_reply=settings.early_reply,
-        # The session's own voice: the lines said while a tool works are voiced
-        # ahead with it, and with the setting a reply's first sentence too.
         voice=voice,
         voice_ahead=settings.voice_ahead,
     )
@@ -566,6 +590,7 @@ async def entrypoint(ctx: JobContext) -> None:
         # Push-to-talk: the talk button commits each turn (see ``push_to_talk``
         # below), so the VAD must not end a turn on its own.
         turn_handling=PUSH_TO_TALK_TURNS if settings.push_to_talk else TURNS,
+        stt_context_options=HEARING_CONTEXT,
     )
     session.on(
         "user_state_changed", lambda event: timing.user_state(event.old_state, event.new_state)
@@ -594,12 +619,15 @@ async def entrypoint(ctx: JobContext) -> None:
     tasks = [asyncio.create_task(pace.run()), asyncio.create_task(pace.watch())]
     asides: set[asyncio.Task[None]] = set()
 
+    def aside(saying) -> None:
+        task = asyncio.create_task(saying)
+        asides.add(task)
+        task.add_done_callback(asides.discard)
+
     def goodbye() -> None:
         # In its own task: the turn that said goodbye ends at once, and the
         # tutor says it back once it is quiet.
-        task = asyncio.create_task(pace.farewell())
-        asides.add(task)
-        task.add_done_callback(asides.discard)
+        aside(pace.farewell())
 
     tutor.on_goodbye = goodbye
     tutor.accept_extension = pace.accept_extension
@@ -625,9 +653,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     def model_unavailable() -> None:
         # In its own task, as the goodbye: the step that gave up ends at once.
-        task = asyncio.create_task(close_without_a_model())
-        asides.add(task)
-        task.add_done_callback(asides.discard)
+        aside(close_without_a_model())
 
     tutor.on_unavailable = model_unavailable
 
@@ -672,12 +698,7 @@ async def entrypoint(ctx: JobContext) -> None:
             # leaves without a word instead of talking to nobody's account.
             session.shutdown()
 
-        def aside(saying) -> None:
-            # In its own task: the reports do not wait for the tutor to speak.
-            task = asyncio.create_task(saying)
-            asides.add(task)
-            task.add_done_callback(asides.discard)
-
+        # In their own tasks: the reports do not wait for the tutor to speak.
         async def pause() -> None:
             aside(pace.take_a_break())
 
@@ -810,7 +831,9 @@ async def entrypoint(ctx: JobContext) -> None:
     if progressive_board:
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
     if settings.push_to_talk:
-        await enable_push_to_talk(ctx, session, timing, tutor, gates)
+        await enable_push_to_talk(
+            ctx, session, timing, tutor, gates, manual_flush=hearing.capabilities.manual_flush
+        )
     logger.info("session started", extra={"audience": audience, "language": language})
 
 

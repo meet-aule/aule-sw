@@ -552,11 +552,16 @@ async def test_an_empty_typed_message_is_ignored_and_a_long_one_is_cut():
 class ScriptedChecker:
     """Stands in for the platform's exercise checker. A pose it can check
     opens a new exercise, unless it is the one open; an answer that closes
-    it leaves none open. ``judged`` may be an error to raise."""
+    it leaves none open. ``judged`` may be an error to raise. ``right`` is
+    what the platform says of each answer it judges: found right, on an
+    exercise whose result the student is told."""
 
-    def __init__(self, posed=None, judged=None, *, exercise=None, closes=False, order=None):
+    def __init__(
+        self, posed=None, judged=None, *, exercise=None, closes=False, order=None, right=False
+    ):
         self.posed, self.judged, self.calls = posed, judged, []
         self.exercise, self.closes = exercise, closes
+        self.right = right
         self.order = [] if order is None else order
         # Whether each pose was said to be the student's own problem.
         self.brought = []

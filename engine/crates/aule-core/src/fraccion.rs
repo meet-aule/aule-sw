@@ -24,13 +24,6 @@ pub fn mcd(a: i64, b: i64) -> i64 {
     a
 }
 
-pub fn mcm(a: i64, b: i64) -> i64 {
-    if a == 0 || b == 0 {
-        return 0;
-    }
-    (a / mcd(a, b) * b).abs()
-}
-
 impl Fraccion {
     /// Crea una fracción. Panic si `den == 0` (solo se usa con datos validados).
     pub fn new(num: i64, den: i64) -> Self {
@@ -53,24 +46,8 @@ impl Fraccion {
         Fraccion { num: n, den: 1 }
     }
 
-    pub fn num(&self) -> i64 {
-        self.num
-    }
-    pub fn den(&self) -> i64 {
-        self.den
-    }
     pub fn es_entero(&self) -> bool {
         self.den == 1
-    }
-
-    /// Parte entera y resto propio (para números mixtos). Solo para positivos.
-    pub fn como_mixto(&self) -> (i64, Fraccion) {
-        let e = self.num.div_euclid(self.den);
-        (e, Fraccion::new(self.num - e * self.den, self.den))
-    }
-
-    pub fn recip(&self) -> Option<Fraccion> {
-        Fraccion::try_new(self.den, self.num)
     }
 
     pub fn a_f64(&self) -> f64 {
@@ -177,9 +154,6 @@ impl FraccionEscrita {
     pub fn esta_simplificada(&self) -> bool {
         mcd(self.num, self.den) == 1
     }
-    pub fn es_impropia(&self) -> bool {
-        self.entero.is_none() && self.num.abs() >= self.den.abs() && self.den != 1
-    }
 }
 
 impl fmt::Display for FraccionEscrita {
@@ -267,16 +241,9 @@ mod tests {
         let m: FraccionEscrita = "1 1/2".parse().unwrap();
         assert!(m.es_mixto());
         assert_eq!(m.valor(), Fraccion::new(3, 2));
-        let i: FraccionEscrita = "3/2".parse().unwrap();
-        assert!(i.es_impropia());
         let s: FraccionEscrita = "4 / 8".parse().unwrap();
         assert!(!s.esta_simplificada());
         assert_eq!("2 3/4".parse::<Fraccion>().unwrap(), Fraccion::new(11, 4));
         assert!("3/0".parse::<Fraccion>().is_err());
-    }
-
-    #[test]
-    fn mixto() {
-        assert_eq!(Fraccion::new(11, 4).como_mixto(), (2, Fraccion::new(3, 4)));
     }
 }

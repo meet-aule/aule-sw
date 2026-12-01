@@ -13,6 +13,7 @@ const EVENTS = [
   "passkey_created",
   "passkey_deleted",
   "passkey_off_team",
+  "hearing_chosen",
   "session_ended",
   "revoke_failed",
   "platform_error",

@@ -34,9 +34,6 @@ let shownAt = 0;
 let lastTap = null;
 // The history entry the screen showing belongs to, to tell Back from Forward.
 let shownN = 0;
-// The progress context carried through browser history. The shared entry
-// has no onboarding progress until the family is authenticated (D42).
-let flow = "new";
 let account = { signed_in: false };
 // This load of the page. An entry from an earlier load is not stepped back into.
 const visit = Math.random().toString(36).slice(2);
@@ -149,7 +146,7 @@ function drawProgress(section, parts) {
 /** The tab's name and the progress header of the screen showing, in the page's language. */
 function nameScreen(id) {
   document.title = `Aule · ${t(`screen.${id}`)}`;
-  drawProgress(sections.get(id), progressAt(id, flow));
+  drawProgress(sections.get(id), progressAt(id));
 }
 
 // A language just picked: the screen showing is named again in it.
@@ -196,14 +193,13 @@ function show(id, direction) {
  * Shows a screen. replace: in place of this step rather than after it;
  * fresh: what came before is over, so «← Atrás» and Back do not go into it;
  * message, tone: what the message line says ("error" or "info"), cleared otherwise;
- * flow: "new" or "back"; direction: "forward", "back", or "none" for no motion.
+ * direction: "forward", "back", or "none" for no motion.
  */
-export function go(id, { replace = false, fresh = false, message: text = "", tone, flow: next, direction = "forward" } = {}) {
-  if (next) flow = next;
+export function go(id, { replace = false, fresh = false, message: text = "", tone, direction = "forward" } = {}) {
   const target = settle(id);
   const at = ours(history.state);
   const n = !at ? 1 : replace ? at.n : at.n + 1;
-  const state = { visit, screen: target, n, flow };
+  const state = { visit, screen: target, n };
   if (!at || replace) history.replaceState(state, "");
   else history.pushState(state, "");
   if (fresh || !at) floor = n;
@@ -224,12 +220,11 @@ addEventListener("popstate", (event) => {
   const state = ours(event.state);
   // A session stays where it is: its entry goes back on top, at its address.
   if (showing === "session" && allowed("session")) {
-    history.pushState({ visit, screen: "session", n: (state?.n ?? shownN - 1) + 1, flow }, "", addressOf("session"));
+    history.pushState({ visit, screen: "session", n: (state?.n ?? shownN - 1) + 1 }, "", addressOf("session"));
     return;
   }
   const n = state?.n ?? 0;
   const direction = state && n < shownN ? "back" : "forward";
-  if (state?.flow) flow = state.flow;
   // Going back, a step that no longer makes sense (a profile already saved, a
   // session already over) is passed by, as if it were not there; the floor's
   // own entry too (P12 once its child is saved and the home has shown).
@@ -248,7 +243,7 @@ addEventListener("popstate", (event) => {
   const target = behind ? settle(landing()) : settle(state.screen);
   if (behind || target !== state.screen) {
     const at = behind ? (state?.n ?? 1) : n;
-    history.replaceState({ visit, screen: target, n: at, flow }, "");
+    history.replaceState({ visit, screen: target, n: at }, "");
     if (behind) floor = at;
   }
   shownN = state?.n ?? 1;
@@ -290,11 +285,6 @@ document.addEventListener(
 /** The screen showing now, or null. */
 export function current() {
   return showing;
-}
-
-/** "new" while a family signs up, "back" when it comes back. */
-export function flowNow() {
-  return flow;
 }
 
 /** Runs `handler` each time the screen shows; at once if it is showing already. */

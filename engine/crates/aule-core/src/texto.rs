@@ -285,39 +285,6 @@ pub fn leer_respuesta(texto: &str) -> Option<FraccionEscrita> {
     leer_fraccion(texto)
 }
 
-/// Cómo entendió Aule lo que escribió el Alumno, en palabras simples
-/// ("3 sobre 4", "1 entero y 1 sobre 2", "12"). Sirve para la vista previa del campo.
-pub fn describir(f: &FraccionEscrita) -> String {
-    match f.entero {
-        Some(e) if f.num != 0 => format!(
-            "{e} {} y {} sobre {}",
-            if e == 1 { "entero" } else { "enteros" },
-            f.num,
-            f.den
-        ),
-        Some(e) => e.to_string(),
-        None if f.den == 1 => f.num.to_string(),
-        None => format!("{} sobre {}", f.num, f.den),
-    }
-}
-
-/// Analiza lo escrito en el campo de respuesta: `Some((forma escrita, descripción))`.
-pub fn entender(texto: &str) -> Option<(String, String)> {
-    let t = texto.trim();
-    if t.is_empty() || t.chars().count() > 60 {
-        return None;
-    }
-    // Barras de más ("1/2/3") o denominador cero no son una fracción.
-    if t.matches('/').count() > 1 {
-        return None;
-    }
-    let f = leer_respuesta(t)?;
-    if f.den == 0 {
-        return None;
-    }
-    Some((f.to_string(), describir(&f)))
-}
-
 /// "No sé", "ni idea", "no me sale"...
 pub fn es_no_se(texto: &str) -> bool {
     let n = normalizar(texto);
@@ -441,24 +408,6 @@ mod tests {
         );
         assert_eq!(leer_respuesta("5/6").unwrap().valor(), Fraccion::new(5, 6));
         assert!(es_no_se("No sé"));
-        // Campo de respuesta: vista previa "Aule entiende…".
-        assert_eq!(entender("3/4"), Some(("3/4".into(), "3 sobre 4".into())));
-        assert_eq!(entender("3 / 4"), Some(("3/4".into(), "3 sobre 4".into())));
-        assert_eq!(
-            entender(" 1 1/2 "),
-            Some(("1 1/2".into(), "1 entero y 1 sobre 2".into()))
-        );
-        assert_eq!(entender("2 3/5").unwrap().1, "2 enteros y 3 sobre 5");
-        assert_eq!(
-            entender("tres cuartos"),
-            Some(("3/4".into(), "3 sobre 4".into()))
-        );
-        assert_eq!(entender("12"), Some(("12".into(), "12".into())));
-        assert_eq!(entender("abc"), None);
-        assert_eq!(entender(""), None);
-        assert_eq!(entender("3/0"), None);
-        assert_eq!(entender("1/2/3"), None);
-        assert_eq!(entender("/"), None);
         assert!(es_no_se("la verdad no se como"));
         assert!(!es_no_se("no sé, creo que 3/4"));
         assert_eq!(v("tres veinticuatroavos"), Fraccion::new(3, 24));
