@@ -126,7 +126,6 @@ async fn history(
         attempts.push(TraceAttempt {
             source: Some(source),
             skill_id: row.skill_id,
-            question_id: row.question_id,
             correct: row.correct,
             credit: row.credit,
             at: row.at,
@@ -592,7 +591,6 @@ mod tests {
             .map(|(index, correct)| TraceAttempt {
                 source: None,
                 skill_id: skill.into(),
-                question_id: None,
                 correct: *correct,
                 credit: None,
                 at: day(first_day) + chrono::TimeDelta::minutes(index as i64),

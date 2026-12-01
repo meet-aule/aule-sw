@@ -430,8 +430,6 @@ pub struct TraceAttempt {
     #[serde(default)]
     pub source: Option<AttemptSource>,
     pub skill_id: String,
-    #[serde(default)]
-    pub question_id: Option<String>,
     pub correct: bool,
     /// Credit 0–1. If missing: 1 if `correct`, otherwise 0.
     #[serde(default)]
@@ -619,7 +617,6 @@ mod tests {
         TraceAttempt {
             source: None,
             skill_id: skill_id.to_string(),
-            question_id: None,
             correct,
             credit: None,
             at: at(day, minute),
