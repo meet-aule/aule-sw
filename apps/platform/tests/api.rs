@@ -866,7 +866,7 @@ async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions
     }
     assert_eq!(saved().await.as_deref(), Some("deepgram"));
     // The table itself holds nothing but a choice.
-    let odd = sqlx::query("update families set hearing = 'openai' where id = $1::uuid")
+    let odd = sqlx::query("update families set hearing = 'whisper' where id = $1::uuid")
         .bind(&family)
         .execute(db)
         .await;
