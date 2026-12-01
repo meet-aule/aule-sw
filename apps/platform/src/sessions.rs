@@ -659,12 +659,8 @@ async fn late_brief(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
 /// offered as choices when the family set no objective;
 /// in one the engine runs, only what it says about the student, since the
 /// engine decides what is worked on and a plan to follow would work against it.
-fn plan_for_the_tutor(session: &Session, brief: &Brief) -> Option<String> {
-    if engine::runs(session) {
-        brief.as_notes()
-    } else {
-        Some(brief.as_instructions(session.objective.is_some()))
-    }
+fn plan_for_the_tutor(session: &Session, brief: &Brief, chosen: bool) -> Option<String> {
+    if engine::runs(session) { brief.as_notes() } else { Some(brief.as_instructions(chosen)) }
 }
 
 /// What the tutor is told about the student, in words.
@@ -753,7 +749,13 @@ pub async fn agent_start(
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
-    let instructions = match brief.as_ref().and_then(|brief| plan_for_the_tutor(&session, brief)) {
+    let plan = match &brief {
+        Some(brief) => {
+            plan_for_the_tutor(&session, brief, objective_of(&state.db, session.id).await?.is_some())
+        }
+        None => None,
+    };
+    let instructions = match plan {
         Some(plan) => format!("{}\n\n{plan}", student_line(&child)),
         None => student_line(&child),
     };
@@ -1000,8 +1002,12 @@ pub async fn agent_turns(
         })
         .collect();
     // Repeated on every answer: the agent keeps the first one it sees.
-    let plan =
-        late_brief(&state.db, session.id).await?.and_then(|brief| plan_for_the_tutor(&session, &brief));
+    let plan = match late_brief(&state.db, session.id).await? {
+        Some(brief) => {
+            plan_for_the_tutor(&session, &brief, objective_of(&state.db, session.id).await?.is_some())
+        }
+        None => None,
+    };
     // "warn" or "end", repeated while it holds: the agent says each once.
     let stop: Option<String> = session_row::Entity::find_by_id(session.id)
         .select_only()

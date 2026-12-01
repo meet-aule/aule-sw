@@ -874,9 +874,9 @@ language. Keep schema keys, enums and skill IDs unchanged."
         let brief = Brief {
             goal: "Practise the skills below, one at a time.".into(),
             skills: vec![BriefSkill {
-                skill_id: "azar.probabilidad-como-fraccion".into(),
-                why: "New.".into(),
-                start_with: "Ask about a bag of marbles.".into(),
+                skill_id: "fractions.add".into(),
+                why: "Due.".into(),
+                start_with: "Count the pieces of this bar.".into(),
             }],
             ..Brief::default()
         };
