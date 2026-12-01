@@ -69,13 +69,16 @@ class OriginGuardTests(unittest.TestCase):
     def chains(self, command: str) -> dict[str, list[list[str]]]:
         return json.loads((self.state / f"{command}.json").read_text())
 
-    def as_before_the_tunnel(self, command: str, loopback: str, cloudflare: str) -> None:
-        """The raw table as the server had it: the store's chain with Cloudflare's ranges, its
-        own jump for 8080, and the three ports jumping to that chain too."""
+    def as_on_the_server_now(self, command: str, loopback: str, cloudflare: str) -> None:
+        """The raw table as the server has it since 2026-11-30: the three ports jump to the
+        guard's own chain, and no rule names the store's port (8080), which ufw closes. The
+        chain with Cloudflare's ranges is still there as the store's script last filled it,
+        with no jump to it; that script and its weekly timer are gone."""
         (self.state / f"{command}.json").write_text(
             json.dumps(
                 {
-                    "PREROUTING": [["-p", "tcp", "--dport", port, "-j", "AULE_ORIGIN"] for port in ["8080", *PORTS]],
+                    "PREROUTING": [["-p", "tcp", "--dport", port, "-j", "AULE_LOCAL"] for port in reversed(PORTS)],
+                    "AULE_LOCAL": [["-s", loopback, "-j", "RETURN"], ["-j", "DROP"]],
                     "AULE_ORIGIN": [
                         ["-s", loopback, "-j", "RETURN"],
                         ["-m", "set", "--match-set", cloudflare, "src", "-j", "RETURN"],
@@ -92,8 +95,8 @@ class OriginGuardTests(unittest.TestCase):
 
     def test_the_three_ports_answer_this_machine_only_however_often_it_runs(self) -> None:
         for command, loopback, cloudflare in self.FAMILIES:
-            self.as_before_the_tunnel(command, loopback, cloudflare)
-        before = {command: self.chains(command)["AULE_ORIGIN"] for command, _, _ in self.FAMILIES}
+            self.as_on_the_server_now(command, loopback, cloudflare)
+        before = {command: self.chains(command) for command, _, _ in self.FAMILIES}
         for _ in range(3):
             run = self.run_guard()
             self.assertEqual(run.returncode, 0, run.stderr)
@@ -102,14 +105,15 @@ class OriginGuardTests(unittest.TestCase):
             # A chain of the guard's own: this machine, and nobody else.
             self.assertEqual(self.chains(command)["AULE_LOCAL"], [["-s", loopback, "-j", "RETURN"], ["-j", "DROP"]], command)
             self.assertEqual(self.jumps(command, "AULE_LOCAL"), sorted(PORTS), command)
-            # Cloudflare's chain no longer has them: only the store's own port, as its script left it.
-            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), ["8080"], command)
-            self.assertEqual(self.chains(command)["AULE_ORIGIN"], before[command], command)
+            # Nothing jumps to Cloudflare's chain, and what the store's script left in it stays.
+            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), [], command)
+            self.assertEqual(self.chains(command), before[command], command)
         calls = (self.state / "calls.log").read_text()
         self.assertNotIn("ipset", calls)
         self.assertNotIn("ufw", calls)
-        self.assertEqual(calls.count(" -I PREROUTING"), 2 * len(PORTS), "added once each, never again")
-        self.assertEqual(calls.count(" -D PREROUTING"), 2 * len(PORTS), "taken away once each")
+        # As the server is now there is nothing to change: no rule is added or taken away.
+        for change in (" -I ", " -A ", " -D ", " -N "):
+            self.assertNotIn(change, calls)
         self.assertNotIn("--dport 8080", calls)
 
     def test_at_boot_with_no_chain_yet_the_ports_are_closed_before_anything_listens(self) -> None:
@@ -119,34 +123,39 @@ class OriginGuardTests(unittest.TestCase):
             chains = self.chains(command)
             self.assertEqual(chains["AULE_LOCAL"], [["-s", loopback, "-j", "RETURN"], ["-j", "DROP"]])
             self.assertEqual(self.jumps(command, "AULE_LOCAL"), sorted(PORTS))
-            # Cloudflare's chain is the store's to make: nothing stands in for it here.
+            # Cloudflare's chain is not made at boot, and nothing else makes it any more.
             self.assertNotIn("AULE_ORIGIN", chains)
+            # The store's port has no rule here: ufw closes it.
+            self.assertEqual(len(chains["PREROUTING"]), len(PORTS))
+            self.assertNotIn("8080", json.dumps(chains))
 
     def test_the_way_back_lets_cloudflare_in_again_and_the_next_run_closes_them(self) -> None:
         for command, loopback, cloudflare in self.FAMILIES:
-            self.as_before_the_tunnel(command, loopback, cloudflare)
-        self.assertEqual(self.run_guard().returncode, 0)
+            self.as_on_the_server_now(command, loopback, cloudflare)
+        left = {command: self.chains(command)["AULE_ORIGIN"] for command, _, _ in self.FAMILIES}
         back = self.run_guard("--cloudflare")
         self.assertEqual(back.returncode, 0, back.stderr)
         self.assertIn("this machine and Cloudflare", back.stdout)
         for command, loopback, cloudflare in self.FAMILIES:
-            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), sorted(["8080", *PORTS]), command)
+            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), sorted(PORTS), command)
             self.assertEqual(self.jumps(command, "AULE_LOCAL"), [], command)
-            # Cloudflare's ranges are the store's, as its script left them.
-            self.assertIn(["-m", "set", "--match-set", cloudflare, "src", "-j", "RETURN"], self.chains(command)["AULE_ORIGIN"])
+            # Cloudflare's ranges are what the store's script left there: the guard fills nothing in.
+            self.assertIn(["-m", "set", "--match-set", cloudflare, "src", "-j", "RETURN"], left[command])
+            self.assertEqual(self.chains(command)["AULE_ORIGIN"], left[command], command)
         # Twice changes nothing more, and without the argument they are closed again.
         self.assertEqual(self.run_guard("--cloudflare").returncode, 0)
         for command, _, _ in self.FAMILIES:
-            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), sorted(["8080", *PORTS]), command)
+            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), sorted(PORTS), command)
         self.assertEqual(self.run_guard().returncode, 0)
         for command, _, _ in self.FAMILIES:
             self.assertEqual(self.jumps(command, "AULE_LOCAL"), sorted(PORTS), command)
-            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), ["8080"], command)
+            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), [], command)
+            self.assertEqual(self.chains(command)["AULE_ORIGIN"], left[command], command)
 
     def test_a_port_is_never_left_without_a_rule_while_it_changes(self) -> None:
         for command, loopback, cloudflare in self.FAMILIES:
-            self.as_before_the_tunnel(command, loopback, cloudflare)
-        for args, wanted, other in (((), "AULE_LOCAL", "AULE_ORIGIN"), (("--cloudflare",), "AULE_ORIGIN", "AULE_LOCAL")):
+            self.as_on_the_server_now(command, loopback, cloudflare)
+        for args, wanted, other in ((("--cloudflare",), "AULE_ORIGIN", "AULE_LOCAL"), ((), "AULE_LOCAL", "AULE_ORIGIN")):
             (self.state / "calls.log").write_text("")
             self.assertEqual(self.run_guard(*args).returncode, 0)
             calls = (self.state / "calls.log").read_text().splitlines()
@@ -157,33 +166,31 @@ class OriginGuardTests(unittest.TestCase):
                     # With both jumps a packet has to pass both chains, so the new one goes in first.
                     self.assertLess(added, taken, f"{command} {port} {wanted}")
 
-    def test_the_way_back_without_the_stores_chain_lets_in_only_this_machine_until_its_script_runs(self) -> None:
+    def test_after_a_reboot_the_way_back_lets_in_only_this_machine(self) -> None:
+        # A reboot empties the raw table, and nothing fills Cloudflare's chain any more: the
+        # guard makes one of that name that lets in this machine alone. It opens nothing, and
+        # it is not a way back until Cloudflare's ranges are put in it.
         run = self.run_guard("--cloudflare")
         self.assertEqual(run.returncode, 0, run.stderr)
         for command, loopback, _ in self.FAMILIES:
             self.assertEqual(self.chains(command)["AULE_ORIGIN"], [["-s", loopback, "-j", "RETURN"], ["-j", "DROP"]])
             self.assertEqual(self.jumps(command, "AULE_ORIGIN"), sorted(PORTS))
+            self.assertNotIn("match-set", json.dumps(self.chains(command)))
 
-    def test_the_stores_weekly_refresh_opens_nothing_here(self) -> None:
+    def test_the_stores_port_is_never_the_guards(self) -> None:
+        # 8080 has no rule in the raw table: ufw, with none for it either, is what closes it.
+        # Whichever way the guard is run, it gives that port no rule and asks ufw nothing.
         for command, loopback, cloudflare in self.FAMILIES:
-            self.as_before_the_tunnel(command, loopback, cloudflare)
-        self.assertEqual(self.run_guard().returncode, 0)
-        # What the store's deploy/origin-firewall.sh does each week, as read in its repository:
-        # empties and refills its chain, and takes away and puts back the jump of its own port.
-        for command, loopback, cloudflare in self.FAMILIES:
-            state = self.state / f"{command}.json"
-            chains = json.loads(state.read_text())
-            chains["AULE_ORIGIN"] = [
-                ["-s", loopback, "-j", "RETURN"],
-                ["-m", "set", "--match-set", cloudflare, "src", "-j", "RETURN"],
-                ["-j", "DROP"],
-            ]
-            store = ["-p", "tcp", "--dport", "8080", "-j", "AULE_ORIGIN"]
-            chains["PREROUTING"] = [store, *[rule for rule in chains["PREROUTING"] if rule != store]]
-            state.write_text(json.dumps(chains))
-            self.assertEqual(self.jumps(command, "AULE_LOCAL"), sorted(PORTS), command)
-            self.assertEqual(self.jumps(command, "AULE_ORIGIN"), ["8080"], command)
-        # And the guard's own source names no port of the store's, nor its ranges.
+            self.as_on_the_server_now(command, loopback, cloudflare)
+        for args in ((), ("--cloudflare",), ()):
+            self.assertEqual(self.run_guard(*args).returncode, 0)
+            for command, _, _ in self.FAMILIES:
+                self.assertEqual(len(self.chains(command)["PREROUTING"]), len(PORTS), command)
+                self.assertNotIn("8080", json.dumps(self.chains(command)), command)
+        calls = (self.state / "calls.log").read_text()
+        for word in ("8080", "ipset", "ufw"):
+            self.assertNotIn(word, calls)
+        # And the guard's own source names no port of the store's, nor Cloudflare's ranges.
         source = GUARD.read_text()
         self.assertNotIn("8080", source)
         self.assertNotIn("ipset ", source)
