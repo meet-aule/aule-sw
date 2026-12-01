@@ -23,6 +23,17 @@ test('each Deepgram country maps to one regional speech locale', () => {
   }
 });
 
+test('a family can be given only a speech recognition provider the agent can hear through', () => {
+  const hearings = read('speech/hearings.json');
+  assert.deepEqual(Object.keys(hearings), ['providers', 'family_choices']);
+  for (const names of Object.values(hearings)) {
+    assert.ok(Array.isArray(names) && names.length > 0);
+    assert.equal(new Set(names).size, names.length, 'each provider is named once');
+    for (const name of names) assert.match(name, /^[a-z][a-z0-9]{1,23}$/);
+  }
+  for (const choice of hearings.family_choices) assert.ok(hearings.providers.includes(choice), choice);
+});
+
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
 const validateEnvelope = ajv.compile(read('envelope.schema.json'));
@@ -138,4 +149,33 @@ test('choices without options, with too many, repeated, blank or with unknown fi
   assert.equal(validateChoices({ options: ['Sí', 'No'], multiple: 'yes' }), false);
   assert.equal(validateChoices({ options: ['Sí', 'No'], html: '<b>Sí</b>' }), false);
   assert.equal(validateChoices({ options: [1, 2] }), false);
+});
+
+// The tutor telling a screen that an answer was checked and found right: an id and nothing else.
+const rightAnswer = read('right-answer/right-answer.v1.schema.json');
+const validateRight = new Ajv2020({ allErrors: true, strict: true }).compile(rightAnswer);
+const rightExamples = readdirSync(new URL('right-answer/examples/', root));
+
+test('every example of a right answer validates, and it says nothing but its id', () => {
+  assert.ok(rightExamples.length > 0);
+  for (const file of rightExamples) {
+    const example = read(`right-answer/examples/${file}`);
+    assert.ok(validateRight(example), `${file}: ${JSON.stringify(validateRight.errors)}`);
+    assert.deepEqual(Object.keys(example), ['id']);
+  }
+  assert.deepEqual(rightAnswer.required, ['id']);
+  assert.equal(rightAnswer.additionalProperties, false);
+});
+
+test('a right answer without an id, with words in it, or said to be wrong is rejected', () => {
+  assert.equal(validateRight({}), false);
+  assert.equal(validateRight({ id: '' }), false);
+  assert.equal(validateRight({ id: 'short' }), false);
+  assert.equal(validateRight({ id: 'tres cuartos' }), false, 'an id is never what was said');
+  assert.equal(validateRight({ id: 'x'.repeat(65) }), false);
+  assert.equal(validateRight({ id: 42 }), false);
+  // Only "right" exists: there is no way to send a wrong answer, a verdict or the answer itself.
+  assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', right: false }), false);
+  assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', verdict: 'incorrect' }), false);
+  assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', said: '3/4' }), false);
 });

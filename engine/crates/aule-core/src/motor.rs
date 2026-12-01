@@ -25,7 +25,7 @@ use std::sync::Arc;
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Redaccion {
     Guion,
-    Ia { proposito: String },
+    Ia,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -99,10 +99,8 @@ impl Mensaje {
         self.adjunto = Some(a);
         self
     }
-    fn ia(mut self, proposito: impl Into<String>) -> Self {
-        self.redaccion = Redaccion::Ia {
-            proposito: proposito.into(),
-        };
+    fn ia(mut self) -> Self {
+        self.redaccion = Redaccion::Ia;
         self
     }
 }
@@ -804,9 +802,7 @@ impl Motor {
                 .map(|i| format!(" Hoy los ejercicios van de {}.", i.to_lowercase()))
                 .unwrap_or_default()
         );
-        out.push(msg(saludo).ia(
-            "Saludo inicial cálido y breve (2 frases máximo) al Alumno, mencionando de pasada uno de sus intereses. No hagas preguntas todavía.",
-        ));
+        out.push(msg(saludo).ia());
         if !no_cubiertos.is_empty() {
             let d: Vec<String> = no_cubiertos
                 .iter()
@@ -947,10 +943,7 @@ impl Motor {
             },
             Actividad::Bienvenida => {
                 if !texto::es_si(&t) && n.split_whitespace().count() > 2 {
-                    out.push(
-                        msg("¡Gracias por contarme! Vamos a empezar.")
-                            .ia("El Alumno respondió algo al saludo. Responde en 1 o 2 frases breves y cálidas a lo que dijo y dile que empezamos. No hagas preguntas."),
-                    );
+                    out.push(msg("¡Gracias por contarme! Vamos a empezar.").ia());
                 }
                 self.act = Actividad::Siguiente;
                 self.avanzar(out);
@@ -986,10 +979,7 @@ impl Motor {
                 }
             }
             Actividad::Terminada => {
-                out.push(
-                    msg("¡Gracias! Hoy ya terminamos. Nos vemos en la próxima sesión.")
-                        .ia("La sesión ya terminó. Responde brevemente y con cariño a lo que dijo el Alumno, y despídete."),
-                );
+                out.push(msg("¡Gracias! Hoy ya terminamos. Nos vemos en la próxima sesión.").ia());
             }
             Actividad::Tamizaje(_)
             | Actividad::Etapa2(_)
@@ -1022,9 +1012,7 @@ impl Motor {
                 return;
             }
         }
-        out.push(msg("Te escucho. Cuando quieras, seguimos con el ejercicio.").ia(
-            "El Alumno dijo algo durante un ejercicio. Responde en 1 o 2 frases cortas a lo que dijo y anímalo a seguir con su ejercicio. Nunca des la respuesta ni pistas del ejercicio.",
-        ));
+        out.push(msg("Te escucho. Cuando quieras, seguimos con el ejercicio.").ia());
     }
 
     // ─────────── siguiente paso ───────────
@@ -1682,9 +1670,7 @@ impl Motor {
                     "¡Terminamos el Tamizaje! Ya sé por dónde empezar: lo del nivel {n} ya lo manejas, así que seguimos desde ahí."
                 ),
             };
-            out.push(msg(texto).ia(
-                "Cierra el Tamizaje con calidez en 1 o 2 frases: agradece el esfuerzo y di que ya sabes por dónde empezar. No menciones respuestas correctas ni incorrectas.",
-            ));
+            out.push(msg(texto).ia());
         }
         self.avanzar(out);
     }
@@ -2166,40 +2152,25 @@ impl Motor {
                     out.push(
                         msg(format!("Vamos de nuevo, despacito: {}", b.texto))
                             .clase(Clase::Teoria)
-                            .ia(format!(
-                                "El Alumno no entendió esta parte de la teoría. Explícala de otra forma, más simple, en máximo 3 frases cortas, con un ejemplo de sus intereses. No cambies los números. Texto original: \"{}\"",
-                                b.texto
-                            )),
+                            .ia(),
                     );
                     self.preguntar_si_seguimos(out);
                     self.act = Actividad::Etapa1(e1);
                     return;
                 }
                 if pregunta {
-                    out.push(
-                        msg("¡Buena pregunta! Sigamos y lo vas a ver en los ejemplos.")
-                            .ia(format!(
-                                "El Alumno hizo una pregunta durante la teoría de \"{}\". Respóndela en máximo 3 frases cortas y correctas. Luego pregunta si seguimos. Pregunta: \"{}\"",
-                                c.titulo, t
-                            )),
-                    );
+                    out.push(msg("¡Buena pregunta! Sigamos y lo vas a ver en los ejemplos.").ia());
                     self.preguntar_si_seguimos(out);
                     self.act = Actividad::Etapa1(e1);
                     return;
                 }
                 self.seguir_e1(e1, out);
             }
-            FaseE1::NoAsistido(i) => {
+            FaseE1::NoAsistido(_) => {
                 if no_entendi || pregunta {
-                    let ej = &c.etapa1.no_asistidos[i];
                     out.push(
                         msg("Mira otra vez cada paso con calma. Fíjate qué cambia en cada uno.")
-                            .ia(format!(
-                                "El Alumno no entendió un ejemplo resuelto. Explica de nuevo, más simple, en máximo 4 frases cortas, la idea de los pasos sin cambiar los números. Ejemplo: \"{}\" Pasos: {}. Lo que dijo: \"{}\"",
-                                ej.enunciado,
-                                ej.pasos.join(" | "),
-                                t
-                            )),
+                            .ia(),
                     );
                     self.preguntar_si_seguimos(out);
                     self.act = Actividad::Etapa1(e1);
@@ -2657,11 +2628,7 @@ impl Motor {
         } else {
             format!("¡Completaste la Etapa 2! Ya dominas: {subtema}.")
         };
-        out.push(
-            msg(texto)
-            .clase(Clase::Exito)
-            .ia("Celebra en 1 o 2 frases cortas que el Alumno completó la Etapa 2 y ya domina el subtema. Menciona el subtema. No repitas imágenes de tus mensajes anteriores."),
-        );
+        out.push(msg(texto).clase(Clase::Exito).ia());
         self.avanzar(out);
     }
 
@@ -3158,18 +3125,9 @@ impl Motor {
 
     fn felicitar(&mut self, c: &Calificacion) -> Mensaje {
         let e = self.rota(&EXITO).to_string();
-        // Variedad: solo una de cada tres felicitaciones lleva un guiño a sus intereses.
-        let guino = if self.contador.is_multiple_of(3) {
-            "Puedes hacer un guiño breve a sus intereses, sin repetir imágenes de tus mensajes anteriores."
-        } else {
-            "Esta vez sin metáforas ni referencias a sus intereses: di algo concreto sobre lo que hizo."
-        };
         match &c.comentario {
             Some(com) if !com.trim().is_empty() => msg(com.clone()).clase(Clase::Exito),
-            _ => msg(e).clase(Clase::Exito).ia(format!(
-                "El Alumno respondió {} y su respuesta YA FUE VERIFICADA COMO CORRECTA: no la vuelvas a calcular, no digas que está mal ni pidas revisarla. Felicítalo en UNA frase corta y concreta (máx. 12 palabras). {guino}",
-                c.respuesta_leida.clone().unwrap_or_else(|| "bien".into())
-            )),
+            _ => msg(e).clase(Clase::Exito).ia(),
         }
     }
 
@@ -3778,10 +3736,7 @@ impl Motor {
                 "¡Gran trabajo hoy, {}! Me encantó trabajar contigo. ¡Nos vemos pronto!",
                 self.nombre(),
             ))
-            .ia(format!(
-                "Despedida de la sesión, cálida y breve (2 o 3 frases): reconoce el esfuerzo del Alumno y lo que logró hoy ({}). No digas una fecha.",
-                if self.subtemas_hoy().is_empty() { "trabajó con constancia".to_string() } else { lista(&self.subtemas_hoy()) },
-            )),
+            .ia(),
         );
     }
 
@@ -3832,10 +3787,7 @@ impl Motor {
                         let mut m = msg(b.texto.clone()).clase(Clase::Teoria);
                         if self.e1_vueltas.get(&e1.nivel).copied().unwrap_or(1) > 1 {
                             // Al repetir el nivel (E2-04) la misma idea se cuenta de otra forma.
-                            m = m.ia(format!(
-                                "Estás repitiendo la teoría de este nivel porque al Alumno le costó. Cuenta ESTA misma idea con otras palabras, más simple, en máximo 3 frases, con un ejemplo de sus intereses. No cambies los números ni agregues ideas nuevas. Texto original: \"{}\"",
-                                b.texto
-                            ));
+                            m = m.ia();
                         }
                         if let Some(g) = &b.grafico {
                             m = m.adj(Adjunto::Grafico { grafico: g.clone() });
@@ -3926,22 +3878,6 @@ impl Motor {
     }
 
     // ─────────── vista ───────────
-
-    /// ¿El chat general es conversación libre ahora? (En los momentos de conversación
-    /// guiada, como la teoría o la bienvenida, el texto sigue moviendo el flujo.)
-    pub fn chat_libre(&self) -> bool {
-        match &self.act {
-            Actividad::Tamizaje(_)
-            | Actividad::Etapa2(_)
-            | Actividad::Practica(_)
-            | Actividad::Pausa(_)
-            | Actividad::Terminada => true,
-            Actividad::Etapa1(e) => {
-                matches!(e.fase, FaseE1::Asistido { .. } | FaseE1::Explicar { .. })
-            }
-            _ => false,
-        }
-    }
 
     /// En los momentos de conversación guiada, ¿este texto mueve el flujo? ("sigue",
     /// "no entendí", una fecha, un tema…). Si no, es conversación libre y no avanza nada.
@@ -4593,14 +4529,6 @@ impl Motor {
         perfil.numero_sesion += 1;
         perfil.sugerencia_padre = None;
         (perfil, objetivos)
-    }
-
-    pub fn objetivos_pendientes(&self) -> Vec<Objetivo> {
-        self.objetivos
-            .iter()
-            .filter(|o| o.estado == EstadoObjetivo::Pendiente)
-            .cloned()
-            .collect()
     }
 }
 

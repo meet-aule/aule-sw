@@ -738,11 +738,7 @@ fn in_form(written: &Written, value: Rational, form: Form) -> bool {
             written.part.is_some_and(reduced)
                 && written.whole.is_none_or(|_| written.part.is_some_and(|(n, d)| n < d))
         }
-        Form::Mixed => match (written.whole, written.part) {
-            (Some(_), Some((n, d))) => n < d && reduced((n, d)),
-            (None, Some((n, d))) => n < d && reduced((n, d)),
-            _ => false,
-        },
+        Form::Mixed => written.part.is_some_and(|(n, d)| n < d && reduced((n, d))),
     }
 }
 

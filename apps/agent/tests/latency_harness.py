@@ -594,7 +594,8 @@ async def _answered(
 class SessionRun:
     world: World
     results: list[TurnResult]
-    timing: dict[str, float]
+    # What the session ended with: its numbers, and the provider that heard it.
+    timing: dict[str, float | str]
 
 
 async def run_session(
@@ -704,7 +705,9 @@ def summarize(
     timings: dict[str, list[float]] = {}
     for run in runs:
         for key, value in run.timing.items():
-            timings.setdefault(key, []).append(value)
+            # The provider that heard the session is a name: it has no median.
+            if not isinstance(value, str):
+                timings.setdefault(key, []).append(value)
     before_gates = sum(
         1
         for r in answered

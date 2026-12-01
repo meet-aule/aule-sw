@@ -6,13 +6,20 @@ it is configured for. Each plugin reads its own key from the environment;
 """
 
 import contextvars
-from collections.abc import Callable
+import json
+import logging
+import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from livekit.agents import llm, stt, tts
 
-from .config import Settings
+from . import answers
+from .config import STT_KEYS, Settings, dispatched
+from .events import contracts_dir
+
+logger = logging.getLogger("aule.agent.providers")
 
 # Replies are spoken, so a long one is a bug: keep the model from producing it.
 # The whole reply is generated before any of it is spoken (the output gate
@@ -301,11 +308,103 @@ class _Messages:
         self.create = client.create
 
 
+# The AssemblyAI model the hearing was measured with, and the only one that
+# has manual turns.
+ASSEMBLYAI_STT_MODEL = "assemblyai-stt-3-7-realtime-agent"
+# The parts of a fraction as a Spanish answer names them. With the numbers to
+# twenty (``answers.number_words``) they are what AssemblyAI is told to expect
+# (``key_terms``). These are the names the hearing benchmark says and no
+# others: sevenths and tenths were not measured.
+FRACTION_KEY_TERMS = ("medio", "tercios", "cuartos", "quintos", "sextos", "octavos", "novenos")
+
+
+def key_terms(language: str) -> list[str]:
+    """The words AssemblyAI is told to expect, which costs nothing more: what a
+    child answers a graded step with, a bare number or a fraction.
+
+    Measured on 2026-11-30 with the hearing benchmark (330 short answers in
+    ten synthetic Spanish voices, sent as the talk button sends them, three
+    runs): AssemblyAI with manual turns and these terms heard 318, 320 and 320
+    right, without the terms 306, and Deepgram as built below 307, 308 and
+    308. English was not measured, so it gets none.
+    """
+    if language != "es":
+        return []
+    return [*answers.number_words("es", largest=20), *FRACTION_KEY_TERMS]
+
+
+def family_hearings() -> frozenset[str]:
+    """The speech recognition providers Aule's team can choose for a family
+    (``family_choices`` of the shared contract), of those built below. None
+    when the contract cannot be read."""
+    path = contracts_dir() / "speech" / "hearings.json"
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))["family_choices"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return frozenset()
+    if not isinstance(listed, list):
+        return frozenset()
+    return frozenset(name for name in listed if isinstance(name, str) and name in STT_KEYS)
+
+
+def session_hearing(
+    dispatch_metadata: str, settings: Settings, env: Mapping[str, str] | None = None
+) -> str:
+    """The speech recognition provider this session is heard through.
+
+    The worker's own is ``AULE_STT``. Aule's team can choose another for a
+    family in its console, to compare two with the families that take part:
+    the platform then puts the choice in the dispatch of that family's
+    sessions, as ``hearing``. It is taken when it is one a family can be
+    given and the worker has that provider's key. Anything else is heard
+    through the worker's own setting, whose key was checked when the worker
+    started, and the log says so, with a provider's name and never what the
+    dispatch said. So a dispatch can neither fail a session nor send a
+    child's voice to a provider nobody chose.
+    """
+    env = os.environ if env is None else env
+    asked = dispatched(dispatch_metadata).get("hearing")
+    if asked is None or asked == settings.stt:
+        return settings.stt
+    why = None
+    if not isinstance(asked, str) or asked not in family_hearings():
+        why = "not_a_choice"
+    elif not env.get(STT_KEYS[asked], "").strip():
+        why = "no_key"
+    if why is not None:
+        logger.warning(
+            "the family's hearing is not used",
+            extra={
+                "why": why,
+                # A name only once it is known to be a provider's.
+                **({"asked": asked} if why == "no_key" else {}),
+                "stt": settings.stt,
+            },
+        )
+        return settings.stt
+    logger.info("the family's hearing is used", extra={"stt": asked})
+    return asked
+
+
 def build_stt(settings: Settings, language: str) -> stt.STT:
+    """The hearing ``settings.stt`` names: the worker's own, or for one
+    session the family's (``session_hearing``)."""
     if settings.stt == "assemblyai":
         from livekit.plugins import assemblyai
 
-        return assemblyai.STT(language_code=language)
+        # Manual turns: AssemblyAI's own turn detection is off, and LiveKit
+        # ends each turn with a flush (the talk button's commit, or the voice
+        # detector with the microphone open) that the turn's final transcript
+        # answers at once. Left to end the turns itself it did so late, a
+        # short answer's final ran into the next answer, and it heard 265 of
+        # the benchmark's 330 (``key_terms``).
+        terms = key_terms(language)
+        return assemblyai.STT(
+            model=ASSEMBLYAI_STT_MODEL,
+            language_codes=language,
+            mode="manual",
+            **({"keyterms_prompt": terms} if terms else {}),
+        )
     if settings.stt == "deepgram":
         from livekit.plugins import deepgram
 

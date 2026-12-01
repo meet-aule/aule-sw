@@ -63,8 +63,8 @@ pub trait Llm: Send + Sync {
 pub struct Anthropic {
     client: reqwest::Client,
     settings: Supervisor,
-    base_url: String,
-    usage: Option<DatabaseConnection>,
+    /// Each call's usage is added to its session's counts in this database.
+    usage: DatabaseConnection,
 }
 
 tokio::task_local! {
@@ -75,25 +75,15 @@ tokio::task_local! {
 }
 
 impl Anthropic {
-    pub fn new(settings: Supervisor) -> Self {
-        Self {
-            client: reqwest::Client::new(),
-            settings,
-            base_url: "https://api.anthropic.com".into(),
-            usage: None,
-        }
-    }
-
-    /// Adds each call's usage to its session's counts in this database.
-    pub fn with_usage(mut self, db: DatabaseConnection) -> Self {
-        self.usage = Some(db);
-        self
+    pub fn new(settings: Supervisor, usage: DatabaseConnection) -> Self {
+        Self { client: reqwest::Client::new(), settings, usage }
     }
 
     async fn record(&self, model: &str, tokens: impl Fn(&str) -> u64) {
-        let (Some(db), Ok(session)) = (&self.usage, SESSION.try_with(|id| *id)) else { return };
+        let Ok(session) = SESSION.try_with(|id| *id) else { return };
         let count = |field: &str| i64::try_from(tokens(field)).unwrap_or(i64::MAX);
-        let recorded = db
+        let recorded = self
+            .usage
             .execute_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "insert into session_model_usage
@@ -161,7 +151,7 @@ impl Llm for Anthropic {
         };
         let response = self
             .client
-            .post(format!("{}/v1/messages", self.base_url))
+            .post("https://api.anthropic.com/v1/messages")
             .header("x-api-key", &self.settings.api_key)
             .header("anthropic-version", "2023-06-01")
             .timeout(timeout)

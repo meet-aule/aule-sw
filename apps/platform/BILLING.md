@@ -12,8 +12,10 @@ the hosted checkout; shipping details remain in Aule and its company email.
   Callao. Three calendar months of tutoring per device.
 - Tutoring: S/59 with explicit monthly renewal consent, when paid access opens.
 - **Keep `AULE_FREE_ACCESS=1` in platform and playground.** The current owner
-  decision is unlimited free tutoring. Monthly checkout and device-month
-  redemption return 409 while that switch is on; included months remain reserved.
+  offer is free tutoring with no trial expiry or weekly plan quota. The platform
+  can still limit how many sessions each family starts per day with
+  `AULE_FREE_SESSIONS_PER_DAY`. Monthly checkout and device-month redemption
+  return 409 while free access is on. Included months remain reserved.
 - Later, the verified purchase-email account activates included months from
   **My plan and payments**. An explicit confirmation cancels existing renewal,
   preserves time already paid for and starts the included period after it.

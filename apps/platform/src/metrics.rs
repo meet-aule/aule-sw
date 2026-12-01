@@ -39,6 +39,38 @@ pub fn numbers_only(metrics: &Value) -> Option<Value> {
     (!kept.is_empty()).then_some(Value::Object(kept))
 }
 
+/// The name under which the agent says which provider heard the session.
+const HEARD_BY: &str = "stt";
+/// The name under which the agent says which model was the tutor.
+const TUTOR_MODEL: &str = "llm_model";
+const MAX_MODEL_CHARS: usize = 64;
+
+/// A model's name as providers write it: lower-case letters, digits, dashes
+/// and dots, such as `claude-haiku-5-5`.
+fn model_name(text: &str) -> Option<&str> {
+    let valid = (1..=MAX_MODEL_CHARS).contains(&text.len())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-.".contains(&byte));
+    valid.then_some(text)
+}
+
+/// What the agent reports of a session, as it is kept: its numbers
+/// (`numbers_only`) and, with them, the provider that heard the session when
+/// the agent names one of ours (`hearing::PROVIDERS`), and the tutor's model
+/// when it has the shape of a model's name. Those two are the only text kept.
+pub fn kept(metrics: &Value) -> Option<Value> {
+    let mut kept = numbers_only(metrics)?;
+    let heard_by = metrics.get(HEARD_BY).and_then(Value::as_str).and_then(crate::hearing::provider);
+    if let Some(provider) = heard_by {
+        kept[HEARD_BY] = json!(provider);
+    }
+    if let Some(model) = metrics.get(TUTOR_MODEL).and_then(Value::as_str).and_then(model_name) {
+        kept[TUTOR_MODEL] = json!(model);
+    }
+    Some(kept)
+}
+
 // What a session costs ----------------------------------------------------------
 
 // List prices in US dollars as published on 2026-11-20. They change: check
@@ -48,10 +80,15 @@ pub fn numbers_only(metrics: &Value) -> Option<Value> {
 //   (five minutes) at 1.25 times it.
 // - Deepgram Nova-3 streaming: $0.0077 a minute of audio sent (list price; a
 //   promotion was at $0.0048).
+// - AssemblyAI's streaming speech recognition, for a session the team had
+//   heard through it (`hearing`): $0.45 an hour its connection is open,
+//   $0.0075 a minute (read 2026-11-30). The agent reports that open time as
+//   the session's `stt_seconds`, and it is priced at Deepgram's rate like any
+//   other: 2.7% above what AssemblyAI bills, on the smallest line of the three.
 // - AssemblyAI TTS-1: $15 per million characters.
-// The tutor's model is the agent's default, `claude-sonnet-5-5`: the agent
-// reports its tokens, not its model.
-const TUTOR_MODEL: &str = "claude-sonnet-5-5";
+// The tutor's tokens are priced by the model its session names (`llm_model`).
+// A session that names none, as every one did before the agent sent it, is
+// priced as the dearer model, the agent's default then.
 const CACHE_READ: f64 = 0.1;
 const CACHE_WRITE: f64 = 1.25;
 const SPEECH_TO_TEXT_PER_MINUTE: f64 = 0.0077;
@@ -81,13 +118,9 @@ pub fn tokens_cost(model: &str, tokens: Tokens) -> f64 {
         / 1e6
 }
 
-/// List-price costs for the tutor, audio transcription and synthesized speech.
-fn agent_costs(tokens: Tokens, heard_seconds: f64, spoken_chars: f64) -> (f64, f64, f64) {
-    (
-        tokens_cost(TUTOR_MODEL, tokens),
-        heard_seconds / 60.0 * SPEECH_TO_TEXT_PER_MINUTE,
-        spoken_chars / 1e6 * VOICE_PER_MILLION_CHARACTERS,
-    )
+/// List-price costs of audio transcription and synthesized speech.
+fn audio_costs(heard_seconds: f64, spoken_chars: f64) -> (f64, f64) {
+    (heard_seconds / 60.0 * SPEECH_TO_TEXT_PER_MINUTE, spoken_chars / 1e6 * VOICE_PER_MILLION_CHARACTERS)
 }
 
 /// Dollars, to the cent. A sum of nothing is -0.0 in floating point; it is shown as 0.
@@ -105,6 +138,7 @@ async fn costs(db: &DatabaseConnection, days: i32, offset: i32) -> Result<Map<St
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "select ((created_at + make_interval(mins => $2))::date)::text as day,
+                coalesce(agent_metrics->>'llm_model', '') as model,
                 count(*) as sessions,
                 coalesce(sum((agent_metrics->>'minutes')::float8), 0) as minutes,
                 coalesce(sum((agent_metrics->>'input_tokens')::float8
@@ -119,7 +153,7 @@ async fn costs(db: &DatabaseConnection, days: i32, offset: i32) -> Result<Map<St
                 coalesce(sum(coalesce((agent_metrics->>'tts_chars')::float8, tutor_chars)), 0) as spoken
          from sessions
          where agent_metrics ? 'input_tokens' and created_at > now() - make_interval(days => $1 + 1)
-         group by 1",
+         group by 1, 2",
             [days.into(), offset.into()],
         ))
         .await?;
@@ -149,19 +183,40 @@ async fn costs(db: &DatabaseConnection, days: i32, offset: i32) -> Result<Map<St
         })
         .collect::<Result<Vec<_>, DbErr>>()?;
 
-    let mut by_day = Map::new();
+    // A day's sessions come in one row per tutor model.
+    struct Day {
+        sessions: i64,
+        minutes: f64,
+        tutor: f64,
+        speech_to_text: f64,
+        voice: f64,
+    }
+    let mut days = std::collections::BTreeMap::<String, Day>::new();
     for row in agents {
-        let day: String = row.try_get("", "day")?;
-        let sessions: i64 = row.try_get("", "sessions")?;
-        let minutes: f64 = row.try_get("", "minutes")?;
-        let input: f64 = row.try_get("", "input")?;
-        let cache_read: f64 = row.try_get("", "cache_read")?;
-        let cache_write: f64 = row.try_get("", "cache_write")?;
-        let output: f64 = row.try_get("", "output")?;
-        let heard: f64 = row.try_get("", "heard")?;
-        let spoken: f64 = row.try_get("", "spoken")?;
-        let (tutor, speech_to_text, voice) =
-            agent_costs(Tokens { input, cache_read, cache_write, output }, heard, spoken);
+        let model: String = row.try_get("", "model")?;
+        let tokens = Tokens {
+            input: row.try_get("", "input")?,
+            cache_read: row.try_get("", "cache_read")?,
+            cache_write: row.try_get("", "cache_write")?,
+            output: row.try_get("", "output")?,
+        };
+        let (speech_to_text, voice) = audio_costs(row.try_get("", "heard")?, row.try_get("", "spoken")?);
+        let day = days.entry(row.try_get("", "day")?).or_insert(Day {
+            sessions: 0,
+            minutes: 0.0,
+            tutor: 0.0,
+            speech_to_text: 0.0,
+            voice: 0.0,
+        });
+        day.sessions += row.try_get::<i64>("", "sessions")?;
+        day.minutes += row.try_get::<f64>("", "minutes")?;
+        day.tutor += tokens_cost(&model, tokens);
+        day.speech_to_text += speech_to_text;
+        day.voice += voice;
+    }
+
+    let mut by_day = Map::new();
+    for (day, Day { sessions, minutes, tutor, speech_to_text, voice }) in days {
         let supervisor: f64 = supervisors
             .iter()
             .filter(|row| row.0 == day)
@@ -583,5 +638,41 @@ mod tests {
         assert_eq!(kept, json!({ "first_word_ms": 2600, "stt_confidence": 0.91 }));
         assert!(numbers_only(&json!({ "note": "words" })).is_none());
         assert!(numbers_only(&json!([1, 2, 3])).is_none());
+    }
+
+    #[test]
+    fn the_provider_that_heard_the_session_is_the_only_text_kept() {
+        let reported = json!({ "minutes": 12.5, "stt_seconds": 750.0, "stt": "assemblyai", "note": "words" });
+        assert_eq!(
+            kept(&reported).unwrap(),
+            json!({ "minutes": 12.5, "stt_seconds": 750.0, "stt": "assemblyai" })
+        );
+        // Anything else under that name is dropped like any other text.
+        for other in [json!("the student said hello"), json!("Deepgram"), json!(["deepgram"]), json!(null)] {
+            assert_eq!(kept(&json!({ "minutes": 1, "stt": other })).unwrap(), json!({ "minutes": 1 }));
+        }
+        // A number under it is a number like the rest, and names no provider.
+        assert_eq!(kept(&json!({ "minutes": 1, "stt": 3 })).unwrap(), json!({ "minutes": 1, "stt": 3 }));
+        // The name comes with the session's numbers, never alone.
+        assert!(kept(&json!({ "stt": "deepgram" })).is_none());
+        assert!(kept(&json!([1, 2, 3])).is_none());
+    }
+
+    #[test]
+    fn the_tutors_model_is_kept_only_as_a_models_name() {
+        let named = |model: Value| kept(&json!({ "minutes": 1, "llm_model": model })).unwrap();
+        assert_eq!(
+            named(json!("claude-haiku-5-5")),
+            json!({ "minutes": 1, "llm_model": "claude-haiku-5-5" })
+        );
+        for other in
+            [json!("the student said hello"), json!("Claude"), json!(""), json!("a".repeat(65)), json!(5)]
+        {
+            assert_eq!(named(other.clone()).get("llm_model"), other.is_number().then_some(&other));
+        }
+        // Each session's tokens at its own model's price; one that names none at the dearer one.
+        let million = Tokens { input: 1e6, cache_read: 0.0, cache_write: 0.0, output: 1e6 };
+        assert!((tokens_cost("claude-haiku-5-5", million) - 0.6).abs() < 1e-9);
+        assert!((tokens_cost("", million) - 12.0).abs() < 1e-9);
     }
 }
