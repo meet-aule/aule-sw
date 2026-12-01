@@ -23,8 +23,12 @@ pub enum Tier {
 pub enum Effort {
     /// When someone is waiting: guidance during a session, the plan before it.
     Low,
-    /// When nobody is: the review after a session.
+    /// Between the two. No request asks for it since the review moved to
+    /// `High` with Haiku 5.5 (2026-12-01).
     Medium,
+    /// When nobody is and much depends on it: the review after a session,
+    /// whose summary and memories must hold to what code checked.
+    High,
 }
 
 pub struct Request<'a> {
@@ -122,6 +126,7 @@ pub fn anthropic_body(model: &str, request: &Request<'_>) -> Value {
             "effort": match request.effort {
                 Effort::Low => "low",
                 Effort::Medium => "medium",
+                Effort::High => "high",
             },
             "format": { "type": "json_schema", "schema": request.schema },
         },
@@ -215,11 +220,17 @@ mod tests {
         };
 
         let live = anthropic_body("claude-haiku-5-5", &request(Tier::Live, Effort::Low));
-        let deep = anthropic_body("claude-sonnet-5-5", &request(Tier::Deep, Effort::Medium));
+        let deep = anthropic_body("claude-haiku-5-5", &request(Tier::Deep, Effort::High));
 
         assert_eq!(live["output_config"]["format"], json!({ "type": "json_schema", "schema": schema }));
         assert_eq!(live["output_config"]["effort"], "low");
-        assert_eq!(deep["output_config"]["effort"], "medium");
+        assert_eq!(deep["output_config"]["effort"], "high");
+        assert_eq!(
+            anthropic_body("m", &request(Tier::Deep, Effort::Medium))["output_config"]["effort"],
+            "medium"
+        );
+        // No thinking field: the model thinks as it decides, at that effort.
+        assert!(deep.get("thinking").is_none());
         assert_eq!(live["system"], "be brief");
         assert_eq!(deep["system"], "be brief");
         assert_eq!(live["messages"][0]["content"], "hello");
