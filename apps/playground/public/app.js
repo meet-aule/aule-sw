@@ -15,7 +15,7 @@ import { Board } from "./board.js";
 import { changedDiagramParts, perimeterWidths } from "./board-scene.js";
 import { BOARD_RPC, registerBoard } from "./board-rpc.js";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.js";
-import { RightAnswers } from "./right-answer.js";
+import { hearRightAnswers } from "./right-answer.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
@@ -724,10 +724,9 @@ let posed = new Set();
 const LATELY_KEPT = 12;
 // A session carried on after a reload: Aule posed the card it is on before the reload.
 let trustCard = false;
-// The answers the engine checked and found right, as its steps tell them: each has its sound once.
-const rightAnswers = new RightAnswers();
 // The looks at the step, as they were asked for and as they were shown: one that arrives after a
-// later one is not shown, so the card never steps back and no answer is told twice.
+// later one is not shown, so the card never steps back to an exercise already answered, with
+// its answer box emptied once more.
 let stepAsked = 0;
 let stepShown = 0;
 
@@ -767,7 +766,6 @@ function stopSteps() {
   lately = [];
   posed = new Set();
   trustCard = false;
-  rightAnswers.forget();
   $("route").hidden = true;
   $("card").hidden = true;
 }
@@ -800,8 +798,6 @@ async function showStep(id, given) {
   // Not the engine's session, or it is over: nothing more to follow.
   if (!step) return stopSteps();
 
-  // An answer the engine checked and found right sounds as the page learns of it (right-answer.js).
-  if (rightAnswers.look(step)) soundRight();
   showRoute(step.route ?? []);
   showCard(step.card ?? null);
   restoreChoices(step.choices);
@@ -1881,6 +1877,9 @@ async function join(session, signal, { resumed = false } = {}) {
     onChoices(reader, connectedRoom);
   });
 
+  // The tutor says when code checked an answer and found it right: its sound, once an answer.
+  hearRightAnswers(connectedRoom, isTutor, soundRight);
+
   const playback = await connectFromLobby(connectedRoom, session, signal);
   if (signal.aborted || room !== connectedRoom) return;
   if (playback === "needs-gesture") $("enable-playback").hidden = false;
@@ -2299,8 +2298,9 @@ function goodbye(t) {
 }
 
 // A right answer: three soft notes going up, a third of a second in all and
-// quieter than the chime of joining, so it sits under Aule's voice when it
-// falls on it. Nothing sounds for a wrong answer, a hint or a step passed over.
+// quieter than the chime of joining. It comes before Aule says so, and sits
+// under the voice if that starts early. Nothing sounds for a wrong answer, a
+// hint or a step passed over.
 function wellDone(t) {
   [E5, A5, E6].forEach((hz, i) =>
     synth(t + i * 0.08, hz, 0.16, { wave: "triangle", loud: 0.12, spread: 4, open: 5000, close: 1500, q: 1 }),
@@ -2320,8 +2320,9 @@ function play(tune) {
 }
 
 /**
- * The sound of an answer checked and found right, for the answer the page has
- * just learnt of (showStep): now or never, since a sound that waited would
+ * The sound of an answer checked and found right, when the tutor says so
+ * (right-answer.js): its message comes before its voice, so the sound is
+ * first and the words follow. Now or never, since a sound that waited would
  * praise something else. It plays where Aule's voice does: not while the
  * browser holds the session's sound back («Escuchar a Aule»), nor with the
  * connection down, nor on an audio context that is not running, which would

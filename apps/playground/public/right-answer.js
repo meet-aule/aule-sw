@@ -1,67 +1,54 @@
-// What tells the page that an answer was checked and found right.
+// The tutor telling the page that an answer was checked and found right
+// (contracts/right-answer). It sends one message on its own topic when code
+// has checked the answer the student has just given and found it right: the
+// platform's checker, the student's own arithmetic verified exactly, the
+// homework verifier, or the session engine's own check. It comes after the
+// turn passed the tutor's input gates and before the tutor says so, so the
+// page can mark the moment first (app.js plays a short sound) and the voice
+// follows.
 //
-// Nobody sends the page a verdict. The step of a session the engine runs
-// (api/step, and what api/answer replies) is «never the answer»: a card and a
-// route, with no word of right or wrong; and what the free tutor's checker
-// finds stays between the tutor and the platform. One thing in the step still
-// moves only with a right answer: the number of the exercise in «Refuerzo»
-// (the engine's Etapa 2), which its card's title counts, «Ejercicio 2 de 5».
-// There the engine goes on to the next exercise only when its own check, made
-// in code, found the answer right, and it tells the child so; a wrong answer,
-// a hint or «no sé» keep the exercise, and an engine that gives up goes back
-// to the explanation, not on to the next (engine/crates/aule-core, calificar_e2).
-//
-// Everywhere else a card that moves on tells nothing, and nothing is read from
-// it. The questions that find the child's level («tamizaje») and the practice
-// exam («simulacion») move on after any answer and say nothing of it, on
-// purpose. A guided step, the homework's exercises and a correction also move
-// on once the engine has shown the way or set the exercise aside. The answer
-// that ends a «Refuerzo» is not told either: the step that follows it looks
-// like the one that follows going back to the explanation.
+// Only "right" exists: nothing arrives for a wrong answer, a hint or an answer
+// nothing could check, nor for a question that finds the student's level (a
+// probe, the engine's screening, its practice exam), which say nothing of
+// right or wrong. The tutor decides that, not the page: the page plays for
+// what it is told and for nothing else, never for the tutor's words or for a
+// card that moved on. The message is an id and nothing of what was said.
 
-// The cards whose number goes up only by an answer checked right, by their mode.
-const COUNTED = new Set(["etapa2"]);
+export const TOPIC = "aule.right_answer";
 
-/**
- * Where `step` stands in such a practice: the stop of the route it is at, the
- * number of its exercise and of how many, which are the last two numbers of
- * its card's title. Null for any other step, and for a title that counts nothing.
- */
-export function practiceOf(step) {
-  const card = step?.card;
-  if (!card || !COUNTED.has(card.mode)) return null;
-  const counted = /(\d+)\D+(\d+)\D*$/.exec(String(card.title ?? ""));
-  if (!counted) return null;
-  const [number, of] = [Number(counted[1]), Number(counted[2])];
-  if (number < 1 || number > of) return null;
-  const stop = (Array.isArray(step.route) ? step.route : []).find((at) => at?.state === "current");
-  return { stop: `${stop?.name ?? ""}|${stop?.detail ?? ""}`, number, of };
+// The contract's id: opaque, and never words.
+const ID = /^[A-Za-z0-9_-]{8,64}$/;
+// The ids a session keeps, to tell an answer it was already told of.
+const KEPT = 256;
+
+/** The id of a message that follows the contract, or null: an id and nothing else. */
+export function rightAnswerOf(message) {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return null;
+  const { id, ...more } = message;
+  if (Object.keys(more).length || typeof id !== "string" || !ID.test(id)) return null;
+  return id;
 }
 
 /**
- * The right answers of one session, each told once: look() is true when the
- * step it is shown says an answer was checked right since the looks before it.
- * The first look of a session tells nothing, nor does the first after a
- * reload: what was answered before the page looked is not told late.
+ * Has `told` called once for each answer the tutor says was found right, for
+ * as long as `room` lasts. Only the tutor's messages count (`isTutor`, by the
+ * sender's identity, asked again once the message is read: the session may
+ * have ended meanwhile), and an id this room already had does nothing. A
+ * message this page cannot read is skipped: the voice still says it.
  */
-export class RightAnswers {
-  #at = null;
-
-  look(step) {
-    const now = practiceOf(step);
-    const before = this.#at;
-    // Another stop, or none: the next looks start from here, and there is nothing to tell.
-    if (!now || !before || now.stop !== before.stop || now.of !== before.of) {
-      this.#at = now;
-      return false;
+export function hearRightAnswers(room, isTutor, told) {
+  const had = new Set();
+  room.registerTextStreamHandler(TOPIC, async (reader, participant) => {
+    if (!isTutor(participant?.identity)) return;
+    let id = null;
+    try {
+      id = rightAnswerOf(JSON.parse(await reader.readAll()));
+    } catch {
+      return;
     }
-    // The same exercise, or a look that arrived late: an answer already told is not told again.
-    if (now.number <= before.number) return false;
-    this.#at = now;
-    return true;
-  }
-
-  forget() {
-    this.#at = null;
-  }
+    if (!id || had.has(id) || !isTutor(participant.identity)) return;
+    had.add(id);
+    if (had.size > KEPT) had.delete(had.values().next().value);
+    told();
+  });
 }

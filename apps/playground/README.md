@@ -53,13 +53,14 @@ The words of these steps are the page's (`public/words/`, group `first`), said b
 
 Aule's voice, and three sounds of the page's own, drawn in code with the browser's audio by one synth in `public/app.js`: no file, nothing fetched. A chime as the session joins, which «Probar el sonido» plays on A05; one as it ends; and a short one when an answer was checked and found right: three soft notes going up, a third of a second, about 6 dB under the joining chime at its peak. Nothing sounds for a wrong answer, a hint or a step passed over.
 
-The right answer's sound follows the check, never the tutor's words. The page is sent no verdict, and today one checked result can be read by it (`public/right-answer.js`): in a session the engine runs, the exercise's number in «Refuerzo» goes up only when the engine's own check found the answer right, and the engine tells the child so. So the sound does not play:
+The right answer's sound follows a check made in code, never the tutor's words. The tutor sends the page one message on the text-stream topic `aule.right_answer` ([`contracts/right-answer`](../../contracts/README.md#right-answers)) when the platform's checker, the student's own arithmetic verified exactly, the homework verifier or the session engine's own check found the answer right, in every kind of session; it comes after the turn passed the tutor's input gates and before the tutor says so, so the sound is first and the voice follows. The page (`public/right-answer.js`, `soundRight` in `public/app.js`):
 
-- in the questions that find the child's level, nor in the practice exam: both move on after any answer and say nothing of it, on purpose, and the page tells them by the card's `mode` (`tamizaje`, `simulacion`);
-- for a guided step, a homework exercise, a correction, or the answer that ends a «Refuerzo»: there the step also moves on when the engine has shown the way or set the exercise aside, so its moving on verifies nothing;
-- in a session the tutor runs by itself: what its checker finds stays between the tutor and the platform, and none of it reaches the page.
+- takes the message only from the tutor of this room, by its identity, as it takes a drawing; nobody else in the room can make it sound;
+- plays once for an answer: the message is an id and nothing else, and an id the session already had does nothing. Nothing is replayed after a reload or in a session carried on, and replaying the board never asks for it;
+- knows nothing of right or wrong beyond that. There is no message for a wrong answer, and none for a question that finds the student's level (a probe of the tutor's, the engine's screening, its practice exam), which say nothing of an answer: that is decided where the answer is checked, and the page plays for what it is told and for nothing else;
+- leaves the sound out, and never plays it late: while the browser holds the session's sound back («Escuchar a Aule»), with the connection down, on an audio context that is not running, or while the talk button is held, so that it is not sent as the child's voice.
 
-It plays once an answer, as the page learns of it: at once for an answer typed on the card, and at the page's next look at the step, within three seconds, for a spoken one, when it may fall under Aule's reply. It is left out, never played late: while the browser holds the session's sound back («Escuchar a Aule»), with the connection down, or while the talk button is held, so that it is not sent as the child's voice. A reload or a resumed session starts from where the session stands, and replaying the board never asks for it. While the session shows, `#stage` counts each one played in `data-right-sounds`.
+While the session shows, `#stage` counts each one played in `data-right-sounds`.
 
 ### What a family sees after a session
 
