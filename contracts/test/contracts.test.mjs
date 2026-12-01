@@ -23,6 +23,17 @@ test('each Deepgram country maps to one regional speech locale', () => {
   }
 });
 
+test('a family can be given only a speech recognition provider the agent can hear through', () => {
+  const hearings = read('speech/hearings.json');
+  assert.deepEqual(Object.keys(hearings), ['providers', 'family_choices']);
+  for (const names of Object.values(hearings)) {
+    assert.ok(Array.isArray(names) && names.length > 0);
+    assert.equal(new Set(names).size, names.length, 'each provider is named once');
+    for (const name of names) assert.match(name, /^[a-z][a-z0-9]{1,23}$/);
+  }
+  for (const choice of hearings.family_choices) assert.ok(hearings.providers.includes(choice), choice);
+});
+
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
 const validateEnvelope = ajv.compile(read('envelope.schema.json'));

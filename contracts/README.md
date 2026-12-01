@@ -9,7 +9,8 @@ examples/              one valid example per event type, used by the tests of bo
 visuals/               what the tutor shows on a screen: one schema and an example per kind
 choices/               answers the student can tap under the tutor's question, with examples
 right-answer/          the tutor telling a screen that an answer was checked and found right
-speech/                regional Deepgram recognition locales and the countries that suggest them
+speech/                regional Deepgram recognition locales and the countries that suggest them,
+                       and the speech recognition providers a session can be heard through
 ```
 
 The [Deepgram regions file](speech/deepgram-regions.json) maps each supported
@@ -17,6 +18,18 @@ regional recognition locale to its uppercase ISO 3166-1 alpha-2 country codes.
 List each country once. The playground Worker uses this mapping for session
 launches. A session uses the suggested locale only when its base language
 matches the student's session language.
+
+The [hearings file](speech/hearings.json) names the speech recognition
+providers. `providers` are the ones the agent can be set to hear through
+(`AULE_STT`), written as the agent names the one a session used when it reports
+the session's numbers (`stt`). `family_choices` are those of them Aule's team
+can choose for one family in its console. The platform keeps a family's choice
+and puts it in the dispatch of each session of that family's children, as
+`hearing`; a dispatch without one means the agent's own setting. The agent takes
+a `hearing` only from `family_choices`, and only when it has that provider's
+key: anything else is heard through its own setting. A child's voice goes to
+the provider that hears the session, so a provider is added to `family_choices`
+only once it may be sent one.
 
 ## Rules
 
