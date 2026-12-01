@@ -43,7 +43,8 @@ by hand; `scripts/version.py` writes them all.
 ## Required checks
 
 - `Software CI`: Node contracts/playground/console/curriculum tests, Python tests, Rust
-  formatting and tests against PostgreSQL 17 with pgvector, all four Docker builds,
+  formatting and tests against PostgreSQL 17 with pgvector, the device bridge against
+  LiveKit's server, all five Docker builds,
   and the version's copies and the changelog with the tests of `scripts/version.py`.
 - `Ruff`: Python lint and formatting.
 - `Clippy and RustSec`: Rust lint and the dependency audit.

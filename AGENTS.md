@@ -28,6 +28,7 @@ than a change that breaks a feature.
 |---|---|---|---|
 | `apps/platform` | API, database, learner model, memory, supervisor, exercise checker | Rust | `apps/platform/README.md` |
 | `apps/agent` | The voice tutor on LiveKit Agents, and the two safety gates | Python 3.13+, `uv` | `apps/agent/README.md` |
+| `apps/device-bridge` | Joins an Aule device (the firmware's WebSocket) to its session's LiveKit room | Python 3.13+, `uv` | `apps/device-bridge/README.md` |
 | `apps/playground` | Web page to talk to the tutor | Node 24, TypeScript, no build step | `apps/playground/README.md` |
 | `apps/admin` | The team's console at admin.meetaule.com | Node 24, TypeScript, no build step | `apps/admin/README.md` |
 | `engine/` | The session engine: stages, exercises, hints, the report. No model, no IO | Rust, in Spanish | `engine/README.md` |
@@ -52,6 +53,12 @@ pnpm test
 
 # agent
 cd apps/agent
+uv sync --locked
+uv run ruff check . && uv run ruff format --check .
+uv run pytest
+
+# device bridge (its LiveKit tests need livekit-server; they are skipped without it)
+cd apps/device-bridge
 uv sync --locked
 uv run ruff check . && uv run ruff format --check .
 uv run pytest

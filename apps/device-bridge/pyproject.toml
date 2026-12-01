@@ -1,0 +1,42 @@
+[project]
+name = "aule-device-bridge"
+version = "0.0.1"  # x-aule-version
+description = "Joins an Aule device to its session's LiveKit room: the firmware's WebSocket on one side, the room on the other"
+requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
+dependencies = [
+    # The same rtc SDK the agent runs on.
+    "livekit~=1.2.1",
+    "websockets~=17.4",
+]
+
+[project.scripts]
+aule-device-bridge = "aule_device_bridge.server:main"
+
+[dependency-groups]
+dev = [
+    # Only the tests sign room tokens; the bridge never holds a LiveKit key.
+    "livekit-api~=1.2",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aule_device_bridge"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
