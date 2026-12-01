@@ -891,16 +891,18 @@ async fn pause(
     ))
     .await?;
 
-    let due = db
+    // A break is due: it is offered, and stays offered until taken or declined.
+    let offered = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "select true from sessions s
+            "update sessions s set pause_offered_at = coalesce(s.pause_offered_at, now())
              where s.id = $1 and s.status = 'active' and s.stop_step is distinct from 'end'
                and now() < coalesce(s.started_at, s.created_at) + make_interval(mins => coalesce(s.planned_minutes, $3) - $4)
                and (now() >= coalesce(s.last_break_at, s.started_at, s.created_at) + make_interval(mins => $2)
                     or s.tired_at is not null
                     or s.pause_offered_at is not null)
-               and not exists (select 1 from session_exercises e where e.session_id = s.id and e.status = 'open')",
+               and not exists (select 1 from session_exercises e where e.session_id = s.id and e.status = 'open')
+             returning true",
             [
                 session.id.into(),
                 (state.config.break_every_minutes as i32).into(),
@@ -909,16 +911,7 @@ async fn pause(
             ],
         ))
         .await?;
-    if due.is_none() {
-        return Ok(None);
-    }
-    db.execute_raw(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "update sessions set pause_offered_at = coalesce(pause_offered_at, now()) where id = $1",
-        [session.id.into()],
-    ))
-    .await?;
-    Ok(Some("offer"))
+    Ok(offered.map(|_| "offer"))
 }
 
 /// The agent reports what was just said and collects any guidance written
