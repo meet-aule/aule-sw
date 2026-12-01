@@ -70,7 +70,7 @@ impl AppState {
         let llm = config
             .supervisor
             .clone()
-            .map(|settings| Arc::new(Anthropic::new(settings).with_usage(db.clone())) as Arc<dyn Llm>);
+            .map(|settings| Arc::new(Anthropic::new(settings, db.clone())) as Arc<dyn Llm>);
         let embedder = config
             .embeddings
             .clone()
