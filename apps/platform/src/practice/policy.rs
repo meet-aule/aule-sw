@@ -92,7 +92,9 @@ pub fn stage(past: &[Past]) -> Stage {
     if solved >= PRACTICE_TARGET { Stage::Done } else { Stage::Practice }
 }
 
-/// What the tutor does next.
+/// What the tutor does next. The names are what the agent reads, so
+/// `NextExercise` keeps its word.
+#[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Next {
