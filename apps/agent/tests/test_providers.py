@@ -30,6 +30,7 @@ from aule_agent.providers import (
     Early,
     Prompt,
     PromptLayout,
+    build_homework_llm,
     build_llm,
     build_stt,
     family_hearings,
@@ -388,6 +389,33 @@ async def test_a_client_the_model_is_given_is_laid_out_around_like_the_plugins_o
     assert [len(r["system"]) for r in requests] == [2, 3, 3, 3, 3]
     assert [r["tool_choice"] for r in requests] == [{"type": "auto"}] * 5
     assert all(m["role"] != "system" for r in requests for m in r["messages"])
+
+
+def test_the_homework_verifier_thinks_on_haiku_and_the_spoken_tutor_still_does_not(
+    world, monkeypatch
+):
+    # homework_math.solve asks for its schema in output_config; the verifier's
+    # effort joins it there, and its thinking is adaptive, with room for it.
+    from livekit.plugins import anthropic as plugin
+
+    asked = []
+    monkeypatch.setattr(plugin.LLM, "chat", lambda self, **kwargs: asked.append(kwargs) or "stream")
+    schema = {"type": "json_schema", "schema": {"type": "object"}}
+
+    verifier = build_homework_llm(client=world.model_client)
+    verifier.chat(chat_ctx=llm.ChatContext(), extra_kwargs={"output_config": {"format": schema}})
+    spoken = build_llm(SimpleNamespace(llm_model="claude-haiku-5-5"), client=world.model_client)
+    spoken.chat(chat_ctx=llm.ChatContext())
+
+    assert (verifier.model, verifier._opts.max_tokens) == ("claude-haiku-5-5", 2048)
+    assert asked[0]["extra_kwargs"] == {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"format": schema, "effort": "medium"},
+    }
+    assert isinstance(verifier._client, PromptLayout)
+    # The tutor's own model is told as before: thinking off, no effort, a short ceiling.
+    assert spoken._opts.max_tokens == 300
+    assert asked[1]["extra_kwargs"] == {"thinking": {"type": "disabled"}}
 
 
 def test_without_the_tutors_prompt_the_instructions_are_marked_as_they_are():

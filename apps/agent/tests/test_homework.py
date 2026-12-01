@@ -99,7 +99,7 @@ async def test_a_photo_with_no_exercise_of_the_course_to_read_carries_no_level(s
     assert await HomeworkReader(COURSE, client=client).read(frame()) == Reading(outcome)
 
 
-async def test_the_photo_goes_alone_with_the_question_and_thinking_off():
+async def test_the_photo_goes_alone_with_the_question_to_a_thinking_haiku():
     client = FakeClient()
 
     await HomeworkReader(COURSE, client=client).read(frame())
@@ -109,10 +109,10 @@ async def test_the_photo_goes_alone_with_the_question_and_thinking_off():
     assert set(call) == {"model", "max_tokens", "thinking", "output_config", "system", "messages"}
     assert (call["model"], call["max_tokens"]) == (MODEL, MAX_TOKENS)
     assert call["system"] == question(COURSE)
-    assert MODEL == "claude-sonnet-5-5" and MAX_TOKENS == 256
-    assert call["thinking"] == {"type": "between_tools"}
+    assert MODEL == "claude-haiku-5-5" and MAX_TOKENS == 2048
+    assert call["thinking"] == {"type": "adaptive"}
     assert call["output_config"] == {
-        "effort": "low",
+        "effort": "medium",
         "format": {"type": "json_schema", "schema": schema(COURSE)},
     }
     (message,) = call["messages"]

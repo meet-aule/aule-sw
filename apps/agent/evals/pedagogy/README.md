@@ -158,7 +158,7 @@ flagged and the unflagged examples of a replay by hand before acting on it.
 homework was refused: 47 × 36, a slip in 7 × 36, then 1692 said three times.
 Its last turn is the word problem that followed («Ana tiene 3/4 de una pizza y
 se come 1/8. yo creo que le quedan 5/8»), which goes to the homework verifier:
-one call to `claude-sonnet-5-5` in each repetition, on the same ledger.
+one call to `claude-haiku-5-5` in each repetition, on the same ledger.
 The conversation starts with the child's opening turn and the tutor's question
 («¿cuánto es 10 por 36?») already in it, so that the «360» of the first
 replayed turn answers that question and not one the model made up.

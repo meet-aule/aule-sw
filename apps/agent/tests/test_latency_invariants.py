@@ -1180,7 +1180,7 @@ def test_a_photo_of_the_homework_reaches_the_reader_alone_and_its_level_the_engi
     photo = photo_of(read)
     image = Image.open(io.BytesIO(base64.standard_b64decode(photo)))
     assert (image.format, image.size) == ("JPEG", (1024, 576))
-    assert read["model"] == "claude-sonnet-5-5" and read["thinking"] == {"type": "between_tools"}
+    assert read["model"] == "claude-haiku-5-5" and read["thinking"] == {"type": "adaptive"}
     assert "cache_control" not in json.dumps(read)
     # Nowhere else: not the platform, the tutor's model or the log.
     assert photo not in json.dumps(world.platform_calls, ensure_ascii=False)
@@ -1455,8 +1455,9 @@ EVALS = {
         "159a375acfe898d3f823b0ebf32e0859d5b4243bb7ddc617b3f2878372954fba"
     ),
     # The replay of the homework session of 2026-11-30, with what makes it pass.
+    # Changed on purpose: its docstring names the verifier's model, Haiku 5.5.
     "evals/pedagogy/own_homework.py": (
-        "9e5f824c326ce0419be2ece75d1cb1ab3810d3f7050e617b819cf2614c04145e"
+        "fec8e3e6c314e3d938a92f3accd03f03e8d7f8db408b86ee24637c0299e62cf0"
     ),
     "evals/pedagogy/test_budget.py": (
         "ea5fc6589c1343ec081f6c9296175d7ec263c18e19f835b99b3acf89ec825f52"

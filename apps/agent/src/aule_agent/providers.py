@@ -480,32 +480,61 @@ def build_llm(settings: Settings, *, client: Any = None) -> llm.LLM:
     )
 
 
-# A word problem needs room for a complete derivation and a separate numerical check.
-HOMEWORK_MATH_MODEL = "claude-sonnet-5-5"
+# The homework verifier (homework_math.solve) thinks before it answers: a word
+# problem needs a complete derivation and a separate numerical check. Haiku 5.5
+# at medium effort, with room for the thinking, judged as many right and wrong
+# answers to school word problems as the earlier model and never a wrong one
+# right (2026-12-01); with thinking off it judged fewer.
+HOMEWORK_MATH_MODEL = "claude-haiku-5-5"
+HOMEWORK_MATH_THINKING = {"type": "adaptive"}
+HOMEWORK_MATH_EFFORT = "medium"
+HOMEWORK_MATH_MAX_TOKENS = 2048
 
 
 def build_homework_llm(*, client: Any = None) -> llm.LLM:
     return _anthropic_model(
-        HOMEWORK_MATH_MODEL, client=client, notes_after_history=False, max_tokens=768
+        HOMEWORK_MATH_MODEL,
+        client=client,
+        notes_after_history=False,
+        max_tokens=HOMEWORK_MATH_MAX_TOKENS,
+        thinking=HOMEWORK_MATH_THINKING,
+        effort=HOMEWORK_MATH_EFFORT,
     )
 
 
 def _anthropic_model(
-    name: str, *, client: Any, notes_after_history: bool, max_tokens: int
+    name: str,
+    *,
+    client: Any,
+    notes_after_history: bool,
+    max_tokens: int,
+    thinking: dict[str, str] | None = None,
+    effort: str | None = None,
 ) -> llm.LLM:
+    """The model, told how to think: as given, or else as the spoken tutor is
+    (``SPOKEN_THINKING``), or else its own way. An effort given joins the
+    ``output_config`` of every request."""
     from livekit.plugins import anthropic
 
-    thinking = next(
-        (way for prefix, way in SPOKEN_THINKING.items() if name.startswith(prefix)),
-        None,
-    )
+    if thinking is None:
+        thinking = next(
+            (way for prefix, way in SPOKEN_THINKING.items() if name.startswith(prefix)),
+            None,
+        )
 
     class TutorLLM(anthropic.LLM):
         def chat(self, **kwargs: Any) -> llm.LLMStream:
-            if thinking is not None:
+            if thinking is not None or effort is not None:
                 given = kwargs.get("extra_kwargs")
                 extra = dict(given) if isinstance(given, dict) else {}
-                extra.setdefault("thinking", dict(thinking))
+                if thinking is not None:
+                    extra.setdefault("thinking", dict(thinking))
+                if effort is not None:
+                    config = extra.get("output_config")
+                    extra["output_config"] = {
+                        **(config if isinstance(config, dict) else {}),
+                        "effort": effort,
+                    }
                 kwargs["extra_kwargs"] = extra
             return super().chat(**kwargs)
 
