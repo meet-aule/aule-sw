@@ -1415,8 +1415,10 @@ EVALS = {
     "evals/pedagogy/autonomous.py": (
         "087f9dc4b21547d677d28253bf52b90cbda095679a90b87ccf70a505775eb630"
     ),
+    # Changed on purpose: the metered transport also records the model that
+    # served each call, its stop reason and usage, with the session.
     "evals/pedagogy/budget.py": (
-        "62b7d87916ee2e2b4744176686895b2193f6629674e9ef2520712174bfe98048"
+        "d81639e6e7017364f1fc3e96dd28d387b48611e4f3d8f0ac607986c6a84136a8"
     ),
     "evals/pedagogy/calibrate.py": (
         "264aceffb3b2f9a5828aaf62b4e934b5a4c4bbf5e74d3d3a1bc3fd6eb4d9372e"
@@ -1424,8 +1426,12 @@ EVALS = {
     "evals/pedagogy/cases.py": ("5bff946b879ab883ccc7208fb8e1c6fa2422f16fd1e509d5eb020426c0a636c3"),
     # Changed on purpose: its checker stand-in takes ``brought`` with a pose,
     # as the platform does, and records it.
+    # Changed on purpose again: the tutor is production's free tutor (Haiku,
+    # screen, answers to tap, breaks, three tool steps) and is not told it is
+    # evaluated; the first judge answers on enforced JSON, and fails as
+    # judge_failed; a turn an input gate stopped is gate_stopped.
     "evals/pedagogy/evaluate.py": (
-        "3ff1a42b4cd995733ad1281915a0f0d0f982dafe47cf49aa12f64c774508d246"
+        "a15748fa07e2970c01efe0f23b884b9cc1eab99952ae13c9418580f1b0c152c2"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
@@ -1433,15 +1439,18 @@ EVALS = {
     "evals/pedagogy/meaning.py": (
         "d3dceb368d194bf9d11bfa45ea36598e6f9935f0c36e2349984ca638b86ca9a1"
     ),
+    # Changed on purpose: gate_stopped and judge_failed sessions are counted
+    # apart and out of the rates; rates carry case-clustered intervals, with
+    # words and seconds per turn and the cost per session; any two arms compare.
     "evals/pedagogy/report.py": (
-        "f11b38f99b5a4dbef860cc979954ef906c2c086d93b75e6e5e0c5809581e8827"
+        "159a375acfe898d3f823b0ebf32e0859d5b4243bb7ddc617b3f2878372954fba"
     ),
     # The replay of the homework session of 2026-11-30, with what makes it pass.
     "evals/pedagogy/own_homework.py": (
         "9e5f824c326ce0419be2ece75d1cb1ab3810d3f7050e617b819cf2614c04145e"
     ),
     "evals/pedagogy/test_budget.py": (
-        "f2a9c61ea8785de0f7c6849806e299d5d8b9e37c3fd6f580cadddd7e120b3904"
+        "ea5fc6589c1343ec081f6c9296175d7ec263c18e19f835b99b3acf89ec825f52"
     ),
     "evals/pedagogy/checker/Cargo.lock": (
         "b0793b22a5ce89349a1015d5bf67e3c0a666cb1107bbdd7fb25c8b375b9850ea"
