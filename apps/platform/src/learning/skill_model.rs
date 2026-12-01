@@ -34,14 +34,14 @@
 //! 2. **Teacher or parent**: a [`Correction`] sets the level of a skill ("they
 //!    already know this") and weighs as much as `correction_weight` attempts;
 //!    later attempts keep moving it.
-//! 3. **Parameters**: every number in the model lives in [`Params`] and can be
-//!    sent in the request. `examples/skill_model_eval.rs` refits them from a
-//!    log of answers and measures calibration.
+//! 3. **Parameters**: every number in the model lives in [`Params`].
+//!    `examples/skill_model_eval.rs` refits them from a log of answers and
+//!    measures calibration.
 
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 pub const MAX_ATTEMPTS: usize = 20_000;
 pub const MAX_CORRECTIONS: usize = 1_000;
@@ -56,21 +56,12 @@ const MS_PER_DAY: f64 = 86_400_000.0;
 /// Corrections are clamped so that the logit stays finite.
 const LEVEL_MARGIN: f64 = 0.02;
 
-fn null_to_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Default + Deserialize<'de>,
-{
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
-}
-
 /// Model parameters. The steps, the guessing rates and the practice gain come
 /// from a fit on ASSISTments 2009 and 2017
 /// (`examples/skill_model_eval.rs`). The memory values are a starting point:
 /// on that data they barely change the prediction, so they have to be refit
 /// on your own answers.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Params {
     /// Global ability of a student with no history (logit).
     pub prior_ability: f64,
@@ -128,38 +119,6 @@ impl Default for Params {
 }
 
 impl Params {
-    fn validate(&self) -> Result<(), String> {
-        let finite = [
-            self.prior_ability,
-            self.global_step,
-            self.global_decay,
-            self.skill_step,
-            self.skill_decay,
-            self.practice_gain,
-            self.item_step,
-            self.item_decay,
-            self.forget_weight,
-            self.half_life_growth,
-            self.correction_weight,
-        ];
-        if finite.iter().any(|value| !value.is_finite()) || finite[1..].iter().any(|value| *value < 0.0) {
-            return Err("params: steps, decays and weights must be non-negative numbers.".to_string());
-        }
-        if ![self.guess_open, self.guess_choice].iter().all(|guess| (0.0..1.0).contains(guess)) {
-            return Err("params: guess_open and guess_choice must be in [0, 1).".to_string());
-        }
-        if ![self.mastery_p, self.target_success].iter().all(|p| *p > 0.0 && *p < 1.0) {
-            return Err("params: mastery_p and target_success must be between 0 and 1.".to_string());
-        }
-        if !(self.half_life_init_days > 0.0 && self.half_life_init_days <= MAX_HALF_LIFE_DAYS) {
-            return Err(format!("params: half_life_init_days must be in (0, {MAX_HALF_LIFE_DAYS}]."));
-        }
-        if !(self.half_life_shrink > 0.0 && self.half_life_shrink <= 1.0) {
-            return Err("params: half_life_shrink must be in (0, 1].".to_string());
-        }
-        Ok(())
-    }
-
     fn guess(&self, choice: bool) -> f64 {
         if choice { self.guess_choice } else { self.guess_open }
     }
@@ -424,28 +383,24 @@ pub enum AttemptSource {
     Review,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct TraceAttempt {
     /// Older answer-only datasets did not declare a source.
-    #[serde(default)]
     pub source: Option<AttemptSource>,
     pub skill_id: String,
     pub correct: bool,
     /// Credit 0–1. If missing: 1 if `correct`, otherwise 0.
-    #[serde(default)]
     pub credit: Option<f64>,
     /// RFC 3339 timestamp of the attempt.
     pub at: DateTime<Utc>,
     /// Multiple-choice question (can be answered correctly by guessing).
-    #[serde(default, deserialize_with = "null_to_default")]
     pub choice: bool,
     /// Calibrated difficulty of the question (logit; 0 = average question).
-    #[serde(default)]
     pub difficulty: Option<f64>,
 }
 
 /// Teacher or parent correction on a skill.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Correction {
     pub skill_id: String,
     pub at: DateTime<Utc>,
@@ -453,17 +408,12 @@ pub struct Correction {
     pub level: f64,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct TraceRequest {
     /// Reference instant (inclusive). Later attempts and corrections are ignored. Defaults to now.
-    #[serde(default)]
     pub now: Option<DateTime<Utc>>,
-    #[serde(default, deserialize_with = "null_to_default")]
     pub attempts: Vec<TraceAttempt>,
-    #[serde(default, deserialize_with = "null_to_default")]
     pub corrections: Vec<Correction>,
-    /// Parameters to override; missing ones take their default value.
-    #[serde(default, deserialize_with = "null_to_default")]
     pub params: Params,
 }
 
@@ -489,24 +439,15 @@ pub struct SkillTrace {
     pub corrected: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct TraceResponse {
     /// Global ability of the student (logit).
     pub ability: f64,
     /// Skills with attempts or corrections, by id.
     pub skills: Vec<SkillTrace>,
-    /// Parameters used for the computation.
-    pub params: Params,
 }
 
 fn validate(request: &TraceRequest) -> Result<(), String> {
-    if request.attempts.len() > MAX_ATTEMPTS {
-        return Err(format!("At most {MAX_ATTEMPTS} attempts are allowed."));
-    }
-    if request.corrections.len() > MAX_CORRECTIONS {
-        return Err(format!("At most {MAX_CORRECTIONS} corrections are allowed."));
-    }
-    request.params.validate()?;
     for attempt in &request.attempts {
         if attempt.credit.is_some_and(|credit| !(0.0..=1.0).contains(&credit)) {
             return Err("credit must be a number between 0 and 1.".to_string());
@@ -568,8 +509,8 @@ fn replay_through(
     model
 }
 
-/// State of the student after replaying their history. `Err` carries a
-/// message for a 400 response.
+/// State of the student after replaying their history. `Err` says which value
+/// of the history is out of range.
 pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
     validate(request)?;
     let params = request.params;
@@ -602,7 +543,7 @@ pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
         })
         .collect();
 
-    Ok(TraceResponse { ability: round4(model.ability), skills, params })
+    Ok(TraceResponse { ability: round4(model.ability), skills })
 }
 
 #[cfg(test)]
@@ -818,7 +759,7 @@ mod tests {
     }
 
     #[test]
-    fn input_order_does_not_matter_and_params_can_be_overridden() {
+    fn input_order_does_not_matter() {
         let ordered = vec![attempt("a", 1, 0, true), attempt("a", 2, 0, false), attempt("b", 3, 0, true)];
         let mut shuffled = ordered.clone();
         shuffled.reverse();
@@ -826,13 +767,6 @@ mod tests {
             (trace(&request(ordered, at(4, 0))).unwrap(), trace(&request(shuffled, at(4, 0))).unwrap());
         assert_eq!(left.skills, right.skills);
         assert_eq!(left.ability, right.ability);
-
-        let body = r#"{"now":"2026-10-20T10:00:00Z","params":{"forget_weight":0},
-            "attempts":[{"skill_id":"a","correct":true,"at":"2026-10-01T10:00:00Z"}]}"#;
-        let response = trace(&serde_json::from_str(body).unwrap()).unwrap();
-        assert_eq!(response.params.forget_weight, 0.0);
-        assert_eq!(response.params.skill_step, Params::default().skill_step);
-        assert_eq!(response.skills[0].p_now, response.skills[0].p_known, "no forgetting, no decay");
     }
 
     #[test]
@@ -896,10 +830,5 @@ mod tests {
         bad.attempts[0].difficulty = None;
         bad.corrections = vec![Correction { skill_id: "a".to_string(), at: at(1, 0), level: 1.2 }];
         assert!(trace(&bad).unwrap_err().contains("level"));
-        bad.corrections.clear();
-        bad.params.guess_choice = 1.0;
-        assert!(trace(&bad).unwrap_err().contains("guess"));
-        bad.params = Params { half_life_shrink: 0.0, ..Params::default() };
-        assert!(trace(&bad).unwrap_err().contains("half_life_shrink"));
     }
 }
