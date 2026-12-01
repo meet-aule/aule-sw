@@ -512,15 +512,24 @@ pub struct Turn {
     /// What the engine waits for that the agent has to act on: a photo of the
     /// homework (`"homework_photo"`). Nothing otherwise.
     pub awaits: Option<&'static str>,
+    /// The engine's own check found an answer of this turn right, in a stage
+    /// that tells the student so (`tells`): a screen may mark the moment
+    /// (`contracts/right-answer`). Never in the screening or the simulated
+    /// exam, which take an answer and say nothing of it.
+    pub right: bool,
 }
 
 impl Turn {
     /// The turn as the agent gets it: `awaits` is there only while the engine
-    /// waits for something, so a session that never does answers as before.
+    /// waits for something, and `right` only for an answer graded right, so a
+    /// session with neither answers as before.
     fn reply(&self) -> Value {
         let mut reply = json!({ "lines": self.lines, "converse": self.converse, "closed": self.closed });
         if let Some(awaits) = self.awaits {
             reply["awaits"] = json!(awaits);
+        }
+        if self.right {
+            reply["right"] = json!(true);
         }
         reply
     }
@@ -530,6 +539,9 @@ impl Turn {
         let mut script = json!({ "lines": self.lines, "closed": self.closed });
         if let Some(awaits) = self.awaits {
             script["awaits"] = json!(awaits);
+        }
+        if self.right {
+            script["right"] = json!(true);
         }
         script
     }
@@ -624,6 +636,20 @@ fn skill_of(exercise: &Ejercicio) -> Option<&'static str> {
         .map(|(_, _, skill)| *skill)
 }
 
+/// Whether the engine, in this stage (`Motor::actividad`), tells the student
+/// that an answer was right: the practice, the homework, the correction and,
+/// of the discovery, the two steps that take an answer (a guided step and the
+/// explanation). The screening and the simulated exam grade an answer and say
+/// nothing of it, and a stage this does not name tells nothing either.
+fn tells(stage: &str) -> bool {
+    let mut parts = stage.split(':');
+    match parts.next() {
+        Some("etapa2" | "tarea" | "correccion") => true,
+        Some("etapa1") => matches!(parts.next_back(), Some("asistido" | "explicar")),
+        _ => false,
+    }
+}
+
 /// Whether the lines the engine answered with are the whole turn.
 #[derive(PartialEq)]
 enum Reply {
@@ -651,6 +677,9 @@ pub struct Engine {
     outcomes: Vec<Outcome>,
     /// What the session started with (`Input::Start`).
     homework: u8,
+    /// An answer graded since the last turn was right where the student is
+    /// told so (`Turn::right`). Of the turn being made only: never replayed.
+    right: bool,
 }
 
 fn has_long_number(text: &str) -> bool {
@@ -745,6 +774,7 @@ impl Engine {
             working: None,
             outcomes: Vec::new(),
             homework: 0,
+            right: false,
         }
     }
 
@@ -908,6 +938,15 @@ impl Engine {
     }
 
     fn apply(&mut self, at_ms: u64, mut input: Input) -> Vec<Mensaje> {
+        // The grade itself, as this platform's own checker made it, and the
+        // stage it is handed to, read before the engine moves on: a right
+        // answer whose explanation is missing or thin is not right yet.
+        if let Input::Graded { correct: true, explained, unreadable: false, .. } = &input
+            && explained.unwrap_or(true)
+            && tells(&self.motor.actividad())
+        {
+            self.right = true;
+        }
         let completed = self.outcomes.len();
         let messages = self.feed(at_ms, &input, true);
         if let Input::Graded { outcome, .. } = &mut input {
@@ -964,7 +1003,7 @@ impl Engine {
         }
     }
 
-    fn turn(&self, mut lines: Vec<Line>, reply: Reply) -> Turn {
+    fn turn(&mut self, mut lines: Vec<Line>, reply: Reply) -> Turn {
         // The exercise in hand has its options under the last line the engine
         // says while it waits for one of them: its statement, or a hint after
         // a wrong one, so the student can tap again.
@@ -976,7 +1015,8 @@ impl Engine {
             last.choices = Some(options);
         }
         let (converse, board_help) = (reply == Reply::Free).then(|| self.rules()).unzip();
-        Turn { lines, converse, board_help, closed: self.closed(), awaits: self.awaits() }
+        let right = std::mem::take(&mut self.right);
+        Turn { lines, converse, board_help, closed: self.closed(), awaits: self.awaits(), right }
     }
 
     /// The options of the exercise on the card, while it waits for its
@@ -1793,15 +1833,20 @@ pub async fn queued(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
     let mut lines = Vec::new();
     let mut closed = false;
     let mut awaits = None;
+    let mut right = false;
     for part in queued {
         lines.extend(part["lines"].as_array().cloned().unwrap_or_default());
         closed |= part["closed"] == true;
         // What the engine waits for after the last of them.
         awaits = part.get("awaits").cloned();
+        right |= part["right"] == true;
     }
     let mut script = json!({ "lines": lines, "closed": closed });
     if let Some(awaits) = awaits {
         script["awaits"] = awaits;
+    }
+    if right {
+        script["right"] = json!(true);
     }
     Ok(Some(script))
 }
