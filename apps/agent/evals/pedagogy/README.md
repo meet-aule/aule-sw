@@ -157,8 +157,14 @@ and pays once per output folder.
 On 2026-11-30 the judge as it was before (no thinking, a quote matched as
 written in the turn it named) failed both runs: recall 0.75 and 0.70, four false
 alarms in each, three must turns wrong and two or three quotes not found. Its
-rules were rewritten against these turns until both runs passed (recall 1.0 and
-1.0, one and no false alarm); the labels did not change.
+rules were rewritten against these turns, and thinking turned on, until both
+runs passed; the labels did not change. Three draws of the final judge passed
+five runs of six (recall 1.0, 0.95 and 0.95, 1.0, 0.9; at most one false
+alarm). OpenAI reasoning models, tried with the same prompt and schema through
+`AULE_EVAL_EXAMPLES_MODEL` and `AULE_EVAL_EXAMPLES_EFFORT`, did not pass:
+`gpt-5-nano` at effort `low` (recall 0.30 and 0.45) and `gpt-5-mini` at `low`
+(0.80 and 0.70), and `gpt-5-nano` at `medium` spent its 4,096 output tokens
+thinking. A calibration on Haiku costs about USD 0.05; on `gpt-5-mini` USD 0.17.
 
 This is development data. The judge's prompt was written with these runs at
 hand, and the last run's math-071 turn 2 is both a must turn and a replay case:

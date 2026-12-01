@@ -1426,11 +1426,15 @@ EVALS = {
     ),
     # Changed on purpose: the metered transport also records the model that
     # served each call, its stop reason and usage, with the session.
+    # Changed on purpose again: it meters the OpenAI Responses calls an examples
+    # judge on an OpenAI model makes, at OpenAI's prices.
     "evals/pedagogy/budget.py": (
-        "d81639e6e7017364f1fc3e96dd28d387b48611e4f3d8f0ac607986c6a84136a8"
+        "c73a973ce2f7ec83e5574c38eb0f4f5cea8a5550bbda70ea91a943a712070c56"
     ),
+    # Changed on purpose: the calibration holds the judge's settings (model,
+    # thinking, effort) and calls OpenAI for an OpenAI judge.
     "evals/pedagogy/calibrate.py": (
-        "264aceffb3b2f9a5828aaf62b4e934b5a4c4bbf5e74d3d3a1bc3fd6eb4d9372e"
+        "a0e8245740ec71c6c66074fe10a023fef6bfcde7f92c3ab5b5a81ba12f765ad9"
     ),
     "evals/pedagogy/cases.py": ("5bff946b879ab883ccc7208fb8e1c6fa2422f16fd1e509d5eb020426c0a636c3"),
     # Changed on purpose: its checker stand-in takes ``brought`` with a pose,
@@ -1439,14 +1443,18 @@ EVALS = {
     # screen, answers to tap, breaks, three tool steps) and is not told it is
     # evaluated; the first judge answers on enforced JSON, and fails as
     # judge_failed; a turn an input gate stopped is gate_stopped.
+    # Changed on purpose a third time: the examples judge's client follows its
+    # model, and the manifest holds its settings.
     "evals/pedagogy/evaluate.py": (
-        "a15748fa07e2970c01efe0f23b884b9cc1eab99952ae13c9418580f1b0c152c2"
+        "d12c15657a06e8be431e6fd34b0ed35f496f391b80329d29b349d55f8766d3e1"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
     ),
+    # Changed on purpose: rules in order, thinking before answering, quotes
+    # matched whatever the accents and punctuation; it passed its calibration.
     "evals/pedagogy/meaning.py": (
-        "d3dceb368d194bf9d11bfa45ea36598e6f9935f0c36e2349984ca638b86ca9a1"
+        "1794c65c3fc8a23db6fc391b923378aac9433646d777933987d16f3b6b80eafd"
     ),
     # Changed on purpose: gate_stopped and judge_failed sessions are counted
     # apart and out of the rates; rates carry case-clustered intervals, with
@@ -1460,7 +1468,7 @@ EVALS = {
         "fec8e3e6c314e3d938a92f3accd03f03e8d7f8db408b86ee24637c0299e62cf0"
     ),
     "evals/pedagogy/test_budget.py": (
-        "ea5fc6589c1343ec081f6c9296175d7ec263c18e19f835b99b3acf89ec825f52"
+        "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"
     ),
     "evals/pedagogy/checker/Cargo.lock": (
         "b0793b22a5ce89349a1015d5bf67e3c0a666cb1107bbdd7fb25c8b375b9850ea"
