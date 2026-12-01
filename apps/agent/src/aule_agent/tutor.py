@@ -2269,9 +2269,7 @@ class Tutor(Agent):
         except BaseException:
             self._drop_early_reply()
             raise
-        watch = asyncio.create_task(self._report_a_missing_reply(time.monotonic()))
-        self._watches.add(watch)
-        watch.add_done_callback(self._watches.discard)
+        self._in_background(self._report_a_missing_reply(time.monotonic()))
 
     async def _report_a_missing_reply(self, accepted_at: float) -> None:
         """Says in the log when an accepted turn got nothing back.
@@ -2938,8 +2936,7 @@ class Tutor(Agent):
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             async for chunk in stream:
                 chars += len(_text_of(chunk))
-                delta = getattr(chunk, "delta", None)
-                called += [call.name for call in (delta.tool_calls if delta else None) or []]
+                called += [call.name for call in _calls_of(chunk)]
                 yield chunk
         if not chars and not called and self._drew:
             # The model put its words in the steps that drew, which are not

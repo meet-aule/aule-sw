@@ -3,26 +3,6 @@
 // them. Nothing from the request goes to the platform as it came: an id is
 // checked to be one, a query value is checked as the platform checks it and
 // written again, and a body is built again from the fields that are allowed.
-//
-//   GET  /api/build                       the console's build and the platform's
-//   GET  /api/metrics/daily               GET /v1/metrics/daily?days=14
-//   GET  /api/metrics/weekly              GET /v1/metrics/weekly?weeks=12
-//   GET  /api/families?q&source&status&before&limit
-//                                         GET /v1/admin/families, with the same query
-//   GET  /api/families/{id}               GET /v1/admin/families/{id}
-//   GET  /api/families/{id}/sessions?before&limit
-//   GET  /api/families/{id}/notices?before&limit
-//                                         the same paths under /v1/admin
-//   GET  /api/sessions/open               GET /v1/admin/sessions/open
-//   POST /api/families/{id}/grant         POST /v1/admin/families/{id}/grant {days, note?}
-//   POST /api/families/{id}/ungrant       DELETE /v1/admin/families/{id}/grant
-//   POST /api/families/{id}/hearing       {hearing}: PUT /v1/admin/families/{id}/hearing {hearing},
-//                                         or DELETE for {hearing: null}
-//   GET  /api/passkeys                    GET /v1/admin/passkeys: the member's own
-//   POST /api/passkeys/options            POST /v1/admin/passkeys/options: {publicKey},
-//                                         and the ceremony in its cookie
-//   POST /api/passkeys/create             POST /v1/admin/passkeys {ceremony, label, credential}
-//   POST /api/passkeys/{id}/delete        DELETE /v1/admin/passkeys/{id}
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 

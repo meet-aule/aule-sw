@@ -80,15 +80,6 @@ impl IntoResponse for ApiError {
 /// What a caller refused because the service is full is told to wait, in seconds.
 const FULL_RETRY_SECONDS: &str = "120";
 
-impl From<sqlx::Error> for ApiError {
-    fn from(error: sqlx::Error) -> Self {
-        match error {
-            sqlx::Error::RowNotFound => Self::NotFound("record"),
-            other => Self::Internal(other.to_string()),
-        }
-    }
-}
-
 impl From<sea_orm::DbErr> for ApiError {
     fn from(error: sea_orm::DbErr) -> Self {
         match error {

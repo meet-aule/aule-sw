@@ -8,7 +8,7 @@ dependencies = [
     "aiohttp>=3.10",
     "jsonschema[format]>=4.23",
     "livekit-agents[anthropic,assemblyai,cartesia,deepgram,elevenlabs,inworld,openai,silero]~=1.9.0",
-    "posthog==8.1.0",
+    "posthog==8.4.0",
 ]
 
 [dependency-groups]

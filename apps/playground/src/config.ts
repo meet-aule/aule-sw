@@ -24,10 +24,6 @@ export type Settings = {
   dailySessions: number;
   /** Temporary free access also bypasses the page's daily session cap. */
   freeAccess: boolean;
-  /**
-   * Who runs a family's sessions: with "engine" the platform is asked for the
-   * session engine and uses it where it can; otherwise the tutor runs them.
-   */
   /** Whether the session engine is asked to run the sessions this page starts. */
   engine: boolean;
   /** With a platform, sessions are created there and the supervisor takes part. */
@@ -52,9 +48,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
   const get = (name: string, fallback = "") => env[name]?.trim() || fallback;
   const problems: string[] = [];
 
-  // PLAYGROUND_LIVEKIT_URL is the earlier name of AULE_LIVEKIT_PUBLIC_URL.
-  const livekitUrl =
-    get("AULE_LIVEKIT_PUBLIC_URL") || get("PLAYGROUND_LIVEKIT_URL") || get("LIVEKIT_URL");
+  const livekitUrl = get("AULE_LIVEKIT_PUBLIC_URL") || get("LIVEKIT_URL");
   const livekitServiceUrl = (get("LIVEKIT_URL") || livekitUrl).replace(/^ws/, "http");
   if (!/^https?:\/\/[^\s/]+/.test(livekitServiceUrl)) problems.push("LIVEKIT_URL must be a valid LiveKit service URL");
   if (!/^wss?:\/\/[^\s/]+/.test(livekitUrl)) {

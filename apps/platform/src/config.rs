@@ -178,6 +178,18 @@ pub fn commit(env: &HashMap<String, String>) -> String {
         .to_string()
 }
 
+/// An HTTPS address with a host and no credentials, query or fragment.
+fn plain_https(text: &str) -> bool {
+    Url::parse(text).ok().is_some_and(|url| {
+        url.scheme() == "https"
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
+}
+
 /// The console's origin as a passkey's is checked: `https://<host>[:<port>]`,
 /// or `http://localhost:<port>` to work locally, with no path. The console's
 /// own ADMIN_PUBLIC_URL takes the same, and 127.0.0.1 besides, which is no
@@ -326,15 +338,7 @@ impl Config {
                 let public_url = get("AULE_MAIL_PUBLIC_URL")
                     .unwrap_or("https://playground.meetaule.com/session")
                     .trim_end_matches('/');
-                let valid = Url::parse(public_url).ok().is_some_and(|url| {
-                    url.scheme() == "https"
-                        && url.host_str().is_some()
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                        && url.query().is_none()
-                        && url.fragment().is_none()
-                });
-                if !valid {
+                if !plain_https(public_url) {
                     problems.push(
                         "AULE_MAIL_PUBLIC_URL must be an HTTPS URL without credentials, query or fragment"
                             .into(),
@@ -496,14 +500,7 @@ impl Config {
                 get("AULE_PAYMENTS_PUBLIC_URL").unwrap_or_default().trim_end_matches('/').to_string();
             let store_url = get("AULE_STORE_URL").unwrap_or_default().trim_end_matches('/').to_string();
             for (name, value) in [("AULE_PAYMENTS_PUBLIC_URL", &public_url), ("AULE_STORE_URL", &store_url)] {
-                if !Url::parse(value).ok().is_some_and(|u| {
-                    u.scheme() == "https"
-                        && u.host_str().is_some()
-                        && u.username().is_empty()
-                        && u.password().is_none()
-                        && u.query().is_none()
-                        && u.fragment().is_none()
-                }) {
+                if !plain_https(value) {
                     problems
                         .push(format!("{name} must be an HTTPS URL without credentials, query or fragment"));
                 }
