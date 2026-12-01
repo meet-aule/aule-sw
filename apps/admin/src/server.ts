@@ -35,26 +35,11 @@ const STATIC: Record<string, AssetSource> = {
   "/": { file: new URL("index.html", publicDir), type: HTML },
   "/signin": { file: new URL("signin.html", publicDir), type: HTML },
   "/tutoring": { file: new URL("tutoring.html", publicDir), type: HTML },
-  "/tutoring.js": { file: new URL("tutoring.js", publicDir), type: SCRIPT },
   "/live": { file: new URL("live.html", publicDir), type: HTML },
   "/orders": { file: new URL("orders.html", publicDir), type: HTML },
-  "/orders.js": { file: new URL("orders.js", publicDir), type: SCRIPT },
   "/families": { file: new URL("families.html", publicDir), type: HTML },
   "/family": { file: new URL("family.html", publicDir), type: HTML },
   "/passkeys": { file: new URL("passkeys.html", publicDir), type: HTML },
-  "/admin.js": { file: new URL("admin.js", publicDir), type: SCRIPT },
-  "/live.js": { file: new URL("live.js", publicDir), type: SCRIPT },
-  "/families.js": { file: new URL("families.js", publicDir), type: SCRIPT },
-  "/family.js": { file: new URL("family.js", publicDir), type: SCRIPT },
-  "/passkeys.js": { file: new URL("passkeys.js", publicDir), type: SCRIPT },
-  // A passkey's JSON, written by hand where a password manager's credential cannot write it.
-  "/credential.js": { file: new URL("credential.js", publicDir), type: SCRIPT },
-  // What the pages share: the API, the header's «Salir», and the words for the platform's codes.
-  "/common.js": { file: new URL("common.js", publicDir), type: SCRIPT },
-  "/labels.js": { file: new URL("labels.js", publicDir), type: SCRIPT },
-  // The panel's arithmetic for the pilot's numbers, kept apart so it is tested.
-  "/pilot.js": { file: new URL("pilot.js", publicDir), type: SCRIPT },
-  "/signin.js": { file: new URL("signin.js", publicDir), type: SCRIPT },
   "/style.css": { file: new URL("style.css", publicDir), type: "text/css; charset=utf-8" },
   // Aule's logo in every page's header, and its cuy alone for the tab: the playground's files, copied.
   "/aule-logo.svg": { file: new URL("aule-logo.svg", publicDir), type: "image/svg+xml" },
@@ -71,12 +56,16 @@ const OWN_SCRIPTS = new Set([
   "/orders.js",
   "/family.js",
   "/passkeys.js",
+  // A passkey's JSON, written by hand where a password manager's credential cannot write it.
   "/credential.js",
+  // What the pages share: the API, the header's «Salir», and the words for the platform's codes.
   "/common.js",
   "/labels.js",
+  // The panel's arithmetic for the pilot's numbers, kept apart so it is tested.
   "/pilot.js",
   "/signin.js",
 ]);
+for (const path of OWN_SCRIPTS) STATIC[path] = { file: new URL(path.slice(1), publicDir), type: SCRIPT };
 
 const SIGN_IN = new Set(["/api/signin/start", "/api/signin/verify", "/api/signin/passkey/start", "/api/signin/passkey/finish", "/api/signout"]);
 // A write is a small JSON object: an address and a code, or a grant's days and note.
