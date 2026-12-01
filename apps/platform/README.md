@@ -193,7 +193,7 @@ the family's page of the [console](../admin/README.md), which calls
 (`auth::Staff`: a team member's session or the operator's token), and the log
 names who did, as for a granted plan. The values are the `family_choices` of
 [`contracts/speech/hearings.json`](../../contracts/speech/hearings.json),
-`deepgram` and `assemblyai` today; the table's check holds the same.
+`deepgram`, `assemblyai` and `openai` today; the table's check holds the same.
 
 The choice is per family because a child's voice goes to the provider that
 hears the session: two providers are compared with the families that take part,

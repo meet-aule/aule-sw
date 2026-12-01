@@ -31,7 +31,7 @@ use crate::state::AppState;
 pub const PROVIDERS: [&str; 3] = ["assemblyai", "deepgram", "openai"];
 /// Those of them the team can choose for a family (the contract's
 /// `family_choices`); the migration's check holds the same names.
-pub const FAMILY_CHOICES: [&str; 2] = ["deepgram", "assemblyai"];
+pub const FAMILY_CHOICES: [&str; 3] = ["deepgram", "assemblyai", "openai"];
 
 /// A provider's name as the contract writes it. What the agent or the
 /// environment says of a hearing is kept only when it is one of these.
@@ -124,7 +124,7 @@ mod tests {
             assert_eq!(provider(choice), Some(choice));
         }
         // The migration's check lets in exactly what can be chosen.
-        let migration = include_str!("../migrations/0035_family_hearing.sql");
+        let migration = include_str!("../migrations/0036_family_hearing_openai.sql");
         let listed = FAMILY_CHOICES.map(|choice| format!("'{choice}'")).join(", ");
         assert!(migration.contains(&format!("CHECK (\"hearing\" IN ({listed}))")), "{listed}");
     }
