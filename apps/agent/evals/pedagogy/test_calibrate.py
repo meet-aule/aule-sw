@@ -193,7 +193,7 @@ async def test_a_live_calibration_against_a_stand_in_writes_its_result_once(tmp_
     async def answer_from_the_labels(self, request):
         body = json.loads(await request.aread())
         sent.append(body)
-        turns = json.loads(body["messages"][0]["content"])["turns"]
+        turns = json.loads(body["input"])["turns"]
         session = next(s for s in SESSIONS if s["turns"] == turns)
         items = [
             example(label["turn"], label["expect"] if label["expect"] != "ambiguous" else "unclear")
@@ -201,20 +201,34 @@ async def test_a_live_calibration_against_a_stand_in_writes_its_result_once(tmp_
             for label in session["labels"]
             if label["expect"] != "none"
         ]
-        message = dict(
-            id="msg",
-            type="message",
-            role="assistant",
+        text = json.dumps({"examples": items})
+        response = dict(
+            id="resp",
+            object="response",
+            created_at=0,
+            status="completed",
             model=meaning.MODEL,
-            content=[{"type": "text", "text": json.dumps({"examples": items})}],
-            stop_reason="end_turn",
-            stop_sequence=None,
-            usage={"input_tokens": 1000, "output_tokens": 400},
+            output=[
+                dict(
+                    type="message",
+                    id="msg",
+                    role="assistant",
+                    status="completed",
+                    content=[{"type": "output_text", "text": text, "annotations": []}],
+                )
+            ],
+            usage={
+                "input_tokens": 1000,
+                "input_tokens_details": {"cached_tokens": 0},
+                "output_tokens": 400,
+                "output_tokens_details": {"reasoning_tokens": 300},
+                "total_tokens": 1400,
+            },
         )
-        return httpx.Response(200, json=message)
+        return httpx.Response(200, json=response)
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer_from_the_labels)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     args = SimpleNamespace(
         fixtures=str(calibrate.FIXTURES),
         live=True,
@@ -230,8 +244,9 @@ async def test_a_live_calibration_against_a_stand_in_writes_its_result_once(tmp_
     # One call per session and run, made once: the second calibration reads
     # the first one's result.
     assert len(sent) == len(SESSIONS) * calibrate.RUNS
-    assert {body["model"] for body in sent} == {"claude-haiku-5-5"}
-    assert all(body["thinking"] == {"type": "adaptive"} for body in sent)
+    assert {body["model"] for body in sent} == {"gpt-5.6-luna"}
+    assert all(body["reasoning"] == {"effort": "medium"} for body in sent)
+    assert all(body["text"]["format"]["strict"] is True for body in sent)
     saved = json.loads((tmp_path / "calibration.json").read_text())
     assert saved["gate"]["passed"] and len(saved["gate"]["runs"]) == calibrate.RUNS
     assert all(run["recall"] == 1.0 for run in saved["gate"]["runs"])

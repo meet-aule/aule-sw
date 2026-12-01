@@ -131,7 +131,9 @@ def test_the_judge_reads_only_what_the_student_and_the_tutor_said():
     ]
 
 
-async def test_one_metered_haiku_call_with_its_json_enforced_after_thinking(tmp_path):
+async def test_one_metered_haiku_call_with_its_json_enforced_after_thinking(tmp_path, monkeypatch):
+    # Haiku stays selectable (AULE_EVAL_EXAMPLES_MODEL); the default is OpenAI's.
+    monkeypatch.setattr(meaning, "MODEL", "claude-haiku-5-5")
     budget = Budget(tmp_path / "budget.jsonl", 20)
     transport = MeteredTransport(budget, "math-071:replay:0:examples")
     sent = []
@@ -269,3 +271,30 @@ def test_the_openai_request_holds_the_same_prompt_and_schema_strictly():
         "strict": True,
     }
     assert request["max_output_tokens"] == meaning.OPENAI_MAX_TOKENS
+
+
+def test_the_default_judge_is_not_the_tutors_model():
+    assert meaning.MODEL == "gpt-5.6-luna" and meaning.is_openai()
+    assert meaning.SETTINGS == dict(
+        max_tokens=meaning.OPENAI_MAX_TOKENS, thinking={"type": "adaptive"}, effort="medium"
+    )
+
+
+def test_a_regraded_session_keeps_everything_but_the_examples_verdict_and_its_calls():
+    import regrade
+
+    saved = dict(
+        id="math-001",
+        arm="base",
+        repetition=0,
+        judge={"status": "ok"},
+        examples={"status": "ok", "changed": True},
+        calls=[{"label": "x:tutor", "usd": 1}, {"label": "x:examples", "usd": 2}],
+        expression="1/2 + 1/3",
+        answer="5/6",
+    )
+    new = [{"label": "x:examples", "usd": 3}]
+    row = regrade.regraded(saved, {"status": "ok", "changed": False}, new)
+    assert row["examples"] == {"status": "ok", "changed": False} and row["examples_regraded"]
+    assert row["calls"] == [{"label": "x:tutor", "usd": 1}, *new]
+    assert row["judge"] == {"status": "ok"} and "expression" not in row

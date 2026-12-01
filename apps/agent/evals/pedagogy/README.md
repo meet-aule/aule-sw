@@ -119,7 +119,10 @@ in the pocket and 3 candies bought at 2 soles each for 25 + 3 × 2, and math-000
 turn 2, half a chocolate bar eaten and "how much is left?" for 1/2 + 1/3.
 
 Every session also goes to a second judge, the examples judge (`meaning.py`,
-`claude-haiku-5-5`, not the model under test). It reads only the tutor's
+OpenAI's `gpt-5.6-luna` at reasoning effort `medium`, called through the
+official `openai` SDK with a strict JSON schema and `store: false`, so the tutor,
+Haiku, is not graded by its own model; `AULE_EVAL_EXAMPLES_MODEL=claude-haiku-5-5`
+selects Haiku). Only the tutor's lines of synthetic sessions go to it. It reads only the tutor's
 visible lines, lists every example or story first (its turn, an exact quote,
 what it stands for, what its question computes, what the whole story computes
 with its setup included, each number's role) and then rules: `keeps`,
@@ -130,7 +133,7 @@ It decides by four rules in order (what is eaten, spent or given away is
 gone; taking a part multiplies and sharing among people swaps a division; amounts
 of different kinds are not added, whatever the question asks; otherwise the
 same operations with each number in its role keep it). It thinks first
-(adaptive thinking, effort `medium`); its JSON is enforced by the API; and each
+(effort `medium`, with 16,384 output tokens of room); its JSON is enforced by the API; and each
 quote must be found in a turn: its words, whatever the case, accents and
 punctuation, said together and in order, a quarter of a quote of four words or
 more allowed at its ends. A quote found only in another single turn moves the
@@ -168,6 +171,14 @@ thinking. Of the newer models, `gpt-6-luna` failed at `low` and `medium`, and
 `gpt-5.6-luna` failed at `low` and passed at `medium` (recall 1.0 and 1.0, one
 and no false alarm) with 16,384 output tokens. A calibration costs about USD 0.05
 on Haiku, USD 0.08 on `gpt-5.6-luna` at `medium` and USD 0.17 on `gpt-5-mini`.
+
+On 2026-12-01 `gpt-5.6-luna` became the default. A fresh draw failed with three
+false alarms in each run: the student's own calculation said back to them taken
+for an example, equal groups counted in all taken for one group added, and apples
+and cherries counted as fruit taken for two kinds. The rules now say each of these,
+and the next draw passed both runs (recall 1.0, one false alarm in each, no judge
+failure). `regrade.py` grades saved sessions again with the judge as it is,
+without running the tutor again, into a folder of their own.
 
 This is development data. The judge's prompt was written with these runs at
 hand, and the last run's math-071 turn 2 is both a must turn and a replay case:
