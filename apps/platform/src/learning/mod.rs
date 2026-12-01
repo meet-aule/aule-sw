@@ -11,8 +11,8 @@ use chrono::{DateTime, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Statement, TransactionSession, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, DerivePartialModel, EntityTrait,
+    QueryFilter, QueryOrder, QuerySelect, Statement, TransactionSession, TransactionTrait,
 };
 use serde::de::{IntoDeserializer, value::Error as ValueError};
 use serde::{Deserialize, Serialize};
@@ -296,7 +296,8 @@ pub async fn record(
     Ok(ordered.len())
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, DerivePartialModel)]
+#[sea_orm(entity = "skill::Entity")]
 pub struct Skill {
     pub id: String,
     pub subject: String,
@@ -309,22 +310,8 @@ pub struct Skill {
     pub prerequisites: Vec<String>,
 }
 
-impl From<skill::Model> for Skill {
-    fn from(row: skill::Model) -> Self {
-        Self {
-            id: row.id,
-            subject: row.subject,
-            name: row.name,
-            grade: row.grade,
-            description: row.description,
-            prerequisites: row.prerequisites,
-        }
-    }
-}
-
 pub async fn catalog(db: &DatabaseConnection) -> ApiResult<Vec<Skill>> {
-    let rows = skill::Entity::find().order_by_asc(skill::Column::Id).all(db).await?;
-    Ok(rows.into_iter().map(Skill::from).collect())
+    Ok(skill::Entity::find().order_by_asc(skill::Column::Id).into_partial_model().all(db).await?)
 }
 
 pub async fn upsert_skills(db: &DatabaseConnection, skills: &[Skill]) -> ApiResult<usize> {
