@@ -140,10 +140,11 @@ impl Brief {
     }
 
     /// The brief as the tutor reads it, added to its own instructions.
-    /// `chosen` is whether the family said what today is for. Without that,
-    /// the student asked for help choosing («No lo sé, ayúdame a elegir»):
-    /// the plan's topics are offered, not started (2026-12-01: a test student
-    /// who asked for help was taken straight into probability twice).
+    /// `chosen` is whether the family wrote today's topic. Without one («No
+    /// lo sé», or «Aprender algo nuevo» with no topic) the tutor first asks
+    /// what they are seeing in class and offers the plan's topics, rather
+    /// than starting one (2026-11-30: a tester who chose «Aprender algo
+    /// nuevo» was taken straight into probability, twice, never asked).
     pub fn as_instructions(&self, chosen: bool) -> String {
         let mut lines = vec!["Plan for this session, from the supervisor:".to_string()];
         if !self.goal.is_empty() {
@@ -161,7 +162,7 @@ impl Brief {
         lines.extend(self.about_the_student());
         if !chosen && !self.skills.is_empty() {
             lines.push(
-                "The student asked for help choosing what to work on. After the greeting, offer the plan's topics and their own schoolwork as short choices, and start only what they pick."
+                "No topic was chosen for today. After the greeting, ask what they are seeing in class or want help with, offering the plan's topics as short choices, and start only what they pick."
                     .to_string(),
             );
         }
@@ -870,7 +871,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
     }
 
     #[test]
-    fn a_student_who_asked_for_help_choosing_is_offered_the_plan_not_started_on_it() {
+    fn with_no_topic_chosen_the_plan_is_offered_not_started() {
         let brief = Brief {
             goal: "Practise the skills below, one at a time.".into(),
             skills: vec![BriefSkill {
@@ -880,7 +881,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
             }],
             ..Brief::default()
         };
-        let offer = "asked for help choosing";
+        let offer = "No topic was chosen";
 
         assert!(brief.as_instructions(false).contains(offer));
         assert!(!brief.as_instructions(true).contains(offer));
