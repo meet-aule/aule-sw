@@ -285,22 +285,11 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         let first_try = attempts == 1 && current.hints == 0;
         // Their own problem is settled: what comes next is their homework's
         // next one, not an exercise of the tutor's.
-        if current.brought {
-            return Outcome {
-                status: Status::Correct,
-                attempts,
-                hints: current.hints,
-                first_try: Some(first_try),
-                directive: Directive {
-                    stage: Stage::Practice,
-                    next: Next::NextExercise,
-                    say: "Correct. Say so.".to_string(),
-                    reveal: None,
-                },
-            };
-        }
-        let (next, say) = if after == Stage::Done {
+        let (stage, next, say) = if current.brought {
+            (Stage::Practice, Next::NextExercise, "Correct. Say so.".to_string())
+        } else if after == Stage::Done {
             (
+                after,
                 Next::MoveOn,
                 "Correct. Say what they did well in one sentence, then the next skill or wrap up."
                     .to_string(),
@@ -312,6 +301,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
                 "at the same level"
             };
             (
+                after,
                 Next::NextExercise,
                 format!(
                     "Correct. Say so briefly, then another one {level}, as {}.",
@@ -324,7 +314,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             attempts,
             hints: current.hints,
             first_try: Some(first_try),
-            directive: Directive { stage: after, next, say, reveal: None },
+            directive: Directive { stage, next, say, reveal: None },
         };
     }
 
