@@ -24,7 +24,7 @@ Aule's voice tutor: a [LiveKit Agents](https://github.com/livekit/agents) worker
 | `closing` | The sentences with which a model closes a session (a goodbye, "that's all for today", the day summed up), left out of its replies while the session engine is still running the session |
 | `homework` | What a photo of the homework shows, read by a model for the session engine; nothing it writes is said, and the photo is never kept |
 | `prosody` | Whether the voice went up or down at the end of an utterance, measured from the audio by rule, for pronunciation drills |
-| `providers` | Builds the speech and language models from the settings |
+| `providers` | Builds the speech and language models from the settings, and says which speech recognition provider hears a session: the worker's own or [the family's](#a-familys-hearing) |
 | `platform` | Gets the student's profile and the supervisor's plan, reports turns and safety flags in the background, applies guidance |
 | `config` | Reads and checks the environment |
 | `logs` | Keeps the fields in which LiveKit logs what the user said out of the log |
@@ -487,7 +487,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | Variable | Meaning |
 |---|---|
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The LiveKit server |
-| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. `assemblyai` hears with `assemblyai-stt-3-7-realtime-agent` in manual turns: its own turn detection is off, and a turn's final transcript comes when LiveKit asks for it, at the release of the talk button (the commit waits for it: about a tenth of a second, 0.8 seconds at most) or when the voice detector ends the turn with the microphone open. In Spanish it is told which words to expect, the numbers to twenty and the parts of a fraction (`providers.key_terms`); in English, which was not measured, none. It gets the child's audio and nothing of what the tutor says. Production hears with `deepgram`; see [Checking a hearing](#checking-a-hearing) before changing it. |
+| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. `assemblyai` hears with `assemblyai-stt-3-7-realtime-agent` in manual turns: its own turn detection is off, and a turn's final transcript comes when LiveKit asks for it, at the release of the talk button (the commit waits for it: about a tenth of a second, 0.8 seconds at most) or when the voice detector ends the turn with the microphone open. In Spanish it is told which words to expect, the numbers to twenty and the parts of a fraction (`providers.key_terms`); in English, which was not measured, none. It gets the child's audio and nothing of what the tutor says. It is the hearing of every session but those of a family the team chose another for: see [A family's hearing](#a-familys-hearing). Production hears with `deepgram`; see [Checking a hearing](#checking-a-hearing) before changing it. |
 | `AULE_TTS` | `cartesia`, `elevenlabs`, `inworld` or `openai` |
 | `ANTHROPIC_API_KEY` | The language model is Claude |
 | `ASSEMBLYAI_API_KEY`, `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY`, `ELEVEN_API_KEY`, `INWORLD_API_KEY`, `OPENAI_API_KEY` | Only for the providers chosen above |
@@ -506,6 +506,14 @@ Environment variables; `.env.example` at the repository root lists them all.
 
 The worker refuses to start if a setting is missing and says which. Without both gate keys it starts, warns, and accepts operator sessions only. Once it runs, it asks each configured gate's provider whether it answers and says in its log which one does not and why: a refused key names the setting to check, never its value. A gate with a key always runs: there is no setting to turn it off. Before using a provider with children, check that its terms allow minors' data with zero retention.
 
+### A family's hearing
+
+Aule's team can choose the provider that hears one family's sessions, on the family's page of its [console](../admin/README.md): `deepgram` or `assemblyai`, the `family_choices` of [`contracts/speech/hearings.json`](../../contracts/speech/hearings.json). It is how two providers are compared by ear, with the families that take part and nobody else, since a child's voice goes to the provider that hears. The [platform](../platform/README.md#which-provider-hears-a-family) keeps the choice and puts it in the dispatch of each session of that family, as `hearing`; a dispatch without one means `AULE_STT`.
+
+The worker takes a dispatch's `hearing` when it is one of those choices and it has that provider's key (`providers.session_hearing`). Then the session is that provider's in all that depends on it: the language the recognition is given (Deepgram's regional `speech_locale` is never handed to another provider), how a released talk button waits, and what its use is counted as. Anything else, a name that is no choice, a provider without a key or a contract that cannot be read, is heard through `AULE_STT`, whose key the worker checked when it started. The log says which: `the family's hearing is used` with the provider's name, or `the family's hearing is not used`, as a warning, with why (`no_key` or `not_a_choice`) and the provider that hears instead; never what the dispatch said. The voice (`AULE_TTS`) is not part of this.
+
+A session's numbers name the provider that heard it (`stt`, in the `session usage` log line and to the platform with the session's end), so two sessions are compared knowing which heard each. `stt_seconds` is what that provider bills: the audio the session sent, as its plugin counts it, for Deepgram and OpenAI; for AssemblyAI the time the session's connection to it was open, from the session's start to its end, which is what AssemblyAI prices (its plugin reports the audio of a stream only when a final transcript comes, and the talk button replaces the stream at each press, so that count says neither).
+
 ### Checking a hearing
 
 `evals/hearing/check.py` plays synthetic clips of short answers (a number, a fraction, one word) through the hearing `AULE_STT` names, on the path a released talk button takes: `providers.build_stt`, LiveKit's session, the worker's `start_turn` and `end_turn`, and the tutor's own `stt_node`, with no model, voice, gate or platform. For each clip it prints what the turn was committed with, whether that is what was said as the agent reads numbers, and how long after `end_turn` the commit was done. With `--live` it calls the hearing's provider, which costs a little: it is run by hand, never in CI, with synthetic audio only, since what is heard is printed. The tests run it with stand-in hearings.
@@ -516,7 +524,12 @@ uv run python evals/hearing/check.py clips.json.gz --stt assemblyai
 
 # Calls the provider: its key in the environment.
 uv run python evals/hearing/check.py clips.json.gz --stt assemblyai --live
+
+# A worker set to Deepgram and a session whose dispatch names AssemblyAI.
+uv run python evals/hearing/check.py clips.json.gz --stt deepgram --dispatch-hearing assemblyai --live
 ```
+
+With `--dispatch-hearing` the provider is decided as the worker decides it for a session, fall-back included, and the first line printed says which one hears. Each voice's session also prints the `stt_seconds` the worker would report for it, next to the audio the provider's plugin said it was sent.
 
 The confidence a hearing gives its final transcripts is counted for each session (`stt_confidence_mean`, and `stt_low_confidence_share` for those under 0.6) and nothing the tutor does depends on it. Each provider scores itself its own way, so the two numbers do not compare between hearings.
 
