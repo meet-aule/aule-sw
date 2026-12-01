@@ -411,7 +411,10 @@ class Session:
     # --- the tutor's words and what it shows ------------------------------------------------
 
     def _on_transcription(self, reader: rtc.TextStreamReader, identity: str) -> None:
-        if self._from_tutor(identity):
+        # LiveKit Agents sends the child's words on the child's behalf: the
+        # stream names this participant as its sender (room_io's
+        # ``sender_identity``), not the agent. The tutor's own come from it.
+        if self._from_tutor(identity) or identity == self._room.local_participant.identity:
             self._spawn(self._words(reader))
 
     async def _words(self, reader: rtc.TextStreamReader) -> None:
