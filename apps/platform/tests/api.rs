@@ -765,8 +765,8 @@ async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions
     let app = app(pool);
     let db = &app.state.pool;
     let team = app.sign_in("team@example.org", "Equipo").await;
-    let ana = app.sign_in("ana@example.org", "Ana").await;
-    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let rosa = app.sign_in("rosa@example.org", "Rosa").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&rosa), None).await;
     let family = me["family_id"].as_str().unwrap().to_string();
     let child = app.child_of(&family).await;
     app.consent(&child, "voice", true).await;
@@ -838,7 +838,7 @@ async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions
     // Nor does a family's own guardian, or nobody.
     for method in [Method::PUT, Method::DELETE] {
         let body = (method == Method::PUT).then(|| json!({ "hearing": "assemblyai" }));
-        let (status, refused) = app.call(method.clone(), &path, Some(&ana), body.clone()).await;
+        let (status, refused) = app.call(method.clone(), &path, Some(&rosa), body.clone()).await;
         assert_eq!(
             (status, refused["error"]["code"].as_str()),
             (StatusCode::FORBIDDEN, Some("forbidden")),
