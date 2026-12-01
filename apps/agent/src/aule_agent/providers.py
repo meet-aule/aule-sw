@@ -16,7 +16,7 @@ from typing import Any
 from livekit.agents import llm, stt, tts
 
 from . import answers
-from .config import STT_KEYS, Settings
+from .config import STT_KEYS, Settings, dispatched
 from .events import contracts_dir
 
 logger = logging.getLogger("aule.agent.providers")
@@ -363,11 +363,7 @@ def session_hearing(
     child's voice to a provider nobody chose.
     """
     env = os.environ if env is None else env
-    try:
-        metadata = json.loads(dispatch_metadata or "{}")
-    except ValueError:
-        metadata = None
-    asked = metadata.get("hearing") if isinstance(metadata, dict) else None
+    asked = dispatched(dispatch_metadata).get("hearing")
     if asked is None or asked == settings.stt:
         return settings.stt
     why = None
