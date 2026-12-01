@@ -801,25 +801,20 @@ pub async fn device_order(
         return Ok(Json(public_checkout(&update.update(&state.db).await?)));
     }
     let now = Utc::now();
+    // The columns left out are nullable with no default: they start empty.
     let mut row = checkout::ActiveModel {
         id: Set(body.id),
-        family_id: Set(None),
-        active_family_id: Set(None),
         kind: Set("device".into()),
         included_months: Set(3 * body.quantity),
-        activated_at: Set(None),
         amount_cents: Set(unit * i64::from(body.quantity) + settings.shipping_cents),
         quantity: Set(body.quantity),
         currency: Set(CURRENCY.into()),
         language: Set(language(&body.language).into()),
         buyer: Set(buyer),
         status: Set("creating".into()),
-        provider_id: Set(None),
-        checkout_url: Set(None),
         created_at: Set(now),
         updated_at: Set(now),
-        checked_at: Set(None),
-        cancelled_at: Set(None),
+        ..Default::default()
     }
     .insert(&state.db)
     .await?;
