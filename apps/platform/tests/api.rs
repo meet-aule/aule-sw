@@ -6474,6 +6474,7 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     );
     let (_, wrong) = answer("dos quintos").await;
     assert_eq!((wrong["verdict"].as_str(), wrong["read"].as_str()), (Some("incorrect"), Some("2/5")));
+    assert_eq!(wrong["probe"], true);
     assert_eq!(
         (wrong["misconception"].as_str(), wrong["next"].as_str()),
         (Some("added_across"), Some("probe"))
@@ -6491,6 +6492,8 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         (second["verdict"].as_str(), second["stage"].as_str(), second["next"].as_str()),
         (Some("correct"), Some("practice"), Some("teach"))
     );
+    // Right, and a probe: the tutor is told it was one, so nothing marks it for the student.
+    assert_eq!(second["probe"], true);
 
     // Then practice: the same exercise until it is solved, with help that grows.
     let (_, third) = pose("3/4 + 1/8").await;
@@ -6513,6 +6516,7 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         (solved["verdict"].as_str(), solved["closed"].as_bool(), solved["next"].as_str()),
         (Some("correct"), Some(true), Some("next_exercise"))
     );
+    assert_eq!(solved["probe"], false);
 
     // Stuck to the end: hint, hint, worked example, and only then the answer, to work it out together.
     pose("1/2 + 1/4").await;
@@ -6810,10 +6814,12 @@ impl Pupil<'_> {
             .unwrap()
             .keys()
             .map(String::as_str)
-            .filter(|field| *field != "awaits" && (!board || *field != "board_help"))
+            .filter(|field| !["awaits", "right"].contains(field) && (!board || *field != "board_help"))
             .collect();
         assert_eq!(fields, ["closed", "converse", "lines"], "{response}");
         assert!(response.get("awaits").is_none_or(|awaits| awaits == "homework_photo"), "{response}");
+        // Only for an answer the engine graded right and tells the student of, and then true.
+        assert!(response.get("right").is_none_or(|right| right == true), "{response}");
         assert!(response["closed"].is_boolean(), "{response}");
         assert!(response["converse"].is_null() || response["converse"].is_string(), "{response}");
         assert_lines(&self.contract, &response["lines"]);
@@ -6943,9 +6949,12 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     for response in &screening {
         assert_eq!(response["converse"], Value::Null, "{response}");
         assert!(said_in(response).contains("¡Gracias! Lo anoto."), "{response}");
+        // Nor does the reply mark one for the screen.
+        assert!(response.get("right").is_none(), "{response}");
     }
     let last = pupil.answers(true).await;
     assert!(said_in(&last).contains("Etapa 1: Descubrimiento"), "{last}");
+    assert!(last.get("right").is_none(), "{last}");
     // The explanation ends with the engine's own question, and its two answers can be tapped.
     let asked = last["lines"].as_array().unwrap().last().unwrap();
     let go_on = json!({ "options": ["Entendido, sigue", "No entendí"], "multiple": false });
@@ -6985,6 +6994,7 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     assert_eq!(exercise["progress"], "Nivel 2 · Ejercicio 1 de 5");
     let wrong = pupil.answers(false).await;
     assert!(said_in(&wrong).contains("Te dejo una pregunta para pensar"), "{wrong}");
+    assert!(wrong.get("right").is_none(), "{wrong}");
     assert_eq!(pupil.step().await["card"], exercise["card"]);
 
     // The engine is rebuilt from its stored inputs when the process loses it.
@@ -7004,6 +7014,8 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     // said without the total, since practice may end before the fifth; the screen keeps it.
     let right = pupil.answers(true).await;
     assert!(said_in(&right).contains("Ejercicio 2."), "{right}");
+    // The tutor is told the engine found it right, for the screen to mark the moment.
+    assert_eq!(right["right"], true, "{right}");
     assert_eq!(pupil.progress().await, "Nivel 2 · Ejercicio 2 de 5");
 
     // An answer typed on the page, with the explanation box when the exercise
@@ -7021,6 +7033,8 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     assert_lines(&pupil.contract, &report["script"]["lines"]);
     assert!(said_in(&report["script"]).contains("Ejercicio 3."), "{report}");
     assert_eq!(report["script"]["closed"], false);
+    // Typed and right: what the tutor collects says so, as a spoken answer's reply does.
+    assert_eq!(report["script"]["right"], true, "{report}");
     assert!(report["pause"].is_null() && report["stop"].is_null() && report["guidance"].is_array());
     let (_, report) =
         app.call(Method::POST, "/v1/agent/session/turns", agent, Some(json!({ "turns": [] }))).await;

@@ -350,6 +350,9 @@ pub async fn answer(
 
     Ok(Json(json!({
         "verdict": reading.verdict,
+        // Whether the exercise was a question to find the level, whose result
+        // the student is never told: the tutor marks no right answer for one.
+        "probe": row.probe,
         "read": reading.read,
         "misconception": reading.misconception,
         "attempts": outcome.attempts,
