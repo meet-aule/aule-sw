@@ -24,10 +24,6 @@ export type Settings = {
   dailySessions: number;
   /** Temporary free access also bypasses the page's daily session cap. */
   freeAccess: boolean;
-  /**
-   * Who runs a family's sessions: with "engine" the platform is asked for the
-   * session engine and uses it where it can; otherwise the tutor runs them.
-   */
   /** Whether the session engine is asked to run the sessions this page starts. */
   engine: boolean;
   /** With a platform, sessions are created there and the supervisor takes part. */
