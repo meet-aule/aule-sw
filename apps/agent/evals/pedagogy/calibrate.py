@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 import meaning
-from budget import PRICES, Budget
+from budget import OPENAI_PRICES, PRICES, Budget
 from cases import digest
 
 HERE = Path(__file__).resolve().parent
@@ -124,6 +124,7 @@ def hashes(sessions):
     return dict(
         prompt_sha256=digest(meaning.PROMPT),
         schema_sha256=digest(meaning.SCHEMA),
+        settings_sha256=digest(meaning.SETTINGS),
         fixtures_sha256=digest(sessions),
         model=meaning.MODEL,
         runs=RUNS,
@@ -134,12 +135,15 @@ def bound(sessions):
     """The most the calls of every run can reserve, as the metered transport
     reserves it: one token per byte of the request plus headroom at the
     highest input rate, and every output token."""
-    rates = PRICES[meaning.MODEL]
+    openai = meaning.is_openai()
+    rates = OPENAI_PRICES[meaning.MODEL] if openai else PRICES[meaning.MODEL]
+    build = meaning.openai_request if openai else meaning.request
     total = 0.0
     for session in sessions:
-        body = meaning.request(session["exercise"], session["exact_answer"], session["turns"])
+        body = build(session["exercise"], session["exact_answer"], session["turns"])
         size = len(json.dumps(body, ensure_ascii=False).encode())
-        total += ((size + 8192) * rates[4] + meaning.MAX_TOKENS * rates[1]) / 1_000_000
+        highest_input = rates[0] if openai else rates[4]
+        total += ((size + 8192) * highest_input + meaning.MAX_TOKENS * rates[1]) / 1_000_000
     return total * RUNS
 
 
@@ -158,14 +162,15 @@ def preview(sessions):
 
 
 async def judge_all(sessions, budget, concurrency, run):
-    from evaluate import client
+    from evaluate import examples_client
 
     sem = asyncio.Semaphore(concurrency)
 
     async def one(session):
         async with sem:
             try:
-                async with client(budget, f"calibration:{run}:{session['id']}") as api:
+                label = f"calibration:{run}:{session['id']}"
+                async with examples_client(budget, label) as api:
                     found = await meaning.judge(
                         api, session["exercise"], session["exact_answer"], session["turns"]
                     )
@@ -203,11 +208,13 @@ async def main(args):
         credentials = Path(args.credentials)
         if credentials.stat().st_mode & 0o077:
             raise ValueError("credential file must be private (0600)")
-        key = json.loads(credentials.read_text()).get("ANTHROPIC_API_KEY")
-        if key:
-            os.environ["ANTHROPIC_API_KEY"] = key
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise ValueError("ANTHROPIC_API_KEY is required")
+        for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+            value = json.loads(credentials.read_text()).get(name)
+            if value:
+                os.environ[name] = value
+    needed = "OPENAI_API_KEY" if meaning.is_openai() else "ANTHROPIC_API_KEY"
+    if not os.environ.get(needed):
+        raise ValueError(f"{needed} is required")
     output.mkdir(parents=True, exist_ok=True)
     budget = Budget(output / "budget.jsonl", args.budget)
     runs = []

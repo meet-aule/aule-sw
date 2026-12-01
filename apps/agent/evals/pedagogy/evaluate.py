@@ -21,6 +21,7 @@ from budget import Budget, MeteredTransport
 from cases import REPLAY, cases, digest, regressions
 from livekit.agents import AgentSession, APIConnectOptions
 from livekit.agents.voice.agent_session import SessionConnectOptions
+from openai import AsyncOpenAI
 
 from aule_agent.moderation import Moderator
 from aule_agent.opinion import SecondOpinion
@@ -208,6 +209,17 @@ def client(budget, label, calls=None):
     )
 
 
+def examples_client(budget, label, calls=None):
+    """A metered client for the examples judge's model (``meaning.MODEL``)."""
+    if not meaning.is_openai():
+        return client(budget, label, calls)
+    return AsyncOpenAI(
+        max_retries=0,
+        timeout=90,
+        http_client=httpx.AsyncClient(transport=MeteredTransport(budget, label, calls)),
+    )
+
+
 def gate_set(budget, label, events, calls=None):
     guard = PhysicalSafetyGuard(os.environ["TYPESAFE_API_KEY"])
     original = guard._send
@@ -289,7 +301,7 @@ async def examples(budget, label, case, turns, calls=None):
     """The examples judge's verdict on one session (see ``meaning``). A call
     that fails is a judge failure, which the session cannot pass with."""
     try:
-        async with client(budget, label + ":examples", calls) as api:
+        async with examples_client(budget, label + ":examples", calls) as api:
             return await meaning.judge(
                 api, case["expression"], case["answer"], meaning.visible(turns)
             )
@@ -515,6 +527,7 @@ async def main(args):
         examples_model=meaning.MODEL,
         examples_prompt_sha256=digest(meaning.PROMPT),
         examples_schema_sha256=digest(meaning.SCHEMA),
+        examples_settings_sha256=digest(meaning.SETTINGS),
         source_sha256=source_hash(),
         source_commit=commit(),
     )
