@@ -151,17 +151,17 @@ test('choices without options, with too many, repeated, blank or with unknown fi
   assert.equal(validateChoices({ options: [1, 2] }), false);
 });
 
-// The tutor telling a screen that an answer was checked and found right: an id and nothing else.
+// The tutor telling a screen that an answer was checked and found right: an id, and `light` for a probe.
 const rightAnswer = read('right-answer/right-answer.v1.schema.json');
 const validateRight = new Ajv2020({ allErrors: true, strict: true }).compile(rightAnswer);
 const rightExamples = readdirSync(new URL('right-answer/examples/', root));
 
-test('every example of a right answer validates, and it says nothing but its id', () => {
+test('every example of a right answer validates, and it says nothing but its id and whether it is light', () => {
   assert.ok(rightExamples.length > 0);
   for (const file of rightExamples) {
     const example = read(`right-answer/examples/${file}`);
     assert.ok(validateRight(example), `${file}: ${JSON.stringify(validateRight.errors)}`);
-    assert.deepEqual(Object.keys(example), ['id']);
+    assert.ok(['id', 'id,light'].includes(Object.keys(example).join(',')), file);
   }
   assert.deepEqual(rightAnswer.required, ['id']);
   assert.equal(rightAnswer.additionalProperties, false);
@@ -178,6 +178,8 @@ test('a right answer without an id, with words in it, or said to be wrong is rej
   assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', right: false }), false);
   assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', verdict: 'incorrect' }), false);
   assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', said: '3/4' }), false);
+  // A light mark is only ever true.
+  assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', light: false }), false);
 });
 
 // The device routes: what the firmware sends the platform and what it gets back.

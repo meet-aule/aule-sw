@@ -112,10 +112,10 @@ An `exercise` visual can carry one question in `lines` and two to four single-an
 
 Code decides it, never a model's words:
 
-- in a session the tutor runs, the platform's checker returned `correct` for an exercise that is not a probe, or the student's own arithmetic was verified whole and right for what was just asked or written, or the homework verifier agreed with the result they proposed;
+- in a session the tutor runs, the platform's checker returned `correct` (for a probe, a question to find the level, the message says `"light": true` and the Playground plays a softer sound), or the student's own arithmetic was verified whole and right for what was just asked or written, or the homework verifier agreed with the result they proposed;
 - in a session the engine runs, the engine's own check found the answer right in a stage that tells the student so (`"right": true` in the platform's reply to the agent).
 
-There is no message for a wrong answer, a hint, an answer nothing could check, or a question asked to find the student's level (a probe, the engine's screening, its simulated exam): those say nothing of right or wrong, and neither does the screen. The message carries nothing of what was said.
+There is no message for a wrong answer, a hint, an answer nothing could check, or the engine's own questions to find the level (its screening, its simulated exam): those say nothing of right or wrong, and neither does the screen. The message carries nothing of what was said.
 
 ## Device routes
 
