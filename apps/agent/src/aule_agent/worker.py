@@ -572,8 +572,6 @@ async def entrypoint(ctx: JobContext) -> None:
         breaks=bool(platform and not platform.scripted),
         timing=timing,
         early_reply=settings.early_reply,
-        # The session's own voice: the lines said while a tool works are voiced
-        # ahead with it, and with the setting a reply's first sentence too.
         voice=voice,
         voice_ahead=settings.voice_ahead,
     )
