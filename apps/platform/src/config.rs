@@ -33,6 +33,9 @@ pub struct Config {
     pub engine_homework: u8,
     pub supervisor: Option<Supervisor>,
     pub embeddings: Option<Embeddings>,
+    /// The agent's moderation key (`OPENAI_API_KEY`): with it, a child's name
+    /// is read before it is kept (`names`).
+    pub moderation_key: Option<String>,
     pub mail: Option<Mail>,
     pub events_webhook: Option<EventsWebhook>,
     /// Path of the Firebase service account key, for push notifications.
@@ -601,6 +604,7 @@ impl Config {
             engine_homework,
             supervisor,
             embeddings,
+            moderation_key: get("OPENAI_API_KEY").map(str::to_string),
             mail,
             events_webhook,
             fcm_service_account: get("AULE_FCM_SERVICE_ACCOUNT").map(str::to_string),

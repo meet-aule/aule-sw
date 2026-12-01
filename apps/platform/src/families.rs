@@ -415,6 +415,19 @@ async fn relationship_of(
 /// A child of the family, and, from a guardian, the consents they give with it
 /// (`NewConsents`): all in one transaction, so a child is never there without
 /// the consents it was added with.
+/// Refuses a name the tutor would not say to a child (`names`). Without a
+/// check nothing is read; with one that does not answer, the name waits.
+async fn sayable(state: &AppState, name: &str) -> ApiResult<()> {
+    let Some(names) = &state.names else { return Ok(()) };
+    match names.read(name).await {
+        Ok(crate::names::Verdict::Fine) => Ok(()),
+        Ok(crate::names::Verdict::Unsafe) => Err(ApiError::NameRefused),
+        Err(crate::names::Unavailable) => {
+            Err(ApiError::Unavailable("the name could not be checked; try again"))
+        }
+    }
+}
+
 pub async fn create_child(
     caller: Caller,
     State(state): State<AppState>,
@@ -426,6 +439,7 @@ pub async fn create_child(
     }
     let consents = body.consents.take().map(|consents| consents.checked(&caller)).transpose()?;
     let child = body.checked(Utc::now())?;
+    sayable(&state, &child.nickname).await?;
     family::Entity::find_by_id(family_id).one(&state.db).await?.ok_or(ApiError::NotFound("family"))?;
     let txn = state.db.begin().await?;
     let created = child::ActiveModel {
@@ -477,6 +491,7 @@ pub async fn update_child(
         return Err(ApiError::bad_request("consents are recorded with POST /v1/children/{id}/consents"));
     }
     let child = body.checked(Utc::now())?;
+    sayable(&state, &child.nickname).await?;
     let mut row = child::ActiveModel {
         id: Unchanged(child_id),
         nickname: Set(child.nickname),

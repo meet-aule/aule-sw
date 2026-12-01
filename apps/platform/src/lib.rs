@@ -25,6 +25,7 @@ pub mod llm;
 pub mod mail;
 pub mod memory;
 pub mod metrics;
+pub mod names;
 pub mod notices;
 pub mod oauth;
 pub mod passkeys;

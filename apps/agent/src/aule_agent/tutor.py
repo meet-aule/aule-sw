@@ -2085,8 +2085,22 @@ class Tutor(Agent):
             if allowed
             else written_greeting(self._language, self._tutor_name, None, self._session_number)
         )
+        if not allowed:
+            await self._forget_the_name()
         await self.session.say(text, add_to_chat_ctx=True, allow_interruptions=True)
         self._voice_the_lines_ahead()
+
+    async def _forget_the_name(self) -> None:
+        """A name the gate stopped in the greeting is not said later either:
+        the platform's line that names the student goes from the model's
+        instructions (2026-12-01: with it there, the tutor's replies that
+        used the name were stopped one after another)."""
+        line = f"The student's name is {self._student_name}."
+        self._student_name = None
+        if line in self._context:
+            self._context = self._context.replace(line, "Do not call the student by name.")
+            self._base = self._prompt().system
+            await self.update_instructions(self._instructions_now())
 
     def _voice_the_lines_ahead(self) -> None:
         """Has the voice make the lines said while a tool works, once, out of

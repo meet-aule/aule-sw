@@ -173,6 +173,7 @@ $("child-name-form").addEventListener("submit", async (event) => {
       setAccount(account);
       return go(landing(), { replace: true, fresh: true, message: sessionClosed() });
     }
+    if (error.message === "name_refused") return say(t("child.name_refused"));
     return say(t("common.save_failed"));
   }
   held = null;

@@ -238,6 +238,7 @@ export default {
     name_label: "Their name or nickname",
     name_placeholder: "E.g. Mati",
     name_error: "Enter what you would like us to call them.",
+    name_refused: "Aule can't use that name with a child. Write another: their name or a nickname.",
     grade_label: "What grade are they in?",
     grade_choose: "Choose their grade",
     grade_later: "I would rather say later",

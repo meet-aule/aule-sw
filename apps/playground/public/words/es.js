@@ -258,6 +258,7 @@ export default {
     name_label: "Su nombre o apodo",
     name_placeholder: "Ej.: Mati",
     name_error: "Escribe cómo quieres que lo llamemos.",
+    name_refused: "Aule no puede usar ese nombre con un niño. Escribe otro: su nombre o un apodo.",
     grade_label: "¿En qué grado está?",
     grade_choose: "Elige su grado",
     grade_later: "Prefiero decirlo después",
