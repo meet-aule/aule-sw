@@ -1,5 +1,8 @@
 # Contributing
 
+Long documents (design notes, measurements, history) are in
+[meet-aule/aule-docs](https://github.com/meet-aule/aule-docs); a change to one goes there.
+
 ## Pull requests
 
 Use a pull request for changes to `main`. The branch must include the latest base
@@ -41,8 +44,7 @@ by hand; `scripts/version.py` writes them all.
 
 - `Software CI`: Node contracts/playground/console/curriculum tests, Python tests, Rust
   formatting and tests against PostgreSQL 17 with pgvector, all four Docker builds,
-  the version's copies and the changelog with the tests of `scripts/version.py`,
-  and the reproducible student performance benchmark on pinned public data.
+  and the version's copies and the changelog with the tests of `scripts/version.py`.
 - `Ruff`: Python lint and formatting.
 - `Clippy and RustSec`: Rust lint and the dependency audit.
 - `Workflows, shell scripts and Dockerfiles`: actionlint, ShellCheck and Hadolint.

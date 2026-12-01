@@ -157,31 +157,9 @@ jobs:
       - name: The version tool's tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
-  research:
-    name: Student performance benchmark
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: research/student-performance
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - run: uv venv --python 3.12 .venv
-      - run: uv pip install --python .venv/bin/python -r requirements.lock.txt
-      - run: .venv/bin/python download_data.py
-      - run: .venv/bin/python experiment.py
-      - run: .venv/bin/python build_report.py
-      - run: node verify.mjs
-
   required:
     name: Software CI
-    needs: [contracts, agent, platform, engine, images, version, research]
+    needs: [contracts, agent, platform, engine, images, version]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -194,7 +172,6 @@ jobs:
           ENGINE_RESULT: ${{ needs.engine.result }}
           IMAGES_RESULT: ${{ needs.images.result }}
           VERSION_RESULT: ${{ needs.version.result }}
-          RESEARCH_RESULT: ${{ needs.research.result }}
         run: |
           printf 'Node=%s Python=%s Rust=%s Engine=%s Images=%s Version=%s\n' "$NODE_RESULT" "$PYTHON_RESULT" "$RUST_RESULT" "$ENGINE_RESULT" "$IMAGES_RESULT" "$VERSION_RESULT"
           test "$NODE_RESULT" = success
@@ -203,4 +180,3 @@ jobs:
           test "$ENGINE_RESULT" = success
           test "$IMAGES_RESULT" = success
           test "$VERSION_RESULT" = success
-          test "$RESEARCH_RESULT" = success
