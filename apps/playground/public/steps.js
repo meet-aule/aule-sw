@@ -166,11 +166,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * What the family's plan allows now, in a line of `lang`; and whether a
- * session can start. The words are the plan's own (words/es.js `plan`), as the
- * landing and the family guide say them: «el plan Aule», S/59 al mes, 3
- * sesiones cada 7 días, 7 días gratis. Nobody can pay in the app yet: the team
- * activates the plan of a family who writes in, so a granted plan reads like a
- * paid one.
+ * session can start. A granted plan has the same quota as a paid one.
  */
 export function planLine(plan, lang = SOURCE, now = Date.now()) {
   if (!plan) return { text: "", open: true };

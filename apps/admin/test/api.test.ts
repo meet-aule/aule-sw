@@ -13,6 +13,7 @@ import {
   CREATE_OPTIONS,
   FAMILY,
   FakePlatform,
+  HEARINGS,
   OPEN_SESSIONS,
   PASSKEY,
   PASSKEY_ID,
@@ -192,6 +193,55 @@ test("a plan is granted with whole days and a trimmed note, and ended, as the ol
   ]);
 });
 
+test("a family's hearing is chosen with a provider's name and cleared with none, each one platform call", async () => {
+  const from = platform.heard.length;
+  const path = `/api/families/${FAMILY}/hearing`;
+  const kept = (choice: string | null) => ({ choice, default: "deepgram", choices: HEARINGS });
+  assert.deepEqual(await answer(await post(path, { hearing: "assemblyai", extra: 1, family_id: "x" })), [200, kept("assemblyai")]);
+  assert.deepEqual(await answer(await post(path, { hearing: "deepgram" })), [200, kept("deepgram")]);
+  assert.deepEqual(await answer(await post(path, { hearing: null })), [200, kept(null)]);
+  // Which providers a family can be given is the platform's to say: its refusal is a refusal here.
+  assert.deepEqual(await answer(await post(path, { hearing: "openai" })), [400, { error: "bad_request" }]);
+  const target = `/v1/admin/families/${FAMILY}/hearing`;
+  assert.deepEqual(heardSince(from), [
+    ["PUT", target, `Bearer ${token}`, { hearing: "assemblyai" }],
+    ["PUT", target, `Bearer ${token}`, { hearing: "deepgram" }],
+    ["DELETE", target, `Bearer ${token}`, null],
+    ["PUT", target, `Bearer ${token}`, { hearing: "openai" }],
+  ]);
+});
+
+test("what is no provider's name, or no family's id, never reaches the platform as a hearing", async () => {
+  const from = platform.heard.length;
+  const path = `/api/families/${FAMILY}/hearing`;
+  for (const hearing of ["", "Deepgram", "deep gram", "assemblyai\n", "a", "x".repeat(25), "../grant", 1, true, ["deepgram"], { name: "deepgram" }]) {
+    assert.deepEqual(await answer(await post(path, { hearing })), [400, { error: "bad_request" }], JSON.stringify(hearing));
+  }
+  // No hearing named at all is not a wish to clear it.
+  assert.deepEqual(await answer(await post(path, {})), [400, { error: "bad_request" }]);
+  assert.deepEqual(await answer(await post(path, { choice: null })), [400, { error: "bad_request" }]);
+  for (const id of ["x", FAMILY.toUpperCase(), `${FAMILY}0`, "%20"]) {
+    assert.deepEqual(await answer(await post(`/api/families/${id}/hearing`, { hearing: "deepgram" })), [400, { error: "bad_request" }], id);
+  }
+  assert.deepEqual(heardSince(from), []);
+  // A family that is not there is the platform's to say.
+  const unknown = "01a1f5f4-ede7-7028-a524-9d8e2f36b92e";
+  for (const hearing of ["deepgram", null]) {
+    assert.deepEqual(await answer(await post(`/api/families/${unknown}/hearing`, { hearing })), [404, { error: "not_found" }]);
+  }
+  assert.equal((await get(path)).status, 405, "it is only written");
+});
+
+test("the log says a hearing was chosen or cleared, and nothing of it", async () => {
+  const lines = await logged(async () => {
+    await (await post(`/api/families/${FAMILY}/hearing`, { hearing: "assemblyai" })).arrayBuffer();
+    await (await post(`/api/families/${FAMILY}/hearing`, { hearing: null })).arrayBuffer();
+    // One the platform refuses was not chosen.
+    await (await post(`/api/families/${FAMILY}/hearing`, { hearing: "openai" })).arrayBuffer();
+  });
+  assert.deepEqual(lines, ["aule-admin: hearing_chosen cleared=false", "aule-admin: hearing_chosen cleared=true"]);
+});
+
 test("a note is cut to 500 characters, never inside one", async () => {
   const from = platform.heard.length;
   const smile = String.fromCodePoint(0x1f642);
@@ -259,7 +309,7 @@ test("every data route needs a session, and a write the console's own Origin", a
   for (const path of ["/api/build", "/api/families", "/api/metrics/daily", "/api/metrics/weekly", "/api/sessions/open"]) {
     assert.deepEqual(await answer(await fetch(`${base}${path}`)), [401, { error: "signed_out" }], path);
   }
-  for (const action of ["grant", "ungrant"]) {
+  for (const action of ["grant", "ungrant", "hearing"]) {
     const path = `/api/families/${FAMILY}/${action}`;
     assert.deepEqual(await answer(await write(base, path, { days: 30 })), [401, { error: "signed_out" }], path);
     assert.deepEqual(await answer(await write(base, path, { days: 30 }, { cookie, origin: null })), [403, { error: "wrong_origin" }], path);

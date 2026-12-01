@@ -120,3 +120,31 @@ def test_without_early_requests_the_session_reports_what_it_always_did():
     usage.add(SimpleNamespace(prompt_tokens=10, completion_tokens=1))
 
     assert not [name for name in usage.summary() if name.startswith("early")]
+
+
+def test_the_provider_that_heard_the_session_goes_with_its_numbers():
+    assert "stt" not in Usage().summary()
+    assert Usage(stt="deepgram").summary()["stt"] == "deepgram"
+
+
+def test_a_provider_billed_for_the_audio_it_is_sent_is_reported_as_its_plugin_counts_it():
+    now = [100.0]
+    usage = Usage(stt="deepgram", clock=lambda: now[0])
+    usage.heard(SimpleNamespace(audio_duration=585.04))
+    now[0] = 700.0
+
+    assert usage.summary()["stt_seconds"] == 585.0
+
+
+def test_assemblyai_is_reported_for_the_time_its_connection_was_open():
+    now = [100.0]
+    usage = Usage(stt="assemblyai", clock=lambda: now[0])
+    # What its plugin tells: the audio of the streams that ended with a final.
+    usage.heard(SimpleNamespace(audio_duration=41.5))
+    now[0] = 1300.25
+
+    assert usage.summary()["stt_seconds"] == 1200.2
+    # The first summary ended the count: the log's line and the report to the
+    # platform, made a moment apart, say the same.
+    now[0] = 1305.0
+    assert usage.summary()["stt_seconds"] == 1200.2

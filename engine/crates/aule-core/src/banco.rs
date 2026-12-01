@@ -66,7 +66,7 @@ pub struct FilaBarra {
     pub etiqueta: Option<String>,
 }
 
-/// Gráfico que se dibuja como SVG (el render está en el crate `contenido`).
+/// Gráfico de un ejercicio, como descripción: lo dibuja quien lo muestra.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "lowercase")]
 pub enum Grafico {

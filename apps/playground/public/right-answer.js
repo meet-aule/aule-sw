@@ -1,0 +1,54 @@
+// The tutor telling the page that an answer was checked and found right
+// (contracts/right-answer). It sends one message on its own topic when code
+// has checked the answer the student has just given and found it right: the
+// platform's checker, the student's own arithmetic verified exactly, the
+// homework verifier, or the session engine's own check. It comes after the
+// turn passed the tutor's input gates and before the tutor says so, so the
+// page can mark the moment first (app.js plays a short sound) and the voice
+// follows.
+//
+// Only "right" exists: nothing arrives for a wrong answer, a hint or an answer
+// nothing could check, nor for a question that finds the student's level (a
+// probe, the engine's screening, its practice exam), which say nothing of
+// right or wrong. The tutor decides that, not the page: the page plays for
+// what it is told and for nothing else, never for the tutor's words or for a
+// card that moved on. The message is an id and nothing of what was said.
+
+export const TOPIC = "aule.right_answer";
+
+// The contract's id: opaque, and never words.
+const ID = /^[A-Za-z0-9_-]{8,64}$/;
+// The ids a session keeps, to tell an answer it was already told of.
+const KEPT = 256;
+
+/** The id of a message that follows the contract, or null: an id and nothing else. */
+export function rightAnswerOf(message) {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return null;
+  const { id, ...more } = message;
+  if (Object.keys(more).length || typeof id !== "string" || !ID.test(id)) return null;
+  return id;
+}
+
+/**
+ * Has `told` called once for each answer the tutor says was found right, for
+ * as long as `room` lasts. Only the tutor's messages count (`isTutor`, by the
+ * sender's identity, asked again once the message is read: the session may
+ * have ended meanwhile), and an id this room already had does nothing. A
+ * message this page cannot read is skipped: the voice still says it.
+ */
+export function hearRightAnswers(room, isTutor, told) {
+  const had = new Set();
+  room.registerTextStreamHandler(TOPIC, async (reader, participant) => {
+    if (!isTutor(participant?.identity)) return;
+    let id = null;
+    try {
+      id = rightAnswerOf(JSON.parse(await reader.readAll()));
+    } catch {
+      return;
+    }
+    if (!id || had.has(id) || !isTutor(participant.identity)) return;
+    had.add(id);
+    if (had.size > KEPT) had.delete(had.values().next().value);
+    told();
+  });
+}
