@@ -463,6 +463,7 @@ export default {
     device_offline: "the connection dropped",
     provider_error: "stopped by a problem on Aule's side",
     error: "stopped by a problem on Aule's side",
+    agent_lost: "stopped by a problem on Aule's side",
     list: "{name}'s latest sessions",
     see_summaries: "See summaries",
     see_summaries_of: "See summaries for {name}",
@@ -618,6 +619,7 @@ export default {
     not_working: "We stop here for today, and Aule told your family.",
     provider_error: "Aule had a problem with its tutor service; try again in a moment.",
     error: "Something went wrong and the session stopped; try again in a moment.",
+    agent_lost: "Aule lost its connection and the session stopped; you can start another now.",
     unknown: "We can start another whenever you like.",
   },
 

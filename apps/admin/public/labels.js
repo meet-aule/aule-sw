@@ -20,6 +20,7 @@ export const ENDINGS = {
   not_working: "cerrada por no trabajar",
   error: "error",
   provider_error: "falló un servicio",
+  agent_lost: "se perdió el tutor",
 };
 /** What a family was told (the platform's notices). */
 export const NOTICES = { session_summary: "resumen de sesión", attention: "atención", session_stopped: "sesión detenida" };

@@ -135,7 +135,7 @@ test("a session's length, how it ended, and a child's age", () => {
   assert.equal(ending({ status: "active", end_reason: null }), "en curso");
   assert.equal(ending({ status: "created", end_reason: null }), "empezando");
   // Every end reason the platform writes has its words (sessions.rs END_REASONS).
-  assert.deepEqual(Object.keys(ENDINGS), ["child_ended", "idle", "budget_reached", "parent_ended", "device_offline", "not_working", "error", "provider_error"]);
+  assert.deepEqual(Object.keys(ENDINGS), ["child_ended", "idle", "budget_reached", "parent_ended", "device_offline", "not_working", "error", "provider_error", "agent_lost"]);
   assert.deepEqual(Object.keys(NOTICES), ["session_summary", "attention", "session_stopped"]);
   assert.equal(age(10), "10 años");
   assert.equal(age(null), NONE);

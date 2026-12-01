@@ -503,6 +503,7 @@ export default {
     device_offline: "se cortó la conexión",
     provider_error: "se cortó por un problema de Aule",
     error: "se cortó por un problema de Aule",
+    agent_lost: "se cortó por un problema de Aule",
     list: "Últimas sesiones de {name}",
     see_summaries: "Ver resúmenes",
     // Its name starts with the words it shows, for whoever says them to reach it (WCAG 2.5.3).
@@ -687,6 +688,7 @@ export default {
     not_working: "Lo dejamos aquí por hoy, y Aule le avisó a tu familia.",
     provider_error: "Aule tuvo un problema con su servicio; vuelve a intentarlo en un momento.",
     error: "Algo falló y la sesión se cortó; vuelve a intentarlo en un momento.",
+    agent_lost: "Aule se desconectó y la sesión se cortó; ya puedes empezar otra.",
     unknown: "Cuando quieras, empezamos otra.",
   },
 
