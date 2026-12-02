@@ -8,6 +8,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 
 import ts from "typescript";
 
@@ -35,7 +36,7 @@ const STATICS = { "Object.hasOwn": "15.4", "AbortSignal.timeout": "16", "AbortSi
 const FUNCTIONS = { structuredClone: "15.4", requestIdleCallback: "none" };
 // crypto.randomUUID (15.4) is called by LiveKit, out of reach: app.js gives
 // the page one before anything calls it, so any call is covered.
-const COVERED = { randomUUID: /if \(typeof crypto\.randomUUID !== "function"\) \{\s*crypto\.randomUUID = \(\) => \{/ };
+const COVERED = ["randomUUID"];
 
 const mentions = (node, name, file) => node.getText(file).includes(name);
 const within = (node, outer) => outer && node.pos >= outer.pos && node.end <= outer.end;
@@ -114,7 +115,24 @@ function breakers(name, text) {
 test("every script the page loads runs on Safari 15.0: no newer syntax, no unguarded newer call", () => {
   const found = [...Object.entries(sources), ...Object.entries(bundles)].flatMap(([name, text]) => breakers(name, text));
   assert.deepEqual(found, []);
-  for (const [name, fallback] of Object.entries(COVERED)) assert.match(sources["app.js"], fallback, `app.js gives ${name} its fallback`);
+});
+
+test("where the browser has no crypto.randomUUID, app.js gives it one that makes version 4 UUIDs", () => {
+  for (const name of COVERED) {
+    // The fallback as app.js writes it at its top, run against a crypto that lacks the call.
+    const app = sources["app.js"];
+    const start = app.indexOf(`\nif (typeof crypto.${name} !== "function") {`);
+    assert.notEqual(start, -1, `app.js gives ${name} its fallback`);
+    const fallback = app.slice(start, app.indexOf("\n}\n", start) + 3);
+    const crypto = { getRandomValues: (bytes) => bytes.map((_, i) => (i * 37 + 11) % 256) };
+    runInNewContext(fallback, { crypto, Uint8Array, Array });
+    const made = crypto[name]();
+    assert.match(made, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    // And a browser that has its own keeps it.
+    const own = { [name]: () => "own", getRandomValues: crypto.getRandomValues };
+    runInNewContext(fallback, { crypto: own, Uint8Array, Array });
+    assert.equal(own[name](), "own");
+  }
 });
 
 test("the check finds what would break Safari 15.0, and lets a guarded call through", () => {

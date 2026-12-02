@@ -193,6 +193,8 @@ pnpm --filter @aule/playground test
 node --env-file=../../.env src/server.ts
 ```
 
+**How the tests are written.** A test runs the code and checks what it does: import the module, or, for the page's scripts that export nothing, take the functions by name with `test/support/page-code.mjs` and run them with `node:vm` against stand-ins for the DOM, the room and `fetch` (`lobby-entry.test.mjs`, `camera-aim.test.mjs`, `tutor-gone.test.mjs`). Do not assert the source's wording: no regular expression over a function's body, no count of how often a string appears, no order of statements. A refactor that keeps the behaviour must keep the tests green. A check over the source text is allowed only for a privacy, safety or legal rule that running the code cannot show, such as nothing being logged, stored or sent, the microphone's meter never reaching the speakers, the camera turning on only when the child asks, consent boxes starting unticked, or a Figma citation that `figma.test.mjs` exists to check; it matches the one token that carries the rule, and says so in a `// Source check kept:` comment. Markup and style sheets are the page's data and may be checked as such.
+
 ## Testing as on the device
 
 - **Device screen** («Modo tinta», a switch under the session's stage, shown only to Aule's team and off until selected) shows the drawing as the device's panel would: the panel's frame, snapped to black, white and one grey, with a flash on every redraw, and the exercise in hand drawn as well as written. It does not imitate ghosting. Families never see it (FIGMA.md D32).

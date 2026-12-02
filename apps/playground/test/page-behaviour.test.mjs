@@ -1,0 +1,819 @@
+// What the page does, run: its own functions and handlers, taken from its
+// scripts by name and run with node:vm against stand-ins for the document, the
+// room and the platform (support/page-code.mjs). These hold rules that
+// page.test.mjs once held by matching the code's wording.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+import { functionSource, functionsSource, numberConstant, pageScript } from "./support/page-code.mjs";
+import { VOICE, WINDOW_MS, heard, words } from "../public/first-steps.js";
+import { endedMessage, languageOf, recoveryMessage } from "../public/session-messages.js";
+import { t } from "../public/i18n.js";
+import es from "../public/words/es.js";
+
+const app = await pageScript("app.js");
+const home = await pageScript("home.js");
+const signin = await pageScript("signin.js");
+const html = await pageScript("index.html");
+
+/** A top-level `const NAME = …;` of a script, as written there. */
+function declaration(text, name) {
+  const found = text.match(new RegExp(`\\n(const ${name} = [^]*?;)\\n`))?.[1];
+  assert.ok(found, `const ${name}`);
+  return found;
+}
+
+/** A top-level `export function name(…)` of a module, without the export, so it runs as a script. */
+function exported(text, name) {
+  const found = text.match(new RegExp(`\\nexport ((?:async )?function ${name}\\([^]*?\\n\\})`))?.[1];
+  assert.ok(found, `export function ${name}`);
+  return found;
+}
+
+/** A top-level statement of a script that starts with `opening`, to the end of the first line that closes a brace at column 0. */
+function statement(text, opening) {
+  const at = text.indexOf(`\n${opening}`);
+  assert.notEqual(at, -1, opening);
+  const close = text.indexOf("\n}", at + 1);
+  assert.notEqual(close, -1, opening);
+  const end = text.indexOf("\n", close + 1);
+  return text.slice(at + 1, end === -1 ? text.length : end);
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Elements by id, made as they are asked for, that remember what was done to them. */
+function elements(document = { activeElement: null }) {
+  const made = new Map();
+  const $ = (id) => {
+    if (!made.has(id)) {
+      const attributes = new Map();
+      made.set(id, {
+        id,
+        hidden: false,
+        disabled: false,
+        textContent: "",
+        value: "",
+        lang: "",
+        dataset: {},
+        listeners: {},
+        cleared: 0,
+        log: [],
+        replaceChildren() {
+          this.cleared += 1;
+        },
+        setAttribute: (name, value) => attributes.set(name, String(value)),
+        removeAttribute: (name) => attributes.delete(name),
+        getAttribute: (name) => attributes.get(name) ?? null,
+        addEventListener(type, handler) {
+          this.listeners[type] = handler;
+        },
+        blur() {
+          this.log.push("blur");
+          if (document.activeElement === this) document.activeElement = null;
+        },
+        focus() {
+          this.log.push("focus");
+          document.activeElement = this;
+        },
+      });
+    }
+    return made.get(id);
+  };
+  return $;
+}
+
+// --- Starting and carrying on a session from A05 -----------------------------------------------
+
+/** startSession and resumeSession with a platform the test answers; `events` is what they did, in order. */
+function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: { session_id: "s1", token: "fixture" } }, closing } = {}) {
+  const events = [];
+  const $ = elements();
+  const state = {
+    $, events, recoverable, room: null, following: false, lines: new Set(["a line"]),
+    sessionAction: async (action, body) => {
+      events.push(`${action} ${body.session_id}`);
+      return state.resumed ?? {};
+    },
+    showMessage: (text, tone) => events.push(`message ${tone}: ${text}`),
+    sessionLanguage: () => "es",
+    showRecoverable: (shown) => {
+      state.recoverable = shown;
+      events.push(`recoverable ${shown}`);
+    },
+    purposeAsked: () => purpose,
+    go: (screen) => events.push(`go ${screen}`),
+    write: (element, text) => {
+      element.textContent = text;
+    },
+    recoveryText: (key, language = "es") => recoveryMessage(key, language),
+    CLOSING_NOTE_MS: 1, setTimeout, clearTimeout,
+    closing: closing ?? (async () => events.push("closed")),
+    fetch: async (url) => {
+      events.push(`fetch ${url}`);
+      return { ok: answer.ok, json: async () => answer.body };
+    },
+    browserNote: () => "test",
+    sessionRequest: () => ({ student_id: "student", language: "es" }),
+    startError: () => undefined,
+    t,
+    stopPreview: () => events.push("stopPreview"),
+    join: async (session, signal, options) => events.push(`join ${options?.resumed ? "resumed" : "new"}`),
+    joinFailed: (line) => events.push(`joinFailed ${line}`),
+    navigator: { onLine: true },
+    tellEnded: (title) => events.push(`ended ${title}`),
+    endedMessage,
+    endedOptions: () => ({}),
+  };
+  const actions = runInNewContext(`${functionsSource(app, ["startSession", "resumeSession"])}\n({ startSession, resumeSession })`, state);
+  return { state, events, $, ...actions };
+}
+
+test("a session started from an A05 reached past A04 is asked what it is for on A04 before api/session is (D22)", async () => {
+  // After a reload, a student whose session is still open comes to A05 past A04: starting another
+  // closes that one, then A04 asks what the new one is for, in A05's place.
+  const { events, startSession } = lobby({ purpose: false, recoverable: { session_id: "open" } });
+  await startSession(new AbortController().signal);
+  assert.deepEqual(events, ["end open", "recoverable null", "go a04"]);
+  // Asked already, the session is asked for, once the attempt still closing has closed.
+  const asked = lobby();
+  await asked.startSession(new AbortController().signal);
+  assert.deepEqual(asked.events, ["closed", "fetch api/session", "stopPreview", "join new"]);
+});
+
+test("«Seguir con la sesión» carries the open session on with its own purpose: A04 is not asked again", async () => {
+  const { state, events, resumeSession } = lobby({ purpose: false, recoverable: { session_id: "open" } });
+  state.resumed = { token: "fixture" };
+  await resumeSession(new AbortController().signal);
+  assert.deepEqual(events, ["resume open", "stopPreview", "join resumed"]);
+  // One that ended meanwhile says so in the session's own language, when the platform says one.
+  const ended = lobby({ recoverable: { session_id: "open" } });
+  ended.state.resumed = { end_reason: "child_ended", language: "en" };
+  await ended.resumeSession(new AbortController().signal);
+  assert.deepEqual(ended.events, ["resume open", "recoverable null", `ended ${recoveryMessage("ended", "en")}`, "go session-end"]);
+});
+
+test("a close that takes a moment is not a silent wait: A05's status line says «Un momento…» until it is done", async () => {
+  let said;
+  const closing = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    said = page.$("recovery-note").textContent;
+  };
+  const page = lobby({ closing });
+  await page.startSession(new AbortController().signal);
+  assert.equal(said, recoveryMessage("checking_title", "es"));
+  assert.equal(page.$("recovery-note").textContent, "", "and the line is emptied once it has closed");
+  assert.ok(page.events.includes("fetch api/session"));
+});
+
+test("a full service is said on the lobby, which stays as it is: the preview is kept and no room is joined", async () => {
+  const { events, startSession } = lobby({ answer: { ok: false, body: { error: "service_full" } } });
+  await startSession(new AbortController().signal);
+  assert.deepEqual(events, ["closed", "fetch api/session", `message error: ${recoveryMessage("service_full", "es")}`]);
+});
+
+test("a plan's limit is said in the plan's own words, and a reason the page does not know says nothing of its own", () => {
+  const { startError } = runInNewContext(
+    `${declaration(app, "PLAN_LIMITS")}\n${declaration(app, "ERRORS")}\n${functionSource(app, "startError")}\n({ startError })`,
+    { t },
+  );
+  const reasons = Object.keys(es.plan).filter((key) => key.startsWith("limit_")).map((key) => key.slice("limit_".length));
+  assert.ok(reasons.includes("free_day_used") && reasons.includes("trial_over"));
+  for (const reason of reasons) assert.equal(startError({ error: "plan_limit", reason }), es.plan[`limit_${reason}`], reason);
+  assert.equal(startError({ error: "plan_limit", reason: "something_new" }), undefined);
+  assert.equal(startError({ error: "not_signed_in" }), es.common.session_closed);
+  assert.equal(startError({ error: "something_new" }), undefined);
+});
+
+test("A05's web-only state is named again to a screen reader: the open session is drawn, then the title takes the focus again", async () => {
+  const document = { activeElement: null };
+  const $ = elements(document);
+  const order = [];
+  const closed = Promise.withResolvers();
+  const answer = { available: true, student_id: "student", session_id: "open" };
+  const state = {
+    $, document, recoverable: null, room: null, joiningLobby: false, lobbyShown: 1,
+    current: () => "a05",
+    sessionRequest: () => ({ student_id: "student" }),
+    showRecoverable: (shown) => order.push(shown ? "shown" : "none"),
+    lobbyEntry: { settled: Promise.resolve() },
+    closing: () => closed.promise,
+    fetch: async (url) => {
+      order.push(`fetch ${url}`);
+      return { ok: true, json: async () => answer };
+    },
+    write() {}, recoveryText: (key) => recoveryMessage(key, "es"),
+  };
+  const { offerRecovery } = runInNewContext(`${functionSource(app, "offerRecovery")}\n({ offerRecovery })`, state);
+  $("a05-title").focus();
+  $("a05-title").log.length = 0;
+  const offered = offerRecovery();
+  await tick();
+  // An attempt Aule did not arrive at is not offered to carry on while it closes.
+  assert.deepEqual(order, ["none"]);
+  closed.resolve();
+  await offered;
+  assert.deepEqual(order, ["none", "fetch api/session/recovery", "shown"]);
+  assert.deepEqual($("a05-title").log, ["blur", "focus"]);
+});
+
+// --- The microphone check on A05 ------------------------------------------------------------
+
+test("the sound test plays the chime Aule joins with, and the chime cannot pass the check for the child", () => {
+  const $ = elements();
+  const clock = { now: 0 };
+  const played = [];
+  const state = {
+    $, check: { quietUntil: 0, levels: [], heard: false, voiceAt: null },
+    wanted: { mic: true }, faceSpeaksUntil: 0, FACE_SPEAKS_MS: 1200,
+    HELLO_MS: numberConstant(app, "HELLO_MS"), AFTER_CHIME_MS: numberConstant(app, "AFTER_CHIME_MS"),
+    WINDOW_MS, VOICE, heard,
+    readySounds() {}, play: (sound) => played.push(sound), hello: "hello",
+    performance: { now: () => clock.now },
+    writeWords() {}, showCheck() {}, setTimeout: () => 0, current: () => "a05",
+  };
+  const { onLobbyLevel } = runInNewContext(
+    `${statement(app, '$("sound-test").addEventListener("click"')}\n${functionSource(app, "onLobbyLevel")}\n({ onLobbyLevel })`,
+    state,
+  );
+  $("sound-test").listeners.click();
+  assert.deepEqual(played, ["hello"]);
+  const quiet = state.check.quietUntil;
+  assert.ok(quiet >= state.HELLO_MS, "nothing counts while the chime plays");
+  // The chime, as loud as a voice, all the while it plays: the check does not hear the child.
+  for (clock.now = 0; clock.now < quiet; clock.now += 20) onLobbyLevel(1, clock.now);
+  assert.equal(state.check.heard, false);
+  // The child's own voice afterwards does pass it.
+  for (const end = clock.now + 600; clock.now < end; clock.now += 20) onLobbyLevel(1, clock.now);
+  assert.equal(state.check.heard, true);
+  // And with the microphone off nothing is heard at all.
+  state.check = { quietUntil: 0, levels: [], heard: false, voiceAt: null };
+  state.wanted.mic = false;
+  for (let now = 0; now < 1000; now += 20) onLobbyLevel(1, now);
+  assert.equal(state.check.heard, false);
+});
+
+test("a microphone A05 cannot use is never drawn as on, and its button cannot be pressed (Pendiente 260:716)", () => {
+  const rounds = new Map();
+  const state = {
+    $: elements(), preview: null, lobbyCamera: null, wanted: { mic: true, cam: false },
+    mediaReady: false, joiningLobby: false, micTrouble: null,
+    setRound: (button, on) => rounds.set(button.id, on),
+    writeWords: (element, key) => {
+      element.textContent = key;
+    },
+    showLobbyActions() {},
+  };
+  const { showPreview } = runInNewContext(`${functionSource(app, "showPreview")}\n({ showPreview })`, state);
+  const cases = [
+    // [trouble, ready, drawn on, can be pressed]
+    ["mic_blocked", false, false, false],
+    [null, false, false, false],
+    [null, true, true, true],
+  ];
+  for (const [trouble, ready, on, pressable] of cases) {
+    Object.assign(state, { micTrouble: trouble, mediaReady: ready });
+    state.$("lobby-mic-text").textContent = "";
+    showPreview();
+    assert.equal(rounds.get("lobby-mic"), on, `${trouble} ${ready}`);
+    assert.equal(state.$("lobby-mic").disabled, !pressable, `${trouble} ${ready}`);
+    assert.equal(state.$("lobby-mic-text").textContent, trouble ? "mic_unavailable" : "", "the sentence says it cannot be used");
+  }
+});
+
+// --- The session's lines ------------------------------------------------------------------
+
+/** setTutorState with the session's turns as the test sets them; `writes` counts what was written. */
+function tutorLine() {
+  const state = {
+    $: elements(), writes: 0, nextTutorQuestion() {},
+    wanted: { mic: true }, manualTurns: true, talking: false, closingTurn: false,
+    sessionLanguage: () => "es", words, voiceAt: -Infinity, voiceSounds: false,
+    write: (element, text, language) => {
+      state.writes += 1;
+      element.textContent = text;
+      element.lang = language;
+    },
+  };
+  const { setTutorState } = runInNewContext(
+    `${declaration(app, "STATE_KEYS")}\n${declaration(app, "MASCOT_STATE")}\n${functionSource(app, "setTutorState")}\n({ setTutorState })`,
+    state,
+  );
+  return { state, setTutorState, line: state.$("tutor-state") };
+}
+
+test("the line under Aule's face says «Tu turno» only once Aule has the child's turn, and says a status once", () => {
+  const yourTurn = words("state_your_turn", "es");
+  const listening = words("state_listening", "es");
+  assert.notEqual(yourTurn, listening);
+  const { state, setTutorState, line } = tutorLine();
+  setTutorState("listening");
+  assert.equal(line.textContent, yourTurn);
+  // Held, in the tail after letting go, and while end_turn is on its way: not yet the child's turn again.
+  for (const [name, value] of [["talking", true], ["closingTurn", true]]) {
+    state[name] = value;
+    setTutorState("listening");
+    assert.equal(line.textContent, listening, name);
+    state[name] = false;
+  }
+  // With an open microphone it is always «Te escucho»; with none, Aule reads what is typed.
+  state.manualTurns = false;
+  setTutorState("listening");
+  assert.equal(line.textContent, listening);
+  state.wanted.mic = false;
+  setTutorState("listening");
+  assert.equal(line.textContent, words("state_ready_to_read", "es"));
+  // A status that stays is not said again.
+  const before = state.writes;
+  setTutorState("listening");
+  assert.equal(state.writes, before);
+  // Under the sad face of an Aule that did not arrive the line says nothing, and is not live.
+  setTutorState("missing");
+  assert.equal(line.textContent, "");
+  assert.equal(line.getAttribute("aria-live"), "off");
+  assert.equal(state.$("mascot").getAttribute("state"), "sad");
+});
+
+test("the stage shows the camera while it is on, else a drawing, else Aule's face (D30)", () => {
+  let interrupted = 0;
+  const state = { $: elements(), progressiveBoard: { interrupt: () => (interrupted += 1) } };
+  const { showStage } = runInNewContext(`${functionSource(app, "showStage")}\n({ showStage })`, state);
+  const stage = state.$("stage");
+  stage.dataset.shows = "face";
+  for (const [camera, board, shows] of [[false, false, "face"], [false, true, "drawing"], [true, true, "camera"], [true, false, "camera"], [false, true, "drawing"]]) {
+    state.$("camera-view").hidden = !camera;
+    state.$("board").hidden = !board;
+    showStage();
+    assert.equal(stage.dataset.shows, shows, `${camera} ${board}`);
+  }
+  // The camera coming and going interrupts a drawing being told, once each way.
+  assert.equal(interrupted, 2);
+});
+
+test("when Aule does not arrive the title says so, «Intentar otra vez» shows, and Aule arriving brings the session's words back", () => {
+  const document = { activeElement: null };
+  const $ = elements(document);
+  const states = [];
+  const state = {
+    $, document, room: {}, tutorCame: false, tutorLate: false, firstSession: false,
+    setTutorState: (tile) => states.push(tile),
+    write: (element, text) => {
+      element.textContent = text;
+    },
+    writeWords: (element, key) => {
+      element.textContent = words(key, "es");
+    },
+    recoveryText: (key) => recoveryMessage(key, "es"),
+    hideKeepingFocus: (button) => {
+      button.hidden = true;
+    },
+    showCamera() {},
+  };
+  const { tutorMissing, tutorArrived } = runInNewContext(
+    `${functionsSource(app, ["tutorMissing", "showIntro", "tutorArrived"])}\n({ tutorMissing, tutorArrived })`,
+    state,
+  );
+  const title = $("session-title");
+  $("retry-session").hidden = true;
+  $("clock").hidden = true;
+  title.focus();
+  title.log.length = 0;
+  tutorMissing();
+  assert.deepEqual(states, ["missing"]);
+  assert.equal(title.textContent, recoveryMessage("missing_title", "es"));
+  assert.equal($("session-intro").textContent, recoveryMessage("tutor_missing", "es"));
+  assert.equal($("session-parent").textContent, "");
+  assert.equal($("retry-session").hidden, false);
+  assert.deepEqual(title.log, ["blur", "focus"], "a screen reader on the title hears the new one");
+  tutorArrived();
+  assert.equal(state.tutorLate, false);
+  assert.equal($("clock").hidden, false);
+  assert.equal($("retry-session").hidden, true);
+  assert.equal(title.textContent, recoveryMessage("started", "es"));
+  // Once Aule is in, nothing says it did not arrive.
+  tutorMissing();
+  assert.deepEqual(states, ["missing"]);
+  // On a first run A16's words, and the line for the parent, come with Aule; never with the sad face.
+  Object.assign(state, { tutorCame: false, firstSession: true });
+  tutorMissing();
+  assert.equal($("session-parent").textContent, "");
+  tutorArrived();
+  assert.equal(title.textContent, words("intro_title", "es"));
+  assert.equal($("session-parent").textContent, words("intro_parent", "es"));
+});
+
+test("a session Aule never came to ends saying so, and «Intentar otra vez» closes the attempt quietly and goes back to A05", () => {
+  const said = [];
+  const asked = [];
+  const state = {
+    $: elements(), sessionId: null, tutorCame: false, room: null,
+    leave: (line) => said.push(line),
+    endedMessage, sessionRequest: () => ({ language: "es" }),
+    recoveryText: (key) => recoveryMessage(key, "es"),
+    sessionAction: async (action, body) => asked.push(`${action} ${body.session_id}`),
+    tellEnded() {},
+    teardown: (options) => {
+      asked.push(`teardown quiet=${options?.quiet === true}`);
+      return true;
+    },
+    back: () => asked.push("back"),
+    ending: null,
+  };
+  const { finishSession } = runInNewContext(
+    `${functionSource(app, "finishSession")}\n${statement(app, '$("retry-session").addEventListener("click"')}\n({ finishSession })`,
+    state,
+  );
+  finishSession();
+  state.tutorCame = true;
+  finishSession();
+  assert.deepEqual(said, [recoveryMessage("no_tutor", "es"), endedMessage("child_ended", "es")]);
+  // The retry: no goodbye for an attempt Aule never came to, and the platform is asked to close it.
+  Object.assign(state, { tutorCame: false, sessionId: "attempt" });
+  state.$("retry-session").listeners.click();
+  assert.deepEqual(asked, ["teardown quiet=true", "end attempt", "back"]);
+  assert.ok(state.ending, "a new session waits for that close");
+  // Once Aule is in, the button does nothing.
+  asked.length = 0;
+  state.tutorCame = true;
+  state.$("retry-session").listeners.click();
+  assert.deepEqual(asked, []);
+});
+
+test("the coach above the talk button speaks only with held turns, a tutor ready, a microphone on and the camera's line quiet", () => {
+  const main = { coached: null };
+  const state = {
+    $: elements(), manualTurns: true, tutorReady: true, wanted: { mic: true }, aiming: false,
+    coachHint: null, coaching: true, words, sessionLanguage: () => "es",
+    write: (element, text) => {
+      element.textContent = text;
+    },
+    document: { querySelector: () => ({ classList: { toggle: (name, on) => (main.coached = on) } }) },
+  };
+  const { showCoach } = runInNewContext(`${functionSource(app, "showCoach")}\n({ showCoach })`, state);
+  const coach = words("coach", "es");
+  assert.notEqual(coach, "");
+  showCoach();
+  assert.equal(state.$("talk-coach").textContent, coach);
+  assert.equal(main.coached, true);
+  for (const [name, quiet] of [["manualTurns", false], ["tutorReady", false], ["aiming", true]]) {
+    state[name] = quiet;
+    showCoach();
+    assert.equal(state.$("talk-coach").textContent, "", name);
+    state[name] = !quiet;
+  }
+  state.wanted.mic = false;
+  showCoach();
+  assert.equal(state.$("talk-coach").textContent, "", "microphone off");
+  state.wanted.mic = true;
+  // While the camera's line says the camera went off, the coach waits: its shelf would cover it.
+  state.$("camera-aim").textContent = "La cámara se apagó.";
+  showCoach();
+  assert.equal(state.$("talk-coach").textContent, "");
+  assert.equal(main.coached, false);
+});
+
+test("Space holds to talk on the talk button and on the camera's buttons, and never presses them", () => {
+  // A child who talks with Space presses it wherever the focus is: on «Mostrar mi tarea», «Listo»
+  // or «Cancelar» it would open the camera or send a picture (the review of 24 Nov). Enter still
+  // presses them; Space on any other control (and in a field) is that control's.
+  const listeners = {};
+  const turns = { started: 0, stopped: 0 };
+  const state = {
+    document: { addEventListener: (type, handler) => (listeners[type] = handler) },
+    manualTurns: true, talking: false, current: () => "session",
+    startTalking: () => (turns.started += 1),
+    stopTalking: () => (turns.stopped += 1),
+  };
+  const { typing } = runInNewContext(
+    [
+      declaration(app, "SPACE_TALKS"),
+      declaration(app, "typing"),
+      declaration(app, "spaceTalks"),
+      statement(app, 'document.addEventListener("keydown"'),
+      statement(app, 'document.addEventListener("keyup"'),
+      "({ typing })",
+    ].join("\n"),
+    state,
+  );
+  for (const id of ["talk", "cam", "cam-send", "cam-cancel"]) assert.equal(typing({ tagName: "BUTTON", id }), false, id);
+  for (const [tagName, id] of [["BUTTON", "end"], ["BUTTON", "device"], ["BUTTON", "answer-send"], ["INPUT", "typed"], ["TEXTAREA", "explanation-text"], ["SELECT", ""]]) {
+    assert.equal(typing({ tagName, id }), true, `${tagName}#${id}`);
+  }
+  assert.equal(typing({ tagName: "P", id: "camera-aim" }), false);
+  // On an answer to tap, or «Listo» under several, Space talks too (D44).
+  assert.equal(typing({ tagName: "BUTTON", id: "", closest: (selector) => (selector === ".choices" ? {} : null) }), false);
+  assert.equal(typing({ tagName: "BUTTON", id: "end", closest: () => null }), true);
+
+  const key = (id, tagName = "BUTTON", repeat = false) => ({
+    code: "Space", repeat, target: { tagName, id }, prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    },
+  });
+  // Held on «Listo», the key repeats: every keydown is stopped (no scroll, no press), the turn starts once,
+  // and its keyup is stopped too, so the button is never clicked.
+  const first = key("cam-send");
+  listeners.keydown(first);
+  const again = key("cam-send", "BUTTON", true);
+  listeners.keydown(again);
+  assert.ok(first.prevented && again.prevented);
+  assert.equal(turns.started, 1);
+  state.talking = true;
+  const up = key("cam-send");
+  listeners.keyup(up);
+  assert.ok(up.prevented);
+  assert.equal(turns.stopped, 1);
+  // Space on «Terminar», in a field, before the session or with an open microphone is left alone.
+  state.talking = false;
+  for (const [event, setup] of [[key("end"), {}], [key("typed", "INPUT"), {}], [key("talk"), { current: () => "a05" }], [key("talk"), { manualTurns: false }]]) {
+    const saved = { current: state.current, manualTurns: state.manualTurns };
+    Object.assign(state, setup);
+    listeners.keydown(event);
+    assert.equal(event.prevented, false, event.target.id);
+    Object.assign(state, saved);
+  }
+  assert.equal(turns.started, 1);
+});
+
+test("where the session scrolls, a new exercise comes into sight unless the student is writing, and the conversation follows until the student goes up", () => {
+  const $ = elements();
+  const clock = { now: 0 };
+  const boxes = [{ scrollTop: 300 }, { scrollTop: 120 }];
+  const state = {
+    $, following: true, wentUpAt: -Infinity, touchedAt: 0, holdingBar: false,
+    performance: { now: () => clock.now },
+    window: { addEventListener() {} },
+    document: { activeElement: null, querySelectorAll: () => boxes },
+    choicesNow: null, frames: [],
+    requestAnimationFrame: (frame) => state.frames.push(frame),
+  };
+  runInNewContext(
+    [
+      declaration(app, "writing"),
+      functionSource(app, "showFromTheTop"),
+      functionSource(app, "showChoices"),
+      declaration(app, "WENT_UP_MS"),
+      declaration(app, "UP_KEYS"),
+      statement(app, "const wentUp = "),
+      ...["wheel", "touchstart", "touchmove", "keydown", "pointerdown", "scroll"].map((type) => statement(app, `$("transcript").addEventListener("${type}"`)),
+    ].join("\n"),
+    state,
+  );
+  // Answers to tap come into sight once the conversation is at its end, not while the student writes,
+  // and only those that can still be tapped when the frame comes.
+  const shown = [];
+  const offer = (open = true) => ({ open, item: { scrollIntoView: () => shown.push(offer) } });
+  const frames = () => state.frames.splice(0).forEach((frame) => frame());
+  state.document.activeElement = { tagName: "INPUT", value: "3/4" };
+  state.choicesNow = offer();
+  state.showChoices();
+  frames();
+  assert.equal(shown.length, 0, "not while the student is writing");
+  state.document.activeElement = null;
+  state.following = false;
+  state.showChoices();
+  frames();
+  assert.equal(shown.length, 0, "not while the student reads something earlier");
+  state.following = true;
+  state.showChoices();
+  state.choicesNow = offer();
+  frames();
+  assert.equal(shown.length, 0, "not answers that another offer replaced before the frame");
+  state.showChoices();
+  frames();
+  assert.equal(shown.length, 1);
+  state.choicesNow = offer(false);
+  state.showChoices();
+  frames();
+  assert.equal(shown.length, 1, "not answers already closed");
+  // A new exercise: what scrolls goes back to its top, never while a box has words half written in it.
+  state.document.activeElement = { tagName: "TEXTAREA", value: "porque 3/4" };
+  state.showFromTheTop();
+  assert.deepEqual(boxes.map((box) => box.scrollTop), [300, 120]);
+  state.document.activeElement = { tagName: "TEXTAREA", value: "" };
+  state.showFromTheTop();
+  assert.deepEqual(boxes.map((box) => box.scrollTop), [0, 0]);
+
+  const list = $("transcript");
+  const on = list.listeners;
+  const scrollTo = (fromEnd) => {
+    Object.assign(list, { scrollHeight: 1000, clientHeight: 200, scrollTop: 800 - fromEnd });
+    on.scroll();
+  };
+  // Words that arrive leave the list short of its end: that is no reason to stop following.
+  scrollTo(300);
+  assert.equal(state.following, true);
+  assert.equal($("chat-latest").hidden, true);
+  // Each way of going up stops it, for a moment; back at the end it follows again.
+  const ways = [
+    () => on.wheel({ deltaY: -40 }),
+    () => on.keydown({ key: "PageUp" }),
+    () => {
+      on.touchstart({ touches: [{ clientY: 100 }] });
+      on.touchmove({ touches: [{ clientY: 120 }] });
+    },
+    () => on.pointerdown({ target: list, currentTarget: list }),
+  ];
+  for (const goUp of ways) {
+    clock.now += 5000;
+    goUp();
+    scrollTo(300);
+    assert.equal(state.following, false);
+    assert.equal($("chat-latest").hidden, false);
+    state.holdingBar = false;
+    scrollTo(10);
+    assert.equal(state.following, true);
+  }
+  // A tap on a line or a button in the list is not its scroll bar, and a wheel turned down is not going up.
+  clock.now += 5000;
+  on.pointerdown({ target: {}, currentTarget: list });
+  on.wheel({ deltaY: 40 });
+  scrollTo(300);
+  assert.equal(state.following, true);
+});
+
+test("words of session-messages.js and first-steps.js are marked with the language they are in where they are written (WCAG 3.1.2)", () => {
+  const $ = elements();
+  const message = {
+    hidden: true, textContent: "", dataset: {},
+    replaceChildren(child) {
+      this.child = child;
+    },
+  };
+  const state = {
+    $, message, ended: null, sessionLanguage: () => "es", languageOf, words,
+    recoveryText: (key, language = "es") => recoveryMessage(key, language),
+    document: { createElement: (tag) => ({ tag, textContent: "", lang: "" }) },
+  };
+  const { write, showMessage, tellEnded } = runInNewContext(
+    `${functionsSource(app, ["write", "writeWords", "showMessage", "tellEnded"])}\n({ write, showMessage, tellEnded })`,
+    state,
+  );
+  write($("ended-title"), "Session over", "en");
+  assert.equal($("ended-title").lang, languageOf("en"));
+  write($("ended-title"), "Terminó");
+  assert.equal($("ended-title").lang, languageOf("es"), "the session's language when none is said");
+  // The end screen's title, line and button in one language: the platform's for the session.
+  tellEnded("Session over", "You ended it.", { language: "en", resumable: true });
+  for (const id of ["ended-title", "ended-text", "ended-resume"]) assert.equal($(id).lang, languageOf("en"), id);
+  assert.equal($("ended-resume").textContent, recoveryMessage("resume", "en"));
+  // On the shared message line, in a span of their own; the adult's line under a camera's problem goes with it.
+  $("session-help").textContent = "Pide ayuda a un adulto.";
+  showMessage("Aule is full right now.", "error", "en");
+  assert.equal(message.child.textContent, "Aule is full right now.");
+  assert.equal(message.child.lang, languageOf("en"));
+  assert.equal(message.hidden, false);
+  assert.equal($("session-help").textContent, "");
+  showMessage("");
+  assert.equal(message.hidden, true);
+});
+
+test("A05's status line is never hidden, only empty, so a screen reader hears the open session as it is drawn", () => {
+  const $ = elements();
+  const state = {
+    $, recoverable: null, readdress() {},
+    write: (element, text) => {
+      element.textContent = text;
+    },
+    writeWords: (element, key) => {
+      element.textContent = words(key, "es");
+    },
+    recoveryText: (key) => recoveryMessage(key, "es"),
+  };
+  const { showRecoverable } = runInNewContext(`${functionSource(app, "showRecoverable")}\n({ showRecoverable })`, state);
+  showRecoverable({ session_id: "open" });
+  assert.equal($("recovery-note").textContent, recoveryMessage("available", "es"));
+  assert.equal($("recovery-note").hidden, false);
+  assert.deepEqual([$("join").hidden, $("resume").hidden, $("restart").hidden], [true, false, false]);
+  showRecoverable(null);
+  assert.equal($("recovery-note").textContent, "");
+  assert.equal($("recovery-note").hidden, false);
+  assert.equal(state.recoverable, null);
+  assert.deepEqual([$("join").hidden, $("resume").hidden, $("restart").hidden], [false, true, true]);
+});
+
+// --- Forgetting -------------------------------------------------------------------------------
+
+test("a session's words go with it: the conversation, the card and every field of the session are emptied", () => {
+  const $ = elements();
+  const state = {
+    $, boardFocus: { close() {} }, boardHistory: { reset() {} }, updateBoardPlayback() {}, clearBoardPrint() {},
+    boardQuestion: null, answeredChatOffer: {}, choicesNow: {}, choicesDrawn: "drawn", stepChoices: {},
+    lines: new Set(["a line"]), heldLines: ["held"],
+  };
+  // Every field the session has, from the page itself: one added later is held to this too.
+  const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
+  const fields = [...session.matchAll(/<(?:input|textarea)\b[^>]*\bid="([^"]+)"/g)].map(([, id]) => id);
+  assert.ok(fields.includes("typed") && fields.includes("upload-file"));
+  for (const id of fields) $(id).value = "words of the session";
+  $("board-width").min = "1";
+  for (const id of ["card-title", "card-statement", "card-help"]) $(id).textContent = "an exercise";
+  const { forgetWords } = runInNewContext(`${functionSource(app, "forgetWords")}\n({ forgetWords })`, state);
+  forgetWords();
+  for (const id of fields) assert.ok(["", $(id).min].includes($(id).value), `#${id} is emptied`);
+  for (const id of ["card-title", "card-statement", "card-help"]) assert.equal($(id).textContent, "", id);
+  for (const id of ["transcript", "route"]) assert.equal($(id).cleared, 1, id);
+  assert.equal(state.lines.size, 0);
+  // The emptied list is made in the script's own realm: compared by its length.
+  assert.equal(state.heldLines.length, 0);
+  assert.equal(state.choicesNow, null);
+});
+
+test("signing out forgets the session's words, and staying signed in does not", () => {
+  let listener;
+  let forgot = 0;
+  const state = { onAccount: (handler) => (listener = handler), forgetWords: () => (forgot += 1), ended: {}, recoverable: {} };
+  runInNewContext(statement(app, "onAccount((account) =>"), state);
+  listener({ signed_in: true });
+  assert.equal(forgot, 0);
+  listener({ signed_in: false });
+  assert.equal(forgot, 1);
+  assert.equal(state.recoverable, null, "and the session A05 offered to carry on");
+});
+
+// --- The family's home ------------------------------------------------------------------------
+
+test("the home reads the family's account again each time it shows: a closed sign-in goes to the entry, a failed read keeps what is drawn", async () => {
+  const run = (latest, { screen = "home", drawn = { signed_in: true, name: "Ana", students: [] } } = {}) => {
+    const events = [];
+    let account = drawn;
+    const state = {
+      call: async () => {
+        if (latest instanceof Error) throw latest;
+        return latest;
+      },
+      current: () => screen,
+      getAccount: () => account,
+      setAccount: (next) => {
+        account = next;
+        events.push("set");
+      },
+      landing: () => "p01",
+      go: (to, options) => events.push(`go ${to} ${options.message}`),
+      sessionClosed: () => "closed",
+      drawHome: () => events.push("draw"),
+    };
+    const { readAgain } = runInNewContext(`${functionSource(home, "readAgain")}\n({ readAgain })`, state);
+    return readAgain().then((stays) => [stays, events]);
+  };
+  assert.deepEqual(await run(new Error("offline")), [true, []]);
+  assert.deepEqual(await run(new Error("offline"), { screen: "a04" }), [false, []]);
+  assert.deepEqual(await run({ signed_in: false }), [false, ["set", "go p01 closed"]]);
+  assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [] }), [true, ["set"]]);
+  assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [{ id: "s" }] }), [true, ["set", "draw"]]);
+  assert.deepEqual(await run({ signed_in: true }, { screen: "a02" }), [false, []]);
+});
+
+test("a tile on A04 («No lo sé» among them) is an answer, and a platform that keeps no subjects asks nothing (D22)", () => {
+  const state = { kind: undefined, subjectsKept: () => ["matematica"] };
+  const { purposeAsked } = runInNewContext(`${exported(home, "purposeAsked")}\n({ purposeAsked })`, state);
+  assert.equal(purposeAsked(), false);
+  for (const kind of ["homework", "unknown", null]) {
+    state.kind = kind;
+    assert.equal(purposeAsked(), true, String(kind));
+  }
+  state.kind = undefined;
+  state.subjectsKept = () => null;
+  assert.equal(purposeAsked(), true);
+});
+
+test("a first run is what a02 confirmed, or a trial that has not started", () => {
+  const state = { confirmed: false, getAccount: () => ({ plan: null }) };
+  const { firstRun } = runInNewContext(`${exported(home, "firstRun")}\n({ firstRun })`, state);
+  assert.equal(firstRun(), false);
+  state.getAccount = () => ({ plan: { plan: "trial" } });
+  assert.equal(firstRun(), true);
+  state.getAccount = () => ({ plan: { plan: "trial", ends_at: "2026-12-08T00:00:00Z" } });
+  assert.equal(firstRun(), false);
+  state.confirmed = true;
+  assert.equal(firstRun(), true);
+});
+
+// --- The entry ------------------------------------------------------------------------------
+
+test("a control reached by Tab is scrolled clear of the cookie notice: the room it takes is measured, its inset included", () => {
+  const clear = numberConstant(signin, "NOTICE_CLEAR_PX");
+  assert.ok(clear >= 5 && clear < 24, "clear of a 3 px ring 2 px out, and under the footer's 24 px");
+  const set = [];
+  const notice = { hidden: false, offsetHeight: 50, getBoundingClientRect: () => ({ height: 50.4 }) };
+  const state = {
+    $: () => notice, NOTICE_CLEAR_PX: clear,
+    getComputedStyle: () => ({ bottom: "16px" }),
+    document: { documentElement: { style: { setProperty: (name, value) => set.push([name, value]) } } },
+  };
+  const { noticeRoom } = runInNewContext(`${functionSource(signin, "noticeRoom")}\n({ noticeRoom })`, state);
+  noticeRoom();
+  assert.deepEqual(set.pop(), ["--notice-room", `${66 + clear}px`]);
+  // The phone's bar sits on the edge: only its height.
+  state.getComputedStyle = () => ({ bottom: "0px" });
+  noticeRoom();
+  assert.deepEqual(set.pop(), ["--notice-room", `${50 + clear}px`]);
+  notice.hidden = true;
+  noticeRoom();
+  assert.deepEqual(set.pop(), ["--notice-room", "0px"]);
+  // Not drawn on a student's screen: the room kept for paper stays as it was.
+  Object.assign(notice, { hidden: false, offsetHeight: 0 });
+  noticeRoom();
+  assert.equal(set.length, 0);
+});

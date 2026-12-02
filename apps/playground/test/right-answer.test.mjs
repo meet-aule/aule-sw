@@ -156,19 +156,29 @@ test("a long session keeps telling new answers, and keeps only so many ids", asy
 /** A stand-in for the browser's audio: every oscillator that was started, with its pitch and when. */
 function audio(state = "running") {
   const started = [];
+  // Every level a note's gain rises or falls to: its loudest is the note's peak.
+  const levels = [];
   const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
   const node = () => ({ connect: (next) => next, frequency: param(), Q: param(), gain: param(), pan: param() });
   return {
     started,
+    levels,
     state,
     currentTime: 10,
     createBiquadFilter: node,
-    createGain: node,
+    createGain() {
+      const level = node();
+      level.gain.exponentialRampToValueAtTime = (value) => levels.push(value);
+      return level;
+    },
     createStereoPanner: node,
     createOscillator() {
-      const tone = { type: "", hz: 0, detune: param(), connect() {}, stop() {} };
+      const tone = { type: "", hz: 0, detune: param(), connect() {} };
       tone.frequency = { setValueAtTime: (hz) => (tone.hz = hz), exponentialRampToValueAtTime() {} };
-      tone.start = (at) => started.push({ wave: tone.type, hz: tone.hz, at });
+      tone.start = (at) => started.push((tone.played = { wave: tone.type, hz: tone.hz, at, until: at }));
+      tone.stop = (at) => {
+        if (tone.played) tone.played.until = at;
+      };
       return tone;
     },
   };
@@ -205,8 +215,8 @@ function page({ sounds = audio() } = {}) {
     ...session,
     sounds,
     /** The tutor says an answer was found right: a new one, or the one with `id` again. */
-    tell: (id = `right_${String((sent += 1)).padStart(12, "0")}`, identity = "tutor") =>
-      handlers[TOPIC]({ readAll: async () => JSON.stringify({ id }) }, { identity }),
+    tell: (id = `right_${String((sent += 1)).padStart(12, "0")}`, identity = "tutor", light = false) =>
+      handlers[TOPIC]({ readAll: async () => JSON.stringify(light ? { id, light } : { id }) }, { identity }),
     played: () => stage.dataset.rightSounds,
   };
 }
@@ -268,38 +278,78 @@ test("the sound is left out, never kept for later, where the session's sound can
 });
 
 test("the sound follows the tutor's message alone: never its words, a card that moved on or a replayed board step", () => {
-  // One caller, handed to the room's handler for the tutor's messages as the session joins.
-  assert.equal(app.match(/\bsoundRight\b/g).length, 2, "its definition and the handler it is given to");
-  assert.match(source("join"), /\n {2}hearRightAnswers\(connectedRoom, isTutor, soundRight\);\n/);
-  // The same check of who speaks as a drawing gets: the tutor of this room, by its identity.
-  assert.match(source("join"), /const isTutor = identity => room === connectedRoom &&\s*connectedRoom\.remoteParticipants\.get\(identity\)\?\.kind === ParticipantKind\.AGENT &&\s*\(!tutorIdentity \|\| identity === tutorIdentity\);/);
-  for (const name of ["onTranscription", "displayVisual", "onChoices", "showStep", "showCard", "presentCard", "renderBoardFrame", "updateBoardPlayback", "setTutorState", "watchTutor"]) {
-    assert.doesNotMatch(source(name), /soundRight|wellDone|rightAnswer/i, name);
-  }
-  // Its count goes with the session.
-  assert.match(source("teardown"), /delete \$\("stage"\)\.dataset\.rightSounds;/);
+  // Source check kept: a child hears praise only for an answer the platform checked (the tutor's
+  // message, through hearRightAnswers), never from words, a card or a board step; a caller that is
+  // not there cannot be run, so only the source shows there is none.
+  assert.equal((app.match(/\bsoundRight\b/g) ?? []).length, 2, "its definition and the handler it is given to");
+  assert.match(app, /hearRightAnswers\([^)]*\bsoundRight\)/);
 });
 
-test("a question that found the level, answered right, sounds smaller than a solved exercise", () => {
-  const soft = source("noted");
-  // Two of the same three notes, shorter, at half the level.
-  assert.match(soft, /\[A5, E6\]\.forEach\(\(hz, i\) =>\s*synth\(t \+ i \* 0\.07, hz, 0\.1, /);
-  assert.match(soft, /loud: 0\.06,/);
-  assert.match(source("soundRight"), /light \? play\(noted\) : play\(wellDone\)/);
+test("the tutor heard is the agent of this room, and only the session's own once it is known", () => {
+  const isTutorSource = source("join").match(/\n\s*const isTutor = [^;]*;/)?.[0];
+  assert.ok(isTutorSource, "join's isTutor");
+  const connectedRoom = { remoteParticipants: new Map([["agent-1", { kind: 4 }], ["agent-2", { kind: 4 }], ["child-7", { kind: 0 }]]) };
+  const state = { connectedRoom, room: connectedRoom, tutorIdentity: null, ParticipantKind: { AGENT: 4 } };
+  const isTutor = runInNewContext(`${isTutorSource}\nisTutor`, state);
+  assert.equal(isTutor("agent-1"), true);
+  assert.equal(isTutor("child-7"), false, "a person in the room is not the tutor");
+  assert.equal(isTutor("nobody"), false);
+  state.tutorIdentity = "agent-1";
+  assert.equal(isTutor("agent-1"), true);
+  assert.equal(isTutor("agent-2"), false, "another agent is not this session's tutor");
+  state.room = null;
+  assert.equal(isTutor("agent-1"), false, "a room the page left is heard no more");
 });
 
-test("the sound is the page's own synth, short and soft, and there is none for a wrong answer", () => {
-  const tune = source("wellDone");
-  // Three notes of the joining chime's own scale, through the same synth: no file, no other source.
-  assert.match(tune, /\[E5, A5, E6\]\.forEach\(\(hz, i\) =>\s*synth\(t \+ i \* 0\.08, hz, 0\.16, /);
-  assert.doesNotMatch(tune, /sweep|createBuffer|Audio\(|fetch/);
-  // The last note starts at 0.16 s and lasts 0.16 s.
-  const [gap, length] = [0.08, 0.16];
-  assert.ok(2 * gap + length < 0.5);
+test("the count of answers praised, and the meter on the tutor's voice, go with the session", () => {
+  const stage = { dataset: { rightSounds: "3" } };
+  const released = { voice: 0 };
+  const elements = new Map([["stage", stage]]);
+  const state = {
+    $: (id) => {
+      if (!elements.has(id)) elements.set(id, { hidden: false, disabled: false, dataset: {}, replaceChildren() {} });
+      return elements.get(id);
+    },
+    room: { disconnect() {} }, progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
+    play() {}, goodbye() {}, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0, clearInterval() {}, clearTimeout() {},
+    tutorGone: { stop() {} }, stopSteps() {}, stopTalkMeter() {}, stopCoach() {}, writeWords() {}, showTalk() {},
+    forgetVoice: () => (released.voice += 1), showStage() {}, forgetWords() {},
+    tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
+    aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
+    boardShows: null, lastExercise: null, sessionId: "s1",
+  };
+  assert.equal(runInNewContext(`${source("teardown")}\nteardown()`, state), true);
+  assert.equal(stage.dataset.rightSounds, undefined);
+  assert.equal(released.voice, 1, "the face's voice meter stops (face.test.mjs)");
+  assert.equal(state.room, null);
+});
+
+/** The span of what sounded, from the first note's start to the last one's end, in seconds. */
+const span = (tones) => Math.max(...tones.map((tone) => tone.until)) - Math.min(...tones.map((tone) => tone.at));
+
+test("a question that found the level, answered right, sounds smaller than a solved exercise", async () => {
+  const solved = page();
+  await solved.tell("right_000000000001");
+  const found = page();
+  await found.tell("right_000000000002", "tutor", true);
+  // Praised as any right answer, with fewer notes, shorter and softer.
+  assert.equal(found.played(), "1");
+  const pitches = (session) => new Set(session.sounds.started.map((tone) => tone.hz)).size;
+  assert.ok(pitches(found) > 0 && pitches(found) < pitches(solved));
+  assert.ok(span(found.sounds.started) < span(solved.sounds.started));
+  assert.ok(Math.max(...found.sounds.levels) < Math.max(...solved.sounds.levels));
+});
+
+test("the sound is the page's own synth, short and soft, and there is none for a wrong answer", async () => {
+  // Played through a stand-in that has oscillators and nothing else: a tune that needed a file, a
+  // buffer or a request would not sound at all.
+  const session = page();
+  await session.tell();
+  assert.equal(session.sounds.started.length, 6);
+  assert.ok(span(session.sounds.started) < 0.5, "under half a second");
   // Its level as it was measured, rendered through the page's own graph: about 6 dB under the
-  // joining chime at its peak. A louder one is measured again before it is written here.
-  assert.match(tune, /\{ wave: "triangle", loud: 0\.12, spread: 4, open: 5000, close: 1500, q: 1 \}/);
-  // One sound in all: the page has no tune for a wrong answer. play(tune) is play's own definition.
-  assert.deepEqual([...app.matchAll(/\bplay\((\w+)\)/g)].map(([, name]) => name).sort(), ["goodbye", "hello", "hello", "noted", "tune", "wellDone"]);
-  assert.doesNotMatch(app, /function (wrong|buzzer|tryAgain)\(/);
+  // joining chime at its peak. A louder one is measured again before this is raised.
+  assert.ok(Math.max(...session.sounds.levels) <= 0.12);
+  // A wrong answer has no sound: the tutor's message cannot say one ("there is no way to tell the
+  // page of a wrong answer", above), and soundRight is the page's only answer sound (above).
 });
