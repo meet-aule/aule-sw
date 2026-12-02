@@ -486,8 +486,7 @@ export default {
   },
 
   first: {
-    handoff_lead: "Now it's {name}'s turn.",
-    handoff_title: "Is this you?",
+    handoff_title: "Are you {name}?",
     handoff_yes: "Yes, it's me",
     handoff_no: "It's not me",
     back: "Back",

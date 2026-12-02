@@ -531,8 +531,7 @@ export default {
   // adult can fix has a line of its own, for them (*_help).
   first: {
     // a02: a line for the parent, then A02's question, its two tiles and the way back.
-    handoff_lead: "Ahora le toca a {name}.",
-    handoff_title: "¿Eres tú?",
+    handoff_title: "¿Eres {name}?",
     handoff_yes: "Sí, soy yo",
     handoff_no: "No soy yo",
     back: "Volver",

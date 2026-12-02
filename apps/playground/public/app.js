@@ -1625,6 +1625,7 @@ async function startTalking() {
   // microphone has gone on and off, while the tutor still hears (2026-12-01, an
   // iPad). Every press of the button is a tap, where audio may start again.
   Promise.resolve().then(() => speaking.startAudio()).catch(() => undefined);
+  if (sounds && sounds.state !== "running") sounds.resume().catch(() => undefined);
   progressiveBoard?.ask();
   const generation = ++turnGeneration;
   talking = true;
@@ -2580,6 +2581,10 @@ function noted(t) {
 /** Plays `tune` now; true once it is on its way, false where there is no audio to play it. */
 function play(tune) {
   if (!sounds) return false;
+  // Safari on an iPhone or an iPad leaves the context «interrupted» when the
+  // microphone goes on or off; a tune then waits in silence (2026-12-02: no
+  // goodbye at «Terminar»). Asking it to go on again costs nothing elsewhere.
+  if (sounds.state !== "running") sounds.resume().catch(() => undefined);
   try {
     tune(sounds.currentTime + 0.05);
     return true;
@@ -2604,6 +2609,8 @@ function play(tune) {
  * session shows, for a test page to read without hearing it.
  */
 function soundRight(light = false) {
+  // An iPhone or an iPad may have left it «interrupted» at the last turn of the microphone.
+  if (sounds && sounds.state !== "running") sounds.resume().catch(() => undefined);
   if (sounds?.state !== "running" || !room?.canPlaybackAudio || connectionLost || talking || closingTurn) return;
   if (!(light ? play(noted) : play(wellDone))) return;
   const stage = $("stage");

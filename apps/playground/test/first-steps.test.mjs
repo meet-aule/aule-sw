@@ -24,7 +24,6 @@ import {
 
 // The spec's words (§7), in its order: César's own for the hand-off, the bar's line and A16.
 const SPEC_KEYS = [
-  "handoff_lead",
   "handoff_title",
   "handoff_yes",
   "handoff_no",
@@ -180,16 +179,16 @@ test("every word is there in Spanish and in English, calm, with the name in the 
     assert.notEqual(es, en, `${key} is written in each language`);
     assert.equal(namings(key, "es"), namings(key, "en"), `${key} says the name as often in both`);
   }
-  assert.equal(namings("handoff_lead", "es"), 1);
+  assert.equal(namings("handoff_title", "es"), 1);
   assert.deepEqual(
     KEYS.filter((key) => namings(key, "es") > 0),
-    ["handoff_lead", "a04_hello"],
+    ["handoff_title", "a04_hello"],
     "only the line for the parent and A04's greeting name the child",
   );
 });
 
 test("the words are César's where he wrote them, and say «apretado» as the live button does", () => {
-  assert.equal(words("handoff_title", "es"), "¿Eres tú?");
+  assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
   assert.equal(words("check_line", "es"), "Si la barra se mueve cuando hablas, Aule te escucha.");
@@ -257,10 +256,10 @@ test("A04's tiles, its details and A05 have their words in both languages, as th
 });
 
 test("a name takes the place of {name} as it is written, «$» and all", () => {
-  assert.equal(words("handoff_lead", "es", { name: "Mati" }), "Ahora le toca a Mati.");
-  assert.equal(words("handoff_lead", "en", { name: "Mati" }), "Now it's Mati's turn.");
-  assert.equal(words("handoff_lead", "es", { name: "$& $1" }), "Ahora le toca a $& $1.");
-  assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres tú?", "a line without {name} stays as it is");
+  assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
+  assert.equal(words("handoff_title", "en", { name: "Mati" }), "Are you Mati?");
+  assert.equal(words("handoff_title", "es", { name: "$& $1" }), "¿Eres $& $1?");
+  assert.equal(words("a04_title", "es", { name: "Mati" }), "¿Qué hacemos hoy?", "a line without {name} stays as it is");
 });
 
 test("a language the page has no words in gives Spanish, and a key that is not one gives nothing", () => {
