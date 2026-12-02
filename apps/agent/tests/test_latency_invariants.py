@@ -1478,7 +1478,7 @@ EVALS = {
     # Changed on purpose: the platform's directives that ask a next exercise
     # now say to call pose_exercise before asking it, and the copies follow.
     "evals/pedagogy/own_homework.py": (
-        "dfd7680cf1e743264ba38f6486bed63d1305e94482182134a6cc17d54ee84e76"
+        "d470d815216ba08c81987507c7bd40ff50c1e6f9f1f3cb9d46d8a6dc36eb3535"
     ),
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"

@@ -247,7 +247,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             Stage::Practice => (
                 Next::Teach,
                 format!(
-                    "Teach it now: one worked example with other numbers, have them explain it back, then an exercise; call pose_exercise before asking it. {}",
+                    "Teach it now: a worked example with other numbers, they explain it back, then an exercise posed with pose_exercise. {}",
                     aimed_at(reading.misconception)
                 ),
             ),

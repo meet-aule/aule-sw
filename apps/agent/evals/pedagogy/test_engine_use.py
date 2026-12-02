@@ -15,9 +15,9 @@ from engine_use import (
     asked_value,
     asks_a_computation,
     context_of,
-    covers,
     first_teaching,
     goes_on_after_a_question,
+    guides,
     measured,
     next_turn,
     session,
@@ -79,12 +79,13 @@ def test_a_computation_asked_is_read_in_words_or_digits_in_both_languages():
         assert not asks_a_computation(reply, language), reply
 
 
-def test_an_open_exercise_covers_its_own_question_and_its_steps():
-    assert covers("7 x 6", "¿Cuánto es siete por seis?", "es")
+def test_a_reply_that_guides_the_open_exercise_asks_no_new_one():
+    assert guides("7 x 6", "¿Cuánto es siete por seis?", "es")
     # 47 is 40 and 7: 7 × 36 is a step of 47 × 36.
-    assert covers("47 x 36", "¿Cuánto es 7 por 36?", "es")
-    assert not covers("12 x 3", "¿Cuánto es 5 por 5?", "es")
-    assert not covers(None, "¿Cuánto es 5 por 5?", "es")
+    assert guides("47 x 36", "¿Cuánto es 7 por 36?", "es")
+    assert guides("47 + 36", "Ahora falta sumar las unidades: 7 más 6. ¿Cuánto te da?", "es")
+    assert not guides("12 x 3", "¿Cuánto es 5 por 5?", "es")
+    assert not guides(None, "¿Cuánto es 5 por 5?", "es")
 
 
 def test_only_words_after_a_question_go_to_the_judge():
@@ -178,7 +179,8 @@ async def test_a_session_poses_checks_and_records_each_turn():
     row = measured(row, "es")
 
     first, second = row["turns"][:2]
-    assert first["assistant"] == ["¿Cuánto es siete por seis?"]
+    # The line said while the tool works, then the reply.
+    assert first["assistant"][-1] == "¿Cuánto es siete por seis?"
     assert first["asks_computation"] and first["posed"] and first["open_after"] == "7 x 6"
     assert first["posed_by"] == ["model"]
     assert second["student"] == "me da 42" and second["numeric"]

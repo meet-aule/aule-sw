@@ -430,6 +430,9 @@ def test_the_numbers_said_in_one_word_are_listed_without_the_articles():
         ("¿Cuánto es 3 por 4? Es 12.", "es", None),
         ("¿Cuánto es 5 por 7? Así ves si 35 entre 5 da 7.", "es", None),
         ("¿Quieres practicar multiplicaciones o divisiones?", "es", None),
+        # A computation proposed, not asked yet.
+        ("Soy un tutor de inteligencia artificial. ¿Empezamos con 23 por 14?", "es", None),
+        ("¿Y siete por ocho?", "es", "7 × 8"),
         ("¿Cuánto vale x si 2x + 3 = 11?", "es", None),
         ("Sigamos con las tablas.", "es", None),
         ("¿Y por qué?", "es", None),

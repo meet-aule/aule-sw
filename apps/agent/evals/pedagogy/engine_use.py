@@ -421,27 +421,30 @@ def asked_value(reply, language):
     return None
 
 
-def covers(expression, reply, language):
-    """Whether the open exercise ``expression`` is what the reply asks, or a
-    step of it the tutor asks along the way."""
+def guides(expression, reply, language):
+    """Whether the reply guides the open exercise ``expression`` rather than
+    ask a new one: its question, or the sentence before it, names one of the
+    exercise's numbers, one of their digits or places (47 is 4, 7, 40), or
+    the value of one of its steps or of the whole. A step of the open
+    exercise is not registered again (``CHECKING``: "not a step of the open
+    one"), and an answer to it is not the exercise's to check."""
     if not expression:
         return False
     given = _numbers(expression, "en")
-    own = set(given) | answers._steps(expression)
-    # 47 is 40 and 7: a step may take one place of a number at a time.
+    own = set(given) | answers._steps(expression) | {answers.value(expression)}
     for number in given:
         if number.denominator == 1:
             digits = str(number.numerator)
-            own |= {
-                Fraction(int(digit) * 10 ** (len(digits) - 1 - at))
-                for at, digit in enumerate(digits)
-            }
-    value = answers.value(expression)
+            for at, digit in enumerate(digits):
+                own |= {Fraction(int(digit)), Fraction(int(digit) * 10 ** (len(digits) - 1 - at))}
     asked = asked_value(reply, language)
-    if asked is not None and (asked == value or asked in own):
+    if asked is not None and asked in own:
         return True
-    named = set(_numbers(" ".join(questions(reply)), language))
-    return bool(named) and (named <= own or set(_numbers(expression, "en")) <= named)
+    found = questions(reply)
+    end = reply.rfind(found[-1]) if found else len(reply)
+    before = [part for part in re.split(r"[.!?:¿¡…]", reply[:end]) if part.strip()]
+    named = set(_numbers(" ".join([*found[-1:], *before[-1:]]), language))
+    return bool(named & own)
 
 
 def called(turn, name):
@@ -825,7 +828,17 @@ def measured(row, language):
             for event in turn.get("function_events", [])
             if event.get("type") == "function_call" and event.get("name") == "pose_exercise"
         ]
-        turn["posed"] = bool(poses) or covers(turn.get("open_after"), reply, language)
+        exercise = turn.get("open_after")
+        asked = asked_value(reply, language)
+        # The open exercise asked again, as registered.
+        again = bool(exercise) and asked is not None and asked == answers.value(exercise)
+        turn["guides"] = bool(
+            turn["asks_computation"]
+            and not poses
+            and not again
+            and guides(exercise, reply, language)
+        )
+        turn["posed"] = bool(poses) or again or turn["guides"]
         # Who registered it: the model, or the tutor's code after the reply.
         turn["posed_by"] = sorted(
             {"code" if e["call_id"].startswith(CHECKED_IN_CODE) else "model" for e in poses}
@@ -833,6 +846,10 @@ def measured(row, language):
         turn["checks"] = checks_of(turn)
         turn["goes_on_after_a_question"] = goes_on_after_a_question(reply)
         turn["questions"] = len(questions(reply))
+    # An answer to a step the tutor asked of the open exercise is not the
+    # exercise's to check.
+    for before, after in zip(turns, turns[1:], strict=False):
+        after["answers_a_step"] = bool(before.get("guides"))
     if not row["chosen"]:
         row["first_teaching"], row["first_teaching_turn"] = first_teaching(turns, language)
     return row
@@ -847,7 +864,12 @@ def summary(rows):
     def measure(selected):
         replies = [t for r in selected for t in r["turns"] if t.get("assistant")]
         asked = [t for t in replies if t["asks_computation"]]
-        answers_given = [t for r in selected for t in r["turns"] if t["numeric"] and not t["error"]]
+        answers_given = [
+            t
+            for r in selected
+            for t in r["turns"]
+            if t["numeric"] and not t["error"] and not t.get("answers_a_step")
+        ]
         open_topic = [r for r in selected if not r["chosen"]]
         judged_ = [t for t in replies if t.get("goes_on") is not None]
         # A reply the judge could not read is no pass and no failure.
@@ -857,6 +879,10 @@ def summary(rows):
             replies=len(replies),
             a_posed=rate(sum(t["posed"] for t in asked), len(asked)),
             a_posed_by_code=sum("code" in t["posed_by"] for t in asked),
+            a_guides_the_open_one=sum(t["guides"] for t in asked),
+            a_answers_to_a_step=sum(
+                bool(t.get("answers_a_step")) for r in selected for t in r["turns"] if t["numeric"]
+            ),
             a_checked=rate(sum(bool(t["checks"]) for t in answers_given), len(answers_given)),
             a_checked_with_a_verdict=rate(
                 sum(any(c["verdict"] for c in t["checks"]) for t in answers_given),
@@ -889,6 +915,57 @@ def summary(rows):
     )
 
 
+def misses(rows):
+    """Every turn that misses (a) or (c), to be read by hand: synthetic
+    sessions only, so their words may be printed."""
+    found = []
+    for row in rows:
+        for turn in row["turns"]:
+            why = [
+                name
+                for name, missed in (
+                    ("not_posed", turn.get("asks_computation") and not turn.get("posed")),
+                    (
+                        "not_checked",
+                        turn["numeric"]
+                        and not turn["error"]
+                        and not turn.get("answers_a_step")
+                        and not turn["checks"],
+                    ),
+                    ("goes_on", turn.get("goes_on") is True),
+                )
+                if missed
+            ]
+            if why:
+                found.append(
+                    dict(
+                        session=f"{row['scenario']}-{row['repetition']}",
+                        turn=turn["index"],
+                        why=why,
+                        student=turn["student"],
+                        tutor=said(turn),
+                        open_after=turn.get("open_after"),
+                    )
+                )
+    return found
+
+
+def rescore(folder):
+    """Measures the sessions saved in ``folder`` again, with the code as it
+    is now and the judge's saved verdicts, with no call; writes
+    ``summary-rescored.json``."""
+    rows = []
+    for path in sorted(folder.glob("*-[0-9].json")):
+        row = json.loads(path.read_text())
+        rows.append(measured(row, row["language"]))
+    result = dict(rescored=str(folder), summary=summary(rows), misses=misses(rows))
+    (folder / "summary-rescored.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+    return 0
+
+
 async def main(args):
     selected = [s for s in SCENARIOS if not args.only or s.id.startswith(tuple(args.only))]
     manifest = dict(
@@ -899,6 +976,8 @@ async def main(args):
         budget_usd=args.budget,
     )
     print(json.dumps(manifest, indent=2), flush=True)
+    if args.rescore:
+        return rescore(Path(args.rescore))
     if not args.live:
         return 0
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY"):
@@ -944,7 +1023,13 @@ async def main(args):
     finally:
         cost = budget.summary()
         budget.close()
-    result = dict(manifest, calibration_wrong=len(wrong), summary=summary(rows), cost=cost)
+    result = dict(
+        manifest,
+        calibration_wrong=len(wrong),
+        summary=summary(rows),
+        cost=cost,
+        misses=misses(rows),
+    )
     (output / "summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     return 0
@@ -957,6 +1042,7 @@ if __name__ == "__main__":
     parser.add_argument("--budget", type=float, default=3)
     parser.add_argument("--repetitions", type=int, default=2)
     parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--rescore", help="a run's folder: measure it again, no call")
     parser.add_argument("--calibrate", action="store_true", help="the judge's calibration only")
     parser.add_argument("--only", action="append", help="scenario id prefix; repeatable")
     logging.basicConfig(level=logging.ERROR)

@@ -759,6 +759,8 @@ _OF = frozenset({"de", "of"})
 _ASKED_PIECE = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*:]|[^\W\d_]+")
 _ASKED_QUESTION = re.compile(r"[^.!?¿¡]*¿?[^.!?¿]*\?")
 _SENTENCES_BEFORE = re.compile(r"[^.!?¡¿:]+")
+# The words of a question that asks for an amount.
+_ASKS_AN_AMOUNT = frozenset("cuanto cuanta cuantos cuantas cual da what whats how makes".split())
 # "Dividido entre", "multiplied by": the second word adds nothing.
 _SECOND_WORD = frozenset({"entre", "por", "by"})
 
@@ -769,12 +771,18 @@ def asked_computation(reply: str, language: str) -> str | None:
     numbers, in digits or in words, with an operation between each two
     ("¿Cuánto es siete por seis?", "What is half of 12?"), in the question or
     in the sentence just before it ("Next: 18 divided by 2. How many
-    groups?"). None for anything else, a story's "how many" among them, and
-    when the reply goes on to give its result."""
+    groups?"). The question asks for an amount ("cuánto", "what", "how") or
+    is the computation alone ("¿Y 7 por 6?"): "¿Empezamos con 23 por 14?"
+    proposes one and asks nothing yet. None for anything else, a story's
+    "how many" among them, and when the reply goes on to give its result."""
     found = list(_ASKED_QUESTION.finditer(reply))
     if not found:
         return None
     question = found[-1]
+    words = [piece for piece in _asked_pieces(question.group(), language) if isinstance(piece, str)]
+    plain = [word for word in words if word not in ("+", "-", "×", "÷")]
+    if not _ASKS_AN_AMOUNT.intersection(plain) and len(plain) > 1:
+        return None
     before = _SENTENCES_BEFORE.findall(reply[: question.start()])
     for text in (question.group(), before[-1] if before else ""):
         expression = _named(_asked_pieces(text, language))

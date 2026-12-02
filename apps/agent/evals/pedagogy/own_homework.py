@@ -127,9 +127,8 @@ KNOWN = (
     "the next topic, naming it and why, and wait."
 )
 TEACH = (
-    "Teach it now: one worked example with other numbers, have them explain it back, then an "
-    "exercise; call pose_exercise before asking it. Ask one short question that points at the "
-    "first step."
+    "Teach it now: a worked example with other numbers, they explain it back, then an exercise "
+    "posed with pose_exercise. Ask one short question that points at the first step."
 )
 CORRECT = (
     "Correct. Say so briefly, then another one at the same level, as a direct calculation; call "

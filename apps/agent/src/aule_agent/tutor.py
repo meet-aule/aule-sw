@@ -1819,13 +1819,21 @@ class Tutor(Agent):
         pose_exercise: nothing was checked, and no right answer was marked.
 
         Only a computation the reply's last question names plainly
-        (``answers.asked_computation``); a story stays with the model. The
+        (``answers.asked_computation``); a story stays with the model, and so
+        does a step of the student's own arithmetic or problem. The
         model reads the pose in the conversation as if it had made it, with
         what the checker said of it. Never raises."""
         checker = self._checker
         if checker is None or self._engine is not None or checker.exercise is not None:
             return
+        turn = self._turn_answered()
         try:
+            if turn.homework_proposal or any(
+                self._brought(fact.expression) for fact in turn.verified.facts
+            ):
+                # The student is working a problem of their own, verified in
+                # code as they go: what the tutor asks is a step of it.
+                return
             expression = answers.asked_computation(said, self._language)
             if expression is None:
                 return
