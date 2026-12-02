@@ -530,7 +530,7 @@ export default {
   // student's language. «apretado» is the live button's word. What only an
   // adult can fix has a line of its own, for them (*_help).
   first: {
-    // a02: a line for the parent, then A02's question, its two tiles and the way back.
+    // a02: the question, with the student's name, its two tiles and the way back.
     handoff_title: "¿Eres {name}?",
     handoff_yes: "Sí, soy yo",
     handoff_no: "No soy yo",
