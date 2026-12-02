@@ -20,7 +20,7 @@ export class BoardHistory {
   record(frame, onBoard = true) {
     // Enabling pointers or showing a card twice is still one teaching step.
     const key = JSON.stringify([frame.visual, frame.scene]);
-    let step = onBoard ? this.live : this.steps.at(-1);
+    let step = onBoard ? this.live : this.steps[this.steps.length - 1];
     if (step && step.key === key && (this.selected !== step ||
         (step.point === frame.point && JSON.stringify(step.options) === JSON.stringify(frame.options)))) {
       step.options = frame.options;

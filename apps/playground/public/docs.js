@@ -50,7 +50,10 @@ updateDestinations();
 function markSection() {
   const top = document.querySelector(".docs-header").getBoundingClientRect().bottom + 30;
   const atEnd = Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight;
-  const current = atEnd ? sections.at(-1) : sections.findLast(({ heading }) => heading.getBoundingClientRect().top <= top);
+  // The last heading above the line; not findLast or at(), which Safari has only from 15.4.
+  const current = atEnd
+    ? sections[sections.length - 1]
+    : sections.filter(({ heading }) => heading.getBoundingClientRect().top <= top).pop();
   for (const section of sections) {
     if (section === current) section.link.setAttribute("aria-current", "location");
     else section.link.removeAttribute("aria-current");
@@ -115,13 +118,14 @@ function showSearchResults() {
 }
 
 function openSearch() {
-  if (searchDialog.open) return;
+  if (searchDialog.open || typeof searchDialog.showModal !== "function") return;
   searchInput.value = "";
   showSearchResults();
   searchDialog.showModal();
 }
 
-searchButton.hidden = false;
+// The search is a modal <dialog>, Safari 15.4 and later; before it the contents are the way around.
+searchButton.hidden = typeof searchDialog.showModal !== "function";
 document.getElementById("docs-shortcut").textContent = /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘ K" : "Ctrl K";
 searchButton.addEventListener("click", openSearch);
 searchInput.addEventListener("input", showSearchResults);

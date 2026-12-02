@@ -121,7 +121,7 @@ async function showKnown(student, before = null, previous = [], notice = "") {
     $(id).hidden = true;
     $(id).onclick = null;
   }
-  const newer = () => move(previous.at(-1), previous.slice(0, -1));
+  const newer = () => move(previous[previous.length - 1], previous.slice(0, -1));
   if (previous.length) {
     $("memory-newer").hidden = false;
     $("memory-newer").onclick = newer;
@@ -155,7 +155,7 @@ async function showKnown(student, before = null, previous = [], notice = "") {
   }
   if (!current()) return;
   if (!known.memories.length && previous.length) {
-    return showKnown(student, previous.at(-1), previous.slice(0, -1), notice);
+    return showKnown(student, previous[previous.length - 1], previous.slice(0, -1), notice);
   }
   if (known.memoryNext) {
     $("memory-older").hidden = false;

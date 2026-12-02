@@ -1227,7 +1227,7 @@ test("consent leads to the name, which starts the first session: P12 is folded i
   const name = html.slice(html.indexOf('data-screen="p10-name"'), html.indexOf('data-screen="p14"'));
   assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Empezar su primera sesión<\/button>/);
   const [submit] = blocks(onboarding, '$("child-name-form").addEventListener("submit"');
-  assert.match(submit, /const starting = event\.submitter\?\.id === "child-start";/);
+  assert.match(submit, /const starting = \(event\.submitter \?\? pressed\)\?\.id === "child-start";/);
   assert.match(submit, /if \(starting && planOpen && handOff\(made\.id\)\) return;\s*go\("home", \{ replace: true, fresh: true, message: t\("child\.done", \{ name: made\.name \}\), tone: "info" \}\);/);
   assert.equal(es.child.done, "Listo. Aule ya conoce a {name}.");
   assert.equal((onboarding.match(/\bhandOff\(/g) ?? []).length, 1, "and nowhere else");
@@ -1237,7 +1237,7 @@ test("consent leads to the name, which starts the first session: P12 is folded i
   assert.match(blocks(onboarding, 'onShow("p10-name"')[0], /for \(const id of \["child-start", "child-later"\]\) \$\(id\)\.disabled = false;/);
   // Enter in the name is the primary button, not the link that comes first in the form.
   const [enter] = blocks(onboarding, '$("child-name").addEventListener("keydown"');
-  assert.match(enter, /if \(!\$\("child-start"\)\.disabled\) \$\("child-name-form"\)\.requestSubmit\(\$\("child-start"\)\);/);
+  assert.match(enter, /if \(!\$\("child-start"\)\.disabled\) \$\("child-start"\)\.click\(\);/);
   // With no session left: «Guardar» alone, and the plan's line.
   const shown = blocks(onboarding, 'onShow("p10-name"')[0];
   assert.match(shown, /\$\("child-start"\)\.textContent = t\(planOpen \? "child\.start" : "common\.save"\);/);

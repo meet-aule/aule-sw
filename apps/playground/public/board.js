@@ -1,5 +1,8 @@
 import { changedDiagramParts, resizePerimeter, sceneOf, visualOf } from "./board-scene.js";
 
+// structuredClone is Safari 15.4 and later. A drawing came as JSON, so JSON copies it the same.
+const copy = typeof structuredClone === "function" ? (value) => structuredClone(value) : (value) => JSON.parse(JSON.stringify(value));
+
 // A selection belongs to this session and revision, including when reviewing an older step.
 export class Board {
   #drawing;
@@ -41,7 +44,7 @@ export class Board {
     if (!frame?.editable || !this.visible()) return;
     this.resume(frame);
     const { visual, scene, point } = frame;
-    this.#drawing = structuredClone({ visual, scene, point });
+    this.#drawing = copy({ visual, scene, point });
     this.changed();
   }
 
@@ -49,7 +52,7 @@ export class Board {
     if (this.#enabled) return;
     this.#enabled = true;
     const { visual, scene } = this.#drawing;
-    if (scene) this.paint(structuredClone(visual), this.#options());
+    if (scene) this.paint(copy(visual), this.#options());
     if (visual) this.changed();
   }
 
@@ -60,7 +63,7 @@ export class Board {
 
   frame(editable) {
     if (!this.#drawing.visual) return null;
-    return { ...structuredClone(this.#drawing), options: this.#options(), editable: Boolean(editable && this.#drawing.scene) };
+    return { ...copy(this.#drawing), options: this.#options(), editable: Boolean(editable && this.#drawing.scene) };
   }
 
   // Scripted exercises and existing show calls go through the same surface.
@@ -71,7 +74,7 @@ export class Board {
   }
 
   #commitDrawing(visual, scene, point, options) {
-    const drawing = structuredClone({ visual, scene, point });
+    const drawing = copy({ visual, scene, point });
     this.paint(visual, options);
     // A failed paint leaves the tutor and the learner on the preceding revision.
     this.#drawing = drawing;
@@ -88,7 +91,7 @@ export class Board {
   view() {
     if (!this.visible()) return null;
     const { scene, point } = this.reviewed() ?? this.#drawing;
-    return { revision: this.#revision, scene: structuredClone(scene), point };
+    return { revision: this.#revision, scene: copy(scene), point };
   }
 
   handle(message) {

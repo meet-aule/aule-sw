@@ -25,6 +25,19 @@ import { count, t, wordsIn } from "./i18n.js";
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, ConnectionState, createLocalVideoTrack } = LivekitClient;
 
+// LiveKit names each RPC call and text stream with crypto.randomUUID, and the
+// board its revisions; Safari has it only from 15.4. Where it is missing, a
+// version 4 UUID is made from getRandomValues, as the browser's own would be.
+if (typeof crypto.randomUUID !== "function") {
+  crypto.randomUUID = () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  };
+}
+
 const TRANSCRIPTION_TOPIC = "lk.transcription";
 const AGENT_STATE = "lk.agent.state";
 // Set by the tutor when a turn lasts while a button is held, like on the
@@ -89,7 +102,7 @@ const ERRORS = {
 /** The words for a session the server did not start; undefined for an error with none of its own. */
 function startError(body) {
   if (body.error === "plan_limit") return PLAN_LIMITS.includes(body.reason) ? t(`plan.limit_${body.reason}`) : undefined;
-  return Object.hasOwn(ERRORS, body.error) ? t(ERRORS[body.error]) : undefined;
+  return Object.prototype.hasOwnProperty.call(ERRORS, body.error) ? t(ERRORS[body.error]) : undefined;
 }
 
 const $ = (id) => document.getElementById(id);
@@ -587,7 +600,7 @@ function showHeldLines() {
 
 async function onTranscription(reader, participant, isTutor) {
   const sourceRoom = room;
-  const stepAtStart = boardHistory.steps.at(-1);
+  const stepAtStart = boardHistory.steps[boardHistory.steps.length - 1];
   const attributes = reader.info.attributes ?? {};
   const id = attributes["lk.segment_id"] ?? reader.info.id;
   const local = room?.localParticipant;
@@ -623,7 +636,7 @@ async function onTranscription(reader, participant, isTutor) {
   }
   if (room !== sourceRoom) return;
   // Aule saying an exercise's statement poses it, for the card that waits for it (D40).
-  const beforePosed = boardHistory.steps.at(-1);
+  const beforePosed = boardHistory.steps[boardHistory.steps.length - 1];
   if (!mine) aulePosed(`words:${plain(text)}`);
   // The publisher can also transcribe a student's audio track. Only attach a
   // completed tutor segment from this room to a lesson step.
@@ -632,7 +645,7 @@ async function onTranscription(reader, participant, isTutor) {
   if (!mine && isTutor(participant.identity) && attributes["lk.transcription_final"] !== "false" &&
       (!track || [...speaker.trackPublications.values()].some(publication => publication.trackSid === track)) &&
       !line.dataset.captioned) {
-    const currentStep = boardHistory.steps.at(-1);
+    const currentStep = boardHistory.steps[boardHistory.steps.length - 1];
     boardHistory.narrate(beforePosed !== currentStep ? currentStep : stepAtStart ?? currentStep, text);
     line.dataset.captioned = "true";
   }
@@ -1850,6 +1863,18 @@ async function showWork() {
   }
 }
 
+// A photo upright, as its camera took it. Safari before 17 knows only "none"
+// and "flipY" and rejects "from-image" with a TypeError: there the photo is
+// decoded as that browser decodes it by default.
+async function decodePhoto(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return createImageBitmap(file);
+  }
+}
+
 // «Subir una foto»: a photo the child already has. The page decodes it here, makes
 // it no larger than PHOTO_SIDE a side and sends its RGBA pixels to the tutor as a
 // byte stream, so the tutor never reads an image format; then it asks the tutor to
@@ -1861,7 +1886,7 @@ async function sendPhoto(file) {
   $("upload").disabled = true;
   showMessage("");
   try {
-    const picture = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const picture = await decodePhoto(file);
     const scale = Math.min(1, PHOTO_SIDE / Math.max(picture.width, picture.height));
     const width = Math.max(1, Math.round(picture.width * scale));
     const height = Math.max(1, Math.round(picture.height * scale));
@@ -2979,6 +3004,11 @@ $("end").addEventListener("click", () => {
   writeWords($("end-confirm-title"), "end_confirm");
   writeWords($("end-keep"), "end_keep");
   writeWords($("end-yes"), "end_session");
+  // <dialog> is Safari 15.4 and later; before it the browser's own confirm asks the same.
+  if (typeof $("end-confirm").showModal !== "function") {
+    if (confirm($("end-confirm-title").textContent)) finishSession();
+    return;
+  }
   $("end-confirm").showModal();
 });
 $("end-keep").addEventListener("click", () => $("end-confirm").close());

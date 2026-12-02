@@ -135,13 +135,20 @@ $("child-name").addEventListener("input", () => {
 $("child-name").addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;
   event.preventDefault();
-  if (!$("child-start").disabled) $("child-name-form").requestSubmit($("child-start"));
+  // A click on the button sends the form as requestSubmit would, which Safari has only from 16.
+  if (!$("child-start").disabled) $("child-start").click();
+});
+
+// Which button sent the form where the submit event does not say (Safari before 15.4).
+let pressed = null;
+$("child-name-form").addEventListener("click", (event) => {
+  pressed = event.target.closest("button[type=submit]");
 });
 
 $("child-name-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!held) return;
-  const starting = event.submitter?.id === "child-start";
+  const starting = (event.submitter ?? pressed)?.id === "child-start";
   const name = $("child-name").value.trim();
   if (!name) return nameError(true);
   nameError(false);
