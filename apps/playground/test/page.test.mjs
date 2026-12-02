@@ -1487,7 +1487,8 @@ test("the session's own words follow the student's language: «Terminar», the c
   assert.match(sessionHtml(), /<button type="submit" class="compact" id="type-send">Enviar<\/button>/);
   // Who said each line, in that language; no Spanish «Tú» is written into a line.
   assert.doesNotMatch(app, /dataset\.name = (?:mine \? )?"Tú/);
-  assert.equal((app.match(/dataset\.name = words\("you(?:_typed)?", sessionLanguage\(\)\)/g) ?? []).length, 2);
+  // «Mira mi trabajo.» after the camera's «Listo», and after «Subir una foto».
+  assert.equal((app.match(/dataset\.name = words\("you(?:_typed)?", sessionLanguage\(\)\)/g) ?? []).length, 3);
   // A typed message and a tapped answer (D44) are named as sendTyped is told: «Tú (escrito)», «Tú».
   assert.match(bodyOf(app, "sendTyped"), /line\.dataset\.name = words\(who, sessionLanguage\(\)\);/);
   assert.match(app, /await sendTyped\(text, "you_typed"\);/);
