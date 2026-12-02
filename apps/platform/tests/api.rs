@@ -6,6 +6,22 @@
 mod authenticator;
 #[path = "support/billing_cases.rs"]
 mod billing_cases;
+// Regression tests for fix pull requests, one file per range of PR numbers
+// (docs/regressions.md lists which test covers which fix).
+#[path = "support/regressions_013_396.rs"]
+mod regressions_013_396;
+#[path = "support/regressions_014_182.rs"]
+mod regressions_014_182;
+#[path = "support/regressions_024_281.rs"]
+mod regressions_024_281;
+#[path = "support/regressions_042_258.rs"]
+mod regressions_042_258;
+#[path = "support/regressions_193_399.rs"]
+mod regressions_193_399;
+#[path = "support/regressions_259_419.rs"]
+mod regressions_259_419;
+#[path = "support/regressions_283_413.rs"]
+mod regressions_283_413;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
