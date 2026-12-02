@@ -123,6 +123,8 @@ test("the mouth moves while Aule's voice sounds, and what is heard stays a level
   const follow = app.slice(app.indexOf("function followVoice(track)"), app.indexOf("function forgetVoice()"));
   assert.match(follow, /voiceMeter = startMeter\(new MediaStream\(\[track\.mediaStreamTrack\]\), null, \(level, now\) => \{/);
   assert.doesNotMatch(follow, /destination|fetch\(|publishData|sendText|localStorage/);
+  // Never on an iPhone or an iPad, where reading the call's voice silences it.
+  assert.ok(follow.indexOf("if (appleTouch()) return;") < follow.indexOf("voiceMeter = startMeter("));
 });
 
 test("a browser with no WebGL2 is asked once, before the engine loads, and keeps no face for the engine to build", async () => {
