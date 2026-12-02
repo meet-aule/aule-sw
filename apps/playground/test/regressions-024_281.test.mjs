@@ -42,7 +42,7 @@ test("the microphone stays closed until the tutor is in the session and ready, t
     clearTimeout, tutorTimer: null, tutorGone: { back() {} }, tutorIdentity: null, progressiveBoard: null, tutorCame: true,
     tutorReady: false, manualTurns: false, talking: false, connectionLost: false, wanted: { mic: true },
     room: { localParticipant: { setMicrophoneEnabled: (on) => mic.push(on) } },
-    setTutorState() {}, usePhotos() {}, showTalk() {}, showCamera() {}, tutorArrived() {},
+    setTutorState() {}, usePhotos() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, tutorArrived() {},
   };
   runInNewContext(functionsSource(app, ["watchTutor", "syncMicrophone"]), state);
   // The room is open, the switch is on, and nobody is listening yet.

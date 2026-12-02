@@ -478,6 +478,25 @@ window.addEventListener("unhandledrejection", (event) => {
   if (room) report(`page rejection ${event.reason?.name ?? "Error"}`);
 });
 
+// Which builds answer, in the footer: the platform's (the engine) once the page
+// loads, and the tutor's once it is in a session (its «aule.version» attribute).
+function shortCommit(commit) {
+  return typeof commit === "string" && /^[0-9a-f]{4,40}$/.test(commit) ? commit.slice(0, 7) : null;
+}
+fetch("api/version")
+  .then((response) => response.json())
+  .then((answer) => {
+    const engine = shortCommit(answer.engine);
+    if (engine) $("build-engine").textContent = ` · motor ${engine}`;
+  })
+  .catch(() => undefined);
+
+/** The tutor's build, from its attributes, beside the others in the footer. */
+function showTutorBuild(participant) {
+  const tutor = shortCommit(participant.attributes?.["aule.version"]);
+  if (tutor) $("build-tutor").textContent = ` · tutor ${tutor}`;
+}
+
 /** Whether the page runs from a home-screen icon rather than a browser tab. */
 function homeScreenApp() {
   return window.matchMedia?.("(display-mode: standalone)").matches === true || navigator.standalone === true;
@@ -1441,6 +1460,7 @@ function watchTutor(participant) {
   setTutorState(state);
   // A tutor that looks at a photo the child chose says so (contracts/photo).
   usePhotos(participant.attributes[SHOW_WORK] === "rpc", participant.attributes["aule.photos"] === "stream");
+  showTutorBuild(participant);
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
   if (manual === manualTurns && ready === tutorReady) return;

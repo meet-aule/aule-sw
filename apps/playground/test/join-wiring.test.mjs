@@ -77,7 +77,7 @@ function page({ apple = false, team = false } = {}) {
   };
   for (const name of [
     "sessionWords", "setToggle", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard",
-    "heardTutor", "watchTutor", "tutorDeparted", "report", "followVoice", "reportVoice", "forgetVoice", "showCamera",
+    "heardTutor", "watchTutor", "showTutorBuild", "shortCommit", "tutorDeparted", "report", "followVoice", "reportVoice", "forgetVoice", "showCamera",
     "showConnection", "leave", "explainClose", "onTranscription", "onVisual", "onChoices", "setTutorState", "tutorMissing",
     "showIntro", "startClock", "followSteps", "go", "showFromTheTop", "showInk", "play", "hello", "nameRound", "setRound",
     "showTalk",
