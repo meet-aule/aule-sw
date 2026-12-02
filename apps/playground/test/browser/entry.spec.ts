@@ -47,7 +47,7 @@ async function openEntry(page: Page): Promise<Seen> {
     route.fulfill({ json: { google_client_id: null, providers: ["email"], signed_in: false } }),
   );
   await page.goto("./");
-  await expect(page.locator('[data-screen="p01"]')).toBeVisible();
+  await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
   return seen;
 }
 
@@ -74,7 +74,7 @@ test("every module loads, and LiveKit's client is there", async ({ page }) => {
 
 test("the language picker changes the page to English and back", async ({ page }) => {
   const seen = await openEntry(page);
-  const picker = page.locator('[data-screen="p01"] [data-language] details');
+  const picker = page.locator('section[data-screen="p01"] [data-language] details');
   await picker.locator("summary").click();
   await picker.locator('button[data-code="en"]').click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");

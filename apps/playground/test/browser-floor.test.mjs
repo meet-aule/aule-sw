@@ -100,7 +100,10 @@ function breakers(name, text) {
         const method = callee.name.text;
         const whole = `${callee.expression.getText(file)}.${method}`;
         if (Object.hasOwn(STATICS, whole) && !guarded(node, method, file)) at(node, `${whole}() (Safari ${STATICS[whole]})`);
-        else if (Object.hasOwn(METHODS, method) && !guarded(node, method, file)) at(node, `.${method}() (Safari ${METHODS[method]})`);
+        // this.at() is a class's own method (LiveKit's RTP clock has one), not the array's.
+        else if (Object.hasOwn(METHODS, method) && callee.expression.kind !== ts.SyntaxKind.ThisKeyword && !guarded(node, method, file)) {
+          at(node, `.${method}() (Safari ${METHODS[method]})`);
+        }
       }
     }
     ts.forEachChild(node, visit);
