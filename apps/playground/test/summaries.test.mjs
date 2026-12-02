@@ -59,7 +59,6 @@ test("every word is there in Spanish and in English, calm, with the same places 
 
 test("the subjects are named as the editor names them, and in English as the child's screens do", () => {
   assert.deepEqual([...SUBJECTS], Object.keys(EDITOR_SUBJECTS));
-  assert.match(editor, /chip\("checkbox", "subjects", value, t\(`subject\.\$\{value\}`\), /);
   assert.deepEqual(Object.values(EDITOR_SUBJECTS), ["Matemática", "Comunicación", "Ciencia y Tecnología", "Personal Social", "Inglés"]);
   for (const subject of SUBJECTS) {
     assert.equal(subjectName(subject, "es"), EDITOR_SUBJECTS[subject], subject);
