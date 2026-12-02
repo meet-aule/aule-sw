@@ -128,6 +128,8 @@ const SPEC_KEYS = [
   "camera_busy",
   "camera_busy_help",
   "camera_unseen",
+  // The device lost its network in a session: said at once, before LiveKit notices (1 Dec).
+  "offline",
   // And the session's own words around the stage, in the student's language like the rest.
   "end_session",
   "clock_label",

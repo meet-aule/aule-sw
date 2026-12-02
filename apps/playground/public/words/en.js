@@ -581,7 +581,7 @@ export default {
     camera_busy_help: "A grown-up can close it and tap “Show my homework” again.",
     camera_unseen: "Bring your homework closer to the camera and try again.",
     // The device lost its network in a session (the browser's «offline»).
-    offline: "No internet. Check the Wi-Fi or mobile data: Aule is waiting and goes on when the connection is back.",
+    offline: "No internet: check the Wi-Fi or mobile data, Aule is waiting.",
     end_session: "End",
     clock_label: "Session clock",
     type_label: "Message for Aule",

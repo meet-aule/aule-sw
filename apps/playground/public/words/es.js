@@ -644,7 +644,7 @@ export default {
     camera_busy_help: "Un adulto puede cerrarla y volver a tocar «Mostrar mi tarea».",
     camera_unseen: "Acerca tu tarea a la cámara e inténtalo otra vez.",
     // The device lost its network in a session (the browser's «offline»).
-    offline: "Sin internet. Revisa el Wi-Fi o los datos: Aule te espera y sigue cuando vuelva la conexión.",
+    offline: "Sin internet: revisa el Wi-Fi o los datos, Aule te espera.",
     // The session's own words around the stage: «Terminar», the clock's name, the typed
     // message, the conversation and who said each line, and what went wrong with a turn.
     end_session: "Terminar",
