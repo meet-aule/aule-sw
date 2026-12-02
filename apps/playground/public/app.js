@@ -420,6 +420,24 @@ function browserNote() {
   return `${engine}; ${system}; ${homeScreenApp() ? "app" : "tab"}`.replace(/[^\w .;:/-]/g, "").slice(0, 120);
 }
 
+// How long after the tutor's voice arrives the page says whether it plays.
+const VOICE_REPORT_MS = 8000;
+
+/**
+ * Tells the server's log, once, whether the tutor's voice is playing a few
+ * seconds after it arrived, with the browser (browserNote): «playing»,
+ * «paused» or the browser holding sound back. Nothing of what is heard.
+ */
+function reportVoice(element, reportedRoom) {
+  setTimeout(() => {
+    if (room !== reportedRoom) return;
+    const state = element.paused ? "paused" : "playing";
+    const playback = reportedRoom.canPlaybackAudio ? "allowed" : "blocked";
+    const note = `voice ${state}; playback ${playback}; ${browserNote()}`.slice(0, 120);
+    fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body: note }).catch(() => undefined);
+  }, VOICE_REPORT_MS);
+}
+
 /** Whether the page runs from a home-screen icon rather than a browser tab. */
 function homeScreenApp() {
   return window.matchMedia?.("(display-mode: standalone)").matches === true || navigator.standalone === true;
@@ -2010,8 +2028,12 @@ async function join(session, signal, { resumed = false } = {}) {
     .on(RoomEvent.ParticipantDisconnected, inRoom((participant) => tutorDeparted(connectedRoom, participant)))
     .on(RoomEvent.TrackSubscribed, inRoom((track, _publication, participant) => {
       if (track.kind !== Track.Kind.Audio) return;
-      $("audio").append(track.attach());
-      if (participant?.kind === ParticipantKind.AGENT) followVoice(track);
+      const voice = track.attach();
+      $("audio").append(voice);
+      if (participant?.kind === ParticipantKind.AGENT) {
+        followVoice(track);
+        reportVoice(voice, connectedRoom);
+      }
     }))
     .on(RoomEvent.TrackUnsubscribed, inRoom((track, _publication, participant) => {
       track.detach().forEach((el) => el.remove());
