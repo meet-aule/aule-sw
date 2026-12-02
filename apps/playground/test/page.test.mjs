@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { posix, sep } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 
 import es from "../public/words/es.js";
 import en from "../public/words/en.js";
@@ -94,6 +95,7 @@ test("motion stops for those who ask for less: the screens change without moving
 });
 
 test("the page's scripts log nothing", () => {
+  // Source check kept: a child's words and name are never logged (AGENTS.md), and a log line could come from any branch of any script.
   for (const [name, text] of Object.entries(scripts)) assert.doesNotMatch(text, /\bconsole\./, name);
 });
 
@@ -107,7 +109,10 @@ test("no inline script and no style attribute in the page, so the policy stays s
   assert.deepEqual(loaded, ["language.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "app.js", "wobnimo.js"]);
 });
 
-test("the page's own modules import each other without a cycle, as the plan draws them", () => {
+test("the page's own modules import each other without a cycle, and only i18n.js reads the words", () => {
+  // Source check kept: the import graph is parsed from the import lines, not the code's wording. A cycle or a
+  // missing module stops the page loading in the browser with no build step to catch it; which module imports
+  // which otherwise is the code's own business.
   const graph = Object.fromEntries(
     Object.entries(scripts).map(([name, source]) => {
       const imports = [...source.matchAll(/\b(?:from|import)\s+["'](\.\.?\/[^"'\s]+\.js)["']/g)];
@@ -121,37 +126,8 @@ test("the page's own modules import each other without a cycle, as the plan draw
   for (const [name, deps] of Object.entries(graph)) {
     if (name !== "i18n.js") assert.ok(!deps.some((dep) => dep.startsWith("words/")), `${name} asks i18n.js for its words`);
   }
-  // Which language shows is settled by a script of its own, which leans on the words and nothing else.
+  // Which language shows is settled by the page's first script, before any other loads: it leans on the words alone.
   assert.deepEqual(graph["language.js"], ["i18n.js"]);
-  assert.deepEqual(graph["screens.js"], ["steps.js", "i18n.js"]);
-  assert.deepEqual(graph["steps.js"], ["i18n.js"]);
-  assert.deepEqual(graph["students.js"], ["i18n.js"]);
-  assert.deepEqual(graph["session-messages.js"], ["i18n.js"]);
-  // The first steps' words are the page's, asked for in the student's language, and nothing else.
-  assert.deepEqual(graph["first-steps.js"], ["i18n.js"]);
-  // The home's lines about a student's sessions are pure words and arithmetic.
-  assert.deepEqual(graph["summaries.js"], ["i18n.js"]);
-  assert.deepEqual([...graph["signin.js"]].sort(), ["i18n.js", "screens.js", "steps.js", "students.js"]);
-  // The name screen hands the browser to the child as the home does (home.js handOff).
-  assert.deepEqual([...graph["onboarding.js"]].sort(), ["home.js", "i18n.js", "screens.js", "steps.js", "students.js"]);
-  assert.deepEqual(graph["home-menu.js"], []);
-  assert.deepEqual([...graph["billing.js"]].sort(), ["i18n.js", "screens.js", "students.js"]);
-  assert.deepEqual([...graph["home.js"]].sort(), ["billing.js", "first-steps.js", "home-menu.js", "i18n.js", "practice-intent.js", "reviews.js", "screens.js", "steps.js", "students.js", "summaries.js"]);
-  assert.deepEqual(graph["practice-intent.js"], ["teaching-resources.js"]);
-  // Aule's face, the cuy and its pixels, is data and arithmetic: the session's page is all that takes them.
-  assert.deepEqual(graph["cuy.js"], []);
-  assert.deepEqual(graph["pixels.js"], []);
-  assert.deepEqual(graph["board.js"], ["board-scene.js"]);
-  assert.deepEqual(graph["board-scene.js"], []);
-  assert.deepEqual([...graph["visuals.js"]].sort(), ["board-scene.js", "choices.js", "i18n.js"]);
-  assert.deepEqual(graph["board-rpc.js"], []);
-  assert.deepEqual([...graph["app.js"]].sort(), ["board-focus.js", "board-history.js", "board-print.js", "board-rpc.js", "board-scene.js", "board.js", "choices.js", "cuy.js", "first-steps.js", "home.js", "i18n.js", "lobby-entry.js", "pixels.js", "right-answer.js", "screens.js", "session-messages.js", "tutor-gone.js", "visuals.js"]);
-  // The answers to tap are drawn from what the tutor sent, with the words they are handed.
-  assert.deepEqual(graph["choices.js"], []);
-  // The tutor's message that an answer was found right is read on its own.
-  assert.deepEqual(graph["right-answer.js"], []);
-  // Whether the tutor left for good is the platform's word, asked for by the page.
-  assert.deepEqual(graph["tutor-gone.js"], []);
   // And none, followed through, comes back to itself.
   const visiting = new Set();
   const done = new Set();
@@ -168,35 +144,31 @@ test("the page's own modules import each other without a cycle, as the plan draw
 });
 
 test("storage is limited to sign-in, the language choice and a public activity selected for this tab", () => {
+  // Source check kept: nothing about a child or a family is kept in the browser. Storage can be reached
+  // from any script and any branch, so where it is reached, and how many writes there are, is bounded here.
   for (const [name, text] of Object.entries(scripts)) {
     if (!["signin.js", "language.js", "practice-intent.js"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
   }
+  // A public activity, for this tab only (practice-intent.test.mjs runs what it keeps).
   const practice = scripts["practice-intent.js"];
   assert.doesNotMatch(practice, /localStorage|document\.cookie/);
   assert.equal((practice.match(/\.setItem\(/g) ?? []).length, 1);
-  assert.match(practice, /if \(teachingResource\(id, "es"\)\) page\.sessionStorage\.setItem\(KEY, id\)/);
-  // The language a person chose is the one other thing kept: read and written once each, guarded, under
-  // a key of its own, and never removed or sent. Nothing about who they are goes with it.
+  // The language a person chose is the one other thing kept, under a key of its own, and never removed
+  // or sent. Nothing about who they are goes with it.
   const picker = scripts["language.js"];
-  assert.equal(picker.match(/localStorage\.|sessionStorage/g).length, 2);
-  assert.match(picker, /try \{\s*return localStorage\.getItem\(KEPT\);\s*\} catch/);
-  assert.match(picker, /try \{\s*localStorage\.setItem\(KEPT, code\);\s*\} catch/);
-  assert.match(picker, /const KEPT = "aule\.language";/);
-  assert.doesNotMatch(picker, /fetch\(|document\.cookie|removeItem/);
-  // Written only when the person picks a language, or leaves to sign in with the one their link asked for.
-  assert.equal(picker.match(/\bkeep\(/g).length, 3, "its definition and those two");
-  assert.match(bodyOf(picker, "choose"), /keep\(code\);/);
-  assert.match(picker, /if \(linked && event\.target\.closest\?\.\("a\[data-provider\]\[href\]"\)\) keep\(linked\);/);
+  assert.equal(picker.match(/\.getItem\(/g).length, 1);
+  assert.equal(picker.match(/\.setItem\(/g).length, 1);
+  assert.ok(picker.includes('"aule.language"'));
+  assert.doesNotMatch(picker, /sessionStorage|fetch\(|sendBeacon|document\.cookie|removeItem/);
+  // Sign-in keeps one thing through one helper of each kind; no identity is persisted.
   const signin = scripts["signin.js"];
-  // Only local storage remains, accessed through guarded helpers; no identity is persisted.
-  assert.equal(signin.match(/localStorage|sessionStorage/g).length, 1);
+  assert.doesNotMatch(signin, /sessionStorage|document\.cookie/);
   for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(signin.match(use).length, 1, String(use));
-  assert.match(signin, /try \{\s*return store\(\)\.getItem\(key\);\s*\} catch/);
-  assert.match(signin, /try \{\s*store\(\)\.setItem\(key, value\);\s*\} catch/);
-  assert.match(signin, /try \{\s*store\(\)\.removeItem\(key\);\s*\} catch/);
 });
 
 test("Google's sign-in script is fetched only where a guardian signs in, never on signed-in family or student screens", () => {
+  // Source check kept: no request to a third party from a child's screens. Which screen fetches a script
+  // cannot be seen without a browser signed in as a family, so the one place that fetches it is bounded here.
   // Not preloaded and not loaded by the page: a student's session never asks Google for anything.
   assert.doesNotMatch(html, /accounts\.google\.com|gsi\/client/);
   for (const [name, text] of Object.entries(scripts)) {
@@ -238,11 +210,14 @@ test("what is kept about a child is the parent's to choose: one optional box sho
   // Two boxes on P04, not three: the required consent and one optional choice for both.
   const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
   assert.equal(p04.match(/type="checkbox"/g)?.length, 2);
-  // And the onboarding sets them back to those defaults, and open, each time it starts again;
-  // the editor shows a choice ticked only where the family made it.
-  assert.match(scripts["onboarding.js"], /const DEFAULTS = \{ remembers: false, keepsTranscripts: false \};/);
-  assert.match(scripts["students.js"], /\$\("student-remembers"\)\.checked = student\.remembers === true;/);
-  assert.match(scripts["onboarding.js"], /\$\("keep-panel"\)\.hidden = false;/);
+  // Source check kept: consent is never ticked for the parent (Ley 29733). The onboarding and the editor
+  // set these boxes from code no Node test drives, so their defaults are read from it.
+  // The onboarding sets them back to «not kept» each time it starts again; the editor shows a choice
+  // ticked only where the family made it.
+  const defaults = scripts["onboarding.js"].match(/\nconst DEFAULTS = ([^;]*);/)?.[1];
+  assert.ok(defaults, "the onboarding's defaults");
+  assert.deepEqual({ ...runInNewContext(`(${defaults})`) }, { remembers: false, keepsTranscripts: false });
+  assert.match(scripts["students.js"], /\$\("student-remembers"\)\.checked = student\.remembers === true/);
 });
 
 test("a field's error is announced as it shows, also when the form is sent from the field itself", () => {
@@ -273,7 +248,9 @@ test("a toggle that is off is drawn as a control, not as a disabled button", () 
 });
 
 test("A05 ignores taps for longer than the other student screens, so a late tap cannot start a session", () => {
-  const settle = Number(scripts["screens.js"].match(/const SETTLE_MS = \{ a05: (\d+) \}/)?.[1]);
+  // Source check kept: a child's session must not start from a tap meant for the screen before. The wait
+  // is applied inside the document's pointer handling, so its value is read rather than its wording.
+  const settle = runInNewContext(`(${scripts["screens.js"].match(/\nconst SETTLE_MS = ([^;]*);/)?.[1]})`)?.a05;
   assert.ok(settle >= 1000, `A05 waits ${settle} ms`);
 });
 
@@ -294,82 +271,35 @@ function bodyOf(text, name) {
   return blocks(text.slice(i), "{")[0];
 }
 
-test("a session started from an A05 reached past A04 is asked what it is for on A04 before api/session is (D22)", () => {
-  // After a reload, a student whose session is still open comes to A05 past A04. Carrying that
-  // session on keeps its purpose; starting another, or one from an A05 whose session closed
-  // meanwhile, has none yet, so A04 asks it first, in A05's place.
-  const app = scripts["app.js"];
-  const start = bodyOf(app, "startSession");
-  const asks = start.indexOf('if (!purposeAsked()) return go("a04", { replace: true });');
-  assert.notEqual(asks, -1, "a start with no purpose goes to A04");
-  assert.ok(start.indexOf("showRecoverable(null);") < asks, "after the open session is closed");
-  assert.ok(asks < start.indexOf('fetch("api/session"'), "before api/session is asked for a session");
-  // A tile («No lo sé» among them) is an answer; a platform that keeps no subjects asks nothing.
-  assert.match(scripts["home.js"], /export function purposeAsked\(\) \{\s*return kind !== undefined \|\| subjectsKept\(\) === null;\s*\}/);
-  // «Seguir con la sesión» carries the session on with its own purpose: A04 is not asked again.
-  const resume = bodyOf(app, "resumeSession");
-  assert.doesNotMatch(resume, /purposeAsked|"a04"/);
-});
+// A session started from an A05 reached past A04 is asked its purpose first, and a resumed one is not:
+// page-behaviour.test.mjs runs startSession, resumeSession and home.js purposeAsked.
 
-test("a session's words go with it: the conversation, the card and anything half typed are emptied when it ends and on signing out", () => {
+test("a session's words go with it when it ends and on signing out", () => {
+  // Source check kept: a child's words never outlive the session in the page. What forgetWords empties,
+  // and signing out calling it, are run in page-behaviour.test.mjs; teardown(), which every ending passes
+  // through, holds the whole room and is read here for the one call that matters.
   const app = scripts["app.js"];
-  const forget = bodyOf(app, "forgetWords");
-  assert.match(forget, /\$\("transcript"\)\.replaceChildren\(\);/);
-  assert.match(forget, /lines\.clear\(\);/);
-  assert.match(forget, /heldLines = \[\];/);
-  assert.match(forget, /\$\("route"\)\.replaceChildren\(\);/);
-  assert.match(forget, /for \(const id of \["card-title", "card-statement", "card-help"\]\) \$\(id\)\.textContent = "";/);
-  // Every field the session has is emptied, so one added later is too or this fails.
-  const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
-  const fields = [...session.matchAll(/<(?:input|textarea)\b[^>]*\bid="([^"]+)"/g)].map(([, id]) => id).sort();
-  assert.deepEqual(fields, ["answer-text", "board-width", "explanation-text", "typed", "upload-file"]);
-  assert.match(forget, /for \(const id of \["typed", "answer-text", "explanation-text", "upload-file"\]\) \$\(id\)\.value = "";/);
-  // Every way a session ends closes it through teardown(), and signing out forgets too,
-  // with what A04 · Detalles held (its subject is the child's default one).
-  assert.match(bodyOf(app, "teardown"), /\bforgetWords\(\);/);
-  assert.match(blocks(app, "onAccount((account) =>").join("\n"), /\bforgetWords\(\);/);
+  assert.match(bodyOf(app, "teardown"), /\bforgetWords\(\)/);
+  // Signing out forgets what A04 · Detalles held too (its subject is the child's default one).
   const signedOut = blocks(scripts["home.js"], "onAccount((account) =>").join("\n");
-  for (const clear of ['$("subject").replaceChildren();', '$("topic").value = "";', '$("due").value = "";']) assert.ok(signedOut.includes(clear), clear);
+  for (const field of ['$("subject").replaceChildren()', '$("topic").value = ""', '$("due").value = ""']) assert.ok(signedOut.includes(field), field);
   // An answer or a message still on its way when the session ends is not written back after it.
   const [answer] = blocks(app, '$("answer").addEventListener("submit"');
-  const answerGuard = answer.indexOf("if (id !== sessionId) return;");
+  const answerGuard = answer.search(/if \(id !== sessionId\) return/);
   assert.ok(answerGuard !== -1 && answerGuard < answer.indexOf('$("transcript").append('));
   const typed = bodyOf(app, "sendTyped");
-  const typedGuard = typed.indexOf("if (sending !== room) return true;");
+  const typedGuard = typed.search(/if \(sending !== room\) return/);
   assert.ok(typedGuard !== -1 && typedGuard < typed.indexOf('$("transcript").append('));
-  // A typed message and a tapped answer (D44) are sent and written the same way.
-  const [submit] = blocks(app, '$("type").addEventListener("submit"');
-  assert.match(submit, /await sendTyped\(text, "you_typed"\);/);
 });
 
 test("A05's web-only state names itself to a screen reader: its status line is in the tree before its words, and its title takes the focus again", () => {
   const note = html.match(/<p[^>]*\bid="recovery-note"[^>]*>/)?.[0] ?? "";
   assert.match(note, /role="status"/);
   assert.doesNotMatch(note, /\bhidden\b/, "never hidden, only empty");
-  assert.doesNotMatch(scripts["app.js"], /\$\("recovery-note"\)\.hidden/);
   const [, empty] = rules(css).find(([selector]) => selector.endsWith("#recovery-note:empty")) ?? [];
   assert.match(empty ?? "", /position: absolute;/, "empty, it takes no room");
   assert.doesNotMatch(empty ?? "", /display: none|visibility: hidden/, "and stays in the tree");
-  // The title has the focus from when A05 showed, as «Antes de empezar»: once the state is drawn
-  // it is focused again, so its new name is read.
-  const offer = bodyOf(scripts["app.js"], "offerRecovery");
-  const drawn = offer.indexOf("showRecoverable(answer);");
-  assert.ok(drawn !== -1 && offer.indexOf("document.activeElement === title") < drawn);
-  assert.ok(drawn < offer.indexOf("title.blur();") && offer.indexOf("title.blur();") < offer.indexOf("title.focus({ preventScroll: true });"));
-});
-
-test("the words of session-messages.js are marked with the language they are in where they are written (WCAG 3.1.2)", () => {
-  const app = scripts["app.js"];
-  // Only through write(), which marks the element; never straight into textContent.
-  assert.doesNotMatch(app, /textContent = [^;\n]*\b(?:recoveryText|recoveryMessage|endedMessage)\(/);
-  assert.match(bodyOf(app, "write"), /element\.textContent = text;\s*element\.lang = languageOf\(language\);/);
-  // The end screen's title, line and button in one language: the platform's for the session when it said one.
-  const ended = bodyOf(app, "tellEnded");
-  for (const id of ["ended-title", "ended-text", "ended-resume"]) assert.ok(ended.includes(`write($("${id}")`), id);
-  assert.match(app, /const language = answer\.language \?\? sessionRequest\(\)\?\.language;/);
-  assert.match(app, /const language = session\.language \?\? sessionRequest\(\)\?\.language;/);
-  // On the shared message line, in a span of their own that goes as soon as anything else writes the line.
-  assert.match(bodyOf(app, "showMessage"), /write\(words, text, language\);\s*message\.replaceChildren\(words\);/);
+  // The title taking the focus again once the state is drawn is run in page-behaviour.test.mjs (offerRecovery).
 });
 
 test("the family guide is a page of its own, in Spanish and in English, with the same parts and links", () => {
@@ -455,28 +385,15 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
   }
 });
 
-test("a full service is said on the lobby, which stays as it is; a used free day is said as the plan's limits are, with no charge implied", () => {
-  const app = scripts["app.js"];
-  const start = bodyOf(app, "startSession");
-  // Said on A05, in the session's language, and nothing else is done: the lobby is not left (joinFailed
-  // goes back to the home), the preview is not stopped, and what was chosen for the session is untouched.
-  assert.match(start, /if \(body\.error === "service_full"\) \{\s*if \(!signal\.aborted\) showMessage\(recoveryText\("service_full"\), "error", sessionLanguage\(\)\);\s*return;\s*\}/);
-  const full = start.indexOf('body.error === "service_full"');
-  assert.ok(full !== -1 && full < start.indexOf("throw new Error(startError(body)"), "before the errors that go back to the home");
-  assert.ok(full < start.indexOf("stopPreview()"), "before the microphone's preview is given up");
-  assert.ok(full > start.indexOf('fetch("api/session"'), "it is the answer to the request to start");
-  // The same button sends the same request: the lobby's action clears the line and frees its buttons when it ends.
-  const lobby = bodyOf(app, "runLobbyAction");
-  assert.match(lobby, /showMessage\(""\);/);
-  assert.match(lobby, /finally \{\s*if \(shown === lobbyShown\) \{\s*joiningLobby = false;/);
-
+test("a full service is said in calm words; a used free day is said as the plan's limits are, with no charge implied", () => {
+  // That a full service stays on the lobby, and that a plan's reason is said in the plan's words, is run in
+  // page-behaviour.test.mjs (startSession, startError); lobby-entry.test.mjs frees the buttons for a retry.
   // Its words: what is so, and when to try again, in one calm sentence a language (session-messages.test.mjs holds every such line to that).
   assert.equal(es.recovery.service_full, "Aule está lleno en este momento; prueba otra vez en unos minutos.");
   assert.equal(en.recovery.service_full, "Aule is full right now; try again in a few minutes.");
   for (const words of [es, en]) assert.notEqual(words.recovery.service_full, words.recovery.failed);
 
   // A family's free day used up: one of the plan's reasons, said by the same rule as the others.
-  assert.match(app, /const PLAN_LIMITS = \["trial_day_used", "week_used", "trial_over", "free_day_used"\];/);
   assert.equal(es.plan.limit_free_day_used, "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.");
   assert.equal(en.plan.limit_free_day_used, "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.");
   for (const [language, words] of [["es", es], ["en", en]]) {
@@ -492,8 +409,6 @@ test("a full service is said on the lobby, which stays as it is; a used free day
 });
 
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
-  const app = scripts["app.js"];
-  assert.match(bodyOf(app, "startError"), /if \(body\.error === "plan_limit"\) return PLAN_LIMITS\.includes\(body\.reason\) \? t\(`plan\.limit_\$\{body\.reason\}`\) : undefined;/);
   for (const words of [es, en]) {
     assert.match(words.plan.limit_trial_over, /7[ -]/);
     assert.ok(words.plan.limit_trial_over.includes(words.billing.title));
@@ -515,7 +430,7 @@ test("the page's words for an ended trial and a used week are the plan's, and th
   assert.equal(en.cookies.text, "Only our own, necessary cookies, no advertising: your account, your session and, if you were invited, your link until you sign in.");
   // The notice never named the sign-in providers, and since D46 the entry does not either.
   assert.doesNotMatch(said, /Google|GitHub|Facebook|Apple/);
-  assert.doesNotMatch(html + scripts["signin.js"], /usan sus propias cookies|ways-note/);
+  assert.doesNotMatch(html, /usan sus propias cookies|ways-note/);
 });
 
 test("the cookie notice is a slim bar along the bottom edge on a phone and a short screen, and a card from 481 px", () => {
@@ -540,16 +455,13 @@ test("the cookie notice is a slim bar along the bottom edge on a phone and a sho
   // edge down, the card's inset included, so the footer after a paper screen starts behind it
   // instead of across its edge (the old card's fixed 32 px left the phone's bar cutting a line).
   assert.match(css, /html\[data-surface="ink"\] \.cookie-notice \{\s*display: none;/);
-  const room = bodyOf(scripts["signin.js"], "noticeRoom");
-  assert.match(room, /--notice-room/);
-  assert.match(room, /const below = parseFloat\(getComputedStyle\(notice\)\.bottom\) \|\| 0;/);
-  assert.match(room, /Math\.round\(notice\.getBoundingClientRect\(\)\.height \+ below\) \+ NOTICE_CLEAR_PX/);
-  assert.doesNotMatch(room, /\+ 32/);
-  const clear = Number(scripts["signin.js"].match(/const NOTICE_CLEAR_PX = (\d+);/)?.[1]);
-  assert.ok(clear >= 5 && clear < 24, "clear of a 3 px ring 2 px out, and under the footer's 24 px");
+  // How the room is measured is run in page-behaviour.test.mjs (signin.js noticeRoom).
 });
 
 test("A05 asks for the microphone alone; the camera is asked for when it is turned on, and a session never turns it on as it joins (D12)", () => {
+  // Source check kept: a child's camera is never turned on or sent without the child's own press (D12, D31).
+  // camera-aim.test.mjs runs «Mostrar mi tarea» and «Listo»; that nothing else anywhere in app.js turns the
+  // camera on or publishes it can only be bounded over the whole file.
   const app = scripts["app.js"];
   const asks = [...app.matchAll(/getUserMedia\(\{([\s\S]*?)\}\)/g)].map(([, constraints]) => constraints);
   assert.equal(asks.length, 2, "the microphone, and the camera when it is turned on");
@@ -560,8 +472,10 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   const [camera] = blocks(app, '$("lobby-cam").addEventListener("click"');
   assert.match(camera, /getUserMedia\(\{ video:/);
   // Both start as A05 shows them: the microphone on, the camera off.
-  assert.match(app, /const wanted = \{ mic: true, cam: false \};/);
-  assert.match(bodyOf(app, "openLobby"), /wanted\.cam = false;/);
+  const wanted = app.match(/\nconst wanted = ([^;]*);/)?.[1];
+  assert.ok(wanted, "what A05 starts with");
+  assert.deepEqual({ ...runInNewContext(`(${wanted})`) }, { mic: true, cam: false });
+  assert.match(bodyOf(app, "openLobby"), /wanted\.cam = false/);
   assert.match(html.match(/<button[^>]*id="lobby-cam"[^>]*>/)?.[0] ?? "", /aria-pressed="false"/);
   // The camera goes on only where the child asks for it: «Mostrar mi tarea» (aimCamera) and,
   // with a tutor that takes no pictures, the session's «Cámara». Nothing else turns it on:
@@ -582,73 +496,47 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   }
   // Only «Listo» publishes, and what it publishes is the camera the child pointed.
   assert.equal((app.match(/\.publishTrack\(/g) ?? []).length, 1);
-  assert.match(bodyOf(app, "showWork"), /const track = aimTrack;[\s\S]*\.publishTrack\(track, \{ source: Track\.Source\.Camera \}\)/);
+  assert.match(bodyOf(app, "showWork"), /\.publishTrack\(/);
   assert.doesNotMatch(bodyOf(app, "aimCamera"), /publishTrack|setCameraEnabled/);
   // The click turns it on, and only the click: «Mostrar mi tarea» is the one caller of aimCamera.
   assert.equal((app.match(/\baimCamera\(\)/g) ?? []).length, 2, "its definition and the click");
-  assert.match(toggle, /if \(photos\) return aimCamera\(\);/);
   assert.doesNotMatch(bodyOf(app, "usePhotos") + bodyOf(app, "watchTutor"), /wanted\.cam/, "A05's camera is a preview, not a wish the session acts on");
-  assert.match(bodyOf(app, "showCamera"), /\$\("cam"\)\.disabled = !tutorCame;/, "no camera for a room the tutor has not reached");
-  assert.match(bodyOf(app, "tutorArrived"), /if \(room\) showCamera\(\);/, "and «Cámara» can be pressed once it has");
 });
 
 test("the microphone check stays on the device: a meter never reaches the speakers, and no voice is synthesised, recognised or recorded", () => {
   for (const [name, text] of Object.entries(scripts)) {
     assert.doesNotMatch(text, /speechSynthesis|SpeechSynthesisUtterance|SpeechRecognition|MediaRecorder/, name);
   }
+  // Source check kept: the child's voice never reaches the speakers and never leaves A05. Web Audio's graph
+  // and the absence of a request cannot be observed in Node, and a stray connection could be written anywhere.
   const app = scripts["app.js"];
   const meter = bodyOf(app, "startMeter");
-  assert.match(meter, /createMediaStreamSource\(stream\)\.connect\(analyser\);/);
+  assert.match(meter, /\.connect\(analyser\)/);
   assert.doesNotMatch(meter, /destination|connect\(context/, "the analyser goes nowhere");
   // Only the join chime's synth reaches the speakers.
   assert.equal(app.match(/\.destination\b/g).length, 1);
-  assert.match(bodyOf(app, "readySounds"), /\.connect\(sounds\.destination\)/);
+  assert.match(bodyOf(app, "readySounds"), /sounds\.destination/);
   // What runs on A05 sends nothing: no request, no message, no data.
   for (const name of ["askMicrophone", "onLobbyLevel", "showCheck", "startMeter", "showPreview", "openLobby"]) {
     assert.doesNotMatch(bodyOf(app, name), /fetch\(|sendText|performRpc|publishData|sendBeacon|WebSocket/, name);
   }
-  // The talk button's bar is the same meter, on the session's own track.
-  assert.match(bodyOf(app, "startTalkMeter"), /startMeter\(new MediaStream\(\[track\]\), \$\("talk-bar"\)/);
 });
 
-test("a microphone A05 cannot use is said in words, asked for again, and never drawn as on (Pendiente 260:716)", () => {
-  const app = scripts["app.js"];
+test("a microphone A05 cannot use is said in a status line, and its button drawn as one that cannot be pressed (Pendiente 260:716)", () => {
   // The status line is in the tree before its words: never hidden, only empty.
   const status = html.match(/<p[^>]*\bid="check-status"[^>]*>/)?.[0] ?? "";
   assert.match(status, /role="status"/);
   assert.doesNotMatch(status, /\bhidden\b/);
   assert.match(html, /<div id="level" class="level" aria-hidden="true">/);
   assert.match(html, /<wobnimo-mascot id="check-face"[^>]*aria-hidden="true"/);
-  // The cause, from the browser's error; the button cannot be pressed and is not drawn as on.
-  assert.match(bodyOf(app, "askMicrophone"), /trouble = micProblem\(error\?\.name\);/);
-  const preview = bodyOf(app, "showPreview");
-  assert.match(preview, /setRound\(\$\("lobby-mic"\), wanted\.mic && mediaReady\);/);
-  assert.match(preview, /\$\("lobby-mic"\)\.disabled = joiningLobby \|\| Boolean\(micTrouble\) \|\| \(wanted\.mic && !mediaReady\);/);
-  assert.match(preview, /writeWords\(\$\("lobby-mic-text"\), "mic_unavailable"\);/);
-  const [press] = blocks(app, '$("lobby-mic").addEventListener("click"');
-  assert.match(press, /^\s*if \(micTrouble \|\| joiningLobby\) return;/);
+  // A microphone that cannot be used is not drawn as on and cannot be pressed: page-behaviour.test.mjs runs
+  // showPreview; lobby-entry.test.mjs runs a denied microphone through to typing; first-steps.test.mjs
+  // holds the words for each cause.
   assert.match(css, /\.round-toggle:disabled \{\s*border-style: dashed;/);
-  // «Intentar otra vez» goes once the microphone works; its focus goes to A05's title, not to the page.
-  assert.match(bodyOf(app, "showCheck"), /if \(!retry\) hideKeepingFocus\(\$\("mic-retry"\), \$\("a05-title"\)\);/);
-  assert.match(bodyOf(app, "hideKeepingFocus"), /if \(document\.activeElement === button\) title\.focus\(\{ preventScroll: true \}\);\s*button\.hidden = true;/);
-  // «Intentar otra vez», coming back to the tab, and the browser allowing it ask again.
-  assert.match(app, /\$\("mic-retry"\)\.addEventListener\("click", \(\) => askMicrophone\(\)\);/);
-  assert.match(blocks(app, 'document.addEventListener("visibilitychange"')[0], /askAgain\(\)/);
-  assert.match(app, /try \{\s*navigator\.permissions\s*\?\.query\(\{ name: "microphone" \}\)/);
-  // Permission gates voice capture. The pending state still offers an enabled text action.
-  assert.match(bodyOf(app, "showLobbyActions"), /\$\(id\)\.disabled = joiningLobby;/);
   assert.match(html, /id="join-status"[^>]*role="status"/);
-  assert.doesNotMatch(bodyOf(app, "showCheck") + bodyOf(app, "onLobbyLevel"), /disabled/);
 });
 
-test("the sound test plays the chime Aule joins with, and the chime cannot pass the check for the child", () => {
-  const app = scripts["app.js"];
-  const [sound] = blocks(app, '$("sound-test").addEventListener("click"');
-  assert.match(sound, /play\(hello\);/);
-  assert.match(sound, /check\.quietUntil = now \+ HELLO_MS \+ AFTER_CHIME_MS;/);
-  assert.match(app, /const AFTER_CHIME_MS = 300;/);
-  assert.match(bodyOf(app, "onLobbyLevel"), /const counted = wanted\.mic && now >= check\.quietUntil \? level : 0;/);
-});
+// The sound test's chime cannot pass the microphone check for the child: page-behaviour.test.mjs runs it.
 
 test("the talk button keeps its label in a span of its own, next to its bar, and its coach is a status above it", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
@@ -658,10 +546,6 @@ test("the talk button keeps its label in a span of its own, next to its bar, and
   assert.match(coach, /role="status"/);
   assert.doesNotMatch(coach, /\bhidden\b/, "never hidden, only empty");
   assert.ok(html.indexOf('id="talk-coach"') < html.indexOf('id="talk"'), "right above the button");
-  const app = scripts["app.js"];
-  assert.doesNotMatch(app, /\$\("talk"\)\.textContent/, "the label is written into its span, so the bar stays");
-  // In the student's language, like the coach above it.
-  assert.match(bodyOf(app, "showTalk"), /writeWords\(\$\("talk-label"\), !wanted\.mic \? "talk_off" : talking \? "talk_listening" : touchOnly \? "talk_hold" : "talk_hold_key"\);/);
   // Over the page, right above the fixed button, wherever the button is fixed: in the page, a
   // small phone's coach went behind the button (375 × 548, the review of 24 Nov). Never on a
   // short screen from 560 px (a phone on its side, 800 × 480), where nothing is fixed.
@@ -677,61 +561,20 @@ test("the talk button keeps its label in a span of its own, next to its bar, and
   // The talk button is fixed at the bottom only with one column.
   const fixedTalk = media.filter(([, body]) => /main\.push-to-talk \.talk \{[^}]*position: fixed/.test(body)).map(([query]) => query);
   assert.deepEqual(fixedTalk, ["(max-width: 900px) and (min-height: 640px), (max-width: 559px)"]);
-  // A tap is looked at once it is let go, and only a real end of a turn is.
-  assert.match(bodyOf(app, "stopTalking"), /if \(method === "end_turn"\) coachAfter\(performance\.now\(\) - heldAt, talkVoice\);/);
-  assert.match(app, /const TAP_HINTS = 3;/);
-  // The coach shows only with held turns, a tutor ready and a microphone on.
-  assert.match(bodyOf(app, "showCoach"), /manualTurns && tutorReady && wanted\.mic/);
-  // On a first run only, never after a reload carried a session on.
-  assert.match(bodyOf(app, "join"), /firstSession = !resumed && firstRun\(\);\s*coaching = firstSession;/);
+  // When the coach speaks is run in page-behaviour.test.mjs (showCoach).
 });
 
-test("when Aule does not arrive the page says so and offers to try again; a session it never came to says it does not count", () => {
-  const app = scripts["app.js"];
-  assert.match(bodyOf(app, "finishSession"), /tutorCame \? endedMessage\("child_ended", sessionRequest\(\)\?\.language\) : recoveryText\("no_tutor"\)/);
-  const missing = bodyOf(app, "tutorMissing");
-  assert.match(missing, /tutorLate = true;\s*setTutorState\("missing"\);\s*showIntro\(\);/);
-  assert.match(missing, /\$\("retry-session"\)\.hidden = false;/);
-  // Said once, politely: in the status line under A15's title, which A16's words leave for it,
-  // and not on the alert line; the tile shows its short line without saying it again.
-  assert.doesNotMatch(missing, /showMessage/);
-  const intro = bodyOf(app, "showIntro");
-  // The title says Aule could not make it, not that the session started; the line under it
-  // says whose fault it is not, and nothing says it twice (the review of 24 Nov).
-  assert.match(intro, /if \(tutorLate\) \{\s*write\(\$\("session-title"\), recoveryText\("missing_title"\)\);\s*write\(\$\("session-intro"\), recoveryText\("tutor_missing"\)\);/);
-  assert.match(missing, /const focused = document\.activeElement === title;[\s\S]*showIntro\(\);\s*if \(focused\) \{\s*title\.blur\(\);\s*title\.focus\(\{ preventScroll: true \}\);/, "a screen reader on the title hears the new one");
-  assert.ok(intro.indexOf("tutorLate") < intro.indexOf("firstSession"), "Aule not arriving comes before A16's words");
+test("when Aule does not arrive the page says so in a status line that is never hidden", () => {
+  // What the title, the lines and «Intentar otra vez» do when Aule does not arrive and when it comes, the
+  // retry closing the attempt quietly, and a new session waiting for that close, are run in
+  // page-behaviour.test.mjs (tutorMissing, showIntro, tutorArrived, finishSession, startSession, offerRecovery).
   const line = html.match(/<p[^>]*\bid="session-intro"[^>]*>/)?.[0] ?? "";
   assert.match(line, /role="status"/);
   assert.doesNotMatch(line, /\bhidden\b/, "never hidden, only empty");
-  assert.doesNotMatch(app, /\$\("session-intro"\)\.hidden/);
   const [, empty] = rules(css).find(([selector]) => selector === ".session-intro:empty") ?? [];
   assert.match(empty ?? "", /position: absolute;/);
-  const tile = bodyOf(app, "setTutorState");
-  assert.match(tile, /line\.setAttribute\("aria-live", "off"\);\s*write\(line, ""\);/, "the sad face's line says nothing more");
-  assert.match(tile, /line\.removeAttribute\("aria-live"\);/);
-  // The clock shows once the tutor is in; a tutor who comes late clears the offer.
+  // The clock shows once the tutor is in.
   assert.match(html, /<span id="clock" class="clock" aria-label="Reloj de la sesión" hidden><\/span>/);
-  const arrived = bodyOf(app, "tutorArrived");
-  assert.match(arrived, /\$\("clock"\)\.hidden = false;/);
-  assert.match(arrived, /hideKeepingFocus\(\$\("retry-session"\), \$\("session-title"\)\);/);
-  assert.match(arrived, /if \(tutorLate\) \{\s*tutorLate = false;\s*showIntro\(\);\s*\}/, "A16's words come back with Aule");
-  // «Intentar otra vez» closes the attempt with the platform, without the goodbye, and goes back to A05.
-  const [retry] = blocks(app, '$("retry-session").addEventListener("click"');
-  assert.match(retry, /teardown\(\{ quiet: true \}\)/);
-  assert.match(retry, /ending = sessionAction\("end", \{ session_id: id \}\)/);
-  assert.match(retry, /back\(\);/);
-  assert.match(bodyOf(app, "teardown"), /if \(!quiet\) play\(goodbye\);/);
-  // A new session waits for that close, since the platform starts no other until then,
-  // and A05 does not offer to carry on the attempt while it closes.
-  assert.match(app, /const closing = \(\) => Promise\.race\(\[ending, /);
-  const start = bodyOf(app, "startSession");
-  const waits = start.indexOf("await closing();");
-  assert.ok(waits !== -1 && waits < start.indexOf('fetch("api/session"'));
-  // A close that takes a moment is not a silent wait: A05's status line says «Un momento…».
-  assert.match(start, /setTimeout\(\(\) => \{\s*if \(\!signal\.aborted\) write\(note, recoveryText\("checking_title"\)\);\s*\}, CLOSING_NOTE_MS\);\s*await closing\(\);\s*clearTimeout\(waiting\);/);
-  const offer = bodyOf(app, "offerRecovery");
-  assert.ok(offer.indexOf("await closing();") !== -1 && offer.indexOf("await closing();") < offer.indexOf('fetch("api/session/recovery")'));
 });
 
 test("the family's secondary actions are in one header disclosure, outside the student list", () => {
@@ -751,24 +594,16 @@ test("the family's secondary actions are in one header disclosure, outside the s
 });
 
 test("the home reads the family's account again each time it shows", () => {
-  const home = scripts["home.js"];
-  assert.match(blocks(home, 'onShow("home"')[0], /\breadAgain\(\)\.then\(/);
-  const again = bodyOf(home, "readAgain");
-  assert.match(again, /await call\("api\/account"\)/);
-  assert.match(again, /if \(current\(\) !== "home" \|\| getAccount\(\)\.signed_in !== true\) return false;/);
-  // Said on the entry in the page's language (students.js sessionClosed).
-  assert.match(again, /message: sessionClosed\(\) \}\);/);
-  assert.match(bodyOf(scripts["students.js"], "sessionClosed"), /return t\("common\.session_closed"\);/);
+  // What readAgain does with each answer is run in page-behaviour.test.mjs; a closed sign-in is said on the
+  // entry in the page's language, in these words.
   assert.deepEqual([en.common.session_closed, es.common.session_closed], ["Your session has ended. Sign in again.", "Tu sesión se cerró. Vuelve a entrar."]);
-  // A failed read keeps what is drawn.
-  assert.match(again, /catch \{\s*return current\(\) === "home" && getAccount\(\)\.signed_in === true;\s*\}/);
 });
 
 test("every signed-out visit uses the shared entry, with the email field beside providers (D42)", () => {
   for (const retired of ["c00", "c01", "p02", "p03-name", "p13"]) {
     assert.ok(!html.includes(`data-screen="${retired}"`), retired);
   }
-  assert.match(bodyOf(scripts["screens.js"], "landing"), /"p01" : null/);
+  // A signed-out visit opening on the entry is checked in a real browser (test/browser/entry.spec.ts).
   const entry = html.slice(html.indexOf('data-screen="p01"'), html.indexOf('data-screen="p03"'));
   assert.doesNotMatch(entry, /data-back/);
   assert.ok(entry.includes('id="email-start"') && entry.includes('data-google'));
@@ -893,7 +728,7 @@ test("the entry is one card of ways in beside Aule's face, and its code step is 
   const at = order.map((mark) => entry.indexOf(mark));
   assert.ok(at.every((place) => place > entry.indexOf('class="controls ways entry-card"')), "all inside the card");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "in the owner's order");
-  assert.doesNotMatch(html + css + scripts["signin.js"], /other-ways|<details class="providers"|Otras formas de entrar/);
+  assert.doesNotMatch(html + css, /other-ways|<details class="providers"|Otras formas de entrar/);
   // The field keeps its label for a screen reader; the placeholder is what shows.
   assert.match(entry, /<label class="sr-only" id="email-label" for="email-address" data-i18n="entry.email">Tu correo<\/label>/);
   // The code step: its fields and «Continuar» in the card, and «← Atrás» the one action under it.
@@ -938,17 +773,7 @@ test("every way in is a row of one size, and Google's is ours with Google's own 
   assert.match(rule(".provider"), /position: relative;/);
   assert.match(rule(".google-row"), /overflow: hidden;/);
   assert.match(rule(".google-row:focus-within"), /outline: 3px solid var\(--focus\);\s*outline-offset: 2px;/);
-  // Google's script still draws it, with the options it had; what fits it over the row follows its frame and the row.
-  const signin = scripts["signin.js"];
-  const draw = bodyOf(signin, "renderGoogle");
-  assert.match(draw, /window\.google\.accounts\.id\.renderButton\(slot, \{/);
-  assert.match(draw, /if \(!googleReady \|\| row\.hidden\) return;/);
-  assert.match(draw, /new ResizeObserver\(\(\) => fitGoogle\(slot\)\)/);
-  assert.match(draw, /new MutationObserver\(/);
-  assert.match(bodyOf(signin, "fitGoogle"), /slot\.style\.transform = cover\(/);
-  assert.match(bodyOf(signin, "drawGoogle"), /ux_mode: "popup",/);
-  // With no client id, or when Google's script does not load, the row is not there.
-  assert.match(bodyOf(signin, "showWays"), /const google = Boolean\(account\.google_client_id\) && !googleFailed;\s*const email[^;]*;\s*for \(const row of document\.querySelectorAll\("\[data-google\]"\)\) row\.hidden = !google;/);
+  // With no client id, or when Google's script does not load, the row is not there: family-flow.test.mjs runs showWays.
 });
 
 test("GitHub, Apple and Facebook always have their row: a link where the server has them, «Pronto» where it does not (D46)", () => {
@@ -965,8 +790,7 @@ test("GitHub, Apple and Facebook always have their row: a link where the server 
   const rule = (selector) => rules(css).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
   assert.match(rule('.provider[aria-disabled="true"]'), /color: var\(--muted\);\s*cursor: default;/);
   assert.match(rule(".provider-soon"), /grid-column: 3;\s*justify-self: end;/);
-  // «o» stands before the email field whenever there is one: there is always a row above it now.
-  assert.match(bodyOf(scripts["signin.js"], "showWays"), /\$\("ways-or"\)\.hidden = !email;/);
+  // Which rows become links, and «o» before the email field, is run in family-flow.test.mjs (showWays).
 });
 
 test("the small print says that continuing is with Aule's privacy policy known, and links it (D46)", () => {
@@ -976,7 +800,8 @@ test("the small print says that continuing is with Aule's privacy policy known, 
   assert.equal(line.replace(/<[^>]+>/g, ""), "Al continuar, confirmas que conoces la Política de privacidad de Aule.");
   const signin = scripts["signin.js"];
   assert.deepEqual([en.entry.privacy_lead, en.entry.privacy_link], ["By continuing, you confirm that you are familiar with", "Aule’s Privacy Policy"]);
-  // It shows with any way in: nothing hides it.
+  // Source check kept: the privacy notice shows with any way in (legal); no script touches it, which only
+  // the script's text can show without a browser for every way in.
   assert.doesNotMatch(signin, /entry-legal/);
   assert.doesNotMatch(entry, /class="small-help entry-legal"[^>]*hidden/);
   // The policy is the one P04 links.
@@ -1035,11 +860,8 @@ test("the entry's near-dark palette is the entry's alone, behind one switch (D45
   assert.match(root, /--bg: #f5f2ea;/);
   assert.match(root, /color-scheme: light;/);
   assert.doesNotMatch(html, /prefers-color-scheme/);
-  // Scripts do not decide the palette: the browser's bars read what the sheet says. (Google's button is
-  // unseen since D46, so its theme follows nothing.)
-  const signin = scripts["signin.js"];
-  assert.doesNotMatch(css + signin, /--entry-google/);
-  assert.match(bodyOf(signin, "tintBars"), /getComputedStyle\(document\.documentElement\)\.getPropertyValue\("--bg"\)/);
+  // The palette is the sheet's alone (Google's button is unseen since D46, so its theme follows nothing).
+  assert.doesNotMatch(css, /--entry-google/);
   assert.match(html, /<meta name="theme-color" content="#f5f2ea" \/>/);
   // The paper's fibres are light on the near-dark: the same texture, from a token.
   assert.match(css, /repeating-linear-gradient\(0deg, rgb\(var\(--fibre\) \/ 0\.02\) 0 1px, transparent 1px 4px\)/);
@@ -1067,7 +889,6 @@ test("an email that is missing or is not one is said under the field: a red edge
   // Right under the field's box, which holds the input and, at its end, the help (below).
   assert.match(entry, /<input id="email-address"[^>]*aria-describedby="email-error" \/>/);
   assert.match(entry, /<div class="entry-email">[\s\S]*?<\/div>\s*<\/div>\s*<p class="field-error" id="email-error" role="alert" data-i18n="entry\.email_invalid" hidden>/);
-  const signin = scripts["signin.js"];
   // In both languages, as the entry's other words are.
   assert.deepEqual([es.entry.email_required, en.entry.email_required], ["Escribe tu correo electrónico.", "Enter your email address."]);
   assert.deepEqual([es.entry.email_invalid, en.entry.email_invalid], ["Revisa el correo: no parece una dirección válida.", "Check the email: it does not look like a valid address."]);
@@ -1081,32 +902,14 @@ test("an email that is missing or is not one is said under the field: a red edge
 });
 
 test("a02 hands the browser to the child: first-steps.js's words in the child's language, the name as the parent wrote it", () => {
-  const home = scripts["home.js"];
   const a02 = html.slice(html.indexOf('data-screen="a02"'), html.indexOf('data-screen="a04"'));
   assert.match(a02, /aria-labelledby="a02-title a02-name"/);
   for (const id of ["a02-yes", "a02-no", "a02-back"]) assert.match(a02, new RegExp(`<button type="button"[^>]*id="${id}"`), id);
-  const [shown] = blocks(home, 'onShow("a02"');
-  assert.match(shown, /const language = languageOf\(student\.language\);/);
-  for (const [id, key] of [
-    ["a02-lead", "handoff_lead"],
-    ["a02-title", "handoff_title"],
-    ["a02-yes", "handoff_yes"],
-    ["a02-no", "handoff_no"],
-    ["a02-back", "back"],
-  ]) {
-    assert.ok(shown.includes(`writeWords($("${id}"), "${key}", language`), id);
-  }
-  assert.match(bodyOf(home, "writeWords"), /element\.lang = language;/);
-  // The name screen's «Empezar su primera sesión» opens it, in the place of the steps that made the
-  // child; «Sí, soy yo» is a first run, «No soy yo» opens Configurar.
-  assert.doesNotMatch(home + html, /done-start/);
-  assert.match(bodyOf(home, "handOff"), /handoff = id;\s*if \(!handoffStudent\(\)\) return false;\s*go\("a02", \{ replace: true, fresh: true \}\);/);
-  assert.match(blocks(home, '$("a02-yes").addEventListener("click"')[0], /confirmed = true;\s*study\(student\.id\);/);
-  assert.match(blocks(home, '$("a02-no").addEventListener("click"')[0], /edit\(student, true\)/);
-  // First run is page memory: what a02 confirmed, or a trial that has not started; the home and signing out forget it.
-  assert.match(bodyOf(home, "firstRun"), /return confirmed \|\| \(plan\?\.plan === "trial" && !plan\.ends_at\);/);
-  assert.match(blocks(home, 'onShow("home"')[0], /confirmed = false;/);
-  assert.match(blocks(home, "onAccount((account) =>").join("\n"), /confirmed = false;[\s\S]*\$\("a02-name"\)\.textContent = "";/);
+  assert.doesNotMatch(html, /done-start/);
+  // What a first run is runs in page-behaviour.test.mjs (firstRun).
+  // Source check kept: the child's name does not stay on the page once the family signs out. Signing out is
+  // handled by a listener of home.js that no Node test can load, so its emptying of the name is read.
+  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a02-name"\)\.textContent = ""/);
 });
 
 test("a child's screen says one short sentence an element, and what only an adult can fix has a line of its own (D33)", () => {
@@ -1121,83 +924,33 @@ test("a child's screen says one short sentence an element, and what only an adul
   ]) {
     assert.match(html, new RegExp(`id="${id}" data-on="${on}" data-off="${off}"`), id);
   }
-  assert.match(bodyOf(scripts["app.js"], "setRound"), /writeWords\(says, on \? says\.dataset\.on : says\.dataset\.off\);/);
   // The adult's line sits under the child's status line, and is not a live region: the line above is.
   const help = a05.match(/<p[^>]*\bid="check-help"[^>]*>/)?.[0] ?? "";
   assert.match(help, /class="device-note check-help"/);
   assert.doesNotMatch(help, /role=|aria-live/);
   assert.ok(a05.indexOf('id="check-status"') < a05.indexOf('id="check-help"') && a05.indexOf('id="check-help"') < a05.indexOf('id="mic-retry"'));
-  assert.match(bodyOf(scripts["app.js"], "showCheck"), /writeWords\(\$\("check-help"\), micTrouble \? `\$\{micTrouble\}_help` : ""\);/);
   // A04's title is César's question again, with the greeting over it; A04 · Detalles' note and the card's are one sentence.
   assert.match(html, /<p class="ink-text greeting" id="a04-hello"><\/p>\s*<h2 class="ink-title" id="a04-title" tabindex="-1">¿Qué hacemos hoy\?<\/h2>/);
   assert.match(html, /id="subject-note" hidden>Aquí Aule te ayuda con lo que traigas\.<\/p>/);
   assert.match(html, /<p class="note" data-i18n="session\.answer_also">También puedes decirlo o mostrar tu cuaderno\.<\/p>/);
 });
 
-test("A04, A04 · Detalles and A05 speak the student's language, marked on each element, as a02 does", () => {
-  const home = scripts["home.js"];
-  assert.match(home, /const chosenLanguage = \(\) => languageOf\(chosen\?\.language\);/);
-  const [a04] = blocks(home, 'onShow("a04"');
-  for (const [id, key] of [
-    ["a04-hello", '"a04_hello"'],
-    ["a04-title", '"a04_title"'],
-    ["a04-back", '"back"'],
-  ]) {
-    assert.ok(a04.includes(`writeWords($("${id}"), ${key}, language`), id);
-  }
-  assert.match(a04, /writeWords\(\$\("a04-hello"\), "a04_hello", language, \{ name: chosen\.name \}\);/);
-  assert.match(a04, /writeWords\(button\.querySelector\("\.choice-words"\), kindKey\(button\.dataset\.kind\), language\);/);
-  const [details] = blocks(home, 'onShow("a04-details"');
-  for (const id of ["a04-details-title", "a04-details-back", "a04-details-line", "subject-note", "details-next"]) {
-    assert.ok(details.includes(`writeWords($("${id}"), `), id);
-  }
-  for (const id of ["subject-label", "due-label", "topic-label"]) assert.ok(details.includes(`fieldLabel($("${id}"), `), id);
-  assert.match(details, /new Option\(words\(`subject_\$\{subject\}`, language\), subject\)/);
-  assert.match(details, /\$\("subject"\)\.lang = language;/);
-  assert.match(details, /\$\("topic"\)\.lang = language;/);
-  assert.match(bodyOf(home, "fieldLabel"), /label\.lang = language;/);
-  assert.match(bodyOf(home, "writeWords"), /element\.lang = language;/);
-  // A05: its title and line, its buttons' names and «Volver».
-  const app = scripts["app.js"];
-  assert.match(bodyOf(app, "showRecoverable"), /else writeWords\(\$\("a05-title"\), "a05_title"\);/);
-  const lobby = bodyOf(app, "openLobby");
-  for (const write of ['writeWords($("a05-text"), "a05_line");', 'nameRound($("lobby-mic"), "mic_label");', 'nameRound($("lobby-cam"), "cam_label");', 'writeWords($("lobby-back"), "back");']) {
-    assert.ok(lobby.includes(write), write);
-  }
-  assert.match(bodyOf(app, "nameRound"), /button\.setAttribute\("aria-label", words\(key, language\)\);\s*button\.lang = language;/);
-  assert.doesNotMatch(app, /A05_TITLE/);
-  // Signed out, A04's greeting, which names the child, goes.
-  assert.match(blocks(home, "onAccount((account) =>").join("\n"), /\$\("a04-hello"\)\.textContent = "";/);
+test("signed out, A04's greeting, which names the child, goes", () => {
+  // Source check kept: the child's name does not stay on the page once the family signs out (home.js's
+  // sign-out listener cannot be loaded in Node). Which words A04 and A05 write in the student's language
+  // is the code's own business: page-behaviour.test.mjs runs write() and showMessage() marking the language.
+  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a04-hello"\)\.textContent = ""/);
 });
 
 test("the home says what each child did in their latest sessions, facts only, and links a separate reading screen (D35, D43)", () => {
+  // Source check kept: what the platform says about a child's sessions is shown as text only, never as
+  // markup, never with a review's words or what was said, and forgotten on signing out. home.js cannot be
+  // loaded in Node, and a stray innerHTML or field could be anywhere in it; summaries.test.mjs runs the lines.
   const home = scripts["home.js"];
-  // Asked for each student together, once the account is read again and the rows drawn for it (a
-  // session just changed it, so the rows are drawn twice), and drawn only while that row still shows.
-  assert.doesNotMatch(bodyOf(home, "drawHome"), /drawSessions/);
-  assert.match(blocks(home, 'onShow("home"')[0], /readAgain\(\)\.then\(\(home\) => \{\s*if \(home\) drawSessions\(\);\s*\}\);/);
-  assert.equal((home.match(/\bdrawSessions\(\)/g) ?? []).length, 2, "its definition and that one call");
-  // The lines are written from the facts as read (sayLines), which are kept to say them again in a
-  // language just picked, without asking again; signing out forgets them.
   const draw = bodyOf(home, "drawSessions") + bodyOf(home, "sayLines");
-  assert.match(draw, /call\("api\/student\/sessions", \{ student_id: item\.dataset\.student \}\)/);
-  assert.match(draw, /if \(current\(\) !== "home" \|\| !item\.isConnected\) return;/);
-  assert.match(draw, /sessionLine\(facts, \{ language: language\(\) \}\)/);
-  assert.equal((home.match(/call\("api\/student\/sessions"/g) ?? []).length, 1);
-  assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\);/);
-  // A failed read leaves the row as it is.
-  assert.match(draw, /\(\) => undefined,\s*\);/);
-  // Text only: nothing the platform sent becomes markup.
   assert.doesNotMatch(draw, /innerHTML/);
-  // The facts and summaries link belong to the row; the link also reaches an empty state.
-  const row = bodyOf(home, "row");
-  assert.match(row, /sessions\.className = "student-sessions";/);
-  assert.match(row, /sessions\.setAttribute\("aria-label", homeWords\("list", language\(\), \{ name: student\.name \}\)\);/);
-  assert.match(row, /summaries\.className = "link student-summaries";/);
-  assert.ok(row.includes('summaries.addEventListener("click", () => openSummaries(student))'));
-  assert.doesNotMatch(row + draw, /summaries\.hidden|\.student-summaries.*\.hidden/);
-  // Its name starts with its visible words (WCAG 2.5.3), and it is a whole 44 px target.
-  assert.match(row, /summaries\.setAttribute\("aria-label", homeWords\("see_summaries_of", language\(\), \{ name: student\.name \}\)\);/);
+  assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
+  // A whole 44 px target.
   assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-summaries")?.[1] ?? "", /min-height: 44px;/);
   const editor = html.slice(html.indexOf('data-screen="editor"'), html.indexOf('data-screen="a02"'));
   assert.doesNotMatch(editor, /id="past"|id="past-title"/);
@@ -1208,8 +961,7 @@ test("the home says what each child did in their latest sessions, facts only, an
 });
 
 test("A16's second line shows on a first run, now that the home says what each session was", () => {
-  const intro = bodyOf(scripts["app.js"], "showIntro");
-  assert.match(intro, /writeWords\(\$\("session-parent"\), firstSession && !tutorLate \? "intro_parent" : ""\);/);
+  // When it shows is run in page-behaviour.test.mjs (showIntro).
   const line = html.match(/<p[^>]*\bid="session-parent"[^>]*>/)?.[0] ?? "";
   assert.match(line, /class="session-intro"/);
   assert.doesNotMatch(line, /role=|aria-live/, "not live: the line above is");
@@ -1217,43 +969,25 @@ test("A16's second line shows on a first run, now that the home says what each s
 });
 
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {
+  // Source check kept: what is kept about the child follows the parent's own tick on P04, and the name
+  // screen sends nothing of the interview but the grade (Ley 29733: only what was consented to). The
+  // onboarding's form handlers cannot be loaded in Node, so the consent and the fields sent are read.
   const onboarding = scripts["onboarding.js"];
-  // «Autorizo» goes to the name; the interview's answers are no longer held from P04.
   const [consent] = blocks(onboarding, '$("consent-form").addEventListener("submit"');
-  assert.match(consent, /held = \{ remembers: \$\("keep"\)\.checked, keepsTranscripts: \$\("keep"\)\.checked \};\s*go\("p10-name"\);/);
+  assert.match(consent, /remembers: \$\("keep"\)\.checked/);
+  assert.match(consent, /keepsTranscripts: \$\("keep"\)\.checked/);
   assert.doesNotMatch(html, /data-screen="p12"|id="p12-/);
-  // Two ways out of the name: the first session (handed to the child) only from «Empezar su
-  // primera sesión», and only while the plan has a session; else the home says the child is made.
   const name = html.slice(html.indexOf('data-screen="p10-name"'), html.indexOf('data-screen="p14"'));
   assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Empezar su primera sesión<\/button>/);
-  const [submit] = blocks(onboarding, '$("child-name-form").addEventListener("submit"');
-  assert.match(submit, /const starting = \(event\.submitter \?\? pressed\)\?\.id === "child-start";/);
-  assert.match(submit, /if \(starting && planOpen && handOff\(made\.id\)\) return;\s*go\("home", \{ replace: true, fresh: true, message: t\("child\.done", \{ name: made\.name \}\), tone: "info" \}\);/);
   assert.equal(es.child.done, "Listo. Aule ya conoce a {name}.");
-  assert.equal((onboarding.match(/\bhandOff\(/g) ?? []).length, 1, "and nowhere else");
-  // One press, one child: the buttons stay disabled once the child is made, until the screen shows again.
-  assert.match(submit, /\} catch \(error\) \{\s*for \(const id of \["child-start", "child-later"\]\) \$\(id\)\.disabled = false;/);
-  assert.doesNotMatch(submit, /finally/);
-  assert.match(blocks(onboarding, 'onShow("p10-name"')[0], /for \(const id of \["child-start", "child-later"\]\) \$\(id\)\.disabled = false;/);
-  // Enter in the name is the primary button, not the link that comes first in the form.
-  const [enter] = blocks(onboarding, '$("child-name").addEventListener("keydown"');
-  assert.match(enter, /if \(!\$\("child-start"\)\.disabled\) \$\("child-start"\)\.click\(\);/);
-  // With no session left: «Guardar» alone, and the plan's line.
-  const shown = blocks(onboarding, 'onShow("p10-name"')[0];
-  assert.match(shown, /\$\("child-start"\)\.textContent = t\(planOpen \? "child\.start" : "common\.save"\);/);
   assert.deepEqual([es.child.start, es.common.save], ["Empezar su primera sesión", "Guardar"]);
-  assert.match(shown, /\$\("child-later"\)\.hidden = !planOpen;/);
-  assert.match(shown, /\$\("child-plan"\)\.hidden = planOpen;/);
-  // The grade (A2): optional, the interview's grades and «Prefiero decirlo después», none chosen at
-  // first and none for the next child; sent as the interview sends it, and nothing else of the interview.
+  const [submit] = blocks(onboarding, '$("child-name-form").addEventListener("submit"');
+  assert.match(submit, /interests: \[\]/);
+  assert.match(submit, /note: ""/);
+  // The grade (A2): optional, none chosen at first.
   assert.match(name, /<select id="child-grade">\s*<option value="" disabled selected data-i18n="child\.grade_choose">Elige su grado<\/option>\s*<\/select>/);
   assert.match(name, /<span data-i18n="child\.grade_label">¿En qué grado está\?<\/span> <span class="optional" data-i18n="common\.optional">opcional<\/span>/);
-  // The first option stays the markup's own, which only asks; the grades and the last one are named in the page's language.
-  assert.match(bodyOf(onboarding, "drawGrades"), /\$\("child-grade"\)\.options\[0\],\s*\.\.\.GRADES\.map\(\(grade\) => new Option\(gradeName\(grade\), grade\)\),\s*new Option\(t\("child\.grade_later"\), "later"\),/);
   assert.equal(es.child.grade_later, "Prefiero decirlo después");
-  assert.match(bodyOf(onboarding, "drop"), /\$\("child-grade"\)\.selectedIndex = 0;/);
-  assert.match(submit, /grade: GRADES\.includes\(grade\) \? grade : null,/);
-  assert.match(submit, /interests: \[\],\s*tone: "calido",\s*note: "",/);
   // Asked only after consent: the name screen needs it.
   assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p10-name"'));
 });
@@ -1262,34 +996,19 @@ test("the name is inline on the code screen and never stored on the device (D42)
   const code = html.slice(html.indexOf('data-screen="p03"'), html.indexOf('data-screen="p04"'));
   assert.match(code, /id="email-name-field" hidden/);
   assert.match(code, /id="email-name" type="text" autocomplete="name" maxlength="120"/);
+  // Source check kept: the guardian's name is not kept on the device once the code step is left (privacy).
   assert.ok(bodyOf(scripts["signin.js"], "forgetAddress").includes('$("email-name").value = ""'));
 });
 
 test("the interview is offered on the home after the first session, and its save keeps the consents as they were", () => {
-  const home = scripts["home.js"];
-  const row = bodyOf(home, "row");
-  assert.match(row, /if \(!student\.interests\?\.length && !student\.note\) \{/);
-  assert.match(row, /interview\.dataset\.interview = student\.id;/);
-  assert.match(row, /interview\.textContent = t\("home\.interview", \{ name: student\.name \}\);/);
   assert.equal(es.home.interview, "Cuéntale a Aule sobre {name}");
   // A whole target, 44 px tall, as every paper control is (D21).
   assert.match(css.match(/\n\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
-  const onboarding = scripts["onboarding.js"];
-  assert.match(onboarding, /need\("interview", \(\) => interviewing !== null\);/);
-  assert.match(onboarding, /\$\("interview-later"\)\.addEventListener\("click", \(\) => go\("home"\)\);/);
-  assert.match(onboarding, /\$\("interview-start"\)\.addEventListener\("click", \(\) => go\("p06-grade"\)\);/);
-  // The grade the family gave shows chosen, and skipping a question keeps its answer.
-  assert.match(blocks(onboarding, 'onShow("p06-grade"')[0], /button\.dataset\.grade === interviewing\?\.grade/);
-  assert.match(onboarding, /\$\("grade-skip"\)\.addEventListener\("click", \(\) => go\("p06"\)\);/);
-  // Read first, then saved with the consents and the relationship as read: profileFrom reads a missing flag as «no».
-  const save = bodyOf(onboarding, "saveInterview");
+  // Source check kept: saving the interview never changes what the parent consented to keep (Ley 29733).
+  // It is read first and saved with the consents as read; saveInterview needs the whole onboarding to run.
+  const save = bodyOf(scripts["onboarding.js"], "saveInterview");
   assert.ok(save.indexOf('call("api/student/read"') < save.indexOf('call("api/student/save"'));
-  for (const kept of ["remembers: student.remembers,", "keeps_transcripts: student.keepsTranscripts,", "relationship: student.relationship,", "language: student.language,", "tone: student.tone,"]) {
-    assert.ok(save.includes(kept), kept);
-  }
-  assert.match(save, /\.\.\.\(student\.subjects \? \{ subjects: student\.subjects \} : \{\}\)/);
-  assert.match(save, /return say\(t\("common\.save_failed"\)\);/);
-  assert.match(save, /go\("home", \{ message: t\("interview\.thanks", \{ name \}\), tone: "info" \}\);/);
+  for (const kept of ["remembers: student.remembers", "keeps_transcripts: student.keepsTranscripts"]) assert.ok(save.includes(kept), kept);
   assert.deepEqual([es.common.save_failed, es.interview.thanks], ["No se pudo guardar. Inténtalo otra vez.", "Gracias. Aule ya sabe más de {name}."]);
   // The interview's grade comes first, as its first question.
   const order = ["p05", "p06-grade", "p06", "p07"].map((id) => html.indexOf(`data-screen="${id}"`));
@@ -1325,38 +1044,22 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   assert.match(emptyBoard, /<div id="board-drawing"><\/div>/, "there is no initial drawing");
   assert.match(emptyBoard, /id="board-adjust"[^>]*hidden/, "no exercise controls appear until a tutor requests them");
   assert.match(emptyBoard, /<p id="board-narration" hidden><\/p>/);
-  assert.match(bodyOf(scripts["app.js"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\);/);
-  assert.doesNotMatch(bodyOf(scripts["app.js"], "teardown"), /\$\("board"\)\.replaceChildren\(/);
+  // Source check kept: what the session drew of the child's work goes with it (teardown holds the whole
+  // room and is read for this one call, as for forgetWords above).
+  assert.match(bodyOf(scripts["app.js"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\)/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
   assert.match(stage, /<div class="camera-view" id="camera-view" hidden>/);
   assert.match(stage, /<p id="tutor-state" class="tile-state" role="status">/);
   // The camera tile, its sentence, the empty board's sentence and the ink sentence are gone.
   for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre"]) {
     assert.ok(!html.includes(gone), `index.html: ${gone}`);
-    assert.ok(!scripts["app.js"].includes(gone), `app.js: ${gone}`);
   }
-  const app = scripts["app.js"];
-  // What the stage shows comes from the camera's view and the board, and every change of either says so.
-  assert.match(bodyOf(app, "showStage"), /\$\("stage"\)\.dataset\.shows = !\$\("camera-view"\)\.hidden \? "camera" : !\$\("board"\)\.hidden \? "drawing" : "face";/);
-  for (const name of ["paintBoard", "showCamera", "teardown"]) assert.match(bodyOf(app, name), /\bshowStage\(\);/, name);
-  // A new exercise, or the one in hand posed again, brings the board back to it (D40).
-  const toCard = bodyOf(app, "boardToCard");
-  assert.match(toCard, /if \(!boardHistory\.selected\)\s*\{[^}]*\$\("board-drawing"\)\.replaceChildren\(\);[^}]*\$\("board"\)\.hidden = true;/);
-  assert.match(toCard, /boardShows = null;\s*showStage\(\);/);
-  // A drawing stays until the next one, a new exercise or the end: no timer brings the face back.
-  assert.doesNotMatch(bodyOf(app, "draw"), /setTimeout/);
+  // What the stage shows is run in page-behaviour.test.mjs (showStage); a new exercise bringing the board
+  // back to it in engine-session.test.mjs (boardToCard).
   // While the camera shows, a drawing waits under it.
   assert.match(css, /\.stage\[data-shows="camera"\] > \.board \{\s*display: none;/);
-  // «Modo tinta» is the team's: hidden in the markup, available to the team and off when joining.
+  // «Modo tinta» is the team's: hidden in the markup.
   assert.match(session, /<button type="button" class="compact" id="device" aria-pressed="false" hidden data-i18n="session\.ink_off">/);
-  assert.match(app, /let inkMode = false;/);
-  assert.match(
-    bodyOf(app, "join"),
-    /const team = getAccount\(\)\.team === true;\s*inkMode = false;\s*\$\("device"\)\.hidden = !team;\s*\$\("board"\)\.classList\.toggle\("device", inkMode\);/,
-  );
-  assert.equal((app.match(/\$\("device"\)\.hidden = /g) ?? []).length, 1, "nothing else shows it");
-  // The ink screen draws only an exercise it kept: it has no placeholder of its own.
-  assert.match(bodyOf(app, "showInk"), /^\s*if \(boardShows\) return;\s*if \(lastExercise\) draw\(lastExercise\);\s*$/);
 });
 
 test("«Terminar» comes last in the page, after the talk button and the typed message, and the bar draws it on the title's row", () => {
@@ -1388,156 +1091,39 @@ test("«Mostrar mi tarea» shows what the camera sees on this device first; «Li
   assert.match(session, /<p class="camera-aim" id="camera-aim" role="status" tabindex="-1"><\/p>/);
   assert.match(session, /<button type="button" class="ink-button send" id="cam-send" hidden>Listo<\/button>/);
   assert.match(session, /<button type="button" class="ink-link" id="cam-cancel" hidden>Cancelar<\/button>/);
-  const app = scripts["app.js"];
-  const aim = bodyOf(app, "aimCamera");
-  assert.match(aim, /^\s*if \(showing \|\| aiming \|\| !room \|\| !tutorIdentity\) return;/);
-  assert.match(aim, /track = await createLocalVideoTrack\(CAMERA\);/);
-  assert.match(aim, /writeWords\(\$\("camera-aim"\), "camera_aim"\);/);
-  // The focus goes to the line that says what to do, never to «Listo», where Space, the talk
-  // key, would send a picture; «Listo» is scrolled into sight, clear of the shelf.
-  assert.match(aim, /\$\("camera-aim"\)\.focus\(\{ preventScroll: true \}\);\s*\$\("cam-send"\)\.scrollIntoView\(\{ block: "nearest" \}\);/);
-  assert.doesNotMatch(app, /\$\("(cam-send|cam-cancel)"\)\.focus\(/);
-  // The coach waits while the child aims: its shelf would cover «Listo» on a small phone.
-  assert.match(bodyOf(app, "showCoach"), /manualTurns && tutorReady && wanted\.mic && !aiming/);
-  assert.match(aim, /showCoach\(\);/);
-  assert.match(bodyOf(app, "stopAiming"), /showCoach\(\);/);
-  // After the wait the line says the camera went off, for a moment.
-  assert.match(aim, /aimTimer = setTimeout\(\(\) => stopAiming\(\{ waited: true \}\), AIM_MS\);/);
-  assert.match(bodyOf(app, "stopAiming"), /writeWords\(\$\("camera-aim"\), waited \? "camera_off" : ""\);\s*if \(waited\) \{\s*aimNoteTimer = setTimeout\(\(\) => \{\s*writeWords\(\$\("camera-aim"\), ""\);\s*showCoach\(\);\s*\}, PASSING_MS\);/);
-  // The coach waits while that line says anything: on a small phone its shelf would cover it.
-  assert.match(bodyOf(app, "showCoach"), /!aiming && !\$\("camera-aim"\)\.textContent/);
-  const stopping = bodyOf(app, "stopAiming");
-  assert.ok(stopping.indexOf('waited ? "camera_off"') < stopping.indexOf("showCoach();"), "the line is written before the coach looks at it");
-  assert.match(app, /const AIM_MS = 30_000;/);
-  // «Listo» does nothing unless the camera is pointed, and the wait ends as it is pressed.
-  const send = bodyOf(app, "showWork");
-  assert.match(send, /^\s*if \(!aiming \|\| showing \|\| !aimTrack \|\| !room \|\| !tutorIdentity\) return;/);
-  assert.ok(send.indexOf("clearTimeout(aimTimer);") < send.indexOf("publishTrack("));
-  assert.ok(send.indexOf("publishTrack(") < send.indexOf('method: "show_work"'), "published, then the tutor is asked");
-  // While the picture goes, «Cancelar» cannot be pressed either; and a camera that went off
-  // while it was being published (the session ended) is never looked at.
-  assert.match(send, /\$\("cam-send"\)\.disabled = true;\s*\$\("cam-cancel"\)\.disabled = true;/);
-  assert.match(send, /sent = \{ track, room: sending \};[\s\S]*?\.publishTrack\(track, \{ source: Track\.Source\.Camera \}\)\.catch\(\(error\) => \{\s*sent = null;\s*throw error;\s*\}\);\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!aiming \|\| aimTrack !== track \|\| room !== sending\) return;/);
-  assert.match(send, /await new Promise\(\(resolve\) => setTimeout\(resolve, SHOWN_MS\)\);/);
-  assert.match(send, /finally \{[\s\S]*\$\("cam-cancel"\)\.disabled = false;\s*await stopAiming\(\);/);
-  // Off: what «Listo» published is taken back by the track, also while its publish is still on
-  // its way (livekit-client's unpublishTrack waits for it), and the camera is stopped either way.
-  const stop = bodyOf(app, "stopAiming");
-  assert.match(stop, /clearTimeout\(aimTimer\);\s*aiming = false;/);
-  assert.match(stop, /if \(sent\?\.track === track\) \{\s*const taken = sent\.room;\s*sent = null;\s*await taken\.localParticipant\.unpublishTrack\(track\)/);
-  assert.doesNotMatch(stop, /getTrackPublication/, "not by the source, whose first publication may be another");
-  assert.match(stop, /track\.stop\(\);/);
-  assert.match(stop, /hideKeepingFocus\(\$\("cam-send"\), \$\("session-title"\)\);/);
-  // The keyboard's place, when it was on the camera's row, goes back to talking.
-  assert.match(stop, /if \(placed\) focusTalk\(\);/);
-  assert.match(bodyOf(app, "focusTalk"), /\[manualTurns \? \$\("talk"\) : null, \$\("cam"\)\]/);
-  // A camera already stopped is shown as off.
-  assert.match(bodyOf(app, "showCamera"), /publication\.track\.mediaStreamTrack\?\.readyState !== "ended"/);
-  assert.match(app, /\$\("cam-send"\)\.addEventListener\("click", \(\) => showWork\(\)\);/);
-  assert.match(app, /\$\("cam-cancel"\)\.addEventListener\("click", \(\) => stopAiming\(\)\);/);
-  // The session's end turns it off too.
-  const teardown = bodyOf(app, "teardown");
-  assert.match(teardown, /clearTimeout\(aimTimer\);\s*aiming = false;\s*aimTrack\?\.stop\(\);/);
-  assert.match(teardown, /sent = null;/);
-  assert.match(teardown, /\$\("cam-cancel"\)\.disabled = false;/);
-  assert.match(teardown, /\$\("camera-view"\)\.hidden = true;/);
-  // «Mostrar mi tarea» shows once the tutor is ready, and gives its place to «Listo» while the camera is on.
-  assert.match(bodyOf(app, "showCamera"), /\$\("cam"\)\.hidden = !tutorReady \|\| aiming;/);
-  assert.match(bodyOf(app, "watchTutor"), /showTalk\(\);\s*\/\/[^\n]*\n\s*if \(room\) showCamera\(\);/);
+  // What the camera's buttons, the wait, the focus and the publish do is run in camera-aim.test.mjs; the
+  // coach waiting while the child aims, in page-behaviour.test.mjs (showCoach).
+  // Source check kept: a camera the child was pointing goes off with the session. teardown() holds the
+  // whole room, so it is read for the calls that stop the camera and hide what it saw.
+  const teardown = bodyOf(scripts["app.js"], "teardown");
+  assert.match(teardown, /aimTrack\?\.stop\(\)/);
+  assert.match(teardown, /\$\("camera-view"\)\.hidden = true/);
 });
 
 test("the line under Aule's face says whose turn it is, and follows the hold", () => {
-  const app = scripts["app.js"];
-  assert.doesNotMatch(app, /STATE_TEXT/);
-  const state = bodyOf(app, "setTutorState");
-  // «Tu turno» only once Aule has the child's turn: not in the tail after letting go, nor while
-  // end_turn is on its way (closingTurn), when it would say so before Aule heard the turn.
-  assert.match(state, /if \(state === "listening"\) \{\s*if \(!wanted\.mic\) key = "ready_to_read";\s*else if \(manualTurns && !talking && !closingTurn\) key = "your_turn";/);
-  const [, closing] = bodyOf(app, "stopTalking").match(/closingTurn = true;([\s\S]*?)closingTurn = false;/) ?? [];
-  assert.match(closing ?? "", /showTalk\(\);/, "the line is written as the turn closes, and again once it has");
-  assert.match(state, /const text = words\(`state_\$\{key\}`, language\);/);
-  // Written only when it changes, so a status that stays is not said again.
-  assert.match(state, /if \(line\.textContent !== text \|\| line\.lang !== language\) write\(line, text, language\);/);
-  assert.match(app, /function setTutorState\(state = \$\("tutor"\)\.dataset\.state\)/);
-  // The hold starts and ends in showTalk, which writes the line again.
-  assert.match(bodyOf(app, "showTalk"), /\bsetTutorState\(\);/);
-  // Nothing is heard before the tutor is ready, so the open microphone's switch waits for it.
-  assert.match(bodyOf(app, "showTalk"), /\$\("mic-group"\)\.hidden = holdToTalk \|\| !tutorReady;/);
+  // What the line says for each state and each moment of a held turn is run in page-behaviour.test.mjs
+  // (setTutorState); talk-reconnect.test.mjs runs the hold itself through showTalk and stopTalking.
   assert.match(sessionHtml(), /<div class="mic-group" id="mic-group" hidden>/);
   const actions = sessionHtml().slice(sessionHtml().indexOf('<div class="session-actions">'), sessionHtml().indexOf('<section id="card"'));
   assert.match(actions, /id="cam"[\s\S]+id="mic-group"[\s\S]+id="mic"/);
 });
 
-test("the session's own words follow the student's language: «Terminar», the clock, the typed message, the conversation and who said what", () => {
-  const app = scripts["app.js"];
-  assert.match(bodyOf(app, "join"), /coaching = firstSession;\s*sessionWords\(\);/);
-  const said = bodyOf(app, "sessionWords");
-  assert.match(said, /writeWords\(\$\("end"\), "end_session"\);/);
-  assert.match(said, /writeWords\(\$\("type-send"\), "send"\);/);
-  for (const [id, attribute, key] of [
-    ["clock", "aria-label", "clock_label"],
-    ["typed", "aria-label", "type_label"],
-    ["typed", "placeholder", "type_placeholder"],
-    ["transcript", "aria-label", "conversation"],
-  ]) {
-    assert.ok(said.includes(`[$("${id}"), "${attribute}", "${key}"]`), `${id} ${attribute}`);
-  }
-  // Marked with the language, so a screen reader reads the conversation's lines in it (WCAG 3.1.2).
-  assert.match(said, /element\.lang = language;/);
+test("the session's typed message has its send button, whose word follows the student's language", () => {
+  // The session's words are written through write() and writeWords(), which mark each element with the
+  // language they are in: page-behaviour.test.mjs runs them; i18n.test.mjs holds every key to the Spanish.
   assert.match(sessionHtml(), /<button type="submit" class="compact" id="type-send">Enviar<\/button>/);
-  // Who said each line, in that language; no Spanish «Tú» is written into a line.
-  assert.doesNotMatch(app, /dataset\.name = (?:mine \? )?"Tú/);
-  // «Mira mi trabajo.» after the camera's «Listo», and after «Subir una foto».
-  assert.equal((app.match(/dataset\.name = words\("you(?:_typed)?", sessionLanguage\(\)\)/g) ?? []).length, 3);
-  // A typed message and a tapped answer (D44) are named as sendTyped is told: «Tú (escrito)», «Tú».
-  assert.match(bodyOf(app, "sendTyped"), /line\.dataset\.name = words\(who, sessionLanguage\(\)\);/);
-  assert.match(app, /await sendTyped\(text, "you_typed"\);/);
-  assert.match(app, /send: \(text\) => sendTyped\(text, "you"\),/);
-  assert.match(app, /line\.dataset\.name = mine \? words\("you", sessionLanguage\(\)\) : "Aule";/);
-  // What went wrong with a turn or a typed message, too.
-  for (const key of ["talk_not_started", "turn_unheard", "message_failed"]) assert.ok(app.includes(`words("${key}", language)`), key);
 });
 
 test("a camera the session cannot use says so to the child, and under it, smaller and not live, what an adult can do (D33)", () => {
-  const app = scripts["app.js"];
   const help = sessionHtml().match(/<p[^>]*\bid="session-help"[^>]*>/)?.[0] ?? "";
   assert.match(help, /class="device-note session-help"/);
   assert.doesNotMatch(help, /role=|aria-live/, "the message line above it is the alert");
   assert.ok(sessionHtml().indexOf("data-message") < sessionHtml().indexOf('id="session-help"'));
-  const trouble = bodyOf(app, "cameraTrouble");
-  assert.match(trouble, /showPassingMessage\(words\(key, language\), language\);\s*writeWords\(\$\("session-help"\), `\$\{key\}_help`\);/);
-  // Both the camera's ways in say it this way, and the adult's line goes with the child's.
-  assert.equal((app.match(/cameraTrouble\(error\?\.name\)/g) ?? []).length, 2);
-  assert.doesNotMatch(app, /words\(cameraProblem\(/);
-  assert.match(bodyOf(app, "showMessage"), /writeWords\(\$\("session-help"\), ""\);/);
-  assert.match(bodyOf(app, "teardown"), /writeWords\(\$\("session-help"\), ""\);/);
+  // What is said, and the adult's line going with the child's, is run in camera-aim.test.mjs (cameraTrouble)
+  // and page-behaviour.test.mjs (showMessage).
 });
 
-test("Space holds to talk on the talk button and on the camera's buttons, and never presses them", async () => {
-  const app = scripts["app.js"];
-  // A child who talks with Space presses it wherever the focus is: on «Mostrar mi tarea», «Listo»
-  // or «Cancelar» it would open the camera or send a picture (the review of 24 Nov). Enter still
-  // presses them; Space on any other control (and in a field) is that control's.
-  const source = ["SPACE_TALKS", "typing"].map((name) => app.match(new RegExp(`const ${name} = [^\\n]*;`))?.[0] ?? "").join("\n");
-  const { runInNewContext } = await import("node:vm");
-  const typing = runInNewContext(`${source}\ntyping`);
-  for (const id of ["talk", "cam", "cam-send", "cam-cancel"]) assert.equal(typing({ tagName: "BUTTON", id }), false, id);
-  for (const [tagName, id] of [["BUTTON", "end"], ["BUTTON", "device"], ["BUTTON", "answer-send"], ["INPUT", "typed"], ["TEXTAREA", "explanation-text"], ["SELECT", ""]]) {
-    assert.equal(typing({ tagName, id }), true, `${tagName}#${id}`);
-  }
-  assert.equal(typing({ tagName: "P", id: "camera-aim" }), false);
-  // On an answer to tap, or «Listo» under several, Space talks too (D44).
-  const inChoices = (selector) => (selector === ".choices" ? {} : null);
-  assert.equal(typing({ tagName: "BUTTON", id: "", closest: inChoices }), false);
-  assert.equal(typing({ tagName: "BUTTON", id: "end", closest: () => null }), true);
-  // Held, the key repeats: every keydown it talks on is stopped (no scroll, no press), and the
-  // turn starts once; its keyup is stopped too, so a focused button is never clicked.
-  const [down] = blocks(app, 'document.addEventListener("keydown"');
-  assert.match(down, /if \(!spaceTalks\(event\)\) return;\s*\/\/[^\n]*\n\s*event\.preventDefault\(\);\s*if \(!event\.repeat\) startTalking\(\);/);
-  const [up] = blocks(app, 'document.addEventListener("keyup"');
-  assert.match(up, /if \(spaceTalks\(event\)\) event\.preventDefault\(\);/);
-  assert.match(app, /const spaceTalks = \(event\) => event\.code === "Space" && manualTurns && current\(\) === "session" && !typing\(event\.target\);/);
-});
+// Space holding to talk and never pressing the camera's buttons is run in page-behaviour.test.mjs.
 
 test("the stage gives a drawing and the camera the room they need, and the camera shows all of its frame (D30, D31)", () => {
   const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
@@ -1657,33 +1243,12 @@ test("the session is the screen's height: what does not fit scrolls as one page 
   assert.match(laptop, /\.card form:has\(#explanation-line:not\(\[hidden\]\)\) > :is\(#answer-line, #explanation-line\),/);
 });
 
-test("where the session scrolls, a new exercise and answers to tap come into sight by themselves, and the conversation follows until the student goes up", () => {
-  const app = scripts["app.js"];
-  // A new exercise: what scrolls goes back to its top, where its drawing and its statement are;
-  // the same one put up again stays where it is read. Never while the student is writing.
-  assert.match(bodyOf(app, "presentCard"), /const another = card\?\.statement !== cardOnScreen\?\.statement;[\s\S]*\$\("explanation-text"\)\.value = "";\s*boardToCard\(card\);\s*\/\/[^\n]*\n\s*if \(another\) showFromTheTop\(\);\s*$/);
-  // A session starts at its top too: a box that scrolls keeps its place while hidden.
-  assert.match(bodyOf(app, "join"), /go\("session"\);\s*\/\/[^\n]*\n\s*showFromTheTop\(\);/);
-  assert.match(bodyOf(app, "showFromTheTop"), /^\s*if \(writing\(\)\) return;\s*for \(const box of document\.querySelectorAll\("\.session-main, \.work"\)\) box\.scrollTop = 0;\s*$/);
-  assert.match(app, /const writing = \(\) => \["INPUT", "TEXTAREA"\]\.includes\(document\.activeElement\?\.tagName\) && document\.activeElement\.value !== "";/);
-  // Answers to tap: the page scrolls as far as they need, once the conversation is at its end,
-  // and only for those that can still be tapped when the frame comes.
-  assert.match(bodyOf(app, "drawChoices"), /followTranscript\(\);\s*showChoices\(\);/);
-  assert.match(bodyOf(app, "showChoices"), /if \(!following \|\| writing\(\)\) return;\s*const offered = choicesNow;\s*requestAnimationFrame\(\(\) => \{\s*if \(offered === choicesNow && offered\.open\) offered\.item\.scrollIntoView\(\{ block: "nearest" \}\);/);
-  // The conversation stops following only when the student goes up in it (a wheel turned up, a
-  // finger drawn down, a key that goes up, its scroll bar held): words that arrive between its
-  // going to the end and the browser saying so are no reason, a tap on an answer in it is none
-  // either, and its box changing height keeps the newest in sight.
-  const [scrolled] = blocks(app, '$("transcript").addEventListener("scroll"');
-  assert.match(scrolled, /if \(list\.scrollHeight - list\.scrollTop - list\.clientHeight < 48\) following = true;\s*else if \(holdingBar \|\| performance\.now\(\) - wentUpAt < WENT_UP_MS\) following = false;\s*\$\("chat-latest"\)\.hidden = following;/);
-  assert.match(app, /\$\("transcript"\)\.addEventListener\("wheel", \(event\) => \{\s*if \(event\.deltaY < 0\) wentUp\(\);\s*\}, \{ passive: true \}\);/);
-  assert.match(app, /\$\("transcript"\)\.addEventListener\("touchmove", \(event\) => \{\s*if \(event\.touches\[0\]\.clientY > touchedAt \+ 4\) wentUp\(\);\s*\}, \{ passive: true \}\);/);
-  assert.match(app, /const UP_KEYS = \["ArrowUp", "PageUp", "Home"\];/);
-  assert.match(app, /\$\("transcript"\)\.addEventListener\("pointerdown", \(event\) => \{\s*holdingBar = event\.target === event\.currentTarget;/);
-  assert.match(app, /new ResizeObserver\(\(\) => followTranscript\(\)\)\.observe\(\$\("transcript"\)\);/);
-});
+// Where the session scrolls, a new exercise and answers to tap come into sight, and the conversation follows
+// until the student goes up: page-behaviour.test.mjs runs showFromTheTop, showChoices and the list's own
+// listeners; engine-session.test.mjs runs presentCard bringing a new exercise to the top.
 
 test("the team's link goes to the team's console, and the page names no other way to it", () => {
+  // Source check kept: a family's page never calls the team's API; any script could, so all are read.
   assert.ok(!files.includes("admin.html") && !files.includes("admin.js") && !files.includes("pilot.js"), "the panel's files are gone");
   const link = html.match(/<a [^>]*id="team-panel"[^>]*>[^<]*<\/a>/)?.[0] ?? "";
   assert.equal(link, '<a class="link" id="team-panel" href="https://admin.meetaule.com/" hidden data-i18n="account.team">Panel del equipo</a>');

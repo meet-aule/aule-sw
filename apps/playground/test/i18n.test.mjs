@@ -284,6 +284,8 @@ test("drawn in each other language, no screen keeps a word that only the Spanish
   }
 });
 
+// Source check kept: an inventory of keys and of literal Spanish, not of wording; only a reading
+// of the scripts finds a key that is missing or a sentence written outside the page's words.
 test("the scripts say their words by key: each key they name is one of the words, and none holds a Spanish sentence of its own", async () => {
   const names = ["app.js", "students.js", "signin.js", "screens.js", "onboarding.js", "home.js", "reviews.js", "summaries.js", "first-steps.js", "session-messages.js", "choices.js", "language.js", "steps.js"];
   const groups = Object.keys(es);
@@ -311,23 +313,14 @@ test("the scripts say their words by key: each key they name is one of the words
 
 // --- Which language shows (language.js) -------------------------------------------------
 
-function source(text, name) {
-  const found = text.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-  assert.ok(found, name);
-  return found;
-}
-
 test("the language is settled by the page's first script, from the address, the kept choice and the browser's own, before any screen shows", () => {
   const scripts = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   assert.equal(scripts[0], "language.js");
   assert.match(html, /<script type="module" src="language\.js"><\/script>/);
   // Every screen is hidden as written, so nothing shows before the scripts run.
   for (const [tag] of body.matchAll(/<section class="screen[^"]*"[^>]*>/g)) assert.match(tag, /\shidden\s/, tag);
-  assert.match(picker, /let linked = languageNamed\(new URLSearchParams\(location\.search\)\.get\("lang"\)\);/);
-  assert.match(picker, /\nsetLanguage\(languageFor\(\{ asked: linked, kept: kept\(\), preferred: navigator\.languages \?\? \[\] \}\)\);/);
-  // The markup is written, and the browser told the language, as the script loads and at each change.
-  assert.match(picker, /\nonLanguage\(write\);\nwrite\(\);\n$/);
-  assert.match(source(picker, "write"), /document\.documentElement\.lang = language\(\);/);
+  // Which language that is, and that the markup and the page's lang are written as the script
+  // loads and at each change, is the script run below (load()).
 });
 
 /** language.js as a script, run against a stand-in for the page: `address` is where it loaded, `kept` what the browser holds. */
@@ -460,9 +453,8 @@ test("the picker lists each language by its own name, changes the page at once, 
 });
 
 test("leaving to sign in with a provider keeps the language the address asked for, since the way back drops it", async () => {
-  // GitHub, Apple and Facebook come back to the page's bare address, or with ?signin= alone.
-  const server = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
-  assert.match(server, /Location: `\$\{settings\.basePath\}\/\$\{outcome \? `\?signin=\$\{outcome\}` : ""\}`,/);
+  // GitHub, Apple and Facebook come back to the page's bare address, or with ?signin= alone
+  // (providers.test.ts follows those redirects).
   const provider = { closest: (selector) => (selector === "a[data-provider][href]" ? {} : null) };
   const other = { closest: () => null };
   try {
@@ -484,6 +476,21 @@ test("leaving to sign in with a provider keeps the language the address asked fo
     setLanguage("es");
   }
   // And a failed sign-in's ?signin= is taken out of the address without taking a language with it.
+  // signin.js's own lines for it, run against a stand-in address and history.
   const signin = await read("signin.js");
-  assert.match(signin, /address\.searchParams\.delete\("signin"\);\s*history\.replaceState\(null, "", `\$\{address\.pathname\}\$\{address\.search\}`\);/);
+  const cleaning = signin.slice(signin.indexOf("\nconst address = new URL(location.href);"), signin.indexOf("\nfunction start("));
+  assert.ok(cleaning.includes("history"), "the address is cleaned where the page starts");
+  for (const [address, cleaned, said] of [
+    ["https://aule.example/session/?signin=failed&lang=en", "/session/?lang=en", "failed"],
+    ["https://aule.example/session/?lang=en&signin=cancelled", "/session/?lang=en", "cancelled"],
+    ["https://aule.example/session/?lang=en", null, null],
+  ]) {
+    const replaced = [];
+    const outcome = runInNewContext(`${cleaning}\noutcome`, {
+      URL, location: { href: address },
+      history: { replaceState: (_state, _title, next) => replaced.push(next) },
+    });
+    assert.equal(outcome, said, address);
+    assert.deepEqual(replaced, cleaned ? [cleaned] : [], address);
+  }
 });

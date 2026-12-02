@@ -415,7 +415,23 @@ test("a closed or historical board cannot answer again, and an engine card keeps
   context.engineBoard = true;
   context.prepareBoardQuestion(visual);
   assert.equal(context.boardQuestion, null);
-  assert.match(source("renderBoardFrame"), /if \(!reviewing && boardQuestion\)/);
+  // On the board, the live question shows its own card, and a frame of the history being reviewed never does.
+  const { context: live } = page();
+  live.prepareBoardQuestion(visual);
+  assert.ok(live.boardQuestion);
+  const drawing = element("div");
+  drawing.replaceChildren = (...nodes) => { drawing.children = nodes; };
+  drawing.querySelectorAll = () => [];
+  const board = element("figure");
+  board.classList = { add() {}, remove() {} };
+  live.$ = (id) => (id === "board-drawing" ? drawing : id === "board" ? board : element("div"));
+  runInNewContext(source("renderBoardFrame"), live);
+  live.renderBoardFrame({ visual, options: null }, false);
+  assert.equal(drawing.children.length, 1);
+  assert.equal(drawing.children[0], live.boardQuestion.card);
+  assert.equal(drawing.innerHTML, undefined);
+  live.renderBoardFrame({ visual, options: null }, true, "<svg>earlier</svg>");
+  assert.equal(drawing.innerHTML, "<svg>earlier</svg>", "reviewed, the board shows the drawing of that moment");
 });
 
 test("a late board reuses an already answered chat offer, and a new question can reuse the same labels", async () => {
@@ -547,10 +563,39 @@ test("after a reload the page draws the waiting question's answers from the step
   assert.equal(drawn(), 1);
 });
 
-test("the step is asked for its answers to tap on every look, and a session's end forgets them", () => {
-  assert.match(source("showStep"), /restoreChoices\(step\.choices\);/);
-  const forgets = source("forgetWords");
-  assert.ok(forgets.includes('choicesDrawn = "";') && forgets.includes('stepChoices = { key: "", looks: 0 };'));
+test("the step is asked for its answers to tap on every look, and a session's end forgets them", async () => {
+  const restored = [];
+  const showStep = runInNewContext(
+    `let sessionId = "s1", stepAsked = 0, stepShown = 0;
+    function showRoute() {}
+    function showCard() {}
+    function restoreChoices(choices) { restored.push(choices); }
+    ${source("showStep")}
+    showStep`,
+    { restored },
+  );
+  const carried = { options: ["Sí", "No"] };
+  await showStep("s1", { card: null, choices: carried });
+  await showStep("s1", { card: null, choices: carried });
+  await showStep("s1", { card: null });
+  assert.deepEqual(restored, [carried, carried, undefined]);
+
+  // The session's end: nothing offered, drawn or looked at is kept for the next one.
+  const elements = new Map();
+  const forgotten = {
+    choicesNow: { item: {} }, choicesDrawn: "Sí|No", stepChoices: { key: "Sí|No", looks: 3 },
+    boardQuestion: null, answeredChatOffer: {}, lines: new Map([["a", {}]]), heldLines: [{}],
+    boardFocus: { close() {} }, boardHistory: { reset() {} }, updateBoardPlayback() {}, clearBoardPrint() {},
+    $: (id) => {
+      if (!elements.has(id)) elements.set(id, { id, value: "x", min: "1", textContent: "x", hidden: false, replaceChildren() {}, removeAttribute() {} });
+      return elements.get(id);
+    },
+  };
+  runInNewContext(`${source("forgetWords")}\nforgetWords()`, forgotten);
+  assert.equal(forgotten.choicesNow, null);
+  assert.equal(forgotten.choicesDrawn, "");
+  assert.equal(JSON.stringify(forgotten.stepChoices), JSON.stringify({ key: "", looks: 0 }));
+  assert.equal(forgotten.answeredChatOffer, null);
 });
 
 test("a tap that cannot be sent says so and can be tried again", async () => {
@@ -565,16 +610,26 @@ test("a tap that cannot be sent says so and can be tried again", async () => {
   assert.ok(context.choicesNow);
 });
 
-test("any new line of the conversation closes them, and a session's end forgets them", () => {
-  const transcription = source("onTranscription");
-  const opened = transcription.indexOf("if (!line) {");
-  const closed = transcription.indexOf("closeChoices();");
-  assert.ok(opened !== -1 && opened < closed && closed < transcription.indexOf('line = document.createElement("li");'));
-  assert.match(source("join"), /room\.registerTextStreamHandler\(CHOICES_TOPIC, \(reader\) => \{\s*onChoices\(reader, connectedRoom\);\s*\}\);/);
-  assert.match(source("forgetWords"), /choicesNow = null;/);
-  // The student's own line closes them only once it was sent.
-  const typed = source("sendTyped");
-  assert.ok(typed.indexOf("await sending.localParticipant.sendText(") < typed.indexOf("closeChoices();"));
+test("any new line of the conversation closes them; more words of a line already there do not", async () => {
+  const { context, transcript, offer } = page();
+  Object.assign(context, {
+    room: { localParticipant: { identity: "student", trackPublications: new Map() }, remoteParticipants: new Map() },
+    lines: new Map(), heldLines: [], manualTurns: false,
+    boardHistory: { steps: [], narrate() {} }, aulePosed() {}, plain: (text) => text, spaced: (text) => text,
+  });
+  runInNewContext(source("onTranscription"), context);
+  const say = (id, text) =>
+    context.onTranscription({ info: { id, attributes: {} }, async *[Symbol.asyncIterator]() { yield text; } }, { identity: "tutor" }, () => false);
+  await offer({ options: ["Sí", "No"] });
+  assert.ok(context.choicesNow);
+  await say("first", "¿Seguimos?");
+  assert.equal(context.choicesNow, null, "a new line closes them");
+  assert.ok(!transcript.children.some((child) => child.className === "choices"), "and they leave the conversation");
+  await offer({ options: ["Sí", "No"] });
+  assert.ok(context.choicesNow);
+  await say("first", "¿Seguimos con otra?");
+  assert.ok(context.choicesNow, "the same line growing leaves them open");
+  // The student's own line closes them only once it was sent: «a tap that cannot be sent» above.
 });
 
 test("each answer is a big target in the device's ink, and what was not chosen is dashed once answered", () => {
