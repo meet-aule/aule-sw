@@ -22,9 +22,9 @@ from typing import Any, Literal
 
 from livekit import rtc
 from livekit.agents import llm
-from livekit.agents.utils import images
 
 from .config import MODERATION_KEY, PHYSICAL_SAFETY_KEY, Settings
+from .homework import jpeg
 from .moderation import (
     Action,
     Decision,
@@ -140,11 +140,6 @@ def _last_said_by_the_tutor(context: llm.ChatContext) -> str:
         if item.type == "message" and item.role == "assistant":
             return (item.text_content or "")[-MAX_TUTOR_LINE_CHARS:]
     return ""
-
-
-# The side an image is checked at: enough for the provider to tell what it
-# shows, and small enough to be checked in a moment.
-IMAGE_SIDE = 768
 
 
 class Gates:
@@ -481,16 +476,8 @@ class Gates:
         if self._moderation is None:
             return Decision(Action.ALLOW)
         try:
-            jpeg = images.encode(
-                frame,
-                images.EncodeOptions(
-                    format="JPEG",
-                    resize_options=images.ResizeOptions(
-                        width=IMAGE_SIDE, height=IMAGE_SIDE, strategy="scale_aspect_fit"
-                    ),
-                ),
-            )
-            finding = await self._moderation.check_image(jpeg)
+            # The JPEG the homework reader sends, no larger than it and never enlarged.
+            finding = await self._moderation.check_image(jpeg(frame))
         except Exception as error:
             return self._broken("moderation_input", error)
         decision = classify_seen(finding)
