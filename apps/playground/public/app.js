@@ -397,8 +397,18 @@ let voiceMeter = null;
 let voiceAt = -Infinity;
 let voiceSounds = false;
 
+/** Safari's engine on an iPhone or an iPad; an iPad also says it is a Mac, one with touch. */
+function appleTouch() {
+  return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
 function followVoice(track) {
   forgetVoice();
+  // On an iPhone or an iPad the voice of a call goes silent once Web Audio
+  // reads it too (2026-12-01, an iPad on iPadOS 15.8: the tutor heard the
+  // child, who heard nothing). There it is not measured, and the face talks
+  // for the whole of «speaking», as where the voice cannot be measured.
+  if (appleTouch()) return;
   voiceMeter = startMeter(new MediaStream([track.mediaStreamTrack]), null, (level, now) => {
     if (level >= AULE_VOICE) voiceAt = now;
     const sounds = now - voiceAt < AULE_PAUSE_MS;
