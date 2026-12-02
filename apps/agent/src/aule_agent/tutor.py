@@ -133,8 +133,10 @@ class Reader(Protocol):
 POSE_EXERCISE: dict[str, Any] = {
     "name": "pose_exercise",
     "description": (
-        "Register the computation you are about to ask the student, before you ask it, so that "
-        "their answers are checked in code with exact arithmetic. One exercise is open at a "
+        "Register each new computation you ask the student, before you ask it: the first, every "
+        "next one and a word problem's operation, but not a step of the open one. Their answers "
+        "are then checked in code with exact arithmetic, and a right one is marked on their "
+        "screen. One exercise is open at a "
         "time: a new one leaves the last behind, and the open one registered again changes "
         "nothing. Not for a worked example you solve yourself. Returns how to open the "
         "exercise, or that it cannot be checked, and then you carry on without checking. "
@@ -229,7 +231,8 @@ UNCHECKED = (
 )
 # How many of the last messages name the operations at hand (``claims``).
 WORK_AT_HAND_MESSAGES = 12
-# How a check made in code starts its call id, to tell it from the model's own.
+# How a check or a pose made in code starts its call id, to tell it from the
+# model's own.
 CHECKED_IN_CODE = "aule_check_"
 # How long a turn waits for the screen to be told its answer was found right
 # (``Tutor._found_right``): the message leaves in a few milliseconds, and one
@@ -1084,6 +1087,20 @@ def _check_pair(said: str, told: str) -> list[llm.ChatItem]:
     return [call, output]
 
 
+def _pose_pair(expression: str, told: str) -> list[llm.ChatItem]:
+    """A pose made in code, as the model would have made it: its
+    pose_exercise call and the checker's answer to it."""
+    call = llm.FunctionCall(
+        call_id=utils.shortuuid(CHECKED_IN_CODE),
+        name="pose_exercise",
+        arguments=json.dumps({"expression": expression}, ensure_ascii=False),
+    )
+    output = llm.FunctionCallOutput(
+        call_id=call.call_id, name="pose_exercise", output=told, is_error=False
+    )
+    return [call, output]
+
+
 async def present(
     visual: object,
     gates: Gates,
@@ -1793,6 +1810,48 @@ class Tutor(Agent):
         heard = await self._told(self._checker, given.said, turn)
         turn.check = replace(check, told=heard, by=("code",))
         return told if given.right or heard == UNCHECKED else f"{told} {heard}"
+
+    async def _pose_what_was_asked(self, said: str) -> None:
+        """Registers in code the computation a reply asked, when nothing is
+        open and the model did not register it, so that the student's answer
+        is checked in code after the gates like any other. In the test
+        sessions of 2026-12-01 the tutor asked exercise after exercise without
+        pose_exercise: nothing was checked, and no right answer was marked.
+
+        Only a computation the reply's last question names plainly
+        (``answers.asked_computation``); a story stays with the model, and so
+        does a step of the student's own arithmetic or problem. The
+        model reads the pose in the conversation as if it had made it, with
+        what the checker said of it. Never raises."""
+        checker = self._checker
+        if checker is None or self._engine is not None or checker.exercise is not None:
+            return
+        turn = self._turn_answered()
+        try:
+            if turn.homework_proposal or any(
+                self._brought(fact.expression) for fact in turn.verified.facts
+            ):
+                # The student is working a problem of their own, verified in
+                # code as they go: what the tutor asks is a step of it.
+                return
+            expression = answers.asked_computation(said, self._language)
+            if expression is None:
+                return
+            async with self._checking:
+                if checker.exercise is not None:
+                    return
+                told = await checker.pose(expression, None, None, brought=self._brought(expression))
+            posed = _pose_pair(expression, told or UNCHECKED)
+            context = self.chat_ctx.copy()
+            context.insert(posed)
+            await self.update_chat_ctx(context)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning("exercise not posed in code", extra={"error": type(error).__name__})
+            return
+        # Whether the checker took it: never the computation.
+        logger.info("exercise posed in code", extra={"taken": told is not None})
 
     def _brought(self, expression: str) -> bool:
         """Whether what the tutor is about to pose belongs to a problem the
@@ -3055,12 +3114,17 @@ class Tutor(Agent):
                 unanswered=partial(self._unanswered, tool_start),
             )
         started = time.monotonic()
-        chars, called = 0, []
+        chars, called, said = 0, [], []
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             async for chunk in stream:
-                chars += len(_text_of(chunk))
+                said.append(_text_of(chunk))
+                chars += len(said[-1])
                 called += [call.name for call in _calls_of(chunk)]
                 yield chunk
+        if tools and chars and "pose_exercise" not in called:
+            # Beside the voice, which it never holds back: the student's
+            # answer comes later, and its check waits for the checker's lock.
+            self._in_background(self._pose_what_was_asked("".join(said)))
         if not chars and not called and self._drew:
             # The model put its words in the steps that drew, which are not
             # said, and had nothing left for the last one: the student would
