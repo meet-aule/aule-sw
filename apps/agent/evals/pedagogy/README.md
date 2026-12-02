@@ -287,9 +287,13 @@ It reports, in each language and in both:
 
 - (a) `a_posed`: of the replies that ask a computation (read in code, in
   digits or in words, or a "how many" question about a story), those with an
-  exercise registered in that reply, or open already as that computation or a
-  step of it; `a_checked`: of the student's numeric answers, those that got a
-  `check_answer` in their turn, made in code or by the model.
+  exercise registered in that turn, by the model or by the tutor's code
+  (`a_posed_by_code`), or open already as that computation, or guided as a
+  step of the open one (its question names one of its numbers, digits or
+  steps: `a_guides_the_open_one`); `a_checked`: of the student's numeric
+  answers, those that got a `check_answer` in their turn, made in code or by
+  the model, leaving out answers to a step of the open exercise
+  (`a_answers_to_a_step`), which are not the exercise's to check.
 - (b) `b_asked_first`: of the sessions with no topic chosen, those whose first
   reply that turns to work offers choices (`offer_choices`, or two topics, or
   one and their own schoolwork, beside a question) and starts nothing.
@@ -309,7 +313,10 @@ It needs the same three keys and no compiled checker, so it runs in the
 agent's image with this folder on `PYTHONPATH`. It speaks with the same model
 as `own_homework.py` and keeps a ledger of its own (USD 3 by default; three
 repetitions, 60 sessions, cost about USD 0.30 on 2026-12-01). The detectors are
-code, so read the failing turns in the saved sessions before acting on a rate.
+code, so read the failing turns before acting on a rate: `summary.json` lists
+every turn that misses (`misses`). `--rescore <folder>` measures a saved run
+again with the code as it is, and the judge's saved verdicts, with no call.
+The stand-in reads "1/2 de 12" as the platform does (`exercise.rs`).
 
 ### Continuing a ledger
 

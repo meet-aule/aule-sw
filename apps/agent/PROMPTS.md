@@ -77,6 +77,14 @@ student states of their own arithmetic is verified in code the same way
 never a result they did not give. A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
+A computation a reply asks plainly (`answers.asked_computation`: "¿Cuánto es
+siete por seis?", not a story, not one it proposes or works out itself), with
+nothing open, no pose of the model's in that step and no problem of the
+student's own at hand, is registered in code once the reply is over, and
+joins the conversation as the model's own `pose_exercise` call and its
+output. The student's answer is then checked in code like any other. No
+sentence of the policy was added for it either.
+
 The engine's [platform adapter](../platform/src/engine/mod.rs) separates its
 state/statement as JSON data from its English rules. Its fixed spoken lines are
 not model instructions and remain localized. Tone preferences do not gain
