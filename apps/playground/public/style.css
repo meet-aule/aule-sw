@@ -4523,3 +4523,6 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .screen[data-screen="a05"] .check-face { width: 36px; height: 36px; justify-self: center; }
 .screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
+
+/* Which builds answer (index.html #builds): small and quiet at the end of the footer. */
+.builds { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
