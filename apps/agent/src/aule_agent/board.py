@@ -44,6 +44,14 @@ TOOL_HELP = (
 )
 
 
+# A shape a child asks to see drawn, in so many words: «dibújame un triángulo».
+SHAPES = (
+    r"(?:triangulo|rectangulo|cuadrado|circulo|poligono|pentagono|hexagono|rombo|trapecio|angulo|"
+    r"recta numerica|grafico|grafica|figura|triangle|rectangle|square|circle|polygon|angle|"
+    r"number line|graph|shape)"
+)
+
+
 def requests_display(words: str) -> bool:
     text = plain(words)
     programming = re.search(
@@ -52,6 +60,13 @@ def requests_display(words: str) -> bool:
         text,
     )
     for clause in re.split(r"[.!?]", text):
+        # A drawing asked for directly needs no word for the board (2026-12-02:
+        # «dibújame un triángulo» was promised and not drawn). «No me dibujes…»
+        # is no request: the imperative's forms below never match it.
+        if re.search(
+            rf"\b(?:dibuja(?:s|me|nos|lo|la|r)?|draw(?: me| us)?)\b[^,;]*\b{SHAPES}\b", clause
+        ) and not re.search(r"\b(?:don't|do not|never)\s+draw\b", clause):
+            return True
         if not re.search(r"\b(?:pizarra|whiteboard|board)\b", clause):
             continue
         if not programming and not re.search(

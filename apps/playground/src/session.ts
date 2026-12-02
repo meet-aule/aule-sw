@@ -267,7 +267,16 @@ export async function createSession(settings: Settings, languages: SessionLangua
   if (settings.platform) {
     // The platform creates the session, so the supervisor plans and follows it.
     const body = { audience: "operator", ...languages, child_id: settings.platform.childId ?? undefined };
-    return (await platform(settings, "/v1/sessions", body)) as Session;
+    try {
+      return (await platform(settings, "/v1/sessions", body)) as Session;
+    } catch (error) {
+      // A child PLAYGROUND_CHILD_ID names that the platform no longer has (it was
+      // erased) must not close the team's way in (2026-12-02: «child not found»):
+      // the session starts without one, and the log says the setting is stale.
+      if (!settings.platform.childId || !(error instanceof PlatformError) || error.status !== 404) throw error;
+      console.error("playground: PLAYGROUND_CHILD_ID names no child the platform has; the session starts without one");
+      return (await platform(settings, "/v1/sessions", { audience: "operator", ...languages })) as Session;
+    }
   }
   const id = randomBytes(9).toString("base64url");
   const room = `playground-${id}`;
