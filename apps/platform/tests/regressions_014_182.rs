@@ -49,7 +49,8 @@ impl Llm for Recording {
 
 /// The plan's request, for a student the supervisor knows nothing about.
 async fn plan_asked() -> Asked {
-    let llm = Recording::replying(json!({ "goal": "Practise.", "skills": [], "approach": [], "remember": [] }));
+    let llm =
+        Recording::replying(json!({ "goal": "Practise.", "skills": [], "approach": [], "remember": [] }));
     let child = ChildContext { language: "es".into(), ..Default::default() };
     let inputs = PlanInputs {
         child: &child,

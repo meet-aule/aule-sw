@@ -23,7 +23,9 @@ async fn the_diagnosis_poses_each_question_and_asks_before_the_next_topic(pool: 
             Method::POST,
             "/v1/agent/session/exercises",
             agent,
-            Some(json!({ "expression": expression, "skill_id": "multiplication.two-digit", "brought": false })),
+            Some(
+                json!({ "expression": expression, "skill_id": "multiplication.two-digit", "brought": false }),
+            ),
         )
     };
     let answer = |said: &'static str| {
@@ -46,11 +48,7 @@ async fn the_diagnosis_poses_each_question_and_asks_before_the_next_topic(pool: 
     // Right again: they know it, and the tutor asks before moving on, then waits.
     pose("5 x 6").await;
     let (_, known) = answer("30").await;
-    assert_eq!(
-        (known["stage"].as_str(), known["next"].as_str()),
-        (Some("done"), Some("move_on")),
-        "{known}"
-    );
+    assert_eq!((known["stage"].as_str(), known["next"].as_str()), (Some("done"), Some("move_on")), "{known}");
     let say = known["say"].as_str().unwrap();
     assert!(say.contains("ask if they want") && say.ends_with("and wait."), "{known}");
     assert!(!say.contains("move to the next skill"), "{known}");
