@@ -322,8 +322,8 @@ test("a session's words go with it: the conversation, the card and anything half
   // Every field the session has is emptied, so one added later is too or this fails.
   const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
   const fields = [...session.matchAll(/<(?:input|textarea)\b[^>]*\bid="([^"]+)"/g)].map(([, id]) => id).sort();
-  assert.deepEqual(fields, ["answer-text", "board-width", "explanation-text", "typed"]);
-  assert.match(forget, /for \(const id of \["typed", "answer-text", "explanation-text"\]\) \$\(id\)\.value = "";/);
+  assert.deepEqual(fields, ["answer-text", "board-width", "explanation-text", "typed", "upload-file"]);
+  assert.match(forget, /for \(const id of \["typed", "answer-text", "explanation-text", "upload-file"\]\) \$\(id\)\.value = "";/);
   // Every way a session ends closes it through teardown(), and signing out forgets too,
   // with what A04 · Detalles held (its subject is the child's default one).
   assert.match(bodyOf(app, "teardown"), /\bforgetWords\(\);/);

@@ -33,8 +33,6 @@ const TURNS = "aule.turns";
 // Set by the tutor when it can be shown a piece of work on request. The camera
 // is then for one picture at a time, not for watching.
 const SHOW_WORK = "aule.show_work";
-// A tutor that looks at a photo the child chose says so (contracts/photo).
-const PHOTOS = "aule.photos";
 const PHOTO_TOPIC = "aule.photo";
 const PHOTO_SIDE = 1024;
 // The picture is taken from the first frame after the request; the camera
@@ -1327,8 +1325,8 @@ function watchTutor(participant) {
   if (!tutorCame) tutorArrived();
   const state = participant.attributes[AGENT_STATE] ?? "initializing";
   setTutorState(state);
-  usePhotos(participant.attributes[SHOW_WORK] === "rpc");
-  uploads = participant.attributes[PHOTOS] === "stream";
+  // A tutor that looks at a photo the child chose says so (contracts/photo).
+  usePhotos(participant.attributes[SHOW_WORK] === "rpc", participant.attributes["aule.photos"] === "stream");
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
   if (manual === manualTurns && ready === tutorReady) return;
@@ -1615,7 +1613,8 @@ function showCamera() {
 // of its start-up, and until then every tutor looks like one that takes none.
 // It goes on when the child asks: «Mostrar mi tarea», or, with a tutor that
 // takes no pictures, the session's «Cámara» once the tutor is in.
-function usePhotos(on) {
+function usePhotos(on, uploading = false) {
+  uploads = uploading;
   if (!room || on === photos) return;
   photos = on;
   if (on && !showing) room.localParticipant.setCameraEnabled(false).then(showCamera, showCamera);
@@ -2539,7 +2538,7 @@ function forgetWords() {
   stepChoices = { key: "", looks: 0 };
   lines.clear();
   heldLines = [];
-  for (const id of ["typed", "answer-text", "explanation-text"]) $(id).value = "";
+  for (const id of ["typed", "answer-text", "explanation-text", "upload-file"]) $(id).value = "";
   for (const id of ["card-title", "card-statement", "card-help"]) $(id).textContent = "";
   $("route").replaceChildren();
 }
