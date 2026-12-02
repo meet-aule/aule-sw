@@ -945,7 +945,13 @@ async def test_the_session_opens_with_a_written_greeting_and_no_model():
     await enter(tutor, session)
 
     assert session.said == [
-        ("¡Hola, Liam! Soy Aule, qué gusto verte. Cuéntame, ¿cómo te fue hoy?", True, True)
+        (
+            "¡Hola, Liam! Soy Aule, un tutor de inteligencia artificial: no soy una persona. "
+            "Te ayudo a pensar tus tareas, y al final tu familia recibe un resumen de lo que hicimos. "
+            "Cuéntame, ¿cómo te fue hoy?",
+            True,
+            True,
+        )
     ]
     assert not hasattr(session, "replies_to")
 
@@ -975,16 +981,28 @@ async def test_a_name_the_gate_stops_is_taken_from_the_models_instructions_too()
 def test_greetings_are_taken_in_turn_carry_the_tutors_name_and_exist_in_every_language():
     for language in ("es", "en"):
         said = [
-            greeting(language, "Luna", "Liam", number) for number in range(len(GREETINGS[language]))
+            greeting(language, "Luna", "Liam", number)
+            for number in range(1, len(GREETINGS[language]) + 1)
         ]
         assert len(set(said)) == len(GREETINGS[language])
         assert all("Luna" in text and "Liam" in text and "{" not in text for text in said)
-        assert greeting(language, "Luna", None, 0) != said[0]
-        assert greeting(language, "Luna", "Liam", len(said)) == said[0]
+        assert greeting(language, "Luna", None, 1) != said[0]
+        assert greeting(language, "Luna", "Liam", len(said) + 1) == said[0]
         assert greeting(language, "Luna") in [
-            greeting(language, "Luna", None, number) for number in range(len(said))
+            greeting(language, "Luna", None, number) for number in range(1, len(said) + 1)
         ]
     assert len(GREETINGS["es"]) == len(GREETINGS["en"]) >= 10
+
+
+def test_the_first_session_says_the_tutor_is_an_ai_and_the_family_gets_a_summary():
+    first = {language: greeting(language, "Luna", "Liam", 0) for language in ("es", "en")}
+    assert "inteligencia artificial" in first["es"] and "no soy una persona" in first["es"]
+    assert "tu familia recibe un resumen" in first["es"]
+    assert "artificial intelligence" in first["en"] and "not a person" in first["en"]
+    assert "your family gets a summary" in first["en"]
+    assert all("Luna" in text and "Liam" in text and "{" not in text for text in first.values())
+    # Only the first: later sessions open with the usual greetings.
+    assert greeting("es", "Luna", "Liam", 1) != first["es"]
 
 
 class ScriptedEngine:

@@ -39,6 +39,19 @@ GREETINGS: dict[str, tuple[str, ...]] = {
 
 _HELLO = {"es": ("¡Hola!", "¡Hola, {name}!"), "en": ("Hi!", "Hi, {name}!")}
 
+# A student's first session says what the tutor is and who sees the session,
+# in words a six-year-old follows: that it is an AI (Peru's AI regulation,
+# D.S. 115-2025-PCM art. 25; the ICO children's code, standard 4) and that
+# their grown-up gets a summary (standard 11).
+FIRST_GREETINGS: dict[str, str] = {
+    "es": "{hello} Soy {tutor}, un tutor de inteligencia artificial: no soy una persona. "
+    "Te ayudo a pensar tus tareas, y al final tu familia recibe un resumen de lo que hicimos. "
+    "Cuéntame, ¿cómo te fue hoy?",
+    "en": "{hello} I'm {tutor}, an artificial intelligence tutor: I'm not a person. "
+    "I help you think through your homework, and afterwards your family gets a summary "
+    "of what we did. Tell me, how did today go?",
+}
+
 
 def greeting(
     language: str, tutor: str, name: str | None = None, session_number: int | None = None
@@ -46,11 +59,15 @@ def greeting(
     """The greeting for this session.
 
     With the number of the student's session they are taken in turn, so two
-    sessions in a row never open the same way; without it, one at random.
+    sessions in a row never open the same way; without it, one at random. The
+    first session (number 0) says that the tutor is an AI and that the family
+    gets a summary.
     """
+    plain, named = _HELLO[language]
+    hello = named.format(name=name) if name else plain
+    if session_number == 0:
+        return FIRST_GREETINGS[language].format(hello=hello, tutor=tutor)
     choices = GREETINGS[language]
     index = session_number % len(choices) if session_number is not None else None
     chosen = choices[index] if index is not None else random.choice(choices)  # noqa: S311
-    plain, named = _HELLO[language]
-    hello = named.format(name=name) if name else plain
     return chosen.format(hello=hello, tutor=tutor)
