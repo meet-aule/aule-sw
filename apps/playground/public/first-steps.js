@@ -1,5 +1,5 @@
 // A child's first steps on the page: the hand-off from the parent (a02, from
-// César's A02 ¿Eres tú?), what a session is for (A04 and its details), the
+// César's A02 ¿Eres tú?), what a session is for (SE00 and its details), the
 // microphone check on A05 and the coached first turn of a session. Their words,
 // in the student's language, with those of the talk button, the line under
 // Aule's face and the camera they speak of, and the small arithmetic behind

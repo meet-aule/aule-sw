@@ -1,8 +1,8 @@
 // A signed-in family: its students (the home, built from v8's Fila/Alumno
 // 161:2110 and Acción/Pequeña 161:2104), a student's settings, the hand-off
-// to a child just made (a02, from A02 ¿Eres tú? 410:629), and what a session
-// is for, asked the way the device asks it (A04 ¿Qué hacemos hoy? · Aparato
-// 190:891). The session itself is app.js's; this builds the request it is
+// to a child just made (a02, after A02 ¿Eres tú?, now deleted from the Figma), and what a session
+// is for, asked the way the device asks it (SE00 ¿Qué hacemos hoy? · Aparato
+// 974:818). The session itself is app.js's; this builds the request it is
 // asked with, and says whether it is the student's first run.
 
 import { showBilling } from "./billing.js";
@@ -31,7 +31,7 @@ let hadAccount = false;
 // The student whose session a reload left open, or null. Choosing them goes
 // straight to A05, which offers to carry on with it (app.js), instead of
 // asking again what a session that already has its purpose is for. Starting
-// another from there has no purpose yet, so A04 asks it then (purposeAsked).
+// another from there has no purpose yet, so SE00 asks it then (purposeAsked).
 let resumable = null;
 // The student the name screen hands the browser over to (a02), by id; null otherwise.
 let handoff = null;
@@ -69,9 +69,9 @@ function subjectsKept() {
 
 /**
  * Whether the next session has been asked what it is for: a tile chosen on
- * A04 («No lo sé» too), or nothing to ask when the platform keeps no subjects.
- * Not yet on an A05 reached past A04 (a session a reload left open): carrying
- * that one on keeps its purpose, but starting another asks A04 first (app.js).
+ * SE00 («No lo sé» too), or nothing to ask when the platform keeps no subjects.
+ * Not yet on an A05 reached past SE00 (a session a reload left open): carrying
+ * that one on keeps its purpose, but starting another asks SE00 first (app.js).
  */
 export function purposeAsked() {
   return kind !== undefined || subjectsKept() === null;
@@ -286,7 +286,7 @@ for (const id of ["add-student", "add-first"]) $(id).addEventListener("click", (
 /**
  * A session for one of the family's students: what for first, unless the
  * platform keeps no subjects or the student's last session is still open
- * (then A05 offers to carry it on, and asks A04 only to start another).
+ * (then A05 offers to carry it on, and asks SE00 only to start another).
  */
 function study(id) {
   const student = (getAccount().students ?? []).find((one) => one.id === id);
@@ -301,7 +301,7 @@ function study(id) {
   go(subjectsKept() && id !== resumable ? "a04" : "a05");
 }
 
-// --- a02 ¿Eres tú? (A02 410:629, adapted): the hand-off --------------------------------
+// --- a02 ¿Eres tú? (after A02, deleted from the Figma): the hand-off ---------------------------
 //
 // The name screen's «Empezar su primera sesión» hands the parent's browser over
 // to the child just made. On the device the child confirms the profile on A02
@@ -377,9 +377,9 @@ function edit(student, handingOver = false) {
   go("editor");
 }
 
-// --- A04 ¿Qué hacemos hoy? ----------------------------------------------------------------
+// --- SE00 ¿Qué hacemos hoy? ----------------------------------------------------------------
 //
-// A04, its details and A05 speak in the student's language, as a02 does: their
+// SE00, its details and A05 speak in the student's language, as a02 does: their
 // words are first-steps.js's, and each element is marked with the language.
 
 /** The language of the chosen student's screens: theirs when the page has words in it, else Spanish. */
@@ -437,7 +437,7 @@ onShow("a04", () => {
   writeWords($("a04-back"), "back", language);
 });
 
-// --- A04 · Detalles (web-only): subject, topic and, for homework and evaluations, the day --
+// --- SE00 · Detalles (web-only): subject, topic and, for homework and evaluations, the day --
 
 function showSubjectDetails() {
   const subject = $("subject").value;
@@ -445,7 +445,7 @@ function showSubjectDetails() {
   $("topic").placeholder = words(`topic_example_${SUBJECTS.includes(subject) ? subject : "other"}`, chosenLanguage());
 }
 
-/** A field's label on A04 · Detalles, with «(opcional)» after it for an optional one. */
+/** A field's label on SE00 · Detalles, with «(opcional)» after it for an optional one. */
 function fieldLabel(label, key, language, optional = false) {
   const parts = [words(key, language)];
   if (optional) {
@@ -519,7 +519,7 @@ onAccount((account) => {
   opened = null;
   detailsOf = "";
   sessionsOf.clear();
-  // a02 and A04 named the child.
+  // a02 and SE00 named the child.
   $("a02-lead").textContent = "";
   $("a02-name").textContent = "";
   $("a04-hello").textContent = "";
@@ -527,7 +527,7 @@ onAccount((account) => {
   $("plan-line").textContent = "";
   $("student-list").replaceChildren();
   $("team-panel").hidden = true;
-  // A04 · Detalles' subject is the child's default one; it is drawn again for the next family.
+  // SE00 · Detalles' subject is the child's default one; it is drawn again for the next family.
   $("subject").replaceChildren();
   $("topic").value = "";
   $("due").value = "";

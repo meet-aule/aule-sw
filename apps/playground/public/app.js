@@ -1,7 +1,7 @@
 // The playground page: lets the person check their microphone, on this device
 // only, and their camera (A05 Antes de empezar), asks the server for a room
-// token, joins the room, and shows what the tutor is doing (A15 La sesión
-// empezó, or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
+// token, joins the room, and shows what the tutor is doing (SE01 Empezamos: «La sesión
+// empezó.», or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
 // a drawing or the camera takes while it shows (D30, D31).
 
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.js";
@@ -509,7 +509,7 @@ function setTutorState(state = $("tutor").dataset.state) {
 // crossed when it is off, as on A05; one without an icon says it in words only.
 const TOGGLE_ICONS = { camera: "videocam" };
 
-/** An icon of Íconos · Aparato 190:995, in the colour of the control it is in. */
+/** An icon of Íconos · Aparato e-ink 410:742, in the colour of the control it is in. */
 function iconOf(name) {
   const icon = document.createElement("span");
   icon.className = "icon";
@@ -1658,7 +1658,7 @@ function tutorArrived() {
   if (room) showCamera();
 }
 
-// Aule did not arrive in time: its tile says so, the line under A15's title
+// Aule did not arrive in time: its tile says so, the line under SE01's title
 // says it is nobody's fault, and «Intentar otra vez» goes back to A05.
 function tutorMissing() {
   if (!room || tutorCame) return;
@@ -1677,7 +1677,7 @@ function tutorMissing() {
 }
 
 /**
- * The session's title and the lines under it: A15's «La sesión empezó.», or on
+ * The session's title and the lines under it: SE01's «La sesión empezó.», or on
  * a first run A16's «Hola, soy Aule», «Soy tu tutor. Soy una inteligencia
  * artificial.» and «Tu papá o mamá recibe un resumen de lo que hacemos.», all
  * in the student's language. While Aule does not arrive, «Aule no pudo llegar»
@@ -1693,7 +1693,7 @@ function showIntro() {
     writeWords($("session-title"), "intro_title");
     writeWords($("session-intro"), "intro_line");
   } else {
-    // A15's «La sesión empezó.», in the student's language too.
+    // SE01's «La sesión empezó.», in the student's language too.
     write($("session-title"), recoveryText("started"));
     write($("session-intro"), "", "es");
   }
@@ -2021,7 +2021,7 @@ async function join(session, signal, { resumed = false } = {}) {
   sessionId = session.session_id ?? null;
   startClock(session.expiresInSeconds, session.optionalSeconds);
   if (session.session_id && session.engine === true) followSteps(session.session_id, resumed);
-  // A15: «La sesión empezó.» (A16 on a first run), with the microphone as A05
+  // SE01: «La sesión empezó.» (A16 on a first run), with the microphone as A05
   // left it, at the session's own address (screenAddress).
   recoverable = null;
   go("session");
@@ -2586,7 +2586,7 @@ function joinFailed(text, language) {
   if (language) showMessage(text, "error", language);
 }
 
-// --- The end screen (web-only, after A15) ------------------------------------------------
+// --- The end screen (SE12 Terminamos por hoy, adapted) -----------------------------------------
 
 // What the end screen shows; null until a session of this page has ended.
 let ended = null;
@@ -2667,7 +2667,8 @@ function sessionWords() {
 
 // The browser knows at once when the device has no network; LiveKit notices only
 // seconds later. The session waits as it does while reconnecting, says why, and
-// carries on when the network is back, if the room never noticed it had gone.
+// carries on when the network is back, if the room never noticed it had gone
+// (SE20 · Aviso en la sesión 1183:1847).
 window.addEventListener("offline", () => {
   if (!room || connectionLost) return;
   showConnection(true);
@@ -2753,9 +2754,9 @@ $("sound-test").addEventListener("click", () => {
 });
 
 // «Empezar la sesión», and in A05's web-only state «Empezar otra sesión»,
-// which closes the open session first. An A05 reached past A04 (a session a
+// which closes the open session first. An A05 reached past SE00 (a session a
 // reload left open, or one that closed since) has not asked what a new
-// session is for: A04 asks it, in A05's place, before any session is asked for.
+// session is for: SE00 asks it, in A05's place, before any session is asked for.
 async function startSession(signal) {
   $("transcript").replaceChildren();
   following = true;
