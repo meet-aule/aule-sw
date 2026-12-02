@@ -139,7 +139,7 @@ function sessionPage(answers) {
     ParticipantKind: { AGENT: 4 }, clearTimeout, tutorTimer: null, tutorIdentity: "agent-1", tutorCame: true,
     progressiveBoard: null, BOARD_RPC: "board", AGENT_STATE: "state", SHOW_WORK: "photos", TURNS: "turns",
     manualTurns: false, tutorReady: true, talking: false,
-    usePhotos() {}, showTalk() {}, showCamera() {}, syncMicrophone() {}, tutorArrived() {},
+    usePhotos() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, syncMicrophone() {}, tutorArrived() {},
   };
   runInNewContext(`${pieces.join("\n")}\nthis.tutorGone = tutorGone;`, state);
   const leaves = (identity) => {
