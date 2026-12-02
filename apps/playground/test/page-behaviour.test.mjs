@@ -715,7 +715,8 @@ test("a session's words go with it: the conversation, the card and every field o
   for (const id of ["card-title", "card-statement", "card-help"]) assert.equal($(id).textContent, "", id);
   for (const id of ["transcript", "route"]) assert.equal($(id).cleared, 1, id);
   assert.equal(state.lines.size, 0);
-  assert.deepEqual(state.heldLines, []);
+  // The emptied list is made in the script's own realm: compared by its length.
+  assert.equal(state.heldLines.length, 0);
   assert.equal(state.choicesNow, null);
 });
 
