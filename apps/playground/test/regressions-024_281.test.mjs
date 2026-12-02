@@ -127,7 +127,7 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
   const $ = elements();
   let options = null;
   const state = {
-    $, MAX_REPORTS: 8, sounds: null,
+    $, MAX_REPORTS: 8, LIVEKIT_NOTES: 3, sounds: null,
     firstRun: () => false, sessionWords() {}, getAccount: () => ({ team: false }), setToggle() {}, appleTouch: () => false,
     Room: class {
       constructor(given) {

@@ -4523,5 +4523,5 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
 
-/* Which builds answer (index.html #builds): small and quiet at the end of the footer. */
-.builds { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Which builds answer (index.html #builds): small and quiet, on a line of their own under the footer's links. */
+.builds { flex-basis: 100%; text-align: center; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -427,3 +427,10 @@ test("SE13's two ways out are buttons of one size, and the question, not «Segui
   const opened = app.slice(app.indexOf('$("end-confirm").showModal();'), app.indexOf('$("end-keep").addEventListener'));
   assert.match(opened, /\$\("end-confirm-title"\)\.focus\(\);/);
 });
+
+// Regression: 2026-12-02, the builds sat beside the footer's links instead of under them.
+test("the builds take a line of their own, under the footer's links", async () => {
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  assert.match(css, /^\.builds \{ flex-basis: 100%; text-align: center;/m);
+  assert.match(css, /^\.site-footer \{\n {2}display: flex;\n {2}flex-wrap: wrap;/m);
+});
