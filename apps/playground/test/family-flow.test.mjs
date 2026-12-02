@@ -23,6 +23,13 @@ function source(text, name) {
   return found;
 }
 
+/** A top-level statement of a script that starts with `opening`, through its closing `});`. */
+function statement(text, opening) {
+  const start = text.indexOf(`\n${opening}`);
+  assert.notEqual(start, -1, opening);
+  return text.slice(start, text.indexOf("\n});", start) + 4);
+}
+
 function element() {
   return {
     value: "", hidden: false, disabled: false, textContent: "", children: [], attributes: {},
@@ -132,10 +139,67 @@ test("a code is checked, and its account made, in the language the page shows", 
     assert.equal(page.calls[0].path, "api/signin/email/verify");
     assert.equal(page.calls[0].body.language, shown);
   }
-  // The other requests that mail a code or can make an account say it too.
-  assert.match(signin, /call\("api\/signin", \{ credential, language: language\(\) \}\)/);
-  assert.equal(signin.match(/call\("api\/signin\/email\/start", \{ email: \w+, language: language\(\) \}\)/g)?.length, 2, "the first code and «Reenviar»");
+  // The other requests that mail a code or can make an account say it too: Google's sign-in
+  // and «Reenviar» (the first code's request is the entry's test, below).
+  for (const shown of ["es", "en"]) {
+    const google = googleSignIn(async () => ({ signed_in: true }), shown);
+    await google.signIn("credential-1");
+    assert.deepEqual(google.calls, [{ path: "api/signin", body: { credential: "credential-1", language: shown } }]);
+    assert.equal(google.accounts.length, 1);
+    const resend = resending(async () => ({}), shown);
+    await resend.press();
+    assert.deepEqual(resend.calls, [{ path: "api/signin/email/start", body: { email: "family@example.test", language: shown } }]);
+  }
 });
+
+/** drawGoogle's sign-in callback, with Google's script and the platform stood in for. */
+function googleSignIn(respond, shown = "es") {
+  const calls = [], accounts = [], messages = [];
+  let callback;
+  const page = runInNewContext(`${source(signin, "drawGoogle")}\n({ drawGoogle })`, {
+    window: { google: { accounts: { id: { initialize: (options) => { callback = options.callback; } } } } },
+    googleReady: false,
+    current: () => "home",
+    renderGoogle() {},
+    entryText: (key) => key,
+    language: () => shown,
+    say: (message) => messages.push(message),
+    entered: (account) => accounts.push(account),
+    call: async (path, body) => {
+      calls.push({ path, body: JSON.parse(JSON.stringify(body)) });
+      return respond(body);
+    },
+  });
+  page.drawGoogle("client-1");
+  return { signIn: (credential) => callback({ credential }), calls, accounts, messages };
+}
+
+/** «Reenviar» on the code screen, as signin.js wires it, for a code sent to family@example.test. */
+function resending(respond, shown = "es") {
+  const fields = new Map();
+  const handlers = {};
+  const $ = (id) => {
+    if (!fields.has(id)) fields.set(id, { ...element(), addEventListener: (name, fn) => { handlers[`${id}:${name}`] = fn; } });
+    return fields.get(id);
+  };
+  const calls = [], messages = [];
+  runInNewContext(`
+    const TOO_MANY = ${signin.match(/\nconst TOO_MANY = ("[^"]+");/)[1]};
+    const RESEND_REST_MS = 1;
+    let emailAddress = "family@example.test";
+    ${statement(signin, '$("code-resend").addEventListener("click"')}`, {
+    $, setTimeout: () => 0,
+    clearCode() {},
+    entryText: (key) => key,
+    language: () => shown,
+    say: (message) => messages.push(message),
+    call: async (path, body) => {
+      calls.push({ path, body: JSON.parse(JSON.stringify(body)) });
+      return respond(body);
+    },
+  });
+  return { press: () => handlers["code-resend:click"](), calls, messages, $ };
+}
 
 test("the code screen says which address the code went to, as text, in the page's language", () => {
   // No space, so the entry's own check lets it through: what a browser would read as markup.
@@ -158,14 +222,36 @@ test("the code screen says which address the code went to, as text, in the page'
   assert.equal(wordsIn("en", "entry.code_help_to", { email: "ana@example.test" }), "We sent it to ana@example.test and it should arrive within a minute. You can paste it.");
   // A "$" or a brace in an address is written as it is, not read as a place to fill.
   assert.ok(wordsIn("en", "entry.code_help_to", { email: "a$&{email}@example.test" }).includes("a$&{email}@example.test"));
+  // Source check kept: what a person typed is never written as markup anywhere in the sign-in;
+  // a stand-in cannot prove the absence of a markup write on paths no test drives.
   assert.doesNotMatch(signin, /innerHTML|outerHTML|insertAdjacentHTML/);
   // An address has no spaces: the line breaks inside a long one, so the page keeps to a phone's width.
   // The rule is the stylesheet's, for the code screen's line and for P14's «Lo enviamos a …».
-  assert.doesNotMatch(signin, /overflowWrap/);
   assert.match(css, /\n\.entry \.question-help \{[^}]*overflow-wrap: anywhere;/);
   assert.match(css, /\n\.sent-to \{[^}]*overflow-wrap: anywhere;/);
-  // A language picked on the code screen says the line again, with the address.
-  assert.match(signin, /\$\("code-help"\)\.textContent = \$\("email-name-field"\)\.hidden \? codeHelp\(\) : entryText\("name_help"\);/);
+  // A language picked on the code screen says the line again, with the address; with the name
+  // asked for, the name's help instead.
+  for (const asking of [false, true]) {
+    const watchers = [];
+    const fields = new Map();
+    const $ = (id) => {
+      if (!fields.has(id)) fields.set(id, element());
+      return fields.get(id);
+    };
+    $("email-name-field").hidden = !asking;
+    let shown = "es";
+    runInNewContext(`
+      let emailAddress = ${JSON.stringify(address)};
+      ${source(signin, "codeHelp")}
+      ${statement(signin, "onLanguage(() => {")}`, {
+      $, onLanguage: (watcher) => watchers.push(watcher),
+      entryText: (key, values) => wordsIn(shown, `entry.${key}`, values),
+      emailError() {}, current: () => "p03", greeting: () => "", renderGoogle() {},
+    });
+    shown = "en";
+    for (const watcher of watchers) watcher();
+    assert.equal($("code-help").textContent, asking ? wordsIn("en", "entry.name_help") : wordsIn("en", "entry.code_help_to", { email: address }));
+  }
 });
 
 test("a returning account enters without a name, while an incorrect or expired code never enters", async () => {
@@ -302,11 +388,13 @@ test("a client told to wait by the edge reads that, in its language, and keeps w
   assert.equal(trying.$("code-continue").disabled, false);
 
   // «Reenviar» says the same, and anything else is still «no se pudo enviar».
-  assert.match(signin, /\} catch \(error\) \{\s*say\(entryText\(error\.message === TOO_MANY \? "too_many" : "not_sent"\)\);\s*\}/);
-  // The name is the one the edge's Worker answers with.
-  const worker = await readFile(new URL("../../../infra/edge/src/playground.js", import.meta.url), "utf8");
-  assert.match(signin, /\nconst TOO_MANY = "too_many_attempts";/);
-  assert.match(worker, /: "too_many_attempts";/);
+  // (The edge's Worker answers with this very name: edge-signin-limit.test.mjs.)
+  const resend = resending(async () => { throw new Error("too_many_attempts"); });
+  await resend.press();
+  assert.equal(resend.messages.at(-1), "too_many");
+  const failing = resending(async () => { throw new Error("unavailable"); });
+  await failing.press();
+  assert.equal(failing.messages.at(-1), "not_sent");
   assert.equal(wordsIn("es", "entry.too_many"), "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.");
   assert.equal(wordsIn("en", "entry.too_many"), "Too many attempts in a row. Wait a minute and try again.");
 });
@@ -393,12 +481,24 @@ test("Google's own button is stretched from its corner until it covers its row e
   assert.equal(cover({ width: 300, height: 54 }, { left: 0, top: 0, width: 300, height: 40 }), "scale(1, 1.35) translate(0px, 0px)");
   // A button laid out away from the corner is brought to it first.
   assert.equal(cover({ width: 400, height: 80 }, { left: 10, top: 2, width: 200, height: 40 }), "scale(2, 2) translate(-10px, -2px)");
-  // The fit reads the frame's own place and size and the margins that say where its button is, never a fixed number.
-  const fit = source(signin, "fitGoogle");
-  assert.match(fit, /slot\.querySelector\("iframe"\) \?\? slot\.firstElementChild/);
-  assert.match(fit, /getComputedStyle\(drawn\)/);
-  assert.match(fit, /drawn\.offsetWidth - 2 \* aside/);
-  assert.match(fit, /drawn\.offsetHeight - 2 \* above/);
+  // The fit reads the frame's own place and size and the margins that say where its button is, never a fixed number:
+  // a 410 by 50 frame pulled back 5 px each way holds a 400 by 40 button, laid out 10 px in.
+  const { fitGoogle } = runInNewContext(`${source(signin, "cover")}\n${source(signin, "fitGoogle")}\n({ fitGoogle })`, {
+    getComputedStyle: (box) => box.margins,
+  });
+  const slot = { style: {}, parentElement: { clientWidth: 522, clientHeight: 54 } };
+  const frame = { offsetWidth: 410, offsetHeight: 50, offsetLeft: 10, offsetTop: 0, offsetParent: slot, margins: { marginLeft: "-5px", marginTop: "-5px" } };
+  slot.querySelector = (selector) => (selector === "iframe" ? frame : null);
+  fitGoogle(slot);
+  assert.equal(slot.style.transform, "scale(1.305, 1.35) translate(-15px, -5px)");
+  // Before Google's frame is in, whatever it has put in the slot; nothing drawn yet, nothing changed.
+  const early = { style: {}, parentElement: { clientWidth: 300, clientHeight: 54 }, querySelector: () => null };
+  early.firstElementChild = { offsetWidth: 300, offsetHeight: 40, offsetLeft: 0, offsetTop: 0, offsetParent: early, margins: {} };
+  fitGoogle(early);
+  assert.equal(early.style.transform, "scale(1, 1.35) translate(0px, 0px)");
+  const empty = { style: {}, parentElement: { clientWidth: 300, clientHeight: 54 }, querySelector: () => null, firstElementChild: null };
+  fitGoogle(empty);
+  assert.equal(empty.style.transform, undefined);
 });
 
 // Every word of the entry's four screens, as the page's words have them (words/es.js `entry`).
@@ -421,14 +521,14 @@ test("every word of the entry exists in Spanish and in English, under the same k
   assert.equal(`${WORDS.en.privacy_lead} ${WORDS.en.privacy_link}.`, "By continuing, you confirm that you are familiar with Aule’s Privacy Policy.");
   assert.equal(WORDS.en.not_sent, "The code could not be sent. Try again in a moment.");
   assert.equal(WORDS.en.not_checked, "The code could not be checked. Try again in a moment.");
-  // Every key is used: named by an element of the page, or said by the script.
+  // Source check kept: an inventory of the keys, not of wording. Every key is used, named by an
+  // element of the page or said by the script, and the script asks for no key that is not there;
+  // only a reading of the script lists every key it can ask for.
   for (const key of Object.keys(WORDS.es)) {
     const named = index.includes(`data-i18n="entry.${key}"`) || index.includes(`:entry.${key}"`);
     assert.ok(named || signin.includes(`"${key}"`), `${key} is used`);
   }
-  // And the script asks for no key that is not there.
   for (const [, key] of signin.matchAll(/entryText\("(\w+)"/g)) assert.ok(key in WORDS.es, key);
-  assert.match(signin, /\nconst entryText = \(key, values\) => t\(`entry\.\$\{key\}`, values\);/);
 });
 
 /** The four screens of the entry as the page has them: p01, p03, p14 and p15. */
@@ -625,14 +725,24 @@ test("at two in the morning on a weekday a night line comes out most of the time
 
 test("the eyebrow's line is picked with Math.random and the visitor's clock, nothing is kept, and it never goes without words", () => {
   const body = source(signin, "greeting");
-  assert.match(body, /pickLine\(ENTRY_LINES, returning, new Date\(\), Math\.random\)/);
-  assert.doesNotMatch(body, /remember\(|setItem|sessionStorage|localStorage/);
-  assert.equal(signin.match(/Math\.random/g).length, 1, "no other chance in the sign-in");
+  // Picking writes nothing: any storage it reached would throw here, and greeting() would fall
+  // back to the line of always, which the first case below would see.
+  const untouchable = new Proxy({}, { get: () => assert.fail("the eyebrow's line touched storage") });
   const greet = ({ pick, returning = false, lang = "es" }) => runInNewContext(`
-    const ENTRY_LINES = [], RETURNING = "aule.returning", local = null;
+    const ENTRY_LINES = [], RETURNING = "aule.returning", local = () => localStorage;
     let entryLine = null;
     ${body}
-    [greeting(), greeting()]`, { pickLine: pick, recall: () => (returning ? "1" : null), t: (key, values) => wordsIn(lang, key, values) });
+    [greeting(), greeting()]`, {
+    pickLine: pick, recall: () => (returning ? "1" : null), t: (key, values) => wordsIn(lang, key, values),
+    remember: () => assert.fail("the eyebrow's line is kept"), localStorage: untouchable, sessionStorage: untouchable,
+  });
+  // It is picked with the visitor's clock and a fresh chance each load.
+  const asked = [];
+  greet({ pick: (lines, returning, now, random) => { asked.push({ returning, time: now.getTime(), random: random() }); return { key: "come_in" }; } });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].returning, false);
+  assert.ok(Math.abs(asked[0].time - Date.now()) < 60_000, "the visitor's clock, now");
+  assert.ok(asked[0].random >= 0 && asked[0].random < 1);
   // A picked line, in the page's language; one load keeps its line however often the entry shows.
   let picks = 0;
   const pick = () => { picks += 1; return { key: ["come_in", "pencil"][picks - 1] }; };

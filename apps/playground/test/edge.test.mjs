@@ -710,6 +710,7 @@ test("the tunnel is the only way in: when it fails the request fails, once, and 
   assert.equal(send.mock.callCount(), 0);
   assert.equal(logged.mock.callCount(), 0);
   // Nothing in what the Workers deploy reads the earlier address any more.
+  // Source check kept: a retired origin is never read again; a request cannot show a setting nothing reads.
   for (const file of ["playground.js", "admin.js", "livekit.js"]) {
     const source = await readFile(new URL(`../../../infra/edge/src/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, /ORIGIN_URL/, file);

@@ -104,7 +104,12 @@ test("with no stop in hand the route hides and keeps nothing", () => {
 test("the route is one line of the session, not a list of every stop", () => {
   const session = html.slice(html.indexOf('<section class="screen" data-screen="session"'), html.indexOf('data-screen="session-end"'));
   assert.match(session, /<p id="route" class="route" hidden><\/p>/);
-  assert.doesNotMatch(app, /ROUTE_STATE|aria-current", "step"/);
+  // As drawn: no list of stops, and no stop marked as the current one of several.
+  const nodes = (node) => (typeof node === "string" ? [] : [node, ...node.nodes.flatMap(nodes)]);
+  for (const node of nodes(route(FIRST_SESSION))) {
+    assert.ok(!["UL", "OL", "LI"].includes(node.tagName), node.tagName);
+    assert.equal(node.attributes["aria-current"], undefined);
+  }
 });
 
 // --- the card: the exercise Aule posed (D40) ---------------------------------
@@ -370,10 +375,50 @@ test("a look at the step that arrives after a later one is not shown: the card n
   assert.deepEqual(shown, [CAKE.title, null, "stopped", "platform asked"]);
 });
 
-test("Aule's lines, and only Aule's, reach the card; a session carried on after a reload trusts its card", () => {
-  assert.match(source("onTranscription"), /\n  if \(!mine\) aulePosed\(`words:\$\{plain\(text\)\}`\);/);
-  assert.match(source("followSteps"), /stopSteps\(\);\s*trustCard = resumed;/);
-  assert.match(source("join"), /followSteps\(session\.session_id, resumed\);/);
-  // Nothing but the card's own words is kept off the board.
-  assert.doesNotMatch(source("onVisual"), /\$\("card"\)\.hidden/);
+test("Aule's lines, and only Aule's, reach the card", async () => {
+  const posed = [];
+  const mic = new Map([["mic", { trackSid: "mic" }]]);
+  const page = {
+    room: {
+      localParticipant: { identity: "student", trackPublications: mic },
+      remoteParticipants: new Map([["teacher", { trackPublications: new Map([["voice", { trackSid: "voice" }]]) }]]),
+    },
+    document: { createElement: () => ({ dataset: {} }) },
+    $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
+    boardQuestion: null, answeredChatOffer: null,
+    closeChoices() {}, followTranscript() {}, sessionLanguage: () => "es", words() {},
+    aulePosed: (what) => posed.push(what),
+    boardHistory: { steps: [], narrate() {} },
+  };
+  const plainSource = app.match(/\nconst plain = [^\n]*;/)?.[0];
+  assert.ok(plainSource, "plain");
+  const transcribe = runInNewContext(`${spacedSource}\n${plainSource}\n${source("nextTutorQuestion")}\n${source("onTranscription")}\nonTranscription`, page);
+  const say = (identity, sid, text) =>
+    transcribe(
+      { info: { id: `${identity}:${text}`, attributes: { "lk.transcribed_track_id": sid } }, async *[Symbol.asyncIterator]() { yield text; } },
+      { identity },
+      (id) => id === "teacher",
+    );
+  await say("teacher", "voice", "¿Cuánto es 3/4?");
+  assert.deepEqual(posed, ["words:cuántoes34"]);
+  await say("student", "mic", "Tres cuartos");
+  await say("teacher", "mic", "Tres cuartos, transcrito del micrófono del alumno");
+  assert.deepEqual(posed, ["words:cuántoes34"], "the student's own words never pose an exercise");
+});
+
+test("following a session's steps trusts the card on screen only for a session carried on after a reload", () => {
+  for (const resumed of [false, true, undefined]) {
+    const page = { trustCard: true, stepTimer: null, STEP_POLL_MS: 3000, stopped: 0 };
+    const followSteps = runInNewContext(
+      `function stopSteps() { stopped += 1; trustCard = false; }
+      const showStep = () => Promise.resolve();
+      const setInterval = () => 7;
+      ${source("followSteps")}
+      followSteps`,
+      page,
+    );
+    followSteps("s1", resumed);
+    assert.equal(page.stopped, 1, "what the last session followed stops first");
+    assert.equal(page.trustCard, resumed === true);
+  }
 });

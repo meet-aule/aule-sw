@@ -8,8 +8,10 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { runInNewContext } from "node:vm";
 
 import { cuy } from "../public/cuy.js";
+import { levelOf } from "../public/first-steps.js";
 import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../public/pixels.js";
 
 const pub = new URL("../public/", import.meta.url);
@@ -17,6 +19,74 @@ const read = (name) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const app = await read("app.js");
+
+/** A top-level `const NAME = …;` of app.js, as written there, to run with the functions that use it. */
+function constantSource(name) {
+  const found = app.match(new RegExp(`\\nconst ${name} = (?:\\{[^}]*\\}|[^\\n]*);`))?.[0];
+  assert.ok(found, name);
+  return found;
+}
+const MASCOT_STATE = runInNewContext(`(${constantSource("MASCOT_STATE").replace(/^\s*const MASCOT_STATE = /, "").replace(/;$/, "")})`);
+
+/** The page's face for the tutor's state, its voice meter and the meter's audio, with stand-ins for the rest. */
+function voicePage({ apple = false } = {}) {
+  const elements = new Map();
+  const $ = (id) => {
+    if (!elements.has(id)) {
+      const attributes = {};
+      elements.set(id, {
+        id, dataset: {}, textContent: "", lang: "",
+        getAttribute: (name) => attributes[name] ?? null,
+        setAttribute: (name, value) => { attributes[name] = String(value); },
+        removeAttribute: (name) => { delete attributes[name]; },
+      });
+    }
+    return elements.get(id);
+  };
+  // Every connection the meter's audio made, as [from, to]; and the speakers, which none may reach.
+  const audio = { contexts: [], connections: [], frames: [] };
+  class AudioContext {
+    constructor() {
+      this.destination = { name: "speakers" };
+      audio.contexts.push(this);
+    }
+    createAnalyser() {
+      return { name: "analyser", fftSize: 0, getByteTimeDomainData: (samples) => samples.fill(audio.level ?? 128), connect: (to) => audio.connections.push(["analyser", to]) };
+    }
+    createMediaStreamSource(stream) {
+      return { connect: (to) => { audio.connections.push([stream, to]); return to; } };
+    }
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+  }
+  class MediaStream {
+    constructor(tracks) { this.tracks = tracks; }
+  }
+  const page = { $, audio, AudioContext, MediaStream, levelOf, now: 0 };
+  const run = runInNewContext(
+    `${constantSource("STATE_KEYS")}
+    const wanted = { mic: true };
+    let manualTurns = false, talking = false, closingTurn = false;
+    const performance = { now: () => now };
+    const requestAnimationFrame = (draw) => audio.frames.push(draw);
+    const cancelAnimationFrame = () => {};
+    const navigator = { userAgent: ${JSON.stringify(apple ? "Mozilla/5.0 (iPad; CPU OS 15_8 like Mac OS X)" : "Mozilla/5.0 (X11; Linux x86_64)")}, platform: "", maxTouchPoints: 0 };
+    function nextTutorQuestion() {}
+    const sessionLanguage = () => "es";
+    const words = (key) => key;
+    function write(element, text) { element.textContent = text; }
+    ${constantSource("AULE_VOICE")}
+    ${constantSource("AULE_PAUSE_MS")}
+    ${constantSource("MASCOT_STATE")}
+    let voiceMeter = null;
+    let voiceAt = -Infinity;
+    let voiceSounds = false;
+    ${["appleTouch", "startMeter", "stopMeter", "followVoice", "heardTutor", "forgetVoice", "setTutorState"].map((name) => app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0] ?? assert.fail(name)).join("\n")}
+    ({ followVoice, heardTutor, forgetVoice, setTutorState, metered: () => voiceMeter !== null })`,
+    page,
+  );
+  return { ...run, page, audio, face: () => $("mascot").getAttribute("state") };
+}
 
 test("the cuy passes the engine's own check, with no error and no warning", async () => {
   const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
@@ -35,10 +105,8 @@ test("the cuy acts out every state the page asks its face for", () => {
   const bones = new Set(cuy.bones.map((bone) => bone.name));
   for (const part of cuy.parts) assert.ok(bones.has(part.bone), `a part is on "${part.bone}"`);
   for (const anchor of ["top", "mouth", "ear", "feet"]) assert.ok(cuy.anchors[anchor], anchor);
-  // app.js MASCOT_STATE and A05's check, and the pause inside an answer.
-  const asked = [...app.matchAll(/(?:waiting|initializing|listening|thinking|speaking|missing|left|reconnecting): "(\w+)"/g)].map(([, state]) => state);
-  assert.deepEqual([...new Set(asked)].sort(), ["listening", "sad", "sleeping", "speaking", "surprised", "thinking"]);
-  for (const state of ["listening", "speaking", "sleeping", "sad", "surprised", "thinking"]) assert.ok(cuy.acting[state], state);
+  // Every face app.js's MASCOT_STATE asks of the session's face, and A05's check's own two.
+  for (const state of new Set([...Object.values(MASCOT_STATE), "listening", "speaking"])) assert.ok(cuy.acting[state], state);
   // It wears the glasses Aule's first icon had: two rings and their bridge.
   assert.equal(cuy.parts.filter((part) => part.shape === "frame" && part.material === "rims").length, 2);
 });
@@ -83,8 +151,52 @@ test("in pixels a face is drawn whole, however slowly the frames come", () => {
     ["cuy", 1 / 30, 2, 1],
     ["cuy", 1 / 30, 3, 0.55],
   ]);
-  // The page gives a face its character before its pixels, so the mascot that is kept whole is the cuy's.
-  assert.match(app, /face\.spec = cuy;\s*pixelate\(face\);/);
+  // The page gives a face its character before its pixels, so the mascot that is kept whole is the cuy's: below.
+});
+
+/** app.js's start for the faces, run once as the page loads, with WebGL2 or without it. */
+async function loadFaces(webgl2) {
+  const elements = new Map();
+  const $ = (id) => {
+    if (!elements.has(id)) {
+      const classes = new Set();
+      const parent = new Set();
+      elements.set(id, { id, classes, classList: { add: (name) => classes.add(name) }, parentElement: { classes: parent, classList: { add: (name) => parent.add(name) } } });
+    }
+    return elements.get(id);
+  };
+  const mascots = ["mascot", "check-face", "ended-face", "entry-face"].map($);
+  const seen = { asked: 0, pixelated: [], left: [] };
+  const start = app.match(/\nif \(canDrawFaces\(\)\) \{[^]*?\n\}\n/)?.[0];
+  assert.ok(start, "the faces' start");
+  runInNewContext(start, {
+    $, cuy,
+    canDrawFaces: () => { seen.asked += 1; return webgl2; },
+    customElements: { whenDefined: () => Promise.resolve() },
+    pixelate: (face) => seen.pixelated.push([face.id, face.spec]),
+    leaveOut: (faces) => seen.left.push(...faces),
+    document: { querySelectorAll: (selector) => (selector === "wobnimo-mascot" ? mascots : []) },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  return { ...seen, $ };
+}
+
+test("with WebGL2 the four faces are the cuy, given before their pixels, and the entry's panel shows once it can be drawn", async () => {
+  const faces = await loadFaces(true);
+  assert.equal(faces.asked, 1, "asked once");
+  assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face"]);
+  for (const [id, spec] of faces.pixelated) assert.equal(spec, cuy, id);
+  assert.deepEqual(faces.left, []);
+  assert.ok(faces.$("entry-face").parentElement.classes.has("ready"));
+  assert.ok(faces.$("ended-face").parentElement.classes.has("ready"));
+});
+
+test("without WebGL2 every face is left out and none is given to the engine", async () => {
+  const faces = await loadFaces(false);
+  assert.equal(faces.asked, 1, "asked once");
+  assert.deepEqual(faces.pixelated, []);
+  assert.deepEqual(faces.left.map((face) => face.id), ["mascot", "check-face", "ended-face", "entry-face"]);
+  assert.ok(!faces.$("entry-face").parentElement.classes.has("ready"), "the entry's panel stays hidden");
 });
 
 test("the check, session, farewell and entry faces share the cuy and its pixel rendering", () => {
@@ -97,10 +209,8 @@ test("the check, session, farewell and entry faces share the cuy and its pixel r
     const tag = new RegExp(`<div class="${box} face-box">\\s*<wobnimo-mascot id="${id}" character="mochi" state="\\w+" floor="0" aria-hidden="true"></wobnimo-mascot>\\s*</div>`);
     assert.match(html, tag, id);
   }
-  assert.match(app, /for \(const face of \[\$\("mascot"\), \$\("check-face"\), \$\("ended-face"\), \$\("entry-face"\)\]\) \{\s*face\.spec = cuy;\s*pixelate\(face\);\s*\}/);
-  // Beside the sign-in the cuy dances, and its panel shows only once it can be drawn.
+  // Each is given the cuy and its pixels as the page loads (run above). Beside the sign-in the cuy dances.
   assert.ok(Object.keys(cuy.acting).includes("celebrating"));
-  assert.match(app, /\$\("entry-face"\)\.parentElement\.classList\.add\("ready"\);/);
   // The filter the style sheet names is in the page, and takes no room.
   assert.match(html, /<svg class="filters" width="0" height="0" aria-hidden="true" focusable="false">\s*<filter id="flat"/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*filter: url\(#flat\) drop-shadow\(var\(--line\) 0 0 var\(--device-ink\)\)/);
@@ -110,23 +220,69 @@ test("the check, session, farewell and entry faces share the cuy and its pixel r
   assert.match(css, /\.mic-check\.has-mascot \.check-face \{\s*display: grid;\s*\}/);
 });
 
-test("the mouth moves while Aule's voice sounds, and what is heard stays a level", () => {
-  // Only the tutor's voice is followed, and it is let go when the track or the session ends.
-  assert.match(app, /if \(participant\?\.kind === ParticipantKind\.AGENT\) \{\s*tutorVoiceCame = true;\s*report\("tutor voice received"\);\s*followVoice\(track\);\s*reportVoice\(voice, connectedRoom\);/);
-  assert.match(app, /if \(track\.kind === Track\.Kind\.Audio && participant\?\.kind === ParticipantKind\.AGENT\) forgetVoice\(\);/);
-  assert.match(app, /leaving\.disconnect\(\);\s*forgetVoice\(\);/);
-  // In a pause of the answer the face rests. Until the voice has been heard once, and where it cannot be
-  // measured, the face talks for the whole of «speaking», as it did.
-  assert.match(app, /let voiceAt = -Infinity;/);
-  assert.match(app, /const pause = state === "speaking" && Number\.isFinite\(voiceAt\) && !voiceSounds;\s*const face = pause \? "idle" : \(MASCOT_STATE\[state\] \?\? "idle"\);/);
-  // The meter is A05's: an analyser that is never connected to the speakers.
-  const follow = app.slice(app.indexOf("function followVoice(track)"), app.indexOf("function forgetVoice()"));
-  assert.match(follow, /voiceMeter = startMeter\(new MediaStream\(\[track\.mediaStreamTrack\]\), null, \(level, now\) => \{/);
-  assert.doesNotMatch(follow, /destination|fetch\(|publishData|sendText|localStorage/);
-  // Never on an iPhone or an iPad, where reading the call's voice silences it: there the
-  // room's active speakers tell the pauses, so the face still rests and hops back.
-  assert.ok(follow.indexOf("if (appleTouch()) return;") < follow.indexOf("voiceMeter = startMeter("));
-  assert.match(app, /if \(room === connectedRoom && appleTouch\(\)\) heardTutor\(participants\.some\(p => p\.kind === ParticipantKind\.AGENT\)\);/);
+test("the mouth moves while Aule's voice sounds, and rests in its pauses once the voice was heard", () => {
+  const page = voicePage();
+  const track = { mediaStreamTrack: { kind: "audio" } };
+  // Until the voice has been heard once the face talks for the whole of «speaking», as where it cannot be measured.
+  page.followVoice(track);
+  page.setTutorState("speaking");
+  assert.equal(page.face(), "speaking");
+  // The voice sounds: the mouth moves; it goes quiet past the gap in a word: the face rests.
+  page.page.audio.level = 255;
+  page.page.now = 1000;
+  page.audio.frames.pop()();
+  assert.equal(page.face(), "speaking");
+  page.page.audio.level = 128;
+  page.page.now = 2000;
+  page.audio.frames.pop()();
+  assert.equal(page.face(), "idle");
+  // Every other state is its own face, whatever the voice does; one the page has no face for rests.
+  for (const [state, face] of Object.entries(MASCOT_STATE)) {
+    if (state === "speaking") continue;
+    page.setTutorState(state);
+    assert.equal(page.face(), face, state);
+  }
+  page.setTutorState("unknown");
+  assert.equal(page.face(), "idle");
+  // Let go (the track or the session ended), the meter stops and the next voice starts as the first did.
+  page.forgetVoice();
+  assert.equal(page.metered(), false);
+  page.setTutorState("speaking");
+  assert.equal(page.face(), "speaking");
+});
+
+test("what the voice meter hears stays a level: its analyser never reaches the speakers", () => {
+  const page = voicePage();
+  page.followVoice({ mediaStreamTrack: { kind: "audio" } });
+  assert.equal(page.metered(), true, "the meter runs");
+  assert.equal(page.audio.contexts.length, 1);
+  const speakers = page.audio.contexts[0].destination;
+  assert.ok(page.audio.connections.length > 0);
+  for (const [, to] of page.audio.connections) assert.notEqual(to, speakers);
+  // Source check kept: the meter neither plays, sends nor keeps what it hears (a child's room);
+  // what is absent from a function cannot be run, so its source is read.
+  for (const name of ["followVoice", "startMeter"]) {
+    const body = app.match(new RegExp(`\\nfunction ${name}\\([^]*?\\n\\}`))?.[0] ?? "";
+    assert.ok(body, name);
+    assert.doesNotMatch(body, /\.destination|fetch\(|publishData|sendText|localStorage|MediaRecorder/, name);
+  }
+});
+
+test("on an iPhone or an iPad the tutor's voice is never read with Web Audio, which silences it; the room's speakers tell the pauses", () => {
+  const page = voicePage({ apple: true });
+  page.followVoice({ mediaStreamTrack: { kind: "audio" } });
+  assert.equal(page.metered(), false);
+  assert.equal(page.audio.contexts.length, 0, "no audio context reads the call");
+  page.setTutorState("speaking");
+  assert.equal(page.face(), "speaking");
+  // LiveKit says who is speaking: the face rests between sentences and comes back with the voice.
+  page.page.now = 500;
+  page.heardTutor(true);
+  assert.equal(page.face(), "speaking");
+  page.heardTutor(false);
+  assert.equal(page.face(), "idle");
+  page.heardTutor(true);
+  assert.equal(page.face(), "speaking");
 });
 
 test("a browser with no WebGL2 is asked once, before the engine loads, and keeps no face for the engine to build", async () => {
@@ -155,14 +311,9 @@ test("a browser with no WebGL2 is asked once, before the engine loads, and keeps
     ["check-face", { tag: "span", id: "check-face", hidden: true }],
   ]);
 
-  // In the page: asked once; with it the faces are drawn as before, without it every face is left out.
-  assert.equal(app.match(/canDrawFaces\(/g).length, 1);
-  assert.match(app, /if \(canDrawFaces\(\)\) \{\s*customElements\.whenDefined\("wobnimo-mascot"\)\.then\(/);
-  assert.match(app, /\} else \{\s*leaveOut\(document\.querySelectorAll\("wobnimo-mascot"\)\);\s*\}/);
+  // In the page: asked once; with it the faces are drawn as before, without it every face is left out (run above).
   assert.equal(html.match(/<wobnimo-mascot /g).length, 4, "the four faces, and no other for the engine to find");
-  // The state of a face that was left out is still set, on what took its place: by its id.
-  assert.match(app, /\$\("mascot"\)\.setAttribute\("state", face\)/);
-  assert.match(app, /\$\("check-face"\)\.setAttribute\("state", face\)/);
+  // The state of a face that was left out is still set, on what took its place: setTutorState finds it by its id (run above).
   // The engine's script runs after the page's own, so the faces are gone before it looks for them.
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   assert.ok(loaded.indexOf("app.js") !== -1 && loaded.indexOf("app.js") < loaded.indexOf("wobnimo.js"));
