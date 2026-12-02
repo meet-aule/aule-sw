@@ -117,6 +117,10 @@ Code decides it, never a model's words:
 
 There is no message for a wrong answer, a hint, an answer nothing could check, or the engine's own questions to find the level (its screening, its simulated exam): those say nothing of right or wrong, and neither does the screen. The message carries nothing of what was said.
 
+## Photos
+
+`photo/photo.v1.schema.json` is how a student shows the tutor a photo they already have, when the session runs in a browser: a picture of the homework on the phone, a screenshot. The screen decodes the picture itself, makes it no larger than 1024 pixels a side, and sends its RGBA pixels to the tutor as a LiveKit byte stream on the topic `aule.photo`, with `width` and `height` as the stream's attributes. It then calls the tutor's RPC `show_photo` with the stream's id. The tutor looks at the photo exactly as at a frame of the camera after «Mostrar mi tarea», answers `ok`, or `no_photo` when it has no such stream, and keeps nothing: one photo at a time, in memory. A tutor that takes photos says so with the participant attribute `aule.photos` set to `stream`; a screen offers the button only then.
+
 ## Device routes
 
 How an Aule device signs in and gets a session, as the platform serves it

@@ -104,6 +104,16 @@ fn stopped_text(language: &str, nickname: &str) -> (String, String) {
     }
 }
 
+/// The summary as one guardian reads it by email: «Hola, Ana:» first.
+fn greeted(language: &str, name: &str, body: &str) -> String {
+    let first = name.split_whitespace().next().unwrap_or_default();
+    match (language, first.is_empty()) {
+        (_, true) => body.to_string(),
+        ("en", false) => format!("Hi {first},\n\n{body}"),
+        (_, false) => format!("Hola, {first}:\n\n{body}"),
+    }
+}
+
 fn summary_title(language: &str, nickname: &str) -> String {
     match language {
         "en" => format!("{nickname}'s session"),
@@ -192,18 +202,22 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
             .await?;
     }
     if let (Some(notice_id), Some(mailer)) = (created, &state.mailer) {
-        let recipients: Vec<(Uuid, String, String)> = guardian::Entity::find()
+        let recipients: Vec<(Uuid, String, String, String)> = guardian::Entity::find()
             .filter(guardian::Column::FamilyId.eq(family_id))
             .filter(guardian::Column::NoticesByEmail.eq(true))
             .select_only()
             .column(guardian::Column::Id)
             .column(guardian::Column::Email)
             .column(guardian::Column::Language)
+            .column(guardian::Column::Name)
             .into_tuple()
             .all(&state.db)
             .await?;
         let mut sent = false;
-        for (id, email, language) in recipients {
+        for (id, email, language, name) in recipients {
+            // A summary is written to someone: each guardian is greeted by name.
+            let body =
+                if kind == "session_summary" { greeted(&language, &name, &body) } else { body.clone() };
             let result = if let Some(settings) = &state.config.mail {
                 let token = crate::unsubscribe::token(
                     &state.config.admin_token,

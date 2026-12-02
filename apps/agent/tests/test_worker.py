@@ -563,6 +563,12 @@ class Room:
     def on(self, event, callback):
         pass
 
+    def register_byte_stream_handler(self, topic, handler):
+        pass
+
+    def unregister_byte_stream_handler(self, topic):
+        pass
+
     def off(self, event, callback):
         pass
 
@@ -636,7 +642,7 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypat
         assert options["room_options"].text_input.text_input_cb is not None
         assert options["room_options"].video_input is False
         assert options["room_options"].close_on_disconnect is (audience == "operator")
-        assert set(room.local_participant.rpcs) == {"show_work", "answered"}
+        assert set(room.local_participant.rpcs) == {"show_work", "show_photo", "answered"}
     finally:
         for cleanup in shutdown:
             await cleanup()

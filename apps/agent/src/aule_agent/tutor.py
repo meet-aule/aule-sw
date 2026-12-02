@@ -2437,20 +2437,21 @@ class Tutor(Agent):
             self.on_unavailable()
         return False
 
-    async def show_work(self) -> bool:
+    async def show_work(self, photo: rtc.VideoFrame | None = None) -> bool:
         """The student pressed the button that shows their work: the tutor
-        looks at what the camera sees now and answers at once. False when the
-        camera sent nothing to look at, and then nothing is said.
+        looks at what the camera sees now, or at ``photo``, one they chose on
+        their screen, and answers at once. False when there is nothing to look
+        at, and then nothing is said.
 
         While the engine waits for a photo of the homework, the photo goes to
         the reader and never to the tutor's model, and the button is answered
         as soon as the reading has begun (``_look_at_the_homework``). A press
         while one is read is answered and changes nothing."""
-        if self._camera is None:
+        if self._camera is None and photo is None:
             return False
         if self._reading is not None and not self._reading.is_set():
             return True
-        frame = await self._camera.fresh(FRESH_FRAME_SECONDS)
+        frame = photo if photo is not None else await self._camera.fresh(FRESH_FRAME_SECONDS)
         if frame is None:
             return False
         homework = self._homework_wanted()

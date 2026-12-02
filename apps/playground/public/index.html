@@ -857,6 +857,9 @@
                 <!-- Figma: Botón/Compacto 191:1396 with Ícono/videocam 191:1407, once the tutor is ready; with a tutor
                      that takes no pictures it is the camera's toggle, crossed when off (videocam_off 191:1410). -->
                 <button type="button" class="compact" id="cam" hidden><span class="icon" data-icon="videocam" aria-hidden="true"></span>Mostrar mi tarea</button>
+                <!-- A photo the child already has (contracts/photo), with a tutor that takes them. -->
+                <button type="button" class="compact" id="upload" hidden><span class="icon" data-icon="image" aria-hidden="true"></span><span id="upload-words">Subir una foto</span></button>
+                <input type="file" id="upload-file" accept="image/*" hidden />
                 <div class="mic-group" id="mic-group" hidden>
                   <button type="button" class="compact" id="mic" aria-pressed="true" aria-label="Micrófono" aria-describedby="mic-text">
                     <span class="icon" data-icon="mic" aria-hidden="true"></span>

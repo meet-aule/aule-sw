@@ -643,6 +643,9 @@ export default {
     camera_busy: "Otra app está usando la cámara.",
     camera_busy_help: "Un adulto puede cerrarla y volver a tocar «Mostrar mi tarea».",
     camera_unseen: "Acerca tu tarea a la cámara e inténtalo otra vez.",
+    // «Subir una foto»: a photo the child already has, and what is said when it was not seen.
+    upload_photo: "Subir una foto",
+    photo_unseen: "Aule no pudo ver la foto, prueba con otra.",
     // The device lost its network in a session (the browser's «offline»).
     offline: "Sin internet: revisa el Wi-Fi o los datos, Aule te espera.",
     // The session's own words around the stage: «Terminar», the clock's name, the typed
