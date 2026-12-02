@@ -123,8 +123,10 @@ test("the mouth moves while Aule's voice sounds, and what is heard stays a level
   const follow = app.slice(app.indexOf("function followVoice(track)"), app.indexOf("function forgetVoice()"));
   assert.match(follow, /voiceMeter = startMeter\(new MediaStream\(\[track\.mediaStreamTrack\]\), null, \(level, now\) => \{/);
   assert.doesNotMatch(follow, /destination|fetch\(|publishData|sendText|localStorage/);
-  // Never on an iPhone or an iPad, where reading the call's voice silences it.
+  // Never on an iPhone or an iPad, where reading the call's voice silences it: there the
+  // room's active speakers tell the pauses, so the face still rests and hops back.
   assert.ok(follow.indexOf("if (appleTouch()) return;") < follow.indexOf("voiceMeter = startMeter("));
+  assert.match(app, /if \(room === connectedRoom && appleTouch\(\)\) heardTutor\(participants\.some\(p => p\.kind === ParticipantKind\.AGENT\)\);/);
 });
 
 test("a browser with no WebGL2 is asked once, before the engine loads, and keeps no face for the engine to build", async () => {

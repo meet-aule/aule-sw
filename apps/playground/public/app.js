@@ -418,6 +418,16 @@ function followVoice(track) {
   });
 }
 
+// Where the voice is not measured (an iPhone or an iPad), the room's own word of
+// who is speaking, worked out by LiveKit's server, tells the pauses instead: the
+// face rests between sentences and comes back with a hop, as it does elsewhere.
+function heardTutor(sounding) {
+  if (sounding) voiceAt = performance.now();
+  if (sounding === voiceSounds) return;
+  voiceSounds = sounding;
+  setTutorState();
+}
+
 function forgetVoice() {
   stopMeter(voiceMeter);
   voiceMeter = null;
@@ -1957,6 +1967,7 @@ async function join(session, signal, { resumed = false } = {}) {
       const speaking = participants.some(p => p.identity === connectedRoom.localParticipant.identity);
       if (room === connectedRoom && !manualTurns && speaking && !localSpeaking) surface.ask();
       localSpeaking = speaking;
+      if (room === connectedRoom && appleTouch()) heardTutor(participants.some(p => p.kind === ParticipantKind.AGENT));
     })
     .on(RoomEvent.ParticipantConnected, inRoom(watchTutor))
     .on(RoomEvent.ParticipantAttributesChanged, inRoom((_changed, participant) => watchTutor(participant)))
