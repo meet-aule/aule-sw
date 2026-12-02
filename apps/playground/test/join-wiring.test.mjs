@@ -201,7 +201,8 @@ test("the tutor's voice is reported before it is attached, and one LiveKit canno
   });
   const refused = { mediaStreamTrack: "the voice", attach: () => { throw new TypeError("no"); } };
   assert.equal(attachVoice(refused), element);
-  assert.deepEqual(element.srcObject.tracks, ["the voice"]);
+  // Compared by its one item: the array is made in the script's own realm.
+  assert.deepEqual([...element.srcObject.tracks], ["the voice"]);
   assert.equal(element.autoplay, true);
   assert.deepEqual(played, [true]);
   assert.deepEqual(sent, ["voice attach failed TypeError"]);
