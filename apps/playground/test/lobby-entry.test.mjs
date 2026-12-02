@@ -28,7 +28,7 @@ function lobby() {
     write: (element, text) => { element.textContent = text; },
     writeWords: (element, key) => { element.textContent = words(key, "es"); },
     recoveryText: key => recoveryMessage(key, "es"),
-    stopLobbyMicrophone() {}, showCheck() {}, startCheck() {}, startMeter: () => null, onLobbyLevel() {},
+    stopLobbyMicrophone() {}, showCheck() {}, startCheck() {}, startMeter: () => null, onLobbyLevel() {}, browserNote: () => "test",
     ParticipantKind: { AGENT: 4 }, tutorTimer: null, tutorCame: true,
     clearTimeout, tutorIdentity: null, BOARD_RPC: "board", progressiveBoard: null, AGENT_STATE: "state", SHOW_WORK: "photos", TURNS: "turns",
     manualTurns: false, tutorReady: false, talking: false, room: null,

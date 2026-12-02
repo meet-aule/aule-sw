@@ -585,6 +585,8 @@ export default {
     photo_unseen: "Aule couldn't see the photo, so try another one.",
     // The device lost its network in a session (the browser's «offline»).
     offline: "No internet: check the Wi-Fi or mobile data, Aule is waiting.",
+    // An iPhone or an iPad on iOS 15 or earlier, opened from its icon (1 Dec): said on A05.
+    old_ios_app: "To hear Aule on this device, open it in Safari, not from the home-screen icon.",
     end_session: "End",
     // SE13: «Terminar» asks first.
     end_confirm: "Shall we stop for today?",

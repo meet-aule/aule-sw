@@ -133,6 +133,8 @@ const SPEC_KEYS = [
   "photo_unseen",
   // The device lost its network in a session: said at once, before LiveKit notices (1 Dec).
   "offline",
+  // An old iPhone or iPad opened from its home-screen icon: Safari is the way to hear Aule (1 Dec).
+  "old_ios_app",
   // And the session's own words around the stage, in the student's language like the rest.
   "end_session",
   // SE13 ¿Terminamos por hoy? (Vigente · Sesión · v3): «Terminar» asks first.

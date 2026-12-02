@@ -415,6 +415,60 @@ function appleTouch() {
   return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
+/**
+ * The browser in a few words, for the server's log when a session starts:
+ * engine and version, system and version, and whether the page runs as a
+ * home-screen app. Nothing about the person; it tells why a voice stays silent
+ * on one device (2026-12-01, an iPad on iPadOS 15.8 used as a web app).
+ */
+function browserNote() {
+  const agent = navigator.userAgent;
+  const found = (pattern) => agent.match(pattern)?.[1]?.replace(/_/g, ".") ?? "";
+  const engine = /Firefox\//.test(agent)
+    ? `Firefox ${found(/Firefox\/([\d.]+)/)}`
+    : /Chrome\/|CriOS\//.test(agent)
+      ? `Chrome ${found(/(?:Chrome|CriOS)\/([\d.]+)/)}`
+      : `Safari ${found(/Version\/([\d.]+)/)}`;
+  const system = appleTouch() ? `iOS ${found(/OS (\d+[_\d]*) like Mac/) || (beforeIOS16() ? "15 or older" : "16+")}` : /Android/.test(agent) ? `Android ${found(/Android ([\d.]+)/)}` : /Windows/.test(agent) ? "Windows" : /Mac OS X/.test(agent) ? "macOS" : "other";
+  return `${engine}; ${system}; ${homeScreenApp() ? "app" : "tab"}`.replace(/[^\w .;:/-]/g, "").slice(0, 120);
+}
+
+// How long after the tutor's voice arrives the page says whether it plays.
+const VOICE_REPORT_MS = 8000;
+
+/**
+ * Tells the server's log, once, whether the tutor's voice is playing a few
+ * seconds after it arrived, with the browser (browserNote): «playing»,
+ * «paused» or the browser holding sound back. Nothing of what is heard.
+ */
+function reportVoice(element, reportedRoom) {
+  setTimeout(() => {
+    if (room !== reportedRoom) return;
+    const state = element.paused ? "paused" : "playing";
+    const playback = reportedRoom.canPlaybackAudio ? "allowed" : "blocked";
+    const note = `voice ${state}; playback ${playback}; ${browserNote()}`.slice(0, 120);
+    fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body: note }).catch(() => undefined);
+  }, VOICE_REPORT_MS);
+}
+
+/** Whether the page runs from a home-screen icon rather than a browser tab. */
+function homeScreenApp() {
+  return window.matchMedia?.("(display-mode: standalone)").matches === true || navigator.standalone === true;
+}
+
+/**
+ * Safari's engine before iOS 16. An iPad says it is a Mac, and from a home-screen
+ * icon Safari names no version, so the engine is asked instead: toSorted came with 16.
+ */
+function beforeIOS16() {
+  return !("toSorted" in Array.prototype);
+}
+
+/** An iPhone or an iPad on iOS 15 or earlier, opened from its home-screen icon: there the call's voice can stay silent. */
+function oldAppleApp() {
+  return appleTouch() && homeScreenApp() && beforeIOS16();
+}
+
 function followVoice(track) {
   forgetVoice();
   // On an iPhone or an iPad the voice of a call goes silent once Web Audio
@@ -1958,6 +2012,11 @@ async function join(session, signal, { resumed = false } = {}) {
       voiceIsolation: true,
     },
     videoCaptureDefaults: CAMERA,
+    // On an iPhone or an iPad the tutor's voice goes through the page's own
+    // Web Audio, the one its chimes play in, which the person's tap started:
+    // on iPadOS 15 the chime sounded while the call's <audio> stayed silent
+    // (2026-12-01). LiveKit then mutes the element and plays the voice there.
+    webAudioMix: appleTouch() && sounds ? { audioContext: sounds } : false,
   });
 
   const connectedRoom = room;
@@ -1999,8 +2058,12 @@ async function join(session, signal, { resumed = false } = {}) {
     .on(RoomEvent.ParticipantDisconnected, inRoom((participant) => tutorDeparted(connectedRoom, participant)))
     .on(RoomEvent.TrackSubscribed, inRoom((track, _publication, participant) => {
       if (track.kind !== Track.Kind.Audio) return;
-      $("audio").append(track.attach());
-      if (participant?.kind === ParticipantKind.AGENT) followVoice(track);
+      const voice = track.attach();
+      $("audio").append(voice);
+      if (participant?.kind === ParticipantKind.AGENT) {
+        followVoice(track);
+        reportVoice(voice, connectedRoom);
+      }
     }))
     .on(RoomEvent.TrackUnsubscribed, inRoom((track, _publication, participant) => {
       track.detach().forEach((el) => el.remove());
@@ -2323,6 +2386,11 @@ onShow("a05", () => {
   lobbyShown += 1;
   openLobby();
   offerRecovery();
+  // Before the session starts: on an old iPhone or iPad used from its icon, Safari is the way to hear Aule.
+  if (oldAppleApp()) {
+    const language = sessionLanguage();
+    showMessage(words("old_ios_app", language), "info", language);
+  }
 });
 onHide("a05", (next) => {
   lobbyShown += 1;
@@ -2813,7 +2881,7 @@ async function startSession(signal) {
   try {
     const response = await fetch("api/session", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Aule-Browser": browserNote() },
       body: JSON.stringify(sessionRequest()),
     });
     const body = await response.json();
