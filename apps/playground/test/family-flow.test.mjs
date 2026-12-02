@@ -36,7 +36,7 @@ function element() {
 
 test("the topic hint follows the selected subject in the student's language and preserves their topic", async () => {
   const home = await read("home.js");
-  const details = home.slice(home.indexOf("// --- A04 · Detalles"), home.indexOf("// --- Signing out"));
+  const details = home.slice(home.indexOf("// --- SE00 · Detalles"), home.indexOf("// --- Signing out"));
   for (const language of ["es", "en"]) {
     const fields = new Map(), handlers = {};
     const $ = (id) => {

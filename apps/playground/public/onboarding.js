@@ -1,7 +1,7 @@
 // Adding a child, as the Figma «Login-Aule» v8 draws it, made shorter (D34):
-// the guardian's authorisation (P04), then the name the tutor will use and,
+// the guardian's authorisation (S13), then the name the tutor will use and,
 // if the family wants, the grade, on one screen that also starts the first
-// session (P12 folded in). The answers are held in this page's memory only,
+// session (S16 folded in). The answers are held in this page's memory only,
 // never in the browser's storage, and reach the server in one request when
 // the name is saved: the server creates the child and then records the
 // consents, in that order.
@@ -15,7 +15,7 @@ import { getAccount, go, landing, need, onAccount, onShow, setAccount } from "./
 import { handOff } from "./home.js";
 import { language, onLanguage, t } from "./i18n.js";
 
-// What the guardian chose on P04; null until P04 is accepted.
+// What the guardian chose on S13; null until S13 is accepted.
 let held = null;
 // The interview of a child the family has: { id, name, note, grade, picked, typed }; null otherwise.
 let interviewing = null;
@@ -56,7 +56,7 @@ onAccount((account) => {
 // next one starts from empty fields, not from the last one's answers.
 onShow("home", drop);
 
-// --- P04 Tu autorización (and P04 · Marcada 160:1994) ------------------------------
+// --- S13 Tu autorización (and S13 · Marcada 160:1994) ------------------------------
 
 onShow("p04", () => {
   // The box is never checked by default; coming back to it, it shows what was said.
@@ -77,7 +77,7 @@ $("keep-toggle").addEventListener("click", () => {
   $("keep-toggle").setAttribute("aria-expanded", String(open));
 });
 
-// «Autorizo» and Enter work only with the box checked (Nota · P04); the name comes next.
+// «Autorizo» and Enter work only with the box checked (Nota · S13); the name comes next.
 $("consent-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!$("consent").checked) return;
@@ -92,7 +92,7 @@ $("keep").addEventListener("change", () => {
   held.keepsTranscripts = $("keep").checked;
 });
 
-// --- In the place of P10 and P12 (web-only): the name, the grade, and the first session --
+// --- In the place of P10 and S16 (web-only): the name, the grade, and the first session --
 
 // The interview's grades, then «Prefiero decirlo después», after the first option, which only asks
 // (the markup's own). Drawn again in a language just picked, with none chosen: the fields are empty
@@ -109,7 +109,7 @@ drawGrades();
 onLanguage(drawGrades);
 
 // With a session left in the plan, «Empezar su primera sesión» and «Empezar más
-// tarde»; with none, «Guardar» alone and the plan's line, as P12 said it (D9).
+// tarde»; with none, «Guardar» alone and the plan's line, as P12 said it (D9; S16 now).
 onShow("p10-name", () => {
   const plan = planLine(getAccount().plan, language());
   planOpen = plan.open;

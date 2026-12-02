@@ -171,7 +171,7 @@ function forget(store, key) {
 
 const local = () => localStorage;
 
-// The address the code goes to, held in memory only, for P03, P14 and P15.
+// The address the code goes to, held in memory only, for S12, L04 and P15.
 let emailAddress = "";
 need("email", () => Boolean(emailAddress));
 
@@ -404,7 +404,7 @@ $("email-name").addEventListener("input", () => {
   if ($("email-name").getAttribute("aria-invalid") === "true") nameError(false);
 });
 
-/** «Enviarme un código»: an address that is missing or is not one is said under the field and nothing is sent; else the code goes out and P03 shows. */
+/** «Enviarme un código»: an address that is missing or is not one is said under the field and nothing is sent; else the code goes out and S12 shows. */
 async function startEmail(event) {
   event.preventDefault();
   const address = $("email-address").value.trim();
@@ -429,7 +429,7 @@ async function startEmail(event) {
 
 $("email-start").addEventListener("submit", startEmail);
 
-// --- P03 Código: six boxes over one field ---------------------------------------
+// --- S12 Escribe el código: six boxes over one field ---------------------------------------
 
 const codeInput = $("email-code");
 const boxes = [...document.querySelectorAll(".digit-boxes span")];
@@ -447,7 +447,7 @@ function drawDigits() {
 }
 
 /**
- * P03's line under its title: which address the code went to, so a mistyped one
+ * S12's line under its title: which address the code went to, so a mistyped one
  * is seen before the wait, and how it arrives. The address is the person's own
  * typing: it is written as text (textContent), never read as markup.
  */
@@ -555,7 +555,7 @@ onLanguage(() => {
   renderGoogle("google-p01");
 });
 
-// --- P14 Revisa tu correo and P15 Escríbenos -----------------------------------
+// --- L04 Revisa tu correo and P15 Escríbenos -----------------------------------
 
 onShow("p14", () => {
   $("masked-email").textContent = maskEmail(emailAddress);
