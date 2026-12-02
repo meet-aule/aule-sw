@@ -1,0 +1,96 @@
+// What a family meets before signing in, in each browser of playwright.config.ts:
+// the entry draws with no error, every module loads, LiveKit is there, the
+// language changes, and Aule's face is either defined or cleanly left out.
+import { readFileSync } from "node:fs";
+
+import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+
+const pub = new URL("../../public/", import.meta.url);
+
+/** Every module the page loads: index.html's own, and all they import, followed from the files. */
+function pageModules(): Set<string> {
+  const html = readFileSync(new URL("index.html", pub), "utf8");
+  const found = new Set<string>();
+  const follow = (name: string) => {
+    if (found.has(name)) return;
+    found.add(name);
+    const source = readFileSync(new URL(name, pub), "utf8");
+    for (const [, imported] of source.matchAll(/^(?:import|export)\s[^;]*?from\s+"\.\/([\w/.-]+\.js)";/gms)) {
+      follow(new URL(imported, new URL(name, "file:///")).pathname.slice(1));
+    }
+  };
+  for (const [, src] of html.matchAll(/<script type="module" src="([\w/.-]+\.js)"><\/script>/g)) {
+    // wobnimo.js is the package's bundle, served under that name; it imports nothing.
+    if (src === "wobnimo.js") found.add(src);
+    else follow(src);
+  }
+  return found;
+}
+
+type Seen = { errors: string[]; scripts: Map<string, number> };
+
+/** Opens the entry, keeping every page error, console error and script answer. */
+async function openEntry(page: Page): Promise<Seen> {
+  const seen: Seen = { errors: [], scripts: new Map() };
+  page.on("pageerror", (error) => seen.errors.push(`page error: ${error.message}`));
+  page.on("console", (message: ConsoleMessage) => {
+    if (message.type() === "error") seen.errors.push(`console: ${message.text()} (${message.location().url})`);
+  });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.endsWith(".js")) seen.scripts.set(url.pathname.replace(/^\/playground\//, ""), response.status());
+  });
+  await page.goto("./");
+  await expect(page.locator('[data-screen="p01"]')).toBeVisible();
+  return seen;
+}
+
+// The browser's own languages would pick English; the page starts in Spanish, as most families see it.
+test.use({ locale: "es-PE" });
+
+test("the entry draws in Spanish with no page error and no console error", async ({ page }) => {
+  const seen = await openEntry(page);
+  await expect(page.locator("#p01-title")).toHaveText("Entra a Aule");
+  await expect(page.locator("html")).toHaveAttribute("lang", "es");
+  await page.waitForLoadState("networkidle");
+  expect(seen.errors).toEqual([]);
+});
+
+test("every module loads, and LiveKit's client is there", async ({ page }) => {
+  const seen = await openEntry(page);
+  await page.waitForLoadState("networkidle");
+  const expected = [...pageModules(), "livekit-client.js"].sort();
+  const answers = Object.fromEntries(expected.map((name) => [name, seen.scripts.get(name)]));
+  expect(answers).toEqual(Object.fromEntries(expected.map((name) => [name, 200])));
+  expect(await page.evaluate(() => typeof (window as unknown as { LivekitClient?: { Room?: unknown } }).LivekitClient?.Room)).toBe("function");
+  expect(seen.errors).toEqual([]);
+});
+
+test("the language picker changes the page to English and back", async ({ page }) => {
+  const seen = await openEntry(page);
+  const picker = page.locator('[data-screen="p01"] [data-language] details');
+  await picker.locator("summary").click();
+  await picker.locator('button[data-code="en"]').click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.locator("#p01-title")).toHaveText("Sign in to Aule");
+  await expect(picker).not.toHaveAttribute("open", "");
+  await picker.locator("summary").click();
+  await picker.locator('button[data-code="es"]').click();
+  await expect(page.locator("#p01-title")).toHaveText("Entra a Aule");
+  expect(seen.errors).toEqual([]);
+});
+
+test("Aule's face is defined where WebGL2 draws it, and left out where it cannot", async ({ page }) => {
+  const seen = await openEntry(page);
+  // The page's own question (canDrawFaces in public/pixels.js), asked again here.
+  const webgl2 = await page.evaluate(() => Boolean(document.createElement("canvas").getContext("webgl2")));
+  if (webgl2) {
+    await page.evaluate(() => customElements.whenDefined("wobnimo-mascot").then(() => true));
+    await expect(page.locator("#entry-face")).toHaveJSProperty("tagName", "WOBNIMO-MASCOT");
+  } else {
+    await page.waitForLoadState("networkidle");
+    expect(await page.locator("wobnimo-mascot").count()).toBe(0);
+    await expect(page.locator("#entry-face")).toBeHidden();
+  }
+  expect(seen.errors).toEqual([]);
+});

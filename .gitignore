@@ -11,3 +11,5 @@ __pycache__/
 target/
 infra/edge/.ota-assets/
 infra/edge/.wrangler/
+apps/playground/test-results/
+apps/playground/playwright-report/
