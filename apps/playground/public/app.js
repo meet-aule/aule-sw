@@ -1987,6 +1987,11 @@ async function join(session, signal, { resumed = false } = {}) {
       voiceIsolation: true,
     },
     videoCaptureDefaults: CAMERA,
+    // On an iPhone or an iPad the tutor's voice goes through the page's own
+    // Web Audio, the one its chimes play in, which the person's tap started:
+    // on iPadOS 15 the chime sounded while the call's <audio> stayed silent
+    // (2026-12-01). LiveKit then mutes the element and plays the voice there.
+    webAudioMix: appleTouch() && sounds ? { audioContext: sounds } : false,
   });
 
   const connectedRoom = room;
