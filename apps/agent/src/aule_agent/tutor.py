@@ -1338,8 +1338,6 @@ class Tutor(Agent):
         self._drew = False
         # The frame taken when the student pressed the button, until it is used.
         self._shown: rtc.VideoFrame | None = None
-        # The last image the gate let through, so it is not checked twice.
-        self._vetted: rtc.VideoFrame | None = None
         self._hazards_in_a_row = 0
         # Told how sure the speech recognition was of each final transcript,
         # and how long each stage of a push-to-talk turn took.
@@ -2467,7 +2465,6 @@ class Tutor(Agent):
                 allow_interruptions=False,
             )
             return True
-        self._vetted = frame
         homework = self._homework_wanted()
         if homework is None:
             self._shown = frame
@@ -2882,15 +2879,13 @@ class Tutor(Agent):
         if self._given_up:
             # The session is closing: the model is not asked again.
             return
+        # A shown frame passed the gate in show_work. The camera's own frame,
+        # taken because the student's words show something, passes it here; one
+        # it sets aside is left out, and the model answers the words alone. No
+        # reference to either is kept for this: nothing holds a photo once read.
+        shown = self._shown is not None
         frame = None if early is not None else self._frame_for(chat_ctx)
-        # The camera's own frame, taken because the student's words show
-        # something, passes the same gate as a shown one; one it sets aside
-        # is left out, and the model answers the words alone.
-        if (
-            frame is not None
-            and frame is not self._vetted
-            and not (await self._gates.seen(frame)).allowed
-        ):
+        if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
             frame = None
         try:
             while True:
