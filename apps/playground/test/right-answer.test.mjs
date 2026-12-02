@@ -163,6 +163,8 @@ function audio(state = "running") {
   return {
     started,
     levels,
+    // Asked to resume, the context stays as it is until the browser lets it run (a promise, later).
+    resume: async () => undefined,
     state,
     currentTime: 10,
     createBiquadFilter: node,

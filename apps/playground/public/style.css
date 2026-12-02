@@ -2328,16 +2328,10 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   .purpose-page .choice { gap: 10px; padding-inline: 12px; }
 }
 
-/* a02 «¿Eres tú?» (after A02 ¿Eres tú?, deleted from the Figma on 1 Dec 2026): a line for the parent, A02's
-   title, the name large (Inter 700; four fifths of it on a phone), and A02's two tiles,
-   Cuadro/Opción 190:806 with no icon, side by side from 800 px and stacked below that. The
-   tiles are A02's 200 px where the screen has room; on the device's 800 × 480 they are
-   152 px, so «Volver» still fits under the added line for the parent (FIGMA.md D25). */
-.handoff-name {
-  font: 700 calc(56px * var(--k)) / 1.15 var(--sans);
-  overflow-wrap: anywhere;
-}
-
+/* a02 «¿Eres {nombre}?» (after A02 ¿Eres tú?, deleted from the Figma on 1 Dec 2026): one question to
+   the child with their name in it (2 Dec 2026: a line for the parent, the question and the name
+   apart read as three things), and A02's two tiles, Cuadro/Opción 190:806 with no icon, side by
+   side from 800 px and stacked below that (FIGMA.md D25). */
 .handoff-tiles {
   display: grid;
   grid-template-columns: 1fr;
@@ -4523,3 +4517,6 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .screen[data-screen="a05"] .check-face { width: 36px; height: 36px; justify-self: center; }
 .screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
+
+/* Which builds answer (index.html #builds): small and quiet at the end of the footer. */
+.builds { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
