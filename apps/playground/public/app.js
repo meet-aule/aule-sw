@@ -402,6 +402,42 @@ function appleTouch() {
   return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
+/**
+ * The browser in a few words, for the server's log when a session starts:
+ * engine and version, system and version, and whether the page runs as a
+ * home-screen app. Nothing about the person; it tells why a voice stays silent
+ * on one device (2026-12-01, an iPad on iPadOS 15.8 used as a web app).
+ */
+function browserNote() {
+  const agent = navigator.userAgent;
+  const found = (pattern) => agent.match(pattern)?.[1]?.replace(/_/g, ".") ?? "";
+  const engine = /Firefox\//.test(agent)
+    ? `Firefox ${found(/Firefox\/([\d.]+)/)}`
+    : /Chrome\/|CriOS\//.test(agent)
+      ? `Chrome ${found(/(?:Chrome|CriOS)\/([\d.]+)/)}`
+      : `Safari ${found(/Version\/([\d.]+)/)}`;
+  const system = appleTouch() ? `iOS ${found(/OS (\d+[_\d]*) like Mac/) || (beforeIOS16() ? "15 or older" : "16+")}` : /Android/.test(agent) ? `Android ${found(/Android ([\d.]+)/)}` : /Windows/.test(agent) ? "Windows" : /Mac OS X/.test(agent) ? "macOS" : "other";
+  return `${engine}; ${system}; ${homeScreenApp() ? "app" : "tab"}`.replace(/[^\w .;:/-]/g, "").slice(0, 120);
+}
+
+/** Whether the page runs from a home-screen icon rather than a browser tab. */
+function homeScreenApp() {
+  return window.matchMedia?.("(display-mode: standalone)").matches === true || navigator.standalone === true;
+}
+
+/**
+ * Safari's engine before iOS 16. An iPad says it is a Mac, and from a home-screen
+ * icon Safari names no version, so the engine is asked instead: toSorted came with 16.
+ */
+function beforeIOS16() {
+  return !("toSorted" in Array.prototype);
+}
+
+/** An iPhone or an iPad on iOS 15 or earlier, opened from its home-screen icon: there the call's voice can stay silent. */
+function oldAppleApp() {
+  return appleTouch() && homeScreenApp() && beforeIOS16();
+}
+
 function followVoice(track) {
   forgetVoice();
   // On an iPhone or an iPad the voice of a call goes silent once Web Audio
@@ -2298,6 +2334,11 @@ onShow("a05", () => {
   lobbyShown += 1;
   openLobby();
   offerRecovery();
+  // Before the session starts: on an old iPhone or iPad used from its icon, Safari is the way to hear Aule.
+  if (oldAppleApp()) {
+    const language = sessionLanguage();
+    showMessage(words("old_ios_app", language), "info", language);
+  }
 });
 onHide("a05", (next) => {
   lobbyShown += 1;
@@ -2787,7 +2828,7 @@ async function startSession(signal) {
   try {
     const response = await fetch("api/session", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Aule-Browser": browserNote() },
       body: JSON.stringify(sessionRequest()),
     });
     const body = await response.json();

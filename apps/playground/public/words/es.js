@@ -648,6 +648,8 @@ export default {
     photo_unseen: "Aule no pudo ver la foto, prueba con otra.",
     // The device lost its network in a session (the browser's «offline»).
     offline: "Sin internet: revisa el Wi-Fi o los datos, Aule te espera.",
+    // An iPhone or an iPad on iOS 15 or earlier, opened from its icon (1 Dec): said on A05.
+    old_ios_app: "Para escuchar a Aule en este equipo, ábrelo en Safari y no desde el ícono de inicio.",
     // The session's own words around the stage: «Terminar», the clock's name, the typed
     // message, the conversation and who said each line, and what went wrong with a turn.
     end_session: "Terminar",
