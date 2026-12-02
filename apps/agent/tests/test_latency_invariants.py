@@ -1475,8 +1475,10 @@ EVALS = {
     # Changed on purpose: its docstring names the verifier's model, Haiku 5.5.
     # Changed on purpose: the platform's directive when a skill is done now asks
     # before moving on, and the evaluation's copy of it follows.
+    # Changed on purpose: the platform's directives that ask a next exercise
+    # now say to call pose_exercise before asking it, and the copies follow.
     "evals/pedagogy/own_homework.py": (
-        "d007c743931977e9cd9b97ca232482ad43da97987ecf7ff7a7e0440c464ee622"
+        "dfd7680cf1e743264ba38f6486bed63d1305e94482182134a6cc17d54ee84e76"
     ),
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"

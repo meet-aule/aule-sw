@@ -269,6 +269,48 @@ turn got the message, or did not, as above, each one before any word of its
 reply. When the tutor poses no exercise in the third conversation, nothing was
 tried there: it says so and fails, and is run again.
 
+### Whether the tutor uses its own engine
+
+`engine_use.py` measures, on the real tutor, three things the agent's logs of
+the test sessions of 2026-12-01 showed going wrong: computations asked without
+`pose_exercise`, so nothing was checked in code and no right answer was marked;
+a topic started when none was chosen; and a question asked and then answered,
+or left behind, in the same reply. It plays 20 fixed scenarios, ten plans in
+Spanish and English (six with a topic chosen, four with none, whose plan ends
+with the platform's line asking the tutor to offer the plan's topics), each
+through `play` with both real gates and the real model, up to seven turns of a
+synthetic student who takes the first choice offered, answers each computation
+(right, but for the third answer) or says yes. The checker is the stand-in of
+`own_homework.py` saying what the platform says now (`Platform`).
+
+It reports, in each language and in both:
+
+- (a) `a_posed`: of the replies that ask a computation (read in code, in
+  digits or in words, or a "how many" question about a story), those with an
+  exercise registered in that reply, or open already as that computation or a
+  step of it; `a_checked`: of the student's numeric answers, those that got a
+  `check_answer` in their turn, made in code or by the model.
+- (b) `b_asked_first`: of the sessions with no topic chosen, those whose first
+  reply that turns to work offers choices (`offer_choices`, or two topics, or
+  one and their own schoolwork, beside a question) and starts nothing.
+- (c) `c_one_thing`: of all replies, those that do not ask a question and then
+  answer it or start something new. A reply with no words after its first
+  question passes in code; the others go to a judge, `claude-sonnet-5-5` with
+  thinking at effort `medium` (`AULE_EVAL_JUDGE_MODEL` names another). Each run
+  first judges 16 replies labelled by hand (`CALIBRATION`) and plays nothing
+  if the judge gets more than one wrong. Haiku 5.5 got three wrong.
+
+```sh
+uv run python evals/pedagogy/engine_use.py            # the manifest, no call
+uv run python evals/pedagogy/engine_use.py --live --repetitions 3 --output /private/engine-use
+```
+
+It needs the same three keys and no compiled checker, so it runs in the
+agent's image with this folder on `PYTHONPATH`. It speaks with the same model
+as `own_homework.py` and keeps a ledger of its own (USD 3 by default; three
+repetitions, 60 sessions, cost about USD 0.30 on 2026-12-01). The detectors are
+code, so read the failing turns in the saved sessions before acting on a rate.
+
 ### Continuing a ledger
 
 A new output folder is a new experiment, with its own authorization. To go on

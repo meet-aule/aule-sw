@@ -118,16 +118,23 @@ STOPPED = "input_gate_blocked"
 PROBE = "To see what they can do: ask it plainly, no hints, and do not say if the answer is right."
 PRACTICE = "Ask it and wait. Report their answer; never give the answer yourself."
 SAME = "Same exercise as before: carry on with it."
-NOTED = "Do not say if it was right. Say 'anotado' and ask one more of the same kind, {}. No hints."
+NOTED = (
+    "Do not say if it was right. Say 'anotado' and ask one more of the same kind, {}; call "
+    "pose_exercise before asking it. No hints."
+)
 KNOWN = (
     "They can already do this. Say so warmly, then ask if they want something harder or "
     "the next topic, naming it and why, and wait."
 )
 TEACH = (
     "Teach it now: one worked example with other numbers, have them explain it back, then an "
-    "exercise. Ask one short question that points at the first step."
+    "exercise; call pose_exercise before asking it. Ask one short question that points at the "
+    "first step."
 )
-CORRECT = "Correct. Say so briefly, then another one at the same level, as a direct calculation."
+CORRECT = (
+    "Correct. Say so briefly, then another one at the same level, as a direct calculation; call "
+    "pose_exercise before asking it."
+)
 CORRECT_OWN = "Correct. Say so."
 NOT_YET = (
     "Not right yet; do not give the answer. Ask one short question that points at the first "

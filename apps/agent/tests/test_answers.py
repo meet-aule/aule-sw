@@ -9,6 +9,7 @@ from aule_agent.answers import (
     HELP_SENT,
     MAX_SAID_CHARS,
     Reading,
+    asked_computation,
     names_other_numbers,
     number_words,
     spoken_integer,
@@ -409,3 +410,36 @@ def test_the_numbers_said_in_one_word_are_listed_without_the_articles():
     english = number_words("en", 20)
     assert [spoken_integer(word, "en") for word in english] == list(range(21))
     assert number_words("fr", 20) == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "language", "expression"),
+    [
+        ("¡Muy bien! ¿Cuánto es siete por seis?", "es", "7 × 6"),
+        ("Ahora uno más difícil: ¿cuánto es 35 dividido entre 5?", "es", "35 ÷ 5"),
+        ("¿Cuánto es cuarenta y dos menos diecisiete?", "es", "42 - 17"),
+        ("¿Cuánto es la mitad de 12?", "es", "1/2 × 12"),
+        ("Great. What is 12 times 3?", "en", "12 × 3"),
+        ("What's three quarters of 8?", "en", "3/4 × 8"),
+        ("What is 3/4 + 1/8?", "en", "3/4 + 1/8"),
+        # The computation in the sentence before a short question.
+        ("Let's try another: 18 divided by 2. How many groups?", "en", "18 ÷ 2"),
+        # A story stays with the model: no operation is named.
+        ("Ana tenía 25 canicas y ganó 13. ¿Cuántas tiene ahora?", "es", None),
+        # Its result given: a worked example, not a question to them.
+        ("¿Cuánto es 3 por 4? Es 12.", "es", None),
+        ("¿Cuánto es 5 por 7? Así ves si 35 entre 5 da 7.", "es", None),
+        ("¿Quieres practicar multiplicaciones o divisiones?", "es", None),
+        ("¿Cuánto vale x si 2x + 3 = 11?", "es", None),
+        ("Sigamos con las tablas.", "es", None),
+        ("¿Y por qué?", "es", None),
+    ],
+)
+def test_the_computation_a_reply_asks_is_read_as_on_a_board(reply, language, expression):
+    assert asked_computation(reply, language) == expression
+
+
+@pytest.mark.parametrize("said", ["", "?", "¿?", "y y y?", "mil mil?", "de de de?", "٣١ ３١?"])
+def test_any_reply_is_read_for_a_computation_without_raising(said):
+    for language in ("es", "en", "fr"):
+        assert asked_computation(said, language) is None

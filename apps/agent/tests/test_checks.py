@@ -1159,3 +1159,55 @@ async def test_in_a_session_the_model_reads_the_turn_then_its_check_and_its_own_
     # What the worker reports of the conversation are its messages: a check is never one.
     assert reported.count("message") >= 2
     assert "function_call" not in reported and "function_call_output" not in reported
+
+
+async def test_a_computation_a_reply_asked_is_posed_in_code_when_nothing_is_open():
+    checker = ScriptedChecker(posed="To see what they can do: ask it plainly.")
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW), checker=checker)
+
+    await tutor._pose_what_was_asked("¡Muy bien! ¿Cuánto es siete por seis?")
+
+    assert checker.calls == [("pose", "7 × 6", None, None)]
+    call, output = calls_in(tutor.chat_ctx)
+    assert (call.name, json.loads(call.arguments)) == ("pose_exercise", {"expression": "7 × 6"})
+    assert call.call_id.startswith(CHECKED_IN_CODE)
+    assert (output.call_id, output.output) == (
+        call.call_id,
+        "To see what they can do: ask it plainly.",
+    )
+    # The student's answer is then checked in code, as any other.
+    assert checker.exercise is not None and checker.exercise.expression == "7 × 6"
+
+
+@pytest.mark.parametrize(
+    ("exercise", "said"),
+    [
+        (ORDER, "¿Cuánto es siete por seis?"),
+        (None, "Ana tiene 25 canicas y gana 13. ¿Cuántas tiene ahora?"),
+        (None, "¿Cuánto es 3 por 4? Es 12."),
+        (None, "¡Muy bien! Sigamos."),
+    ],
+)
+async def test_nothing_is_posed_in_code_with_one_open_or_nothing_asked_plainly(exercise, said):
+    checker = ScriptedChecker(posed="Open.", exercise=exercise)
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW), checker=checker)
+
+    await tutor._pose_what_was_asked(said)
+
+    assert checker.calls == [] and calls_in(tutor.chat_ctx) == []
+
+
+async def test_a_pose_in_code_that_fails_leaves_the_conversation_as_it_was(caplog):
+    checker = ScriptedChecker(posed="Open.")
+
+    async def unreachable(*args, **options):
+        raise ConnectionError("synthetic")
+
+    checker.pose = unreachable
+    tutor = Tutor(language="en", gates=ScriptedGates(ALLOW), checker=checker)
+
+    with caplog.at_level(logging.WARNING, logger="aule.agent.tutor"):
+        await tutor._pose_what_was_asked("What is 12 times 3?")
+
+    assert calls_in(tutor.chat_ctx) == []
+    assert [record.getMessage() for record in caplog.records] == ["exercise not posed in code"]

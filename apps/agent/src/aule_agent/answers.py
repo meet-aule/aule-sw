@@ -736,3 +736,127 @@ def _part(word: str, language: str) -> int | None:
         return None
     value = _TEENS["es"].get(stem) or _TEENS["es"].get(f"{stem}e")
     return value if value is not None and value > 10 else None
+
+
+# What the tutor asks ----------------------------------------------------------
+
+# The operations a question names, in words or signs, as a board writes them.
+_ASKED_SIGNS = {
+    "es": {
+        "mas": "+",
+        "menos": "-",
+        "por": "×",
+        "multiplicado": "×",
+        "veces": "×",
+        "entre": "÷",
+        "dividido": "÷",
+    },
+    "en": {"plus": "+", "minus": "-", "times": "×", "multiplied": "×", "divided": "÷"},
+}
+_ASKED_SYMBOLS = {"+": "+", "-": "-", "*": "×", "x": "×", ":": "÷"}
+# "La mitad de 12", "three quarters of 8": a part of a number multiplies it.
+_OF = frozenset({"de", "of"})
+_ASKED_PIECE = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*:]|[^\W\d_]+")
+_ASKED_QUESTION = re.compile(r"[^.!?¿¡]*¿?[^.!?¿]*\?")
+_SENTENCES_BEFORE = re.compile(r"[^.!?¡¿:]+")
+# "Dividido entre", "multiplied by": the second word adds nothing.
+_SECOND_WORD = frozenset({"entre", "por", "by"})
+
+
+def asked_computation(reply: str, language: str) -> str | None:
+    """The computation the last question of a tutor's reply asks the student,
+    written as on a board ("7 × 6", "1/2 × 12"), when it names one plainly:
+    numbers, in digits or in words, with an operation between each two
+    ("¿Cuánto es siete por seis?", "What is half of 12?"), in the question or
+    in the sentence just before it ("Next: 18 divided by 2. How many
+    groups?"). None for anything else, a story's "how many" among them, and
+    when the reply goes on to give its result."""
+    found = list(_ASKED_QUESTION.finditer(reply))
+    if not found:
+        return None
+    question = found[-1]
+    before = _SENTENCES_BEFORE.findall(reply[: question.start()])
+    for text in (question.group(), before[-1] if before else ""):
+        expression = _named(_asked_pieces(text, language))
+        if expression is None:
+            continue
+        after = _plain(reply[question.end() :])
+        given = {_value(number) for number in _NUMBER.findall(after)}
+        return None if value(expression) in given else expression
+    return None
+
+
+def _named(pieces: list[Fraction | str]) -> str | None:
+    """The first computation in ``pieces`` that is plain arithmetic: a
+    number, then a sign and a number, once or more."""
+    for start, piece in enumerate(pieces):
+        if not isinstance(piece, Fraction):
+            continue
+        written, at = [_board(piece)], start + 1
+        while at + 1 < len(pieces) and pieces[at] in ("+", "-", "×", "÷"):
+            following = pieces[at + 1]
+            if not isinstance(following, Fraction):
+                break
+            written += [str(pieces[at]), _board(following)]
+            at += 2
+        if len(written) >= 3:
+            expression = " ".join(written)
+            return expression if value(expression) is not None else None
+    return None
+
+
+def _board(number: Fraction) -> str:
+    return str(number.numerator) if number.denominator == 1 else str(number)
+
+
+def _asked_pieces(question: str, language: str) -> list[Fraction | str]:
+    """A question as numbers and signs; any other word stays a word, so an
+    operation needs a number on each side."""
+    words = _ASKED_PIECE.findall(_plain(question))
+    pieces: list[Fraction | str] = []
+    at = 0
+    while at < len(words):
+        word = words[at]
+        after = words[at + 1] if at + 1 < len(words) else ""
+        if word[0].isdigit():
+            pieces.append(_value(word.replace(" ", "")) or Fraction(0))
+            at += 1
+            continue
+        if word in _ASKED_SYMBOLS:
+            pieces.append(_ASKED_SYMBOLS[word])
+            at += 1
+            continue
+        part = _part(word, language)
+        if part:
+            # "la mitad", "a quarter": one part of the whole.
+            pieces.append(Fraction(1, part))
+            at += 1
+            continue
+        alone = word in _ARTICLES and not _part(after, language)
+        number = None if alone else _number_at(words, at, language)
+        if number is not None:
+            whole, used = number
+            below = words[at + used] if at + used < len(words) else ""
+            part = _part(below, language)
+            if part and whole < part:
+                pieces.append(Fraction(whole, part))
+                used += 1
+            else:
+                pieces.append(Fraction(whole))
+            at += used
+            continue
+        previous = pieces[-1] if pieces else None
+        if word in _SECOND_WORD and words[at - 1] in (
+            "dividido",
+            "multiplicado",
+            "divided",
+            "multiplied",
+        ):
+            at += 1
+            continue
+        if word in _OF and isinstance(previous, Fraction) and previous.denominator > 1:
+            pieces.append("×")
+        else:
+            pieces.append(_ASKED_SIGNS.get(language, {}).get(word, word))
+        at += 1
+    return pieces

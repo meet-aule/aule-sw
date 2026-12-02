@@ -233,9 +233,9 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             Stage::Diagnose => (
                 Next::Probe,
                 if right_value {
-                    "It was right: say so in a few words and ask one more of the same kind, a little harder. No hints."
+                    "It was right: say so in a few words and ask one more of the same kind, a little harder; call pose_exercise before asking it. No hints."
                 } else {
-                    "Do not say if it was right. Say 'anotado' and ask one more of the same kind, no harder. No hints."
+                    "Do not say if it was right. Say 'anotado' and ask one more of the same kind, no harder; call pose_exercise before asking it. No hints."
                 }
                 .to_string(),
             ),
@@ -247,7 +247,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             Stage::Practice => (
                 Next::Teach,
                 format!(
-                    "Teach it now: one worked example with other numbers, have them explain it back, then an exercise. {}",
+                    "Teach it now: one worked example with other numbers, have them explain it back, then an exercise; call pose_exercise before asking it. {}",
                     aimed_at(reading.misconception)
                 ),
             ),
@@ -307,7 +307,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
                 after,
                 Next::NextExercise,
                 format!(
-                    "Correct. Say so briefly, then another one {level}, as {}.",
+                    "Correct. Say so briefly, then another one {level}, as {}; call pose_exercise before asking it.",
                     ANGLES[solved % ANGLES.len()]
                 ),
             )
@@ -357,7 +357,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             // Their own problem leaves the skill's track where it was.
             stage: if current.brought { Stage::Practice } else { with(Status::Failed) },
             next: Next::Teach,
-            say: "They are stuck; be kind. Work it out together to the answer given, re-explain the idea, then an easier one."
+            say: "They are stuck; be kind. Work it out together to the answer given, re-explain the idea, then an easier one; call pose_exercise before asking it."
                 .to_string(),
             reveal: Some(current.answer.to_string()),
         },
