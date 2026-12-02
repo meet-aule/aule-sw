@@ -128,6 +128,9 @@ const SPEC_KEYS = [
   "camera_busy",
   "camera_busy_help",
   "camera_unseen",
+  // «Subir una foto» (César, 30 Nov): a photo the child already has, and what is said when it was not seen.
+  "upload_photo",
+  "photo_unseen",
   // And the session's own words around the stage, in the student's language like the rest.
   "end_session",
   "clock_label",

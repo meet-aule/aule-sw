@@ -29,13 +29,13 @@ from livekit.plugins import silero
 from . import board, choices, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
-from .photos import Photos
 from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatched
 from .events import contracts_dir
 from .homework import HomeworkReader
 from .logs import keep_personal_fields_out
 from .observability import Observability
 from .pace import Pace, PrimaryPace, says_tired
+from .photos import Photos
 from .platform import HOMEWORK_CAPABILITY, Platform, platform_session
 from .providers import build_homework_llm, build_llm, build_stt, build_tts, session_hearing
 from .reconnect import ReconnectGrace

@@ -582,7 +582,7 @@ export default {
     camera_unseen: "Bring your homework closer to the camera and try again.",
     // «Subir una foto»: a photo the child already has, and what is said when it was not seen.
     upload_photo: "Upload a photo",
-    photo_unseen: "Aule couldn't see the photo. Try another one.",
+    photo_unseen: "Aule couldn't see the photo, so try another one.",
     end_session: "End",
     clock_label: "Session clock",
     type_label: "Message for Aule",

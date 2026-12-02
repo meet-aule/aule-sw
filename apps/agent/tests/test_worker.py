@@ -563,6 +563,12 @@ class Room:
     def on(self, event, callback):
         pass
 
+    def register_byte_stream_handler(self, topic, handler):
+        pass
+
+    def unregister_byte_stream_handler(self, topic):
+        pass
+
     def off(self, event, callback):
         pass
 
