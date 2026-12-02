@@ -846,7 +846,7 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.room.local_participant.register_rpc_method("answered", answered)
     # Tells the page that the button has somebody to answer it.
     await ctx.room.local_participant.set_attributes(
-        {"aule.show_work": "rpc", "aule.photos": "stream"}
+        {"aule.show_work": "rpc", "aule.photos": "stream", "aule.version": build_commit()}
     )
     if progressive_board:
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})

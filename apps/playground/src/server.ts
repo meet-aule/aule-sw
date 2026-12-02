@@ -830,6 +830,20 @@ export function createPlayground(
       if (path === "/healthz" && request.method === "GET") {
         return json(response, 200, { ok: true, version: VERSION, commit: settings.commit });
       }
+      // The platform's build, for the footer beside the page's own (app.js showBuilds).
+      if (path === "/api/version" && request.method === "GET") {
+        let engine: string | null = null;
+        if (settings.platform) {
+          try {
+            const answer = await fetch(`${settings.platform.url}/healthz`, { signal: AbortSignal.timeout(2000) });
+            const body = (await answer.json()) as { commit?: unknown };
+            if (typeof body.commit === "string" && /^[0-9a-f]{4,40}$/.test(body.commit)) engine = body.commit;
+          } catch {
+            engine = null;
+          }
+        }
+        return json(response, 200, { web: settings.commit, engine });
+      }
       if (path === "/api/account" && request.method === "GET") return whoIsHere(request, response);
       if (["/api/session/recovery", "/api/session/resume", "/api/session/end"].includes(path)) {
         const expected = path === "/api/session/recovery" ? "GET" : "POST";
