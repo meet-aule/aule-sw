@@ -429,6 +429,14 @@ def test_the_numbers_said_in_one_word_are_listed_without_the_articles():
         # Its result given: a worked example, not a question to them.
         ("¿Cuánto es 3 por 4? Es 12.", "es", None),
         ("¿Cuánto es 5 por 7? Así ves si 35 entre 5 da 7.", "es", None),
+        (
+            "Pero 14 más 14 daría 28, no 12. Prueba otra vez: si tienes 12 y los separas en 2 "
+            "grupos iguales, ¿cuánto cuenta cada grupo?",
+            "es",
+            None,
+        ),
+        # A result that is one of its own numbers is still asked.
+        ("¿Cuánto es 2 por 1?", "es", "2 × 1"),
         ("¿Quieres practicar multiplicaciones o divisiones?", "es", None),
         # A computation proposed, not asked yet.
         ("Soy un tutor de inteligencia artificial. ¿Empezamos con 23 por 14?", "es", None),

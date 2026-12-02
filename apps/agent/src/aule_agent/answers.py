@@ -784,32 +784,39 @@ def asked_computation(reply: str, language: str) -> str | None:
     if not _ASKS_AN_AMOUNT.intersection(plain) and len(plain) > 1:
         return None
     before = _SENTENCES_BEFORE.findall(reply[: question.start()])
+    after = [n for n in _asked_pieces(reply[question.end() :], language) if isinstance(n, Fraction)]
     for text in (question.group(), before[-1] if before else ""):
-        expression = _named(_asked_pieces(text, language))
-        if expression is None:
+        pieces = _asked_pieces(text, language)
+        named = _named(pieces)
+        if named is None:
             continue
-        after = _plain(reply[question.end() :])
-        given = {_value(number) for number in _NUMBER.findall(after)}
-        return None if value(expression) in given else expression
+        expression, operands = named
+        # Its result said in the same sentence or after it ("14 más 14 daría
+        # 28"): the tutor worked it, and asks something else.
+        said = [n for n in pieces if isinstance(n, Fraction)]
+        for operand in operands:
+            said.remove(operand)
+        return None if value(expression) in (*said, *after) else expression
     return None
 
 
-def _named(pieces: list[Fraction | str]) -> str | None:
-    """The first computation in ``pieces`` that is plain arithmetic: a
-    number, then a sign and a number, once or more."""
+def _named(pieces: list[Fraction | str]) -> tuple[str, list[Fraction]] | None:
+    """The first computation in ``pieces`` that is plain arithmetic (a
+    number, then a sign and a number, once or more) and its numbers."""
     for start, piece in enumerate(pieces):
         if not isinstance(piece, Fraction):
             continue
-        written, at = [_board(piece)], start + 1
+        written, operands, at = [_board(piece)], [piece], start + 1
         while at + 1 < len(pieces) and pieces[at] in ("+", "-", "×", "÷"):
             following = pieces[at + 1]
             if not isinstance(following, Fraction):
                 break
             written += [str(pieces[at]), _board(following)]
+            operands.append(following)
             at += 2
         if len(written) >= 3:
             expression = " ".join(written)
-            return expression if value(expression) is not None else None
+            return (expression, operands) if value(expression) is not None else None
     return None
 
 

@@ -188,5 +188,3 @@ async def test_a_session_poses_checks_and_records_each_turn():
     # The model did not register the next one: the tutor did, in code.
     assert second["asks_computation"] and second["posed"] and second["posed_by"] == ["code"]
     assert second["open_after"] == "8 × 6"
-    # The script ran out on the third turn, which ends the session.
-    assert row["turns"][-1]["error"] is not None

@@ -213,6 +213,9 @@ class Platform(Unregistered):
     light = False
 
     async def pose(self, expression, skill_id=None, form=None, brought=False):
+        # The platform reads "1/2 de 12" and "3/4 of 8" (exercise.rs); the
+        # stand-in's arithmetic needs the sign.
+        expression = re.sub(r"\b(?:de|of)\b", "×", expression)
         told = await super().pose(expression, skill_id, form, brought)
         return PROBE_POSED if told == PROBE else told
 
