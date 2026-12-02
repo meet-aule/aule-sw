@@ -470,6 +470,21 @@ function report(note) {
   fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body }).catch(() => undefined);
 }
 
+/**
+ * How a session the tutor's voice never reached stood when it ended, for the
+ * log (2026-12-02: the iPad on iOS 15.8 joined, its tutor said a greeting, and
+ * the child ended after 11 s with no line between): whether the tutor came,
+ * its voice tracks subscribed of those published, the connection and the sound.
+ */
+function silentEnd(leaving) {
+  const tutors = [...leaving.remoteParticipants.values()].filter((p) => p.kind === ParticipantKind.AGENT);
+  const voices = tutors.flatMap((p) => [...p.audioTrackPublications.values()]);
+  const subscribed = voices.filter((voice) => voice.isSubscribed).length;
+  const tutor = tutorCame ? "came" : tutors.length ? "unseen" : "absent";
+  const playback = leaving.canPlaybackAudio ? "allowed" : "blocked";
+  return `silent end; tutor ${tutor}; voice ${subscribed}/${voices.length}; ${leaving.state}; playback ${playback}; sounds ${sounds?.state ?? "none"}`;
+}
+
 // What went wrong in the page while a session shows, by the error's kind only.
 window.addEventListener("error", (event) => {
   if (room) report(`page error ${event.error?.name ?? "Error"}`);
@@ -2644,6 +2659,7 @@ function soundRight(light = false) {
 function teardown({ quiet = false } = {}) {
   if (!room) return false;
   const leaving = room;
+  if (!tutorVoiceCame) report(silentEnd(leaving));
   $("enable-playback").hidden = true;
   progressiveBoard = null;
   room = null;
