@@ -480,7 +480,9 @@ window.addEventListener("unhandledrejection", (event) => {
 
 // Which builds answer, in the footer: the platform's (the engine) once the page
 // loads, and the tutor's once it is in a session (its «aule.version» attribute).
-const shortCommit = (commit) => (typeof commit === "string" && /^[0-9a-f]{4,40}$/.test(commit) ? commit.slice(0, 7) : null);
+function shortCommit(commit) {
+  return typeof commit === "string" && /^[0-9a-f]{4,40}$/.test(commit) ? commit.slice(0, 7) : null;
+}
 fetch("api/version")
   .then((response) => response.json())
   .then((answer) => {
