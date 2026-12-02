@@ -1505,7 +1505,7 @@ async function startTalking() {
   // Safari on iPhone and iPad can leave the tutor's voice silent once the
   // microphone has gone on and off, while the tutor still hears (2026-12-01, an
   // iPad). Every press of the button is a tap, where audio may start again.
-  speaking.startAudio().catch(() => undefined);
+  Promise.resolve().then(() => speaking.startAudio()).catch(() => undefined);
   progressiveBoard?.ask();
   const generation = ++turnGeneration;
   talking = true;
