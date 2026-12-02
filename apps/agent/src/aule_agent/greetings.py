@@ -44,10 +44,10 @@ _HELLO = {"es": ("¡Hola!", "¡Hola, {name}!"), "en": ("Hi!", "Hi, {name}!")}
 # D.S. 115-2025-PCM art. 25; the ICO children's code, standard 4) and that
 # their grown-up gets a summary (standard 11).
 FIRST_GREETINGS: dict[str, str] = {
-    "es": "{hello} Soy {tutor}, un tutor de inteligencia artificial: no soy una persona. "
+    "es": "{hello} Soy {tutor}, un tutor hecho con inteligencia artificial. "
     "Te ayudo a pensar tus tareas, y al final tu familia recibe un resumen de lo que hicimos. "
     "Cuéntame, ¿cómo te fue hoy?",
-    "en": "{hello} I'm {tutor}, an artificial intelligence tutor: I'm not a person. "
+    "en": "{hello} I'm {tutor}, a tutor made with artificial intelligence. "
     "I help you think through your homework, and afterwards your family gets a summary "
     "of what we did. Tell me, how did today go?",
 }

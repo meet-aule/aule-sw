@@ -946,7 +946,7 @@ async def test_the_session_opens_with_a_written_greeting_and_no_model():
 
     assert session.said == [
         (
-            "¡Hola, Liam! Soy Aule, un tutor de inteligencia artificial: no soy una persona. "
+            "¡Hola, Liam! Soy Aule, un tutor hecho con inteligencia artificial. "
             "Te ayudo a pensar tus tareas, y al final tu familia recibe "
             "un resumen de lo que hicimos. Cuéntame, ¿cómo te fue hoy?",
             True,
@@ -996,9 +996,9 @@ def test_greetings_are_taken_in_turn_carry_the_tutors_name_and_exist_in_every_la
 
 def test_the_first_session_says_the_tutor_is_an_ai_and_the_family_gets_a_summary():
     first = {language: greeting(language, "Luna", "Liam", 0) for language in ("es", "en")}
-    assert "inteligencia artificial" in first["es"] and "no soy una persona" in first["es"]
+    assert "un tutor hecho con inteligencia artificial" in first["es"]
     assert "tu familia recibe un resumen" in first["es"]
-    assert "artificial intelligence" in first["en"] and "not a person" in first["en"]
+    assert "a tutor made with artificial intelligence" in first["en"]
     assert "your family gets a summary" in first["en"]
     assert all("Luna" in text and "Liam" in text and "{" not in text for text in first.values())
     # Only the first: later sessions open with the usual greetings.
