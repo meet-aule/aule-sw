@@ -504,6 +504,17 @@ function attachVoice(track) {
   }
 }
 
+// What LiveKit itself warns of while a session shows, its message only and a few
+// a session (2026-12-02: the iPad on iOS 15.8 never subscribed to the tutor's
+// voice, «voice 0/1», and nothing else reached the log).
+const LIVEKIT_NOTES = 3;
+let liveKitNotes = LIVEKIT_NOTES;
+LivekitClient.setLogExtension?.((level, message) => {
+  if (!room || level < LivekitClient.LogLevel.warn || liveKitNotes <= 0) return;
+  liveKitNotes -= 1;
+  report(`livekit ${String(message)}`);
+});
+
 // What went wrong in the page while a session shows, by the error's kind only.
 window.addEventListener("error", (event) => {
   if (room) report(`page error ${event.error?.name ?? "Error"}`);
@@ -2072,6 +2083,7 @@ async function join(session, signal, { resumed = false } = {}) {
   tutorLate = false;
   tutorVoiceCame = false;
   reportsLeft = MAX_REPORTS;
+  liveKitNotes = LIVEKIT_NOTES;
   $("clock").hidden = true;
   $("retry-session").hidden = true;
   // A session carried on after a reload has had its first turns already.
@@ -3183,6 +3195,8 @@ $("end").addEventListener("click", () => {
     return;
   }
   $("end-confirm").showModal();
+  // The question takes the focus, not «Seguir»: no ring on a tap, and a screen reader reads it first.
+  $("end-confirm-title").focus();
 });
 $("end-keep").addEventListener("click", () => $("end-confirm").close());
 $("end-yes").addEventListener("click", () => {
