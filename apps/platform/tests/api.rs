@@ -4165,6 +4165,8 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
     assert!(team[0].2.contains("Flag: self_harm") && !team[0].2.contains("Mateo"));
     assert_eq!(mail.len(), 2);
     assert!(mail.iter().all(|(to, _, _)| to == "ana@example.org"));
+    // The summary is written to her: «Hola, Ana:», and only by email.
+    assert_eq!(mail.iter().filter(|(_, _, text)| text.contains("Hola, Ana:")).count(), 1);
     for (_, _, text) in &mail {
         let token = text.split("/unsubscribe?token=").nth(1).unwrap();
         assert_eq!(
