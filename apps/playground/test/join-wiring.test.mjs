@@ -52,7 +52,7 @@ function page({ apple = false, team = false } = {}) {
   const sounds = { name: "the page's audio context" };
   const state = {
     // The page's state join() writes.
-    tutorCame: true, tutorLate: true, tutorVoiceCame: true, reportsLeft: 0, MAX_REPORTS: 3,
+    tutorCame: true, tutorLate: true, tutorVoiceCame: true, reportsLeft: 0, MAX_REPORTS: 3, liveKitNotes: 0, LIVEKIT_NOTES: 3,
     firstSession: false, coaching: false, inkMode: false, engineBoard: false, progressiveBoard: null,
     room: null, sessionId: null, recoverable: { session_id: "earlier" }, tutorTimer: null, tutorIdentity: null,
     talking: false, manualTurns: false, connectionLost: false, wanted: { mic: true },

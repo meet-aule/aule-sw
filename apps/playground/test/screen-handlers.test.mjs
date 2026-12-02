@@ -4,6 +4,7 @@
 // with its imports as stand-ins. Each element remembers its listeners, so a test
 // presses, submits and types as a person would and looks at what came of it.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -412,4 +413,24 @@ test("a link for a student the family does not have opens no interview", () => {
   page.document.fire("click", { target: { closest: () => null } });
   assert.deepEqual(page.state.went, []);
   assert.equal(page.needs.interview(), false);
+});
+
+// Regression: 2026-12-02, on an iPad «Terminar» kept its 260 px and squeezed «Seguir», a link under a focus ring.
+test("SE13's two ways out are buttons of one size, and the question, not «Seguir», takes the focus", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const dialog = html.slice(html.indexOf('<dialog id="end-confirm"'), html.indexOf("</dialog>", html.indexOf('<dialog id="end-confirm"')));
+  assert.match(dialog, /<p class="end-confirm-title" id="end-confirm-title" tabindex="-1">/);
+  assert.match(dialog, /<button type="button" class="ink-button quiet" id="end-keep">/);
+  assert.match(dialog, /<button type="button" class="ink-button" id="end-yes">/);
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  assert.match(css, /\.end-confirm-actions > \.ink-button \{ flex: 1 1 150px; min-width: 0;/);
+  const opened = app.slice(app.indexOf('$("end-confirm").showModal();'), app.indexOf('$("end-keep").addEventListener'));
+  assert.match(opened, /\$\("end-confirm-title"\)\.focus\(\);/);
+});
+
+// Regression: 2026-12-02, the builds sat beside the footer's links instead of under them.
+test("the builds take a line of their own, under the footer's links", async () => {
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  assert.match(css, /^\.builds \{ flex-basis: 100%; text-align: center;/m);
+  assert.match(css, /^\.site-footer \{\n {2}display: flex;\n {2}flex-wrap: wrap;/m);
 });

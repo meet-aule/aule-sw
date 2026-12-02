@@ -205,10 +205,12 @@ dialog:not([open]) {
   display: none;
 }
 
-/* A screen's title takes the focus when the screen shows, and the editor's
-   summaries when the home opens it there; neither is a control. */
+/* A screen's title takes the focus when the screen shows, the editor's
+   summaries when the home opens it there, and SE13's question when it asks;
+   none is a control. */
 h2[tabindex="-1"]:focus,
-h3[tabindex="-1"]:focus {
+h3[tabindex="-1"]:focus,
+p[tabindex="-1"]:focus {
   outline: none;
 }
 
@@ -2131,10 +2133,14 @@ html[data-screen="p03"] .entry-picture.ready {
 /* Ícono/videocam 410:1468 */
 .icon[data-icon="videocam"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M15 8V16H5V8H15ZM16 6H4C3.45 6 3 6.45 3 7V17C3 17.55 3.45 18 4 18H16C16.55 18 17 17.55 17 17V13.5L21 17.5V6.5L17 10.5V7C17 6.45 16.55 6 16 6Z'/%3E%3C/svg%3E"); }
 /* SE13 ¿Terminamos por hoy? 974:903: on the session's paper, with its two ways out. */
-.end-confirm { border: 1.5px solid var(--device-ink); border-radius: 12px; padding: 24px; max-width: min(360px, calc(100vw - 32px)); background: var(--device-paper); color: var(--device-ink); }
+/* Two buttons of one size, «Seguir» drawn and «Terminar» filled (2026-12-02: on an
+   iPad «Terminar» kept its 260 px and squeezed «Seguir», a link, under a focus ring). */
+.end-confirm { box-sizing: border-box; width: min(440px, calc(100vw - 32px)); max-width: none; border: 1.5px solid var(--device-ink); border-radius: 12px; padding: 28px 24px 24px; background: var(--device-paper); color: var(--device-ink); }
 .end-confirm::backdrop { background: rgb(0 0 0 / 0.35); }
-.end-confirm-title { margin: 0 0 20px; font-size: 1.4rem; font-weight: 600; }
-.end-confirm-actions { display: flex; gap: 16px; justify-content: flex-end; align-items: center; }
+.end-confirm-title { margin: 0 0 24px; font-size: 1.4rem; font-weight: 600; }
+.end-confirm-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.end-confirm-actions > .ink-button { flex: 1 1 150px; min-width: 0; margin: 0; font-size: calc(20px * var(--k)); }
+.end-confirm-actions > .ink-button.quiet { background: var(--device-paper); color: var(--device-ink); }
 /* Ícono/image 1183:160 (Material Symbols «image»), for «Subir una foto» */
 .icon[data-icon="image"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 5V19H5V5H19ZM19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM14.14 11.86L11.14 15.73L9 13.14L6 17H18L14.14 11.86Z'/%3E%3C/svg%3E"); }
 /* Ícono/videocam_off 410:1471 */
@@ -4518,5 +4524,5 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
 
-/* Which builds answer (index.html #builds): small and quiet at the end of the footer. */
-.builds { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Which builds answer (index.html #builds): small and quiet, on a line of their own under the footer's links. */
+.builds { flex-basis: 100%; text-align: center; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
