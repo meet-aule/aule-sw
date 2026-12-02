@@ -76,6 +76,8 @@ These are requirements for the code that lands here:
 - Provider support in code does not establish zero retention or permission to process minors' data. Operators must verify those agreements and account settings before using a provider with children; the [agent guide](apps/agent/README.md#who-it-talks-to) records the remaining checks.
 - A device whose microphone switch is off sends nothing: the switch is in hardware, and the server never asks to bypass it.
 
+The data controller is Aule Education S.A.C.S. (RUC 20616804708), legally represented by its general manager, César Armando Martínez Bocanegra. Its database «Usuarios del tutor Aule: madres, padres o apoderados y estudiantes menores de edad» was registered on 2026-11-30 in Peru's National Registry of Personal Data Protection (Registro Nacional de Protección de Datos Personales; code PJ-2026-6667, certificate INS-2026-7709) under Law 29733 and its regulation (D.S. 016-2024-JUS). Privacy questions go to admin@meetaule.com.
+
 ## Status
 
 In active development. Family sign-in by email code and configured identity
