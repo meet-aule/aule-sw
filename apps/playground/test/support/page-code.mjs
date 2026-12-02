@@ -11,9 +11,9 @@ const pub = new URL("../../public/", import.meta.url);
 /** A script of public/, as text. */
 export const pageScript = (name) => readFile(new URL(name, pub), "utf8");
 
-/** The top-level `function name(…) { … }` (async or not) of a script, as written there. */
+/** The top-level `function name(…) { … }` (async, exported or not) of a script, as written there, without `export`. */
 export function functionSource(text, name) {
-  const found = text.match(new RegExp(`(?:^|\\n)((?:async )?function\\*? ${name}\\([^]*?\\n\\})`))?.[1];
+  const found = text.match(new RegExp(`(?:^|\\n)(?:export )?((?:async )?function\\*? ${name}\\([^]*?\\n\\})`))?.[1];
   assert.ok(found, `function ${name}`);
   return found;
 }
@@ -27,3 +27,42 @@ export function numberConstant(text, name) {
   assert.ok(found, `const ${name}`);
   return Number(found.replaceAll("_", ""));
 }
+
+/**
+ * The top-level statement of a script that starts a line with `opening` (such as
+ * `$("mic-retry").addEventListener("click"`), to its end: a `;` outside any
+ * bracket, or the brace that closes it when no `catch`, `finally`, `else` or call
+ * follows. With `near`, the last such statement that starts before that text.
+ * Strings and line comments are skipped; a regular-expression literal is not
+ * understood, so the statement must not hold one with a bracket in it.
+ */
+export function statementSource(text, opening, near) {
+  const before = near === undefined ? text.length : text.indexOf(near);
+  assert.notEqual(before, -1, near);
+  const start = near === undefined ? text.indexOf(`\n${opening}`) : text.lastIndexOf(`\n${opening}`, before);
+  assert.notEqual(start, -1, opening);
+  let depth = 0;
+  for (let i = start + 1; i < text.length; i++) {
+    const c = text[i];
+    if (c === "/" && text[i + 1] === "/") {
+      i = text.indexOf("\n", i);
+      if (i === -1) break;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      for (i += 1; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i += 1;
+      continue;
+    }
+    if ("({[".includes(c)) depth += 1;
+    else if (")}]".includes(c)) {
+      depth -= 1;
+      if (depth === 0 && c === "}" && !/^\s*(?:catch\b|finally\b|else\b|[.)(;,])/.test(text.slice(i + 1, i + 40))) {
+        return text.slice(start + 1, i + 1);
+      }
+    } else if (c === ";" && depth === 0) return text.slice(start + 1, i + 1);
+  }
+  assert.fail(`the end of ${opening}`);
+}
+
+/** A top-level `import … from "…";` line removed, so a module runs as a script with its imports as stand-ins. */
+export const withoutImports = (text) => text.replace(/^import [^;]*;$/gm, "");
