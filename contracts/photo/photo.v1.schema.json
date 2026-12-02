@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/photo/photo.v1.schema.json",
+  "title": "photo.v1",
+  "description": "The attributes of a photo a student chose on their screen (a picture of their homework they already had), which the screen sends the tutor as a LiveKit byte stream on the topic `aule.photo`. The stream's bytes are the picture's pixels, already decoded by the screen: RGBA, 8 bits a channel, row by row from the top, exactly width × height × 4 bytes, so the agent never decodes an image format. Neither side is longer than 1024 pixels. The screen then calls the tutor's RPC `show_photo` with the stream's id as its payload, and the tutor looks at the photo as it looks at a frame of the camera («Mostrar mi tarea»): kept in memory for that one look, never stored. A tutor that takes photos says so with the participant attribute `aule.photos` set to `stream`.",
+  "type": "object",
+  "required": ["width", "height"],
+  "additionalProperties": false,
+  "properties": {
+    "width": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,3}$",
+      "description": "Pixels across, 1 to 1024, as LiveKit stream attributes are text."
+    },
+    "height": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,3}$",
+      "description": "Pixels down, 1 to 1024."
+    }
+  }
+}

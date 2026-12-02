@@ -182,6 +182,20 @@ test('a right answer without an id, with words in it, or said to be wrong is rej
   assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', light: false }), false);
 });
 
+// A photo the student chose: its size as the byte stream's attributes, and nothing else.
+const photo = read('photo/photo.v1.schema.json');
+const validatePhoto = new Ajv2020({ allErrors: true, strict: true }).compile(photo);
+
+test('every example of a photo validates, and a size beyond 1024 or of another kind is rejected', () => {
+  const examples = readdirSync(new URL('photo/examples/', root));
+  assert.ok(examples.length > 0);
+  for (const file of examples) assert.ok(validatePhoto(read(`photo/examples/${file}`)), file);
+  assert.equal(validatePhoto({ width: '1024', height: '1024' }), true);
+  for (const bad of [{ width: '0', height: '10' }, { width: '10' }, { width: 10, height: 10 }, { width: '10', height: '10', name: 'tarea.jpg' }]) {
+    assert.equal(validatePhoto(bad), false, JSON.stringify(bad));
+  }
+});
+
 // The device routes: what the firmware sends the platform and what it gets back.
 const deviceAjv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(deviceAjv);

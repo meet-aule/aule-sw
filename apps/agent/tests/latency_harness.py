@@ -142,6 +142,12 @@ class Room:
     def on(self, event: str, handler: Any = None) -> Any:
         return handler
 
+    def register_byte_stream_handler(self, topic: str, handler: Any) -> None:
+        pass
+
+    def unregister_byte_stream_handler(self, topic: str) -> None:
+        pass
+
     def off(self, event: str, handler: Any = None) -> None:
         return None
 
