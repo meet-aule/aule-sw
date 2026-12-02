@@ -40,6 +40,12 @@ async function openEntry(page: Page): Promise<Seen> {
     const url = new URL(response.url());
     if (url.pathname.endsWith(".js")) seen.scripts.set(url.pathname.replace(/^\/playground\//, ""), response.status());
   });
+  // With no platform the server offers no way to sign in, and the page shows no
+  // entry (landing() in public/screens.js). This is what it says with the
+  // emailed code switched on there, signed out.
+  await page.route("**/api/account", (route) =>
+    route.fulfill({ json: { google_client_id: null, providers: ["email"], signed_in: false } }),
+  );
   await page.goto("./");
   await expect(page.locator('[data-screen="p01"]')).toBeVisible();
   return seen;

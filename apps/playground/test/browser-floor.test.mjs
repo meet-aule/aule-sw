@@ -79,7 +79,10 @@ function breakers(name, text) {
     if (ts.isClassStaticBlockDeclaration(node)) at(node, "a class static block (Safari 16.4)");
     if (ts.isDecorator(node)) at(node, "a decorator (no Safari)");
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.attributes) at(node, "import attributes (Safari 17.2)");
-    if (ts.isVariableDeclarationList(node) && node.flags & (ts.NodeFlags.Using | ts.NodeFlags.AwaitUsing)) at(node, "a using declaration (no Safari)");
+    // AwaitUsing is Const | Using: the kind is the whole of the block-scoped bits.
+    if (ts.isVariableDeclarationList(node) && [ts.NodeFlags.Using, ts.NodeFlags.AwaitUsing].includes(node.flags & ts.NodeFlags.BlockScoped)) {
+      at(node, "a using declaration (no Safari)");
+    }
     if (ts.isRegularExpressionLiteral(node)) {
       const slash = node.text.lastIndexOf("/");
       pattern(node, node.text.slice(1, slash), node.text.slice(slash + 1));
