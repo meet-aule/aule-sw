@@ -329,10 +329,11 @@ onShow("a02", () => {
   const student = handoffStudent();
   if (!student) return;
   const language = languageOf(student.language);
-  writeWords($("a02-lead"), "handoff_lead", language, { name: student.name });
-  writeWords($("a02-title"), "handoff_title", language);
+  // One question, to the child, with their name in it (2026-12-02: a line to the
+  // adult, a question and the name apart read as three things, not one).
+  writeWords($("a02-title"), "handoff_title", language, { name: student.name });
   // The name as the parent wrote it, after Configurar too.
-  $("a02-name").textContent = student.name;
+
   writeWords($("a02-yes"), "handoff_yes", language);
   writeWords($("a02-no"), "handoff_no", language);
   writeWords($("a02-back"), "back", language);
@@ -520,8 +521,7 @@ onAccount((account) => {
   detailsOf = "";
   sessionsOf.clear();
   // a02 and SE00 named the child.
-  $("a02-lead").textContent = "";
-  $("a02-name").textContent = "";
+  $("a02-title").textContent = "";
   $("a04-hello").textContent = "";
   $("hello").textContent = "";
   $("plan-line").textContent = "";

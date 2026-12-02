@@ -903,13 +903,13 @@ test("an email that is missing or is not one is said under the field: a red edge
 
 test("a02 hands the browser to the child: first-steps.js's words in the child's language, the name as the parent wrote it", () => {
   const a02 = html.slice(html.indexOf('data-screen="a02"'), html.indexOf('data-screen="a04"'));
-  assert.match(a02, /aria-labelledby="a02-title a02-name"/);
+  assert.match(a02, /aria-labelledby="a02-title"/);
   for (const id of ["a02-yes", "a02-no", "a02-back"]) assert.match(a02, new RegExp(`<button type="button"[^>]*id="${id}"`), id);
   assert.doesNotMatch(html, /done-start/);
   // What a first run is runs in page-behaviour.test.mjs (firstRun).
   // Source check kept: the child's name does not stay on the page once the family signs out. Signing out is
   // handled by a listener of home.js that no Node test can load, so its emptying of the name is read.
-  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a02-name"\)\.textContent = ""/);
+  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a02-title"\)\.textContent = ""/);
 });
 
 test("a child's screen says one short sentence an element, and what only an adult can fix has a line of its own (D33)", () => {
