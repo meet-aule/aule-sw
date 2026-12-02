@@ -1299,10 +1299,10 @@ test("the interview is offered on the home after the first session, and its save
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {
   const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('data-screen="session"'));
   assert.match(a05, /Pendiente · Sesión del alumno 260:654 \(the bar and its line\), 260:716 \(blocked\)/);
-  assert.match(a05, /web-only state of A05 \(190:899\): the check/);
-  assert.match(a05, /web-only state of A05: the sound test, a device link \(195:513\)/);
+  assert.match(a05, /web-only state of A05 \(260:654\): the check/);
+  assert.match(a05, /web-only state of A05: the sound test, a device link \(410:1375\)/);
   const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
-  assert.match(session, /A16 Hola, soy Aule \(477:190, removed on 30 Nov; no Vigente counterpart\), first run/);
+  assert.match(session, /A16 Hola, soy Aule \(no longer in the file, only in its version history; no Vigente counterpart\), first run/);
   assert.match(session, /web-only state of the session: Aule did not arrive/);
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the stage/);

@@ -59,7 +59,7 @@ const CODES = [
   "SE21",
   "SE23",
 ];
-// The v8 components the page draws, with their variants.
+// The components the page draws, with their variants, on «Componentes · Aule» 439:2876.
 const COMPONENTS = {
   "Encabezado/Base": ["160:1348", "160:1349", "160:1352"],
   "Barra de progreso/Base": ["160:1415", "160:1416"],
@@ -77,19 +77,23 @@ const COMPONENTS = {
   "Botón/Negro": ["190:834", "190:835", "190:838"],
   "Botón/Micrófono": ["193:709", "193:705", "193:708"],
   "Botón/Compacto": ["191:1396"],
-  "Campo/Línea · Aparato": ["191:1333"],
-  "Íconos · Aparato": ["190:995"],
+  "Botón/Compacto · Con ícono": ["1183:161"],
+  "Panel/Qué guardamos": ["1184:160"],
+  "Campo/Línea · Aparato": ["410:1394"],
+  "Enlace/Base · Aparato": ["410:1375"],
+  "Íconos · Aparato": ["410:742"],
 };
 const ICONS = {
-  check: "191:1398",
-  mic: "191:1401",
-  mic_off: "191:1404",
-  videocam: "191:1407",
-  videocam_off: "191:1410",
-  task_alt: "191:1413",
-  assignment: "191:1415",
-  school: "191:1418",
-  help_outline: "191:1421",
+  check: "410:1459",
+  mic: "410:1462",
+  mic_off: "410:1465",
+  videocam: "410:1468",
+  videocam_off: "410:1471",
+  task_alt: "410:1474",
+  assignment: "410:1476",
+  school: "410:1479",
+  help_outline: "410:1482",
+  image: "1183:160",
 };
 const VARIABLES = ["3:4", "3:5", "3:6", "3:7", "3:8", "3:9", "162:427", "162:430", "90:698", "90:699"];
 

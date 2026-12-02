@@ -1,8 +1,8 @@
 // A signed-in family: its students (the home, built from v8's Fila/Alumno
 // 161:2110 and Acción/Pequeña 161:2104), a student's settings, the hand-off
-// to a child just made (a02, from A02 ¿Eres tú? 410:629), and what a session
+// to a child just made (a02, after A02 ¿Eres tú?, now deleted from the Figma), and what a session
 // is for, asked the way the device asks it (SE00 ¿Qué hacemos hoy? · Aparato
-// 190:891). The session itself is app.js's; this builds the request it is
+// 974:818). The session itself is app.js's; this builds the request it is
 // asked with, and says whether it is the student's first run.
 
 import { showBilling } from "./billing.js";
@@ -301,7 +301,7 @@ function study(id) {
   go(subjectsKept() && id !== resumable ? "a04" : "a05");
 }
 
-// --- a02 ¿Eres tú? (A02 410:629, adapted): the hand-off --------------------------------
+// --- a02 ¿Eres tú? (after A02, deleted from the Figma): the hand-off ---------------------------
 //
 // The name screen's «Empezar su primera sesión» hands the parent's browser over
 // to the child just made. On the device the child confirms the profile on A02

@@ -509,7 +509,7 @@ function setTutorState(state = $("tutor").dataset.state) {
 // crossed when it is off, as on A05; one without an icon says it in words only.
 const TOGGLE_ICONS = { camera: "videocam" };
 
-/** An icon of Íconos · Aparato 190:995, in the colour of the control it is in. */
+/** An icon of Íconos · Aparato e-ink 410:742, in the colour of the control it is in. */
 function iconOf(name) {
   const icon = document.createElement("span");
   icon.className = "icon";
@@ -2667,7 +2667,8 @@ function sessionWords() {
 
 // The browser knows at once when the device has no network; LiveKit notices only
 // seconds later. The session waits as it does while reconnecting, says why, and
-// carries on when the network is back, if the room never noticed it had gone.
+// carries on when the network is back, if the room never noticed it had gone
+// (SE20 · Aviso en la sesión 1183:1847).
 window.addEventListener("offline", () => {
   if (!room || connectionLost) return;
   showConnection(true);

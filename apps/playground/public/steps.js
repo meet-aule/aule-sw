@@ -37,28 +37,28 @@ export const SCREENS = {
   // One entry for every family, with email and providers together (D42).
   p01: { code: "S10", name: "Crea tu cuenta · Entra a tu cuenta", nodes: ["160:1636", "160:1455", "160:1624", "160:1755", "160:1674", "160:1920", "454:520", "454:553"], surface: "paper", auth: "out", progress: null, back: null },
   p03: { code: "S12", name: "Escribe el código", nodes: ["160:1604", "160:1768", "454:531", "454:565"], surface: "paper", auth: "out", progress: null, back: "p01", needs: "email" },
-  p04: { code: "S13", name: "Tu autorización", nodes: ["160:1592", "160:1442", "160:1994", "463:553"], surface: "paper", auth: "in", progress: [1, 1], back: "home" },
+  p04: { code: "S13", name: "Tu autorización · Dos casillas", nodes: ["1185:1107", "1185:1140", "160:1592", "160:1442", "160:1994", "463:553"], surface: "paper", auth: "in", progress: [1, 1], back: "home" },
   // The interview, offered on the home after the first session, for a child the family has (D34);
-  // the grade first, the one answer the next session uses. P05 and P06 have no Vigente counterpart since
-  // 30 Nov and cite their archived frames; P07's is O02.
-  p05: { code: "P05", name: "Conozcamos a tu hijo", nodes: ["160:1581", "160:1789"], surface: "paper", auth: "in", progress: null, back: "home", needs: "interview" },
+  // the grade first, the one answer the next session uses. P05 and P06 have no Vigente counterpart, and their
+  // frames were deleted on 1 Dec 2026, so they are web-only now; P07's counterpart is O02.
+  p05: { code: "", name: "Conozcamos a tu hijo", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "interview" },
   "p06-grade": { code: "", name: "Entrevista · grado", nodes: ["161:2101", "160:1374"], surface: "paper", auth: "in", progress: null, back: "p05", needs: "interview" },
-  p06: { code: "P06", name: "Entrevista · expectativas", nodes: ["160:1568", "160:1801"], surface: "paper", auth: "in", progress: null, back: "p06-grade", needs: "interview" },
+  p06: { code: "", name: "Entrevista · expectativas", nodes: ["161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: null, back: "p06-grade", needs: "interview" },
   p07: { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: null, back: "p06", needs: "interview" },
   // The name, an optional grade, and the first session, in the place of the device's S18 and after S16 (D34).
   "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["617:988", "160:1469", "160:1909", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
-  p15: { code: "P15", name: "Escríbenos", nodes: ["160:1701", "160:1962"], surface: "paper", auth: "out", progress: null, back: "p14" },
+  p15: { code: "", name: "Escríbenos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "out", progress: null, back: "p14" },
   home: { code: "", name: "Tus alumnos", nodes: ["161:2101", "161:2110", "161:2104", "161:2096"], surface: "paper", auth: "in", progress: null, back: null },
   summaries: { code: "", name: "Resúmenes", nodes: ["161:2101", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "summaries" },
   editor: { code: "", name: "Configurar", nodes: ["161:2101", "160:1355", "160:1374", "160:1397", "160:1392", "161:2104"], surface: "paper", auth: "in", progress: null, back: "home", needs: "editing" },
   // The hand-off from p10-name's «Empezar su primera sesión»: the parent's browser becomes the child's screen.
-  a02: { code: "A02", name: "¿Eres tú?", nodes: ["410:629"], surface: "ink", auth: "in", progress: null, back: "home", needs: "handoff" },
-  a04: { code: "SE00", name: "¿Qué hacemos hoy?", nodes: ["974:818"], surface: "ink", auth: "in", progress: null, back: "home", needs: "student" },
-  "a04-details": { code: "", name: "Detalles", nodes: ["974:818", "191:1333", "160:1392"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "objective" },
-  a05: { code: "A05", name: "Antes de empezar", nodes: ["190:899", "190:1005"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "student" },
-  session: { code: "SE01", name: "Empezamos", nodes: ["974:834", "974:842", "974:846", "974:850"], surface: "ink", auth: "in", progress: null, back: "home", needs: "session" },
-  "session-end": { code: "SE12", name: "Terminamos por hoy", nodes: ["974:898", "190:834", "195:513"], surface: "ink", auth: "in", progress: null, back: "home", needs: "ended" },
+  a02: { code: "", name: "¿Eres tú?", nodes: ["190:806", "410:1375"], surface: "ink", auth: "in", progress: null, back: "home", needs: "handoff" },
+  a04: { code: "SE00", name: "¿Qué hacemos hoy?", nodes: ["974:818", "1183:1825"], surface: "ink", auth: "in", progress: null, back: "home", needs: "student" },
+  "a04-details": { code: "", name: "Detalles", nodes: ["974:818", "410:1394", "160:1392"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "objective" },
+  a05: { code: "A05", name: "Antes de empezar", nodes: ["260:654", "260:716", "974:1082"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "student" },
+  session: { code: "SE01", name: "Empezamos", nodes: ["974:834", "974:842", "1183:1831", "974:846", "974:850", "1183:1847"], surface: "ink", auth: "in", progress: null, back: "home", needs: "session" },
+  "session-end": { code: "SE12", name: "Terminamos por hoy", nodes: ["974:898", "190:834", "410:1375"], surface: "ink", auth: "in", progress: null, back: "home", needs: "ended" },
 };
 
 /**
@@ -129,7 +129,7 @@ export function defaultSubject(wanted, kept) {
   return choices.includes(OWN_SUBJECT) ? OWN_SUBJECT : (choices[0] ?? "other");
 }
 
-/** P07's options (Entrevista · gustos 160:1547, archived), as the Figma wrote them; O02 974:1259 now has four. */
+/** P07's options, as the Figma wrote them (P07 was deleted on 1 Dec 2026); O02 974:1259 now has four. */
 export const LIKES = ["Deportes", "Videojuegos", "Animales y naturaleza", "Espacio y ciencia", "Música y arte", "Libros e historias"];
 const MAX_INTERESTS = 10;
 const MAX_INTEREST_CHARS = 40;

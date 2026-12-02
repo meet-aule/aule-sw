@@ -1,9 +1,10 @@
 /* The page follows the Figma «Login-Aule» (file yOAIYJNl5nZ7NgWtESN0Fo): its
    screens on the Vigente pages (Setup 440:772, Login 440:773, Onboarding 974:1016,
    Sesión 974:816), the parent's on paper and ink, the student's in the device's
-   pure black on white. The components keep their v8 ids (pages 160:1345 and
-   190:717, now archived); the parent's have the same ids in «Componentes · Aule».
-   The look is the page's own, ink and paper, not the Figma's (FIGMA.md §1). Each
+   pure black on white. The components are on «Componentes · Aule» 439:2876: the
+   parent's with their v8 ids, the device's on «Componentes · Aparato e-ink» and the
+   v8 ones kept in 1185:2247. The look is the page's own, ink and paper, and since
+   1 Dec 2026 the Figma's is the same (FIGMA.md D50). Each
    component block names its Figma component and ids; FIGMA.md has the whole map. */
 
 /* ---- Fonts: our own files, nothing fetched from anywhere else ---------- */
@@ -873,7 +874,7 @@ h3[tabindex="-1"]:focus {
   opacity: 0.55;
 }
 
-/* S13's «Qué guardamos»: the two choices and what is never kept. Open from the
+/* Figma: Panel/Qué guardamos 1184:160. S13's «Qué guardamos»: the two choices and what is never kept. Open from the
    start, and tight enough that «Autorizo» stays on a 390×844 phone's screen. */
 .keep-panel {
   display: grid;
@@ -2047,7 +2048,7 @@ html[data-screen="p03"] .entry-picture.ready {
   color: var(--device-ink);
 }
 
-/* The device's link pattern («Enlace · …» 195:513, 190:959): underlined, a 60 px hit area,
+/* The device's link pattern (Enlace/Base · Aparato 410:1375): underlined, a 60 px hit area,
    and never narrower than 44 px, as English's «Back» would be. */
 .ink-link {
   display: inline-flex;
@@ -2078,7 +2079,7 @@ html[data-screen="p03"] .entry-picture.ready {
   gap: 0 32px;
 }
 
-/* Figma: Íconos · Aparato 190:995 (Material Icons, Apache 2.0), drawn as masks in the control's colour. */
+/* Figma: Íconos · Aparato e-ink 410:742 (Material Icons, Apache 2.0), drawn as masks in the control's colour. */
 .icon {
   display: inline-block;
   flex: none;
@@ -2089,30 +2090,30 @@ html[data-screen="p03"] .entry-picture.ready {
   mask: var(--icon) center / contain no-repeat;
 }
 
-/* Ícono/assignment 191:1415 */
+/* Ícono/assignment 410:1476 */
 .icon[data-icon="assignment"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M11.6667 25H23.3333V28.3333H11.6667V25ZM11.6667 18.3333H28.3333V21.6667H11.6667V18.3333ZM11.6667 11.6667H28.3333V15H11.6667V11.6667ZM31.6667 5H24.7C24 3.06667 22.1667 1.66667 20 1.66667C17.8333 1.66667 16 3.06667 15.3 5H8.33333C8.1 5 7.88333 5.01667 7.66667 5.06667C7.01667 5.2 6.43333 5.53333 5.98333 5.98333C5.68333 6.28333 5.43333 6.65 5.26667 7.05C5.1 7.43333 5 7.86667 5 8.33333V31.6667C5 32.1167 5.1 32.5667 5.26667 32.9667C5.43333 33.3667 5.68333 33.7167 5.98333 34.0333C6.43333 34.4833 7.01667 34.8167 7.66667 34.95C7.88333 34.9833 8.1 35 8.33333 35H31.6667C33.5 35 35 33.5 35 31.6667V8.33333C35 6.5 33.5 5 31.6667 5ZM20 4.58333C20.6833 4.58333 21.25 5.15 21.25 5.83333C21.25 6.51667 20.6833 7.08333 20 7.08333C19.3167 7.08333 18.75 6.51667 18.75 5.83333C18.75 5.15 19.3167 4.58333 20 4.58333ZM31.6667 31.6667H8.33333V8.33333H31.6667V31.6667Z'/%3E%3C/svg%3E"); }
-/* Ícono/check 191:1398 */
+/* Ícono/check 410:1459 */
 .icon[data-icon="check"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17L4.83 12L3.41 13.41L9 19L21 7L19.59 5.59L9 16.17Z'/%3E%3C/svg%3E"); }
-/* Ícono/help_outline 191:1421 */
+/* Ícono/help_outline 410:1482 */
 .icon[data-icon="help_outline"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M18.3333 30H21.6667V26.6667H18.3333V30ZM20 3.33333C10.8 3.33333 3.33333 10.8 3.33333 20C3.33333 29.2 10.8 36.6667 20 36.6667C29.2 36.6667 36.6667 29.2 36.6667 20C36.6667 10.8 29.2 3.33333 20 3.33333ZM20 33.3333C12.65 33.3333 6.66667 27.35 6.66667 20C6.66667 12.65 12.65 6.66667 20 6.66667C27.35 6.66667 33.3333 12.65 33.3333 20C33.3333 27.35 27.35 33.3333 20 33.3333ZM20 10C16.3167 10 13.3333 12.9833 13.3333 16.6667H16.6667C16.6667 14.8333 18.1667 13.3333 20 13.3333C21.8333 13.3333 23.3333 14.8333 23.3333 16.6667C23.3333 20 18.3333 19.5833 18.3333 25H21.6667C21.6667 21.25 26.6667 20.8333 26.6667 16.6667C26.6667 12.9833 23.6833 10 20 10Z'/%3E%3C/svg%3E"); }
-/* Ícono/mic 191:1401 */
+/* Ícono/mic 410:1462 */
 .icon[data-icon="mic"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Cpath d='M28 32.6667C31.8733 32.6667 35 29.54 35 25.6667V11.6667C35 7.79333 31.8733 4.66667 28 4.66667C24.1267 4.66667 21 7.79333 21 11.6667V25.6667C21 29.54 24.1267 32.6667 28 32.6667Z'/%3E%3Cpath d='M39.6667 25.6667C39.6667 32.1067 34.44 37.3333 28 37.3333C21.56 37.3333 16.3333 32.1067 16.3333 25.6667H11.6667C11.6667 33.9033 17.7567 40.67 25.6667 41.8133V49H30.3333V41.8133C38.2433 40.67 44.3333 33.9033 44.3333 25.6667H39.6667Z'/%3E%3C/svg%3E"); }
-/* Ícono/mic_off 191:1404 */
+/* Ícono/mic_off 410:1465 */
 .icon[data-icon="mic_off"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10.8 4.9C10.8 4.24 11.34 3.7 12 3.7C12.66 3.7 13.2 4.24 13.2 4.9L13.19 8.81L15 10.6V5C15 3.34 13.66 2 12 2C10.46 2 9.21 3.16 9.04 4.65L10.8 6.41V4.9ZM19 11H17.3C17.3 11.58 17.2 12.13 17.03 12.64L18.3 13.91C18.74 13.03 19 12.04 19 11ZM4.41 2.86L3 4.27L9 10.27V11C9 12.66 10.34 14 12 14C12.23 14 12.44 13.97 12.65 13.92L14.31 15.58C13.6 15.91 12.81 16.1 12 16.1C9.24 16.1 6.7 14 6.7 11H5C5 14.41 7.72 17.23 11 17.72V21H13V17.72C13.91 17.59 14.77 17.27 15.55 16.82L19.75 21.02L21.16 19.61L4.41 2.86Z'/%3E%3C/svg%3E"); }
-/* Ícono/school 191:1418 */
+/* Ícono/school 410:1479 */
 .icon[data-icon="school"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 5L1.66667 15L8.33333 18.6333V28.6333L20 35L31.6667 28.6333V18.6333L35 16.8167V28.3333H38.3333V15L20 5ZM31.3667 15L20 21.2L8.63333 15L20 8.8L31.3667 15ZM28.3333 26.65L20 31.2L11.6667 26.65V20.45L20 25L28.3333 20.45V26.65Z'/%3E%3C/svg%3E"); }
-/* Ícono/task_alt 191:1413 */
+/* Ícono/task_alt 410:1474 */
 .icon[data-icon="task_alt"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M36.6667 8.63333L17.65 27.6667L10.5833 20.6L12.9333 18.25L17.65 22.9667L34.3167 6.3L36.6667 8.63333ZM32.9833 17.0333C33.2 17.9833 33.3333 18.9833 33.3333 20C33.3333 27.3667 27.3667 33.3333 20 33.3333C12.6333 33.3333 6.66667 27.3667 6.66667 20C6.66667 12.6333 12.6333 6.66667 20 6.66667C22.6333 6.66667 25.0667 7.43333 27.1333 8.75L29.5333 6.35C26.8333 4.45 23.55 3.33333 20 3.33333C10.8 3.33333 3.33333 10.8 3.33333 20C3.33333 29.2 10.8 36.6667 20 36.6667C29.2 36.6667 36.6667 29.2 36.6667 20C36.6667 18.0167 36.3 16.1167 35.6667 14.35L32.9833 17.0333Z'/%3E%3C/svg%3E"); }
-/* Ícono/videocam 191:1407 */
+/* Ícono/videocam 410:1468 */
 .icon[data-icon="videocam"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M15 8V16H5V8H15ZM16 6H4C3.45 6 3 6.45 3 7V17C3 17.55 3.45 18 4 18H16C16.55 18 17 17.55 17 17V13.5L21 17.5V6.5L17 10.5V7C17 6.45 16.55 6 16 6Z'/%3E%3C/svg%3E"); }
 /* SE13 ¿Terminamos por hoy? 974:903: on the session's paper, with its two ways out. */
 .end-confirm { border: 1.5px solid var(--device-ink); border-radius: 12px; padding: 24px; max-width: min(360px, calc(100vw - 32px)); background: var(--device-paper); color: var(--device-ink); }
 .end-confirm::backdrop { background: rgb(0 0 0 / 0.35); }
 .end-confirm-title { margin: 0 0 20px; font-size: 1.4rem; font-weight: 600; }
 .end-confirm-actions { display: flex; gap: 16px; justify-content: flex-end; align-items: center; }
-/* Material Symbols «image», for «Subir una foto» */
+/* Ícono/image 1183:160 (Material Symbols «image»), for «Subir una foto» */
 .icon[data-icon="image"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 5V19H5V5H19ZM19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM14.14 11.86L11.14 15.73L9 13.14L6 17H18L14.14 11.86Z'/%3E%3C/svg%3E"); }
-/* Ícono/videocam_off 191:1410 */
+/* Ícono/videocam_off 410:1471 */
 .icon[data-icon="videocam_off"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9.56 8L7.56 6L3.41 1.86L2 3.27L4.73 6H4C3.45 6 3 6.45 3 7V17C3 17.55 3.45 18 4 18H16C16.21 18 16.39 17.92 16.55 17.82L19.73 21L21.14 19.59L12.28 10.73L9.56 8ZM5 16V8H6.73L14.73 16H5ZM15 8V10.61L21 16.61V6.5L17 10.5V7C17 6.45 16.55 6 16 6H10.39L12.39 8H15Z'/%3E%3C/svg%3E"); }
 
 /* The check of Cuadro/Opción · Seleccionada, drawn after the label. */
@@ -2300,7 +2301,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   .purpose-page .choice { gap: 10px; padding-inline: 12px; }
 }
 
-/* a02 «¿Eres tú?» (A02 ¿Eres tú? · Aparato 410:629, archived, adapted): a line for the parent, A02's
+/* a02 «¿Eres tú?» (after A02 ¿Eres tú?, deleted from the Figma on 1 Dec 2026): a line for the parent, A02's
    title, the name large (Inter 700; four fifths of it on a phone), and A02's two tiles,
    Cuadro/Opción 190:806 with no icon, side by side from 800 px and stacked below that. The
    tiles are A02's 200 px where the screen has room; on the device's 800 × 480 they are
@@ -2339,7 +2340,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   }
 }
 
-/* Web adaptation of Campo/Línea · Aparato 191:1333 in the purpose notebook. */
+/* Web adaptation of Campo/Línea · Aparato 410:1394 in the purpose notebook. */
 #a04-details-line,
 #subject-note {
   margin: 10px 0 0;
@@ -2648,7 +2649,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   font-size: 15px;
 }
 
-/* A16 Hola, soy Aule (477:190, removed from the Figma on 30 Nov), on a first run: the line under the title; while Aule does not
+/* A16 Hola, soy Aule (no longer in the Figma, only in its version history), on a first run: the line under the title; while Aule does not
    arrive, the line that says so. A status that is never hidden, only empty; empty, it takes
    no room. */
 .session-intro {
@@ -2966,7 +2967,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   align-self: center;
 }
 
-/* Figma: Botón/Compacto 191:1396: white, a 2 px black border, radius 12. */
+/* Figma: Botón/Compacto 191:1396 (· Con ícono 1183:161): white, a 2 px black border, radius 12. */
 .compact {
   display: inline-flex;
   align-items: center;
