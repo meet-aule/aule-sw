@@ -152,7 +152,7 @@ export default {
     "session-end": "La sesión terminó",
   },
 
-  // The entry (P01), its code and name step (P03) and the two help screens after it (P14, P15).
+  // The entry (S10), its code and name step (S12) and the two help screens after it (L04, P15).
   entry: {
     title: "Entra a Aule",
     help: "Entra o crea tu cuenta, sin contraseña.",
@@ -238,7 +238,7 @@ export default {
     lima: "Hecho en Lima, con tarea",
   },
 
-  // P04 Tu autorización: the guardian's consent and what is kept.
+  // S13 Tu autorización: the guardian's consent and what is kept.
   consent: {
     title: "Antes de empezar, tu autorización",
     help: "Aule es un tutor por voz para tu hijo. Necesitamos tu permiso antes de crear su perfil.",
@@ -252,7 +252,7 @@ export default {
     ok: "Autorizo",
   },
 
-  // The child's name and grade, and the first session (in the place of P10 and P12).
+  // The child's name and grade, and the first session (in the place of P10 and S16).
   child: {
     title: "¿Cómo quieres que lo llamemos?",
     help: "Aule lo llamará así en sus sesiones. Basta un nombre corto o un apodo.",
@@ -536,7 +536,7 @@ export default {
     handoff_yes: "Sí, soy yo",
     handoff_no: "No soy yo",
     back: "Volver",
-    // A04: the greeting over César's title, and the options (steps.js KINDS).
+    // SE00: the greeting over César's title, and the options (steps.js KINDS).
     a04_hello: "Hola, {name}.",
     a04_title: "¿Qué hacemos hoy?",
     kind_homework: "Terminar tareas de la escuela",
@@ -546,7 +546,7 @@ export default {
     kind_exam_review: "Revisar una evaluación que ya di",
     practice_sheet: "Practicar con la ficha «{title}»",
     practice_edit: "Puedes cambiar la pregunta con la que quieres practicar.",
-    // A04 · Detalles: its line, its fields, the subjects (as `subject` has them) and the note.
+    // SE00 · Detalles: its line, its fields, the subjects (as `subject` has them) and the note.
     details_line: "Si quieres, cuéntale a Aule de qué se trata.",
     details_subject: "Asignatura",
     details_due: "¿Para cuándo es?",
@@ -648,6 +648,8 @@ export default {
     photo_unseen: "Aule no pudo ver la foto, prueba con otra.",
     // The device lost its network in a session (the browser's «offline»).
     offline: "Sin internet: revisa el Wi-Fi o los datos, Aule te espera.",
+    // An iPhone or an iPad on iOS 15 or earlier, opened from its icon (1 Dec): said on A05.
+    old_ios_app: "Para escuchar a Aule en este equipo, ábrelo en Safari y no desde el ícono de inicio.",
     // The session's own words around the stage: «Terminar», the clock's name, the typed
     // message, the conversation and who said each line, and what went wrong with a turn.
     end_session: "Terminar",
@@ -713,7 +715,7 @@ export default {
     restart: "Empezar otra sesión",
     start: "Empezar la sesión",
     check_failed: "No pudimos revisar tu sesión anterior; vuelve atrás y entra otra vez.",
-    // The session's title (A15), and the end screen's: its titles, and what it says while it asks why.
+    // The session's title (SE01), and the end screen's: its titles, and what it says while it asks why.
     started: "La sesión empezó.",
     ended: "La sesión terminó.",
     checking_title: "Un momento…",

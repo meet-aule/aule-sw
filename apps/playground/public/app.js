@@ -1,7 +1,7 @@
 // The playground page: lets the person check their microphone, on this device
 // only, and their camera (A05 Antes de empezar), asks the server for a room
-// token, joins the room, and shows what the tutor is doing (A15 La sesión
-// empezó, or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
+// token, joins the room, and shows what the tutor is doing (SE01 Empezamos: «La sesión
+// empezó.», or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
 // a drawing or the camera takes while it shows (D30, D31).
 
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.js";
@@ -402,6 +402,60 @@ function appleTouch() {
   return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
+/**
+ * The browser in a few words, for the server's log when a session starts:
+ * engine and version, system and version, and whether the page runs as a
+ * home-screen app. Nothing about the person; it tells why a voice stays silent
+ * on one device (2026-12-01, an iPad on iPadOS 15.8 used as a web app).
+ */
+function browserNote() {
+  const agent = navigator.userAgent;
+  const found = (pattern) => agent.match(pattern)?.[1]?.replace(/_/g, ".") ?? "";
+  const engine = /Firefox\//.test(agent)
+    ? `Firefox ${found(/Firefox\/([\d.]+)/)}`
+    : /Chrome\/|CriOS\//.test(agent)
+      ? `Chrome ${found(/(?:Chrome|CriOS)\/([\d.]+)/)}`
+      : `Safari ${found(/Version\/([\d.]+)/)}`;
+  const system = appleTouch() ? `iOS ${found(/OS (\d+[_\d]*) like Mac/) || (beforeIOS16() ? "15 or older" : "16+")}` : /Android/.test(agent) ? `Android ${found(/Android ([\d.]+)/)}` : /Windows/.test(agent) ? "Windows" : /Mac OS X/.test(agent) ? "macOS" : "other";
+  return `${engine}; ${system}; ${homeScreenApp() ? "app" : "tab"}`.replace(/[^\w .;:/-]/g, "").slice(0, 120);
+}
+
+// How long after the tutor's voice arrives the page says whether it plays.
+const VOICE_REPORT_MS = 8000;
+
+/**
+ * Tells the server's log, once, whether the tutor's voice is playing a few
+ * seconds after it arrived, with the browser (browserNote): «playing»,
+ * «paused» or the browser holding sound back. Nothing of what is heard.
+ */
+function reportVoice(element, reportedRoom) {
+  setTimeout(() => {
+    if (room !== reportedRoom) return;
+    const state = element.paused ? "paused" : "playing";
+    const playback = reportedRoom.canPlaybackAudio ? "allowed" : "blocked";
+    const note = `voice ${state}; playback ${playback}; ${browserNote()}`.slice(0, 120);
+    fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body: note }).catch(() => undefined);
+  }, VOICE_REPORT_MS);
+}
+
+/** Whether the page runs from a home-screen icon rather than a browser tab. */
+function homeScreenApp() {
+  return window.matchMedia?.("(display-mode: standalone)").matches === true || navigator.standalone === true;
+}
+
+/**
+ * Safari's engine before iOS 16. An iPad says it is a Mac, and from a home-screen
+ * icon Safari names no version, so the engine is asked instead: toSorted came with 16.
+ */
+function beforeIOS16() {
+  return !("toSorted" in Array.prototype);
+}
+
+/** An iPhone or an iPad on iOS 15 or earlier, opened from its home-screen icon: there the call's voice can stay silent. */
+function oldAppleApp() {
+  return appleTouch() && homeScreenApp() && beforeIOS16();
+}
+
 function followVoice(track) {
   forgetVoice();
   // On an iPhone or an iPad the voice of a call goes silent once Web Audio
@@ -509,7 +563,7 @@ function setTutorState(state = $("tutor").dataset.state) {
 // crossed when it is off, as on A05; one without an icon says it in words only.
 const TOGGLE_ICONS = { camera: "videocam" };
 
-/** An icon of Íconos · Aparato 190:995, in the colour of the control it is in. */
+/** An icon of Íconos · Aparato e-ink 410:742, in the colour of the control it is in. */
 function iconOf(name) {
   const icon = document.createElement("span");
   icon.className = "icon";
@@ -1658,7 +1712,7 @@ function tutorArrived() {
   if (room) showCamera();
 }
 
-// Aule did not arrive in time: its tile says so, the line under A15's title
+// Aule did not arrive in time: its tile says so, the line under SE01's title
 // says it is nobody's fault, and «Intentar otra vez» goes back to A05.
 function tutorMissing() {
   if (!room || tutorCame) return;
@@ -1677,7 +1731,7 @@ function tutorMissing() {
 }
 
 /**
- * The session's title and the lines under it: A15's «La sesión empezó.», or on
+ * The session's title and the lines under it: SE01's «La sesión empezó.», or on
  * a first run A16's «Hola, soy Aule», «Soy tu tutor. Soy una inteligencia
  * artificial.» and «Tu papá o mamá recibe un resumen de lo que hacemos.», all
  * in the student's language. While Aule does not arrive, «Aule no pudo llegar»
@@ -1693,7 +1747,7 @@ function showIntro() {
     writeWords($("session-title"), "intro_title");
     writeWords($("session-intro"), "intro_line");
   } else {
-    // A15's «La sesión empezó.», in the student's language too.
+    // SE01's «La sesión empezó.», in the student's language too.
     write($("session-title"), recoveryText("started"));
     write($("session-intro"), "", "es");
   }
@@ -1979,8 +2033,12 @@ async function join(session, signal, { resumed = false } = {}) {
     .on(RoomEvent.ParticipantDisconnected, inRoom((participant) => tutorDeparted(connectedRoom, participant)))
     .on(RoomEvent.TrackSubscribed, inRoom((track, _publication, participant) => {
       if (track.kind !== Track.Kind.Audio) return;
-      $("audio").append(track.attach());
-      if (participant?.kind === ParticipantKind.AGENT) followVoice(track);
+      const voice = track.attach();
+      $("audio").append(voice);
+      if (participant?.kind === ParticipantKind.AGENT) {
+        followVoice(track);
+        reportVoice(voice, connectedRoom);
+      }
     }))
     .on(RoomEvent.TrackUnsubscribed, inRoom((track, _publication, participant) => {
       track.detach().forEach((el) => el.remove());
@@ -2026,7 +2084,7 @@ async function join(session, signal, { resumed = false } = {}) {
   sessionId = session.session_id ?? null;
   startClock(session.expiresInSeconds, session.optionalSeconds);
   if (session.session_id && session.engine === true) followSteps(session.session_id, resumed);
-  // A15: «La sesión empezó.» (A16 on a first run), with the microphone as A05
+  // SE01: «La sesión empezó.» (A16 on a first run), with the microphone as A05
   // left it, at the session's own address (screenAddress).
   recoverable = null;
   go("session");
@@ -2303,6 +2361,11 @@ onShow("a05", () => {
   lobbyShown += 1;
   openLobby();
   offerRecovery();
+  // Before the session starts: on an old iPhone or iPad used from its icon, Safari is the way to hear Aule.
+  if (oldAppleApp()) {
+    const language = sessionLanguage();
+    showMessage(words("old_ios_app", language), "info", language);
+  }
 });
 onHide("a05", (next) => {
   lobbyShown += 1;
@@ -2591,7 +2654,7 @@ function joinFailed(text, language) {
   if (language) showMessage(text, "error", language);
 }
 
-// --- The end screen (web-only, after A15) ------------------------------------------------
+// --- The end screen (SE12 Terminamos por hoy, adapted) -----------------------------------------
 
 // What the end screen shows; null until a session of this page has ended.
 let ended = null;
@@ -2672,7 +2735,8 @@ function sessionWords() {
 
 // The browser knows at once when the device has no network; LiveKit notices only
 // seconds later. The session waits as it does while reconnecting, says why, and
-// carries on when the network is back, if the room never noticed it had gone.
+// carries on when the network is back, if the room never noticed it had gone
+// (SE20 · Aviso en la sesión 1183:1847).
 window.addEventListener("offline", () => {
   if (!room || connectionLost) return;
   showConnection(true);
@@ -2758,9 +2822,9 @@ $("sound-test").addEventListener("click", () => {
 });
 
 // «Empezar la sesión», and in A05's web-only state «Empezar otra sesión»,
-// which closes the open session first. An A05 reached past A04 (a session a
+// which closes the open session first. An A05 reached past SE00 (a session a
 // reload left open, or one that closed since) has not asked what a new
-// session is for: A04 asks it, in A05's place, before any session is asked for.
+// session is for: SE00 asks it, in A05's place, before any session is asked for.
 async function startSession(signal) {
   $("transcript").replaceChildren();
   following = true;
@@ -2792,7 +2856,7 @@ async function startSession(signal) {
   try {
     const response = await fetch("api/session", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Aule-Browser": browserNote() },
       body: JSON.stringify(sessionRequest()),
     });
     const body = await response.json();

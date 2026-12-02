@@ -860,6 +860,25 @@ export function createPlayground(
         if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
         return engine(path, request, response);
       }
+      if (path === "/api/session/report" && request.method === "POST") {
+        // Whether the tutor's voice plays, and in which browser (app.js reportVoice):
+        // plain words checked before they are logged, and nothing else kept.
+        let note = "";
+        for await (const chunk of request) {
+          note += chunk;
+          if (note.length > 200) break;
+        }
+        if (/^[\w .;:/-]{1,120}$/.test(note)) console.log(`session report: ${note}`);
+        response.writeHead(204, headers);
+        return response.end();
+      }
+      if (path === "/api/session" && request.method === "POST") {
+        // The browser a session starts in, as the page sums it up (app.js
+        // browserNote): engine, system, versions and home-screen app or tab.
+        // Nothing about the person; it tells why a voice stays silent somewhere.
+        const browser = request.headers["x-aule-browser"];
+        if (typeof browser === "string" && /^[\w .;:/-]{1,120}$/.test(browser)) console.log(`session from: ${browser}`);
+      }
       if (path === "/api/session" || path === "/api/supervisor") {
         if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
         // Signed in, a session is for one of the family's students; the access

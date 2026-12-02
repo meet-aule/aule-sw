@@ -26,7 +26,7 @@ test("every screen in the page names its Figma frame, or says it is web-only and
     const comment = commented.get(id);
     assert.ok(comment, `${id} has a <!-- Figma: … --> comment right before it`);
     assert.match(comment, /\d+:\d+/, `${id} names a node`);
-    assert.ok(/\b[CPA]\d{2}\b/.test(comment) || /web-only/.test(comment), `${id}: ${comment}`);
+    assert.ok(/\b(?:SE|[SLOPA])\d{2}\b/.test(comment) || /web-only/.test(comment), `${id}: ${comment}`);
   }
 });
 
@@ -42,14 +42,24 @@ test("the page's screens and steps.js's table are the same, with the same nodes 
   }
 });
 
-// Every Vigente screen of v8: the parent's on 160:1345, the student's on 190:717.
+// The pages in force since 30 Nov: Setup, Login, Onboarding, Sesión, the components and the flows.
+const PAGES = ["440:772", "440:773", "974:1016", "974:816", "439:2876", "440:771"];
+const range = (prefix, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${prefix}${String(from + i).padStart(2, "0")}`);
+// Every screen code on those pages.
 const CODES = [
-  "C00",
-  "C01",
-  ...Array.from({ length: 15 }, (_, i) => `P${String(i + 1).padStart(2, "0")}`),
-  ...Array.from({ length: 15 }, (_, i) => `A${String(i + 1).padStart(2, "0")}`),
+  ...range("S", 1, 6),
+  ...range("S", 10, 22),
+  ...range("L", 1, 4),
+  ...range("O", 1, 6),
+  ...range("O", 12, 18),
+  ...range("SE", 0, 5),
+  "SE07",
+  ...range("SE", 10, 13),
+  "SE20",
+  "SE21",
+  "SE23",
 ];
-// The v8 components the page draws, with their variants.
+// The components the page draws, with their variants, on «Componentes · Aule» 439:2876.
 const COMPONENTS = {
   "Encabezado/Base": ["160:1348", "160:1349", "160:1352"],
   "Barra de progreso/Base": ["160:1415", "160:1416"],
@@ -67,25 +77,29 @@ const COMPONENTS = {
   "Botón/Negro": ["190:834", "190:835", "190:838"],
   "Botón/Micrófono": ["193:709", "193:705", "193:708"],
   "Botón/Compacto": ["191:1396"],
-  "Campo/Línea · Aparato": ["191:1333"],
-  "Íconos · Aparato": ["190:995"],
+  "Botón/Compacto · Con ícono": ["1183:161"],
+  "Panel/Qué guardamos": ["1184:160"],
+  "Campo/Línea · Aparato": ["410:1394"],
+  "Enlace/Base · Aparato": ["410:1375"],
+  "Íconos · Aparato": ["410:742"],
 };
 const ICONS = {
-  check: "191:1398",
-  mic: "191:1401",
-  mic_off: "191:1404",
-  videocam: "191:1407",
-  videocam_off: "191:1410",
-  task_alt: "191:1413",
-  assignment: "191:1415",
-  school: "191:1418",
-  help_outline: "191:1421",
+  check: "410:1459",
+  mic: "410:1462",
+  mic_off: "410:1465",
+  videocam: "410:1468",
+  videocam_off: "410:1471",
+  task_alt: "410:1474",
+  assignment: "410:1476",
+  school: "410:1479",
+  help_outline: "410:1482",
+  image: "1183:160",
 };
 const VARIABLES = ["3:4", "3:5", "3:6", "3:7", "3:8", "3:9", "162:427", "162:430", "90:698", "90:699"];
 
 test("FIGMA.md names the file, every Vigente screen, every component, token and icon", () => {
   assert.ok(map.includes(FIGMA_FILE));
-  for (const page of ["160:1345", "190:717"]) assert.ok(map.includes(page), page);
+  for (const page of PAGES) assert.ok(map.includes(page), page);
   for (const code of CODES) assert.match(map, new RegExp(`\\b${code}\\b`), code);
   for (const [name, ids] of Object.entries(COMPONENTS)) {
     assert.ok(map.includes(name), name);
