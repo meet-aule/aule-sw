@@ -485,6 +485,25 @@ function silentEnd(leaving) {
   return `silent end; tutor ${tutor}; voice ${subscribed}/${voices.length}; ${leaving.state}; playback ${playback}; sounds ${sounds?.state ?? "none"}`;
 }
 
+/**
+ * The element a voice plays in. Where LiveKit cannot attach it (2026-12-02: on
+ * the iPad on iOS 15.8 the tutor's voice never sounded and nothing reached the
+ * log, as if what ran after attach() never did), a plain <audio> plays the
+ * track itself, and the log says why.
+ */
+function attachVoice(track) {
+  try {
+    return track.attach();
+  } catch (error) {
+    report(`voice attach failed ${error?.name ?? "Error"}`);
+    const voice = document.createElement("audio");
+    voice.autoplay = true;
+    voice.srcObject = new MediaStream([track.mediaStreamTrack]);
+    voice.play().catch(() => undefined);
+    return voice;
+  }
+}
+
 // What went wrong in the page while a session shows, by the error's kind only.
 window.addEventListener("error", (event) => {
   if (room) report(`page error ${event.error?.name ?? "Error"}`);
@@ -2123,11 +2142,15 @@ async function join(session, signal, { resumed = false } = {}) {
     .on(RoomEvent.ParticipantDisconnected, inRoom((participant) => tutorDeparted(connectedRoom, participant)))
     .on(RoomEvent.TrackSubscribed, inRoom((track, _publication, participant) => {
       if (track.kind !== Track.Kind.Audio) return;
-      const voice = track.attach();
-      $("audio").append(voice);
-      if (participant?.kind === ParticipantKind.AGENT) {
+      const tutor = participant?.kind === ParticipantKind.AGENT;
+      // Said before anything that could fail: the log knows the voice came.
+      if (tutor) {
         tutorVoiceCame = true;
         report("tutor voice received");
+      }
+      const voice = attachVoice(track);
+      $("audio").append(voice);
+      if (tutor) {
         followVoice(track);
         reportVoice(voice, connectedRoom);
       }

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { functionSource, pageScript } from "./support/page-code.mjs";
+import { functionSource, functionsSource, pageScript } from "./support/page-code.mjs";
 
 const app = await pageScript("app.js");
 const JOIN = functionSource(app, "join");
@@ -74,6 +74,7 @@ function page({ apple = false, team = false } = {}) {
     soundRight: record("soundRight"),
     hearRightAnswers: (...args) => calls.push(["hearRightAnswers", ...args]),
     syncMicrophone: async () => undefined,
+    attachVoice: (voice) => voice.attach(),
   };
   for (const name of [
     "sessionWords", "setToggle", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard",
@@ -174,4 +175,34 @@ test("«Modo tinta» is offered to Aule's team only, and every session starts wi
     assert.equal(state.inkMode, false);
     assert.equal(named("showInk").length, 0);
   }
+});
+
+// Regression: 2026-12-02, an iPad on iOS 15.8 joined, its tutor spoke, and the page neither sounded nor reported the voice.
+test("the tutor's voice is reported before it is attached, and one LiveKit cannot attach still plays, with why", async () => {
+  const { state, rooms, join } = page();
+  await join({ session_id: "s1" }, new AbortController().signal);
+  const [room] = rooms;
+  const order = [];
+  state.report = (note) => order.push(`report ${note}`);
+  state.attachVoice = (voice) => {
+    order.push("attach");
+    return voice.attach();
+  };
+  room.handlers.TrackSubscribed(track("audio"), {}, { kind: AGENT });
+  assert.deepEqual(order, ["report tutor voice received", "attach"]);
+
+  const sent = [];
+  const played = [];
+  const element = { play: async () => played.push(true) };
+  const attachVoice = runInNewContext(`${functionsSource(app, ["attachVoice"])}\nattachVoice`, {
+    report: (note) => sent.push(note),
+    document: { createElement: (name) => (assert.equal(name, "audio"), element) },
+    MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
+  });
+  const refused = { mediaStreamTrack: "the voice", attach: () => { throw new TypeError("no"); } };
+  assert.equal(attachVoice(refused), element);
+  assert.deepEqual(element.srcObject.tracks, ["the voice"]);
+  assert.equal(element.autoplay, true);
+  assert.deepEqual(played, [true]);
+  assert.deepEqual(sent, ["voice attach failed TypeError"]);
 });
