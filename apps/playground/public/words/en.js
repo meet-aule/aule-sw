@@ -586,6 +586,9 @@ export default {
     // The device lost its network in a session (the browser's «offline»).
     offline: "No internet: check the Wi-Fi or mobile data, Aule is waiting.",
     end_session: "End",
+    // SE13: «Terminar» asks first.
+    end_confirm: "Shall we stop for today?",
+    end_keep: "Keep going",
     clock_label: "Session clock",
     type_label: "Message for Aule",
     type_placeholder: "Write to Aule…",

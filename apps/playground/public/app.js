@@ -2951,7 +2951,19 @@ $("type").addEventListener("submit", async (event) => {
   await sendTyped(text, "you_typed");
 });
 
-$("end").addEventListener("click", () => finishSession());
+// SE13 ¿Terminamos por hoy?: «Terminar» asks first, «Seguir» goes back to the session.
+$("end").addEventListener("click", () => {
+  if (!room) return finishSession();
+  writeWords($("end-confirm-title"), "end_confirm");
+  writeWords($("end-keep"), "end_keep");
+  writeWords($("end-yes"), "end_session");
+  $("end-confirm").showModal();
+});
+$("end-keep").addEventListener("click", () => $("end-confirm").close());
+$("end-yes").addEventListener("click", () => {
+  $("end-confirm").close();
+  finishSession();
+});
 
 // «Intentar otra vez» when Aule did not arrive: this attempt is closed with the
 // platform, without the goodbye, and A05 shows again with the same purpose. It

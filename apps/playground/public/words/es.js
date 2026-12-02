@@ -651,6 +651,9 @@ export default {
     // The session's own words around the stage: «Terminar», the clock's name, the typed
     // message, the conversation and who said each line, and what went wrong with a turn.
     end_session: "Terminar",
+    // SE13: «Terminar» asks first.
+    end_confirm: "¿Terminamos por hoy?",
+    end_keep: "Seguir",
     clock_label: "Reloj de la sesión",
     type_label: "Mensaje para Aule",
     type_placeholder: "Escríbele a Aule…",

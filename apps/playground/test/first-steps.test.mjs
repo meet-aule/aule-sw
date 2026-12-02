@@ -135,6 +135,9 @@ const SPEC_KEYS = [
   "offline",
   // And the session's own words around the stage, in the student's language like the rest.
   "end_session",
+  // SE13 ¿Terminamos por hoy? (Vigente · Sesión · v3): «Terminar» asks first.
+  "end_confirm",
+  "end_keep",
   "clock_label",
   "type_label",
   "type_placeholder",

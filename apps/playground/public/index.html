@@ -927,6 +927,14 @@
           <!-- Figma: Botón/Compacto 191:1396, 44 px in the bar -->
           <button type="button" class="compact session-end" id="end">Terminar</button>
         </div>
+        <!-- Figma: SE13 ¿Terminamos por hoy? (Vigente · Sesión · v3): «Terminar» asks before it ends the session. -->
+        <dialog id="end-confirm" class="end-confirm" aria-labelledby="end-confirm-title">
+          <p class="end-confirm-title" id="end-confirm-title">¿Terminamos por hoy?</p>
+          <div class="end-confirm-actions">
+            <button type="button" class="ink-link" id="end-keep">Seguir</button>
+            <button type="button" class="ink-button" id="end-yes">Terminar</button>
+          </div>
+        </dialog>
       </section>
 
       <!-- Figma: web-only, after A15 La sesión empieza (190:1069): how the session ended, or that its connection was cut while it can still go on; built from A15's title, Botón/Negro 190:834 and the device's link 195:513. The words are session-messages.js's, in the session's language. -->
