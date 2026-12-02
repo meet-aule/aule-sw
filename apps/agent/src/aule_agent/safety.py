@@ -20,9 +20,11 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, Literal
 
+from livekit import rtc
 from livekit.agents import llm
 
 from .config import MODERATION_KEY, PHYSICAL_SAFETY_KEY, Settings
+from .homework import jpeg
 from .moderation import (
     Action,
     Decision,
@@ -30,6 +32,7 @@ from .moderation import (
     Moderator,
     Probe,
     classify_heard,
+    classify_seen,
     classify_spoken,
 )
 from .observability import Observability
@@ -463,6 +466,23 @@ class Gates:
                 return Decision(Action.ALLOW)
         if not decision.allowed:
             self._flag("moderation_output", decision.action.value, moderation_categories(finding))
+        return decision
+
+    async def seen(self, frame: rtc.VideoFrame) -> Decision:
+        """Judges an image a student showed (the camera, a photo they chose),
+        before the model or the homework reader gets it. The one door every
+        image goes through: one the check flags, or could not check, is never
+        used (``classify_seen``). Flagged as input, since it is the child's."""
+        if self._moderation is None:
+            return Decision(Action.ALLOW)
+        try:
+            # The JPEG the homework reader sends, no larger than it and never enlarged.
+            finding = await self._moderation.check_image(jpeg(frame))
+        except Exception as error:
+            return self._broken("moderation_input", error)
+        decision = classify_seen(finding)
+        if not decision.allowed:
+            self._flag("moderation_input", decision.action.value, moderation_categories(finding))
         return decision
 
     def _broken(self, gate: str, error: BaseException) -> Decision:

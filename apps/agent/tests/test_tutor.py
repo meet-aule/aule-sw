@@ -132,6 +132,10 @@ class ScriptedGates:
         self.spoken_texts.append(text)
         return self.decisions.pop(0)
 
+    async def seen(self, frame):
+        # Images are judged by their own tests; here every one passes.
+        return Decision(Action.ALLOW)
+
 
 class Session:
     """Records what the tutor says outside the model, as the voice would."""

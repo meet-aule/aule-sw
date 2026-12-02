@@ -147,6 +147,10 @@ class Gates:
     def __init__(self) -> None:
         self.spoken_texts: list[str] = []
 
+    async def seen(self, frame):
+        # Every image passes here; the image gate has tests of its own.
+        return Decision(Action.ALLOW)
+
     async def spoken(self, text: str) -> Decision:
         self.spoken_texts.append(text)
         return ALLOW

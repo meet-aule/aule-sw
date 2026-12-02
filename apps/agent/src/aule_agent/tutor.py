@@ -2454,6 +2454,17 @@ class Tutor(Agent):
         frame = photo if photo is not None else await self._camera.fresh(FRESH_FRAME_SECONDS)
         if frame is None:
             return False
+        # Every image the student shows goes through the gate first; one it
+        # sets aside is answered with a fixed line and never seen by the model.
+        seen = await self._gates.seen(frame)
+        if not seen.allowed:
+            await self._interrupt(wait=UNCUT_WAIT_SECONDS)
+            self.session.say(
+                reply(seen.reply or "homework_unreachable", self._language),
+                add_to_chat_ctx=False,
+                allow_interruptions=False,
+            )
+            return True
         homework = self._homework_wanted()
         if homework is None:
             self._shown = frame
@@ -2868,7 +2879,14 @@ class Tutor(Agent):
         if self._given_up:
             # The session is closing: the model is not asked again.
             return
+        # A shown frame passed the gate in show_work. The camera's own frame,
+        # taken because the student's words show something, passes it here; one
+        # it sets aside is left out, and the model answers the words alone. No
+        # reference to either is kept for this: nothing holds a photo once read.
+        shown = self._shown is not None
         frame = None if early is not None else self._frame_for(chat_ctx)
+        if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
+            frame = None
         try:
             while True:
                 if early is not None:

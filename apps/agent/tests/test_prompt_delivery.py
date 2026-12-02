@@ -25,6 +25,10 @@ class Gates:
     async def heard(self, context: object, message: object) -> Decision:
         return Decision(Action.ALLOW)
 
+    async def seen(self, frame):
+        # Every image passes here; the image gate has tests of its own.
+        return Decision(Action.ALLOW)
+
     async def spoken(self, text: str) -> Decision:
         return Decision(Action.ALLOW)
 
