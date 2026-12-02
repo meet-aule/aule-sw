@@ -697,6 +697,15 @@ async def test_invalid_code_can_be_corrected_in_the_same_turn_before_the_one_dra
         ("¿Qué opciones hay en la pizarra?", False),
         ("Explica las alternativas sin usar la pizarra.", False),
         ("La pizarra está lista. Escribe un programa.", False),
+        # Regression: a shape asked for in so many words, with no word for the board (2026-12-02).
+        ("dibújame un triángulo rectángulo con lados de 3, 4 y 5", True),
+        ("Dibuja un cuadrado de lado 4.", True),
+        ("¿Me dibujas un triángulo equilátero?", True),
+        ("Draw me a right triangle.", True),
+        ("No me dibujes el triángulo, solo explícalo.", False),
+        ("Don't draw the triangle.", False),
+        ("¿Cuántos lados tiene un triángulo?", False),
+        ("Dibujé un triángulo en mi cuaderno.", False),
     ],
 )
 def test_only_direct_supported_board_requests_select_the_drawing_tool(words, requested):

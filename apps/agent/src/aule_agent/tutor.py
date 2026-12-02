@@ -1579,11 +1579,11 @@ class Tutor(Agent):
         turn.passed = True
         if turn.view and turn.view.perimeter:
             turn.written_rectangle = board.written_rectangle(words)
+        # A drawing asked for is drawn even with an exercise open, which stays
+        # open in the checker for the tutor to come back to (2026-12-02: «Te dibujo
+        # ese triángulo ahora mismo», then the next multiplication and no triangle).
         turn.request_display = bool(
-            turn.view
-            and turn.board_help == "explain"
-            and (self._checker is None or self._checker.exercise is None)
-            and board.requests_display(words)
+            turn.view and turn.board_help == "explain" and board.requests_display(words)
         )
         if turn.view and turn.board_help != "off":
             turn.board_reply = turn.view.reference_reply(
