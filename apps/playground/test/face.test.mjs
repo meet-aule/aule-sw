@@ -112,7 +112,7 @@ test("the check, session, farewell and entry faces share the cuy and its pixel r
 
 test("the mouth moves while Aule's voice sounds, and what is heard stays a level", () => {
   // Only the tutor's voice is followed, and it is let go when the track or the session ends.
-  assert.match(app, /if \(participant\?\.kind === ParticipantKind\.AGENT\) followVoice\(track\);/);
+  assert.match(app, /if \(participant\?\.kind === ParticipantKind\.AGENT\) \{\s*followVoice\(track\);\s*reportVoice\(voice, connectedRoom\);/);
   assert.match(app, /if \(track\.kind === Track\.Kind\.Audio && participant\?\.kind === ParticipantKind\.AGENT\) forgetVoice\(\);/);
   assert.match(app, /leaving\.disconnect\(\);\s*forgetVoice\(\);/);
   // In a pause of the answer the face rests. Until the voice has been heard once, and where it cannot be
