@@ -1,7 +1,7 @@
 // The fixed words for how a session ends, for one a reload left open and for
 // one whose tutor did not arrive, in the session's language. They show on the
 // student's screens, in web-only states the Figma does not draw (FIGMA.md): the
-// end screen after A15, A05's «¿Seguimos donde nos quedamos?» and the session
+// end screen after SE01, A05's «¿Seguimos donde nos quedamos?» and the session
 // waiting for Aule. So they speak as the device does and as the tutor's own
 // lines (apps/agent replies.py) do: to the student, one short sentence each
 // (D33), warm, and without an exclamation mark. They never carry a provider's

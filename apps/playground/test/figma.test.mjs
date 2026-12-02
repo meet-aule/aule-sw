@@ -26,7 +26,7 @@ test("every screen in the page names its Figma frame, or says it is web-only and
     const comment = commented.get(id);
     assert.ok(comment, `${id} has a <!-- Figma: … --> comment right before it`);
     assert.match(comment, /\d+:\d+/, `${id} names a node`);
-    assert.ok(/\b[CPA]\d{2}\b/.test(comment) || /web-only/.test(comment), `${id}: ${comment}`);
+    assert.ok(/\b(?:SE|[SLOPA])\d{2}\b/.test(comment) || /web-only/.test(comment), `${id}: ${comment}`);
   }
 });
 
@@ -42,12 +42,22 @@ test("the page's screens and steps.js's table are the same, with the same nodes 
   }
 });
 
-// Every Vigente screen of v8: the parent's on 160:1345, the student's on 190:717.
+// The pages in force since 30 Nov: Setup, Login, Onboarding, Sesión, the components and the flows.
+const PAGES = ["440:772", "440:773", "974:1016", "974:816", "439:2876", "440:771"];
+const range = (prefix, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${prefix}${String(from + i).padStart(2, "0")}`);
+// Every screen code on those pages.
 const CODES = [
-  "C00",
-  "C01",
-  ...Array.from({ length: 15 }, (_, i) => `P${String(i + 1).padStart(2, "0")}`),
-  ...Array.from({ length: 15 }, (_, i) => `A${String(i + 1).padStart(2, "0")}`),
+  ...range("S", 1, 6),
+  ...range("S", 10, 22),
+  ...range("L", 1, 4),
+  ...range("O", 1, 6),
+  ...range("O", 12, 18),
+  ...range("SE", 0, 5),
+  "SE07",
+  ...range("SE", 10, 13),
+  "SE20",
+  "SE21",
+  "SE23",
 ];
 // The v8 components the page draws, with their variants.
 const COMPONENTS = {
@@ -85,7 +95,7 @@ const VARIABLES = ["3:4", "3:5", "3:6", "3:7", "3:8", "3:9", "162:427", "162:430
 
 test("FIGMA.md names the file, every Vigente screen, every component, token and icon", () => {
   assert.ok(map.includes(FIGMA_FILE));
-  for (const page of ["160:1345", "190:717"]) assert.ok(map.includes(page), page);
+  for (const page of PAGES) assert.ok(map.includes(page), page);
   for (const code of CODES) assert.match(map, new RegExp(`\\b${code}\\b`), code);
   for (const [name, ids] of Object.entries(COMPONENTS)) {
     assert.ok(map.includes(name), name);

@@ -1302,7 +1302,7 @@ test("each new state of the first steps names where it comes from in the Figma, 
   assert.match(a05, /web-only state of A05 \(190:899\): the check/);
   assert.match(a05, /web-only state of A05: the sound test, a device link \(195:513\)/);
   const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
-  assert.match(session, /A16 Hola, soy Aule 477:190 \(Vigente · Onboarding · v1\), first run/);
+  assert.match(session, /A16 Hola, soy Aule \(477:190, removed on 30 Nov; no Vigente counterpart\), first run/);
   assert.match(session, /web-only state of the session: Aule did not arrive/);
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the stage/);

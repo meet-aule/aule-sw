@@ -1,4 +1,4 @@
-// The screens of the Figma «Login-Aule» v8 that the page follows, and the
+// The screens of the Figma «Login-Aule» (its Vigente pages) that the page follows, and the
 // rules for moving between them. Pure data and functions: nothing here touches
 // the page, so the tests import it as it is. FIGMA.md maps it all to the file.
 
@@ -25,38 +25,40 @@ export const SEGMENTS = [
  * - code, name: the Figma frame it follows ("" for a screen the Figma does not draw);
  * - nodes: the ids its <!-- Figma: … --> comment names (frames, or the components a
  *   web-only screen is built from);
- * - surface: "paper" (the parent's, page 160:1345) or "ink" (the device's, page 190:717);
+ * - surface: "paper" (the parent's: Setup 440:772, Login 440:773, Onboarding 974:1016) or "ink"
+ *   (the device's: Sesión 974:816);
  * - auth: "out" signed out only, "in" signed in only;
  * - progress: [part, step] in SEGMENTS, or null for the plain line;
- * - plainComingBack: the plain line when reached from P13 (a returning parent is not onboarding);
+ * - plainComingBack: the plain line when reached from L01 (a returning parent is not onboarding);
  * - back: where «← Atrás» goes when nothing came before it in this visit;
  * - needs: what the page must hold for the screen to make sense (see screens.js).
  */
 export const SCREENS = {
   // One entry for every family, with email and providers together (D42).
-  p01: { code: "P01", name: "Entra a Aule", nodes: ["160:1636", "160:1455", "160:1624", "160:1755"], surface: "paper", auth: "out", progress: null, back: null },
-  p03: { code: "P03", name: "Código", nodes: ["160:1604", "160:1768"], surface: "paper", auth: "out", progress: null, back: "p01", needs: "email" },
-  p04: { code: "P04", name: "Tu autorización", nodes: ["160:1592", "160:1442", "160:1994"], surface: "paper", auth: "in", progress: [1, 1], back: "home" },
+  p01: { code: "S10", name: "Crea tu cuenta · Entra a tu cuenta", nodes: ["160:1636", "160:1455", "160:1624", "160:1755", "160:1674", "160:1920", "454:520", "454:553"], surface: "paper", auth: "out", progress: null, back: null },
+  p03: { code: "S12", name: "Escribe el código", nodes: ["160:1604", "160:1768", "454:531", "454:565"], surface: "paper", auth: "out", progress: null, back: "p01", needs: "email" },
+  p04: { code: "S13", name: "Tu autorización", nodes: ["160:1592", "160:1442", "160:1994", "463:553"], surface: "paper", auth: "in", progress: [1, 1], back: "home" },
   // The interview, offered on the home after the first session, for a child the family has (D34);
-  // the grade first, the one answer the next session uses.
+  // the grade first, the one answer the next session uses. P05 and P06 have no Vigente counterpart since
+  // 30 Nov and cite their archived frames; P07's is O02.
   p05: { code: "P05", name: "Conozcamos a tu hijo", nodes: ["160:1581", "160:1789"], surface: "paper", auth: "in", progress: null, back: "home", needs: "interview" },
   "p06-grade": { code: "", name: "Entrevista · grado", nodes: ["161:2101", "160:1374"], surface: "paper", auth: "in", progress: null, back: "p05", needs: "interview" },
   p06: { code: "P06", name: "Entrevista · expectativas", nodes: ["160:1568", "160:1801"], surface: "paper", auth: "in", progress: null, back: "p06-grade", needs: "interview" },
-  p07: { code: "P07", name: "Entrevista · gustos", nodes: ["160:1547", "160:1815"], surface: "paper", auth: "in", progress: null, back: "p06", needs: "interview" },
-  // The name, an optional grade, and the first session: P12's «Empezar su primera sesión» is folded in (D34).
-  "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["160:1493", "160:1877", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
-  p14: { code: "P14", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
+  p07: { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: null, back: "p06", needs: "interview" },
+  // The name, an optional grade, and the first session, in the place of the device's S18 and after S16 (D34).
+  "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["617:988", "160:1469", "160:1909", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
+  p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
   p15: { code: "P15", name: "Escríbenos", nodes: ["160:1701", "160:1962"], surface: "paper", auth: "out", progress: null, back: "p14" },
   home: { code: "", name: "Tus alumnos", nodes: ["161:2101", "161:2110", "161:2104", "161:2096"], surface: "paper", auth: "in", progress: null, back: null },
   summaries: { code: "", name: "Resúmenes", nodes: ["161:2101", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "summaries" },
   editor: { code: "", name: "Configurar", nodes: ["161:2101", "160:1355", "160:1374", "160:1397", "160:1392", "161:2104"], surface: "paper", auth: "in", progress: null, back: "home", needs: "editing" },
   // The hand-off from p10-name's «Empezar su primera sesión»: the parent's browser becomes the child's screen.
   a02: { code: "A02", name: "¿Eres tú?", nodes: ["410:629"], surface: "ink", auth: "in", progress: null, back: "home", needs: "handoff" },
-  a04: { code: "A04", name: "¿Qué hacemos hoy?", nodes: ["190:891"], surface: "ink", auth: "in", progress: null, back: "home", needs: "student" },
-  "a04-details": { code: "", name: "Detalles", nodes: ["190:891", "191:1333", "160:1392"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "objective" },
+  a04: { code: "SE00", name: "¿Qué hacemos hoy?", nodes: ["974:818"], surface: "ink", auth: "in", progress: null, back: "home", needs: "student" },
+  "a04-details": { code: "", name: "Detalles", nodes: ["974:818", "191:1333", "160:1392"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "objective" },
   a05: { code: "A05", name: "Antes de empezar", nodes: ["190:899", "190:1005"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "student" },
-  session: { code: "A15", name: "La sesión empieza", nodes: ["190:1069", "194:509"], surface: "ink", auth: "in", progress: null, back: "home", needs: "session" },
-  "session-end": { code: "", name: "La sesión terminó", nodes: ["190:1069", "190:834", "195:513"], surface: "ink", auth: "in", progress: null, back: "home", needs: "ended" },
+  session: { code: "SE01", name: "Empezamos", nodes: ["974:834", "974:842", "974:846", "974:850"], surface: "ink", auth: "in", progress: null, back: "home", needs: "session" },
+  "session-end": { code: "SE12", name: "Terminamos por hoy", nodes: ["974:898", "190:834", "195:513"], surface: "ink", auth: "in", progress: null, back: "home", needs: "ended" },
 };
 
 /**
@@ -80,7 +82,7 @@ export function progressAt(id, flow = "new") {
 export const REVIEW = { kind: "exam_review", key: "kind_exam_review", icon: "check" };
 
 /**
- * What a student can say a session is for (A04 · Aparato 190:891), with the
+ * What a student can say a session is for (SE00 · Aparato 974:818), with the
  * Figma's icons. `key` names its words in first-steps.js, in the student's language.
  */
 export const KINDS = [
@@ -127,13 +129,13 @@ export function defaultSubject(wanted, kept) {
   return choices.includes(OWN_SUBJECT) ? OWN_SUBJECT : (choices[0] ?? "other");
 }
 
-/** P07's options (Entrevista · gustos 160:1547), as the Figma writes them. */
+/** P07's options (Entrevista · gustos 160:1547, archived), as the Figma wrote them; O02 974:1259 now has four. */
 export const LIKES = ["Deportes", "Videojuegos", "Animales y naturaleza", "Espacio y ciencia", "Música y arte", "Libros e historias"];
 const MAX_INTERESTS = 10;
 const MAX_INTEREST_CHARS = 40;
 
 /**
- * What a child likes, from P07: the options picked and what was typed, split
+ * What a child likes, from P07 (O02): the options picked and what was typed, split
  * at commas and semicolons, in lower case, without repeats. At most ten, each
  * up to 40 characters; past that, the reason why not.
  */
@@ -157,7 +159,7 @@ export function codeDigits(text) {
   return String(text).replace(/\D/g, "").slice(0, 6);
 }
 
-/** What P13 says first: a welcome back only for a browser that signed in before (Nota · P13 · Saludo). */
+/** What L01 says first: a welcome back only for a browser that signed in before (Nota · L01 · Móvil · Saludo). */
 export function greeting(returning) {
   return returning ? "¡Qué bueno que estés de vuelta!" : "Te damos la bienvenida";
 }

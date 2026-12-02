@@ -227,7 +227,7 @@ addEventListener("popstate", (event) => {
   const direction = state && n < shownN ? "back" : "forward";
   // Going back, a step that no longer makes sense (a profile already saved, a
   // session already over) is passed by, as if it were not there; the floor's
-  // own entry too (P12 once its child is saved and the home has shown).
+  // own entry too (the name, p10-name, once its child is saved and the home has shown).
   if (state && n >= floor && direction === "back" && !allowed(state.screen)) {
     history.back();
     return;

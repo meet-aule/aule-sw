@@ -1,7 +1,10 @@
-/* The page follows the Figma «Login-Aule» v8 (file yOAIYJNl5nZ7NgWtESN0Fo):
-   the parent's screens on paper and ink (page 160:1345), the student's in the
-   device's pure black on white (page 190:717). Each component block names its
-   Figma component and ids; FIGMA.md has the whole map. */
+/* The page follows the Figma «Login-Aule» (file yOAIYJNl5nZ7NgWtESN0Fo): its
+   screens on the Vigente pages (Setup 440:772, Login 440:773, Onboarding 974:1016,
+   Sesión 974:816), the parent's on paper and ink, the student's in the device's
+   pure black on white. The components keep their v8 ids (pages 160:1345 and
+   190:717, now archived); the parent's have the same ids in «Componentes · Aule».
+   The look is the page's own, ink and paper, not the Figma's (FIGMA.md §1). Each
+   component block names its Figma component and ids; FIGMA.md has the whole map. */
 
 /* ---- Fonts: our own files, nothing fetched from anywhere else ---------- */
 
@@ -409,7 +412,7 @@ h3[tabindex="-1"]:focus {
   padding: 8px 12px;
 }
 
-/* P03's two links: their 44 px targets touch, with no gap between them. */
+/* S12's two links: their 44 px targets touch, with no gap between them. */
 .links {
   display: flex;
   flex-direction: column;
@@ -436,7 +439,7 @@ h3[tabindex="-1"]:focus {
   font-size: 13px;
 }
 
-/* P14: where the code went. An address has no spaces: a long one breaks where the line ends. */
+/* L04: where the code went. An address has no spaces: a long one breaks where the line ends. */
 .sent-to {
   font: 500 15px/22px var(--sans);
   color: var(--ink);
@@ -499,7 +502,7 @@ h3[tabindex="-1"]:focus {
   cursor: default;
 }
 
-/* The small link of P14. */
+/* The small link of L04. */
 .link-small {
   padding-block: 14px;
   font-size: 13px;
@@ -870,7 +873,7 @@ h3[tabindex="-1"]:focus {
   opacity: 0.55;
 }
 
-/* P04's «Qué guardamos»: the two choices and what is never kept. Open from the
+/* S13's «Qué guardamos»: the two choices and what is never kept. Open from the
    start, and tight enough that «Autorizo» stays on a 390×844 phone's screen. */
 .keep-panel {
   display: grid;
@@ -887,7 +890,7 @@ h3[tabindex="-1"]:focus {
   margin-block: -8px;
 }
 
-/* ---- The sign-in: P01 and its code step P03, in two columns (web-only, D45) -- */
+/* ---- The sign-in: S10 and its code step S12, in two columns (web-only, D45) -- */
 
 /* The entry's own tones, over the page's tokens: here on paper, the ones that
    have no token of the Figma's. */
@@ -1030,7 +1033,7 @@ html[data-screen="p03"] main {
   letter-spacing: -0.01em;
 }
 
-/* P03's line carries the address the code went to, which has no spaces: a long one breaks
+/* S12's line carries the address the code went to, which has no spaces: a long one breaks
    where the line ends instead of widening the page past a phone's edge. */
 .entry .question-help {
   font: 400 19px/1.4 var(--serif);
@@ -1217,7 +1220,7 @@ html[data-screen="p03"] main {
   text-align: center;
 }
 
-/* The entry combines P01 and P02 (D42): the field, then its action 22 px under it. */
+/* The entry combines S10 and S11 (D42): the field, then its action 22 px under it. */
 .email-entry {
   display: grid;
   gap: 22px;
@@ -2102,7 +2105,7 @@ html[data-screen="p03"] .entry-picture.ready {
 .icon[data-icon="task_alt"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M36.6667 8.63333L17.65 27.6667L10.5833 20.6L12.9333 18.25L17.65 22.9667L34.3167 6.3L36.6667 8.63333ZM32.9833 17.0333C33.2 17.9833 33.3333 18.9833 33.3333 20C33.3333 27.3667 27.3667 33.3333 20 33.3333C12.6333 33.3333 6.66667 27.3667 6.66667 20C6.66667 12.6333 12.6333 6.66667 20 6.66667C22.6333 6.66667 25.0667 7.43333 27.1333 8.75L29.5333 6.35C26.8333 4.45 23.55 3.33333 20 3.33333C10.8 3.33333 3.33333 10.8 3.33333 20C3.33333 29.2 10.8 36.6667 20 36.6667C29.2 36.6667 36.6667 29.2 36.6667 20C36.6667 18.0167 36.3 16.1167 35.6667 14.35L32.9833 17.0333Z'/%3E%3C/svg%3E"); }
 /* Ícono/videocam 191:1407 */
 .icon[data-icon="videocam"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M15 8V16H5V8H15ZM16 6H4C3.45 6 3 6.45 3 7V17C3 17.55 3.45 18 4 18H16C16.55 18 17 17.55 17 17V13.5L21 17.5V6.5L17 10.5V7C17 6.45 16.55 6 16 6Z'/%3E%3C/svg%3E"); }
-/* SE13 ¿Terminamos por hoy?: on the session's paper, with its two ways out. */
+/* SE13 ¿Terminamos por hoy? 974:903: on the session's paper, with its two ways out. */
 .end-confirm { border: 1.5px solid var(--device-ink); border-radius: 12px; padding: 24px; max-width: min(360px, calc(100vw - 32px)); background: var(--device-paper); color: var(--device-ink); }
 .end-confirm::backdrop { background: rgb(0 0 0 / 0.35); }
 .end-confirm-title { margin: 0 0 20px; font-size: 1.4rem; font-weight: 600; }
@@ -2297,7 +2300,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   .purpose-page .choice { gap: 10px; padding-inline: 12px; }
 }
 
-/* a02 «¿Eres tú?» (A02 ¿Eres tú? · Aparato 410:629, adapted): a line for the parent, A02's
+/* a02 «¿Eres tú?» (A02 ¿Eres tú? · Aparato 410:629, archived, adapted): a line for the parent, A02's
    title, the name large (Inter 700; four fifths of it on a phone), and A02's two tiles,
    Cuadro/Opción 190:806 with no icon, side by side from 800 px and stacked below that. The
    tiles are A02's 200 px where the screen has room; on the device's 800 × 480 they are
@@ -2580,7 +2583,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   }
 }
 
-/* ---- The session (A15, A16): Aule on a stage (D30) ---------------------------- */
+/* ---- The session (SE01, A16): Aule on a stage (D30) ---------------------------- */
 
 /* One column on a phone held upright, and on any screen under 560 px. From 560 px on
    a short screen (a phone on its side, the device's 800 × 480) and from 901 px, two:
@@ -2645,7 +2648,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   font-size: 15px;
 }
 
-/* A16 Hola, soy Aule 477:190, on a first run: the line under the title; while Aule does not
+/* A16 Hola, soy Aule (477:190, removed from the Figma on 30 Nov), on a first run: the line under the title; while Aule does not
    arrive, the line that says so. A status that is never hidden, only empty; empty, it takes
    no room. */
 .session-intro {

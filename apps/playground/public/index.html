@@ -18,7 +18,7 @@
     <link rel="preload" as="font" type="font/woff2" href="fonts/serif.woff2" crossorigin />
     <!-- Signing in comes first: its scripts are fetched at once. Google's is
          not: signin.js fetches it only on the screens where a guardian signs in
-         (P01), never on a student's screens. -->
+         (S10), never on a student's screens. -->
     <link rel="modulepreload" href="language.js" />
     <link rel="modulepreload" href="students.js" />
     <link rel="modulepreload" href="steps.js" />
@@ -27,16 +27,18 @@
   </head>
   <body>
     <!--
-      Each screen is a frame of the Figma «Login-Aule» v8 (file yOAIYJNl5nZ7NgWtESN0Fo):
-      the parent's from page 160:1345 «Login padre · v8», on paper; the student's
-      from page 190:717 «Login alumno · v8», in the device's ink. Since 24 Nov both
-      are archive pages and the flows are on the Vigente v1 pages (Setup, Login,
-      Onboarding), where the parent's frames moved with their ids and A02 and A16
-      are new. The comment before each section names its frame; steps.js holds
-      the same table and FIGMA.md maps screens, components and tokens to the code.
+      Each screen is a frame of the Figma «Login-Aule» (file yOAIYJNl5nZ7NgWtESN0Fo),
+      on the pages in force since 30 Nov: «Vigente · Setup · v4» 440:772 (S codes),
+      «Vigente · Login · v2» 440:773 (L), «Vigente · Onboarding · v4» 974:1016 (O) and
+      «Vigente · Sesión · v3» 974:816 (SE). The parent's screens are on paper, the
+      student's in the device's ink. A screen whose frame has no Vigente counterpart
+      cites its frame on an Archivo page (P05, P06, P15, A02, A05). The comment before
+      each section names its frame; steps.js holds the same table and FIGMA.md maps
+      screens, components and tokens to the code.
     -->
     <main>
-      <!-- Figma: P01 ¿Cómo quieres entrar? · Móvil 160:1636 / Escritorio 160:1455, with P02 160:1624 / 160:1755 (D42).
+      <!-- Figma: S10 Crea tu cuenta · Móvil 160:1636 / Escritorio 160:1455, with S11 Tu correo 160:1624 / 160:1755, and the
+           Login's L01 Entra a tu cuenta 160:1674 / 160:1920 and L02 Tu correo 454:520 / 454:553: one entry for both (D42).
            The layout is web-only (D45): the title over one card of ways in, beside Aule's face. -->
       <section class="screen entry" data-screen="p01" data-surface="paper" hidden aria-labelledby="p01-title">
         <div class="frame">
@@ -92,7 +94,7 @@
                 <span class="provider-soon" data-i18n="entry.soon">Pronto</span>
               </a>
               <p class="ways-or" id="ways-or" data-i18n="entry.or" hidden>o</p>
-              <!-- P02's email field and action, on the same screen as the other ways in (D42). -->
+              <!-- S11's email field and action, on the same screen as the other ways in (D42). -->
               <form id="email-start" class="email-entry" novalidate autocomplete="on" hidden>
                 <div class="field">
                   <label class="sr-only" id="email-label" for="email-address" data-i18n="entry.email">Tu correo</label>
@@ -110,14 +112,15 @@
               </form>
               <!-- The message line shows here, inside the card (screens.js). -->
               <div class="entry-says" data-message></div>
-              <!-- The small print (D46): the owner's words, and the policy P04 links too. -->
+              <!-- The small print (D46): the owner's words, and the policy S13 links too. -->
               <p class="small-help entry-legal"><span data-i18n="entry.privacy_lead">Al continuar, confirmas que conoces la</span> <a href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="entry.privacy_link">Política de privacidad de Aule</a>.</p>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Figma: P03 Código · Móvil 160:1604 / Escritorio 160:1768. Laid out as the entry is (D45). -->
+      <!-- Figma: S12 Escribe el código · Móvil 160:1604 / Escritorio 160:1768, and the Login's L03 454:531 / 454:565.
+           Laid out as the entry is (D45). -->
       <section class="screen entry" data-screen="p03" data-surface="paper" hidden aria-labelledby="p03-title">
         <form class="frame" id="email-verify" novalidate autocomplete="off">
           <header class="screen-head">
@@ -158,7 +161,7 @@
         </form>
       </section>
 
-      <!-- Figma: P04 Tu autorización · Móvil 160:1592 / Escritorio 160:1442; P04 · Marcada · Móvil 160:1994 -->
+      <!-- Figma: S13 Tu autorización · Móvil 160:1592 / Escritorio 160:1442; S13 · Marcada · Móvil 160:1994 / Escritorio 463:553 -->
       <section class="screen" data-screen="p04" data-surface="paper" hidden aria-labelledby="p04-title">
         <form class="frame" id="consent-form" novalidate autocomplete="off">
           <header class="screen-head">
@@ -174,7 +177,7 @@
               <p class="question-help" data-i18n="consent.help">Aule es un tutor por voz para tu hijo. Necesitamos tu permiso antes de crear su perfil.</p>
             </div>
             <div class="controls">
-              <!-- Figma: Casilla/Base 160:1397; P04 · Marcada · Móvil 160:1994 when the box is checked -->
+              <!-- Figma: Casilla/Base 160:1397; S13 · Marcada · Móvil 160:1994 when the box is checked -->
               <label class="check boxed">
                 <input type="checkbox" id="consent" />
                 <span class="box" aria-hidden="true"></span>
@@ -203,7 +206,7 @@
         </form>
       </section>
 
-      <!-- Figma: P05 Conozcamos a tu hijo · Móvil 160:1581 / Escritorio 160:1789 -->
+      <!-- Figma: P05 Conozcamos a tu hijo · Móvil 160:1581 / Escritorio 160:1789, on an Archivo page since 30 Nov (no Vigente counterpart) -->
       <section class="screen" data-screen="p05" data-surface="paper" hidden aria-labelledby="p05-title">
         <div class="frame">
           <header class="screen-head">
@@ -252,7 +255,7 @@
         </div>
       </section>
 
-      <!-- Figma: P06 Entrevista · expectativas · Móvil 160:1568 / Escritorio 160:1801 -->
+      <!-- Figma: P06 Entrevista · expectativas · Móvil 160:1568 / Escritorio 160:1801, on an Archivo page since 30 Nov (no Vigente counterpart) -->
       <section class="screen" data-screen="p06" data-surface="paper" hidden aria-labelledby="p06-title">
         <form class="frame" id="expect-form" novalidate autocomplete="off">
           <header class="screen-head">
@@ -282,7 +285,7 @@
         </form>
       </section>
 
-      <!-- Figma: P07 Entrevista · gustos · Móvil 160:1547 / Escritorio 160:1815 -->
+      <!-- Figma: O02 Queremos conocer un poco más a tu hijo · Móvil 974:1259 / Escritorio 974:1531 (P07 Entrevista · gustos until 30 Nov) -->
       <section class="screen" data-screen="p07" data-surface="paper" hidden aria-labelledby="p07-title">
         <form class="frame" id="likes-form" novalidate autocomplete="off">
           <header class="screen-head">
@@ -315,7 +318,7 @@
         </form>
       </section>
 
-      <!-- Figma: web-only, in the place of P10 Nombre de usuario (Móvil 160:1493 / Escritorio 160:1877, device-only); built from Pregunta/Base 161:2101, Campo/Línea 160:1355, Botón/Principal 160:1392 -->
+      <!-- Figma: web-only, in the place of S18 Elige tu nombre de usuario (Aparato 617:988, device-only) and of S16 Tu Aule está enlazado (Móvil 160:1469 / Escritorio 160:1909), whose next step is the name; built from Pregunta/Base 161:2101, Campo/Línea 160:1355, Botón/Principal 160:1392 -->
       <section class="screen" data-screen="p10-name" data-surface="paper" hidden aria-labelledby="p10-name-title">
         <form class="frame" id="child-name-form" novalidate autocomplete="off">
           <header class="screen-head">
@@ -336,7 +339,7 @@
                 <input id="child-name" type="text" maxlength="40" placeholder="Ej.: Mati" aria-describedby="child-name-error" data-i18n-attr="placeholder:child.name_placeholder" />
                 <p class="field-error" id="child-name-error" role="alert" hidden data-i18n="child.name_error">Escribe cómo quieres que lo llamemos.</p>
               </div>
-              <!-- Optional, after P04 like everything about the child: the interview's grades and «Prefiero decirlo
+              <!-- Optional, after S13 like everything about the child: the interview's grades and «Prefiero decirlo
                    después», with none chosen at first. Saved as the interview saves it, which then shows it chosen. -->
               <div class="field">
                 <label for="child-grade"><span data-i18n="child.grade_label">¿En qué grado está?</span> <span class="optional" data-i18n="common.optional">opcional</span></label>
@@ -356,7 +359,7 @@
         </form>
       </section>
 
-      <!-- Figma: P14 Revisa tu correo · Móvil 160:1688 / Escritorio 160:1948 -->
+      <!-- Figma: L04 Revisa tu correo · Móvil 160:1688 / Escritorio 160:1948 -->
       <section class="screen" data-screen="p14" data-surface="paper" hidden aria-labelledby="p14-title">
         <div class="frame">
           <header class="screen-head">
@@ -382,7 +385,7 @@
         </div>
       </section>
 
-      <!-- Figma: P15 Escríbenos · Móvil 160:1701 / Escritorio 160:1962 -->
+      <!-- Figma: P15 Escríbenos · Móvil 160:1701 / Escritorio 160:1962, on an Archivo page since 30 Nov (no Vigente counterpart) -->
       <section class="screen" data-screen="p15" data-surface="paper" hidden aria-labelledby="p15-title">
         <div class="frame">
           <header class="screen-head">
@@ -405,7 +408,7 @@
         </div>
       </section>
 
-      <!-- Figma: web-only, the family's account (Pendiente · Cuenta del padre is not Vigente); built from Pregunta/Base 161:2101, Fila/Alumno 161:2110, Acción/Pequeña 161:2104, Enlace/Base 161:2096 -->
+      <!-- Figma: web-only, the family's account, where O06 · Panel's «Ir a mi panel» leads (the panel is not drawn); built from Pregunta/Base 161:2101, Fila/Alumno 161:2110, Acción/Pequeña 161:2104, Enlace/Base 161:2096 -->
       <section class="screen" data-screen="home" data-surface="paper" hidden aria-labelledby="home-title">
         <div class="frame">
           <header class="screen-head">
@@ -611,7 +614,7 @@
         </form>
       </section>
 
-      <!-- Figma: A02 ¿Eres tú? · Aparato 410:629 (Vigente · Setup · v1), adapted: on the device the child
+      <!-- Figma: A02 ¿Eres tú? · Aparato 410:629 (on an Archivo page since 30 Nov; no Vigente counterpart), adapted: on the device the child
            confirms the profile while the parent's P11 waits; on the web the parent's browser is the child's
            screen, so a line for the parent comes first. Reached only from the name's «Empezar su primera sesión».
            Built from A02's title and name, Cuadro/Opción 190:806 as its two tiles (no icon) and the device
@@ -634,7 +637,7 @@
         </div>
       </section>
 
-      <!-- Figma: A04 ¿Qué hacemos hoy? · Aparato 190:891 -->
+      <!-- Figma: SE00 ¿Qué hacemos hoy? · Aparato 974:818 (A04 until 30 Nov) -->
       <section class="screen" data-screen="a04" data-surface="ink" hidden aria-labelledby="a04-title">
         <div class="ink-frame purpose-page">
           <div class="purpose-nav">
@@ -652,7 +655,7 @@
         </div>
       </section>
 
-      <!-- Figma: web-only, after A04 (190:891); Campo/Línea · Aparato 191:1333 in the web notebook, with Botón/Principal 160:1392 -->
+      <!-- Figma: web-only, after SE00 (974:818); Campo/Línea · Aparato 191:1333 in the web notebook, with Botón/Principal 160:1392 -->
       <section class="screen" data-screen="a04-details" data-surface="ink" hidden aria-labelledby="a04-details-title">
         <div class="ink-frame purpose-page">
           <div class="purpose-nav">
@@ -684,7 +687,8 @@
         </div>
       </section>
 
-      <!-- Figma: A05 Antes de empezar · Aparato 190:899 / · Silenciado 190:1005 -->
+      <!-- Figma: A05 Antes de empezar · Aparato 190:899 / · Silenciado 190:1005, on an Archivo page (no Vigente counterpart:
+           the device's microphone is a physical button since 26 Nov, practised on O17 974:1082) -->
       <section class="screen" data-screen="a05" data-surface="ink" hidden aria-labelledby="a05-title">
         <div class="ink-frame">
           <div class="ink-body">
@@ -764,9 +768,10 @@
         </div>
       </section>
 
-      <!-- Figma: A15 La sesión empieza · Aparato 190:1069 / · Silenciado 194:509 -->
+      <!-- Figma: SE01 Empezamos · Aparato 974:834, with SE03 Tu turno 974:842, SE04 Te escucho 974:846 and SE05 Pensando 974:850
+           (A15 La sesión empieza until 30 Nov) -->
       <section class="screen" data-screen="session" data-surface="ink" hidden aria-labelledby="session-title">
-        <!-- Figma: A16 Hola, soy Aule 477:190 (Vigente · Onboarding · v1), first run: the title and the line under it
+        <!-- Figma: A16 Hola, soy Aule (477:190, removed on 30 Nov; no Vigente counterpart), first run: the title and the line under it
              while Aule arrives, in the student's language. The line is a status, never hidden, only empty: it is also
              where Aule not arriving is said, once. A16's second line follows it, not live: the family sees a summary of
              every session on its home (D35). -->
@@ -780,7 +785,7 @@
           <div class="session-message" data-message></div>
           <!-- Under a camera's problem, what an adult can do: smaller, and not live, since the line above is (D33). -->
           <p class="device-note session-help" id="session-help"></p>
-          <!-- Figma: web-only state of the session: Aule did not arrive. A15's title comes back, the line above
+          <!-- Figma: web-only state of the session: Aule did not arrive. SE01's title comes back, the line above
                says so and this Botón/Compacto 191:1396 ends the attempt and goes back to A05. -->
           <button type="button" class="compact session-retry" id="retry-session" hidden>Intentar otra vez</button>
           <!-- A session the engine runs says where it is now: the stop in hand, after a dot for each stop done.
@@ -867,7 +872,8 @@
                   </button>
                 </div>
                 <!-- While the camera is on: what to do (a status, never hidden, only empty), Botón/Negro 190:834
-                     «Listo», which sends one picture, and the device link 195:513 «Cancelar». -->
+                     «Listo», which sends one picture, and the device link 195:513 «Cancelar»; the device's
+                     version is SE07 Muéstrame tu cuaderno · Apuntar 974:858. -->
                 <p class="camera-aim" id="camera-aim" role="status" tabindex="-1"></p>
                 <button type="button" class="ink-button send" id="cam-send" hidden>Listo</button>
                 <button type="button" class="ink-link" id="cam-cancel" hidden>Cancelar</button>
@@ -927,7 +933,7 @@
           <!-- Figma: Botón/Compacto 191:1396, 44 px in the bar -->
           <button type="button" class="compact session-end" id="end">Terminar</button>
         </div>
-        <!-- Figma: SE13 ¿Terminamos por hoy? (Vigente · Sesión · v3): «Terminar» asks before it ends the session. -->
+        <!-- Figma: SE13 ¿Terminamos por hoy? · Aparato 974:903 (Vigente · Sesión · v3): «Terminar» asks before it ends the session. -->
         <dialog id="end-confirm" class="end-confirm" aria-labelledby="end-confirm-title">
           <p class="end-confirm-title" id="end-confirm-title">¿Terminamos por hoy?</p>
           <div class="end-confirm-actions">
@@ -937,7 +943,7 @@
         </dialog>
       </section>
 
-      <!-- Figma: web-only, after A15 La sesión empieza (190:1069): how the session ended, or that its connection was cut while it can still go on; built from A15's title, Botón/Negro 190:834 and the device's link 195:513. The words are session-messages.js's, in the session's language. -->
+      <!-- Figma: SE12 Terminamos por hoy · Aparato 974:898, adapted: how the session ended, or that its connection was cut while it can still go on; built with Botón/Negro 190:834 and the device's link 195:513. The words are session-messages.js's, in the session's language. -->
       <section class="screen" data-screen="session-end" data-surface="ink" hidden aria-labelledby="ended-title">
         <div class="ink-frame farewell">
           <div class="farewell-art" aria-hidden="true">

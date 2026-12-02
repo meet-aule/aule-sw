@@ -149,7 +149,7 @@ export function choicesItem(document, choices, { language, say, send }) {
     if (state !== "open" || chosen.size === 0) return;
     state = "sending";
     lock();
-    // What was chosen stays marked, as a tile of A04 does.
+    // What was chosen stays marked, as a tile of SE00 does.
     buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(chosen.has(labels[i]))));
     const sent = await send(turnOf(labels, chosen));
     if (sent || state !== "sending") {

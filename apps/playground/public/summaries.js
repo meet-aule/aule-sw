@@ -1,7 +1,7 @@
 // What a student did in their latest sessions, as the family's home says it
 // (FIGMA.md D35): a line a session, built from the facts the server sends
 // (src/students.ts latestSessions) and nothing else. Never what was said or
-// typed, the topic written on A04 · Detalles, nor the review's words: those
+// typed, the topic written on SE00 · Detalles, nor the review's words: those
 // stay on their own screen, behind «Ver resúmenes». Nor how many exercises were
 // right: the home is the screen a child lands on, with brothers and sisters,
 // so it says how many were practised. Pure: nothing here touches the page, so
