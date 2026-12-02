@@ -151,7 +151,7 @@ test("an attempt closed with «Intentar otra vez» ends without the goodbye; any
       writeWords() {}, showTalk() {}, forgetVoice() {}, showStage() {}, forgetWords() {},
       tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
       aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
-      boardShows: null, lastExercise: null, sessionId: "s1",
+      boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame: true,
     };
     $("stage").dataset.rightSounds = "1";
     const teardown = runInNewContext(`${functionSource(app, "teardown")}\nteardown`, state);
@@ -162,6 +162,32 @@ test("an attempt closed with «Intentar otra vez» ends without the goodbye; any
   assert.deepEqual(end({ quiet: true }), []);
   assert.deepEqual(end(undefined), ["goodbye"]);
   assert.deepEqual(end({}), ["goodbye"]);
+});
+
+// Regression: 2026-12-02, an iPad on iOS 15.8 ended a session its tutor's voice never reached, and the log had only «joined».
+test("a session that ends with the tutor's voice never heard tells the log how it stood, once, and a heard one says nothing", () => {
+  const end = (tutorVoiceCame, publications) => {
+    const sent = [];
+    const tutor = { kind: 4, audioTrackPublications: new Map(publications.map((on, i) => [`v${i}`, { isSubscribed: on }])) };
+    const state = {
+      $: page(), progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
+      room: { disconnect() {}, state: "connected", canPlaybackAudio: true, remoteParticipants: new Map([["tutor", tutor]]) },
+      play() {}, goodbye: {}, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0,
+      clearInterval() {}, clearTimeout() {}, tutorGone: { stop() {} }, stopSteps() {}, stopTalkMeter() {}, stopCoach() {},
+      writeWords() {}, showTalk() {}, forgetVoice() {}, showStage() {}, forgetWords() {},
+      tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
+      aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
+      boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame,
+      ParticipantKind: { AGENT: 4 }, sounds: { state: "interrupted" }, report: (note) => sent.push(note),
+    };
+    const teardown = runInNewContext(`${functionsSource(app, ["silentEnd", "teardown"])}\nteardown`, state);
+    teardown();
+    teardown();
+    return sent;
+  };
+  assert.deepEqual(end(false, [false]), ["silent end; tutor came; voice 0/1; connected; playback allowed; sounds interrupted"]);
+  assert.deepEqual(end(false, []), ["silent end; tutor came; voice 0/0; connected; playback allowed; sounds interrupted"]);
+  assert.deepEqual(end(true, [true]), []);
 });
 
 // --- a02: «Sí, soy yo» and «No soy yo» ---------------------------------------------------------
