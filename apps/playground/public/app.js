@@ -139,6 +139,8 @@ let tutorReady = false;
 let manualTurns = false;
 let talking = false;
 let connectionLost = false;
+// Whether the tutor's voice reached this page in this session, for its report.
+let tutorVoiceCame = false;
 // Whether the tutor looks at a photo the child chose («Subir una foto»).
 let uploads = false;
 let turnGeneration = 0;
@@ -446,10 +448,35 @@ function reportVoice(element, reportedRoom) {
     if (room !== reportedRoom) return;
     const state = element.paused ? "paused" : "playing";
     const playback = reportedRoom.canPlaybackAudio ? "allowed" : "blocked";
-    const note = `voice ${state}; playback ${playback}; ${browserNote()}`.slice(0, 120);
-    fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body: note }).catch(() => undefined);
+    report(`voice ${state}; playback ${playback}; sounds ${sounds?.state ?? "none"}`);
   }, VOICE_REPORT_MS);
 }
+
+// How long after joining a tutor that came but whose voice never arrived is reported.
+const NO_VOICE_MS = 20_000;
+// Reports a session sends, so one that fails somewhere cannot flood the log.
+const MAX_REPORTS = 8;
+let reportsLeft = MAX_REPORTS;
+
+/**
+ * One line about a session's sound for the server's log, with the browser
+ * (2026-12-02: an iPad on iOS 15.8 never reported the tutor's voice playing,
+ * which may mean it never received it). Plain words only, and a few a session.
+ */
+function report(note) {
+  if (reportsLeft <= 0) return;
+  reportsLeft -= 1;
+  const body = `${note}; ${browserNote()}`.replace(/[^\w .;:/-]/g, "").slice(0, 120);
+  fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body }).catch(() => undefined);
+}
+
+// What went wrong in the page while a session shows, by the error's kind only.
+window.addEventListener("error", (event) => {
+  if (room) report(`page error ${event.error?.name ?? "Error"}`);
+});
+window.addEventListener("unhandledrejection", (event) => {
+  if (room) report(`page rejection ${event.reason?.name ?? "Error"}`);
+});
 
 /** Whether the page runs from a home-screen icon rather than a browser tab. */
 function homeScreenApp() {
@@ -1988,6 +2015,8 @@ async function join(session, signal, { resumed = false } = {}) {
   // come in while the room connects.
   tutorCame = false;
   tutorLate = false;
+  tutorVoiceCame = false;
+  reportsLeft = MAX_REPORTS;
   $("clock").hidden = true;
   $("retry-session").hidden = true;
   // A session carried on after a reload has had its first turns already.
@@ -2061,9 +2090,14 @@ async function join(session, signal, { resumed = false } = {}) {
       const voice = track.attach();
       $("audio").append(voice);
       if (participant?.kind === ParticipantKind.AGENT) {
+        tutorVoiceCame = true;
+        report("tutor voice received");
         followVoice(track);
         reportVoice(voice, connectedRoom);
       }
+    }))
+    .on(RoomEvent.TrackSubscriptionFailed, inRoom((_sid, participant, reason) => {
+      if (participant?.kind === ParticipantKind.AGENT) report(`tutor voice failed ${reason ?? "unknown"}`);
     }))
     .on(RoomEvent.TrackUnsubscribed, inRoom((track, _publication, participant) => {
       track.detach().forEach((el) => el.remove());
@@ -2101,6 +2135,11 @@ async function join(session, signal, { resumed = false } = {}) {
   const playback = await connectFromLobby(connectedRoom, session, signal);
   if (signal.aborted || room !== connectedRoom) return;
   if (playback === "needs-gesture") $("enable-playback").hidden = false;
+  report(`joined; playback ${playback ?? "ok"}`);
+  // The tutor came and its voice never reached this page: said once, for the log.
+  setTimeout(() => {
+    if (room === connectedRoom && tutorCame && !tutorVoiceCame) report("no tutor voice 20 s after joining");
+  }, NO_VOICE_MS);
   setTutorState("waiting");
   // Until the tutor is in, after a while, the page says Aule did not arrive.
   tutorTimer = setTimeout(tutorMissing, TUTOR_WAIT_MS);
