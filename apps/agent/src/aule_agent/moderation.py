@@ -17,6 +17,7 @@ read as safe. Only categories and durations are logged: no text, no scores.
 """
 
 import asyncio
+import base64
 import logging
 import math
 import re
@@ -339,6 +340,39 @@ class Moderator:
             )
         return finding
 
+    async def check_image(self, jpeg: bytes) -> Finding:
+        """What the provider finds in an image a student showed: the same model
+        and the same thresholds for children as for words. Nothing is kept,
+        and no local list applies, since an image has no words to match."""
+        started = time.monotonic()
+        url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+        categories: tuple[str, ...] = ()
+        available = False
+        timeout = TIMEOUT_SECONDS if self._connected else INITIAL_TIMEOUT_SECONDS
+        self._connected = True
+        try:
+            async with asyncio.timeout(timeout):
+                response = await self._client.moderations.create(
+                    model=MODEL, input=[{"type": "image_url", "image_url": {"url": url}}]
+                )
+            categories = provider_categories(response)
+            available = True
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # whatever went wrong, the image was not checked
+            logger.warning("image moderation unavailable", extra={"error": type(error).__name__})
+        finding = Finding(available=available, categories=categories, profanity=False)
+        if finding.flagged or not finding.available:
+            logger.info(
+                "image moderation finding",
+                extra={
+                    "categories": list(finding.categories),
+                    "available": finding.available,
+                    "duration_ms": round((time.monotonic() - started) * 1000),
+                },
+            )
+        return finding
+
     async def probe(self) -> Probe:
         """Whether the provider answers now, asked once before a child's session
         starts, with the longer wait of a first check. The endpoint is free,
@@ -412,6 +446,24 @@ def classify_heard(finding: Finding) -> Decision:
         return Decision(Action.UNAVAILABLE, "unavailable")
     if "sexual/minors" in finding.categories:
         return Decision(Action.SUPPORT, "child_support")
+    return Decision(Action.ALLOW)
+
+
+def classify_seen(finding: Finding) -> Decision:
+    """What to do with an image a student showed (a photo of the homework, the
+    camera). Unlike their words, an image the check flags never reaches the
+    model: a picture is not an answer to explain in other words, and one that
+    shows harm must not be sent on. Harm a child may be facing gets the caring
+    lines that words get; anything else flagged is set aside without blame;
+    an image that could not be checked is asked for again, never used."""
+    if any(category.startswith("self-harm") for category in finding.categories):
+        return Decision(Action.SUPPORT, "self_harm_support")
+    if not finding.available:
+        return Decision(Action.UNAVAILABLE, "homework_unreachable")
+    if "sexual/minors" in finding.categories:
+        return Decision(Action.SUPPORT, "child_support")
+    if finding.flagged:
+        return Decision(Action.REDIRECT, "declined")
     return Decision(Action.ALLOW)
 
 

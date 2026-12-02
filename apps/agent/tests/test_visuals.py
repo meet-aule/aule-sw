@@ -22,6 +22,10 @@ class Gate:
         self.allowed = allowed
         self.asked: list[str] = []
 
+    async def seen(self, frame):
+        # Every image passes here; the image gate has tests of its own.
+        return Decision(Action.ALLOW)
+
     async def spoken(self, text: str) -> Decision:
         self.asked.append(text)
         return Decision(Action.ALLOW) if self.allowed else Decision(Action.REDIRECT, "redirect")

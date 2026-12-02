@@ -38,6 +38,10 @@ class Gates:
         self.heard_texts.append(message.text_content)
         return self.decisions.pop(0)
 
+    async def seen(self, frame):
+        # Every image passes here; the image gate has tests of its own.
+        return Decision(Action.ALLOW)
+
     async def spoken(self, text: str) -> Decision:
         self.spoken_texts.append(text)
         return self.decisions.pop(0)
