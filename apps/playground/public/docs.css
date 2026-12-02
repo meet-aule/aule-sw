@@ -122,7 +122,7 @@
 .docs-links { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 @media (max-width: 1050px) {
   .docs-layout { grid-template-columns: minmax(160px, .8fr) minmax(0, 2.8fr); }
-  .docs-navigation { display: grid; gap: 28px; position: sticky; top: calc(var(--docs-header) + 18px); grid-row: 1; grid-column: 1; max-height: calc(100dvh - var(--docs-header) - 30px); overflow-y: auto; }
+  .docs-navigation { display: grid; gap: 28px; position: sticky; top: calc(var(--docs-header) + 18px); grid-row: 1; grid-column: 1; max-height: calc(100vh - var(--docs-header) - 30px); max-height: calc(100dvh - var(--docs-header) - 30px); overflow-y: auto; }
   .docs-library, .docs-contents { position: static; grid-column: auto; grid-row: auto; }
 }
 @media (max-width: 760px) {
@@ -192,8 +192,10 @@
 .docs-search-trigger kbd { margin-inline-start: 8px; color: var(--muted); font: inherit; }
 .docs-search-icon { position: relative; width: 15px; height: 15px; border: 2px solid currentColor; border-radius: 50%; margin: 0 3px 3px 0; }
 .docs-search-icon::after { content: ""; position: absolute; width: 7px; height: 2px; background: currentColor; right: -6px; bottom: -3px; transform: rotate(45deg); }
-.docs-search-dialog { box-sizing: border-box; width: min(34rem, calc(100% - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: clamp(16px, 4vw, 28px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); }
+.docs-search-dialog { box-sizing: border-box; width: min(34rem, calc(100% - 24px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); margin: auto; padding: clamp(16px, 4vw, 28px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); }
 .docs-search-dialog:modal { overscroll-behavior: contain; }
+/* Before Safari 15.4 a <dialog> is an unknown element: closed, it shows nothing there too. */
+.docs-search-dialog:not([open]) { display: none; }
 .docs-search-dialog::backdrop { background: rgb(28 22 18 / .4); overflow: hidden; overscroll-behavior: contain; }
 .docs-search-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .docs-search-heading h2 { margin: 0; font: 600 clamp(22px, 4vw, 29px)/1.15 var(--serif); }
@@ -201,7 +203,8 @@
 #docs-query { box-sizing: border-box; width: 100%; min-height: 46px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; font: inherit; color: var(--ink); background: var(--surface); }
 #docs-results { margin: 12px 0 0; padding: 0; list-style: none; }
 #docs-results a { display: flex; align-items: center; min-height: 44px; padding-inline: 8px; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
-#docs-results a:hover, #docs-results a:focus-visible { text-decoration: underline; }
+#docs-results a:hover { text-decoration: underline; }
+#docs-results a:focus-visible { text-decoration: underline; }
 #docs-search-empty { margin: 16px 0 0; }
 @media (max-width: 940px) {
   .docs-search-trigger { width: 44px; flex: none; padding: 0; }

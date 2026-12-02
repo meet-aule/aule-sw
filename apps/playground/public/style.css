@@ -186,6 +186,25 @@ html[data-surface="ink"] :focus-visible {
   outline-offset: 3px;
 }
 
+/* Safari before 15.4 drops every rule that names :focus-visible: there the
+   same rings show on :focus, so a keyboard still sees where it is. */
+@supports not selector(:focus-visible) {
+  :focus {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  html[data-surface="ink"] :focus {
+    outline: 3px solid var(--device-ink);
+    outline-offset: 3px;
+  }
+}
+
+/* Before Safari 15.4 a <dialog> is an unknown element and shows what it holds;
+   closed, it shows nothing, as where the browser knows it. */
+dialog:not([open]) {
+  display: none;
+}
+
 /* A screen's title takes the focus when the screen shows, and the editor's
    summaries when the home opens it there; neither is a control. */
 h2[tabindex="-1"]:focus,
@@ -793,6 +812,7 @@ h3[tabindex="-1"]:focus {
 }
 
 .field select {
+  -webkit-appearance: none;
   appearance: none;
   padding-right: 28px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23141414' stroke-width='1.6'/%3E%3C/svg%3E") right 4px top 40% / 12px 8px no-repeat;
@@ -1686,10 +1706,14 @@ html[data-screen="p03"] .entry-picture.ready {
 .home-menu-panel summary.link {
   transition: background-color 250ms ease, color 250ms ease, border-color 250ms ease, transform 250ms ease;
 }
+.home-menu[open] > #home-menu-toggle {
+  background: var(--menu-active);
+  color: #faf9f5;
+  border-color: var(--menu-active);
+}
 #home-menu-toggle:focus-visible,
 .home-menu-group > .link:focus-visible,
-.home-menu-panel summary:focus-visible,
-.home-menu[open] > #home-menu-toggle {
+.home-menu-panel summary:focus-visible {
   background: var(--menu-active);
   color: #faf9f5;
   border-color: var(--menu-active);
@@ -2183,7 +2207,7 @@ html[data-screen="p03"] .entry-picture.ready {
 }
 
 /* The purpose picker uses the tutoring notebook, with one choice per row on phones. */
-html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100dvh; color: #482e25; background: var(--bg); }
+html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100vh; min-height: 100dvh; color: #482e25; background: var(--bg); }
 @media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
   html:is([data-screen="a04"], [data-screen="a04-details"]) body {
     background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgb(85 122 158 / .1) 27px 28px);
@@ -2261,6 +2285,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   border-radius: 8px;
   background: #f2e7d7;
   color: #855132;
+  -webkit-mask: none;
   mask: none;
 }
 .purpose-page .choice .icon::before {
@@ -2268,6 +2293,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   width: 21px;
   height: 21px;
   background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
 }
 .purpose-page .choice .choice-words { text-wrap: pretty; }
@@ -2275,6 +2301,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   margin: 0;
   background: transparent;
   color: #9a7050;
+  -webkit-mask: none;
   mask: none;
   transform: rotate(-45deg);
 }
@@ -2363,6 +2390,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 .activity-fields :is(input, select, textarea) {
   min-height: 48px;
   padding: 10px 12px;
+  border: 1px solid var(--line);
   border: 1px solid color-mix(in srgb, var(--line) 60%, currentColor);
   border-radius: var(--radius);
   background-color: var(--surface);
@@ -2375,12 +2403,16 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   background-position: right 12px center;
 }
 @media (forced-colors: active) {
-  .activity-fields select { appearance: auto; background-image: none; }
+  .activity-fields select { -webkit-appearance: auto; appearance: auto; background-image: none; }
 }
 
 .activity-fields textarea { resize: vertical; }
-#details-form :is(input, select, textarea, button):focus-visible,
 .activity-fields input[type="date"]:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+#details-form :is(input, select, textarea, button):focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   box-shadow: none;
@@ -3190,9 +3222,8 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 .board :is([data-marked="true"], [aria-pressed="true"], [data-part]:focus-visible) > .board-trace {
   stroke: #111; stroke-width: 4;
 }
-.board [aria-pressed="true"] > .board-trace, .board [data-part]:focus-visible > .board-trace {
-  stroke-dasharray: 8 4;
-}
+.board [aria-pressed="true"] > .board-trace { stroke-dasharray: 8 4; }
+.board [data-part]:focus-visible > .board-trace { stroke-dasharray: 8 4; }
 
 /* The drawing as the device shows it, for the team (D32): the panel's shape (800 x 480),
    its greys, and the flash it makes when it redraws. */
@@ -4137,6 +4168,7 @@ html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"
 html[data-screen="session-end"] body {
   display: flex;
   flex-direction: column;
+  min-height: 100vh;
   min-height: 100dvh;
   background: #f8f5ee;
 }
@@ -4302,7 +4334,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
 #board-toggle:not([data-playing="true"]) .board-pause-icon,
 #board-toggle[data-playing="true"] .board-play-icon { display: none; }
 .board-controls select { height: 36px; width: 54px; }
-.board-controls :is(button, select):enabled:hover { background: color-mix(in srgb, var(--copper) 12%, transparent); }
+.board-controls :is(button, select):enabled:hover { background: rgb(154 91 46 / 12%); background: color-mix(in srgb, var(--copper) 12%, transparent); }
 .board-controls :disabled { opacity: .42; cursor: default; }
 .board-controls #board-position { margin-inline: 4px auto; font-variant-numeric: tabular-nums; }
 .board-controls #board-live { color: var(--copper); text-decoration: underline; }
@@ -4314,6 +4346,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
   gap: 6px;
   width: min(96vw, 1280px);
   max-width: 100%;
+  height: 94vh;
   height: 94dvh;
   max-height: 100%;
   padding: 8px;
@@ -4333,7 +4366,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
   .board-controls :is(button, select) { height: 44px; min-width: 40px; }
   .board-controls #board-position { font-size: 12px; }
   .board-controls #board-live { order: 2; margin-inline-start: auto; }
-  #board-focus[open] { width: 100vw; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
+  #board-focus[open] { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 }
 /* On a phone under 375 px its buttons are narrower, so the row does not wrap into two. */
 @media (max-width: 374px) {

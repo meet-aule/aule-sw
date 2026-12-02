@@ -87,7 +87,7 @@ const PROBLEMS = {
 
 /** The key of the words for a microphone the browser could not give, from getUserMedia's error name. */
 export function micProblem(errorName) {
-  return Object.hasOwn(PROBLEMS, errorName) ? PROBLEMS[errorName] : "mic_unavailable";
+  return Object.prototype.hasOwnProperty.call(PROBLEMS, errorName) ? PROBLEMS[errorName] : "mic_unavailable";
 }
 
 // The same for the camera, the first time a session asks for it: anything
@@ -103,5 +103,5 @@ const CAMERA_PROBLEMS = {
 
 /** The key of the words for «Mostrar mi tarea» that did not work, from the camera's error name. */
 export function cameraProblem(errorName) {
-  return Object.hasOwn(CAMERA_PROBLEMS, errorName) ? CAMERA_PROBLEMS[errorName] : "camera_unseen";
+  return Object.prototype.hasOwnProperty.call(CAMERA_PROBLEMS, errorName) ? CAMERA_PROBLEMS[errorName] : "camera_unseen";
 }

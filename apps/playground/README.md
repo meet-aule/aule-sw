@@ -47,6 +47,16 @@ The page is in Spanish or English. Every word it says is in `public/words/`, one
 - **Another language** is one more file in `public/words/`, named in `i18n.js` (`LANGUAGES`) and in the server's `OWN_SCRIPTS` list (`src/server.ts`). `test/i18n.test.mjs` then holds it to the Spanish: every key, every `{place}`, no word left empty, and no screen that keeps a word only the Spanish has. While developing, an edit to a file of `public/words/` shows once the server is started again: it watches `public/` itself, not the folders in it.
 - **Left as they are in every language:** Aule's name, a family's own words, what the tutor and the platform say (a session's skills and summaries, the engine's exercise card), the legal pages and «Libro de Reclamaciones», the family guide's two pages, and the web manifest.
 
+## Browsers
+
+The page works in **Safari and iOS/iPadOS 15 and later, Chrome and Edge 100 and later, and Firefox 115 and later**. Families use the devices they have: an iPad or iPhone that stopped at iOS 15 still runs Safari 15, and that is the floor. There is no build step to translate newer code for older browsers, so the files themselves keep to what those browsers run:
+
+- **Scripts** use no syntax newer than Safari 15.0 (no regular-expression lookbehind, no class static blocks): one such line stops its whole module. A newer function is called only behind a check that it exists, with the older way beside it (`structuredClone`, `Object.hasOwn`, `Array.prototype.at`, `requestSubmit`, `crypto.randomUUID`, which LiveKit calls too, and `<dialog>`'s `showModal`, where «Terminar» falls back to the browser's own confirm and the docs leave out their search).
+- **Styles** give a newer value an older one first (`100vh` before `100dvh`, a plain colour before `color-mix()`, `-webkit-mask` and `-webkit-appearance` beside the unprefixed ones). A selector list never mixes `:focus-visible` with selectors that do not need it, since an older browser drops the whole list; before Safari 15.4 the focus rings show on `:focus`.
+- **What degrades on Safari 15.0–15.3** and stays usable: layout refinements written with `:has()`, `text-wrap: balance`, the home menu's `inert` while it fades, and a photo's EXIF orientation (Safari before 17 rejects `imageOrientation: "from-image"`; the photo is decoded with the browser's default). An iPad or iPhone on iOS 15 can update to 15.8, whose Safari 15.6 has `:has()` and `<dialog>`.
+
+`test/browser-floor.test.mjs` holds the page's scripts, LiveKit's and wobnimo's bundles and the style sheets to this, with plain Node: Safari 15 itself cannot be automated. `test/browser/` opens the signed-out entry in Chromium, Firefox and WebKit, and in WebKit as an iPhone 13 and an iPad Mini, with Playwright: no page or console error, every module loaded, LiveKit's client present, the language picker working, and Aule's face defined, or left out where there is no WebGL2. CI runs both; to run the browsers yourself, `npx playwright install --with-deps` once, then `pnpm --filter @aule/playground test:browser`.
+
 ## Open teaching resources
 
 The public activity library at `<base path>/resources` includes original, bilingual

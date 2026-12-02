@@ -17,15 +17,18 @@ export const LANGUAGES = Object.freeze({ es, en });
 /** The language the page is written in: what shows before any other is chosen, and what a missing key falls back to. */
 export const SOURCE = "es";
 
+// Object.hasOwn is Safari 15.4 and later; the page keeps working on Safari 15.0 (README.md).
+const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
 /** The language named by a tag ("en", "en-US", "EN"), when the page has it; null otherwise. */
 export function languageNamed(tag) {
   const code = typeof tag === "string" ? tag.trim().toLowerCase().split("-")[0] : "";
-  return Object.hasOwn(LANGUAGES, code) ? code : null;
+  return owns(LANGUAGES, code) ? code : null;
 }
 
 /** `language` itself when the page has words in it, else Spanish: the language an element written for it is marked with. */
 export function languageOf(language) {
-  return Object.hasOwn(LANGUAGES, language) ? language : SOURCE;
+  return owns(LANGUAGES, language) ? language : SOURCE;
 }
 
 /**
@@ -47,7 +50,7 @@ function found(language, key) {
   const dot = key.indexOf(".");
   const group = LANGUAGES[language][key.slice(0, dot)];
   const name = key.slice(dot + 1);
-  return dot > 0 && group && Object.hasOwn(group, name) ? group[name] : undefined;
+  return dot > 0 && group && owns(group, name) ? group[name] : undefined;
 }
 
 /**
