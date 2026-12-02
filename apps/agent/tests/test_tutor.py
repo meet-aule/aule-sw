@@ -947,8 +947,8 @@ async def test_the_session_opens_with_a_written_greeting_and_no_model():
     assert session.said == [
         (
             "¡Hola, Liam! Soy Aule, un tutor de inteligencia artificial: no soy una persona. "
-            "Te ayudo a pensar tus tareas, y al final tu familia recibe un resumen de lo que hicimos. "
-            "Cuéntame, ¿cómo te fue hoy?",
+            "Te ayudo a pensar tus tareas, y al final tu familia recibe "
+            "un resumen de lo que hicimos. Cuéntame, ¿cómo te fue hoy?",
             True,
             True,
         )
