@@ -23,7 +23,7 @@ import { cuy } from "./cuy.js";
 import { canDrawFaces, leaveOut, pixelate } from "./pixels.js";
 import { count, t, wordsIn } from "./i18n.js";
 
-const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, createLocalVideoTrack } = LivekitClient;
+const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, ConnectionState, createLocalVideoTrack } = LivekitClient;
 
 const TRANSCRIPTION_TOPIC = "lk.transcription";
 const AGENT_STATE = "lk.agent.state";
@@ -1507,6 +1507,10 @@ function turn(method) {
 async function startTalking() {
   if (!room || !manualTurns || talking || !wanted.mic || !tutorReady || !tutorIdentity || connectionLost || closingTurn) return;
   const speaking = room;
+  // Safari on iPhone and iPad can leave the tutor's voice silent once the
+  // microphone has gone on and off, while the tutor still hears (2026-12-01, an
+  // iPad). Every press of the button is a tap, where audio may start again.
+  Promise.resolve().then(() => speaking.startAudio()).catch(() => undefined);
   progressiveBoard?.ask();
   const generation = ++turnGeneration;
   talking = true;
@@ -2640,6 +2644,19 @@ function sessionWords() {
   }
 }
 
+// The browser knows at once when the device has no network; LiveKit notices only
+// seconds later. The session waits as it does while reconnecting, says why, and
+// carries on when the network is back, if the room never noticed it had gone.
+window.addEventListener("offline", () => {
+  if (!room || connectionLost) return;
+  showConnection(true);
+  const language = sessionLanguage();
+  showPassingMessage(words("offline", language), language);
+});
+window.addEventListener("online", () => {
+  if (room && connectionLost && room.state === ConnectionState.Connected) showConnection(false);
+});
+
 $("enable-playback").addEventListener("click", async () => {
   const target = room;
   if (!target) return;
@@ -2771,7 +2788,9 @@ async function startSession(signal) {
   } catch (error) {
     if (signal.aborted) return;
     joinFailed(
-      error?.name === "NotAllowedError" ? t("session.mic_blocked") : (error?.message ?? t("session.start_failed")),
+      !navigator.onLine
+        ? t("session.offline")
+        : error?.name === "NotAllowedError" ? t("session.mic_blocked") : (error?.message ?? t("session.start_failed")),
     );
   } finally {
     if (signal.aborted && createdId) await sessionAction("end", { session_id: createdId }).catch(() => {});

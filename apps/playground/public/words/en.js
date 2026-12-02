@@ -583,6 +583,8 @@ export default {
     // «Subir una foto»: a photo the child already has, and what is said when it was not seen.
     upload_photo: "Upload a photo",
     photo_unseen: "Aule couldn't see the photo, so try another one.",
+    // The device lost its network in a session (the browser's «offline»).
+    offline: "No internet: check the Wi-Fi or mobile data, Aule is waiting.",
     end_session: "End",
     clock_label: "Session clock",
     type_label: "Message for Aule",
@@ -684,6 +686,7 @@ export default {
     session_changed: "The session changed in another tab. Choose the student again.",
     recovery_unavailable: "We could not check the session. Wait a moment and try again.",
     start_failed: "The session could not be started.",
+    offline: "There is no internet connection. Connect and try again.",
     mic_blocked: "The browser blocked the microphone. Allow it and start again.",
     answer: "Your answer",
     explanation: "How did you work it out?",
