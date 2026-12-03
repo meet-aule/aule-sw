@@ -27,4 +27,20 @@ fi
 # refuses to read it unless it is named safe; a setting given here counts.
 AULE_COMMIT="${AULE_COMMIT:-$(git -c safe.directory=/opt/aule-sw -C /opt/aule-sw rev-parse --short=12 HEAD 2>/dev/null || echo unknown)}"
 export AULE_COMMIT
+# The worker runs the platform's image: starting one of them alone leaves the
+# other on old code. On 2 December 2026 the platform alone was deployed, and
+# the worker sent alerts and mails from the day before's build for a day. So
+# `up` and `create` name both, or neither (every service).
+platform=0 worker=0 starting=0
+for arg in "$@"; do
+  case "$arg" in
+    up | create) starting=1 ;;
+    platform) platform=1 ;;
+    worker) worker=1 ;;
+  esac
+done
+if [ "$starting" = 1 ] && [ "$platform" != "$worker" ]; then
+  echo "aule-compose: the platform and its worker share one image; start them together: ... platform worker" >&2
+  exit 2
+fi
 cd /opt/aule-sw && exec docker compose -p aule-sw "$@"
