@@ -116,6 +116,14 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 - State what you verified and how. "Tests pass" is one claim; "works with the real
   model, in a real session" is another, and the pull request says which was done.
 - Do not turn off, skip or loosen a failing check to get a change through.
+- Before writing down why a tool or a dependency behaves some way, test it; if
+  it is a guess, say it is one. Pull requests and docs are read as fact.
+- An instant or a date reaches JSON only through `apps/platform/src/when.rs` or
+  `aule_core::fecha`, which write chrono's text; `apps/platform/check-dates.sh`
+  fails the build otherwise.
+- Deploy the platform and its worker together: they are one image, and
+  `infra/server/aule-compose.sh` refuses to start one alone.
+- What went wrong before, and the check each lesson left: `docs/lessons.md`.
 - Work on a branch, in small commits. Nothing reaches `main`, a server or a public
   page unless a maintainer says so. Do not rewrite history or force a push to a
   shared branch, and do not change GitHub, DNS or server settings on your own.

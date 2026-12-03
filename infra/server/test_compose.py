@@ -4,6 +4,7 @@ and the same log limits as the other services. Read as text: the standard
 library has no YAML reader, and these are lines the file must keep."""
 
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -61,6 +62,28 @@ class DeviceBridgeComposeTests(unittest.TestCase):
         self.assertIn('max-size: "10m"', anchor)
         self.assertIn('max-file: "3"', anchor)
         self.assertNotIn("logging:", self.bridge)  # the anchor's, not one of its own
+
+
+class PlatformAndWorkerTogetherTests(unittest.TestCase):
+    """The worker runs the platform's image, so the wrapper starts both or neither."""
+
+    def run_wrapper(self, *args: str) -> subprocess.CompletedProcess[str]:
+        wrapper = ROOT / "infra" / "server" / "aule-compose.sh"
+        return subprocess.run(["bash", str(wrapper), *args], capture_output=True, text=True, timeout=30)
+
+    def test_it_refuses_to_start_the_platform_or_the_worker_alone(self) -> None:
+        for args in (("up", "-d", "--build", "--no-deps", "platform"), ("up", "-d", "worker"), ("create", "platform")):
+            result = self.run_wrapper(*args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("share one image", result.stderr)
+
+    def test_it_lets_both_together_every_service_and_other_commands_through(self) -> None:
+        # Past the check the wrapper goes to /opt/aule-sw and docker, which a test
+        # machine may lack: only the refusal is asserted absent.
+        for args in (("up", "-d", "--no-deps", "platform", "worker"), ("up", "-d"), ("logs", "platform"), ("restart", "agent")):
+            result = self.run_wrapper(*args)
+            self.assertNotEqual(result.returncode, 2, args)
+            self.assertNotIn("share one image", result.stderr)
 
 
 if __name__ == "__main__":
