@@ -62,7 +62,7 @@ if command == "curl":
         # The platform's own answer, read for the commit production runs.
         if settings["failure"] == "session":
             sys.exit(7)
-        print(json.dumps({"ok": True, "commit": settings.get("deploy", {}).get("running", "7b6e39922f99")}))
+        print(json.dumps({"ok": True, "commit": settings.get("deploy", {}).get("running", "7b6e39922f99")}, separators=(",", ":")))
         sys.exit(0)
     else:
         endpoint = args[-1]
@@ -325,7 +325,7 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), "túnel de Cloudflare (segundo conector)")
             [alert] = harness.deliveries()
             self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: túnel de Cloudflare (segundo conector)")
-            self.assertIn("20/21", alert["body"])
+            self.assertIn("21/22", alert["body"])
             self.assertIn("Con un conector caído el otro sigue atendiendo", alert["body"])
             self.assertIn("docker logs --since 15m --tail 80 aule-tunnel-2", alert["body"])
             # Both without a connection: both named, and nothing comes in.
@@ -717,7 +717,7 @@ class WatchTests(unittest.TestCase):
                 self.assertNotIn("synthetic-key", message["body"])
                 if watch == "aule-watch.sh":
                     self.assertIn("La página local respondió", message["body"])
-                    self.assertIn("19/20", message["body"])
+                    self.assertIn("20/21", message["body"])
                 else:
                     self.assertIn("3/4", message["body"])
                 # A different diagnostic does not restart the incident or spam mail.
