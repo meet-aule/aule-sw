@@ -13,6 +13,17 @@ updates:
     groups:
       platform-compatible:
         update-types: [minor, patch]
+  - package-ecosystem: cargo
+    commit-message:
+      prefix: "chore(engine-deps)"
+    directory: /engine
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      engine-compatible:
+        update-types: [minor, patch]
   - package-ecosystem: uv
     commit-message:
       prefix: "chore(agent-deps)"
