@@ -205,3 +205,9 @@ mod tests {
         assert_eq!(serde_json::from_str::<Row>(r#"{"at":"2026-11-25T10:04:05.5-05:00"}"#).unwrap(), row);
     }
 }
+
+/// Canary (do not merge): an instant straight into json!, and chrono compiled again.
+pub fn canary() -> serde_json::Value {
+    let _ = chrono::NaiveDate::from_ymd_opt(2026, 12, 3);
+    serde_json::json!({ "at": now() })
+}
