@@ -20,13 +20,13 @@ pub struct Model {
     pub agent_token_hash: String,
     pub keep_transcript: bool,
     pub use_memory: bool,
-    pub created_at: DateTimeUtc,
-    pub started_at: Option<DateTimeUtc>,
-    pub ended_at: Option<DateTimeUtc>,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub started_at: Option<TimeDateTimeWithTimeZone>,
+    pub ended_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(column_type = "Text")]
     pub end_reason: Option<String>,
     pub speaking_seconds: Option<i32>,
-    pub reviewed_at: Option<DateTimeUtc>,
+    pub reviewed_at: Option<TimeDateTimeWithTimeZone>,
     pub device_id: Option<Uuid>,
     pub not_trying_streak: i32,
     pub stop_step: Option<String>,
@@ -38,9 +38,9 @@ pub struct Model {
     #[sea_orm(column_type = "JsonBinary")]
     pub agent_metrics: Option<Json>,
     pub breaks: i32,
-    pub last_break_at: Option<DateTimeUtc>,
-    pub pause_offered_at: Option<DateTimeUtc>,
-    pub tired_at: Option<DateTimeUtc>,
+    pub last_break_at: Option<TimeDateTimeWithTimeZone>,
+    pub pause_offered_at: Option<TimeDateTimeWithTimeZone>,
+    pub tired_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(column_type = "JsonBinary")]
     pub objective: Option<Json>,
     /// Whether the session engine runs the session.

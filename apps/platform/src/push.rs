@@ -148,7 +148,7 @@ impl Fcm {
         {
             return Ok(token.clone());
         }
-        let assertion = assertion(&self.account, &self.key, chrono::Utc::now().timestamp())?;
+        let assertion = assertion(&self.account, &self.key, crate::when::now().unix_timestamp())?;
         let response = self
             .client
             .post(&self.account.token_uri)

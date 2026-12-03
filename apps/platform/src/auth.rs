@@ -14,10 +14,10 @@ use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
-use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -249,8 +249,8 @@ pub struct Session {
     pub language: String,
     pub status: String,
     pub use_memory: bool,
-    pub created_at: DateTime<Utc>,
-    pub ended_at: Option<DateTime<Utc>>,
+    pub created_at: OffsetDateTime,
+    pub ended_at: Option<OffsetDateTime>,
     /// Whether the session engine runs the session; see `engine`.
     pub engine: bool,
 }

@@ -13,8 +13,8 @@ pub struct Model {
     pub status: String,
     pub amount_cents: i64,
     pub currency: String,
-    pub approved_at: Option<DateTimeUtc>,
-    pub updated_at: DateTimeUtc,
+    pub approved_at: Option<TimeDateTimeWithTimeZone>,
+    pub updated_at: TimeDateTimeWithTimeZone,
     pub notified_status: Option<String>,
     pub merchant_notified_status: Option<String>,
     #[sea_orm(belongs_to, from = "checkout_id", to = "id", on_delete = "Cascade")]

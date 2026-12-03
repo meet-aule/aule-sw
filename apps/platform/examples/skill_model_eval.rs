@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use aule_platform::learning::skill_model::{Calibration, Params};
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 
 struct Row {
     student: u32,
@@ -66,8 +66,8 @@ fn fits(student: u32) -> bool {
     student.wrapping_mul(2_654_435_761) % 10 < 3
 }
 
-fn time(seconds: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(seconds, 0).expect("timestamp out of range")
+fn time(seconds: i64) -> OffsetDateTime {
+    aule_platform::when::from_seconds(seconds).expect("timestamp out of range")
 }
 
 /// A model that predicts an answer and then learns from it.

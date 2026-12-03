@@ -15,11 +15,11 @@ pub struct Model {
     pub model: String,
     pub family_id: Option<Uuid>,
     pub child_id: Option<Uuid>,
-    pub claimed_at: Option<DateTimeUtc>,
+    pub claimed_at: Option<TimeDateTimeWithTimeZone>,
     pub firmware_version: Option<String>,
-    pub last_seen_at: Option<DateTimeUtc>,
+    pub last_seen_at: Option<TimeDateTimeWithTimeZone>,
     pub last_signed_at: i64,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

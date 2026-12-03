@@ -858,7 +858,7 @@ pub async fn erase_family(
     crate::billing::cancel_family(&state, guardian.family_id).await?;
     let txn = state.db.begin().await?;
     device::Entity::update_many()
-        .col_expr(device::Column::ClaimedAt, Expr::value(None::<chrono::DateTime<chrono::Utc>>))
+        .col_expr(device::Column::ClaimedAt, Expr::value(None::<time::OffsetDateTime>))
         .filter(device::Column::FamilyId.eq(guardian.family_id))
         .exec(&txn)
         .await?;

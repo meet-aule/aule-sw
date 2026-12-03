@@ -376,9 +376,9 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 name = "aule-core"
 version = "0.0.1"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
+ "time",
 ]
 
 [[package]]
@@ -390,7 +390,6 @@ dependencies = [
  "aws-lc-rs",
  "axum",
  "base64 0.23.1",
- "chrono",
  "contenido",
  "hex",
  "hmac",
@@ -408,6 +407,7 @@ dependencies = [
  "sqlx",
  "subtle",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tower",
  "tracing",
@@ -3524,11 +3524,11 @@ version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "546040c653a705e60ec65ecd3191a809603734bebbc225775916dea9ae409b31"
 dependencies = [
- "chrono",
  "ordered-float",
  "pgvector",
  "sea-query-derive",
  "serde_json",
+ "time",
  "uuid",
 ]
 
@@ -3907,7 +3907,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cfg-if",
- "chrono",
  "crc",
  "crossbeam-queue",
  "either",
@@ -3928,6 +3927,7 @@ dependencies = [
  "sha2",
  "smallvec",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -3984,7 +3984,6 @@ dependencies = [
  "bitflags",
  "byteorder",
  "bytes",
- "chrono",
  "crc",
  "digest",
  "dotenvy",
@@ -3999,6 +3998,7 @@ dependencies = [
  "sha2",
  "sqlx-core",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "uuid",
 ]
@@ -4013,7 +4013,6 @@ dependencies = [
  "base64 0.22.1",
  "bitflags",
  "byteorder",
- "chrono",
  "crc",
  "dotenvy",
  "etcetera",
@@ -4035,6 +4034,7 @@ dependencies = [
  "sqlx-core",
  "stringprep",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "uuid",
  "whoami",
@@ -4047,7 +4047,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
 dependencies = [
  "atoi 2.0.0",
- "chrono",
  "flume",
  "form_urlencoded",
  "futures-channel",
@@ -4061,6 +4060,7 @@ dependencies = [
  "serde",
  "sqlx-core",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "url",
  "uuid",

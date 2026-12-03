@@ -6,13 +6,12 @@
 //! The shape of every event is fixed by `contracts/` at the repository root,
 //! and a test checks what this module produces against those schemas. Events
 //! carry ids, times, counts and fixed categories, never a child's words.
-
-use chrono::{DateTime, SecondsFormat, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use sea_orm::ActiveValue::Set;
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, EntityTrait, Statement, TransactionTrait};
 use serde_json::{Value, json};
 use sha2::Sha256;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::entity::outbox;
@@ -83,7 +82,7 @@ pub fn envelope(
     id: Uuid,
     event_type: &str,
     subject: Option<&str>,
-    time: DateTime<Utc>,
+    time: OffsetDateTime,
     data: &Value,
 ) -> Value {
     let mut event = json!({
@@ -91,7 +90,7 @@ pub fn envelope(
         "id": id,
         "source": SOURCE,
         "type": event_type,
-        "time": time.to_rfc3339_opts(SecondsFormat::Secs, true),
+        "time": crate::when::seconds(time),
         "datacontenttype": "application/json",
         "data": data,
     });
@@ -148,7 +147,7 @@ pub async fn deliver_once(state: &AppState) -> Result<bool, DbErr> {
     let event_type: String = pending.try_get("", "type")?;
     let subject: Option<String> = pending.try_get("", "subject")?;
     let data: Value = pending.try_get("", "data")?;
-    let time: DateTime<Utc> = pending.try_get("", "time")?;
+    let time: OffsetDateTime = pending.try_get("", "time")?;
     let attempts: i32 = pending.try_get("", "attempts")?;
 
     let event = envelope(id, &event_type, subject.as_deref(), time, &data);
@@ -190,7 +189,7 @@ mod tests {
 
     #[test]
     fn the_envelope_is_a_cloudevent() {
-        let time = "2026-11-17T15:36:48Z".parse().unwrap();
+        let time = crate::when::parse("2026-11-17T15:36:48Z").unwrap();
         let event = envelope(Uuid::nil(), SESSION_ENDED, Some("s"), time, &json!({ "a": 1 }));
 
         assert_eq!(event["specversion"], "1.0");

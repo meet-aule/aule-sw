@@ -11,10 +11,10 @@ pub struct Model {
     pub kind: String,
     #[sea_orm(column_type = "JsonBinary")]
     pub payload: Json,
-    pub run_at: DateTimeUtc,
+    pub run_at: TimeDateTimeWithTimeZone,
     pub attempts: i32,
-    pub locked_until: Option<DateTimeUtc>,
-    pub done_at: Option<DateTimeUtc>,
+    pub locked_until: Option<TimeDateTimeWithTimeZone>,
+    pub done_at: Option<TimeDateTimeWithTimeZone>,
     pub last_error: Option<String>,
 }
 

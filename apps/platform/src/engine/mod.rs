@@ -34,7 +34,6 @@ use aule_core::reloj::Reloj;
 use aule_core::texto;
 use axum::Json;
 use axum::extract::{Path, State};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -43,6 +42,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::auth::{Agent, Caller, Input as Body, Session};
@@ -175,7 +175,7 @@ fn requests_bank_topic(topic: &str, bank_topic: &str) -> bool {
 
 /// The objective as the engine can run it, or nothing when the bank does not
 /// cover it: today the bank is fractions in mathematics, in Spanish.
-pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<NaiveDate>)> {
+pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<Date>)> {
     let (objective, bank) = (objective?, bank()?);
     if language != BANK_LANGUAGE {
         return None;
@@ -193,7 +193,7 @@ pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<N
         "explore" => Goal::Explore,
         _ => return None,
     };
-    let due = objective["due"].as_str().and_then(|due| due.parse().ok());
+    let due = objective["due"].as_str().and_then(aule_core::fecha::leer);
     Some((goal, due))
 }
 
@@ -210,9 +210,9 @@ pub struct Setup {
     pub interests: Vec<String>,
     pub guardian: String,
     /// The day of the session where the family lives.
-    pub today: NaiveDate,
+    pub today: Date,
     pub goal: Goal,
-    pub due: Option<NaiveDate>,
+    pub due: Option<Date>,
     pub start: Start,
 }
 
@@ -1581,7 +1581,7 @@ fn graded(
 pub struct Live {
     engine: Engine,
     /// The wall time of the engine's clock at zero.
-    anchor: DateTime<Utc>,
+    anchor: OffsetDateTime,
     /// False while an input is being applied and stored. Left false by a
     /// failure, so the next call rebuilds the engine from what was stored.
     settled: bool,
@@ -1628,8 +1628,8 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
     let objective: Option<Value> = stored.as_ref().and_then(|row| row.objective.clone());
     let Some((goal, due)) = goal(objective.as_ref(), &session.language) else { return Err(not_runnable) };
     // The session's own day, so an engine rebuilt after midnight is the same one.
-    let today = (session.created_at + Duration::minutes(i64::from(state.config.timezone_offset_minutes)))
-        .date_naive();
+    let today =
+        (session.created_at + Duration::minutes(i64::from(state.config.timezone_offset_minutes))).date();
     let start: Option<Start> =
         stored.and_then(|row| row.engine_start).and_then(|start| serde_json::from_value(start).ok());
     // A session from before this was stored started from nothing, at the engine's own length.
@@ -1654,7 +1654,7 @@ async fn load(state: &AppState, session: &Session) -> ApiResult<Live> {
         .order_by_asc(session_engine_input::Column::Seq)
         .all(&state.db)
         .await?;
-    let anchor = rows.first().map_or_else(Utc::now, |row| row.at);
+    let anchor = rows.first().map_or_else(crate::when::now, |row| row.at);
     let records: Vec<Record> = rows
         .into_iter()
         .map(|row| {
@@ -1738,9 +1738,9 @@ async fn with_engine<T>(
     live.settled = false;
     live.used = std::time::Instant::now();
     if !live.engine.started() {
-        live.anchor = Utc::now();
+        live.anchor = crate::when::now();
     }
-    let at_ms = (Utc::now() - live.anchor).num_milliseconds().max(0) as u64;
+    let at_ms = (crate::when::now() - live.anchor).whole_milliseconds().max(0) as u64;
     let breaks = live.engine.breaks();
     let (result, queued) = act(&mut live.engine, at_ms)?;
     save(&state.db, session.id, &mut live, queued.as_ref()).await?;
@@ -1936,7 +1936,8 @@ pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<S
             })
         })
         .collect();
-    crate::learning::record(&state.db, child_id, Some(session.id), "engine", &attempts, Utc::now()).await?;
+    crate::learning::record(&state.db, child_id, Some(session.id), "engine", &attempts, crate::when::now())
+        .await?;
     // Written as they happen (`with_engine`); again here, from the stored
     // inputs, in case that write was the one that failed.
     keep_breaks(&state.db, session.id, live.engine.breaks()).await?;

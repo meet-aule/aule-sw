@@ -1,10 +1,11 @@
 //! Objetivos de la sesión, perfil del alumno (lo que se conserva entre
 //! sesiones) y utilidades de fechas en español.
 
+use crate::fecha::ymd;
 use crate::texto::normalizar;
-use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use time::{Date, Duration, Weekday};
 
 /// OBJ-05: los 4 tipos de objetivo. El orden de declaración es el desempate de OBJ-09.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -41,7 +42,8 @@ pub struct Objetivo {
     pub tipo: TipoObjetivo,
     pub curso: String,
     pub tema: String,
-    pub fecha: Option<NaiveDate>,
+    #[serde(default, with = "crate::fecha::iso::option")]
+    pub fecha: Option<Date>,
     /// OBJ-10: ya dijeron que no hay fecha.
     #[serde(default)]
     pub sin_fecha_confirmado: bool,
@@ -69,8 +71,8 @@ impl Objetivo {
 /// Los que no tienen fecha van al final (siguen ordenados por tipo).
 pub fn ordenar_objetivos(objs: &mut [Objetivo]) {
     objs.sort_by(|a, b| {
-        let fa = a.fecha.unwrap_or(NaiveDate::MAX);
-        let fb = b.fecha.unwrap_or(NaiveDate::MAX);
+        let fa = a.fecha.unwrap_or(Date::MAX);
+        let fb = b.fecha.unwrap_or(Date::MAX);
         fa.cmp(&fb).then(a.tipo.cmp(&b.tipo)).then(a.id.cmp(&b.id))
     });
 }
@@ -101,8 +103,10 @@ pub struct Perfil {
     pub ejercicios_usados: BTreeSet<String>,
     /// OBJ-11: sugerencia del padre de familia antes de la sesión.
     pub sugerencia_padre: Option<String>,
-    pub hoy: NaiveDate,
-    pub proxima_sesion: NaiveDate,
+    #[serde(with = "crate::fecha::iso")]
+    pub hoy: Date,
+    #[serde(with = "crate::fecha::iso")]
+    pub proxima_sesion: Date,
     pub numero_sesion: u32,
     /// Temas que el alumno pidió y no cubrimos (para el informe).
     pub temas_pedidos: Vec<String>,
@@ -113,7 +117,7 @@ pub struct Perfil {
 }
 
 impl Perfil {
-    pub fn nuevo(nombre: &str, intereses: &str, padre: &str, hoy: NaiveDate) -> Self {
+    pub fn nuevo(nombre: &str, intereses: &str, padre: &str, hoy: Date) -> Self {
         Perfil {
             nombre_alumno: nombre.into(),
             intereses: intereses.into(),
@@ -157,24 +161,24 @@ const MESES: [&str; 12] = [
 ];
 
 /// "jueves 19 de noviembre"
-pub fn fecha_larga(f: NaiveDate) -> String {
+pub fn fecha_larga(f: Date) -> String {
     format!(
         "{} {} de {}",
-        DIAS[f.weekday().num_days_from_monday() as usize],
+        DIAS[f.weekday().number_days_from_monday() as usize],
         f.day(),
-        MESES[f.month0() as usize]
+        MESES[u8::from(f.month()) as usize - 1]
     )
 }
 
 #[derive(Debug, PartialEq)]
 pub enum FechaDicha {
-    Fecha(NaiveDate),
+    Fecha(Date),
     NoHay,
     NoSe,
 }
 
 /// OBJ-10: interpreta una fecha dicha por el alumno, relativa a `hoy`.
-pub fn leer_fecha(texto: &str, hoy: NaiveDate) -> FechaDicha {
+pub fn leer_fecha(texto: &str, hoy: Date) -> FechaDicha {
     let t = normalizar(texto);
     if t.contains("no hay")
         || t.contains("no tiene")
@@ -223,13 +227,13 @@ pub fn leer_fecha(texto: &str, hoy: NaiveDate) -> FechaDicha {
     }
     // Día de la semana: el próximo (si es hoy, la semana que viene salvo "este").
     let dias = [
-        ("lunes", Weekday::Mon),
-        ("martes", Weekday::Tue),
-        ("miercoles", Weekday::Wed),
-        ("jueves", Weekday::Thu),
-        ("viernes", Weekday::Fri),
-        ("sabado", Weekday::Sat),
-        ("domingo", Weekday::Sun),
+        ("lunes", Weekday::Monday),
+        ("martes", Weekday::Tuesday),
+        ("miercoles", Weekday::Wednesday),
+        ("jueves", Weekday::Thursday),
+        ("viernes", Weekday::Friday),
+        ("sabado", Weekday::Saturday),
+        ("domingo", Weekday::Sunday),
     ];
     for (n, wd) in dias {
         if toks.contains(&n) {
@@ -249,9 +253,9 @@ pub fn leer_fecha(texto: &str, hoy: NaiveDate) -> FechaDicha {
         .find_map(|x| x.parse::<u32>().ok())
         .filter(|d| (1..=31).contains(d))
     {
-        let mut m = hoy.month();
+        let mut m = u32::from(u8::from(hoy.month()));
         for _ in 0..2 {
-            if let Some(f) = NaiveDate::from_ymd_opt(hoy.year(), m, d).filter(|f| *f >= hoy) {
+            if let Some(f) = ymd(hoy.year(), m, d).filter(|f| *f >= hoy) {
                 return FechaDicha::Fecha(f);
             }
             m = m % 12 + 1;
@@ -267,12 +271,12 @@ fn numero_palabra(w: &str) -> Option<u32> {
         .map(|f| f.num as u32)
 }
 
-fn proxima_fecha(hoy: NaiveDate, mes: u32, dia: u32) -> Option<NaiveDate> {
-    let f = NaiveDate::from_ymd_opt(hoy.year(), mes, dia)?;
+fn proxima_fecha(hoy: Date, mes: u32, dia: u32) -> Option<Date> {
+    let f = ymd(hoy.year(), mes, dia)?;
     if f >= hoy {
         Some(f)
     } else {
-        NaiveDate::from_ymd_opt(hoy.year() + 1, mes, dia)
+        ymd(hoy.year() + 1, mes, dia)
     }
 }
 
@@ -280,8 +284,8 @@ fn proxima_fecha(hoy: NaiveDate, mes: u32, dia: u32) -> Option<NaiveDate> {
 mod tests {
     use super::*;
 
-    fn d(y: i32, m: u32, dd: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, dd).unwrap()
+    fn d(y: i32, m: u32, dd: u32) -> Date {
+        ymd(y, m, dd).unwrap()
     }
 
     #[test]
@@ -308,7 +312,7 @@ mod tests {
         assert_eq!(fecha_larga(d(2026, 11, 19)), "jueves 19 de noviembre");
     }
 
-    fn obj(id: u32, tipo: TipoObjetivo, f: Option<NaiveDate>) -> Objetivo {
+    fn obj(id: u32, tipo: TipoObjetivo, f: Option<Date>) -> Objetivo {
         Objetivo {
             id,
             tipo,

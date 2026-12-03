@@ -2,7 +2,6 @@ use super::*;
 use aule_platform::billing::{self, gateway::*};
 use aule_platform::config::Payments;
 use aule_platform::entity::{billing_checkout as checkout, billing_payment as payment, subscription};
-use chrono::{Months, Utc};
 use sea_orm::{EntityTrait, PaginatorTrait};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use uuid::Uuid;
@@ -151,7 +150,7 @@ fn approved(row: &checkout::Model, id: u64) -> Payment {
         transaction_amount: row.amount_cents as f64 / 100.0,
         transaction_amount_refunded: 0.0,
         currency_id: "PEN".into(),
-        date_approved: Some(Utc::now()),
+        date_approved: Some(aule_platform::when::now()),
     }
 }
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -180,8 +179,8 @@ async fn billing_receipts_are_verified_once_and_refunds_cannot_be_replayed(pool:
     assert_eq!(periods.len(), 1);
     // PostgreSQL stores microseconds; Linux's clock can supply nanoseconds.
     assert_eq!(
-        periods[0].ends_at.timestamp_micros(),
-        paid.date_approved.unwrap().checked_add_months(Months::new(1)).unwrap().timestamp_micros()
+        aule_platform::when::micros(periods[0].ends_at),
+        aule_platform::when::micros(aule_platform::when::add_months(paid.date_approved.unwrap(), 1).unwrap())
     );
     billing::apply_payment(&app.state, &row, Payment { status: "pending".into(), ..paid.clone() })
         .await
@@ -306,7 +305,7 @@ async fn billing_device_price_coverage_free_reservation_and_redemption_are_enfor
     assert_eq!(app.call(Method::POST, "/v1/me/billing/redeem", Some(&token), redeem).await.0, StatusCode::OK);
     let periods = subscription::Entity::find().all(&app.state.db).await.unwrap();
     assert_eq!(periods.len(), 1);
-    assert_eq!(periods[0].ends_at, periods[0].starts_at.checked_add_months(Months::new(3)).unwrap());
+    assert_eq!(periods[0].ends_at, aule_platform::when::add_months(periods[0].starts_at, 3).unwrap());
     let paid = approved(&row, 102);
     billing::apply_payment(
         &app.state,
@@ -463,7 +462,7 @@ async fn the_complaints_book_keeps_each_sheet_under_the_next_number_of_its_year(
         app.call(Method::POST, "/v1/store/complaints", Some(token), Some(body))
     };
     // The year where the company is, as the platform's settings have it.
-    let year = (Utc::now() + chrono::Duration::minutes(-300)).year();
+    let year = (aule_platform::when::now() + time::Duration::minutes(-300)).year();
 
     // Only the store files a sheet, with its own token.
     assert_eq!(file(ADMIN, complaint(Uuid::new_v4())).await.0, StatusCode::UNAUTHORIZED);
@@ -568,7 +567,7 @@ async fn billing_webhook_commits_work_before_answer_and_worker_grants_once(pool:
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let row = subscribe(&app, &token).await;
     provider.payments.lock().unwrap().insert(104, approved(&row, 104));
-    let ts = Utc::now().timestamp();
+    let ts = aule_platform::when::now().unix_timestamp();
     let mut mac = Hmac::<Sha256>::new_from_slice(b"test-only-signature").unwrap();
     mac.update(format!("id:104;request-id:event-1;ts:{ts};").as_bytes());
     let signature = format!("ts={ts},v1={}", hex::encode(mac.finalize().into_bytes()));

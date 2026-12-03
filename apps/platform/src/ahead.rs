@@ -15,8 +15,6 @@
 //! One plan is kept for a child, the one that follows the latest review. It
 //! goes when the guardian takes back the consent for memories or deletes one
 //! of them, since they may be in it.
-
-use chrono::{DateTime, Duration, Utc};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr, EntityTrait, PaginatorTrait, QueryFilter,
@@ -24,6 +22,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::entity::{memory, session_review};
@@ -39,7 +38,8 @@ const DAYS: i64 = 7;
 struct Kept {
     key: String,
     brief: StoredBrief,
-    written_at: DateTime<Utc>,
+    #[serde(with = "crate::when::rfc3339")]
+    written_at: OffsetDateTime,
 }
 
 /// The plan kept for the child, if it answers the question with this key.
@@ -47,7 +47,7 @@ pub(crate) async fn find(
     db: &DatabaseConnection,
     child_id: Uuid,
     key: &str,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<Option<StoredBrief>, DbErr> {
     let kept: Option<Value> = session_review::Entity::find()
         .filter(session_review::Column::ChildId.eq(child_id))
@@ -78,7 +78,7 @@ pub async fn keep(
     key: String,
     brief: StoredBrief,
     source_memories: Option<&[crate::memory::Memory]>,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<(), DbErr> {
     let kept = serde_json::to_value(Kept { key, brief, written_at: now })
         .map_err(|error| DbErr::Custom(error.to_string()))?;

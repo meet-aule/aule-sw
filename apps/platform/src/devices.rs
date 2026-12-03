@@ -20,7 +20,6 @@ use axum::Json;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
-use chrono::Utc;
 use hmac::{Hmac, KeyInit, Mac};
 use rand::RngExt;
 use sea_orm::ActiveValue::Set;
@@ -32,6 +31,7 @@ use sea_orm::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::{Caller, Guardian, Input, Operator, same_token};
@@ -132,9 +132,11 @@ struct DeviceView {
     model: String,
     family_id: Option<Uuid>,
     child_id: Option<Uuid>,
-    claimed_at: Option<chrono::DateTime<Utc>>,
+    #[serde(default, with = "crate::when::rfc3339::option")]
+    claimed_at: Option<OffsetDateTime>,
     firmware_version: Option<String>,
-    last_seen_at: Option<chrono::DateTime<Utc>>,
+    #[serde(default, with = "crate::when::rfc3339::option")]
+    last_seen_at: Option<OffsetDateTime>,
 }
 
 impl From<device::Model> for DeviceView {
@@ -380,7 +382,7 @@ pub async fn release(
     device::Entity::update_many()
         .col_expr(device::Column::FamilyId, Expr::value(None::<Uuid>))
         .col_expr(device::Column::ChildId, Expr::value(None::<Uuid>))
-        .col_expr(device::Column::ClaimedAt, Expr::value(None::<chrono::DateTime<Utc>>))
+        .col_expr(device::Column::ClaimedAt, Expr::value(None::<OffsetDateTime>))
         .filter(device::Column::Id.eq(device_id))
         .exec(&state.db)
         .await?;
@@ -445,7 +447,7 @@ pub async fn check_in(
 ) -> ApiResult<Json<Value>> {
     let mut answer = json!({
         "server_time": {
-            "timestamp": Utc::now().timestamp_millis(),
+            "timestamp": crate::when::millis(crate::when::now()),
             // The firmware adds this offset to the clock it sets, and signs its
             // session requests with that clock in Unix seconds (`start_session`):
             // any offset but 0 puts every signature outside CLOCK_SKEW_SECONDS.
@@ -471,7 +473,7 @@ pub async fn check_in(
     let Some(device) = device else { return Ok(Json(answer)) };
     let device_id: Uuid = device.try_get("", "id")?;
     let model: String = device.try_get("", "model")?;
-    let claimed_at: Option<chrono::DateTime<Utc>> = device.try_get("", "claimed_at")?;
+    let claimed_at: Option<OffsetDateTime> = device.try_get("", "claimed_at")?;
 
     answer["firmware"] = match newer_firmware(&state, &model, &current).await? {
         Some((version, url)) => json!({ "version": version, "url": url }),
@@ -587,7 +589,7 @@ pub async fn start_session(
         return Err(refused());
     };
     let message = format!("session:{serial}:{}", body.timestamp);
-    if (Utc::now().timestamp() - body.timestamp).abs() > CLOCK_SKEW_SECONDS
+    if (crate::when::now().unix_timestamp() - body.timestamp).abs() > CLOCK_SKEW_SECONDS
         || !signed_by(&key, message.as_bytes(), &body.hmac)
     {
         return Err(refused());
@@ -637,8 +639,8 @@ pub async fn session_check(
 ) -> ApiResult<StatusCode> {
     let livekit = state.config.livekit.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
     let token = crate::auth::bearer_in(&headers)?;
-    let room =
-        crate::livekit::room_of(livekit, token, Utc::now().timestamp()).ok_or(ApiError::Unauthorized)?;
+    let room = crate::livekit::room_of(livekit, token, crate::when::now().unix_timestamp())
+        .ok_or(ApiError::Unauthorized)?;
     let status: Option<String> = session_row::Entity::find()
         .filter(session_row::Column::Room.eq(&room))
         .select_only()

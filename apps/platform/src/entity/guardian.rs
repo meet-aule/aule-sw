@@ -13,7 +13,7 @@ pub struct Model {
     #[sea_orm(column_type = "custom(\"citext\")", unique)]
     pub email: String,
     pub name: String,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     pub language: String,
     pub notices_by_email: bool,
     pub notices_by_push: bool,

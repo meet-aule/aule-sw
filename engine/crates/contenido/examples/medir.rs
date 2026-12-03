@@ -14,12 +14,13 @@
 
 use aule_core::config::Config;
 use aule_core::conversacion::Intencion;
+use aule_core::fecha::ymd;
 use aule_core::modelo::{EstadoObjetivo, Objetivo, Perfil, TipoObjetivo};
 use aule_core::motor::{Calificacion, Entrada, Esperando, Mensaje, Motor};
 use aule_core::reloj::RelojManual;
-use chrono::NaiveDate;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use time::Date;
 
 const TURNO_S: u64 = 45;
 const MAX_TURNOS: usize = 400;
@@ -79,8 +80,8 @@ impl Conducta {
     }
 }
 
-fn hoy() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()
+fn hoy() -> Date {
+    ymd(2026, 11, 20).unwrap()
 }
 
 fn objetivo(con_fecha: bool, tarea: Option<String>) -> Objetivo {
@@ -89,7 +90,7 @@ fn objetivo(con_fecha: bool, tarea: Option<String>) -> Objetivo {
         tipo: TipoObjetivo::Tarea,
         curso: "Matemáticas".into(),
         tema: "Fracciones".into(),
-        fecha: con_fecha.then(|| hoy() + chrono::Duration::days(5)),
+        fecha: con_fecha.then(|| hoy() + time::Duration::days(5)),
         sin_fecha_confirmado: !con_fecha,
         nivel_objetivo: None,
         tarea_id: tarea,

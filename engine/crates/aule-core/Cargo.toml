@@ -5,5 +5,5 @@ version.workspace = true
 
 [dependencies]
 serde.workspace = true
-chrono.workspace = true
+time.workspace = true
 serde_json.workspace = true

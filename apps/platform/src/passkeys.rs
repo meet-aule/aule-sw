@@ -17,12 +17,12 @@ use std::time::{Duration, Instant};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
 use rand::Rng;
 use sea_orm::{ConnectionTrait, DbBackend, Statement, TransactionTrait};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
     CredentialID, DiscoverableAuthentication, Passkey, PasskeyRegistration, PublicKeyCredential,
@@ -310,12 +310,14 @@ pub async fn register(
     txn.commit().await?;
     tracing::info!(by = %who, "a team passkey was added");
     let id: Uuid = inserted.try_get("", "id")?;
-    let created_at: DateTime<Utc> = inserted.try_get("", "created_at")?;
+    let created_at: OffsetDateTime = inserted.try_get("", "created_at")?;
     // Told every time, so a passkey added with someone else's session is seen.
     tell(&state, &member.email, added_texts(&label), &who).await;
     Ok((
         StatusCode::CREATED,
-        Json(json!({ "id": id, "label": label, "created_at": created_at, "last_used_at": null })),
+        Json(
+            json!({ "id": id, "label": label, "created_at": crate::when::json(created_at), "last_used_at": null }),
+        ),
     ))
 }
 
@@ -358,8 +360,8 @@ pub async fn list(member: TeamMember, State(state): State<AppState>) -> ApiResul
             Ok(json!({
                 "id": row.try_get::<Uuid>("", "id")?,
                 "label": row.try_get::<String>("", "label")?,
-                "created_at": row.try_get::<DateTime<Utc>>("", "created_at")?,
-                "last_used_at": row.try_get::<Option<DateTime<Utc>>>("", "last_used_at")?,
+                "created_at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
+                "last_used_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "last_used_at")?),
             }))
         })
         .collect::<Result<Vec<Value>, sea_orm::DbErr>>()?;

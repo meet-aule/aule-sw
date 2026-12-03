@@ -18,7 +18,7 @@ pub struct Model {
     pub policy_version: String,
     pub locale: String,
     pub source: String,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

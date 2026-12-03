@@ -10,10 +10,10 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false, column_type = "custom(\"citext\")")]
     pub email: String,
     pub code_hash: String,
-    pub expires_at: DateTimeUtc,
+    pub expires_at: TimeDateTimeWithTimeZone,
     pub attempts: i32,
     pub sent_count: i32,
-    pub window_started_at: DateTimeUtc,
+    pub window_started_at: TimeDateTimeWithTimeZone,
     /// Who asked for the pending code, when the service that passed the
     /// request on named its client (`signin::client_of`): a hash, in hex.
     pub client: Option<String>,

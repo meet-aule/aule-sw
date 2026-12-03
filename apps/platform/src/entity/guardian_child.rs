@@ -12,7 +12,7 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub child_id: Uuid,
     pub relationship: String,
-    pub updated_at: DateTimeUtc,
+    pub updated_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "guardian_id", to = "id", on_delete = "Cascade")]
     pub guardian: BelongsTo<super::guardian::Entity>,
     #[sea_orm(belongs_to, from = "child_id", to = "id", on_delete = "Cascade")]

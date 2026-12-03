@@ -14,7 +14,6 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Duration, NaiveTime, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, DbErr, EntityTrait, QueryFilter, QueryOrder, QueryResult,
@@ -23,6 +22,7 @@ use sea_orm::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::auth::{Guardian, Input, Staff};
@@ -79,7 +79,7 @@ impl Plan {
 pub struct Standing {
     pub plan: Plan,
     /// When the plan or the trial ends; a trial not yet started has none.
-    pub ends_at: Option<DateTime<Utc>>,
+    pub ends_at: Option<OffsetDateTime>,
     pub used: i64,
     pub allowed: i64,
     /// `day` for the trial, `week` (any seven days) for a plan.
@@ -95,7 +95,7 @@ impl Standing {
         let unlimited = matches!(self.plan, Plan::Team | Plan::Free);
         json!({
             "plan": self.plan.name(),
-            "ends_at": self.ends_at,
+            "ends_at": crate::when::json(self.ends_at),
             "used": self.used,
             "allowed": (!unlimited).then_some(self.allowed),
             "left": (!unlimited).then_some(self.left()),
@@ -118,13 +118,13 @@ impl Standing {
 }
 
 /// The start of today where the family lives, as an instant.
-pub fn start_of_day(now: DateTime<Utc>, offset_minutes: i32) -> DateTime<Utc> {
+pub fn start_of_day(now: OffsetDateTime, offset_minutes: i32) -> OffsetDateTime {
     let offset = Duration::minutes(offset_minutes.into());
-    (now + offset).date_naive().and_time(NaiveTime::MIN).and_utc() - offset
+    (now + offset).replace_time(time::Time::MIDNIGHT) - offset
 }
 
 /// The family's sessions that count, started since `since`.
-async fn counted(db: &impl ConnectionTrait, family_id: Uuid, since: DateTime<Utc>) -> ApiResult<i64> {
+async fn counted(db: &impl ConnectionTrait, family_id: Uuid, since: OffsetDateTime) -> ApiResult<i64> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -141,7 +141,7 @@ async fn counted(db: &impl ConnectionTrait, family_id: Uuid, since: DateTime<Utc
 pub(crate) async fn first_session(
     db: &impl ConnectionTrait,
     family_id: Uuid,
-) -> ApiResult<Option<DateTime<Utc>>> {
+) -> ApiResult<Option<OffsetDateTime>> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -151,7 +151,7 @@ pub(crate) async fn first_session(
             [family_id.into(), SHORT_MINUTES.into()],
         ))
         .await?;
-    Ok(row.map(|row| row.try_get::<Option<DateTime<Utc>>>("", "first")).transpose()?.flatten())
+    Ok(row.map(|row| row.try_get::<Option<OffsetDateTime>>("", "first")).transpose()?.flatten())
 }
 
 /// Whether one of the family's guardians is on Aule's team.
@@ -171,7 +171,7 @@ async fn is_team(db: &impl ConnectionTrait, family_id: Uuid, team: &[String]) ->
     Ok(row.map(|row| row.try_get::<bool>("", "team")).transpose()?.unwrap_or(false))
 }
 
-pub async fn standing(state: &AppState, family_id: Uuid, now: DateTime<Utc>) -> ApiResult<Standing> {
+pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) -> ApiResult<Standing> {
     let db = &state.db;
     if is_team(db, family_id, &state.config.admin_emails).await? {
         return Ok(Standing {
@@ -271,7 +271,7 @@ pub async fn hold(
     db: &impl ConnectionTrait,
     config: &crate::config::Config,
     family_id: Option<Uuid>,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> ApiResult<()> {
     let per_day = config.free_sessions_per_day.filter(|_| config.free_access).zip(family_id);
     if per_day.is_none() && config.max_open_sessions.is_none() {
@@ -326,7 +326,7 @@ pub async fn hold(
 
 /// Whether the family may start a session now. A refusal says which limit.
 pub async fn admit(state: &AppState, family_id: Uuid) -> ApiResult<()> {
-    let standing = standing(state, family_id, Utc::now()).await?;
+    let standing = standing(state, family_id, crate::when::now()).await?;
     match standing.limit() {
         None => Ok(()),
         Some(reason) => Err(ApiError::PlanLimit(reason)),
@@ -336,7 +336,7 @@ pub async fn admit(state: &AppState, family_id: Uuid) -> ApiResult<()> {
 /// The signed-in family's plan and what is left of it, and whether the person
 /// is on Aule's team (the page then shows the way to the team's console).
 pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
-    let standing = standing(&state, guardian.family_id, Utc::now()).await?;
+    let standing = standing(&state, guardian.family_id, crate::when::now()).await?;
     let email: Option<String> = guardian::Entity::find_by_id(guardian.id)
         .select_only()
         .column(guardian::Column::Email)
@@ -443,7 +443,7 @@ pub async fn families(
             ],
         ))
         .await?;
-    let now = Utc::now();
+    let now = crate::when::now();
     let looked_at = rows.len().min(usize::try_from(scan).unwrap_or(usize::MAX));
     let mut families = Vec::new();
     let mut next = None;
@@ -512,14 +512,14 @@ fn family_row(row: &QueryResult, id: Uuid, standing: &Standing) -> Result<Value,
     Ok(json!({
         "id": id,
         "name": row.try_get::<String>("", "name")?,
-        "created_at": row.try_get::<DateTime<Utc>>("", "created_at")?,
+        "created_at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
         "source": row.try_get::<Option<String>>("", "source")?,
         "emails": row.try_get::<Option<String>>("", "emails")?,
         "children": row.try_get::<i64>("", "children")?,
         "sessions_7d": row.try_get::<i64>("", "sessions_7d")?,
         "sessions_30d": row.try_get::<i64>("", "sessions_30d")?,
         "minutes_30d": (row.try_get::<f64>("", "minutes_30d")? * 10.0).round() / 10.0,
-        "last_session": row.try_get::<Option<DateTime<Utc>>>("", "last_session")?,
+        "last_session": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "last_session")?),
         "standing": standing.json(),
     }))
 }
@@ -548,7 +548,7 @@ pub async fn grant(
         return Err(ApiError::bad_request("note must have at most 500 characters"));
     }
     family::Entity::find_by_id(family_id).one(&state.db).await?.ok_or(ApiError::NotFound("family"))?;
-    let now = Utc::now();
+    let now = crate::when::now();
     let ends_at = now + Duration::days(body.days);
     subscription::Entity::insert(subscription::ActiveModel {
         id: Set(Uuid::now_v7()),
@@ -586,7 +586,7 @@ pub async fn ungrant(
     State(state): State<AppState>,
     Path(family_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let now = Utc::now();
+    let now = crate::when::now();
     subscription::Entity::update_many()
         .col_expr(subscription::Column::EndsAt, sea_orm::sea_query::Expr::value(now))
         .filter(subscription::Column::FamilyId.eq(family_id))
@@ -623,9 +623,9 @@ mod tests {
     #[test]
     fn today_starts_at_midnight_where_the_family_lives() {
         // 03:00 UTC is still the day before in Lima (UTC-5).
-        let now = "2026-11-21T03:00:00Z".parse::<DateTime<Utc>>().unwrap();
-        assert_eq!(start_of_day(now, -300).to_rfc3339(), "2026-11-20T05:00:00+00:00");
-        assert_eq!(start_of_day(now, 0).to_rfc3339(), "2026-11-21T00:00:00+00:00");
+        let now = crate::when::parse("2026-11-21T03:00:00Z").unwrap();
+        assert_eq!(crate::when::rfc3339_offset(start_of_day(now, -300)), "2026-11-20T05:00:00+00:00");
+        assert_eq!(crate::when::rfc3339_offset(start_of_day(now, 0)), "2026-11-21T00:00:00+00:00");
     }
 
     #[test]

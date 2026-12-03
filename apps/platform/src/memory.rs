@@ -11,7 +11,6 @@
 //! and recalled by date.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::prelude::PgVector;
 use sea_orm::{
@@ -20,6 +19,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::config::Embeddings;
@@ -111,7 +111,8 @@ pub struct Memory {
     pub id: Uuid,
     pub kind: String,
     pub content: String,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::when::rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 impl From<memory::Model> for Memory {
@@ -278,7 +279,7 @@ pub async fn family_groups(
     db: &DatabaseConnection,
     child_id: Uuid,
     limit: i64,
-    before: Option<(DateTime<Utc>, Uuid)>,
+    before: Option<(OffsetDateTime, Uuid)>,
 ) -> Result<FamilyPage, sea_orm::DbErr> {
     let limit = limit.clamp(1, 100);
     let (at, id) = before.unzip();
@@ -295,7 +296,7 @@ pub async fn family_groups(
     if let Some((_, last)) = roots.nth(limit as usize - 1)
         && let Some((end, _)) = roots.next()
     {
-        let next = format!("{}~{}", last.created_at.to_rfc3339(), last.id);
+        let next = format!("{}~{}", crate::when::rfc3339_offset(last.created_at), last.id);
         return Ok(FamilyPage {
             memories: rows.into_iter().take(end).map(Memory::from).collect(),
             next: Some(next),

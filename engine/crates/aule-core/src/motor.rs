@@ -3290,10 +3290,10 @@ impl Motor {
     /// antes de presentar el ejercicio siguiente, que todavía no escuchó.
     pub fn pausa_interrumpio_ejercicio(&self) -> bool {
         matches!(&self.act, Actividad::Pausa(p) if p.por_cansancio
-            && matches!(
-                *p.previa,
-                Actividad::Tamizaje(_) | Actividad::Etapa2(_) | Actividad::Practica(_)
-            ))
+        && matches!(
+            *p.previa,
+            Actividad::Tamizaje(_) | Actividad::Etapa2(_) | Actividad::Practica(_)
+        ))
     }
 
     fn pausa_restante_s(&self, p: &Pausa) -> u64 {
@@ -4525,7 +4525,7 @@ impl Motor {
             );
         }
         perfil.hoy = self.perfil.proxima_sesion;
-        perfil.proxima_sesion = perfil.hoy + chrono::Duration::days(2);
+        perfil.proxima_sesion = perfil.hoy + time::Duration::days(2);
         perfil.numero_sesion += 1;
         perfil.sugerencia_padre = None;
         (perfil, objetivos)

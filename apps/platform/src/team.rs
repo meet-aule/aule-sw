@@ -12,13 +12,13 @@ use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use chrono::{DateTime, Duration, Utc};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, DbErr, DerivePartialModel, EntityTrait, QueryFilter, QueryOrder,
     QueryResult, QuerySelect, Statement,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::auth::Staff;
@@ -49,13 +49,13 @@ const MAX_PAGE: i64 = 50;
 /// microseconds, so the time comes back exactly, and the id settles a tie.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cursor {
-    pub at: DateTime<Utc>,
+    pub at: OffsetDateTime,
     pub id: Uuid,
 }
 
 impl Cursor {
-    pub fn write(at: DateTime<Utc>, id: Uuid) -> String {
-        format!("{}_{}", at.timestamp_micros(), id.hyphenated())
+    pub fn write(at: OffsetDateTime, id: Uuid) -> String {
+        format!("{}_{}", crate::when::micros(at), id.hyphenated())
     }
 
     /// A cursor as `write` makes it, and nothing else.
@@ -65,7 +65,7 @@ impl Cursor {
         if micros.is_empty() || micros.len() > 18 || !micros.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(refused());
         }
-        let at = micros.parse().ok().and_then(DateTime::from_timestamp_micros).ok_or_else(refused)?;
+        let at = micros.parse().ok().and_then(crate::when::from_micros).ok_or_else(refused)?;
         let id = Uuid::try_parse(id).map_err(|_| refused())?;
         // Only the form `write` gives: hyphenated and lower case.
         if id.hyphenated().to_string() != text[micros.len() + 1..] {
@@ -197,8 +197,8 @@ pub async fn open_sessions(_: Staff, State(state): State<AppState>) -> ApiResult
                 "child": row.try_get::<Option<String>>("", "nickname")?,
                 "audience": row.try_get::<String>("", "audience")?,
                 "status": row.try_get::<String>("", "status")?,
-                "created_at": row.try_get::<DateTime<Utc>>("", "created_at")?,
-                "started_at": row.try_get::<Option<DateTime<Utc>>>("", "started_at")?,
+                "created_at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
+                "started_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "started_at")?),
                 "engine": row.try_get::<bool>("", "engine")?,
                 "via": if row.try_get::<bool>("", "device")? { "device" } else { "web" },
                 "overdue": row.try_get::<bool>("", "overdue")?,
@@ -220,7 +220,7 @@ pub async fn open_sessions(_: Staff, State(state): State<AppState>) -> ApiResult
 struct FamilyRow {
     name: String,
     source: Option<String>,
-    created_at: DateTime<Utc>,
+    created_at: OffsetDateTime,
     hearing: Option<String>,
 }
 
@@ -231,7 +231,8 @@ struct GuardianRow {
     name: String,
     email: String,
     language: String,
-    created_at: DateTime<Utc>,
+    #[serde(with = "crate::when::rfc3339")]
+    created_at: OffsetDateTime,
     notices_by_email: bool,
     notices_by_push: bool,
 }
@@ -245,7 +246,7 @@ struct ChildRow {
     nickname: String,
     birth_year: Option<i32>,
     grade: Option<String>,
-    created_at: DateTime<Utc>,
+    created_at: OffsetDateTime,
 }
 
 /// A plan the family has had, paid or granted. A card's token and the
@@ -255,13 +256,17 @@ struct ChildRow {
 #[sea_orm(entity = "subscription::Entity")]
 struct PlanRow {
     plan: String,
-    starts_at: DateTime<Utc>,
-    ends_at: DateTime<Utc>,
+    #[serde(with = "crate::when::rfc3339")]
+    starts_at: OffsetDateTime,
+    #[serde(with = "crate::when::rfc3339")]
+    ends_at: OffsetDateTime,
     note: Option<String>,
     /// Who on the team granted it; none for the operator's token or a paid plan.
     granted_by: Option<String>,
-    created_at: DateTime<Utc>,
-    cancelled_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::when::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(default, with = "crate::when::rfc3339::option")]
+    cancelled_at: Option<OffsetDateTime>,
 }
 
 /// One family's page: its guardians, its children with what each kind of
@@ -310,12 +315,12 @@ pub async fn family(
     for row in &answers {
         let answer = json!({
             "granted": row.try_get::<bool>("", "granted")?,
-            "at": row.try_get::<DateTime<Utc>>("", "created_at")?,
+            "at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
             "source": row.try_get::<String>("", "source")?,
         });
         consents.insert((row.try_get("", "child_id")?, row.try_get("", "purpose")?), answer);
     }
-    let now = Utc::now();
+    let now = crate::when::now();
     let children: Vec<Value> = children
         .into_iter()
         .map(|child| {
@@ -334,7 +339,7 @@ pub async fn family(
                 "nickname": child.nickname,
                 "age": age(child.birth_year, now),
                 "grade": child.grade,
-                "created_at": child.created_at,
+                "created_at": crate::when::json(child.created_at),
                 "consent": consent,
             })
         })
@@ -361,7 +366,7 @@ pub async fn family(
     let sessions = match sessions {
         Some(row) => json!({
             "started": row.try_get::<i64>("", "started")?,
-            "last_started_at": row.try_get::<Option<DateTime<Utc>>>("", "last_started_at")?,
+            "last_started_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "last_started_at")?),
             "open": row.try_get::<i64>("", "open")?,
         }),
         None => json!({ "started": 0, "last_started_at": null, "open": 0 }),
@@ -374,13 +379,13 @@ pub async fn family(
         "id": family_id,
         "name": name,
         "source": source,
-        "created_at": created_at,
+        "created_at": crate::when::json(created_at),
         "guardians": guardians,
         "children": children,
         "standing": standing.json(),
         "trial": {
-            "started_at": trial_started,
-            "ends_at": trial_started.map(|first| first + Duration::days(TRIAL_DAYS)),
+            "started_at": crate::when::json(trial_started),
+            "ends_at": crate::when::json(trial_started.map(|first| first + Duration::days(TRIAL_DAYS))),
         },
         "plans": plans,
         "sessions": sessions,
@@ -431,8 +436,8 @@ pub async fn family_sessions(
         .iter()
         .map(|row| {
             Ok(json!({
-                "created_at": row.try_get::<DateTime<Utc>>("", "created_at")?,
-                "started_at": row.try_get::<Option<DateTime<Utc>>>("", "started_at")?,
+                "created_at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
+                "started_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "started_at")?),
                 "seconds": row.try_get::<Option<f64>>("", "seconds")?,
                 "status": row.try_get::<String>("", "status")?,
                 "end_reason": row.try_get::<Option<String>>("", "end_reason")?,
@@ -486,11 +491,11 @@ pub async fn family_notices(
         .map(|row| {
             Ok(json!({
                 "kind": row.try_get::<String>("", "kind")?,
-                "created_at": row.try_get::<DateTime<Utc>>("", "created_at")?,
+                "created_at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
                 "child": row.try_get::<Option<String>>("", "nickname")?,
-                "read_at": row.try_get::<Option<DateTime<Utc>>>("", "read_at")?,
-                "emailed_at": row.try_get::<Option<DateTime<Utc>>>("", "emailed_at")?,
-                "pushed_at": row.try_get::<Option<DateTime<Utc>>>("", "pushed_at")?,
+                "read_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "read_at")?),
+                "emailed_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "emailed_at")?),
+                "pushed_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "pushed_at")?),
             }))
         })
         .collect::<Result<_, DbErr>>()?;
@@ -503,7 +508,7 @@ mod tests {
 
     #[test]
     fn a_cursor_reads_back_what_it_wrote() {
-        let at = "2026-11-25T15:04:05.123456Z".parse::<DateTime<Utc>>().unwrap();
+        let at = crate::when::parse("2026-11-25T15:04:05.123456Z").unwrap();
         let id = Uuid::parse_str("01a1f5f4-ede7-7028-a524-9d8e2f36b92d").unwrap();
         let written = Cursor::write(at, id);
         assert_eq!(written, "1795619045123456_01a1f5f4-ede7-7028-a524-9d8e2f36b92d");

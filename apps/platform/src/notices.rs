@@ -15,6 +15,7 @@ use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::Guardian;
@@ -223,7 +224,7 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
                     &state.config.admin_token,
                     id,
                     &language,
-                    chrono::Utc::now().timestamp(),
+                    crate::when::now().unix_timestamp(),
                 );
                 let links = crate::mail::NoticeLinks {
                     language,
@@ -259,8 +260,10 @@ struct Notice {
     kind: String,
     title: String,
     body: String,
-    created_at: chrono::DateTime<chrono::Utc>,
-    read_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(with = "crate::when::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(default, with = "crate::when::rfc3339::option")]
+    read_at: Option<OffsetDateTime>,
 }
 
 pub async fn list(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {

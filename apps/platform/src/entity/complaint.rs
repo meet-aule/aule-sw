@@ -23,7 +23,7 @@ pub struct Model {
     /// The form's fields, checked (`complaints::checked`).
     #[sea_orm(column_type = "JsonBinary")]
     pub sheet: Json,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

@@ -804,7 +804,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
             related_to: None,
             kind: kind.into(),
             content: content.into(),
-            created_at: chrono::Utc::now(),
+            created_at: crate::when::now(),
         };
         let both = [
             memory("preference", "Likes football examples."),
