@@ -11,6 +11,7 @@ const EVERY_MS = 15_000;
 // Past this, the line on screen no longer says whether a deploy can go now.
 const FRESH_MS = 20_000;
 let timer;
+let expiryTimer;
 // When the line on screen was drawn, and the time it says it was.
 let shownAt = Number.NEGATIVE_INFINITY;
 let updated = "";
@@ -52,16 +53,20 @@ function show(live) {
   updated = `Actualizado a las ${clockSeconds(new Date())}`;
   $("updated").textContent = updated;
   shownAt = Date.now();
+  clearTimeout(expiryTimer);
+  expiryTimer = setTimeout(showChecking, FRESH_MS);
+}
+
+function showChecking() {
+  clearTimeout(expiryTimer);
+  $("verdict").hidden = true;
+  $("updated").textContent = "Comprobando…";
 }
 
 async function refresh() {
   const mine = ++asked;
-  // Back in view after a while, or after an answer that never came: the old
-  // line goes until the new one is drawn.
-  if (Date.now() - shownAt > FRESH_MS) {
-    $("verdict").hidden = true;
-    $("updated").textContent = "Comprobando…";
-  }
+  // A tab coming back into view may have had its expiry timer suspended.
+  if (Date.now() - shownAt >= FRESH_MS) showChecking();
   try {
     const live = await get("/api/sessions/open");
     if (mine !== asked) return;
@@ -69,11 +74,12 @@ async function refresh() {
     show(live);
   } catch (error) {
     if (mine !== asked) return;
+    clearTimeout(expiryTimer);
+    $("verdict").hidden = true;
     if (error.message === "signed_out") {
       clearInterval(timer);
       return;
     }
-    $("verdict").hidden = true;
     $("updated").textContent = updated;
     say("No se pudo saber quién está en una sesión. Vuelve a intentarlo con «Actualizar».");
   }

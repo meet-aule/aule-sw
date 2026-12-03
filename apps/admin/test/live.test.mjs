@@ -4,9 +4,13 @@
 process.env.TZ = "America/Lima";
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 
 import { open, rows, settle, walk } from "./dom.mjs";
+
+beforeEach((t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-11-25T15:00:00Z") });
+});
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const session = (more) => ({
@@ -167,11 +171,47 @@ test("it asks again every 15 seconds while in view, at once back in view, and st
   page.timers[0].run();
   await settle();
   assert.deepEqual(page.moves, ["/signin"]);
+  assert.equal(page.$("verdict").hidden, true);
   assert.equal(page.timers[0].cleared, true);
 });
 
-test("a line older than 20 seconds gives way to «Comprobando…» while the next answer is on its way", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-25T15:00:00Z") });
+// Regression: the first refresh can still be pending at the verdict's deadline.
+test("the verdict expires at 20 seconds even with a refresh pending", async (t) => {
+  let reply = { status: 200, body: live([]) };
+  const page = await open("live.html", "live.js", { answer: () => reply });
+  let respond;
+  reply = new Promise((resolve) => { respond = resolve; });
+  t.mock.timers.tick(15_000);
+  page.timers[0].run();
+  await settle();
+  assert.equal(page.asked.length, 2);
+  t.mock.timers.tick(4_999);
+  assert.equal(page.$("verdict").hidden, false);
+
+  t.mock.timers.tick(1);
+  assert.equal(page.$("verdict").hidden, true);
+  assert.equal(page.$("updated").textContent, "Comprobando…");
+  assert.equal(page.asked.length, 2);
+
+  t.mock.timers.tick(3_000);
+  respond({ status: 200, body: live([session()]) });
+  await settle();
+  assert.equal(page.$("verdict").hidden, false);
+  assert.equal(page.$("verdict").textContent, "1 sesión abierta: no despliegues ahora.");
+});
+
+test("a fresh answer replaces the previous verdict's expiration", async (t) => {
+  const page = await open("live.html", "live.js", { answer: answering(live([])) });
+  t.mock.timers.tick(15_000);
+  page.timers[0].run();
+  await settle();
+  t.mock.timers.tick(5_000);
+  assert.equal(page.$("verdict").hidden, false);
+  t.mock.timers.tick(15_000);
+  assert.equal(page.$("verdict").hidden, true);
+});
+
+test("returning to the page hides the expired verdict even when timers were suspended", async (t) => {
   const waiting = [];
   let late = false;
   const page = await open("live.html", "live.js", {
@@ -185,7 +225,8 @@ test("a line older than 20 seconds gives way to «Comprobando…» while the nex
   await settle();
   assert.equal(page.$("verdict").hidden, false);
   // Back in view an hour later, the old «se puede desplegar» is gone before anything is answered.
-  t.mock.timers.tick(60 * 60_000);
+  page.document.visibilityState = "hidden";
+  t.mock.timers.setTime(Date.now() + 60 * 60_000);
   page.document.visibilityState = "visible";
   page.document.fire("visibilitychange");
   await settle();
