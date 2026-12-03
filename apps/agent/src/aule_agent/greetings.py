@@ -39,8 +39,7 @@ GREETINGS: dict[str, tuple[str, ...]] = {
         "{hello} I'm {tutor}, your artificial intelligence tutor. How are you feeling today?",
         "{hello} Here I am, I'm {tutor}, your artificial intelligence tutor. "
         "Tell me one good thing that happened today.",
-        "{hello} I'm {tutor}, your artificial intelligence tutor. "
-        "How was your day, quiet or busy?",
+        "{hello} I'm {tutor}, your artificial intelligence tutor. How was your day, quiet or busy?",
         "{hello} I'm {tutor}, your artificial intelligence tutor. Did you play anything today?",
         "{hello} I'm {tutor}, your artificial intelligence tutor. "
         "Before we work, tell me: what was the most fun today?",

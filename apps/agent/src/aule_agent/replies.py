@@ -166,13 +166,9 @@ REPLIES: dict[str, dict[str, str]] = {
         "en": "It looks like you had to go. I'll close the session for now; we can start another "
         "one whenever you like. See you soon!",
     },
-    # Said in a long session, after its break: the tutor says again that it is
-    # an AI, as EdSAFE's S.A.F.E. by Design asks during long sessions.
     "break_over": {
-        "es": "Ya pasó la pausa. Sigo aquí, tu tutor de inteligencia artificial. "
-        "¿Seguimos donde nos quedamos?",
-        "en": "The break is over. I'm still here, your artificial intelligence tutor. "
-        "Shall we carry on where we left off?",
+        "es": "Ya pasó la pausa. ¿Seguimos donde nos quedamos?",
+        "en": "The break is over. Shall we carry on where we left off?",
     },
     # Said while a tool does its work, in place of whatever the model wrote in
     # that step: short, true whatever the tool is, never the model's own words.
