@@ -150,6 +150,14 @@ fn tutor_note(value: &str) -> ApiResult<String> {
 
 /// A child's age, from the year they were born: this year's birthday counts
 /// as had.
+/// A student the tutor is for: primary and secondary school, 6 to 16 years
+/// old, as the impact assessment and the system card say. By birth year
+/// alone a fifth-year secondary student can count 17 this year, so 17 is
+/// the last year counted; preschool (3 to 5) is not served.
+pub fn school_age(birth_year: i32, now: DateTime<Utc>) -> bool {
+    (6..=17).contains(&(now.year() - birth_year))
+}
+
 pub fn age(birth_year: Option<i32>, now: DateTime<Utc>) -> Option<i32> {
     birth_year.map(|year| now.year() - year)
 }
@@ -297,8 +305,7 @@ impl ChildInput {
         let optional = |value: Option<String>, field: &str, max: usize| {
             value.filter(|value| !value.trim().is_empty()).map(|value| text(&value, field, max)).transpose()
         };
-        // A student from about 3 to 19 years old.
-        if self.birth_year.is_some_and(|year| !(now.year() - 19..=now.year() - 3).contains(&year)) {
+        if self.birth_year.is_some_and(|year| !school_age(year, now)) {
             return Err(ApiError::bad_request("birth_year is not a school student's"));
         }
         let language = self.language.unwrap_or_else(|| "es".to_string());
@@ -735,6 +742,17 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+
+    #[test]
+    fn a_student_is_of_primary_or_secondary_age_and_never_of_preschool() {
+        let now = DateTime::parse_from_rfc3339("2026-12-02T12:00:00Z").unwrap().with_timezone(&Utc);
+        for year in [2009, 2016, 2020] {
+            assert!(school_age(year, now), "{year}");
+        }
+        for year in [2008, 2021, 2023] {
+            assert!(!school_age(year, now), "{year}");
+        }
+    }
 
     #[test]
     fn the_catalogs_names_are_given_only_to_subjects_a_family_can_ask_for() {
