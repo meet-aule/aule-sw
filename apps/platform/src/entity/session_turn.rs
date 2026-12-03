@@ -13,7 +13,7 @@ pub struct Model {
     pub seq: i32,
     pub role: String,
     pub content: String,
-    pub at: DateTimeUtc,
+    pub at: TimeDateTimeWithTimeZone,
     /// What a child's turn states that was verified with exact arithmetic:
     /// `[{expression, said, right}]`. It holds what the child said, so it
     /// goes with the turn.

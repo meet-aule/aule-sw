@@ -9,8 +9,8 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub token_hash: String,
     pub guardian_id: Uuid,
-    pub created_at: DateTimeUtc,
-    pub expires_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub expires_at: TimeDateTimeWithTimeZone,
     /// The team passkey that signed this session in, if one did: deleting the
     /// passkey ends the sessions it opened. None for a code's or a provider's.
     pub passkey_id: Option<Uuid>,

@@ -15,7 +15,7 @@ pub struct Model {
     pub amount_cents: i64,
     pub quantity: i32,
     pub included_months: i32,
-    pub activated_at: Option<DateTimeUtc>,
+    pub activated_at: Option<TimeDateTimeWithTimeZone>,
     pub currency: String,
     pub language: String,
     /// Adult contact and delivery details for a device; never a child's data.
@@ -25,10 +25,10 @@ pub struct Model {
     #[sea_orm(unique)]
     pub provider_id: Option<String>,
     pub checkout_url: Option<String>,
-    pub created_at: DateTimeUtc,
-    pub updated_at: DateTimeUtc,
-    pub checked_at: Option<DateTimeUtc>,
-    pub cancelled_at: Option<DateTimeUtc>,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub updated_at: TimeDateTimeWithTimeZone,
+    pub checked_at: Option<TimeDateTimeWithTimeZone>,
+    pub cancelled_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "SetNull")]
     pub family: HasOne<super::family::Entity>,
 }

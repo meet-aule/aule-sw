@@ -35,9 +35,9 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
-use chrono::Datelike;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use tower::ServiceExt;
 
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";
@@ -697,7 +697,7 @@ async fn families_can_distinguish_reported_answers_from_checked_exercises(pool: 
 async fn a_plan_links_the_latest_checked_attempt_in_its_own_trace(pool: PgPool) {
     let app = app(pool);
     let child = uuid::Uuid::parse_str(&app.child().await).unwrap();
-    let now = chrono::DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z").unwrap().to_utc();
+    let now = aule_platform::when::parse("2026-11-15T12:00:00Z").unwrap();
     for (id, skill, source, day) in [
         (1, "a", "review", -1),
         (2, "a", "tutor", 0),
@@ -711,7 +711,7 @@ async fn a_plan_links_the_latest_checked_attempt_in_its_own_trace(pool: PgPool) 
             .bind(child)
             .bind(skill)
             .bind(source)
-            .bind(now + chrono::TimeDelta::days(day))
+            .bind(now + time::Duration::days(day))
             .execute(&app.state.pool)
             .await
             .unwrap();
@@ -968,7 +968,7 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     assert!(instructions.contains("Review adding fractions with football examples."), "{instructions}");
     assert_eq!(app.count("select count(*) from sessions where status = 'active'").await, 1);
     // The physical-safety gate judges for the child's age: the agent is told it, and the grade.
-    assert_eq!(start["student_age"], chrono::Utc::now().year() - 2016);
+    assert_eq!(start["student_age"], aule_platform::when::now().year() - 2016);
     assert_eq!(start["student_grade"], "P4");
 
     // During: reporting a turn returns at once; the guidance comes with a later call.
@@ -1402,7 +1402,7 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
         "stale".into(),
         serde_json::from_value(stored).unwrap(),
         Some(&inputs),
-        chrono::Utc::now(),
+        aule_platform::when::now(),
     )
     .await
     .unwrap();
@@ -1771,7 +1771,7 @@ async fn taking_consent_back_and_erasing_a_child_remove_their_data(pool: PgPool)
     assert_eq!(app.admin(Method::GET, &format!("/v1/children/{child}"), None).await.0, StatusCode::NOT_FOUND);
 }
 
-type OutboxRow = (uuid::Uuid, String, Option<String>, Value, chrono::DateTime<chrono::Utc>);
+type OutboxRow = (uuid::Uuid, String, Option<String>, Value, OffsetDateTime);
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn queued_review_does_not_restore_revoked_memories(pool: PgPool) {
@@ -2356,8 +2356,10 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
     assert_eq!(app.call(Method::GET, &path, Some(&pedro), None).await, (StatusCode::OK, facts.clone()));
     assert_eq!(app.admin(Method::GET, &path, None).await, (StatusCode::OK, facts.clone()));
     let sessions = facts["sessions"].as_array().unwrap();
-    let started: Vec<chrono::DateTime<chrono::Utc>> =
-        sessions.iter().map(|session| session["started_at"].as_str().unwrap().parse().unwrap()).collect();
+    let started: Vec<OffsetDateTime> = sessions
+        .iter()
+        .map(|session| aule_platform::when::parse(session["started_at"].as_str().unwrap()).unwrap())
+        .collect();
     assert!(started.windows(2).all(|pair| pair[0] > pair[1]), "newest first: {facts}");
     let rest: Vec<Value> = sessions
         .iter()
@@ -2413,12 +2415,7 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
     }
 }
 
-type When = (
-    String,
-    chrono::DateTime<chrono::Utc>,
-    Option<chrono::DateTime<chrono::Utc>>,
-    Option<chrono::DateTime<chrono::Utc>>,
-);
+type When = (String, OffsetDateTime, Option<OffsetDateTime>, Option<OffsetDateTime>);
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn a_guardian_lists_their_childs_sessions_the_live_one_included(pool: PgPool) {
@@ -2541,8 +2538,7 @@ async fn a_guardian_lists_their_childs_sessions_the_live_one_included(pool: PgPo
     .fetch_all(db)
     .await
     .unwrap();
-    let time =
-        |value: &Value| value.as_str().map(|text| text.parse::<chrono::DateTime<chrono::Utc>>().unwrap());
+    let time = |value: &Value| value.as_str().map(|text| aule_platform::when::parse(text).unwrap());
     let listed: Vec<When> = sessions
         .iter()
         .map(|session| {
@@ -3806,7 +3802,7 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
             Some(json!({ "serial_number": "CAP-0001", "timestamp": timestamp, "hmac": hmac })),
         )
     };
-    let now = chrono::Utc::now().timestamp();
+    let now = aule_platform::when::now().unix_timestamp();
     let signed = |timestamp: i64| sign(&key, &format!("session:CAP-0001:{timestamp}"));
     assert_eq!(session(now, signed(now)).await.0, StatusCode::FORBIDDEN, "no consent for voice yet");
     app.call(
@@ -3984,7 +3980,7 @@ async fn a_linked_device_is_told_where_to_talk_and_its_routes_follow_their_contr
     );
     assert!(linked.get("activation").is_none() && linked.get("mqtt").is_none());
 
-    let now = chrono::Utc::now().timestamp();
+    let now = aule_platform::when::now().unix_timestamp();
     let request = json!({ "serial_number": "CAP-0003", "timestamp": now, "hmac": sign(&key, &format!("session:CAP-0003:{now}")) });
     follows(&device_contract("session.request"), &request);
     let (status, session) = app.call(Method::POST, "/ota/session", None, Some(request)).await;
@@ -4037,7 +4033,7 @@ async fn the_device_routes_answer_only_the_devices_worker_once_it_has_a_secret(p
             (status, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
         }
     };
-    let now = chrono::Utc::now().timestamp();
+    let now = aule_platform::when::now().unix_timestamp();
     let session = json!({ "serial_number": "CAP-0004", "timestamp": now, "hmac": sign(&key, &format!("session:CAP-0004:{now}")) });
     let activation = json!({ "serial_number": "CAP-0004", "challenge": "x", "hmac": sign(&key, "x") });
     for given in [None, Some("wrong"), Some(&secret[1..])] {
@@ -4928,14 +4924,14 @@ async fn the_team_reads_the_pilots_four_numbers_by_week_of_sign_up_and_link(pool
     set("update sessions set child_turns = 30 where id = $1::uuid", &session).await.unwrap();
     // Two families that signed up either side of midnight from Sunday to Monday in
     // Lima (05:00 in UTC), a week or two ago: each in its own week.
-    let lima_today = (chrono::Utc::now() - chrono::Duration::hours(5)).date_naive();
+    let lima_today = (aule_platform::when::now() - time::Duration::hours(5)).date();
     let monday = lima_today
-        - chrono::Duration::days(chrono::Datelike::weekday(&lima_today).num_days_from_monday().into())
-        - chrono::Duration::days(7);
-    let midnight = monday.and_hms_opt(5, 0, 0).unwrap().and_utc();
+        - time::Duration::days(lima_today.weekday().number_days_from_monday().into())
+        - time::Duration::days(7);
+    let midnight = monday.with_hms(5, 0, 0).unwrap().assume_utc();
     for (credential, link, at) in [
-        ("ok:hugo@example.org:Hugo", "domingo", midnight - chrono::Duration::minutes(30)),
-        ("ok:ines@example.org:Ines", "lunes", midnight + chrono::Duration::minutes(30)),
+        ("ok:hugo@example.org:Hugo", "domingo", midnight - time::Duration::minutes(30)),
+        ("ok:ines@example.org:Ines", "lunes", midnight + time::Duration::minutes(30)),
     ] {
         let family = google(credential, json!(link)).await;
         sqlx::query("update families set created_at = $2 where id = $1::uuid")
@@ -4999,16 +4995,16 @@ async fn the_team_reads_the_pilots_four_numbers_by_week_of_sign_up_and_link(pool
     };
     assert_eq!(with_profiles("colegio"), Some(1), "three students in one family");
     assert_eq!(with_profiles("pucp"), Some(1), "one of the two families has a student");
-    let week = |cohort: &Value| cohort["week"].as_str().unwrap().parse::<chrono::NaiveDate>().unwrap();
+    let week = |cohort: &Value| aule_core::fecha::leer(cohort["week"].as_str().unwrap()).unwrap();
     assert_eq!(
         cohorts.iter().map(|cohort| cohort["source"].clone()).collect::<Vec<_>>(),
         [json!("pucp"), Value::Null, json!("lunes"), json!("domingo"), json!("colegio"), json!("cesar")],
         "{weekly}"
     );
     assert_eq!(cohorts[0]["week"], cohorts[1]["week"]);
-    assert_eq!((week(&cohorts[2]), week(&cohorts[3])), (monday, monday - chrono::Duration::days(7)));
+    assert_eq!((week(&cohorts[2]), week(&cohorts[3])), (monday, monday - time::Duration::days(7)));
     for cohort in cohorts {
-        assert_eq!(chrono::Datelike::weekday(&week(cohort)), chrono::Weekday::Mon, "a week starts on Monday");
+        assert_eq!(week(cohort).weekday(), time::Weekday::Monday, "a week starts on Monday");
     }
     // Children rather than families: seven had their first session in these weeks, and
     // five have their first week over. Ana's child and Dani's second came back within
@@ -5039,18 +5035,18 @@ async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool
     let app = app(pool);
     let team = app.sign_in("team@example.org", "Team").await;
     // Last Monday's midnight in Lima (05:00 in UTC), where the older of two weeks starts.
-    let lima_today = (chrono::Utc::now() - chrono::Duration::hours(5)).date_naive();
+    let lima_today = (aule_platform::when::now() - time::Duration::hours(5)).date();
     let monday = lima_today
-        - chrono::Duration::days(chrono::Datelike::weekday(&lima_today).num_days_from_monday().into())
-        - chrono::Duration::days(7);
-    let midnight = monday.and_hms_opt(5, 0, 0).unwrap().and_utc();
+        - time::Duration::days(lima_today.weekday().number_days_from_monday().into())
+        - time::Duration::days(7);
+    let midnight = monday.with_hms(5, 0, 0).unwrap().assume_utc();
     // Two families either side of it. Lía's signed up on the Sunday, and her child's first
     // session began at half past eleven, with thirty turns in ten minutes; Noa's signed up
     // on the Monday, and her child's began half an hour after midnight, with ten turns in
     // eight minutes.
     for (credential, at, minutes, turns) in [
-        ("ok:lia@example.org:Lía", midnight - chrono::Duration::minutes(30), 10, 30),
-        ("ok:noa@example.org:Noa", midnight + chrono::Duration::minutes(30), 8, 10),
+        ("ok:lia@example.org:Lía", midnight - time::Duration::minutes(30), 10, 30),
+        ("ok:noa@example.org:Noa", midnight + time::Duration::minutes(30), 8, 10),
     ] {
         let body = json!({ "credential": credential });
         let (status, account) = app.call(Method::POST, "/v1/auth/google", None, Some(body)).await;
@@ -5058,7 +5054,7 @@ async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool
         let family = account["family_id"].as_str().unwrap().to_string();
         sqlx::query("update families set created_at = $2 where id = $1::uuid")
             .bind(&family)
-            .bind(at - chrono::Duration::minutes(10))
+            .bind(at - time::Duration::minutes(10))
             .execute(&app.state.pool)
             .await
             .unwrap();
@@ -5096,7 +5092,7 @@ async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool
     assert_eq!(two["talk"], json!({ "median_child_turns_per_minute": 1.3, "sessions": 1 }), "{two}");
     // Three take in Lía's week too: 1.25 and 3 turns a minute, a median of 2.125.
     let three = read(3).await;
-    let before = monday - chrono::Duration::days(7);
+    let before = monday - time::Duration::days(7);
     assert_eq!(cohort_weeks(&three), [json!(monday.to_string()), json!(before.to_string())], "{three}");
     assert_eq!(three["children"]["with_a_session"], 2, "{three}");
     assert_eq!(three["talk"], json!({ "median_child_turns_per_minute": 2.1, "sessions": 2 }), "{three}");
@@ -6449,7 +6445,7 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
         (&mateo_page["nickname"], &mateo_page["age"], &mateo_page["grade"]),
         (&json!("Mateo"), &Value::Null, &json!("P4"))
     );
-    let year = chrono::Utc::now().year();
+    let year = aule_platform::when::now().year();
     assert_eq!(
         (&lucia_page["nickname"], &lucia_page["age"], &lucia_page["grade"]),
         (&json!("Lucía"), &json!(year - 2017), &json!("P3"))
@@ -6477,15 +6473,13 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             json!(["paid", null, null])
         ]
     );
-    let ended =
-        page["plans"][1]["ends_at"].as_str().unwrap().parse::<chrono::DateTime<chrono::Utc>>().unwrap();
-    assert!(ended <= chrono::Utc::now(), "the team's grant shows the days it really ran");
+    let ended = aule_platform::when::parse(page["plans"][1]["ends_at"].as_str().unwrap()).unwrap();
+    assert!(ended <= aule_platform::when::now(), "the team's grant shows the days it really ran");
     // The trial runs from the first session, nine days ago, whatever the plan now.
-    let started =
-        page["trial"]["started_at"].as_str().unwrap().parse::<chrono::DateTime<chrono::Utc>>().unwrap();
-    let ends = page["trial"]["ends_at"].as_str().unwrap().parse::<chrono::DateTime<chrono::Utc>>().unwrap();
-    assert_eq!((chrono::Utc::now() - started).num_days(), 9);
-    assert_eq!((ends - started).num_days(), 7);
+    let started = aule_platform::when::parse(page["trial"]["started_at"].as_str().unwrap()).unwrap();
+    let ends = aule_platform::when::parse(page["trial"]["ends_at"].as_str().unwrap()).unwrap();
+    assert_eq!((aule_platform::when::now() - started).whole_days(), 9);
+    assert_eq!((ends - started).whole_days(), 7);
     assert_eq!((&page["sessions"]["started"], &page["sessions"]["open"]), (&json!(2), &json!(0)));
     assert!(page["sessions"]["last_started_at"].is_string());
     // Exactly these fields, and none of what was said, written or paid with.
@@ -8599,7 +8593,8 @@ async fn unsubscribing_needs_a_valid_capability_and_changes_only_its_guardian(po
     let second = app.sign_in("second@example.org", "Second").await;
     let me = app.call(Method::GET, "/v1/me", Some(&first), None).await.1;
     let id = me["guardian"]["id"].as_str().unwrap().parse().unwrap();
-    let token = aule_platform::unsubscribe::token(ADMIN, id, "en", chrono::Utc::now().timestamp());
+    let token =
+        aule_platform::unsubscribe::token(ADMIN, id, "en", aule_platform::when::now().unix_timestamp());
     let path = "/v1/notices/unsubscribe";
     assert_eq!(app.call(Method::GET, path, None, None).await.0, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(

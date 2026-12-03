@@ -5,9 +5,6 @@
 pub mod skill_model;
 pub use skill_model::replay;
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use chrono::{DateTime, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
@@ -17,6 +14,8 @@ use sea_orm::{
 use serde::de::{IntoDeserializer, value::Error as ValueError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::entity::{attempt, correction, item_difficulty, skill};
@@ -63,8 +62,8 @@ pub struct NewAttempt {
     /// A multiple-choice question, which can be answered right by chance.
     #[serde(default)]
     pub choice: bool,
-    #[serde(default)]
-    pub at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::when::rfc3339::option")]
+    pub at: Option<OffsetDateTime>,
     #[serde(skip)]
     pub(crate) checked_item: Option<CheckedItem>,
     #[serde(skip)]
@@ -95,7 +94,7 @@ struct History {
 async fn history(
     db: &impl ConnectionTrait,
     child_id: Uuid,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<History, sea_orm::DbErr> {
     let rows = attempt::Entity::find()
         .filter(attempt::Column::ChildId.eq(child_id))
@@ -144,7 +143,7 @@ async fn history(
 pub async fn trace_for_planning(
     db: &DatabaseConnection,
     child_id: Uuid,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> ApiResult<(TraceResponse, BTreeMap<String, Uuid>)> {
     let txn = db.begin().await?;
     let History { attempts, corrections, latest_checked } = history(&txn, child_id, now).await?;
@@ -163,7 +162,7 @@ pub async fn trace_for_planning(
 pub async fn trace_child(
     db: &DatabaseConnection,
     child_id: Uuid,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> ApiResult<TraceResponse> {
     Ok(trace_for_planning(db, child_id, now).await?.0)
 }
@@ -199,12 +198,12 @@ pub async fn record(
     session_id: Option<Uuid>,
     source: &str,
     attempts: &[NewAttempt],
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> ApiResult<usize> {
     for attempt in attempts {
         attempt.validate().map_err(ApiError::BadRequest)?;
     }
-    let mut ordered: Vec<(DateTime<Utc>, &NewAttempt)> =
+    let mut ordered: Vec<(OffsetDateTime, &NewAttempt)> =
         attempts.iter().map(|attempt| (attempt.at.unwrap_or(now).min(now), attempt)).collect();
     ordered.sort_by_key(|(at, _)| *at);
 
@@ -480,7 +479,7 @@ pub fn candidates(
     trace: &[SkillTrace],
     catalog: &[Skill],
     grade: Option<&str>,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Vec<Candidate> {
     let names: BTreeMap<&str, &Skill> = catalog.iter().map(|skill| (skill.id.as_str(), skill)).collect();
     let traced: BTreeMap<&str, &SkillTrace> =
@@ -553,12 +552,12 @@ pub fn candidates(
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use time::OffsetDateTime;
 
     use super::*;
 
-    fn day(day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 11, day, 15, 0, 0).unwrap()
+    fn day(day: u32) -> OffsetDateTime {
+        crate::when::parse(&format!("2026-11-{day:02}T15:00:00Z")).unwrap()
     }
 
     fn answers(skill: &str, results: &[bool], first_day: u32) -> Vec<TraceAttempt> {
@@ -570,7 +569,7 @@ mod tests {
                 skill_id: skill.into(),
                 correct: *correct,
                 credit: None,
-                at: day(first_day) + chrono::TimeDelta::minutes(index as i64),
+                at: day(first_day) + time::Duration::minutes(index as i64),
                 choice: false,
                 difficulty: None,
             })
@@ -608,7 +607,7 @@ mod tests {
         }
     }
 
-    fn traced(attempts: Vec<TraceAttempt>, now: DateTime<Utc>) -> Vec<SkillTrace> {
+    fn traced(attempts: Vec<TraceAttempt>, now: OffsetDateTime) -> Vec<SkillTrace> {
         skill_model::trace(&TraceRequest {
             now: Some(now),
             attempts,
@@ -671,7 +670,7 @@ mod tests {
         let during = candidates(&traced(attempts.clone(), day(1)), &catalog, None, day(1));
         assert_eq!((during[0].skill_id.as_str(), during[0].reason), ("add", Reason::InProgress));
 
-        let now = day(1) + chrono::TimeDelta::minutes(10);
+        let now = day(1) + time::Duration::minutes(10);
         let soon = candidates(&traced(attempts.clone(), now), &catalog, None, now);
         assert_eq!(soon.len(), 1);
         assert_eq!((soon[0].skill_id.as_str(), soon[0].reason), ("mult", Reason::Ready));
@@ -698,7 +697,7 @@ mod tests {
         assert_eq!(ids(&offered), ["mult"]);
 
         // Wrong answers on an assumed prerequisite bring it back, and block what builds on it.
-        let now = day(1) + chrono::TimeDelta::minutes(10);
+        let now = day(1) + time::Duration::minutes(10);
         let struggling = traced(answers("add", &[false, false, false], 1), now);
         let offered = candidates(&struggling, &catalog, Some("P3"), now);
         assert_eq!(ids(&offered), ["add"]);
@@ -721,7 +720,7 @@ mod tests {
         ]
         .concat();
 
-        let now = day(1) + chrono::TimeDelta::minutes(10);
+        let now = day(1) + time::Duration::minutes(10);
         let offered = candidates(&traced(attempts, now), &[], None, now);
 
         assert_eq!(offered.len(), MAX_CANDIDATES_PER_REASON);

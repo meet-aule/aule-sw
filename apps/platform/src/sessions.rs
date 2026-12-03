@@ -10,7 +10,6 @@ use axum::Json;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Duration, Timelike, Utc};
 use rand::Rng;
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
@@ -20,6 +19,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::auth::{Agent, Caller, Input, Operator, Session, token_hash};
@@ -51,7 +51,7 @@ async fn owned_session(state: &AppState, caller: &Caller, id: Uuid) -> ApiResult
 
 fn seconds_left(state: &AppState, session: &session_row::Model) -> i64 {
     let limit = session.limit_minutes.map(i64::from).unwrap_or(i64::from(state.config.session_minutes));
-    (session.created_at + chrono::Duration::minutes(limit) - Utc::now()).num_seconds().max(0)
+    (session.created_at + time::Duration::minutes(limit) - crate::when::now()).whole_seconds().max(0)
 }
 
 /// Lifecycle only: no token, profile, transcript, model prompt or expected answer.
@@ -135,8 +135,8 @@ pub struct ObjectiveInput {
     subject: Option<String>,
     #[serde(default)]
     topic: Option<String>,
-    #[serde(default)]
-    due: Option<chrono::NaiveDate>,
+    #[serde(default, with = "aule_core::fecha::iso::option")]
+    due: Option<time::Date>,
 }
 
 impl ObjectiveInput {
@@ -159,7 +159,9 @@ impl ObjectiveInput {
         if topic.as_deref().is_some_and(|topic| topic.chars().count() > 200) {
             return Err(ApiError::bad_request("objective.topic must have at most 200 characters"));
         }
-        Ok(json!({ "kind": self.kind, "subject": subject, "topic": topic, "due": self.due }))
+        Ok(
+            json!({ "kind": self.kind, "subject": subject, "topic": topic, "due": self.due.map(aule_core::fecha::texto) }),
+        )
     }
 }
 
@@ -285,8 +287,8 @@ pub async fn open_session(
     // Asked for, and able to: a child, and an objective the engine's bank covers.
     let runs_engine = engine && child.is_some() && engine::goal(objective.as_ref(), &language).is_some();
     // The minute of the day where the family lives, for the engine's night (PAU-07).
-    let local = Utc::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
-    let minute = (local.time().num_seconds_from_midnight() / 60) as u16;
+    let local = crate::when::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
+    let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());
     // Read the policy once: the dispatch, browser, engine, supervisor and reconnects
     // for this room must agree even if staff change the policy before the pupil joins.
     let primary_pace = if audience == "child" {
@@ -315,7 +317,7 @@ pub async fn open_session(
     // Last before the row, so the lock it takes is held only while the row is written.
     if held {
         let family_id = child.as_ref().map(|child| child.family_id);
-        crate::plans::hold(&txn, &state.config, family_id, Utc::now()).await?;
+        crate::plans::hold(&txn, &state.config, family_id, crate::when::now()).await?;
     }
     let session_id = Uuid::now_v7();
     let mut secret = [0u8; 32];
@@ -400,7 +402,7 @@ pub async fn open_session(
             name: if audience == "child" { "Student" } else { "Operator" },
             ttl_seconds,
         },
-        Utc::now().timestamp(),
+        crate::when::now().unix_timestamp(),
     );
     Ok(json!({
         "session_id": session_id,
@@ -468,7 +470,7 @@ async fn planning_for(
     child: &Child,
     objective: Option<Value>,
     use_memory: bool,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
     minutes: u32,
 ) -> ApiResult<Planning> {
     let (trace, verified) = learning::trace_for_planning(&state.db, child.id, now).await?;
@@ -564,7 +566,7 @@ async fn prepare_brief(
     use_memory: bool,
     planned_minutes: u32,
 ) -> ApiResult<()> {
-    let now = Utc::now();
+    let now = crate::when::now();
     let objective = objective_of(&state.db, session_id).await?;
     let planning = planning_for(state, child, objective, use_memory, now, planned_minutes).await?;
     let key = planning.inputs().key();
@@ -610,7 +612,7 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
         return Ok(());
     }
     let use_memory = consent["memory"];
-    let now = Utc::now();
+    let now = crate::when::now();
     let minutes = PrimaryPace::for_grade(&state.db, child.grade.as_deref(), &state.config)
         .await?
         .map_or(state.config.session_minutes, |pace| pace.planned_minutes);
@@ -673,7 +675,7 @@ fn plan_for_the_tutor(session: &Session, brief: &Brief, chosen: bool) -> Option<
 /// What the tutor is told about the student, in words.
 fn student_line(child: &Child) -> String {
     let mut line = format!("The student's name is {}.", child.nickname);
-    if let Some(age) = child.age(Utc::now()) {
+    if let Some(age) = child.age(crate::when::now()) {
         line.push_str(&format!(" They are about {age} years old."));
     }
     if let Some(grade) = &child.grade {
@@ -782,7 +784,7 @@ pub async fn agent_start(
         "session_number": session_number,
         // For the physical-safety gate, which judges for the child's age: the
         // age from the year of birth, and the grade for when it is not known.
-        "student_age": child.age(Utc::now()),
+        "student_age": child.age(crate::when::now()),
         "student_grade": child.grade,
     });
     // The engine opens its sessions itself: these are the tutor's first lines.
@@ -1203,8 +1205,8 @@ pub async fn end_session(db: &DatabaseConnection, session_id: Uuid, end_reason: 
     if let Some(row) = &ended {
         let child_id: Option<Uuid> = row.try_get("", "child_id")?;
         let device_id: Option<Uuid> = row.try_get("", "device_id")?;
-        let started_at: chrono::DateTime<Utc> = row.try_get("", "started_at")?;
-        let ended_at: chrono::DateTime<Utc> = row.try_get("", "ended_at")?;
+        let started_at: OffsetDateTime = row.try_get("", "started_at")?;
+        let ended_at: OffsetDateTime = row.try_get("", "ended_at")?;
         // How much each side spoke, counted now: the turns themselves are
         // deleted after the review unless the family keeps transcripts. In a
         // session the engine runs, what the student sent was counted as it
@@ -1237,9 +1239,9 @@ pub async fn end_session(db: &DatabaseConnection, session_id: Uuid, end_reason: 
                 "session_id": session_id,
                 "device_id": device_id,
                 "child_id": child_id,
-                "started_at": started_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                "ended_at": ended_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                "duration_seconds": (ended_at - started_at).num_seconds().max(0),
+                "started_at": crate::when::seconds(started_at),
+                "ended_at": crate::when::seconds(ended_at),
+                "duration_seconds": (ended_at - started_at).whole_seconds().max(0),
                 "end_reason": end_reason,
                 "turns": turns,
             });
@@ -1347,7 +1349,7 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
     let child_spoke = turns.iter().any(|turn| turn.role == "child");
     if let (Some(child_id), Some(llm), true) = (session.child_id, &state.llm, child_spoke) {
         let child = find_child(&state.db, child_id).await?;
-        let now = Utc::now();
+        let now = crate::when::now();
         let brief = stored_brief(&state.db, session.id).await?.unwrap_or_default();
         let mut known: Vec<String> =
             learning::catalog(&state.db).await?.into_iter().map(|skill| skill.id).collect();

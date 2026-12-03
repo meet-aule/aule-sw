@@ -2,7 +2,6 @@
 //! It cannot sign in, read family data, or change anyone else's preferences.
 
 use axum::{Json, extract::State, http::StatusCode};
-use chrono::Utc;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -52,7 +51,7 @@ pub struct Input {
 }
 
 pub async fn unsubscribe(State(state): State<AppState>, Json(body): Json<Input>) -> ApiResult<StatusCode> {
-    let id = recipient(&state.config.admin_token, &body.token, Utc::now().timestamp())
+    let id = recipient(&state.config.admin_token, &body.token, crate::when::now().unix_timestamp())
         .ok_or_else(|| ApiError::bad_request("the unsubscribe link is invalid or expired"))?;
     guardian::Entity::update_many()
         .col_expr(guardian::Column::NoticesByEmail, Expr::value(false))

@@ -23,8 +23,8 @@ pub struct Model {
     pub choice: bool,
     pub difficulty: Option<f64>,
     pub source: String,
-    pub at: DateTimeUtc,
-    pub created_at: DateTimeUtc,
+    pub at: TimeDateTimeWithTimeZone,
+    pub created_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "child_id", to = "id", on_delete = "Cascade")]
     pub child: BelongsTo<super::child::Entity>,
     #[sea_orm(belongs_to, from = "session_exercise_id", to = "id", on_delete = "SetNull")]

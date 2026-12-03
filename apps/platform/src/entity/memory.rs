@@ -16,7 +16,7 @@ pub struct Model {
     pub related_to: Option<Uuid>,
     #[sea_orm(column_type = "Vector(Some(1024))")]
     pub embedding: Option<PgVector>,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "child_id", to = "id", on_delete = "Cascade")]
     pub child: BelongsTo<super::child::Entity>,
 }

@@ -20,11 +20,11 @@ pub struct Model {
     pub tutor_name: String,
     pub tutor_persona: String,
     pub tutor_persona_note: Option<String>,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     /// The engine's own record of the child, from the latest session it ran.
     #[sea_orm(column_type = "JsonBinary")]
     pub engine_profile: Option<Json>,
-    pub engine_profile_at: Option<DateTimeUtc>,
+    pub engine_profile_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]
     pub family: BelongsTo<super::family::Entity>,
 }

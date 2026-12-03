@@ -13,7 +13,7 @@ pub struct Model {
     pub gate: String,
     pub action: String,
     pub categories: Vec<String>,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "session_id", to = "id", on_delete = "Cascade")]
     pub session: BelongsTo<super::session::Entity>,
 }

@@ -13,7 +13,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::Utc;
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -182,7 +181,7 @@ impl Rooms for LiveKitRooms {
         let response = self
             .http
             .post(format!("{}/twirp/livekit.RoomService/CreateRoom", self.livekit.service_url))
-            .bearer_auth(api_token(&self.livekit, Utc::now().timestamp()))
+            .bearer_auth(api_token(&self.livekit, crate::when::now().unix_timestamp()))
             .json(&create_room(room))
             .send()
             .await
@@ -198,7 +197,7 @@ impl Rooms for LiveKitRooms {
         let response = self
             .http
             .post(format!("{}/twirp/livekit.RoomService/ListParticipants", self.livekit.service_url))
-            .bearer_auth(room_admin_token(&self.livekit, room, Utc::now().timestamp()))
+            .bearer_auth(room_admin_token(&self.livekit, room, crate::when::now().unix_timestamp()))
             .json(&json!({ "room": room }))
             .send()
             .await
@@ -487,7 +486,7 @@ mod tests {
         assert_eq!(content_type, "application/json");
         let claims = verified(authorization.strip_prefix("Bearer ").unwrap());
         assert_eq!(claims["video"], json!({ "roomCreate": true }));
-        assert!(claims["exp"].as_i64().unwrap() <= Utc::now().timestamp() + API_TOKEN_SECONDS);
+        assert!(claims["exp"].as_i64().unwrap() <= crate::when::now().unix_timestamp() + API_TOKEN_SECONDS);
         assert_eq!(body["agents"][0]["metadata"], metadata.to_string());
     }
 

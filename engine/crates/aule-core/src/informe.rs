@@ -3,8 +3,8 @@
 //! Las plantillas van tal cual; solo cambian los corchetes.
 
 use crate::modelo::fecha_larga;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use time::Date;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Hecho {
@@ -24,23 +24,27 @@ pub enum Hecho {
     TamizajeIncompleto {
         curso: String,
         tema: String,
-        proxima: NaiveDate,
+        #[serde(with = "crate::fecha::iso")]
+        proxima: Date,
     },
     Tarea {
         curso: String,
         temas: Vec<String>,
-        fecha: Option<NaiveDate>,
+        #[serde(default, with = "crate::fecha::iso::option")]
+        fecha: Option<Date>,
         subtemas: Vec<String>,
     },
     Preparacion {
         curso: String,
         temas: Vec<String>,
-        fecha: Option<NaiveDate>,
+        #[serde(default, with = "crate::fecha::iso::option")]
+        fecha: Option<Date>,
         subtemas: Vec<String>,
     },
     Correccion {
         curso: String,
-        fecha: Option<NaiveDate>,
+        #[serde(default, with = "crate::fecha::iso::option")]
+        fecha: Option<Date>,
         temas: Vec<String>,
     },
     Extracurricular {
@@ -54,14 +58,17 @@ pub enum Hecho {
         curso: String,
         temas: Vec<String>,
         es_tarea: bool,
-        fecha: Option<NaiveDate>,
+        #[serde(default, with = "crate::fecha::iso::option")]
+        fecha: Option<Date>,
         dominados: Vec<String>,
         faltan: Vec<String>,
-        proxima: NaiveDate,
+        #[serde(with = "crate::fecha::iso")]
+        proxima: Date,
     },
     SimulacionConErrores {
         curso: String,
-        fecha: Option<NaiveDate>,
+        #[serde(default, with = "crate::fecha::iso::option")]
+        fecha: Option<Date>,
         bien: Vec<String>,
         mal: Vec<String>,
     },
@@ -81,7 +88,8 @@ pub enum Hecho {
     /// de la foto; el Alumno ya domina lo que pide su Tarea.
     TareaPreparada {
         curso: String,
-        fecha: Option<NaiveDate>,
+        #[serde(default, with = "crate::fecha::iso::option")]
+        fecha: Option<Date>,
         subtema: String,
     },
 }
@@ -108,7 +116,7 @@ fn unir(v: &[String], conjuncion: &str) -> String {
     }
 }
 
-fn f(o: &Option<NaiveDate>) -> String {
+fn f(o: &Option<Date>) -> String {
     o.map(fecha_larga).unwrap_or_else(|| "próximo".into())
 }
 

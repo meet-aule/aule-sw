@@ -99,10 +99,15 @@ jobs:
         working-directory: apps/platform
         run: |
           mkdir -p ../../reports
-          # The audit exception is valid only while SQLite is not compiled.
+          # The audit exceptions are valid only while SQLite and chrono are not compiled.
           cargo tree --locked --target all --edges normal,build --prefix none > "$RUNNER_TEMP/dependency-tree.txt"
           if grep -q '^libsqlite3-sys ' "$RUNNER_TEMP/dependency-tree.txt"; then
             echo '::error::SQLite is now enabled; remove and reassess the RustSec exception.'
+            exit 1
+          fi
+          # The same for chrono, which the platform no longer uses.
+          if grep -q '^chrono ' "$RUNNER_TEMP/dependency-tree.txt"; then
+            echo '::error::chrono is compiled again; remove it or reassess RUSTSEC-2026-0543.'
             exit 1
           fi
           cargo audit --file "$PWD/Cargo.lock" --format sarif > ../../reports/rustsec.sarif

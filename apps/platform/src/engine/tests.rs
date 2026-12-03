@@ -11,9 +11,9 @@ fn setup(goal: Goal) -> Setup {
         student: "Mateo".into(),
         interests: vec!["fútbol".into()],
         guardian: "Ana".into(),
-        today: NaiveDate::from_ymd_opt(2026, 11, 14).unwrap(),
+        today: aule_core::fecha::ymd(2026, 11, 14).unwrap(),
         goal,
-        due: NaiveDate::from_ymd_opt(2026, 11, 19),
+        due: aule_core::fecha::ymd(2026, 11, 19),
         start: Start { minutes: 90, planned_minutes: None, kept: Kept::default(), minute: Some(16 * 60) },
     }
 }
@@ -950,7 +950,7 @@ fn a_line_that_answers_the_students_own_words_is_marked() {
 #[test]
 fn only_what_the_bank_covers_is_run_by_the_engine() {
     let objective = |kind: &str, subject: Value, topic: Value| json!({ "kind": kind, "subject": subject, "topic": topic, "due": "2026-11-19" });
-    let due = NaiveDate::from_ymd_opt(2026, 11, 19);
+    let due = aule_core::fecha::ymd(2026, 11, 19);
     let math = json!("matematica");
     assert_eq!(
         goal(Some(&objective("homework", math.clone(), json!("Fracciones"))), "es"),

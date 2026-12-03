@@ -14,12 +14,13 @@
 //! made from events, so they survive a crash, and the team is mailed once for
 //! a session and kind of flag, however many flags there were and however often
 //! an event is delivered.
-
-use chrono::{DateTime, FixedOffset, Offset, SecondsFormat, Utc};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::{Value, json};
+use time::format_description::FormatItem;
+use time::macros::format_description;
+use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use crate::entity::{child, family, guardian, team_alert};
@@ -46,10 +47,23 @@ fn topics(flag: &Value) -> Vec<&'static str> {
     TOLD.into_iter().filter(|topic| found(topic)).collect()
 }
 
+// "2026-11-30 14:05 (UTC-05:00)", as the mails said it with chrono.
+const LOCAL: &[FormatItem<'static>] = format_description!(
+    "[year]-[month]-[day] [hour]:[minute] (UTC[offset_hour sign:mandatory]:[offset_minute])"
+);
+const LOCAL_AT: &[FormatItem<'static>] = format_description!(
+    "[year]-[month]-[day] at [hour]:[minute] (UTC[offset_hour sign:mandatory]:[offset_minute])"
+);
+
+/// The offset the team reads its mails in (UTC when the setting is out of range).
+fn local(state: &AppState) -> UtcOffset {
+    UtcOffset::from_whole_seconds(state.config.timezone_offset_minutes * 60).unwrap_or(UtcOffset::UTC)
+}
+
 /// What one mail says. No field holds a child's name or words.
 struct Alert<'a> {
     topic: &'a str,
-    at: DateTime<FixedOffset>,
+    at: OffsetDateTime,
     family_id: Uuid,
     family: &'a str,
     session_id: Uuid,
@@ -79,7 +93,7 @@ fn body(alert: &Alert) -> String {
          {guardian}\n\n\
          This mail is sent once for a session and kind of flag. It says nothing of what the child said: the platform is told a flag's categories, never the words.",
         topic = alert.topic,
-        when = alert.at.format("%Y-%m-%d %H:%M (UTC%:z)"),
+        when = alert.at.format(LOCAL).expect("an instant always formats"),
         family_id = alert.family_id,
         session_id = alert.session_id,
     )
@@ -116,10 +130,8 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
         .await?;
     let Some(family) = family else { return Ok(()) };
 
-    let offset =
-        FixedOffset::east_opt(state.config.timezone_offset_minutes * 60).unwrap_or_else(|| Utc.fix());
-    let at = event["time"].as_str().and_then(|time| DateTime::parse_from_rfc3339(time).ok());
-    let at = at.map_or_else(Utc::now, |time| time.with_timezone(&Utc)).with_timezone(&offset);
+    let at = event["time"].as_str().and_then(crate::when::parse);
+    let at = at.unwrap_or_else(crate::when::now).to_offset(local(state));
     let guardian_told = notices::tells_the_guardian(data);
     // A flag the family is not told of is not mailed to a guardian of that
     // family who is also on the team: they may be the person.
@@ -145,7 +157,7 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
         let inserted = team_alert::Entity::insert(team_alert::ActiveModel {
             session_id: Set(session_id),
             topic: Set(topic.to_string()),
-            created_at: Set(Utc::now()),
+            created_at: Set(crate::when::now()),
             ..Default::default()
         })
         .on_conflict(
@@ -206,7 +218,7 @@ pub async fn console_opened(
     guardian_id: Uuid,
     passkey: bool,
 ) -> Result<(), DbErr> {
-    let at = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+    let at = crate::when::seconds(crate::when::now());
     crate::jobs::enqueue(
         db,
         CONSOLE_OPENED,
@@ -216,10 +228,10 @@ pub async fn console_opened(
 }
 
 /// The one line the team is mailed: who, when, and how.
-fn console_line(who: &str, at: DateTime<FixedOffset>, passkey: bool) -> String {
+fn console_line(who: &str, at: OffsetDateTime, passkey: bool) -> String {
     format!(
         "{who} opened a session of the team's console on {when}, with {how}.",
-        when = at.format("%Y-%m-%d at %H:%M (UTC%:z)"),
+        when = at.format(LOCAL_AT).expect("an instant always formats"),
         how = if passkey { "a passkey" } else { "a code mailed to that address" },
     )
 }
@@ -232,10 +244,8 @@ pub async fn tell_console_opened(state: &AppState, payload: &Value) -> ApiResult
         .as_str()
         .and_then(|id| id.parse::<Uuid>().ok())
         .ok_or_else(|| ApiError::Internal(format!("{CONSOLE_OPENED} needs guardian_id")))?;
-    let offset =
-        FixedOffset::east_opt(state.config.timezone_offset_minutes * 60).unwrap_or_else(|| Utc.fix());
-    let at = payload["at"].as_str().and_then(|at| DateTime::parse_from_rfc3339(at).ok());
-    let at = at.map_or_else(Utc::now, |at| at.with_timezone(&Utc)).with_timezone(&offset);
+    let at = payload["at"].as_str().and_then(crate::when::parse);
+    let at = at.unwrap_or_else(crate::when::now).to_offset(local(state));
     let who: Option<String> = guardian::Entity::find_by_id(guardian_id)
         .select_only()
         .column(guardian::Column::Email)
@@ -294,10 +304,10 @@ mod tests {
     }
 
     fn alert(topic: &'static str, guardian_told: bool) -> String {
-        let at = DateTime::parse_from_rfc3339("2026-11-30T19:05:09Z").unwrap();
+        let at = crate::when::parse("2026-11-30T19:05:09Z").unwrap();
         body(&Alert {
             topic,
-            at: at.with_timezone(&FixedOffset::west_opt(5 * 3600).unwrap()),
+            at: at.to_offset(UtcOffset::from_whole_seconds(-5 * 3600).unwrap()),
             family_id: Uuid::nil(),
             family: "Quispe\nFlag: another",
             session_id: Uuid::from_u128(u128::MAX),
@@ -331,8 +341,8 @@ mod tests {
 
     #[test]
     fn the_team_is_told_who_opened_a_console_session_when_and_how_in_one_line() {
-        let at = DateTime::parse_from_rfc3339("2026-11-30T19:05:09Z").unwrap();
-        let at = at.with_timezone(&FixedOffset::west_opt(5 * 3600).unwrap());
+        let at = crate::when::parse("2026-11-30T19:05:09Z").unwrap();
+        let at = at.to_offset(UtcOffset::from_whole_seconds(-5 * 3600).unwrap());
         assert_eq!(
             console_line("ana@example.org", at, false),
             "ana@example.org opened a session of the team's console on 2026-11-30 at 14:05 (UTC-05:00), with a code mailed to that address."

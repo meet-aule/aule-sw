@@ -4,17 +4,18 @@
 use aule_core::banco::Angulo;
 use aule_core::config::Config;
 use aule_core::conversacion::Intencion;
+use aule_core::fecha::ymd;
 use aule_core::informe::Hecho;
 use aule_core::modelo::{EstadoObjetivo, Objetivo, Perfil, TipoObjetivo};
 use aule_core::motor::{
     Calificacion, Clase, Entrada, Esperando, LecturaTarea, Mensaje, Motor, NO_TENGO_TAREA, SEGUIMOS,
 };
 use aule_core::reloj::RelojManual;
-use chrono::NaiveDate;
 use std::sync::Arc;
+use time::Date;
 
-fn hoy() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 11, 14).unwrap()
+fn hoy() -> Date {
+    ymd(2026, 11, 14).unwrap()
 }
 
 fn obj(id: u32, tipo: TipoObjetivo, dias: i64, nivel: Option<u8>) -> Objetivo {
@@ -23,7 +24,7 @@ fn obj(id: u32, tipo: TipoObjetivo, dias: i64, nivel: Option<u8>) -> Objetivo {
         tipo,
         curso: "Matemáticas".into(),
         tema: "Fracciones".into(),
-        fecha: Some(hoy() + chrono::Duration::days(dias)),
+        fecha: Some(hoy() + time::Duration::days(dias)),
         sin_fecha_confirmado: false,
         nivel_objetivo: nivel,
         tarea_id: None,

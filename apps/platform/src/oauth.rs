@@ -348,7 +348,7 @@ impl CodeProvider for Apple {
     }
 
     async fn identify(&self, code: &str, redirect_uri: &str) -> Result<Identity, IdentityError> {
-        let secret = self.client_secret(chrono::Utc::now().timestamp())?;
+        let secret = self.client_secret(crate::when::now().unix_timestamp())?;
         // A refused code comes back as a 400 with the reason in the body.
         let answer: Value = self
             .http

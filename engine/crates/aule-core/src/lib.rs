@@ -7,6 +7,7 @@ pub mod config;
 pub mod conversacion;
 pub mod correccion;
 pub mod expr;
+pub mod fecha;
 pub mod formato;
 pub mod fraccion;
 pub mod informe;

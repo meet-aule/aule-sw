@@ -13,10 +13,10 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use chrono::{DateTime, Utc};
 use sea_orm::{ConnectionTrait, DbBackend, EntityTrait, Statement, TransactionTrait};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::Input;
@@ -98,8 +98,8 @@ pub struct NewComplaint {
     language: String,
 }
 
-fn answer(id: Uuid, number: &str, created_at: DateTime<Utc>) -> Json<Value> {
-    Json(json!({ "id": id, "number": number, "created_at": created_at }))
+fn answer(id: Uuid, number: &str, created_at: OffsetDateTime) -> Json<Value> {
+    Json(json!({ "id": id, "number": number, "created_at": crate::when::json(created_at) }))
 }
 
 /// Keeps a sheet and answers with its number: the next of its year, counted
@@ -150,7 +150,7 @@ pub async fn store(
         .await?
         .ok_or_else(|| ApiError::Internal("the complaint sheet was not stored".into()))?;
     let number: String = row.try_get("", "number")?;
-    let created_at: DateTime<Utc> = row.try_get("", "created_at")?;
+    let created_at: OffsetDateTime = row.try_get("", "created_at")?;
     txn.commit().await?;
     tracing::info!(%number, "a complaint sheet was stored");
     Ok((StatusCode::CREATED, answer(body.id, &number, created_at)))

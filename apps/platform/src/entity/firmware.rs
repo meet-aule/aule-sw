@@ -17,7 +17,7 @@ pub struct Model {
     pub patch: i32,
     pub url: String,
     pub sha256: String,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

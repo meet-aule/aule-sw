@@ -12,17 +12,17 @@ pub struct Model {
     pub family_id: Uuid,
     /// `paid` or `granted`.
     pub plan: String,
-    pub starts_at: DateTimeUtc,
+    pub starts_at: TimeDateTimeWithTimeZone,
     /// Paid: moved on by each payment. Granted: the day the team chose.
-    pub ends_at: DateTimeUtc,
+    pub ends_at: TimeDateTimeWithTimeZone,
     /// Paid with Izipay: the card's token and the recurring charge made with it.
     pub payment_token: Option<String>,
     pub provider_subscription: Option<String>,
-    pub cancelled_at: Option<DateTimeUtc>,
+    pub cancelled_at: Option<TimeDateTimeWithTimeZone>,
     /// Granted: who on the team granted it, and why.
     pub granted_by: Option<String>,
     pub note: Option<String>,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]
     pub family: BelongsTo<super::family::Entity>,
 }

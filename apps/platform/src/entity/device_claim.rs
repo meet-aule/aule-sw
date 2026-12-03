@@ -12,10 +12,10 @@ pub struct Model {
     #[sea_orm(unique)]
     pub code: String,
     pub challenge: String,
-    pub proved_at: Option<DateTimeUtc>,
+    pub proved_at: Option<TimeDateTimeWithTimeZone>,
     pub guardian_id: Option<Uuid>,
     pub child_id: Option<Uuid>,
-    pub expires_at: DateTimeUtc,
+    pub expires_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "device_id", to = "id", on_delete = "Cascade")]
     pub device: BelongsTo<super::device::Entity>,
 }

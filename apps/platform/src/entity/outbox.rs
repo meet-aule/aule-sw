@@ -14,9 +14,9 @@ pub struct Model {
     pub subject: Option<String>,
     #[sea_orm(column_type = "JsonBinary")]
     pub data: Json,
-    pub time: DateTimeUtc,
+    pub time: TimeDateTimeWithTimeZone,
     pub attempts: i32,
-    pub delivered_at: Option<DateTimeUtc>,
+    pub delivered_at: Option<TimeDateTimeWithTimeZone>,
     pub last_error: Option<String>,
 }
 

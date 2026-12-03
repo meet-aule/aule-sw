@@ -10,7 +10,7 @@ pub struct Model {
     pub session_id: Uuid,
     #[sea_orm(column_type = "JsonBinary")]
     pub brief: Json,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     pub sent_at_start: bool,
     #[sea_orm(belongs_to, from = "session_id", to = "id", on_delete = "Cascade")]
     pub session: BelongsTo<super::session::Entity>,

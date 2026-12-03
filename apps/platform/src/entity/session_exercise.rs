@@ -21,8 +21,8 @@ pub struct Model {
     pub status: String,
     pub first_try: Option<bool>,
     pub misconception: Option<String>,
-    pub created_at: DateTimeUtc,
-    pub resolved_at: Option<DateTimeUtc>,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub resolved_at: Option<TimeDateTimeWithTimeZone>,
     pub answer_said: bool,
     /// The student's own problem, from their homework: it gets a verdict, is
     /// on no skill's track and gives the learner model nothing.

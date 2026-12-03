@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Datelike, Utc};
 use sea_orm::ActiveValue::{Set, Unchanged};
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
@@ -14,6 +13,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::{Caller, Input, Operator};
@@ -91,7 +91,8 @@ pub struct Child {
     pub tutor_name: String,
     pub tutor_persona: String,
     pub tutor_persona_note: Option<String>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::when::rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 pub const TUTOR_NAME: &str = "Aule";
@@ -154,21 +155,21 @@ fn tutor_note(value: &str) -> ApiResult<String> {
 /// old, as the impact assessment and the system card say. By birth year
 /// alone a fifth-year secondary student can count 17 this year, so 17 is
 /// the last year counted; preschool (3 to 5) is not served.
-pub fn school_age(birth_year: i32, now: DateTime<Utc>) -> bool {
+pub fn school_age(birth_year: i32, now: OffsetDateTime) -> bool {
     (6..=17).contains(&(now.year() - birth_year))
 }
 
-pub fn age(birth_year: Option<i32>, now: DateTime<Utc>) -> Option<i32> {
+pub fn age(birth_year: Option<i32>, now: OffsetDateTime) -> Option<i32> {
     birth_year.map(|year| now.year() - year)
 }
 
 impl Child {
-    pub fn age(&self, now: DateTime<Utc>) -> Option<i32> {
+    pub fn age(&self, now: OffsetDateTime) -> Option<i32> {
         age(self.birth_year, now)
     }
 
     /// What the supervisor may know: no name, no ids.
-    pub fn context(&self, now: DateTime<Utc>) -> ChildContext {
+    pub fn context(&self, now: OffsetDateTime) -> ChildContext {
         ChildContext {
             age: self.age(now),
             grade: self.grade.clone(),
@@ -301,7 +302,7 @@ struct CheckedChild {
 }
 
 impl ChildInput {
-    fn checked(self, now: DateTime<Utc>) -> ApiResult<CheckedChild> {
+    fn checked(self, now: OffsetDateTime) -> ApiResult<CheckedChild> {
         let optional = |value: Option<String>, field: &str, max: usize| {
             value.filter(|value| !value.trim().is_empty()).map(|value| text(&value, field, max)).transpose()
         };
@@ -445,7 +446,7 @@ pub async fn create_child(
         return Err(ApiError::NotFound("family"));
     }
     let consents = body.consents.take().map(|consents| consents.checked(&caller)).transpose()?;
-    let child = body.checked(Utc::now())?;
+    let child = body.checked(crate::when::now())?;
     sayable(&state, &child.nickname).await?;
     family::Entity::find_by_id(family_id).one(&state.db).await?.ok_or(ApiError::NotFound("family"))?;
     let txn = state.db.begin().await?;
@@ -497,7 +498,7 @@ pub async fn update_child(
     if body.consents.is_some() {
         return Err(ApiError::bad_request("consents are recorded with POST /v1/children/{id}/consents"));
     }
-    let child = body.checked(Utc::now())?;
+    let child = body.checked(crate::when::now())?;
     sayable(&state, &child.nickname).await?;
     let mut row = child::ActiveModel {
         id: Unchanged(child_id),
@@ -745,7 +746,7 @@ mod tests {
 
     #[test]
     fn a_student_is_of_primary_or_secondary_age_and_never_of_preschool() {
-        let now = DateTime::parse_from_rfc3339("2026-12-02T12:00:00Z").unwrap().with_timezone(&Utc);
+        let now = crate::when::parse("2026-12-02T12:00:00Z").unwrap();
         for year in [2009, 2016, 2020] {
             assert!(school_age(year, now), "{year}");
         }

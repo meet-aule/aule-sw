@@ -6,7 +6,6 @@ mod policy;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::Utc;
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, ExprTrait};
 use sea_orm::{
@@ -15,6 +14,7 @@ use sea_orm::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::{Agent, Input, Session};
@@ -300,7 +300,7 @@ pub async fn answer(
         .col_expr(exercise_row::Column::FirstTry, Expr::value(outcome.first_try))
         .col_expr(
             exercise_row::Column::ResolvedAt,
-            if closed { Expr::current_timestamp() } else { Expr::value(None::<chrono::DateTime<Utc>>) },
+            if closed { Expr::current_timestamp() } else { Expr::value(None::<OffsetDateTime>) },
         )
         .filter(exercise_row::Column::Id.eq(row.id));
     // A misconception once seen stays, even when a later answer shows none.
@@ -341,7 +341,7 @@ pub async fn answer(
                 outcome.hints,
             )),
         };
-        learning::record(&txn, child_id, Some(session.id), "tutor", &[attempt], Utc::now()).await?;
+        learning::record(&txn, child_id, Some(session.id), "tutor", &[attempt], crate::when::now()).await?;
     }
     txn.commit().await?;
 

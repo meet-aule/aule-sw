@@ -38,10 +38,9 @@
 //!    `examples/skill_model_eval.rs` refits them from a log of answers and
 //!    measures calibration.
 
-use std::collections::BTreeMap;
-
-use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use time::{Duration, OffsetDateTime};
 
 pub const MAX_ATTEMPTS: usize = 20_000;
 pub const MAX_CORRECTIONS: usize = 1_000;
@@ -147,8 +146,8 @@ fn retention(dt_days: f64, half_life: f64) -> f64 {
 }
 
 /// Days elapsed from `from` to `to` (0 if `to` is earlier).
-fn days_between(from: DateTime<Utc>, to: DateTime<Utc>) -> f64 {
-    ((to - from).num_milliseconds() as f64 / MS_PER_DAY).max(0.0)
+fn days_between(from: OffsetDateTime, to: OffsetDateTime) -> f64 {
+    ((to - from).whole_milliseconds() as f64 / MS_PER_DAY).max(0.0)
 }
 
 fn round4(value: f64) -> f64 {
@@ -165,7 +164,7 @@ pub struct SkillState {
     pub attempts: u32,
     attempts_by_source: BTreeMap<AttemptSource, u32>,
     pub half_life: f64,
-    pub last_at: Option<DateTime<Utc>>,
+    pub last_at: Option<OffsetDateTime>,
     pub corrected: bool,
 }
 
@@ -195,7 +194,7 @@ impl LearnerModel {
 
     /// Logit of a correct answer at `at` to a question of difficulty
     /// `difficulty`, with the forgetting accumulated since the last attempt.
-    fn logit_at(&self, skill: &str, difficulty: f64, at: DateTime<Utc>) -> f64 {
+    fn logit_at(&self, skill: &str, difficulty: f64, at: OffsetDateTime) -> f64 {
         let Some(state) = self.skills.get(skill) else {
             return self.ability - difficulty;
         };
@@ -207,7 +206,7 @@ impl LearnerModel {
     }
 
     /// Probability of a correct answer at `at`.
-    pub fn predict(&self, skill: &str, difficulty: f64, choice: bool, at: DateTime<Utc>) -> f64 {
+    pub fn predict(&self, skill: &str, difficulty: f64, choice: bool, at: OffsetDateTime) -> f64 {
         let guess = self.params.guess(choice);
         guess + (1.0 - guess) * sigmoid(self.logit_at(skill, difficulty, at))
     }
@@ -220,7 +219,7 @@ impl LearnerModel {
         difficulty: f64,
         choice: bool,
         credit: f64,
-        at: DateTime<Utc>,
+        at: OffsetDateTime,
     ) -> f64 {
         self.observe_from(skill, difficulty, choice, credit, at, None)
     }
@@ -231,7 +230,7 @@ impl LearnerModel {
         difficulty: f64,
         choice: bool,
         credit: f64,
-        at: DateTime<Utc>,
+        at: OffsetDateTime,
         source: Option<AttemptSource>,
     ) -> f64 {
         let params = self.params;
@@ -273,7 +272,7 @@ impl LearnerModel {
 
     /// Teacher or parent correction: sets to `level` the probability of a
     /// correct answer to an average question on the skill, just reviewed at `at`.
-    pub fn correct(&mut self, skill: &str, level: f64, at: DateTime<Utc>) {
+    pub fn correct(&mut self, skill: &str, level: f64, at: OffsetDateTime) {
         let params = self.params;
         let attempts = self.skills.get(skill).map_or(0, |state| state.attempts);
         let offset =
@@ -342,7 +341,7 @@ impl Calibration {
         question: &str,
         choice: bool,
         credit: f64,
-        at: DateTime<Utc>,
+        at: OffsetDateTime,
     ) -> f64 {
         let params = self.params;
         let difficulty = self.difficulty(skill, question);
@@ -392,7 +391,7 @@ pub struct TraceAttempt {
     /// Credit 0–1. If missing: 1 if `correct`, otherwise 0.
     pub credit: Option<f64>,
     /// RFC 3339 timestamp of the attempt.
-    pub at: DateTime<Utc>,
+    pub at: OffsetDateTime,
     /// Multiple-choice question (can be answered correctly by guessing).
     pub choice: bool,
     /// Calibrated difficulty of the question (logit; 0 = average question).
@@ -403,7 +402,7 @@ pub struct TraceAttempt {
 #[derive(Clone, Debug)]
 pub struct Correction {
     pub skill_id: String,
-    pub at: DateTime<Utc>,
+    pub at: OffsetDateTime,
     /// Probability (0–1) of a correct answer to an average question on the skill.
     pub level: f64,
 }
@@ -411,7 +410,7 @@ pub struct Correction {
 #[derive(Clone, Debug)]
 pub struct TraceRequest {
     /// Reference instant (inclusive). Later attempts and corrections are ignored. Defaults to now.
-    pub now: Option<DateTime<Utc>>,
+    pub now: Option<OffsetDateTime>,
     pub attempts: Vec<TraceAttempt>,
     pub corrections: Vec<Correction>,
     pub params: Params,
@@ -430,7 +429,8 @@ pub struct SkillTrace {
     pub p_7d: f64,
     pub half_life_days: f64,
     /// When retention drops to 0.8.
-    pub review_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::when::rfc3339::option")]
+    pub review_at: Option<OffsetDateTime>,
     /// `p_now` reaches `mastery_p` with enough evidence.
     pub mastered: bool,
     /// Difficulty (logit) at which the success rate now would be `target_success`.
@@ -471,7 +471,7 @@ fn replay_through(
     attempts: &[TraceAttempt],
     corrections: &[Correction],
     params: Params,
-    until: Option<DateTime<Utc>>,
+    until: Option<OffsetDateTime>,
 ) -> LearnerModel {
     // Stable timeline: by date and, on equal dates, attempts before
     // corrections and in input order.
@@ -479,7 +479,7 @@ fn replay_through(
         Attempt(&'a TraceAttempt),
         Correction(&'a Correction),
     }
-    let mut events: Vec<(DateTime<Utc>, u8, Event)> = attempts
+    let mut events: Vec<(OffsetDateTime, u8, Event)> = attempts
         .iter()
         .filter(|attempt| attempt.source != Some(AttemptSource::Review))
         .map(|attempt| (attempt.at, 0, Event::Attempt(attempt)))
@@ -514,9 +514,9 @@ fn replay_through(
 pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
     validate(request)?;
     let params = request.params;
-    let now = request.now.unwrap_or_else(Utc::now);
+    let now = request.now.unwrap_or_else(crate::when::now);
     let model = replay_through(&request.attempts, &request.corrections, params, Some(now));
-    let week = now + TimeDelta::days(7);
+    let week = now + Duration::days(7);
     let skills = model
         .skills
         .iter()
@@ -525,7 +525,7 @@ pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
             let p_now = sigmoid(logit_now);
             let review_at = state.last_at.map(|last| {
                 let days = state.half_life * (1.0 / REVIEW_RETENTION).log2();
-                last + TimeDelta::milliseconds((days * MS_PER_DAY).round() as i64)
+                last + Duration::milliseconds((days * MS_PER_DAY).round() as i64)
             });
             SkillTrace {
                 skill_id: skill_id.clone(),
@@ -550,8 +550,8 @@ pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
 mod tests {
     use super::*;
 
-    fn at(day: u32, minute: u32) -> DateTime<Utc> {
-        format!("2026-10-{day:02}T10:{minute:02}:00Z").parse().unwrap()
+    fn at(day: u32, minute: u32) -> OffsetDateTime {
+        crate::when::parse(&format!("2026-10-{day:02}T10:{minute:02}:00Z")).unwrap()
     }
 
     fn attempt(skill_id: &str, day: u32, minute: u32, correct: bool) -> TraceAttempt {
@@ -566,7 +566,7 @@ mod tests {
         }
     }
 
-    fn request(attempts: Vec<TraceAttempt>, now: DateTime<Utc>) -> TraceRequest {
+    fn request(attempts: Vec<TraceAttempt>, now: OffsetDateTime) -> TraceRequest {
         TraceRequest { now: Some(now), attempts, corrections: Vec::new(), params: Params::default() }
     }
 
@@ -632,7 +632,7 @@ mod tests {
         assert!(skill(&actual, "a").corrected);
         assert!(skill(&actual, "a").p_now > 0.8);
 
-        boundary.now = Some(now - TimeDelta::milliseconds(1));
+        boundary.now = Some(now - Duration::milliseconds(1));
         let earlier = trace(&boundary).unwrap();
         assert!(earlier.skills.is_empty());
         assert_eq!(earlier.ability, Params::default().prior_ability);

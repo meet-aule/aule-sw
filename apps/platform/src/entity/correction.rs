@@ -11,8 +11,8 @@ pub struct Model {
     pub child_id: Uuid,
     pub skill_id: String,
     pub level: f64,
-    pub at: DateTimeUtc,
-    pub created_at: DateTimeUtc,
+    pub at: TimeDateTimeWithTimeZone,
+    pub created_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "child_id", to = "id", on_delete = "Cascade")]
     pub child: BelongsTo<super::child::Entity>,
 }

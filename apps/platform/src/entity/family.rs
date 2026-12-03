@@ -9,7 +9,7 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
     pub name: String,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     /// The link the family signed up from, when it came with one: a short code
     /// the team gives each place it shares the page (`signin::source_code`).
     #[sea_orm(column_type = "Text")]

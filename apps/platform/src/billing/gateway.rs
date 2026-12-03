@@ -1,9 +1,9 @@
 //! Hosted Mercado Pago checkout. The server never receives a card or its token.
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use reqwest::{Client, Method};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::config::Payments;
@@ -67,7 +67,8 @@ pub struct Payment {
     #[serde(default, deserialize_with = "money")]
     pub transaction_amount_refunded: f64,
     pub currency_id: String,
-    pub date_approved: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::when::rfc3339::option")]
+    pub date_approved: Option<OffsetDateTime>,
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct InvoicePayment {

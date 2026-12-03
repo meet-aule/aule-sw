@@ -22,10 +22,10 @@ pub struct Model {
     pub topic: String,
     pub title: String,
     pub body: String,
-    pub created_at: DateTimeUtc,
-    pub read_at: Option<DateTimeUtc>,
-    pub emailed_at: Option<DateTimeUtc>,
-    pub pushed_at: Option<DateTimeUtc>,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub read_at: Option<TimeDateTimeWithTimeZone>,
+    pub emailed_at: Option<TimeDateTimeWithTimeZone>,
+    pub pushed_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]
     pub family: BelongsTo<super::family::Entity>,
 }

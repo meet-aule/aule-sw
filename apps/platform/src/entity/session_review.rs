@@ -15,7 +15,7 @@ pub struct Model {
     /// The plan for the child's next session, written ahead; see `ahead`.
     #[sea_orm(column_type = "JsonBinary")]
     pub next_brief: Option<Json>,
-    pub created_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "session_id", to = "id", on_delete = "Cascade")]
     pub session: BelongsTo<super::session::Entity>,
 }

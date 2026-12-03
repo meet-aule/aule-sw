@@ -4,7 +4,6 @@ pub mod gateway;
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use chrono::{Duration, Months, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use sea_orm::ActiveValue::Set;
 use sea_orm::{
@@ -15,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use std::collections::HashMap;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::auth::{Guardian, Input, Staff, same_token};
@@ -167,10 +167,10 @@ async fn save_agreement(
     model.provider_id = Set(Some(value.id));
     model.status = Set(value.status.clone());
     model.checkout_url = Set(value.init_point.filter(|url| safe_checkout(url)));
-    model.updated_at = Set(Utc::now());
-    model.checked_at = Set(Some(Utc::now()));
+    model.updated_at = Set(crate::when::now());
+    model.checked_at = Set(Some(crate::when::now()));
     if value.status == "cancelled" {
-        model.cancelled_at = Set(Some(Utc::now()));
+        model.cancelled_at = Set(Some(crate::when::now()));
         model.active_family_id = Set(None);
     }
     let updated = model.update(&txn).await?;
@@ -179,7 +179,7 @@ async fn save_agreement(
 }
 fn public_checkout(row: &checkout::Model) -> Value {
     json!({ "id": row.id, "kind": row.kind, "status": row.status, "amount_cents": row.amount_cents, "currency": row.currency,
-        "checkout_url": if row.status == "pending" { row.checkout_url.as_deref() } else { None }, "cancelled_at": row.cancelled_at })
+        "checkout_url": if row.status == "pending" { row.checkout_url.as_deref() } else { None }, "cancelled_at": crate::when::json(row.cancelled_at) })
 }
 
 pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
@@ -216,7 +216,7 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
     };
     Ok(Json(
         json!({ "available": configured(&state).is_ok(), "free_access": state.config.free_access, "price_cents": PRICE_CENTS, "currency": CURRENCY,
-        "included_until": included_until(&state, guardian.family_id).await?, "subscription": rows.first().map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":o.activated_at})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": p.approved_at })).collect::<Vec<_>>() }),
+        "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "subscription": rows.first().map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
     ))
 }
 
@@ -261,7 +261,7 @@ pub async fn subscribe(
     let (row, fresh) = if let Some(row) = existing {
         (row, false)
     } else {
-        let now = Utc::now();
+        let now = crate::when::now();
         let row = checkout::ActiveModel {
             id: Set(Uuid::new_v4()),
             family_id: Set(Some(guardian.family_id)),
@@ -274,7 +274,7 @@ pub async fn subscribe(
             currency: Set(CURRENCY.into()),
             language: Set(language(&body.language).into()),
             buyer: Set(
-                json!({ "email": adult.email, "recurring_consent": true, "accepted_at": now, "monthly_cents": PRICE_CENTS }),
+                json!({ "email": adult.email, "recurring_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": PRICE_CENTS }),
             ),
             status: Set("creating".into()),
             provider_id: Set(None),
@@ -351,7 +351,7 @@ pub async fn refresh(guardian: Guardian, State(state): State<AppState>) -> ApiRe
         .all(&state.db)
         .await?;
     for row in rows {
-        if row.checked_at.is_none_or(|t| t < Utc::now() - Duration::seconds(30)) {
+        if row.checked_at.is_none_or(|t| t < crate::when::now() - Duration::seconds(30)) {
             state.db.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres,
                 "with marked as (update billing_checkouts set checked_at = now() where id = $1 and (checked_at is null or checked_at < now() - interval '30 seconds') returning id) insert into jobs (kind,payload) select 'reconcile_payment', jsonb_build_object('type','checkout','id',id::text) from marked", [row.id.into()])).await?;
         }
@@ -410,7 +410,7 @@ pub async fn webhook(
         header("x-signature"),
         header("x-request-id"),
         id,
-        Utc::now().timestamp(),
+        crate::when::now().unix_timestamp(),
     ) {
         return Err(ApiError::Unauthorized);
     }
@@ -442,7 +442,7 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         && cents(value.transaction_amount_refunded).is_some_and(|n| n < row.amount_cents);
     let revoked = ["refunded", "charged_back", "cancelled"].contains(&value.status.as_str())
         || cents(value.transaction_amount_refunded) == Some(row.amount_cents);
-    let now = Utc::now();
+    let now = crate::when::now();
     let period = if approved {
         let start = value.date_approved.ok_or(ApiError::Unavailable("payment approval date missing"))?;
         if start > now + Duration::minutes(5) {
@@ -450,9 +450,7 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         }
         Some((
             start,
-            start
-                .checked_add_months(Months::new(1))
-                .ok_or(ApiError::Unavailable("invalid billing period"))?,
+            crate::when::add_months(start, 1).ok_or(ApiError::Unavailable("invalid billing period"))?,
         ))
     } else {
         None
@@ -577,7 +575,7 @@ pub async fn reconcile_checkout(state: &AppState, id: Uuid) -> ApiResult<()> {
         }
     }
     let mut update = checkout::ActiveModel { id: Set(row.id), ..Default::default() };
-    update.checked_at = Set(Some(Utc::now()));
+    update.checked_at = Set(Some(crate::when::now()));
     update.update(&state.db).await?;
     Ok(())
 }
@@ -765,14 +763,14 @@ pub struct DeviceOrder {
     pub language: String,
 }
 /// The Terms' version as it is kept: a date, like `2026-11-30`.
-fn terms_version(value: Option<&str>) -> ApiResult<Option<chrono::NaiveDate>> {
+fn terms_version(value: Option<&str>) -> ApiResult<Option<time::Date>> {
     let Some(value) = value else { return Ok(None) };
     let shaped = value.len() == 10
         && value
             .bytes()
             .enumerate()
             .all(|(at, byte)| if [4, 7].contains(&at) { byte == b'-' } else { byte.is_ascii_digit() });
-    if shaped && let Ok(date) = value.parse::<chrono::NaiveDate>() {
+    if shaped && let Some(date) = aule_core::fecha::leer(value) {
         return Ok(Some(date));
     }
     Err(ApiError::bad_request("terms_version must be a date, like 2026-11-30"))
@@ -848,7 +846,7 @@ pub async fn device_order(
     // The Terms promise the buyer a record of the version they accepted. Left
     // out when the store sends none, so an order from before reads as it did.
     if let Some(terms) = terms {
-        buyer["offer"]["terms_version"] = json!(terms);
+        buyer["offer"]["terms_version"] = json!(aule_core::fecha::texto(terms));
     }
     let _order_lock = family_lock(&state, body.id).await?;
     if let Some(row) = checkout::Entity::find_by_id(body.id).one(&state.db).await? {
@@ -869,7 +867,7 @@ pub async fn device_order(
         update.status = Set("pending".into());
         return Ok(Json(public_checkout(&update.update(&state.db).await?)));
     }
-    let now = Utc::now();
+    let now = crate::when::now();
     // The columns left out are nullable with no default: they start empty.
     let mut row = checkout::ActiveModel {
         id: Set(body.id),
@@ -926,7 +924,7 @@ pub async fn orders(_: Staff, State(state): State<AppState>) -> ApiResult<Json<V
         .all(&state.db)
         .await?;
     Ok(Json(
-        json!({ "orders": rows.iter().map(|row| json!({ "id": row.id, "created_at": row.created_at, "status": row.status, "quantity": row.quantity, "amount_cents": row.amount_cents, "currency": row.currency, "buyer": row.buyer })).collect::<Vec<_>>() }),
+        json!({ "orders": rows.iter().map(|row| json!({ "id": row.id, "created_at": crate::when::json(row.created_at), "status": row.status, "quantity": row.quantity, "amount_cents": row.amount_cents, "currency": row.currency, "buyer": row.buyer })).collect::<Vec<_>>() }),
     ))
 }
 
@@ -994,7 +992,7 @@ pub async fn redeem(
             .one(&txn)
             .await?
             .ok_or(ApiError::Conflict("the device payment must be confirmed first"))?;
-        let now = Utc::now();
+        let now = crate::when::now();
         // Keep any time already paid for. Included months begin after it.
         let existing = subscription::Entity::find()
             .filter(subscription::Column::FamilyId.eq(guardian.family_id))
@@ -1003,8 +1001,7 @@ pub async fn redeem(
             .one(&txn)
             .await?;
         let start = existing.map_or(now, |s| s.ends_at);
-        let end = start
-            .checked_add_months(Months::new(row.included_months as u32))
+        let end = crate::when::add_months(start, row.included_months as u32)
             .ok_or(ApiError::bad_request("invalid included period"))?;
         let id = Uuid::new_v4();
         subscription::Entity::insert(subscription::ActiveModel {
@@ -1034,7 +1031,7 @@ pub async fn redeem(
     mine(guardian, State(state.clone())).await
 }
 
-async fn included_until(state: &AppState, family_id: Uuid) -> ApiResult<Option<chrono::DateTime<Utc>>> {
+async fn included_until(state: &AppState, family_id: Uuid) -> ApiResult<Option<OffsetDateTime>> {
     let row = state.db.query_one_raw(Statement::from_sql_and_values(DbBackend::Postgres,
         "select max(s.ends_at) as until from subscriptions s join billing_payments p on p.access_id = s.id join billing_checkouts c on c.id = p.checkout_id where s.family_id = $1 and c.kind = 'device' and p.status = 'approved' and s.ends_at > now()", [family_id.into()])).await?;
     Ok(row.map(|row| row.try_get("", "until")).transpose()?.flatten())

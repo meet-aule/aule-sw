@@ -4,4 +4,9 @@
 # from the resolved build graph before applying this exception. Remove it when
 # SQLx upgrades its optional SQLite dependency, or before enabling SQLite.
 # https://rustsec.org/advisories/RUSTSEC-2026-0459.html
-ignore = ["RUSTSEC-2026-0459"]
+#
+# chrono is unmaintained, so the platform and the engine moved to `time`
+# (src/when.rs). SeaORM still locks chrono as an optional dependency; it is not
+# compiled, and CI checks that before applying this exception too.
+# https://rustsec.org/advisories/RUSTSEC-2026-0543.html
+ignore = ["RUSTSEC-2026-0459", "RUSTSEC-2026-0543"]

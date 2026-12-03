@@ -4,9 +4,9 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::{Caller, Guardian, Input, Operator};
@@ -158,7 +158,7 @@ async fn child_skills(
     Path(child_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let child = child_for(&state.db, &caller, child_id).await?;
-    let now = Utc::now();
+    let now = crate::when::now();
     let trace = learning::trace_child(&state.db, child_id, now).await?;
     let catalog = learning::catalog(&state.db).await?;
     let next = learning::candidates(&trace.skills, &catalog, child.grade.as_deref(), now);
@@ -187,7 +187,8 @@ async fn record_attempts(
         return Err(ApiError::bad_request("send 1 to 500 attempts"));
     }
     child_for(&state.db, &caller, child_id).await?;
-    let recorded = learning::record(&state.db, child_id, None, source, &body.attempts, Utc::now()).await?;
+    let recorded =
+        learning::record(&state.db, child_id, None, source, &body.attempts, crate::when::now()).await?;
     Ok((StatusCode::CREATED, Json(json!({ "recorded": recorded }))))
 }
 
@@ -215,7 +216,7 @@ async fn record_correction(
             child_id: sea_orm::ActiveValue::Set(child_id),
             skill_id: sea_orm::ActiveValue::Set(body.skill_id.clone()),
             level: sea_orm::ActiveValue::Set(body.level),
-            at: sea_orm::ActiveValue::Set(Utc::now()),
+            at: sea_orm::ActiveValue::Set(crate::when::now()),
             ..Default::default()
         },
     )
@@ -250,7 +251,7 @@ async fn child_memories(
             .map(|cursor| {
                 cursor
                     .split_once('~')
-                    .and_then(|(at, id)| Some((at.parse().ok()?, id.parse().ok()?)))
+                    .and_then(|(at, id)| Some((crate::when::parse(at)?, id.parse().ok()?)))
                     .ok_or_else(|| ApiError::bad_request("invalid memory cursor"))
             })
             .transpose()?;
@@ -281,7 +282,8 @@ struct ReviewRow {
     summary: String,
     next_step: Option<String>,
     flags: Vec<String>,
-    created_at: chrono::DateTime<Utc>,
+    #[serde(with = "crate::when::rfc3339")]
+    created_at: OffsetDateTime,
 }
 
 async fn child_reviews(
@@ -358,9 +360,9 @@ async fn child_sessions(
             json!({
                 "id": row.id,
                 "status": row.status,
-                "created_at": row.created_at,
-                "started_at": row.started_at,
-                "ended_at": row.ended_at,
+                "created_at": crate::when::json(row.created_at),
+                "started_at": crate::when::json(row.started_at),
+                "ended_at": crate::when::json(row.ended_at),
                 "end_reason": row.end_reason,
                 "engine": row.engine,
                 "language": row.language,
@@ -453,7 +455,7 @@ async fn child_session_facts(
             let kind: Option<String> = row.try_get("", "kind")?;
             let subject: Option<String> = row.try_get("", "subject")?;
             Ok(json!({
-                "started_at": row.try_get::<chrono::DateTime<Utc>>("", "started_at")?,
+                "started_at": crate::when::json(row.try_get::<OffsetDateTime>("", "started_at")?),
                 "seconds": row.try_get::<Option<f64>>("", "seconds")?,
                 "end_reason": row.try_get::<Option<String>>("", "end_reason")?,
                 "breaks": row.try_get::<i32>("", "breaks")?,

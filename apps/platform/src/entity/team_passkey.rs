@@ -23,8 +23,8 @@ pub struct Model {
     pub passkey: Json,
     /// The member's name for it.
     pub label: String,
-    pub created_at: DateTimeUtc,
-    pub last_used_at: Option<DateTimeUtc>,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub last_used_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(belongs_to, from = "guardian_id", to = "id", on_delete = "Cascade")]
     pub guardian: BelongsTo<super::guardian::Entity>,
 }

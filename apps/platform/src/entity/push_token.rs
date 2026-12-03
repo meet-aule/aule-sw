@@ -10,8 +10,8 @@ pub struct Model {
     pub token: String,
     pub guardian_id: Uuid,
     pub platform: String,
-    pub created_at: DateTimeUtc,
-    pub last_seen_at: DateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub last_seen_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "guardian_id", to = "id", on_delete = "Cascade")]
     pub guardian: BelongsTo<super::guardian::Entity>,
 }
