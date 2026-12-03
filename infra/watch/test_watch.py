@@ -58,6 +58,12 @@ if command == "curl":
             print("cloudflared_tunnel_ha_connections " + str(reading))
         print("cloudflared_tunnel_request_errors 0")
         sys.exit(0)
+    elif args[-1].endswith("8091/healthz") and "--write-out" not in args:
+        # The platform's own answer, read for the commit production runs.
+        if settings["failure"] == "session":
+            sys.exit(7)
+        print(json.dumps({"ok": True, "commit": settings.get("deploy", {}).get("running", "7b6e39922f99")}))
+        sys.exit(0)
     else:
         endpoint = args[-1]
         failure = settings["failure"]
@@ -116,11 +122,28 @@ elif command == "docker":
             print("true" if connector.get("running", True) else "false")
         else:
             print("[]")
+    elif "{{.Image}}" in args:
+        # The image a container runs: the platform and its worker share one unless a test says otherwise.
+        print(settings.get("deploy", {}).get("images", {}).get(args[-1], "sha256:platform"))
     elif args[-1] == "aule-sw-device-bridge-1" and "Health.Status" in " ".join(args):
         # The device bridge's container, by the health its own check reports.
         print(settings.get("bridge", "healthy"))
     else:
         print("healthy" if "Health.Status" in " ".join(args) else "true")
+elif command == "git":
+    # The deploy checkout: whether production's commit is on main, how many
+    # commits of main it lacks and when the oldest of them came in.
+    deploy = settings.get("deploy", {})
+    if "fetch" in args:
+        sys.exit(0 if deploy.get("fetch", True) else 128)
+    if "merge-base" in args:
+        sys.exit(0 if deploy.get("on_main", True) else 1)
+    if "rev-list" in args:
+        print(deploy.get("behind", 0))
+    elif "log" in args:
+        print(deploy.get("first", settings["now"]))
+elif command == "timeout":
+    os.execvp(args[1], args[1:])
 elif command == "df":
     print("Use%\n" + str(settings.get("disk", 15)) + "%")
 elif command == "find":
@@ -169,6 +192,8 @@ class WatchHarness:
             "docker",
             "df",
             "find",
+            "git",
+            "timeout",
             "hostname",
             "base64",
             "sleep",
@@ -441,7 +466,7 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), name)
             [alert] = harness.deliveries()
             self.assertEqual(alert["subject"], "Aule [ALERTA] [watch-test]: " + name)
-            self.assertIn("Comprobaciones correctas ahora: 19/20", alert["body"])
+            self.assertIn("Comprobaciones correctas ahora: 20/21", alert["body"])
             self.assertIn(
                 f"- {name}: última descarga completa: 2027-01-14 01:00:00 Lima / 2027-01-14 06:00:00 UTC, hace 26 h; umbral: 26 h",
                 alert["body"],
@@ -469,6 +494,45 @@ class WatchTests(unittest.TestCase):
             self.assertNotIn("apagado", recovery["body"])
             self.assertEqual(harness.run().returncode, 0)
             self.assertEqual(len(harness.deliveries()), 3)
+
+    def test_production_behind_main_for_a_day_or_a_worker_on_another_image_alerts_and_recovers(self) -> None:
+        name = "despliegue (main sin desplegar 24 h, o worker con otra imagen)"
+        now, hour = 1_800_000_000, 3600
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            # Up to date, or behind by commits merged less than a day ago, or a fetch
+            # that fails: nothing to say.
+            for deploy in ({}, {"behind": 3, "first": now - 23 * hour}, {"fetch": False}):
+                harness.settings["deploy"] = deploy
+                self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+            # Main has had commits for 25 hours that production lacks.
+            harness.settings["deploy"] = {"behind": 4, "first": now - 25 * hour}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), name)
+            [alert] = harness.deliveries()
+            self.assertIn(f"- {name}: 4 commits de main sin desplegar; el más antiguo entró hace 25 h; umbral: 24 h", alert["body"])
+            self.assertIn("up -d --build --no-deps platform worker agent playground", alert["body"])
+            # Deployed: said once.
+            harness.settings["deploy"] = {}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertIn("[RECUPERADO]", harness.deliveries()[1]["subject"])
+            # The platform deployed alone: the worker kept the old image.
+            harness.settings["deploy"] = {"images": {"aule-sw-worker-1": "sha256:yesterday"}}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertIn(f"- {name}: el worker no corre la misma imagen que la plataforma", harness.deliveries()[2]["body"])
+            # A build from a branch, not from main.
+            harness.settings["deploy"] = {"on_main": False}
+            harness.settings["now"] = now + 7 * hour
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertIn("el commit en producción (7b6e39922f99) no está en main", harness.deliveries()[-1]["body"])
+
+    def test_a_platform_that_does_not_answer_is_not_also_called_a_late_deploy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            harness.settings["failure"] = "session"
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertNotIn("despliegue", harness.state.read_text())
 
     def test_a_job_that_ends_while_the_watch_runs_is_not_taken_for_a_time_to_come(self) -> None:
         now = 1_800_000_000
