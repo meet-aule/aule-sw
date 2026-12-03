@@ -165,6 +165,40 @@ fetch_ok() {
   [ $((current - stamp)) -lt $((26 * 3600)) ]
 }
 
+# What production runs keeps up with main. The platform's /healthz names the
+# commit it was built from; a commit merged to main more than a day ago and not
+# in it is a deploy nobody ran, since aule-sw is deployed by hand. The worker
+# runs the platform's image: on 2026-12-02 only the platform was deployed and
+# the worker kept the day before's build (docs/lessons.md). A platform that does
+# not answer is the platform check's to report, not this one's.
+REPO=/opt/aule-sw
+# Only what goes into the images counts: a commit to the docs or to a script
+# installed by hand changes nothing a deploy would.
+DEPLOYED=(apps engine contracts curriculum compose.yaml)
+deploy_ok() {
+  local running behind first now
+  local git=(git -c safe.directory="$REPO" -C "$REPO")
+  CHECK_DETAIL="el worker no corre la misma imagen que la plataforma"
+  [ "$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)" = \
+    "$(docker inspect -f '{{.Image}}' aule-sw-platform-1 2>/dev/null)" ] || return 1
+  running=$(curl -sS --max-time 5 http://127.0.0.1:8091/healthz 2>/dev/null |
+    grep -o '"commit":"[0-9a-f]\{7,40\}"' | cut -d'"' -f4)
+  [ -n "$running" ] || return 0
+  # A fetch that fails compares with the last one fetched.
+  timeout 30 "${git[@]}" fetch -q origin main >/dev/null 2>&1
+  CHECK_DETAIL="el commit en producción ($running) no está en main"
+  "${git[@]}" merge-base --is-ancestor "$running" origin/main 2>/dev/null || return 1
+  behind=$("${git[@]}" rev-list --count "$running..origin/main" -- "${DEPLOYED[@]}" 2>/dev/null)
+  [[ "$behind" =~ ^[0-9]+$ ]] || return 1
+  [ "$behind" = 0 ] && return 0
+  first=$("${git[@]}" log --reverse --format=%ct "$running..origin/main" -- "${DEPLOYED[@]}" 2>/dev/null | head -1)
+  now=$(date +%s)
+  CHECK_DETAIL="$behind commits de main sin desplegar; no se pudo leer cuándo entraron"
+  [[ "$first" =~ ^[1-9][0-9]{9}$ ]] || return 1
+  CHECK_DETAIL="$behind commits de main sin desplegar; el más antiguo entró hace $(((now - first) / 3600)) h; umbral: 24 h"
+  [ $((now - first)) -lt $((24 * 3600)) ]
+}
+
 mail() { # subject, body
   local url from msg rcpt=()
   url=$(grep -m1 '^AULE_SMTP_URL=' "$ENV" | cut -d= -f2-)
@@ -194,7 +228,7 @@ host=$(hostname)
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, puente de dispositivos (en el servidor y en device.meetaule.com), túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco, respaldo cada 6 horas, su restauración semanal y que el servidor de casa descargue los respaldos cada noche. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
+  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, puente de dispositivos (en el servidor y en device.meetaule.com), túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco, respaldo cada 6 horas, su restauración semanal, que el servidor de casa descargue los respaldos cada noche y que producción no quede atrás de main. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
   exit $?
 fi
 
@@ -219,6 +253,7 @@ check "disco (85 % o más usado)" disk_ok
 check "respaldo (ninguno en 7 h)" backup_ok
 check "restauración (falló o sin prueba en 8 días)" restore_ok
 check "servidor de casa (no descargó los respaldos en 26 h)" fetch_ok
+check "despliegue (main sin desplegar 24 h, o worker con otra imagen)" deploy_ok
 
 help="Para comprobar los contenedores:
 ssh aule-prod
@@ -243,6 +278,13 @@ if [[ " ${failing[*]} " == *"dispositivos"* ]]; then
 docker ps --all --filter name=device-bridge
 docker logs --since 15m --tail 80 aule-sw-device-bridge-1
 curl -sS --max-time 5 http://127.0.0.1:8095/healthz
+
+$help"
+fi
+if [[ " ${failing[*]} " == *"despliegue"* ]]; then
+  help="Producción no corre lo que hay en main desde hace más de un día, o el worker corre otra imagen que la plataforma. Despliega como aule-admin, con la plataforma y el worker juntos (el script rechaza uno solo):
+/etc/aule/aule-compose.sh -f compose.yaml -f /etc/aule/compose.anthropic.yaml up -d --build --no-deps platform worker agent playground
+Para ver qué falta: git -C /opt/aule-sw log --oneline \$(curl -s 127.0.0.1:8091/healthz | grep -o '[0-9a-f]\{12\}')..origin/main
 
 $help"
 fi
