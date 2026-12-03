@@ -127,7 +127,7 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
   const $ = elements();
   let options = null;
   const state = {
-    $, MAX_REPORTS: 8, LIVEKIT_NOTES: 3, sounds: null,
+    $, MAX_REPORTS: 8, LIVEKIT_NOTES: 3, sounds: null, beforeIOS16: () => false,
     firstRun: () => false, sessionWords() {}, getAccount: () => ({ team: false }), setToggle() {}, appleTouch: () => false,
     Room: class {
       constructor(given) {
@@ -136,7 +136,7 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
       }
     },
   };
-  runInNewContext(`${statementSource(app, "const CAMERA = ")}\n${functionSource(app, "join")}\nglobalThis.join = join;`, state);
+  runInNewContext(`${statementSource(app, "const CAMERA = ")}\n${functionSource(app, "roomConnection")}\n${functionSource(app, "join")}\nglobalThis.join = join;`, state);
   await assert.rejects(state.join({ session_id: "s1" }, new AbortController().signal), /enough/);
   assert.equal(options.videoCaptureDefaults.facingMode, "environment");
   assert.ok(options.videoCaptureDefaults.resolution.width >= 1280, "sharp enough to read handwriting");

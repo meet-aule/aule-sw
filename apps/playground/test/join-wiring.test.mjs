@@ -17,7 +17,7 @@ const AGENT = 4;
 const STANDARD = 0;
 
 /** A page with join() and a stand-in for everything it calls; `calls` lists what was reached. */
-function page({ apple = false, team = false } = {}) {
+function page({ apple = false, team = false, old = false } = {}) {
   const calls = [];
   const record = (name) => (...args) => {
     calls.push([name, ...args]);
@@ -75,6 +75,7 @@ function page({ apple = false, team = false } = {}) {
     hearRightAnswers: (...args) => calls.push(["hearRightAnswers", ...args]),
     syncMicrophone: async () => undefined,
     attachVoice: (voice) => voice.attach(),
+    beforeIOS16: () => old,
   };
   for (const name of [
     "sessionWords", "setToggle", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard",
@@ -89,7 +90,7 @@ function page({ apple = false, team = false } = {}) {
     calls.push(["onTranscription", ...args]);
     return Promise.resolve();
   };
-  const join = runInNewContext(`${JOIN}\njoin`, state);
+  const join = runInNewContext(`${JOIN}\n${functionSource(app, "roomConnection")}\njoin`, state);
   const named = (name) => calls.filter(([found]) => found === name).map(([, ...args]) => args);
   return { state, rooms, calls, named, join, sounds };
 }
@@ -206,4 +207,18 @@ test("the tutor's voice is reported before it is attached, and one LiveKit canno
   assert.equal(element.autoplay, true);
   assert.deepEqual(played, [true]);
   assert.deepEqual(sent, ["voice attach failed TypeError"]);
+});
+
+// Regression: 2026-12-02, Safari 15 on an iPad never received the tutor's voice over LiveKit's single peer connection.
+test("a browser too old for toSorted joins with two peer connections and says so; a newer one keeps LiveKit's default", async () => {
+  for (const old of [false, true]) {
+    const sent = [];
+    const { state, rooms, join } = page({ old });
+    state.report = (note) => sent.push(note);
+    await join({ session_id: "s1" }, new AbortController().signal);
+    const [room] = rooms;
+    assert.equal(room.options.singlePeerConnection, old ? false : undefined, String(old));
+    assert.equal(room.options.adaptiveStream, true, "the rest of the options stay");
+    assert.match(sent.find((note) => note.startsWith("joined")), old ? /; two connections$/ : /; one connection$/);
+  }
 });
