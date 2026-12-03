@@ -172,6 +172,9 @@ fetch_ok() {
 # the worker kept the day before's build (docs/lessons.md). A platform that does
 # not answer is the platform check's to report, not this one's.
 REPO=/opt/aule-sw
+# Only what goes into the images counts: a commit to the docs or to a script
+# installed by hand changes nothing a deploy would.
+DEPLOYED=(apps engine contracts curriculum compose.yaml)
 deploy_ok() {
   local running behind first now
   local git=(git -c safe.directory="$REPO" -C "$REPO")
@@ -185,10 +188,10 @@ deploy_ok() {
   timeout 30 "${git[@]}" fetch -q origin main >/dev/null 2>&1
   CHECK_DETAIL="el commit en producción ($running) no está en main"
   "${git[@]}" merge-base --is-ancestor "$running" origin/main 2>/dev/null || return 1
-  behind=$("${git[@]}" rev-list --count "$running..origin/main" 2>/dev/null)
+  behind=$("${git[@]}" rev-list --count "$running..origin/main" -- "${DEPLOYED[@]}" 2>/dev/null)
   [[ "$behind" =~ ^[0-9]+$ ]] || return 1
   [ "$behind" = 0 ] && return 0
-  first=$("${git[@]}" log --reverse --format=%ct "$running..origin/main" 2>/dev/null | head -1)
+  first=$("${git[@]}" log --reverse --format=%ct "$running..origin/main" -- "${DEPLOYED[@]}" 2>/dev/null | head -1)
   now=$(date +%s)
   CHECK_DETAIL="$behind commits de main sin desplegar; no se pudo leer cuándo entraron"
   [[ "$first" =~ ^[1-9][0-9]{9}$ ]] || return 1
