@@ -249,15 +249,15 @@ Environment variables; `.env.example` at the repository root lists them all.
 | Variable | Meaning |
 |---|---|
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The LiveKit server |
-| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. `assemblyai` hears with `assemblyai-stt-3-7-realtime-agent` in manual turns: its own turn detection is off, and a turn's final transcript comes when LiveKit asks for it, at the release of the talk button (the commit waits for it: about a tenth of a second, 0.8 seconds at most) or when the voice detector ends the turn with the microphone open. In Spanish it is told which words to expect, the numbers to twenty and the parts of a fraction (`providers.key_terms`); in English, which was not measured, none. It gets the child's audio and nothing of what the tutor says. It is the hearing of every session but those of a family the team chose another for: see [A family's hearing](#a-familys-hearing). Production hears with `deepgram`; see [Checking a hearing](#checking-a-hearing) before changing it. |
-| `AULE_TTS` | `cartesia`, `elevenlabs`, `inworld` or `openai` |
+| `AULE_STT` | `assemblyai`, `deepgram` or `openai`. Deepgram uses the dispatch field `speech_locale` when it matches the teaching language and appears in the [regional recognition contract](../../contracts/speech/deepgram-regions.json). Otherwise recognition uses the teaching language. `assemblyai` hears with `assemblyai-stt-3-7-realtime-agent` in manual turns: its own turn detection is off, and a turn's final transcript comes when LiveKit asks for it, at the release of the talk button (the commit waits for it: about a tenth of a second, 0.8 seconds at most) or when the voice detector ends the turn with the microphone open. In Spanish it is told which words to expect, the numbers to twenty and the parts of a fraction (`providers.key_terms`); in English, which was not measured, none. It gets the child's audio and nothing of what the tutor says. Production sets `assemblyai` as the default for sessions. See [A family's hearing](#a-familys-hearing) for per-family choices and [Checking a hearing](#checking-a-hearing) before changing the default. |
+| `AULE_TTS` | `assemblyai`, `cartesia`, `elevenlabs`, `inworld` or `openai`. Production uses `assemblyai`. |
 | `ANTHROPIC_API_KEY` | The language model is Claude |
 | `ASSEMBLYAI_API_KEY`, `DEEPGRAM_API_KEY`, `CARTESIA_API_KEY`, `ELEVEN_API_KEY`, `INWORLD_API_KEY`, `OPENAI_API_KEY` | Only for the providers chosen above |
 | `OPENAI_API_KEY` | Also turns on the content-moderation gate, whichever speech providers are chosen |
 | `TYPESAFE_API_KEY` | Turns on the physical-safety gate |
 | `POSTHOG_API_KEY`, `POSTHOG_HOST` | Optional AI observability: a PostHog project token (`phc_…`) and `https://eu.i.posthog.com`, both or neither |
 | `AULE_TTS_VOICE` | Optional voice id |
-| `AULE_LLM_MODEL` | Default `claude-sonnet-5-5`. `claude-haiku-5-5` is also set up to speak, with its thinking off; production keeps the default |
+| `AULE_LLM_MODEL` | Production sets `claude-haiku-5-5` with thinking disabled for tutor replies. When unset, the worker defaults to `claude-sonnet-5-5`. |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
 | `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |
 | `AULE_AGENT_NAME` | Default `aule-tutor` |
