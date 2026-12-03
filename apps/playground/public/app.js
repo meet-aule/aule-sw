@@ -555,6 +555,24 @@ function beforeIOS16() {
   return !("toSorted" in Array.prototype);
 }
 
+/**
+ * How this browser connects to the room: LiveKit's default single peer
+ * connection, or its classic two, one to send and one to receive, where the
+ * single one is known not to work. On Safari 15 (2026-12-02, an iPad on iPadOS
+ * 15.8.8) the single connection sent the microphone and carried the tutor's
+ * text, but never took its voice: LiveKit's log held one connection, the page
+ * reported «voice 0/1». The two connections are what LiveKit gave every
+ * browser before its 2.x default changed, so any browser too old to have
+ * Array.prototype.toSorted (Safari 15, Chrome 109, Firefox 114 and earlier)
+ * gets them. Decided by what the browser can do, before the room is made; the
+ * name goes in the session's report.
+ */
+function roomConnection() {
+  return beforeIOS16()
+    ? { name: "two connections", options: { singlePeerConnection: false } }
+    : { name: "one connection", options: {} };
+}
+
 /** An iPhone or an iPad on iOS 15 or earlier, opened from its home-screen icon: there the call's voice can stay silent. */
 function oldAppleApp() {
   return appleTouch() && homeScreenApp() && beforeIOS16();
@@ -2096,7 +2114,9 @@ async function join(session, signal, { resumed = false } = {}) {
   $("device").hidden = !team;
   $("board").classList.toggle("device", inkMode);
   setToggle($("device"), "ink", inkMode);
+  const connection = roomConnection();
   room = new Room({
+    ...connection.options,
     adaptiveStream: true,
     dynacast: true,
     // At home there is a television and other people. The browser's own
@@ -2206,7 +2226,7 @@ async function join(session, signal, { resumed = false } = {}) {
   const playback = await connectFromLobby(connectedRoom, session, signal);
   if (signal.aborted || room !== connectedRoom) return;
   if (playback === "needs-gesture") $("enable-playback").hidden = false;
-  report(`joined; playback ${playback ?? "ok"}`);
+  report(`joined; playback ${playback ?? "ok"}; ${connection.name}`);
   // The tutor came and its voice never reached this page: said once, for the log.
   setTimeout(() => {
     if (room === connectedRoom && tutorCame && !tutorVoiceCame) report("no tutor voice 20 s after joining");
