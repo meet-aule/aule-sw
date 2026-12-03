@@ -138,6 +138,19 @@ fn texto(ms: &[Mensaje]) -> String {
         .join("\n")
 }
 
+// Regression: #439, el motor tiene su propio saludo.
+#[test]
+fn el_primer_saludo_del_motor_presenta_al_tutor_como_ia() {
+    let mut p = Prueba::new(None, vec![obj(1, TipoObjetivo::Tarea, 5, Some(3))]);
+    let apertura = p.e(Entrada::Comenzar);
+    let saludo = apertura.first().expect("la sesión empieza con un saludo");
+    assert!(
+        saludo.texto.contains("inteligencia artificial"),
+        "{}",
+        saludo.texto
+    );
+}
+
 /// A8: bien, bien, mal, bien, bien = nivel 2. Mal, bien... = ningún nivel.
 #[test]
 fn a8_ultimo_consecutivo() {
