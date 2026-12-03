@@ -963,7 +963,14 @@ async def test_a_name_the_gate_stops_is_left_out_of_the_greeting():
 
     await enter(tutor, session)
 
-    assert session.said == [("Hi! Aule here. What was the best part of your day?", True, True)]
+    assert session.said == [
+        (
+            "Hi! Aule here, your artificial intelligence tutor. "
+            "What was the best part of your day?",
+            True,
+            True,
+        )
+    ]
 
 
 async def test_a_name_the_gate_stops_is_taken_from_the_models_instructions_too():
@@ -1003,6 +1010,15 @@ def test_the_first_session_says_the_tutor_is_an_ai_and_the_family_gets_a_summary
     assert all("Luna" in text and "Liam" in text and "{" not in text for text in first.values())
     # Only the first: later sessions open with the usual greetings.
     assert greeting("es", "Luna", "Liam", 1) != first["es"]
+
+
+def test_every_session_opens_saying_the_tutor_is_an_ai():
+    # EdSAFE's S.A.F.E. by Design: at the start of every session, not only the first.
+    words = {"es": "inteligencia artificial", "en": "artificial intelligence"}
+    for language, said in words.items():
+        for number in range(1, 2 * len(GREETINGS[language]) + 1):
+            assert said in greeting(language, "Luna", "Liam", number), (language, number)
+        assert said in greeting(language, "Luna")
 
 
 class ScriptedEngine:
