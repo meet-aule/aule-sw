@@ -258,6 +258,13 @@ pub async fn open_session(
     let speech_locale = speech_locale_for(speech_locale.as_deref(), &language)?;
     let livekit = state.config.livekit.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
     let rooms = state.rooms.as_ref().ok_or(ApiError::Unavailable("LiveKit is not configured"))?;
+    // A family's session never runs past its plan's minutes: under a cap, it
+    // lasts at most what is left of the month (`plans::session_cap`), and a
+    // family waiting for the beta has none. The operator's own are not held.
+    let cap = match (&child, held) {
+        (Some(child), true) => crate::plans::session_cap(state, child.family_id).await?,
+        _ => None,
+    };
 
     // A child's profile is only used with the guardian's consent, whoever is
     // at the microphone. Without consent for voice there is no session.
@@ -294,6 +301,7 @@ pub async fn open_session(
     let primary_pace = if audience == "child" {
         PrimaryPace::for_grade(&txn, child.as_ref().and_then(|child| child.grade.as_deref()), &state.config)
             .await?
+            .map(|pace| pace.within(cap))
     } else {
         None
     };
@@ -303,8 +311,10 @@ pub async fn open_session(
         Some(child) => crate::hearing::chosen(&txn, child.family_id).await?,
         None => None,
     };
-    let planned_minutes = primary_pace.map_or(state.config.session_minutes, |pace| pace.planned_minutes);
-    let limit_minutes = primary_pace.map_or(state.config.session_minutes, |pace| pace.limit_minutes);
+    let (planned_minutes, limit_minutes) = match primary_pace {
+        Some(pace) => (pace.planned_minutes, pace.limit_minutes),
+        None => crate::plans::within_cap(state.config.session_minutes, state.config.session_minutes, cap),
+    };
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
         (Some(child), true) => Some(match start_at {
@@ -424,6 +434,14 @@ struct PrimaryPace {
 }
 
 impl PrimaryPace {
+    /// The pace of a session that may last at most `cap` minutes: the
+    /// optional minutes go first, then the planned ones.
+    fn within(self, cap: Option<u32>) -> Self {
+        let (planned_minutes, limit_minutes) =
+            crate::plans::within_cap(self.planned_minutes, self.limit_minutes, cap);
+        Self { planned_minutes, limit_minutes }
+    }
+
     async fn for_grade(
         db: &impl ConnectionTrait,
         grade: Option<&str>,

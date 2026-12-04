@@ -418,8 +418,15 @@ pub async fn verify(
         return Err(wrong_code());
     }
 
-    let account =
-        enter(&txn, &email, body.name.as_deref(), body.language.as_deref(), body.source.as_deref()).await?;
+    let account = enter(
+        &txn,
+        &email,
+        body.name.as_deref(),
+        body.language.as_deref(),
+        body.source.as_deref(),
+        !state.config.closed_beta,
+    )
+    .await?;
     login_code::Entity::delete_by_id(email.clone()).exec(&txn).await?;
     txn.commit().await?;
     if !state.config.admin_emails.contains(&email) {
@@ -431,12 +438,15 @@ pub async fn verify(
 /// Opens a session for an address that has just been proven, by a code or by
 /// Google. An address seen for the first time becomes a new family, and for
 /// that it needs the guardian's name; the family keeps the link it came from.
+/// A family that signs up while the beta is open (`in_beta`) is in it, so
+/// closing the beta later does not lock it out.
 async fn enter(
     db: &impl ConnectionTrait,
     email: &str,
     name: Option<&str>,
     language: Option<&str>,
     source: Option<&str>,
+    in_beta: bool,
 ) -> ApiResult<Value> {
     let existing: Option<(Uuid, Uuid)> = guardian::Entity::find()
         .filter(guardian::Column::Email.eq(email))
@@ -463,6 +473,7 @@ async fn enter(
                 id: Set(family_id),
                 name: Set(name.to_string()),
                 source: Set(source_code(source)),
+                beta_accepted_at: Set(in_beta.then(crate::when::now)),
                 ..Default::default()
             })
             .exec_without_returning(db)
@@ -666,7 +677,7 @@ async fn entered(
     let name = name.map(str::trim).filter(|name| !name.is_empty()).or(identity.name.as_deref());
 
     let txn = state.db.begin().await?;
-    let account = enter(&txn, &email, name, language, source).await?;
+    let account = enter(&txn, &email, name, language, source, !state.config.closed_beta).await?;
     txn.commit().await?;
     Ok(Json(account))
 }

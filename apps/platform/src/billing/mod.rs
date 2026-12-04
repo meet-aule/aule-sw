@@ -23,7 +23,7 @@ use crate::entity::{
     billing_checkout as checkout, billing_payment as payment, family, guardian, subscription,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::plans::{CURRENCY, PRICE_CENTS};
+use crate::plans::{self, CURRENCY};
 use crate::state::AppState;
 use gateway::{Agreement, Gateway, Payment, cents, reference, safe_checkout, valid_id};
 
@@ -178,7 +178,7 @@ async fn save_agreement(
     Ok(updated)
 }
 fn public_checkout(row: &checkout::Model) -> Value {
-    json!({ "id": row.id, "kind": row.kind, "status": row.status, "amount_cents": row.amount_cents, "currency": row.currency,
+    json!({ "id": row.id, "kind": row.kind, "tier_id": row.tier_id, "status": row.status, "amount_cents": row.amount_cents, "currency": row.currency,
         "checkout_url": if row.status == "pending" { row.checkout_url.as_deref() } else { None }, "cancelled_at": crate::when::json(row.cancelled_at) })
 }
 
@@ -214,8 +214,12 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
             .all(&state.db)
             .await?
     };
+    // What can be bought: the first tier is the price the page has always shown.
+    let tiers = plans::buyable_tiers(&state.db).await?;
+    let waitlist = plans::waiting(&state, guardian.family_id).await?;
     Ok(Json(
-        json!({ "available": configured(&state).is_ok(), "free_access": state.config.free_access, "price_cents": PRICE_CENTS, "currency": CURRENCY,
+        json!({ "available": configured(&state).is_ok(), "free_access": state.config.free_access, "waitlist": waitlist,
+        "price_cents": tiers.first().map(|tier| tier.price_cents), "currency": CURRENCY, "tiers": tiers.iter().map(plans::tier_json).collect::<Vec<_>>(),
         "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "subscription": rows.first().map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
     ))
 }
@@ -225,6 +229,10 @@ pub struct Subscribe {
     pub accept_recurring: bool,
     #[serde(default)]
     pub language: String,
+    /// The tier bought (`plans::tier_to_buy`): needed only while more than
+    /// one is on sale.
+    #[serde(default)]
+    pub tier_id: Option<String>,
 }
 pub async fn subscribe(
     guardian: Guardian,
@@ -235,9 +243,14 @@ pub async fn subscribe(
     if !body.accept_recurring {
         return Err(ApiError::bad_request("monthly renewal must be accepted"));
     }
+    // The closed beta comes before free access, as for sessions.
+    if plans::waiting(&state, guardian.family_id).await? {
+        return Err(ApiError::Forbidden("beta_pending"));
+    }
     if state.config.free_access {
         return Err(ApiError::Conflict("free access is currently enabled"));
     }
+    let tier = plans::tier_to_buy(&state.db, body.tier_id.as_deref()).await?;
     let _billing_lock = family_lock(&state, guardian.family_id).await?;
     if included_until(&state, guardian.family_id).await?.is_some() {
         return Err(ApiError::Conflict("included tutoring months are still active"));
@@ -259,6 +272,10 @@ pub async fn subscribe(
         .one(&txn)
         .await?;
     let (row, fresh) = if let Some(row) = existing {
+        // One plan at a time: another tier is bought once this one is cancelled.
+        if row.tier_id.as_deref().unwrap_or(plans::DEFAULT_TIER) != tier.id {
+            return Err(ApiError::Conflict("a plan of another tier is in progress; cancel it first"));
+        }
         (row, false)
     } else {
         let now = crate::when::now();
@@ -269,12 +286,12 @@ pub async fn subscribe(
             kind: Set("plan".into()),
             included_months: Set(0),
             activated_at: Set(None),
-            amount_cents: Set(PRICE_CENTS),
+            amount_cents: Set(i64::from(tier.price_cents)),
             quantity: Set(1),
             currency: Set(CURRENCY.into()),
             language: Set(language(&body.language).into()),
             buyer: Set(
-                json!({ "email": adult.email, "recurring_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": PRICE_CENTS }),
+                json!({ "email": adult.email, "recurring_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": tier.price_cents, "tier_id": tier.id }),
             ),
             status: Set("creating".into()),
             provider_id: Set(None),
@@ -283,6 +300,7 @@ pub async fn subscribe(
             updated_at: Set(now),
             checked_at: Set(None),
             cancelled_at: Set(None),
+            tier_id: Set(Some(tier.id.clone())),
         };
         (row.insert(&txn).await?, true)
     };
@@ -293,7 +311,7 @@ pub async fn subscribe(
     // A timeout may mean the provider created it. Never issue a second create
     // for this reference: recover it through search, or leave it for support.
     let value = if fresh {
-        gateway.create_agreement(row.id, &adult.email).await.map_err(provider)?
+        gateway.create_agreement(row.id, &adult.email, row.amount_cents).await.map_err(provider)?
     } else {
         gateway
             .find_agreement(row.id)
@@ -493,6 +511,8 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
             granted_by: Set(None),
             note: Set(None),
             created_at: Set(now),
+            // Every month of a checkout is of the tier it bought.
+            tier_id: Set(row.tier_id.clone()),
         })
         .exec(&txn)
         .await?;
@@ -1016,6 +1036,7 @@ pub async fn redeem(
             granted_by: Set(None),
             note: Set(Some("Months included with device purchase".into())),
             created_at: Set(now),
+            tier_id: Set(None),
         })
         .exec(&txn)
         .await?;

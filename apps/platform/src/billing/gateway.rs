@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::config::Payments;
-use crate::plans::{CURRENCY, PRICE_CENTS};
+use crate::plans::CURRENCY;
 
 #[derive(Debug, thiserror::Error)]
 pub enum GatewayError {
@@ -112,7 +112,8 @@ pub fn safe_checkout(url: &str) -> bool {
 
 #[async_trait]
 pub trait Gateway: Send + Sync {
-    async fn create_agreement(&self, id: Uuid, email: &str) -> Result<Agreement>;
+    /// A monthly agreement for `amount_cents`, the price the checkout recorded.
+    async fn create_agreement(&self, id: Uuid, email: &str, amount_cents: i64) -> Result<Agreement>;
     async fn find_agreement(&self, id: Uuid) -> Result<Option<Agreement>>;
     async fn agreement(&self, id: &str) -> Result<Agreement>;
     async fn cancel(&self, id: &str) -> Result<Agreement>;
@@ -212,9 +213,9 @@ impl MercadoPago {
 
 #[async_trait]
 impl Gateway for MercadoPago {
-    async fn create_agreement(&self, id: Uuid, email: &str) -> Result<Agreement> {
+    async fn create_agreement(&self, id: Uuid, email: &str, amount_cents: i64) -> Result<Agreement> {
         let body = json!({ "reason": "Aule — tutoría mensual", "external_reference": reference(id), "payer_email": email,
-            "auto_recurring": { "frequency": 1, "frequency_type": "months", "transaction_amount": PRICE_CENTS as f64 / 100.0, "currency_id": CURRENCY },
+            "auto_recurring": { "frequency": 1, "frequency_type": "months", "transaction_amount": amount_cents as f64 / 100.0, "currency_id": CURRENCY },
             "back_url": format!("{}/?billing=return", self.settings.public_url), "status": "pending" });
         serde_json::from_value(self.request(Method::POST, "/preapproval", Some(body), Some(id), &[]).await?)
             .map_err(|_| GatewayError::Invalid)

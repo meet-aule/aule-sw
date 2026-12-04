@@ -2,10 +2,16 @@
 //!
 //! A new family has a trial: seven days from its first session, one session a
 //! day. After that it needs a plan, paid every month or granted by the team for
-//! as long as the team says, which gives three sessions in any seven days. A
-//! session counts once the tutor has started it, unless it ended within two
+//! as long as the team says. What a plan gives is its tier's (`plan_tier`): at
+//! most so many sessions in any seven days, at most so many minutes of
+//! sessions in any 30 days, or both; `paid`, the tier every plan from before
+//! tiers is on, gives three sessions in any seven days and no cap on minutes.
+//! A session counts once the tutor has started it, unless it ended within two
 //! minutes: a slip of the finger costs nothing. The families of Aule's team
 //! (`AULE_ADMIN_EMAILS`) are not counted: they use Aule to try it.
+//!
+//! While the beta is closed (`AULE_CLOSED_BETA`), a family the team has not
+//! accepted waits (`Plan::Waitlist`): no session, no payment, no trial.
 //!
 //! Apart from the plans, two ceilings keep the service from being used up
 //! (`hold`), each only when its setting is there: how many sessions are open at
@@ -17,7 +23,7 @@ use axum::http::StatusCode;
 use sea_orm::ActiveValue::Set;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, DbErr, EntityTrait, QueryFilter, QueryOrder, QueryResult,
-    QuerySelect, Statement,
+    QuerySelect, Statement, TransactionTrait,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,25 +32,39 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::auth::{Guardian, Input, Staff};
-use crate::entity::{family, guardian, subscription};
+use crate::entity::{family, guardian, plan_tier, subscription};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::team::{self, Cursor};
 
 pub const TRIAL_DAYS: i64 = 7;
 pub const TRIAL_PER_DAY: i64 = 1;
-pub const PLAN_PER_WEEK: i64 = 3;
-/// The paid plan's price, in céntimos.
-pub const PRICE_CENTS: i64 = 5900;
 pub const CURRENCY: &str = "PEN";
 /// A session shorter than this does not count.
 pub const SHORT_MINUTES: i32 = 2;
+/// The tier of a subscription or a checkout that names none: the one plan
+/// there was before tiers.
+pub const DEFAULT_TIER: &str = "paid";
+/// The days a tier's minutes are counted over.
+pub const MONTH_DAYS: i64 = 30;
+/// Under a cap on minutes, a session shorter than this is not worth starting:
+/// with fewer left, the month is used.
+pub const MIN_SESSION_MINUTES: i64 = 5;
 const MAX_GRANT_DAYS: i64 = 366;
 /// The families one request looks at, at most: the list's page when no plan
 /// is asked for, and how far a search by plan goes before it answers.
 const FAMILIES_PAGE: i64 = 300;
 /// The link codes the list names, the most used first.
 const MAX_SOURCES: i64 = 100;
+/// What the team may set a tier to: a month at most S/ 10 000, as many
+/// minutes as 30 days have, and a session every hour of a week.
+const MAX_PRICE_CENTS: i64 = 1_000_000;
+const MAX_MINUTES_PER_MONTH: i64 = MONTH_DAYS * 24 * 60;
+const MAX_SESSIONS_PER_WEEK: i64 = 7 * 24;
+const MAX_POSITION: i64 = 1_000;
+
+/// A plan a family may have, as the team set it.
+pub type Tier = plan_tier::Model;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
@@ -57,11 +77,14 @@ pub enum Plan {
     Team,
     /// Temporary free access, without changing the family's stored plan.
     Free,
+    /// The beta is closed and the team has not accepted the family yet.
+    Waitlist,
 }
 
 impl Plan {
     /// Every plan, as the team filters the families by it.
-    pub const ALL: [Self; 6] = [Self::Trial, Self::Paid, Self::Granted, Self::None, Self::Team, Self::Free];
+    pub const ALL: [Self; 7] =
+        [Self::Trial, Self::Paid, Self::Granted, Self::None, Self::Team, Self::Free, Self::Waitlist];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -71,6 +94,7 @@ impl Plan {
             Self::None => "none",
             Self::Team => "team",
             Self::Free => "free",
+            Self::Waitlist => "waitlist",
         }
     }
 }
@@ -81,46 +105,109 @@ pub struct Standing {
     /// When the plan or the trial ends; a trial not yet started has none.
     pub ends_at: Option<OffsetDateTime>,
     pub used: i64,
-    pub allowed: i64,
+    /// The sessions the period allows; none is no cap.
+    pub allowed: Option<i64>,
     /// `day` for the trial, `week` (any seven days) for a plan.
     pub period: &'static str,
+    /// The tier of the family's plan; without a plan, the one it would buy
+    /// (`offered_tier`). None when there is neither.
+    pub tier: Option<Tier>,
+    /// Minutes of the family's sessions that count, in the last 30 days.
+    pub minutes_used: i64,
+    /// The minutes the family's plan allows in any 30 days; none is no cap.
+    pub minutes_allowed: Option<i64>,
 }
 
 impl Standing {
-    pub fn left(&self) -> i64 {
-        (self.allowed - self.used).max(0)
+    pub fn left(&self) -> Option<i64> {
+        self.allowed.map(|allowed| (allowed - self.used).max(0))
+    }
+
+    pub fn minutes_left(&self) -> Option<i64> {
+        self.minutes_allowed.map(|allowed| (allowed - self.minutes_used).max(0))
     }
 
     pub fn json(&self) -> Value {
-        let unlimited = matches!(self.plan, Plan::Team | Plan::Free);
         json!({
             "plan": self.plan.name(),
             "ends_at": crate::when::json(self.ends_at),
             "used": self.used,
-            "allowed": (!unlimited).then_some(self.allowed),
-            "left": (!unlimited).then_some(self.left()),
+            "allowed": self.allowed,
+            "left": self.left(),
             "period": self.period,
-            "price": { "amount_cents": PRICE_CENTS, "currency": CURRENCY, "sessions_per_week": PLAN_PER_WEEK },
+            // As it was before tiers: what the family pays, or would.
+            "price": self.tier.as_ref().map(|tier| json!({
+                "amount_cents": tier.price_cents,
+                "currency": tier.currency,
+                "sessions_per_week": tier.sessions_per_week,
+            })),
+            "tier": self.tier.as_ref().map(tier_json),
+            "minutes_used": self.minutes_used,
+            "minutes_allowed": self.minutes_allowed,
+            "minutes_left": self.minutes_left(),
+            "waitlist": self.plan == Plan::Waitlist,
         })
     }
 
     /// Why no session can start now, for the page to say; none while one can.
-    fn limit(&self) -> Option<&'static str> {
-        if matches!(self.plan, Plan::Team | Plan::Free) {
-            return None;
+    pub fn limit(&self) -> Option<&'static str> {
+        match self.plan {
+            Plan::Team | Plan::Free => None,
+            Plan::Waitlist => Some("beta_pending"),
+            Plan::None => Some("trial_over"),
+            Plan::Trial => (self.left() == Some(0)).then_some("trial_day_used"),
+            // The month first: a family that used it waits longer than a week.
+            Plan::Paid | Plan::Granted => {
+                if self.minutes_left().is_some_and(|left| left < MIN_SESSION_MINUTES) {
+                    Some("month_hours_used")
+                } else if self.left() == Some(0) {
+                    Some("week_used")
+                } else {
+                    None
+                }
+            }
         }
-        (self.left() == 0).then_some(match self.plan {
-            Plan::Trial => "trial_day_used",
-            Plan::None => "trial_over",
-            Plan::Paid | Plan::Granted | Plan::Team | Plan::Free => "week_used",
-        })
     }
+}
+
+/// A tier as the API shows it.
+pub fn tier_json(tier: &Tier) -> Value {
+    json!({
+        "id": tier.id,
+        "name": tier.name,
+        "price_cents": tier.price_cents,
+        "currency": tier.currency,
+        "minutes_per_month": tier.minutes_per_month,
+        "sessions_per_week": tier.sessions_per_week,
+        "active": tier.active,
+        "position": tier.position,
+    })
 }
 
 /// The start of today where the family lives, as an instant.
 pub fn start_of_day(now: OffsetDateTime, offset_minutes: i32) -> OffsetDateTime {
     let offset = Duration::minutes(offset_minutes.into());
     (now + offset).replace_time(time::Time::MIDNIGHT) - offset
+}
+
+/// Whole minutes from seconds, a started minute counted: a cap is never
+/// passed by the seconds rounding leaves out.
+pub fn minutes_of(seconds: i64) -> i64 {
+    (seconds.max(0) + 59) / 60
+}
+
+/// How long a new session may last under a cap on minutes, given the seconds
+/// the month has used and those the sessions open now may still take: whole
+/// minutes, or none when fewer than `MIN_SESSION_MINUTES` are left.
+pub fn minutes_for_session(cap_minutes: i64, used_seconds: i64, held_seconds: i64) -> Option<i64> {
+    let left = (cap_minutes * 60 - used_seconds.max(0) - held_seconds.max(0)).div_euclid(60);
+    (left >= MIN_SESSION_MINUTES).then_some(left)
+}
+
+/// A session's planned length and its limit, neither past `cap` minutes.
+pub fn within_cap(planned: u32, limit: u32, cap: Option<u32>) -> (u32, u32) {
+    let limit = cap.map_or(limit, |cap| limit.min(cap));
+    (planned.min(limit), limit)
 }
 
 /// The family's sessions that count, started since `since`.
@@ -135,6 +222,59 @@ async fn counted(db: &impl ConnectionTrait, family_id: Uuid, since: OffsetDateTi
         ))
         .await?;
     Ok(row.map(|row| row.try_get::<i64>("", "counted")).transpose()?.unwrap_or(0))
+}
+
+/// The seconds of the family's sessions that count, started since `since`:
+/// each from its start to its end, or to now while it goes on, and never more
+/// than its own length (`limit_minutes`, or `default_minutes` for a session
+/// from before it was kept).
+async fn seconds_used(
+    db: &impl ConnectionTrait,
+    family_id: Uuid,
+    since: OffsetDateTime,
+    default_minutes: u32,
+) -> ApiResult<i64> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "select coalesce(sum(least(
+                      extract(epoch from coalesce(sessions.ended_at, now()) - sessions.started_at),
+                      coalesce(sessions.limit_minutes, $4) * 60)), 0)::bigint as seconds
+             from sessions join children on children.id = sessions.child_id
+             where children.family_id = $1 and sessions.started_at >= $2
+               and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))",
+            [
+                family_id.into(),
+                since.into(),
+                SHORT_MINUTES.into(),
+                i32::try_from(default_minutes).unwrap_or(i32::MAX).into(),
+            ],
+        ))
+        .await?;
+    Ok(row.map(|row| row.try_get::<i64>("", "seconds")).transpose()?.unwrap_or(0))
+}
+
+/// The seconds the family's sessions open now may still take: each one's own
+/// length less what it has run. A session that has not started yet may take
+/// all of it. Open is what holds a place (`hold`).
+async fn seconds_held(db: &impl ConnectionTrait, family_id: Uuid, default_minutes: u32) -> ApiResult<i64> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "select coalesce(sum(greatest(
+                      coalesce(sessions.limit_minutes, $2) * 60
+                        - coalesce(extract(epoch from now() - sessions.started_at), 0), 0)), 0)::bigint as seconds
+             from sessions join children on children.id = sessions.child_id
+             where children.family_id = $1 and sessions.audience = 'child' and sessions.status <> 'ended'
+               and sessions.created_at > now() - make_interval(mins => coalesce(sessions.limit_minutes, $2) + $3)",
+            [
+                family_id.into(),
+                i32::try_from(default_minutes).unwrap_or(i32::MAX).into(),
+                OPEN_GRACE_MINUTES.into(),
+            ],
+        ))
+        .await?;
+    Ok(row.map(|row| row.try_get::<i64>("", "seconds")).transpose()?.unwrap_or(0))
 }
 
 /// When the family's first session that counts started: the trial's first day.
@@ -171,25 +311,58 @@ async fn is_team(db: &impl ConnectionTrait, family_id: Uuid, team: &[String]) ->
     Ok(row.map(|row| row.try_get::<bool>("", "team")).transpose()?.unwrap_or(false))
 }
 
+/// Whether the team has accepted the family into the beta. One that is not
+/// there is not.
+async fn accepted(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<bool> {
+    let at: Option<Option<OffsetDateTime>> = family::Entity::find_by_id(family_id)
+        .select_only()
+        .column(family::Column::BetaAcceptedAt)
+        .into_tuple()
+        .one(db)
+        .await?;
+    Ok(at.flatten().is_some())
+}
+
+/// Whether the family waits to be let into the closed beta: the beta is
+/// closed, the family is not the team's, and the team has not accepted it.
+/// With `AULE_CLOSED_BETA` off, no family waits.
+pub async fn waiting(state: &AppState, family_id: Uuid) -> ApiResult<bool> {
+    let db = &state.db;
+    Ok(state.config.closed_beta
+        && !is_team(db, family_id, &state.config.admin_emails).await?
+        && !accepted(db, family_id).await?)
+}
+
 pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) -> ApiResult<Standing> {
     let db = &state.db;
+    let minutes_used = minutes_of(
+        seconds_used(db, family_id, now - Duration::days(MONTH_DAYS), state.config.session_minutes).await?,
+    );
+    let unlimited = |plan| Standing {
+        plan,
+        ends_at: None,
+        used: 0,
+        allowed: None,
+        period: "week",
+        tier: None,
+        minutes_used,
+        minutes_allowed: None,
+    };
     if is_team(db, family_id, &state.config.admin_emails).await? {
         return Ok(Standing {
-            plan: Plan::Team,
-            ends_at: None,
             used: counted(db, family_id, now - Duration::days(7)).await?,
-            allowed: 0,
-            period: "week",
+            ..unlimited(Plan::Team)
         });
+    }
+    // The closed beta comes before free access: free or not, it is closed.
+    if state.config.closed_beta && !accepted(db, family_id).await? {
+        return Ok(Standing { allowed: Some(0), tier: offered_tier(db).await?, ..unlimited(Plan::Waitlist) });
     }
     let offset_minutes = state.config.timezone_offset_minutes;
     if state.config.free_access {
         return Ok(Standing {
-            plan: Plan::Free,
-            ends_at: None,
             used: counted(db, family_id, now - Duration::days(7)).await?,
-            allowed: 0,
-            period: "week",
+            ..unlimited(Plan::Free)
         });
     }
     // A plan that holds now; with two, the one that lasts longer.
@@ -201,25 +374,228 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         .one(db)
         .await?;
     if let Some(plan) = plan {
+        // A plan keeps its tier when the team changes or retires the tier.
+        let tier_id = plan.tier_id.as_deref().unwrap_or(DEFAULT_TIER);
+        let tier = plan_tier::Entity::find_by_id(tier_id).one(db).await?.ok_or(ApiError::NotFound("tier"))?;
         return Ok(Standing {
             plan: if plan.plan == "paid" { Plan::Paid } else { Plan::Granted },
             ends_at: Some(plan.ends_at),
             used: counted(db, family_id, now - Duration::days(7)).await?,
-            allowed: PLAN_PER_WEEK,
+            allowed: tier.sessions_per_week.map(i64::from),
             period: "week",
+            minutes_allowed: tier.minutes_per_month.map(i64::from),
+            tier: Some(tier),
+            minutes_used,
         });
     }
+    let tier = offered_tier(db).await?;
     let trial_ends = first_session(db, family_id).await?.map(|first| first + Duration::days(TRIAL_DAYS));
     if trial_ends.is_none_or(|ends| now < ends) {
         return Ok(Standing {
             plan: Plan::Trial,
             ends_at: trial_ends,
             used: counted(db, family_id, start_of_day(now, offset_minutes)).await?,
-            allowed: TRIAL_PER_DAY,
+            allowed: Some(TRIAL_PER_DAY),
             period: "day",
+            tier,
+            minutes_used,
+            minutes_allowed: None,
         });
     }
-    Ok(Standing { plan: Plan::None, ends_at: trial_ends, used: 0, allowed: 0, period: "week" })
+    Ok(Standing {
+        plan: Plan::None,
+        ends_at: trial_ends,
+        used: 0,
+        allowed: Some(0),
+        period: "week",
+        tier,
+        minutes_used,
+        minutes_allowed: None,
+    })
+}
+
+/// Every tier, the lowest position first: what the team lists.
+pub async fn tiers(db: &impl ConnectionTrait) -> ApiResult<Vec<Tier>> {
+    Ok(plan_tier::Entity::find()
+        .order_by_asc(plan_tier::Column::Position)
+        .order_by_asc(plan_tier::Column::Id)
+        .all(db)
+        .await?)
+}
+
+/// The tiers a family can buy now: active, and with a price. A tier of no
+/// price is one the team grants.
+pub async fn buyable_tiers(db: &impl ConnectionTrait) -> ApiResult<Vec<Tier>> {
+    Ok(plan_tier::Entity::find()
+        .filter(plan_tier::Column::Active.eq(true))
+        .filter(plan_tier::Column::PriceCents.gt(0))
+        .order_by_asc(plan_tier::Column::Position)
+        .order_by_asc(plan_tier::Column::Id)
+        .all(db)
+        .await?)
+}
+
+/// The tier a family without a plan is shown: the first it can buy.
+async fn offered_tier(db: &impl ConnectionTrait) -> ApiResult<Option<Tier>> {
+    Ok(buyable_tiers(db).await?.into_iter().next())
+}
+
+/// The tier a family buys: the one asked for, which must be on sale, or with
+/// none asked for, the only one on sale.
+pub async fn tier_to_buy(db: &impl ConnectionTrait, asked: Option<&str>) -> ApiResult<Tier> {
+    let mut on_sale = buyable_tiers(db).await?;
+    match asked {
+        Some(id) => on_sale
+            .into_iter()
+            .find(|tier| tier.id == id)
+            .ok_or_else(|| ApiError::bad_request("tier_id is not a plan that can be bought")),
+        None if on_sale.len() == 1 => Ok(on_sale.remove(0)),
+        None if on_sale.is_empty() => Err(ApiError::Conflict("no plan can be bought now")),
+        None => {
+            let ids: Vec<&str> = on_sale.iter().map(|tier| tier.id.as_str()).collect();
+            Err(ApiError::bad_request(format!("tier_id is needed: one of {}", ids.join(", "))))
+        }
+    }
+}
+
+/// The longest a new session of the family may last, for `sessions::open_session`:
+/// none when nothing caps it, the minutes left of its tier's month when
+/// something does. Refused while the family waits for the beta, or when too
+/// little of the month is left, counting what the sessions open now may still
+/// take: two children at once share one month.
+pub async fn session_cap(state: &AppState, family_id: Uuid) -> ApiResult<Option<u32>> {
+    let now = crate::when::now();
+    let standing = standing(state, family_id, now).await?;
+    if standing.plan == Plan::Waitlist {
+        return Err(ApiError::PlanLimit("beta_pending"));
+    }
+    let Some(cap) = standing.minutes_allowed else { return Ok(None) };
+    let default_minutes = state.config.session_minutes;
+    let used = seconds_used(&state.db, family_id, now - Duration::days(MONTH_DAYS), default_minutes).await?;
+    let held = seconds_held(&state.db, family_id, default_minutes).await?;
+    let minutes = minutes_for_session(cap, used, held).ok_or(ApiError::PlanLimit("month_hours_used"))?;
+    Ok(Some(u32::try_from(minutes).unwrap_or(u32::MAX)))
+}
+
+#[derive(Deserialize)]
+pub struct TierInput {
+    pub name: String,
+    pub price_cents: i64,
+    /// Only `CURRENCY` for now; left out, it is.
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Left out or null: no cap.
+    #[serde(default)]
+    pub minutes_per_month: Option<i64>,
+    /// Left out or null: no cap.
+    #[serde(default)]
+    pub sessions_per_week: Option<i64>,
+    #[serde(default = "active_by_default")]
+    pub active: bool,
+    #[serde(default)]
+    pub position: i64,
+}
+
+fn active_by_default() -> bool {
+    true
+}
+
+/// Whether a tier's id is a lowercase slug, as its table checks.
+pub fn valid_tier_id(id: &str) -> bool {
+    let mut bytes = id.bytes();
+    id.len() <= 32
+        && bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_')
+}
+
+/// A whole number within `range`, or the request's error naming `field`.
+fn within(value: i64, range: std::ops::RangeInclusive<i64>, field: &str) -> ApiResult<i32> {
+    if !range.contains(&value) {
+        return Err(ApiError::bad_request(format!(
+            "{field} must be from {} to {}",
+            range.start(),
+            range.end()
+        )));
+    }
+    i32::try_from(value).map_err(|_| ApiError::bad_request(format!("{field} is too large")))
+}
+
+/// Creates the tier or changes it, whole. A change is for what is bought or
+/// granted from now: a plan already paid or granted keeps what it was bought
+/// with, and a checkout keeps its price on every renewal.
+pub async fn upsert_tier(db: &impl ConnectionTrait, id: &str, input: TierInput) -> ApiResult<Tier> {
+    if !valid_tier_id(id) {
+        return Err(ApiError::bad_request(
+            "the tier's id must be 1 to 32 lowercase letters, digits, - or _, starting with a letter",
+        ));
+    }
+    let name = input.name.trim();
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Err(ApiError::bad_request("name must be one line of 1 to 60 characters"));
+    }
+    let price_cents = within(input.price_cents, 0..=MAX_PRICE_CENTS, "price_cents")?;
+    if input.currency.as_deref().is_some_and(|currency| currency != CURRENCY) {
+        return Err(ApiError::bad_request(format!("currency must be {CURRENCY}")));
+    }
+    let minutes = input.minutes_per_month.map(|m| within(m, 1..=MAX_MINUTES_PER_MONTH, "minutes_per_month"));
+    let sessions = input.sessions_per_week.map(|s| within(s, 1..=MAX_SESSIONS_PER_WEEK, "sessions_per_week"));
+    let position = within(input.position, 0..=MAX_POSITION, "position")?;
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "insert into plan_tiers (id, name, price_cents, currency, minutes_per_month, sessions_per_week, active, position)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (id) do update set name = excluded.name, price_cents = excluded.price_cents,
+           currency = excluded.currency, minutes_per_month = excluded.minutes_per_month,
+           sessions_per_week = excluded.sessions_per_week, active = excluded.active,
+           position = excluded.position, updated_at = now()",
+        [
+            id.into(),
+            name.into(),
+            price_cents.into(),
+            CURRENCY.into(),
+            minutes.transpose()?.into(),
+            sessions.transpose()?.into(),
+            input.active.into(),
+            position.into(),
+        ],
+    ))
+    .await?;
+    plan_tier::Entity::find_by_id(id).one(db).await?.ok_or(ApiError::NotFound("tier"))
+}
+
+/// The team accepts the family into the closed beta, once: accepting it again
+/// keeps when and by whom it first was. Returns when.
+pub async fn accept_into_beta(state: &AppState, family_id: Uuid, staff: &Staff) -> ApiResult<OffsetDateTime> {
+    let row = state
+        .db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "update families set beta_accepted_by = case when beta_accepted_at is null then $2 else beta_accepted_by end,
+                                 beta_accepted_at = coalesce(beta_accepted_at, now())
+             where id = $1 returning beta_accepted_at",
+            [family_id.into(), staff.email.clone().into()],
+        ))
+        .await?
+        .ok_or(ApiError::NotFound("family"))?;
+    tracing::info!(%family_id, by = %who(staff), "a family was accepted into the beta");
+    Ok(row.try_get("", "beta_accepted_at")?)
+}
+
+/// The team takes the family's acceptance back: while the beta is closed it
+/// waits again, from its next session. A session going on is not stopped.
+pub async fn remove_from_beta(state: &AppState, family_id: Uuid, staff: &Staff) -> ApiResult<()> {
+    let removed = family::Entity::update_many()
+        .col_expr(family::Column::BetaAcceptedAt, sea_orm::sea_query::Expr::value(None::<OffsetDateTime>))
+        .col_expr(family::Column::BetaAcceptedBy, sea_orm::sea_query::Expr::value(None::<String>))
+        .filter(family::Column::Id.eq(family_id))
+        .exec(&state.db)
+        .await?;
+    if removed.rows_affected == 0 {
+        return Err(ApiError::NotFound("family"));
+    }
+    tracing::info!(%family_id, by = %who(staff), "a family's acceptance into the beta was taken back");
+    Ok(())
 }
 
 /// How long past its own length a session still holds a place: the token to
@@ -408,7 +784,8 @@ pub async fn families(
             DbBackend::Postgres,
             format!(
                 "with page as (
-                   select families.id, families.name, families.created_at, families.source
+                   select families.id, families.name, families.created_at, families.source,
+                          families.beta_accepted_at
                    from families
                    where {FAMILIES_MATCHING}
                      and ($3::timestamptz is null or (families.created_at, families.id) < ($3, $4::uuid))
@@ -425,7 +802,7 @@ pub async fn families(
                    where sessions.started_at is not null and children.family_id in (select id from page)
                    group by children.family_id
                  )
-                 select page.id, page.name, page.created_at, page.source,
+                 select page.id, page.name, page.created_at, page.source, page.beta_accepted_at,
                         (select string_agg(guardians.email, ', ' order by guardians.created_at)
                            from guardians where guardians.family_id = page.id) as emails,
                         (select count(*) from children where children.family_id = page.id) as children,
@@ -514,6 +891,7 @@ fn family_row(row: &QueryResult, id: Uuid, standing: &Standing) -> Result<Value,
         "name": row.try_get::<String>("", "name")?,
         "created_at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
         "source": row.try_get::<Option<String>>("", "source")?,
+        "beta_accepted_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "beta_accepted_at")?),
         "emails": row.try_get::<Option<String>>("", "emails")?,
         "children": row.try_get::<i64>("", "children")?,
         "sessions_7d": row.try_get::<i64>("", "sessions_7d")?,
@@ -527,29 +905,39 @@ fn family_row(row: &QueryResult, id: Uuid, standing: &Standing) -> Result<Value,
 #[derive(Deserialize)]
 pub struct GrantInput {
     /// How many days from now the plan is granted for.
-    days: i64,
+    pub days: i64,
     #[serde(default)]
-    note: Option<String>,
+    pub note: Option<String>,
+    /// The tier it gives, active; left out, `DEFAULT_TIER`.
+    #[serde(default)]
+    pub tier_id: Option<String>,
 }
 
-/// The team gives a family the plan for free, for a while: the pilot's
-/// families, a scholarship, the team's own.
-pub async fn grant(
-    staff: Staff,
-    State(state): State<AppState>,
-    Path(family_id): Path<Uuid>,
-    Input(body): Input<GrantInput>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
-    if !(1..=MAX_GRANT_DAYS).contains(&body.days) {
+/// The team gives a family a plan for free, for a while: the pilot's
+/// families, a scholarship, the team's own. A family the team grants a plan
+/// is in the beta too: nobody is given a plan they cannot use.
+pub async fn grant_plan(
+    state: &AppState,
+    family_id: Uuid,
+    input: GrantInput,
+    staff: &Staff,
+) -> ApiResult<Standing> {
+    if !(1..=MAX_GRANT_DAYS).contains(&input.days) {
         return Err(ApiError::bad_request(format!("days must be from 1 to {MAX_GRANT_DAYS}")));
     }
-    let note = body.note.map(|note| note.trim().to_string()).filter(|note| !note.is_empty());
+    let note = input.note.map(|note| note.trim().to_string()).filter(|note| !note.is_empty());
     if note.as_ref().is_some_and(|note| note.chars().count() > 500) {
         return Err(ApiError::bad_request("note must have at most 500 characters"));
     }
-    family::Entity::find_by_id(family_id).one(&state.db).await?.ok_or(ApiError::NotFound("family"))?;
+    let tier_id = input.tier_id.unwrap_or_else(|| DEFAULT_TIER.to_string());
+    let tier = plan_tier::Entity::find_by_id(tier_id.as_str()).one(&state.db).await?;
+    if !tier.is_some_and(|tier| tier.active) {
+        return Err(ApiError::bad_request("tier_id is not an active tier"));
+    }
+    let txn = state.db.begin().await?;
+    family::Entity::find_by_id(family_id).one(&txn).await?.ok_or(ApiError::NotFound("family"))?;
     let now = crate::when::now();
-    let ends_at = now + Duration::days(body.days);
+    let ends_at = now + Duration::days(input.days);
     subscription::Entity::insert(subscription::ActiveModel {
         id: Set(Uuid::now_v7()),
         family_id: Set(family_id),
@@ -558,13 +946,85 @@ pub async fn grant(
         ends_at: Set(ends_at),
         granted_by: Set(staff.email.clone()),
         note: Set(note),
+        tier_id: Set(Some(tier_id.clone())),
         ..Default::default()
     })
-    .exec_without_returning(&state.db)
+    .exec_without_returning(&txn)
     .await?;
-    tracing::info!(%family_id, days = body.days, by = %who(&staff), "a plan was granted");
-    let standing = standing(&state, family_id, now).await?;
+    family::Entity::update_many()
+        .col_expr(family::Column::BetaAcceptedAt, sea_orm::sea_query::Expr::value(now))
+        .col_expr(family::Column::BetaAcceptedBy, sea_orm::sea_query::Expr::value(staff.email.clone()))
+        .filter(family::Column::Id.eq(family_id))
+        .filter(family::Column::BetaAcceptedAt.is_null())
+        .exec(&txn)
+        .await?;
+    txn.commit().await?;
+    tracing::info!(%family_id, days = input.days, tier = %tier_id, by = %who(staff), "a plan was granted");
+    standing(state, family_id, now).await
+}
+
+pub async fn grant(
+    staff: Staff,
+    State(state): State<AppState>,
+    Path(family_id): Path<Uuid>,
+    Input(body): Input<GrantInput>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let standing = grant_plan(&state, family_id, body, &staff).await?;
     Ok((StatusCode::CREATED, Json(standing.json())))
+}
+
+/// The tiers, every one of them, the lowest position first.
+pub async fn list_tiers(_: Staff, State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let listed: Vec<Value> = tiers(&state.db).await?.iter().map(tier_json).collect();
+    Ok(Json(json!({ "tiers": listed })))
+}
+
+/// Creates a tier or changes it, whole (`upsert_tier`).
+pub async fn put_tier(
+    staff: Staff,
+    State(state): State<AppState>,
+    Path(tier_id): Path<String>,
+    Input(body): Input<TierInput>,
+) -> ApiResult<Json<Value>> {
+    let tier = upsert_tier(&state.db, &tier_id, body).await?;
+    tracing::info!(
+        tier = %tier.id,
+        price_cents = tier.price_cents,
+        minutes_per_month = ?tier.minutes_per_month,
+        sessions_per_week = ?tier.sessions_per_week,
+        active = tier.active,
+        by = %who(&staff),
+        "a tier was saved"
+    );
+    Ok(Json(tier_json(&tier)))
+}
+
+/// A family's place in the beta, as the team's routes for it answer.
+async fn beta_answer(state: &AppState, family_id: Uuid, at: Option<OffsetDateTime>) -> ApiResult<Value> {
+    let standing = standing(state, family_id, crate::when::now()).await?;
+    Ok(json!({
+        "family_id": family_id,
+        "beta_accepted_at": crate::when::json(at),
+        "standing": standing.json(),
+    }))
+}
+
+pub async fn accept_beta(
+    staff: Staff,
+    State(state): State<AppState>,
+    Path(family_id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let at = accept_into_beta(&state, family_id, &staff).await?;
+    Ok(Json(beta_answer(&state, family_id, Some(at)).await?))
+}
+
+pub async fn revoke_beta(
+    staff: Staff,
+    State(state): State<AppState>,
+    Path(family_id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    remove_from_beta(&state, family_id, &staff).await?;
+    Ok(Json(beta_answer(&state, family_id, None).await?))
 }
 
 /// Who on the team did something, as the log names them: the first 12 hex
@@ -628,18 +1088,149 @@ mod tests {
         assert_eq!(crate::when::rfc3339_offset(start_of_day(now, 0)), "2026-11-21T00:00:00+00:00");
     }
 
+    fn standing(plan: Plan, used: i64, allowed: Option<i64>) -> Standing {
+        Standing {
+            plan,
+            ends_at: None,
+            used,
+            allowed,
+            period: "day",
+            tier: None,
+            minutes_used: 0,
+            minutes_allowed: None,
+        }
+    }
+
     #[test]
     fn the_limit_is_said_only_when_nothing_is_left() {
-        let standing = |plan, used, allowed| Standing { plan, ends_at: None, used, allowed, period: "day" };
-        assert_eq!(standing(Plan::Trial, 0, 1).limit(), None);
-        assert_eq!(standing(Plan::Trial, 1, 1).limit(), Some("trial_day_used"));
-        assert_eq!(standing(Plan::Granted, 3, 3).limit(), Some("week_used"));
-        assert_eq!(standing(Plan::None, 0, 0).limit(), Some("trial_over"));
-        assert_eq!(standing(Plan::Team, 9, 0).limit(), None);
-        assert_eq!(standing(Plan::Free, 99, 0).limit(), None);
-        let free = standing(Plan::Free, 99, 0).json();
+        assert_eq!(standing(Plan::Trial, 0, Some(1)).limit(), None);
+        assert_eq!(standing(Plan::Trial, 1, Some(1)).limit(), Some("trial_day_used"));
+        assert_eq!(standing(Plan::Granted, 3, Some(3)).limit(), Some("week_used"));
+        assert_eq!(standing(Plan::None, 0, Some(0)).limit(), Some("trial_over"));
+        assert_eq!(standing(Plan::Team, 9, None).limit(), None);
+        assert_eq!(standing(Plan::Free, 99, None).limit(), None);
+        let free = standing(Plan::Free, 99, None).json();
         assert_eq!(free["left"], Value::Null);
         assert_eq!(free["allowed"], Value::Null);
-        assert_eq!(standing(Plan::Paid, 5, 3).left(), 0);
+        assert_eq!(standing(Plan::Paid, 5, Some(3)).left(), Some(0));
+    }
+
+    #[test]
+    fn a_tier_without_a_weekly_cap_never_runs_out_of_sessions() {
+        assert_eq!(standing(Plan::Paid, 40, None).limit(), None);
+        assert_eq!(standing(Plan::Granted, 40, None).left(), None);
+    }
+
+    #[test]
+    fn a_used_month_is_said_before_a_used_week() {
+        let capped = |used, minutes_used| Standing {
+            minutes_used,
+            minutes_allowed: Some(600),
+            ..standing(Plan::Paid, used, Some(3))
+        };
+        assert_eq!(capped(0, 0).limit(), None);
+        assert_eq!(capped(0, 595).limit(), None, "five minutes are a session");
+        assert_eq!(capped(0, 596).limit(), Some("month_hours_used"));
+        assert_eq!(capped(3, 600).limit(), Some("month_hours_used"));
+        assert_eq!(capped(3, 10).limit(), Some("week_used"));
+        assert_eq!(capped(0, 900).minutes_left(), Some(0), "never less than nothing");
+        // The team's and free access know no month.
+        let team = Standing { minutes_used: 900, ..standing(Plan::Team, 0, None) };
+        assert_eq!((team.limit(), team.minutes_left()), (None, None));
+    }
+
+    #[test]
+    fn a_family_on_the_waitlist_may_not_start_and_is_told_so() {
+        let waiting = standing(Plan::Waitlist, 0, Some(0));
+        assert_eq!(waiting.limit(), Some("beta_pending"));
+        let shown = waiting.json();
+        assert_eq!((shown["plan"].as_str(), shown["waitlist"].as_bool()), (Some("waitlist"), Some(true)));
+        assert_eq!(standing(Plan::Trial, 0, Some(1)).json()["waitlist"], false);
+        assert!(Plan::ALL.iter().any(|plan| plan.name() == "waitlist"), "the team can list who waits");
+    }
+
+    #[test]
+    fn the_json_keeps_the_old_price_and_adds_the_tier_and_the_minutes() {
+        let now = crate::when::now();
+        let tier = Tier {
+            id: "ten-hours".into(),
+            name: "Ten hours".into(),
+            price_cents: 2900,
+            currency: CURRENCY.into(),
+            minutes_per_month: Some(600),
+            sessions_per_week: None,
+            active: true,
+            position: 1,
+            created_at: now,
+            updated_at: now,
+        };
+        let shown = Standing {
+            tier: Some(tier),
+            minutes_used: 125,
+            minutes_allowed: Some(600),
+            ..standing(Plan::Paid, 2, None)
+        }
+        .json();
+        assert_eq!(
+            shown["price"],
+            json!({ "amount_cents": 2900, "currency": "PEN", "sessions_per_week": null })
+        );
+        assert_eq!(
+            (shown["tier"]["id"].as_str(), shown["tier"]["minutes_per_month"].as_i64()),
+            (Some("ten-hours"), Some(600))
+        );
+        assert_eq!(
+            (
+                shown["minutes_used"].as_i64(),
+                shown["minutes_allowed"].as_i64(),
+                shown["minutes_left"].as_i64()
+            ),
+            (Some(125), Some(600), Some(475))
+        );
+        assert_eq!((shown["allowed"].clone(), shown["left"].clone()), (Value::Null, Value::Null));
+    }
+
+    #[test]
+    fn a_started_minute_counts_whole() {
+        assert_eq!(minutes_of(0), 0);
+        assert_eq!(minutes_of(1), 1);
+        assert_eq!(minutes_of(60), 1);
+        assert_eq!(minutes_of(61), 2);
+        assert_eq!(minutes_of(-30), 0, "a clock that went back gives nothing");
+    }
+
+    #[test]
+    fn a_session_gets_the_whole_minutes_left_of_the_month_and_none_when_too_few() {
+        // Ten hours, nine and a half used: thirty minutes.
+        assert_eq!(minutes_for_session(600, 570 * 60, 0), Some(30));
+        // A sibling's session open now may still take twenty of them.
+        assert_eq!(minutes_for_session(600, 570 * 60, 20 * 60), Some(10));
+        // A part of a minute is not given.
+        assert_eq!(minutes_for_session(600, 570 * 60 + 1, 0), Some(29));
+        assert_eq!(minutes_for_session(600, 595 * 60, 0), Some(MIN_SESSION_MINUTES));
+        assert_eq!(minutes_for_session(600, 595 * 60 + 1, 0), None);
+        assert_eq!(minutes_for_session(600, 700 * 60, 0), None, "a month past its cap");
+        assert_eq!(minutes_for_session(600, 0, 0), Some(600));
+    }
+
+    #[test]
+    fn a_session_is_clipped_to_the_cap_and_its_plan_with_it() {
+        assert_eq!(within_cap(20, 30, None), (20, 30), "no cap, no change");
+        assert_eq!(within_cap(20, 30, Some(45)), (20, 30));
+        // The optional minutes go first, then the planned ones.
+        assert_eq!(within_cap(20, 30, Some(25)), (20, 25));
+        assert_eq!(within_cap(20, 30, Some(12)), (12, 12));
+        assert_eq!(within_cap(20, 20, Some(5)), (5, 5));
+    }
+
+    #[test]
+    fn a_tier_id_is_a_short_lowercase_slug() {
+        for good in ["paid", "ten-hours", "plan_2", "a"] {
+            assert!(valid_tier_id(good), "{good}");
+        }
+        let long = "a".repeat(33);
+        for bad in ["", "Paid", "2plans", "-paid", "ten hours", "plán", long.as_str(), "paid;drop"] {
+            assert!(!valid_tier_id(bad), "{bad}");
+        }
     }
 }

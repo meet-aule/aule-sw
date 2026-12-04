@@ -12,7 +12,8 @@ the hosted checkout; shipping details remain in Aule and its company email.
   buyer is written to with the date once the first batch passes its bench tests,
   and may cancel before delivery for a full refund), delivery included, only
   Lima Metropolitana and Callao. Three calendar months of tutoring per device.
-- Tutoring: S/59 with explicit monthly renewal consent, when paid access opens.
+- Tutoring: S/59 with explicit monthly renewal consent, when paid access opens
+  (the `paid` tier; the team may add others).
 - **Keep `AULE_FREE_ACCESS=1` in platform and playground.** The current owner
   offer is free tutoring with no trial expiry or weekly plan quota. The platform
   can still limit how many sessions each family starts per day with
@@ -28,6 +29,17 @@ the hosted checkout; shipping details remain in Aule and its company email.
 Guardian session: `GET /v1/me/billing`, `POST /v1/me/billing/{subscribe,cancel,refresh,redeem}`.
 The playground exposes these at `api/billing` and `api/billing/<action>` with
 same-origin JSON checks for writes. The child's session and gates are unchanged.
+
+A plan is bought by tier (`plan_tiers`, set by the team at `/v1/admin/tiers`,
+see the platform's README). `GET /v1/me/billing` lists the tiers on sale
+(`tiers`: active, with a price, the lowest position first) and keeps
+`price_cents` as the first one's. `subscribe` takes `tier_id`, needed only
+while more than one is on sale. The checkout records the tier and its price;
+the provider's agreement is for that amount, every renewal is checked against
+it and every paid month is of that tier, whatever the team changes later. A
+family with a plan in progress buys another tier only after cancelling it
+(409). While `AULE_CLOSED_BETA=1`, a family the team has not accepted cannot
+subscribe (403 `beta_pending`), and `GET /v1/me/billing` says `waitlist: true`.
 
 Store token: `GET /v1/store/catalog`, `POST /v1/store/orders`,
 `GET /v1/store/order?id=<uuid>`. Orders persist before an external checkout is

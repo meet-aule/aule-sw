@@ -222,6 +222,7 @@ struct FamilyRow {
     source: Option<String>,
     created_at: OffsetDateTime,
     hearing: Option<String>,
+    beta_accepted_at: Option<OffsetDateTime>,
 }
 
 /// A guardian as the team sees them: no id, no sign-in.
@@ -267,6 +268,8 @@ struct PlanRow {
     created_at: OffsetDateTime,
     #[serde(default, with = "crate::when::rfc3339::option")]
     cancelled_at: Option<OffsetDateTime>,
+    /// The tier it gives; none is `plans::DEFAULT_TIER`.
+    tier_id: Option<String>,
 }
 
 /// One family's page: its guardians, its children with what each kind of
@@ -282,7 +285,8 @@ pub async fn family(
 ) -> ApiResult<Json<Value>> {
     let db = &state.db;
     let found = family::Entity::find_by_id(family_id).into_partial_model::<FamilyRow>().one(db).await?;
-    let FamilyRow { name, source, created_at, hearing } = found.ok_or(ApiError::NotFound("family"))?;
+    let FamilyRow { name, source, created_at, hearing, beta_accepted_at } =
+        found.ok_or(ApiError::NotFound("family"))?;
     let guardians = guardian::Entity::find()
         .filter(guardian::Column::FamilyId.eq(family_id))
         .order_by_asc(guardian::Column::CreatedAt)
@@ -380,6 +384,7 @@ pub async fn family(
         "name": name,
         "source": source,
         "created_at": crate::when::json(created_at),
+        "beta_accepted_at": crate::when::json(beta_accepted_at),
         "guardians": guardians,
         "children": children,
         "standing": standing.json(),

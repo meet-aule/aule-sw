@@ -52,6 +52,9 @@ pub struct Config {
     pub admin_passkeys: AdminPasskeys,
     /// Temporarily allow free sessions without plan quotas or trial expiry.
     pub free_access: bool,
+    /// The beta is closed: a family the team has not accepted waits, with no
+    /// session, payment or trial (`plans::waiting`). It comes before free access.
+    pub closed_beta: bool,
     /// How many sessions may be open at once across the service; none is no
     /// ceiling. The operator's own sessions are never refused (`plans::hold`).
     pub max_open_sessions: Option<u32>,
@@ -281,6 +284,14 @@ impl Config {
             Some("1") => true,
             _ => {
                 problems.push("AULE_FREE_ACCESS must be 1, 0 or left out".into());
+                false
+            }
+        };
+        let closed_beta = match get("AULE_CLOSED_BETA") {
+            None | Some("0") => false,
+            Some("1") => true,
+            _ => {
+                problems.push("AULE_CLOSED_BETA must be 1, 0 or left out".into());
                 false
             }
         };
@@ -612,6 +623,7 @@ impl Config {
             admin_emails,
             admin_passkeys,
             free_access,
+            closed_beta,
             max_open_sessions,
             free_sessions_per_day,
             payments,
@@ -674,6 +686,13 @@ mod tests {
         assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_FREE_ACCESS"));
         env.insert("AULE_FREE_ACCESS".into(), "0".into());
         assert!(!Config::from_map(&env).unwrap().free_access);
+        assert!(!config.closed_beta);
+        env.insert("AULE_CLOSED_BETA".into(), "1".into());
+        assert!(Config::from_map(&env).unwrap().closed_beta);
+        env.insert("AULE_CLOSED_BETA".into(), "true".into());
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_CLOSED_BETA"));
+        env.insert("AULE_CLOSED_BETA".into(), "0".into());
+        assert!(!Config::from_map(&env).unwrap().closed_beta);
         env.insert("AULE_ADMIN_EMAILS".into(), " Admin@Example.org, gonzalo@example.org ,".into());
         assert_eq!(
             Config::from_map(&env).unwrap().admin_emails,
