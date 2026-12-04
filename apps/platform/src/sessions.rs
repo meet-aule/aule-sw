@@ -298,23 +298,16 @@ pub async fn open_session(
     let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());
     // Read the policy once: the dispatch, browser, engine, supervisor and reconnects
     // for this room must agree even if staff change the policy before the pupil joins.
-    let primary_pace = if audience == "child" {
-        PrimaryPace::for_grade(&txn, child.as_ref().and_then(|child| child.grade.as_deref()), &state.config)
-            .await?
-            .map(|pace| pace.within(cap))
-    } else {
-        None
-    };
+    let student = child.as_ref().filter(|_| audience == "child");
+    let pace = SessionPace::for_student(&txn, student, &state.config).await?.within(cap);
+    let primary_pace = pace.primary.then_some(pace);
     // The provider the team chose to hear this family, read once as well: the
     // session keeps it to its end, whatever is chosen meanwhile.
     let hearing = match &child {
         Some(child) => crate::hearing::chosen(&txn, child.family_id).await?,
         None => None,
     };
-    let (planned_minutes, limit_minutes) = match primary_pace {
-        Some(pace) => (pace.planned_minutes, pace.limit_minutes),
-        None => crate::plans::within_cap(state.config.session_minutes, state.config.session_minutes, cap),
-    };
+    let SessionPace { planned_minutes, limit_minutes, .. } = pace;
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
         (Some(child), true) => Some(match start_at {
@@ -430,33 +423,48 @@ pub async fn open_session(
 }
 
 #[derive(Clone, Copy, Serialize)]
-struct PrimaryPace {
+struct SessionPace {
+    #[serde(skip)]
+    primary: bool,
     planned_minutes: u32,
     limit_minutes: u32,
 }
 
-impl PrimaryPace {
+impl SessionPace {
     /// The pace of a session that may last at most `cap` minutes: the
     /// optional minutes go first, then the planned ones.
     fn within(self, cap: Option<u32>) -> Self {
         let (planned_minutes, limit_minutes) =
             crate::plans::within_cap(self.planned_minutes, self.limit_minutes, cap);
-        Self { planned_minutes, limit_minutes }
+        Self { planned_minutes, limit_minutes, ..self }
     }
 
-    async fn for_grade(
+    async fn for_student(
         db: &impl ConnectionTrait,
-        grade: Option<&str>,
+        student: Option<&Child>,
         config: &crate::config::Config,
-    ) -> Result<Option<Self>, DbErr> {
-        if !grade.is_some_and(|g| g.starts_with('P') && learning::is_grade(g)) {
-            return Ok(None);
+    ) -> ApiResult<Self> {
+        let default = Self {
+            primary: false,
+            planned_minutes: config.session_minutes,
+            limit_minutes: config.session_minutes,
+        };
+        let Some(child) = student else { return Ok(default) };
+        let primary = child.grade.as_deref().is_some_and(|g| g.starts_with('P') && learning::is_grade(g));
+        let ceiling = config.primary_ceiling_minutes();
+        if let Some(fixed) = crate::session_duration::saved(db, child.family_id).await? {
+            let minutes = fixed.min(ceiling);
+            return Ok(Self { primary, planned_minutes: minutes, limit_minutes: minutes });
         }
-        let settings = primary_pace::read(db, config.primary_ceiling_minutes()).await?;
-        Ok(Some(Self {
+        if !primary {
+            return Ok(default);
+        }
+        let settings = primary_pace::read(db, ceiling).await?;
+        Ok(Self {
+            primary,
             planned_minutes: settings.planned_minutes,
             limit_minutes: settings.planned_minutes + settings.extra_minutes,
-        }))
+        })
     }
 }
 
@@ -633,9 +641,7 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     }
     let use_memory = consent["memory"];
     let now = crate::when::now();
-    let minutes = PrimaryPace::for_grade(&state.db, child.grade.as_deref(), &state.config)
-        .await?
-        .map_or(state.config.session_minutes, |pace| pace.planned_minutes);
+    let minutes = SessionPace::for_student(&state.db, Some(&child), &state.config).await?.planned_minutes;
     let planning = planning_for(state, &child, session.objective, use_memory, now, minutes).await?;
     let key = planning.inputs().key();
     let (brief, written) = plan_from(state, session_id, &planning).await;

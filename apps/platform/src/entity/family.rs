@@ -24,6 +24,8 @@ pub struct Model {
     pub beta_accepted_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(column_type = "Text")]
     pub beta_accepted_by: Option<String>,
+    /// Optional fixed length of a new student session, in minutes.
+    pub session_minutes: Option<i16>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

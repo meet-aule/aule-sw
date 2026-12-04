@@ -45,6 +45,62 @@ async fn lengths(app: &App, session: &Value) -> (i32, i32) {
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn staff_can_fix_the_duration_of_one_familys_new_sessions(pool: PgPool) {
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).session_minutes = 60;
+    app.router = http::router(app.state.clone());
+    let (guardian, child) = family_ready(&app, "first@example.org").await;
+    let (other, other_child) = family_ready(&app, "second@example.org").await;
+    let family = family_of(&app, &guardian).await;
+    let path = format!("/v1/admin/families/{family}/session-duration");
+    let fixed = json!({"minutes": 45});
+    let inherited = json!({"minutes": null});
+    for method in [Method::GET, Method::PUT, Method::DELETE] {
+        let body = (method == Method::PUT).then(|| fixed.clone());
+        assert_eq!(app.call(method.clone(), &path, None, body.clone()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(app.call(method, &path, Some(&guardian), body).await.0, StatusCode::FORBIDDEN);
+    }
+    for body in [json!({}), json!({"minutes": null}), json!({"minutes": 0}), json!({"minutes": 61})] {
+        assert_eq!(app.admin(Method::PUT, &path, Some(body)).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(app.admin(Method::GET, &path, None).await, (StatusCode::OK, inherited.clone()));
+    assert_eq!(app.admin(Method::PUT, &path, Some(fixed.clone())).await, (StatusCode::OK, fixed.clone()));
+    assert_eq!(app.admin(Method::GET, &path, None).await, (StatusCode::OK, fixed));
+    let trial = plan(&app, &guardian).await;
+    assert_eq!(trial["plan"], "trial");
+    assert_eq!(trial["left"], 4);
+
+    let (status, room) = start_child_session(&app, &guardian, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{room}");
+    assert_eq!(lengths(&app, &room).await, (45, 45));
+    assert_eq!(room["expiresInSeconds"], 2700);
+    assert_eq!(room["optionalSeconds"], 0);
+    assert_eq!(app.dispatched(&room)["primary_pace"], json!({"planned_minutes": 45, "limit_minutes": 45}));
+    let (status, normal) = start_child_session(&app, &other, &other_child).await;
+    assert_eq!(status, StatusCode::CREATED, "{normal}");
+    assert_eq!(lengths(&app, &normal).await, (20, 30));
+
+    // A sibling without a grade gets the same fixed time and the usual non-primary tutoring flow.
+    let sibling = sibling(&app, &guardian).await;
+    sqlx::query("update children set grade = null where id = $1::uuid")
+        .bind(&sibling)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let (status, ungraded) = start_child_session(&app, &guardian, &sibling).await;
+    assert_eq!(status, StatusCode::CREATED, "{ungraded}");
+    assert_eq!(app.dispatched(&ungraded)["limit_minutes"], 45);
+    assert!(app.dispatched(&ungraded)["primary_pace"].is_null());
+
+    assert_eq!(app.admin(Method::DELETE, &path, None).await, (StatusCode::OK, inherited));
+    assert_eq!(lengths(&app, &room).await, (45, 45));
+    children_leave(&app).await;
+    let (status, restored) = start_child_session(&app, &guardian, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{restored}");
+    assert_eq!(lengths(&app, &restored).await, (20, 30));
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn with_the_defaults_the_one_tier_is_the_old_plan_and_nothing_changes(pool: PgPool) {
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).session_minutes = 30;
@@ -309,6 +365,9 @@ async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_t
     .await
     .unwrap();
     assert_eq!(plan(&app, &ana).await["minutes_left"], 6);
+    // A longer family preference cannot extend a room past the plan's remaining minutes.
+    let duration = format!("/v1/admin/families/{family}/session-duration");
+    assert_eq!(app.admin(Method::PUT, &duration, Some(json!({"minutes": 25}))).await.0, StatusCode::OK);
     let (status, second) = start(&app, &ana, &lucia).await;
     assert_eq!(status, StatusCode::CREATED, "{second}");
     assert!(app.dispatched(&second)["primary_pace"].is_null());
