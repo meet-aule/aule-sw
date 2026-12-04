@@ -22,8 +22,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use sea_orm::ActiveValue::Set;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DbBackend, DbErr, EntityTrait, QueryFilter, QueryOrder, QueryResult,
-    QuerySelect, Statement, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DbBackend, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QueryResult, QuerySelect, Statement, TransactionTrait,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -50,7 +50,8 @@ pub const MONTH_DAYS: i64 = 30;
 /// Under a cap on minutes, a session shorter than this is not worth starting:
 /// with fewer left, the month is used.
 pub const MIN_SESSION_MINUTES: i64 = 5;
-const MAX_GRANT_DAYS: i64 = 366;
+/// The longest the team grants a plan for, in days.
+pub const MAX_GRANT_DAYS: i64 = 366;
 /// The families one request looks at, at most: the list's page when no plan
 /// is asked for, and how far a search by plan goes before it answers.
 const FAMILIES_PAGE: i64 = 300;
@@ -58,10 +59,10 @@ const FAMILIES_PAGE: i64 = 300;
 const MAX_SOURCES: i64 = 100;
 /// What the team may set a tier to: a month at most S/ 10 000, as many
 /// minutes as 30 days have, and a session every hour of a week.
-const MAX_PRICE_CENTS: i64 = 1_000_000;
-const MAX_MINUTES_PER_MONTH: i64 = MONTH_DAYS * 24 * 60;
-const MAX_SESSIONS_PER_WEEK: i64 = 7 * 24;
-const MAX_POSITION: i64 = 1_000;
+pub const MAX_PRICE_CENTS: i64 = 1_000_000;
+pub const MAX_MINUTES_PER_MONTH: i64 = MONTH_DAYS * 24 * 60;
+pub const MAX_SESSIONS_PER_WEEK: i64 = 7 * 24;
+pub const MAX_POSITION: i64 = 1_000;
 
 /// A plan a family may have, as the team set it.
 pub type Tier = plan_tier::Model;
@@ -930,6 +931,23 @@ const FAMILIES_MATCHING: &str = r"($1::text is null or families.name ilike $1 es
                     and guardians.email::text ilike $1 escape '\'))
    and ($2::text is null or families.source = $2)";
 
+/// How much each family in `page` (a CTE with the families' `id`) used Aule:
+/// the `used` CTE, which follows `page` in a `with`, and its columns.
+const FAMILY_USE: &str = "used as (
+                   select children.family_id,
+                          count(*) filter (where sessions.started_at > now() - interval '7 days') as sessions_7d,
+                          count(*) filter (where sessions.started_at > now() - interval '30 days') as sessions_30d,
+                          coalesce(sum(extract(epoch from (coalesce(sessions.ended_at, now()) - sessions.started_at)))
+                            filter (where sessions.started_at > now() - interval '30 days'), 0)::float8 / 60 as minutes_30d,
+                          max(sessions.started_at) as last_session
+                   from sessions join children on children.id = sessions.child_id
+                   where sessions.started_at is not null and children.family_id in (select id from page)
+                   group by children.family_id
+                 )";
+const FAMILY_USE_COLUMNS: &str = "(select count(*) from children where children.family_id = page.id) as children,
+                        coalesce(used.sessions_7d, 0) as sessions_7d, coalesce(used.sessions_30d, 0) as sessions_30d,
+                        coalesce(used.minutes_30d, 0) as minutes_30d, used.last_session";
+
 /// Every family, newest first, with its plan, the link it signed up from and
 /// how much it uses Aule: what the team needs to look after the families, and
 /// nothing a child said. `q` finds a family by its name or by a guardian's
@@ -975,23 +993,11 @@ pub async fn families(
                      and ($3::timestamptz is null or (families.created_at, families.id) < ($3, $4::uuid))
                    order by families.created_at desc, families.id desc
                    limit $5
-                 ), used as (
-                   select children.family_id,
-                          count(*) filter (where sessions.started_at > now() - interval '7 days') as sessions_7d,
-                          count(*) filter (where sessions.started_at > now() - interval '30 days') as sessions_30d,
-                          coalesce(sum(extract(epoch from (coalesce(sessions.ended_at, now()) - sessions.started_at)))
-                            filter (where sessions.started_at > now() - interval '30 days'), 0)::float8 / 60 as minutes_30d,
-                          max(sessions.started_at) as last_session
-                   from sessions join children on children.id = sessions.child_id
-                   where sessions.started_at is not null and children.family_id in (select id from page)
-                   group by children.family_id
-                 )
+                 ), {FAMILY_USE}
                  select page.id, page.name, page.created_at, page.source, page.beta_accepted_at,
                         (select string_agg(guardians.email, ', ' order by guardians.created_at)
                            from guardians where guardians.family_id = page.id) as emails,
-                        (select count(*) from children where children.family_id = page.id) as children,
-                        coalesce(used.sessions_7d, 0) as sessions_7d, coalesce(used.sessions_30d, 0) as sessions_30d,
-                        coalesce(used.minutes_30d, 0) as minutes_30d, used.last_session
+                        {FAMILY_USE_COLUMNS}
                  from page left join used on used.family_id = page.id
                  order by page.created_at desc, page.id desc"
             ),
@@ -1070,13 +1076,19 @@ fn cursor_of(row: &QueryResult) -> Result<String, DbErr> {
 
 /// A family as the team's list shows it.
 fn family_row(row: &QueryResult, id: Uuid, standing: &Standing) -> Result<Value, DbErr> {
+    let mut family = family_figures(row, id, standing)?;
+    family["name"] = json!(row.try_get::<String>("", "name")?);
+    family["emails"] = json!(row.try_get::<Option<String>>("", "emails")?);
+    Ok(family)
+}
+
+/// A family by its id and its numbers only: no name and no address.
+fn family_figures(row: &QueryResult, id: Uuid, standing: &Standing) -> Result<Value, DbErr> {
     Ok(json!({
         "id": id,
-        "name": row.try_get::<String>("", "name")?,
         "created_at": crate::when::json(row.try_get::<OffsetDateTime>("", "created_at")?),
         "source": row.try_get::<Option<String>>("", "source")?,
         "beta_accepted_at": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "beta_accepted_at")?),
-        "emails": row.try_get::<Option<String>>("", "emails")?,
         "children": row.try_get::<i64>("", "children")?,
         "sessions_7d": row.try_get::<i64>("", "sessions_7d")?,
         "sessions_30d": row.try_get::<i64>("", "sessions_30d")?,
@@ -1084,6 +1096,78 @@ fn family_row(row: &QueryResult, id: Uuid, standing: &Standing) -> Result<Value,
         "last_session": crate::when::json(row.try_get::<Option<OffsetDateTime>>("", "last_session")?),
         "standing": standing.json(),
     }))
+}
+
+/// The newest families as the team's agents read them (`mcp`): what the
+/// team's list has without the family's name or its guardians' addresses,
+/// which the query does not even read. With a plan asked for, it looks at the
+/// newest `FAMILIES_PAGE` families, as the list does, and says so in
+/// `looked_at` and `more`.
+pub async fn family_figures_list(
+    state: &AppState,
+    status: Option<Plan>,
+    in_beta_only: bool,
+    limit: i64,
+) -> ApiResult<Value> {
+    let limit = limit.clamp(1, FAMILIES_PAGE);
+    let scan = if status.is_some() { FAMILIES_PAGE } else { limit };
+    let rows = state
+        .db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!(
+                "with page as (
+                   select families.id, families.created_at, families.source, families.beta_accepted_at
+                   from families
+                   where not $2 or families.beta_accepted_at is not null
+                   order by families.created_at desc, families.id desc
+                   limit $1
+                 ), {FAMILY_USE}
+                 select page.id, page.created_at, page.source, page.beta_accepted_at, {FAMILY_USE_COLUMNS}
+                 from page left join used on used.family_id = page.id
+                 order by page.created_at desc, page.id desc"
+            ),
+            [(scan + 1).into(), in_beta_only.into()],
+        ))
+        .await?;
+    let now = crate::when::now();
+    let looked_at = rows.len().min(usize::try_from(scan).unwrap_or(usize::MAX));
+    let mut families = Vec::new();
+    let mut more = rows.len() > looked_at;
+    for (index, row) in rows.iter().enumerate().take(looked_at) {
+        let id: Uuid = row.try_get("", "id")?;
+        let standing = standing(state, id, now).await?;
+        if status.is_some_and(|plan| plan != standing.plan) {
+            continue;
+        }
+        families.push(family_figures(row, id, &standing)?);
+        if families.len() == usize::try_from(limit).unwrap_or(usize::MAX) {
+            more = index + 1 < rows.len();
+            break;
+        }
+    }
+    Ok(json!({ "families": families, "looked_at": looked_at, "more": more }))
+}
+
+/// How many families have each plan now, over the newest `most` of them;
+/// `families` is how many there are in all.
+pub async fn families_by_plan(state: &AppState, most: u64) -> ApiResult<Value> {
+    let ids: Vec<Uuid> = family::Entity::find()
+        .select_only()
+        .column(family::Column::Id)
+        .order_by_desc(family::Column::CreatedAt)
+        .limit(most)
+        .into_tuple()
+        .all(&state.db)
+        .await?;
+    let total = family::Entity::find().count(&state.db).await?;
+    let now = crate::when::now();
+    let mut by_plan: std::collections::BTreeMap<&str, u64> =
+        Plan::ALL.iter().map(|plan| (plan.name(), 0)).collect();
+    for id in &ids {
+        *by_plan.entry(standing(state, *id, now).await?.plan.name()).or_default() += 1;
+    }
+    Ok(json!({ "families": total, "counted": ids.len(), "by_plan": by_plan }))
 }
 
 #[derive(Deserialize)]
@@ -1182,7 +1266,11 @@ pub async fn put_tier(
 }
 
 /// A family's place in the beta, as the team's routes for it answer.
-async fn beta_answer(state: &AppState, family_id: Uuid, at: Option<OffsetDateTime>) -> ApiResult<Value> {
+pub(crate) async fn beta_answer(
+    state: &AppState,
+    family_id: Uuid,
+    at: Option<OffsetDateTime>,
+) -> ApiResult<Value> {
     let standing = standing(state, family_id, crate::when::now()).await?;
     Ok(json!({
         "family_id": family_id,
@@ -1228,6 +1316,12 @@ pub async fn ungrant(
     State(state): State<AppState>,
     Path(family_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
+    Ok(Json(end_grant(&state, &staff, family_id).await?.json()))
+}
+
+/// `ungrant()`'s work, for the route or the team's agents (`mcp`). Answers
+/// with the family's plan now.
+pub async fn end_grant(state: &AppState, staff: &Staff, family_id: Uuid) -> ApiResult<Standing> {
     let now = crate::when::now();
     subscription::Entity::update_many()
         .col_expr(subscription::Column::EndsAt, sea_orm::sea_query::Expr::value(now))
@@ -1237,9 +1331,8 @@ pub async fn ungrant(
         .filter(subscription::Column::StartsAt.lt(now))
         .exec(&state.db)
         .await?;
-    tracing::info!(%family_id, by = %who(&staff), "a granted plan was ended");
-    let standing = standing(&state, family_id, now).await?;
-    Ok(Json(standing.json()))
+    tracing::info!(%family_id, by = %who(staff), "a granted plan was ended");
+    standing(state, family_id, now).await
 }
 
 #[cfg(test)]

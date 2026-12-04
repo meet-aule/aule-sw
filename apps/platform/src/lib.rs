@@ -23,6 +23,7 @@ pub mod learning;
 pub mod livekit;
 pub mod llm;
 pub mod mail;
+pub mod mcp;
 pub mod memory;
 pub mod metrics;
 pub mod names;

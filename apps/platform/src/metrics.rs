@@ -260,7 +260,16 @@ pub async fn daily(
     State(state): State<AppState>,
     Query(query): Query<DailyQuery>,
 ) -> ApiResult<Json<Value>> {
-    let days = query.days.unwrap_or(14).clamp(1, 90);
+    Ok(Json(daily_report(&state, query.days.unwrap_or(14)).await?))
+}
+
+/// The most days the daily report covers.
+pub const MAX_DAYS: i32 = 90;
+
+/// `daily()`'s answer for the last `days` (kept from 1 to `MAX_DAYS`): what
+/// the route and the team's agents (`mcp`) read.
+pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
+    let days = days.clamp(1, MAX_DAYS);
     let offset = state.config.timezone_offset_minutes;
     let rows = state
         .db
@@ -365,9 +374,7 @@ pub async fn daily(
         })
         .collect::<Result<_, DbErr>>()?;
     let family_costs = paid_family_costs::summary(&state.db, &state.config.admin_emails.join(",")).await?;
-    Ok(Json(
-        json!({ "timezone_offset_minutes": offset, "days": days, "paid_family_costs_30d": family_costs }),
-    ))
+    Ok(json!({ "timezone_offset_minutes": offset, "days": days, "paid_family_costs_30d": family_costs }))
 }
 
 // The pilot's four numbers ---------------------------------------------------------
@@ -419,7 +426,16 @@ pub async fn weekly(
     State(state): State<AppState>,
     Query(query): Query<WeeklyQuery>,
 ) -> ApiResult<Json<Value>> {
-    let weeks = query.weeks.unwrap_or(12).clamp(1, 52);
+    Ok(Json(weekly_report(&state, query.weeks.unwrap_or(WEEKS)).await?))
+}
+
+/// The weeks `weekly()` covers when none are asked for.
+pub const WEEKS: i32 = 12;
+
+/// `weekly()`'s answer for the last `weeks` (kept from 1 to 52): what the
+/// route and the team's agents (`mcp`) read.
+pub async fn weekly_report(state: &AppState, weeks: i32) -> ApiResult<Value> {
+    let weeks = weeks.clamp(1, 52);
     let offset = state.config.timezone_offset_minutes;
     // The addresses were checked at start: none has a comma.
     let team = state.config.admin_emails.join(",");
@@ -520,7 +536,7 @@ pub async fn weekly(
         ))
         .await?
         .ok_or_else(|| DbErr::Custom("missing fraction transfer totals".into()))?;
-    Ok(Json(json!({
+    Ok(json!({
         "timezone_offset_minutes": offset,
         "weeks": weeks,
         "cohorts": cohorts,
@@ -533,7 +549,7 @@ pub async fn weekly(
             "without_followup": count(&transfer, "without_followup")?,
             "pending": count(&transfer, "pending")?,
         },
-    })))
+    }))
 }
 
 /// `weekly()`'s `children` and `talk`, without the team's children.
