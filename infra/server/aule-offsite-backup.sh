@@ -8,6 +8,11 @@ flock -n 9 || exit 1
 
 status=0
 "$HOME/bin/pull-aule-backups.sh" || status=$?
+# The home copy keeps the same ten newest dumps as the server. Only after a
+# pull that worked; a failed prune leaves more, never fewer, and is in the log.
+if [ "$status" = 0 ]; then
+  "$HOME/.local/lib/aule/aule-backup-prune.sh" "$HOME/respaldos/aule-sw" 10 || true
+fi
 # A public health-only directory; the publisher refuses a foreign-owned or
 # writable directory. The backup directory and credentials stay private.
 mkdir -m 755 /var/tmp/aule-backup-health 2>/dev/null || true

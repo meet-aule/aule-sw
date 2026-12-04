@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Backup of Aule's database, every six hours, (families, children, their learning
-# history and memories). New dumps are compressed, not encrypted. Their files
+# history and memories). Dumps are compressed, not encrypted. Their files
 # and containing directories must stay private to the backup users.
 #
 #   /etc/aule/aule-backup.sh
 #
-# Files land in /var/lib/aule/backups/aule-sw/YYYY-MM-DD/ and are kept for
-# BACKUP_KEEP_DAYS (14). The home server pulls them from there every night.
-# Tested weekly by aule-restore-check.sh. Historical .gpg files still need the
-# private key on the Mac; never delete that key when changing the backup format.
+# Files land in /var/lib/aule/backups/aule-sw/YYYY-MM-DD/, and only the
+# BACKUP_KEEP_COUNT (10) newest are kept, about two and a half days, by
+# aule-backup-prune.sh. The home server pulls them from there every night.
+# Tested weekly by aule-restore-check.sh.
 set -euo pipefail
 umask 077
-KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
+KEEP_COUNT="${BACKUP_KEEP_COUNT:-10}"
 ROOT=/var/lib/aule/backups/aule-sw
 DAY=$(date -u +%F)
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
@@ -41,4 +41,6 @@ mv "$PART" "$OUT"
 (cd "$ROOT/$DAY" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
 echo "$(date -u +%FT%TZ) backup: $OUT ($(du -h "$OUT" | cut -f1))"
 
-find "$ROOT" -mindepth 1 -maxdepth 1 -type d -mtime "+$KEEP_DAYS" -exec rm -rf {} + 2>/dev/null || true
+# By count, not by age: when dumps stop, an age limit would delete the last
+# good ones; a count keeps them until newer ones replace them.
+/etc/aule/aule-backup-prune.sh "$ROOT" "$KEEP_COUNT" "$OUT"

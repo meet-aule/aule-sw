@@ -154,7 +154,7 @@ elif command == "find":
     if meanwhile:
         (root / "state" / meanwhile["file"]).write_text(str(meanwhile["stamp"]) + "\n")
         (root / "later").write_text(str(meanwhile["now"]))
-    print("/synthetic-backup.sql.gz.gpg")
+    print("/synthetic-backup.sql.gz")
 elif command == "hostname":
     print("watch-test")
 elif command == "base64":

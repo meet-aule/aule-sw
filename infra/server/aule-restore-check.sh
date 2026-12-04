@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Weekly, local to the server. No private key, network, published port, SQL log,
+# Weekly, local to the server. No network, published port, SQL log,
 # or persistent database volume. Only a successful completion timestamp survives.
 set -euo pipefail
 umask 077
@@ -26,7 +26,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Names come only from the backup script. Ignore partial files and old ciphertext.
+# Names come only from the backup script. Ignore partial files and other kinds.
 latest=$(find "$ROOT" -mindepth 2 -maxdepth 2 -type f -name 'aule-*.sql.gz' -printf '%T@ %p\n' | sort -rn | sed -n '1s/^[^ ]* //p')
 [ -n "$latest" ] && [ ! -L "$latest" ]
 age=$(( $(date +%s) - $(stat -c %Y "$latest") ))
