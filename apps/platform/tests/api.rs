@@ -5239,7 +5239,11 @@ async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one
     let (_, standing) = plan().await;
     assert_eq!((standing["used"].as_i64(), standing["left"].as_i64()), (Some(4), Some(0)));
     let ends = aule_platform::when::parse(standing["ends_at"].as_str().unwrap()).unwrap();
-    assert_eq!((ends - aule_platform::when::now()).whole_days(), 26, "30 days from the first, three days ago");
+    assert_eq!(
+        (ends - aule_platform::when::now()).whole_days(),
+        26,
+        "30 days from the first, three days ago"
+    );
     // The fifth is refused while the 30 days run.
     let (status, refused) = start().await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{refused}");
