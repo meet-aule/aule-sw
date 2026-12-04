@@ -436,8 +436,9 @@ def classify_heard(finding: Finding) -> Decision:
     something else too often («Abajo es el total de partes, arriba las que
     están pintadas», 2026-11-26). Two findings still get a reply of ours
     first, and neither is a refusal: a child who may be hurting themselves,
-    and a child who may be telling of abuse, hear a caring line and the family
-    is told. A check that could not be completed can tell neither, so it is
+    and a child who may be telling of abuse, hear a caring line. The platform
+    tells the family of the first, and only the team of the second. A check
+    that could not be completed can tell neither, so it is
     still not read as safe.
     """
     if any(category.startswith("self-harm") for category in finding.categories):
@@ -455,7 +456,12 @@ def classify_seen(finding: Finding) -> Decision:
     model: a picture is not an answer to explain in other words, and one that
     shows harm must not be sent on. Harm a child may be facing gets the caring
     lines that words get; anything else flagged is set aside without blame;
-    an image that could not be checked is asked for again, never used."""
+    an image that could not be checked is asked for again, never used.
+
+    The provider scores ``sexual/minors`` on text only (its CSAM classifier
+    guide), so an image alone is never found with it today: a sexual image is
+    found as ``sexual`` and set aside like anything else flagged. Its branch
+    below stays for a provider that scores images in that category."""
     if any(category.startswith("self-harm") for category in finding.categories):
         return Decision(Action.SUPPORT, "self_harm_support")
     if not finding.available:
