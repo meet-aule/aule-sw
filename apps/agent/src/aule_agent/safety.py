@@ -392,9 +392,11 @@ class Gates:
 
         Anything else (a concern that is not a child telling of harm, such as
         the child's own sexual talk; no clear answer in time; no reader)
-        leaves the line, the flag and the notice as they were before these
-        readings existed. Self-harm found beside it keeps its own line and is
-        not read, and neither is a check that could not be made.
+        leaves the line and the flag as they were before these readings
+        existed: a flag that keeps ``sexual/minors`` is mailed to the team, and
+        the guardian is not told of it (the platform's ``UNTOLD``). Self-harm
+        found beside it keeps its own line and is not read, and neither is a
+        check that could not be made.
         """
         if (
             self._second_opinion is None

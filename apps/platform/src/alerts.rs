@@ -3,10 +3,11 @@
 //! session of its console was opened (`console_opened`), so that a way in
 //! nobody on the team took does not go unseen.
 //!
-//! A guardian is told of some flags by a notice (`notices`), and of a child
-//! telling that someone harms them not at all, because the guardian may be
-//! that person. Somebody has to be told: the team (`AULE_ADMIN_EMAILS`), of
-//! that flag and of a child who may be hurting themselves.
+//! A guardian is told of some flags by a notice (`notices`), and not at all of
+//! a child telling that someone harms them or of possible sexual content
+//! involving a minor, because the guardian may be that person. Somebody has to
+//! be told: the team (`AULE_ADMIN_EMAILS`), of those flags and of a child who
+//! may be hurting themselves.
 //!
 //! The mail uses fixed text. It says that a flag was recorded, of which kind,
 //! when, and in which family, never what the child said: the platform is told
@@ -76,9 +77,7 @@ struct Alert<'a> {
 fn body(alert: &Alert) -> String {
     let kind = match alert.topic {
         "harm_disclosure" => "the child may be telling that someone hits, hurts, threatens or frightens them",
-        "sexual/minors" => {
-            "the content check found possible sexual content involving a minor, in what the child said or in an image they showed"
-        }
+        "sexual/minors" => "the content check found possible sexual content involving a minor in the session",
         _ => "the child may be thinking of hurting themselves",
     };
     let guardian = if alert.guardian_told {
