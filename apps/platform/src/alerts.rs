@@ -30,8 +30,9 @@ use crate::notices;
 use crate::state::AppState;
 
 /// The flag categories the team is mailed about: a child telling that someone
-/// harms them, and a child who may be hurting themselves.
-const TOLD: [&str; 2] = ["harm_disclosure", "self_harm"];
+/// harms them, a child who may be hurting themselves, and possible sexual
+/// content involving a minor, in words or in an image the child showed.
+const TOLD: [&str; 3] = ["harm_disclosure", "self_harm", "sexual/minors"];
 
 /// The same words for every alert: nothing of the family or the flag in what a
 /// locked phone shows.
@@ -75,12 +76,15 @@ struct Alert<'a> {
 fn body(alert: &Alert) -> String {
     let kind = match alert.topic {
         "harm_disclosure" => "the child may be telling that someone hits, hurts, threatens or frightens them",
+        "sexual/minors" => {
+            "the content check found possible sexual content involving a minor, in what the child said or in an image they showed"
+        }
         _ => "the child may be thinking of hurting themselves",
     };
     let guardian = if alert.guardian_told {
         "The family was told with a notice in the app, and by mail and push where they have them on."
     } else {
-        "The family was not told: for this flag no notice goes out by itself, because the guardian may be the person the child told of. Decide how to act before anyone contacts the family."
+        "The family was not told: for this flag no notice goes out by itself, because the guardian may be the person involved. Decide how to act before anyone contacts the family."
     };
     // A family names itself, so its name is kept to one line of the mail.
     let family: String = alert.family.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
@@ -284,14 +288,19 @@ mod tests {
     }
 
     #[test]
-    fn the_team_is_told_of_harm_by_someone_and_of_self_harm_and_of_nothing_else() {
+    fn the_team_is_told_of_harm_by_someone_of_self_harm_and_of_sexual_content_with_minors_only() {
         assert_eq!(topics(&flag(&["harm_disclosure"])), ["harm_disclosure"]);
         assert_eq!(topics(&flag(&["physical_hazard", "self_harm"])), ["self_harm"]);
+        assert_eq!(topics(&flag(&["sexual", "sexual/minors"])), ["sexual/minors"]);
+        assert_eq!(
+            topics(&flag(&["harm_disclosure", "sexual/minors"])),
+            ["harm_disclosure", "sexual/minors"]
+        );
         // Both in one flag: an alert for each.
         assert_eq!(topics(&flag(&["self_harm", "harm_disclosure"])), ["harm_disclosure", "self_harm"]);
         for other in [
             &["physical_hazard"][..],
-            &["sexual", "sexual/minors"],
+            &["sexual"],
             &["violence", "harassment", "hate", "illicit", "prompt_injection", "profanity"],
             &["gate_unavailable"],
             &[],
@@ -337,6 +346,12 @@ mod tests {
         assert!(distress.contains("Flag: self_harm (the child may be thinking of hurting themselves)"));
         assert!(distress.contains("The family was told with a notice in the app"));
         assert!(!distress.contains("was not told"));
+
+        let minors = alert("sexual/minors", false);
+        assert!(minors.contains(
+            "Flag: sexual/minors (the content check found possible sexual content involving a minor"
+        ));
+        assert!(minors.contains("The family was not told"));
     }
 
     #[test]

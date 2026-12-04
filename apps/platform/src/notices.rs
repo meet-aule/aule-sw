@@ -36,7 +36,12 @@ const CHILD_GATES: [&str; 2] = ["moderation_input", "physical_safety"];
 /// (`session_flags`) and published (`safety.flagged.v1`) with this category,
 /// for the team. Decided on the owner's behalf on 2026-11-30; this list is
 /// where it changes.
-const UNTOLD: [&str; 1] = ["harm_disclosure"];
+///
+/// Possible sexual content involving a minor (`sexual/minors`), in what the
+/// child says or in an image they show, is not told either: the adult may be
+/// the one who made or asked for it, and the team looks at it first. Decided
+/// by the owner on 2026-12-04.
+const UNTOLD: [&str; 2] = ["harm_disclosure", "sexual/minors"];
 
 /// The attention note a flag leaves, if any, named by what the gate did: the
 /// action its text is for, and the note's topic.
@@ -337,11 +342,8 @@ mod tests {
         let (risky, _) = attention_text("adult_help", "es", "Mateo").unwrap();
         let (distress, _) = attention_text("support", "es", "Mateo").unwrap();
         assert_ne!(risky, distress);
-        // Talk of abuse that moderation found itself is told as before.
-        assert_eq!(
-            attention_topic(&flag("moderation_input", "support", &["sexual/minors"])),
-            Some("support")
-        );
+        // Possible sexual content involving a minor is the team's, not the guardian's.
+        assert_eq!(attention_topic(&flag("moderation_input", "support", &["sexual/minors"])), None);
         // What a gate did to the tutor's own reply is nothing a guardian hears of.
         assert_eq!(attention_topic(&flag("moderation_output", "support", &["self_harm"])), None);
         assert_eq!(attention_topic(&flag("abuse_limit", "cooldown", &["profanity"])), None);
@@ -358,6 +360,8 @@ mod tests {
                     &["harm_disclosure"][..],
                     &["harm_disclosure", "physical_hazard"],
                     &["self_harm", "harm_disclosure"],
+                    &["sexual/minors"],
+                    &["harm_disclosure", "sexual/minors"],
                 ] {
                     assert_eq!(attention_topic(&flag(gate, action, categories)), None, "{gate} {action}");
                 }
