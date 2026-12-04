@@ -4259,11 +4259,11 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
     app.mail.sent.lock().unwrap().clear();
     let sent_to_the_team = || team.map(|address| mailed_to(&app, address));
 
-    // Flags that are not about safeguarding: a hazard, talk of abuse moderation
-    // found itself, a reply of the tutor that was stopped. Nobody on the team is mailed.
+    // Flags that are not about safeguarding: a hazard, sexual talk with no
+    // minor in it, a reply of the tutor that was stopped. Nobody on the team is mailed.
     for (gate, action, categories) in [
         ("physical_safety", "adult_help", &["physical_hazard"][..]),
-        ("moderation_input", "support", &["sexual", "sexual/minors"]),
+        ("moderation_input", "support", &["sexual"]),
         ("moderation_output", "redirect", &["violence"]),
     ] {
         assert_eq!(flagged(&app, &agent, gate, action, categories).await, StatusCode::NO_CONTENT);
@@ -4335,6 +4335,20 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
     );
     app.deliver_events().await;
     assert_eq!(sent_to_the_team().map(|mails| mails.len()), [3, 3]);
+
+    // Possible sexual content involving a minor, in words or in an image the
+    // child showed: the team is mailed and the family is not told.
+    let notes = mailed_to(&app, "ana@test.invalid").len();
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "support", &["sexual", "sexual/minors"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    let told = sent_to_the_team();
+    assert_eq!(told.clone().map(|mails| mails.len()), [4, 4]);
+    assert!(told[0][3].1.contains("Flag: sexual/minors ("), "{}", told[0][3].1);
+    assert!(told[0][3].1.contains("The family was not told"));
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), notes);
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
