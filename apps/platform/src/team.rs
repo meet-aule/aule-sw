@@ -141,7 +141,7 @@ fn paged(mut rows: Vec<QueryResult>, limit: i64) -> Result<(Vec<QueryResult>, Op
 }
 
 /// 404 unless the family is there.
-async fn known_family(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<()> {
+pub(crate) async fn known_family(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<()> {
     let found: Option<Uuid> = family::Entity::find_by_id(family_id)
         .select_only()
         .column(family::Column::Id)
@@ -213,6 +213,30 @@ pub async fn open_sessions(_: Staff, State(state): State<AppState>) -> ApiResult
         "more": open > i64::try_from(sessions.len()).unwrap_or(i64::MAX),
         "sessions": sessions,
     })))
+}
+
+/// How many sessions are open now, counted as `open_sessions()` counts them,
+/// without reading whose they are: what the team's agents read (`mcp`).
+pub async fn open_counts(state: &AppState) -> ApiResult<Value> {
+    let overdue_after = state.config.session_minutes + STUCK_AFTER_MINUTES;
+    let row = state
+        .db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "select count(*) as open_count,
+                    count(*) filter (where status = 'created') as starting_count,
+                    count(*) filter (where created_at < now() - make_interval(mins => $1)) as overdue_count
+             from sessions where status <> 'ended'",
+            [i32::try_from(overdue_after).unwrap_or(i32::MAX).into()],
+        ))
+        .await?
+        .ok_or_else(|| DbErr::Custom("no count of open sessions".into()))?;
+    Ok(json!({
+        "open": row.try_get::<i64>("", "open_count")?,
+        "starting": row.try_get::<i64>("", "starting_count")?,
+        "overdue": row.try_get::<i64>("", "overdue_count")?,
+        "overdue_after_minutes": overdue_after,
+    }))
 }
 
 #[derive(DerivePartialModel)]

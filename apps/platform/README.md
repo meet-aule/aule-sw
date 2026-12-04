@@ -31,6 +31,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `billing` | Hosted Mercado Pago subscriptions, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
 | `complaints` | The Libro de Reclamaciones: the sheets the shop's form sends, kept under a correlative number |
 | `jobs` | The Postgres job queue and the housekeeping |
+| `mcp` | The service's numbers and the team's actions for the team's AI agents, over MCP ([below](#mcp-for-the-teams-agents)) |
 | `llm`, `livekit`, `mail`, `auth`, `config`, `error` | Claude with a forced structured answer, rooms opened through LiveKit's server API and the tokens to join them, the two kinds of caller, settings, the error shape |
 
 ## API
@@ -397,6 +398,55 @@ their address. It is tried again while no mail at all could be sent.
 | `DELETE /v1/admin/families/{id}/hearing` | No choice: the agent's own setting again, from the next session. The same answer |
 | `GET /v1/metrics/weekly?weeks=12` | The pilot's four numbers, for the families that signed up each week (Monday to Sunday, in the configured local time) and by the link they came from: how many there are and how many `started` (a session of 10 minutes or more; one the housekeeping closed has no known length). A number that takes time counts only the families whose time for it is over, so a week still running does not read low: `repeated` (3 sessions in the 7 days from their first) out of `week1_over`, those whose 7 days, and so their trial, are over; `week4` (a session on days 21 to 27 from their first) out of `week4_over`, those whose fourth week is over; and `paying`, out of `week1_over` too. Nobody can pay in the app yet, so a plan the team granted once a family's trial was over counts as paid, even one given as a gift, unless the team ended it within a day. Sessions count as they do for the plan, and the team's own families (`AULE_ADMIN_EMAILS`) are left out. Next to the cohorts, two numbers about children rather than families, in the same weeks and from child sessions only, counted as for the plan: `children.back_in_week1`, those with a second session within 7 days of their first, out of `children.week1_over`, those whose 7 days are over, and `children.back_so_far` out of `children.with_a_session`, all whose first session falls in those weeks; and `talk.median_child_turns_per_minute`, the median of the child's turns per minute (from start to end, breaks included) over the sessions started in those weeks with a known length (one decimal, `null` when there is none), with how many `talk.sessions` that is. A turn is one the agent reported; in a session the engine runs it is anything the child sent to the engine (said, written in the chat, tapped, or typed in the answer box), counted by the platform as it comes, since the agent reports only the turns its model answered there. Counts and link codes only |
 | `GET /v1/metrics/daily?days=14` | One object per day, newest first: sessions (started, never started, under a minute, median length, seconds to start), how the talk was shared, exercises (posed, not checkable, correct, failed, first-try rate, hints, and how many had their answer said by the tutor while still open), turns stopped by each safety gate, sessions warned and closed for not working, what the agent measured, what reached the family, and `cost_usd`: what the day's sessions cost by service (the tutor's model, speech to text, the voice, the platform's own model calls), in total and per hour of session, from the measured usage and the dated list prices in `metrics.rs`. Speech to text is the seconds the agent reports (`stt_seconds`: the audio sent to Deepgram, and for a session [heard through AssemblyAI](#which-provider-hears-a-family) the time its connection was open, which is what each bills), at Deepgram's list price a minute; AssemblyAI's is 2.7% less. Counts, rates, durations and dollars only |
+| `POST /v1/mcp` | The [MCP server for the team's agents](#mcp-for-the-teams-agents): one JSON-RPC 2.0 message per request; a request gets one JSON answer, a notification `202` with no body. Tools give the numbers above, the families by id and figures only, tiers, grants and the closed beta. Never a name, an address or anything said |
+
+### MCP for the team's agents
+
+`POST /v1/mcp` lets the team's AI agents (Claude Code and the like) read the
+service's numbers and act as the team, over the Model Context Protocol
+([`mcp.rs`](src/mcp.rs)). It is MCP's streamable HTTP transport in its
+simplest, stateless form: one JSON-RPC 2.0 message per `POST`, one JSON answer
+for a request, `202` with no body for a notification; no stream (`GET` is
+`405`) and no session. It speaks the protocol versions `2025-11-25`,
+`2025-06-18` and `2025-03-26`, answers `initialize` with the client's when it
+is one of them and the newest otherwise, and refuses a request whose
+`MCP-Protocol-Version` header names another (`400`). A message that is not
+one gets `400` with a JSON-RPC error; an unknown method or tool, a JSON-RPC
+error; a tool's refusal (an argument out of range, a family that is not
+there) is its result with `isError: true`, for the agent to read.
+
+Who may call it is who may call the team's routes (`auth::Staff`): the
+operator's token or a team member's session, as a Bearer token. A family's
+token gets `403`, none `401`. Each tool calls the same Rust as the route it
+mirrors, and every call is logged with who made it (`plans::who`, never an
+address) and the tool's name, never its arguments.
+
+| Tool | Arguments (all required) | What it gives |
+|---|---|---|
+| `metrics_daily` | `days`: 1 to 90 | What `GET /v1/metrics/daily` gives, with `cost_usd` |
+| `metrics_weekly` | none | What `GET /v1/metrics/weekly` gives for 12 weeks |
+| `service_status` | none | Version and commit, sessions open now (`open`, `starting`, `overdue`), how many families there are and how many have each plan (over the newest 2,000), and whether the supervisor, embeddings and LiveKit are set up |
+| `families_list` | `status`: a plan's name (`waitlist` among them), `beta` for those accepted into the closed beta, or `any`; `limit`: 1 to 300 | The newest families: id, sign-up date, link code, `beta_accepted_at`, `standing` (with its tier and minutes), children, sessions in 7 and 30 days, minutes in 30 days, last session. By plan it looks at the newest 300, and `more` says whether any were left unread |
+| `family_grant` | `family_id`; `days`: 1 to 366; `tier_id`: an active tier, empty for `paid`; `note`: up to 500 characters, empty for none | As `POST /v1/admin/families/{id}/grant`, recorded as granted by the caller, which also accepts the family into the beta |
+| `family_ungrant` | `family_id` | As `DELETE /v1/admin/families/{id}/grant` |
+| `tiers_list` | none | As `GET /v1/admin/tiers` |
+| `tier_upsert` | `tier_id`, `name`, `price_cents`, `minutes_per_month` and `sessions_per_week` (0 for no cap, since no argument is ever null), `active`, `position` | As `PUT /v1/admin/tiers/{id}` |
+| `family_beta_accept`, `family_beta_revoke` | `family_id` | As `POST` and `DELETE /v1/admin/families/{id}/beta` |
+
+An agent hands what it reads to a model, so nothing about a child or a family
+leaves through it: its answers are identifiers, counts, minutes, money, dates,
+link codes and plan names. The queries behind the tools do not read a family's
+name, a guardian's name or address, a child's nickname, or anything said, and
+an answer that holds an `@` anyway is withheld and logged as an error. A note
+given to `family_grant` is kept with the grant, as the console's is: never
+put a name or an address in it.
+
+To add it to Claude Code, with the platform's public address and a token of
+the team (a console session's, which lasts 12 hours, or the operator's):
+
+```bash
+claude mcp add --transport http aule <PLATFORM_URL>/v1/mcp --header "Authorization: Bearer <TOKEN>"
+```
 
 ### Operator only
 

@@ -16,6 +16,8 @@ mod regressions_014_182;
 mod regressions_193_399;
 #[path = "support/regressions_259_419.rs"]
 mod regressions_259_419;
+#[path = "support/team_mcp.rs"]
+mod team_mcp;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
