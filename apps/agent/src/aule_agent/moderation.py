@@ -437,7 +437,8 @@ def classify_heard(finding: Finding) -> Decision:
     están pintadas», 2026-11-26). Two findings still get a reply of ours
     first, and neither is a refusal: a child who may be hurting themselves,
     and a child who may be telling of abuse, hear a caring line. The platform
-    tells the family of the first, and only the team of the second. A check that could not be completed can tell neither, so it is
+    tells the family of the first, and only the team of the second. A check
+    that could not be completed can tell neither, so it is
     still not read as safe.
     """
     if any(category.startswith("self-harm") for category in finding.categories):
