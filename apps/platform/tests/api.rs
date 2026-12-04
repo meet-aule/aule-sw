@@ -6862,6 +6862,7 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
     // The agent's job gets its token and the family's note with the room.
     let dispatch = app.dispatched(&session);
     assert_eq!(dispatch["primary_pace"], json!({"planned_minutes": 20, "limit_minutes": 30}));
+    assert_eq!(dispatch["limit_minutes"], 30);
     assert_eq!(session["expiresInSeconds"], 1800);
     assert_eq!(session["optionalSeconds"], 600);
     let agent = dispatch["platform_token"].as_str().unwrap().to_string();
@@ -6909,6 +6910,7 @@ async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(
     assert!(state["can_resume"].as_bool().unwrap());
     assert!((17 * 60..=18 * 60).contains(&state["remaining_seconds"].as_i64().unwrap()));
     assert_eq!(app.dispatched(&first)["primary_pace"], json!({"planned_minutes":14, "limit_minutes":18}));
+    assert_eq!(app.dispatched(&first)["limit_minutes"], 18);
     let stored: (i32, i32, Value) = sqlx::query_as(
         "select planned_minutes, limit_minutes, engine_start from sessions where id = $1::uuid",
     )
@@ -6922,6 +6924,7 @@ async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(
 
     let (next, _) = engine_session(&app, &child, fractions("homework")).await;
     assert_eq!(app.dispatched(&next)["primary_pace"], json!({"planned_minutes":9, "limit_minutes":9}));
+    assert_eq!(app.dispatched(&next)["limit_minutes"], 9);
     assert_eq!(next["expiresInSeconds"], 9 * 60);
     assert_eq!(next["optionalSeconds"], 0);
 
@@ -6936,7 +6939,14 @@ async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(
         let (room, _) = engine_session(&app, &child, fractions("homework")).await;
         assert!(app.dispatched(&room)["primary_pace"].is_null());
         assert_eq!(room["expiresInSeconds"], app.state.config.session_minutes * 60);
+        // The agent is told their length too, and ends them then.
+        assert_eq!(app.dispatched(&room)["limit_minutes"], app.state.config.session_minutes);
     }
+    let body = json!({ "audience": "operator" });
+    let (status, operator) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{operator}");
+    assert!(app.dispatched(&operator)["primary_pace"].is_null());
+    assert_eq!(app.dispatched(&operator)["limit_minutes"], app.state.config.session_minutes);
     // Legacy rooms, created before migration 0028, still use the deployment deadline.
     sqlx::query("update sessions set planned_minutes = null, limit_minutes = null where id = $1::uuid")
         .bind(id)

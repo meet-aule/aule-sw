@@ -34,7 +34,7 @@ from .events import contracts_dir
 from .homework import HomeworkReader
 from .logs import keep_personal_fields_out
 from .observability import Observability
-from .pace import Pace, PrimaryPace, says_tired
+from .pace import Pace, PrimaryPace, says_tired, session_minutes
 from .photos import Photos
 from .platform import HOMEWORK_CAPABILITY, Platform, platform_session
 from .providers import build_homework_llm, build_llm, build_stt, build_tts, session_hearing
@@ -612,11 +612,16 @@ async def entrypoint(ctx: JobContext) -> None:
         if platform:
             platform.breaks_taken = count
 
-    # The warning before the end, the goodbye, and the breaks in between.
+    # The warning before the end, the goodbye, and the breaks in between. A
+    # session the platform opened lasts what it set, never past the ceiling.
     pace = Pace(
         session,
         language,
-        max_minutes=settings.session_max_minutes,
+        max_minutes=(
+            session_minutes(ctx.job.metadata, settings.session_max_minutes)
+            if linked
+            else settings.session_max_minutes
+        ),
         break_minutes=settings.break_minutes,
         taken=break_taken,
         primary=primary,

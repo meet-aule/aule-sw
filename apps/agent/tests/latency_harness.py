@@ -97,7 +97,10 @@ ENV = {
     "AULE_PUSH_TO_TALK": "1",
     "AULE_SESSION_MAX_MINUTES": "60",
 }
-METADATA = json.dumps({"audience": "child", "language": "es", "platform_token": "agent-token"})
+# As the platform dispatches a session: with its length, here the worker's ceiling.
+METADATA = json.dumps(
+    {"audience": "child", "language": "es", "platform_token": "agent-token", "limit_minutes": 60}
+)
 # How the child takes turns: with the talk button, or with the microphone open,
 # when the voice detector ends the turn. LiveKit's own end-of-turn model, which
 # an open microphone uses by default, needs LiveKit's inference service or its
