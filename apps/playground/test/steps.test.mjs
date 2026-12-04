@@ -203,8 +203,8 @@ test("the plan line of a tier without a weekly cap counts minutes, never closes 
     open: true,
   });
   assert.equal(
-    planLine({ ...hours, minutes_left: 1 }, "en", now).text,
-    "The Aule plan until 20 December: you have 1 minute left of 600 in these 30 days.",
+    planLine({ ...hours, minutes_left: 30 }, "en", now).text,
+    "The Aule plan until 20 December: you have 30 minutes left of 600 in these 30 days.",
   );
   // Fewer than five minutes left: the platform starts no session (plans::MIN_SESSION_MINUTES).
   for (const left of [4, 0]) {

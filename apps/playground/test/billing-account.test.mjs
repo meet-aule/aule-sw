@@ -173,7 +173,8 @@ test("with more than one plan on sale the family picks one, agrees to its own pr
   $("billing-consent").checked = true;
   $("billing-subscribe").fire("click");
   const checkout = calls.find(({ path }) => path === "api/billing/subscribe");
-  assert.deepEqual(checkout.body, { accept_recurring: true, tier_id: "hours", language: "es" });
+  // The body was made in the page's own realm: compared as the JSON it is sent as.
+  assert.deepEqual(JSON.parse(JSON.stringify(checkout.body)), { accept_recurring: true, tier_id: "hours", language: "es" });
 });
 
 test("with the one plan there is the page reads as it always has, and a family on the waitlist is offered nothing", async () => {
