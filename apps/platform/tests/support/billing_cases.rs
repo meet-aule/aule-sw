@@ -815,7 +815,7 @@ async fn changing_tier_pays_no_day_twice_and_a_paying_family_stays_in_the_beta(p
         .await
         .unwrap();
     assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::CONFLICT);
-    sqlx::query("update billing_checkouts set cancelled_at = now() where id = $1")
+    sqlx::query("update billing_checkouts set cancelled_at = now(), active_family_id = null where id = $1")
         .bind(second.id)
         .execute(&app.state.pool)
         .await
