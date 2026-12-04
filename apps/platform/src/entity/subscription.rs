@@ -23,6 +23,12 @@ pub struct Model {
     pub granted_by: Option<String>,
     pub note: Option<String>,
     pub created_at: TimeDateTimeWithTimeZone,
+    /// The tier it gives (`plan_tier`); none is `paid`, as every row from
+    /// before tiers is.
+    #[sea_orm(column_type = "Text")]
+    pub tier_id: Option<String>,
+    #[sea_orm(belongs_to, from = "tier_id", to = "id", on_delete = "Restrict")]
+    pub tier: HasOne<super::plan_tier::Entity>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]
     pub family: BelongsTo<super::family::Entity>,
 }

@@ -29,6 +29,12 @@ pub struct Model {
     pub updated_at: TimeDateTimeWithTimeZone,
     pub checked_at: Option<TimeDateTimeWithTimeZone>,
     pub cancelled_at: Option<TimeDateTimeWithTimeZone>,
+    /// A plan's checkout: the tier it bought, at the price in `amount_cents`
+    /// that every renewal keeps; none is `paid`. A device's has none.
+    #[sea_orm(column_type = "Text")]
+    pub tier_id: Option<String>,
+    #[sea_orm(belongs_to, from = "tier_id", to = "id", on_delete = "Restrict")]
+    pub tier: HasOne<super::plan_tier::Entity>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "SetNull")]
     pub family: HasOne<super::family::Entity>,
 }

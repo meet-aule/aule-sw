@@ -18,6 +18,12 @@ pub struct Model {
     /// sessions (`hearing::FAMILY_CHOICES`); none is the agent's own setting.
     #[sea_orm(column_type = "Text")]
     pub hearing: Option<String>,
+    /// When Aule's team accepted the family into the closed beta, and who
+    /// (`plans::accept_into_beta`); none is a family still waiting, which
+    /// matters only while `AULE_CLOSED_BETA` is on.
+    pub beta_accepted_at: Option<TimeDateTimeWithTimeZone>,
+    #[sea_orm(column_type = "Text")]
+    pub beta_accepted_by: Option<String>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

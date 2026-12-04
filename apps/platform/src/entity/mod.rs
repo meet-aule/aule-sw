@@ -24,6 +24,7 @@ pub mod login_code;
 pub mod memory;
 pub mod notice;
 pub mod outbox;
+pub mod plan_tier;
 pub mod primary_pace_setting;
 pub mod push_token;
 pub mod session;
@@ -74,6 +75,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(push_token::Entity)
         .register(session_model_usage::Entity)
         .register(session_engine_input::Entity)
+        .register(plan_tier::Entity)
         .register(subscription::Entity)
         .register(billing_checkout::Entity)
         .register(billing_payment::Entity)
