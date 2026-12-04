@@ -623,10 +623,11 @@ def test_every_category_a_gate_can_find_has_a_flag_category():
     assert moderation_categories(
         Finding(available=False, categories=tuple(found), profanity=True)
     ) == [
-        # The two the physical-safety gate's turns are reported with.
+        # The two the physical-safety gate's turns are reported with, and the
+        # one only an image is reported with (Gates.seen).
         category
         for category in FLAG_CATEGORIES
-        if category not in ("physical_hazard", "harm_disclosure")
+        if category not in ("physical_hazard", "harm_disclosure", "sexual_image")
     ]
 
 

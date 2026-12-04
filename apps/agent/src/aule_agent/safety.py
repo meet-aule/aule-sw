@@ -61,6 +61,11 @@ FLAG_CATEGORIES = (
     # flag with it, and mails the team.
     "harm_disclosure",
     "sexual/minors",
+    # An image the child showed in which moderation found sexual content. The
+    # provider scores "sexual/minors" on text only, so this is how such an
+    # image reaches the team: the platform mails the team and tells no
+    # guardian of a flag with it (decided by the owner on 2026-12-04).
+    "sexual_image",
     "physical_hazard",
     "gate_unavailable",
     "sexual",
@@ -484,7 +489,11 @@ class Gates:
             return self._broken("moderation_input", error)
         decision = classify_seen(finding)
         if not decision.allowed:
-            self._flag("moderation_input", decision.action.value, moderation_categories(finding))
+            found = moderation_categories(finding)
+            if "sexual" in found:
+                # What the child hears is unchanged; the flag says it was an image.
+                found = flag_categories(*found, "sexual_image")
+            self._flag("moderation_input", decision.action.value, found)
         return decision
 
     def _broken(self, gate: str, error: BaseException) -> Decision:

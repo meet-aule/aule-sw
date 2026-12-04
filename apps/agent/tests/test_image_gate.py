@@ -43,12 +43,28 @@ class Moderation:
 
 async def test_the_gate_sends_the_provider_a_jpeg_and_flags_what_it_sets_aside():
     moderation = Moderation(Finding(categories=("sexual",)))
-    gates = Gates(moderation=moderation)
+    flags = []
+    gates = Gates(moderation=moderation, report=lambda *flag: flags.append(flag))
 
     decision = await gates.seen(frame())
 
     assert not decision.allowed and decision.reply == "declined"
     assert moderation.seen[0][:2] == b"\xff\xd8", "a JPEG"
+    # Sexual content in an image has a category of its own, which the team is
+    # mailed of; the child still hears the line that sets it aside.
+    assert flags == [("moderation_input", "redirect", ["sexual_image", "sexual"])]
+
+
+async def test_only_sexual_content_in_an_image_has_the_image_category():
+    flags = []
+    gates = Gates(
+        moderation=Moderation(Finding(categories=("violence/graphic",))),
+        report=lambda *flag: flags.append(flag),
+    )
+
+    await gates.seen(frame())
+
+    assert flags == [("moderation_input", "redirect", ["violence"])]
 
 
 async def test_a_gate_that_fails_says_no():

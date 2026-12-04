@@ -4,10 +4,11 @@
 //! nobody on the team took does not go unseen.
 //!
 //! A guardian is told of some flags by a notice (`notices`), and not at all of
-//! a child telling that someone harms them or of possible sexual content
-//! involving a minor, because the guardian may be that person. Somebody has to
-//! be told: the team (`AULE_ADMIN_EMAILS`), of those flags and of a child who
-//! may be hurting themselves.
+//! a child telling that someone harms them, of possible sexual content
+//! involving a minor or of sexual content in an image the child showed,
+//! because the guardian may be that person. Somebody has to be told: the team
+//! (`AULE_ADMIN_EMAILS`), of those flags and of a child who may be hurting
+//! themselves.
 //!
 //! The mail uses fixed text. It says that a flag was recorded, of which kind,
 //! when, and in which family, never what the child said: the platform is told
@@ -33,7 +34,7 @@ use crate::state::AppState;
 /// The flag categories the team is mailed about: a child telling that someone
 /// harms them, a child who may be hurting themselves, and possible sexual
 /// content involving a minor, in words or in an image the child showed.
-const TOLD: [&str; 3] = ["harm_disclosure", "self_harm", "sexual/minors"];
+const TOLD: [&str; 4] = ["harm_disclosure", "self_harm", "sexual/minors", "sexual_image"];
 
 /// The same words for every alert: nothing of the family or the flag in what a
 /// locked phone shows.
@@ -78,6 +79,7 @@ fn body(alert: &Alert) -> String {
     let kind = match alert.topic {
         "harm_disclosure" => "the child may be telling that someone hits, hurts, threatens or frightens them",
         "sexual/minors" => "the content check found possible sexual content involving a minor in the session",
+        "sexual_image" => "the content check found sexual content in an image the child showed",
         _ => "the child may be thinking of hurting themselves",
     };
     let guardian = if alert.guardian_told {
@@ -291,6 +293,8 @@ mod tests {
         assert_eq!(topics(&flag(&["harm_disclosure"])), ["harm_disclosure"]);
         assert_eq!(topics(&flag(&["physical_hazard", "self_harm"])), ["self_harm"]);
         assert_eq!(topics(&flag(&["sexual", "sexual/minors"])), ["sexual/minors"]);
+        // An image the child showed with sexual content (the agent's own category).
+        assert_eq!(topics(&flag(&["sexual_image", "sexual"])), ["sexual_image"]);
         assert_eq!(
             topics(&flag(&["harm_disclosure", "sexual/minors"])),
             ["harm_disclosure", "sexual/minors"]
@@ -351,6 +355,12 @@ mod tests {
             "Flag: sexual/minors (the content check found possible sexual content involving a minor"
         ));
         assert!(minors.contains("The family was not told"));
+
+        let image = alert("sexual_image", false);
+        assert!(image.contains(
+            "Flag: sexual_image (the content check found sexual content in an image the child showed)"
+        ));
+        assert!(image.contains("The family was not told"));
     }
 
     #[test]

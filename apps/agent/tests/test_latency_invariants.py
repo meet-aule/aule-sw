@@ -1353,8 +1353,10 @@ VERDICTS = {
     # Changed on purpose again: that category comes before moderation's own
     # for talk of abuse, beside which it can now stand, so that such a flag is
     # no repeat of one without it.
+    # Changed on purpose once more: sexual content in an image the child
+    # showed is flagged with a category of its own (sexual_image).
     "safety": (
-        "84eb2c2682a9c152eac611997abc91c61b129e5ae61e5f287fadb7bc4504cc23",
+        "2544e9e86a9afc1bf0634e600e78ff7b70aaa92086b340d5160772b501f3d779",
         lambda: [
             sorted(safety.FLAG_GATES),
             sorted(safety.FLAG_ACTIONS),
