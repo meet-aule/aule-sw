@@ -153,7 +153,7 @@ function show(family) {
   $("trial").textContent = trialText(family.trial);
   $("ungrant").hidden = family.standing?.plan !== "granted";
   const hours = hoursText(family.standing);
-  $("hours").textContent = `Horas este mes: ${hours}.`;
+  $("hours").textContent = `Horas en los últimos 30 días: ${hours}.`;
   $("hours").hidden = hours === NONE;
   $("beta-block").hidden = !knowsBeta(family);
   $("beta").textContent = betaText(family);

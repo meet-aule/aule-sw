@@ -261,7 +261,7 @@ test("«Familias» and a family's page say what they are, in the panel's words",
     ["none", "Sin plan"],
     ["team", "Equipo"],
     ["free", "Gratis ilimitado"],
-    ["waitlist", "Lista de espera de la beta"],
+    ["waitlist", "En espera de la beta"],
   ]);
   const family = pages["family.html"];
   assert.match(family, /<a href="\/families">← Familias<\/a>/);

@@ -65,7 +65,7 @@
           <div class="field">
             <label for="tier-id">Código</label>
             <input id="tier-id" name="id" type="text" maxlength="32" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="tier-id-hint" />
-            <p id="tier-id-hint" class="hint">En minúsculas, con números o guiones, como «basico». No cambia después de crearlo.</p>
+            <p id="tier-id-hint" class="hint">En minúsculas, con números, «-» o «_», como «basico». No cambia después de crearlo.</p>
           </div>
           <div class="field">
             <label for="tier-price">Precio en soles</label>
@@ -75,21 +75,21 @@
           <div class="field">
             <label for="tier-hours">Horas al mes</label>
             <input id="tier-hours" name="hours" type="text" inputmode="decimal" maxlength="7" autocomplete="off" aria-describedby="tier-hours-hint" />
-            <p id="tier-hours-hint" class="hint">Como 10 o 7.5. Vacío: sin tope de horas.</p>
+            <p id="tier-hours-hint" class="hint">Como 10 o 7.5, contadas en cualquier periodo de 30 días. Vacío: sin tope de horas.</p>
           </div>
           <div class="field">
             <label for="tier-sessions">Sesiones por semana</label>
-            <input id="tier-sessions" name="sessions" type="text" inputmode="numeric" maxlength="2" autocomplete="off" aria-describedby="tier-sessions-hint" />
+            <input id="tier-sessions" name="sessions" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="tier-sessions-hint" />
             <p id="tier-sessions-hint" class="hint">Un número entero. Vacío: sin tope de sesiones.</p>
           </div>
           <div class="field">
             <label for="tier-position">Orden</label>
-            <input id="tier-position" name="position" type="text" inputmode="numeric" maxlength="3" required autocomplete="off" aria-describedby="tier-position-hint" />
+            <input id="tier-position" name="position" type="text" inputmode="numeric" maxlength="4" required autocomplete="off" aria-describedby="tier-position-hint" />
             <p id="tier-position-hint" class="hint">Los planes se muestran de menor a mayor.</p>
           </div>
           <div class="choice">
             <input id="tier-active" name="active" type="checkbox" />
-            <label for="tier-active">Activo: se ofrece y se puede regalar</label>
+            <label for="tier-active">Activo: se puede regalar y, si tiene precio, comprar</label>
           </div>
           <p id="tier-error" class="message" role="alert" hidden></p>
           <p class="actions">

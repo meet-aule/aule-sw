@@ -226,8 +226,10 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
   assert.equal(opened.$("grant-tier-field").hidden, false);
   assert.deepEqual(
     opened.$("grant-tier").children.map((option) => [option.value, option.textContent]),
-    [["", "Sin plan de la beta"], ["basico", "Básico"], ["plus", "Plus"]],
+    [["basico", "Básico"], ["plus", "Plus"]],
   );
+  // With no «paid» on sale, the first is chosen: a grant always names one the team can see.
+  assert.equal(opened.$("grant-tier").value, "basico");
   for (const days of ["0", "367", "1.5", "", "treinta"]) {
     await grantIn(opened, days);
     assert.equal(opened.$("grant-error").textContent, "Escribe los días, un número entero de 1 a 366.", days);
@@ -260,7 +262,7 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
   assert.equal(opened.asked.length, before);
 });
 
-test("the waiting list is a filter, each family's place in the beta and its month's hours are columns, and the beta's buttons ask first", async () => {
+test("the waiting list is a filter, each family's place in the beta and its hours are columns, and the beta's buttons ask first", async () => {
   let accepted = null;
   const opened = await open("families.html", "families.js", {
     search: "?status=waitlist",
@@ -271,13 +273,13 @@ test("the waiting list is a filter, each family's place in the beta and its mont
         return { status: 200, body: { beta_accepted_at: accepted } };
       }
       if (path === `/api/families/${ID}`) return { status: 200, body: { id: ID, name: "Quispe", standing: family().standing, beta_accepted_at: accepted } };
-      const standing = { ...family().standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600, limit: "beta_pending" };
+      const standing = { ...family().standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600 };
       return { status: 200, body: page([family({ beta_accepted_at: null, standing })], { total: null }) };
     },
   });
   assert.deepEqual(asked(opened), ["GET /api/families?status=waitlist&limit=100"]);
   assert.equal(opened.$("status").value, "waitlist");
-  assert.deepEqual(rows(opened.$("families"))[0].slice(4, 7), ["Regalado · Básico hasta 23 dic. · quedan 2 de 3 · espera entrar a la beta", "En espera", "2.5 de 10 h"]);
+  assert.deepEqual(rows(opened.$("families"))[0].slice(4, 7), ["Regalado · Básico hasta 23 dic. · quedan 2 de 3", "En espera", "2.5 de 10 h"]);
   assert.equal(opened.$("count").textContent, "1 familia en la lista de espera");
   const beta = () => opened.$("families").children[0].children.at(-1).children.at(-1);
   assert.equal(beta().textContent, "Aceptar en la beta");
@@ -291,7 +293,7 @@ test("the waiting list is a filter, each family's place in the beta and its mont
   assert.equal(beta().textContent, "Quitar de la beta");
   await beta().fire("click");
   await settle();
-  assert.equal(opened.dialogs.at(-1), "¿Quitar a «Quispe» de la beta?\n\nVuelve a la lista de espera y no puede empezar sesiones nuevas.");
+  assert.equal(opened.dialogs.at(-1), "¿Quitar a «Quispe» de la beta?\n\nMientras la beta esté cerrada, vuelve a la lista de espera desde su próxima sesión.");
   assert.equal(rows(opened.$("families"))[0][5], "En espera");
   assert.deepEqual(
     opened.asked.filter(({ method }) => method === "POST").map(({ path }) => path),

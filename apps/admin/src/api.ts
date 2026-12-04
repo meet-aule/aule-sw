@@ -48,15 +48,16 @@ export const READS: ReadonlyMap<string, string | null> = new Map([
 export const WRITE = /^\/api\/families\/([^/]+)\/(grant|ungrant|hearing|beta|unbeta)$/;
 /** «Guardar plan» on «Planes»: one of the beta's plans, made or changed. */
 export const TIER_WRITE = /^\/api\/tiers\/([^/]+)\/save$/;
-/** A plan's id, as the platform takes one into its path. */
-export const TIER_ID = /^[a-z][a-z0-9-]{1,31}$/;
+/** A plan's id, as the platform takes one into its path (plans.rs, plan_tiers_id_check). */
+export const TIER_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+// The platform's own bounds for a tier (plans.rs, upsert_tier).
 export const MAX_TIER_NAME = 60;
-// Bounds far above any plan the team would make, so a typo is caught here; the platform has its own.
 const MAX_PRICE_CENTS = 1_000_000;
-const MAX_MINUTES_PER_MONTH = 744 * 60;
-const MAX_SESSIONS_PER_WEEK = 99;
-const MAX_POSITION = 999;
-const CURRENCY = /^[A-Z]{3}$/;
+const MAX_MINUTES_PER_MONTH = 30 * 24 * 60;
+const MAX_SESSIONS_PER_WEEK = 7 * 24;
+const MAX_POSITION = 1_000;
+// The one currency the platform takes for now.
+const CURRENCY = "PEN";
 /**
  * A speech recognition provider's name as the platform writes one
  * (contracts/speech/hearings.json). Which of them a family can be given is
@@ -72,7 +73,7 @@ export const PASSKEY_WRITE = /^\/api\/passkeys\/(?:(options|create)|([^/]+)\/del
 export const MAX_FAMILIES_PAGE = 100;
 export const MAX_FAMILY_PAGE = 50;
 // The platform's own rules (plans.rs, team.rs, signin::source_code). «waitlist»
-// is not a plan: it lists the families waiting to be let into the closed beta.
+// is the families waiting to be let into the closed beta.
 const PLANS = new Set(["trial", "paid", "granted", "none", "team", "free", "waitlist"]);
 const SOURCE = /^[a-z][a-z0-9-]{0,23}$/;
 const CURSOR = /^\d{1,18}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -122,7 +123,7 @@ export function tierBody(id: string, body: Record<string, unknown>): Record<stri
   const trimmed = name.trim();
   if (!trimmed || [...trimmed].length > MAX_TIER_NAME || /\p{Cc}/u.test(trimmed)) return null;
   if (!wholeIn(price_cents, 0, MAX_PRICE_CENTS)) return null;
-  if (typeof currency !== "string" || !CURRENCY.test(currency)) return null;
+  if (currency !== CURRENCY) return null;
   // Null is no cap: no hours a month, or no sessions a week.
   if (minutes_per_month !== null && !wholeIn(minutes_per_month, 1, MAX_MINUTES_PER_MONTH)) return null;
   if (sessions_per_week !== null && !wholeIn(sessions_per_week, 1, MAX_SESSIONS_PER_WEEK)) return null;

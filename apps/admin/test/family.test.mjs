@@ -331,7 +331,7 @@ test("a family's place in the beta and its month's hours are shown, and it is le
   });
   const { $ } = opened;
   assert.equal($("plan").textContent, "Regalado · Básico hasta 23 dic. · quedan 2 de 3");
-  assert.equal($("hours").textContent, "Horas este mes: 2.5 de 10 h.");
+  assert.equal($("hours").textContent, "Horas en los últimos 30 días: 2.5 de 10 h.");
   assert.equal($("hours").hidden, false);
   assert.equal($("beta-block").hidden, false);
   assert.equal($("beta").textContent, "En espera");

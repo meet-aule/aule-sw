@@ -26,15 +26,18 @@ function wrong(text) {
   $("grant-days").setAttribute("aria-describedby", text ? "grant-days-hint grant-error" : "grant-days-hint");
 }
 
+// The tier a grant gives when none is named (the platform's plans::DEFAULT_TIER).
+const DEFAULT_TIER = "paid";
+
 /**
- * The beta's plans that can be granted, those on sale, in their order. With
- * none, or a platform that does not say, the choice is hidden and a grant is
- * made as it always was.
+ * The beta's plans that can be granted, the active ones, in their order, with
+ * the platform's own default chosen. With none, or a platform that does not
+ * say, the choice is hidden and the platform grants its default.
  */
 async function showTiers() {
   const mine = ++askedTiers;
   $("grant-tier-field").hidden = true;
-  $("grant-tier").replaceChildren(option("", "Sin plan de la beta"));
+  $("grant-tier").replaceChildren();
   let tiers = [];
   try {
     const answer = await get("/api/tiers");
@@ -47,6 +50,7 @@ async function showTiers() {
     .filter((tier) => tier?.active === true && typeof tier.id === "string" && TIER_ID.test(tier.id))
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   $("grant-tier").append(...onSale.map((tier) => option(tier.id, typeof tier.name === "string" && tier.name ? tier.name : tier.id)));
+  $("grant-tier").value = onSale.some(({ id }) => id === DEFAULT_TIER) ? DEFAULT_TIER : (onSale[0]?.id ?? "");
   $("grant-tier-field").hidden = onSale.length === 0;
 }
 
@@ -146,7 +150,7 @@ export const acceptBeta = (family, done) =>
 /** «Quitar de la beta»: the family goes back to the waiting list. */
 export const removeBeta = (family, done) =>
   confirmed(
-    `¿Quitar a ${dialogName(family.name)} de la beta?\n\nVuelve a la lista de espera y no puede empezar sesiones nuevas.`,
+    `¿Quitar a ${dialogName(family.name)} de la beta?\n\nMientras la beta esté cerrada, vuelve a la lista de espera desde su próxima sesión.`,
     "unbeta",
     family,
     "No se pudo quitar a la familia de la beta. Inténtalo otra vez.",

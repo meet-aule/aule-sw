@@ -1,6 +1,6 @@
 // «Familias»: every family with its plan and the link it came from, found by
 // a guardian's address or the family's name, and filtered by link and by plan
-// or by the closed beta's waiting list, a page at a time. The filters live in the page's address, so a reload or
+// (the closed beta's waiting list is one), a page at a time. The filters live in the page's address, so a reload or
 // Back keeps them; each value read from it is checked as the console checks
 // it, and one that is no good is left out.
 
@@ -12,9 +12,8 @@ import { PLANS, betaText, day, hoursText, planText } from "./labels.js";
 const PAGE = 100;
 const MAX_SEARCH = 100;
 const SOURCE = /^[a-z][a-z0-9-]{0,23}$/;
-// Not a plan: the families waiting to be let into the closed beta.
+// The families waiting to be let into the closed beta, counted apart.
 const WAITLIST = "waitlist";
-const goodStatus = (status) => status === WAITLIST || Object.hasOwn(PLANS, status);
 
 let next = null;
 let shown = 0;
@@ -35,7 +34,7 @@ function fromAddress() {
   return {
     q: goodSearch(q) ? q : "",
     source: SOURCE.test(source) ? source : "",
-    status: goodStatus(status) ? status : "",
+    status: Object.hasOwn(PLANS, status) ? status : "",
   };
 }
 

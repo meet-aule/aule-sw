@@ -69,10 +69,11 @@ Worker; their scripts ask the API. Any
 other path is `404 {"error":"not_found"}`, and a known path asked with another
 method `405` (`OPTIONS` too, with no CORS headers). An `{id}` must be a family's
 UUID, `days` a whole number from 1 to 366, and a note is trimmed and cut to 500
-characters. A plan's id is 2 to 32 lowercase letters, digits or hyphens starting
-with a letter, its name 1 to 60 characters on one line, its price whole cents
-from 0 to 1,000,000 in a three-letter currency, its minutes a month 1 to 44,640
-or null, its sessions a week 1 to 99 or null, and its position 0 to 999. A query value is checked as the platform checks it and written
+characters. A plan is checked as the platform checks it: its id a lowercase
+letter and up to 31 more lowercase letters, digits, `-` or `_`, its name 1 to 60
+characters on one line, its price whole cents from 0 to 1,000,000 in `PEN`, its
+minutes a month 1 to 43,200 or null, its sessions a week 1 to 168 or null, and
+its position 0 to 1,000. A query value is checked as the platform checks it and written
 again; an empty one is left out, a bad one is `400`, and no other query or field
 reaches the platform. The platform's
 refusals come back in the console's words, never in the platform's: 400, 404,

@@ -9,7 +9,6 @@ import { test } from "node:test";
 import {
   ENDINGS,
   HEARINGS,
-  LIMITS,
   NONE,
   NOTICES,
   PLANS,
@@ -105,7 +104,8 @@ test("a plan in one line, as the panel has always said it", () => {
   assert.equal(planText({ plan: "team", ends_at: null, left: null, allowed: null }), "Equipo");
   assert.equal(planText({ plan: "free", ends_at: null, left: null, allowed: null }), "Gratis ilimitado");
   assert.equal(planText(undefined), "");
-  assert.deepEqual(Object.keys(PLANS), ["trial", "paid", "granted", "none", "team", "free"]);
+  assert.equal(planText({ plan: "waitlist", ends_at: null, left: 0, allowed: 0 }), "En espera de la beta");
+  assert.deepEqual(Object.keys(PLANS), ["trial", "paid", "granted", "none", "team", "free", "waitlist"]);
 });
 
 test("the trial's dates, and every plan's days and who gave it", () => {
@@ -180,18 +180,19 @@ test("an order's document type is named with SUNAT's code, and an order from bef
   assert.equal(documentType(undefined), NONE);
 });
 
-test("a plan of the beta is named after its kind, and why no session can start is said after it", () => {
+test("a plan of the beta is named after its kind, only when the family has it", () => {
   const standing = { plan: "paid", ends_at: "2026-12-23T15:00:00Z", left: 0, allowed: 3 };
   assert.equal(planText({ ...standing, tier: { id: "basico", name: "Básico" } }), "Pagado · Básico hasta 23 dic. · quedan 0 de 3");
-  assert.equal(planText({ ...standing, tier: "basico", limit: "month_hours_used" }), "Pagado · basico hasta 23 dic. · quedan 0 de 3 · ya usó las horas del mes");
-  assert.equal(planText({ plan: "none", ends_at: null, left: 0, allowed: 0, limit: "beta_pending" }), "Sin plan · espera entrar a la beta");
+  assert.equal(planText({ ...standing, plan: "granted", tier: "basico" }), "Regalado · basico hasta 23 dic. · quedan 0 de 3");
+  // Without a plan, the platform's tier is the one the family would buy: not said as its own.
+  assert.equal(planText({ plan: "trial", ends_at: null, left: 1, allowed: 1, tier: { id: "paid", name: "Mensual" } }), "Prueba · quedan 1 de 1");
+  // No cap on sessions: nothing said of them.
+  assert.equal(planText({ plan: "granted", ends_at: null, left: null, allowed: null, tier: { id: "libre", name: "Libre" } }), "Regalado · Libre");
   for (const none of [undefined, null, {}, { name: "" }, 7]) assert.equal(tierName({ tier: none }), "", JSON.stringify(none));
   assert.equal(tierName({ tier: { id: "plus" } }), "plus");
-  assert.equal(label(LIMITS, "beta_pending"), "espera entrar a la beta");
-  assert.equal(label(LIMITS, "another"), "another");
 });
 
-test("the month's hours, used of allowed, from minutes", () => {
+test("the hours of the last 30 days, used of allowed, from minutes", () => {
   assert.equal(hours(150), "2.5 h");
   assert.equal(hours(600), "10 h");
   assert.equal(hours(null), NONE);
@@ -228,6 +229,10 @@ test("a plan's form is read into cents and minutes, with blank as no cap", () =>
   assert.equal(readTier({ ...FORM, hours: " " }).tier.minutes_per_month, null);
   assert.equal(readTier({ ...FORM, price: "0" }).tier.price_cents, 0);
   assert.equal(readTier({ ...FORM, price: "1.15" }).tier.price_cents, 115);
+  // The platform's bounds are the console's: one letter, «_», 720 hours, 168 sessions, position 1000.
+  const widest = readTier({ ...FORM, id: "b", hours: "720", sessions: "168", position: "1000" }).tier;
+  assert.deepEqual([widest.id, widest.minutes_per_month, widest.sessions_per_week, widest.position], ["b", 43_200, 168, 1000]);
+  assert.equal(readTier({ ...FORM, id: "dos_horas" }).tier.id, "dos_horas");
 });
 
 test("a plan's form says the first field that is wrong, in the form's order", () => {
@@ -236,7 +241,9 @@ test("a plan's form says the first field that is wrong, in the form's order", ()
     [{ name: "a".repeat(61) }, "name"],
     [{ name: "a\tb" }, "name"],
     [{ id: "Basico" }, "id"],
-    [{ id: "b" }, "id"],
+    [{ id: "b x" }, "id"],
+    [{ id: "_basico" }, "id"],
+    [{ id: "a".repeat(33) }, "id"],
     [{ id: "1basico" }, "id"],
     [{ price: "" }, "price"],
     [{ price: "49.999" }, "price"],
@@ -244,14 +251,14 @@ test("a plan's form says the first field that is wrong, in the form's order", ()
     [{ price: "S/ 49" }, "price"],
     [{ price: "10001" }, "price"],
     [{ hours: "0" }, "hours"],
-    [{ hours: "745" }, "hours"],
+    [{ hours: "721" }, "hours"],
     [{ hours: "diez" }, "hours"],
     [{ sessions: "0" }, "sessions"],
-    [{ sessions: "100" }, "sessions"],
+    [{ sessions: "169" }, "sessions"],
     [{ sessions: "2.5" }, "sessions"],
     [{ position: "" }, "position"],
     [{ position: "-1" }, "position"],
-    [{ position: "1000" }, "position"],
+    [{ position: "1001" }, "position"],
     [{ name: "", id: "B", price: "x" }, "name"],
   ]) {
     const read = readTier({ ...FORM, ...wrong });

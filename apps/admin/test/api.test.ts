@@ -253,7 +253,7 @@ test("a grant may name one of the beta's plans, by an id the console checks", as
   assert.deepEqual(await answer(await post(grant, { days: 30, tier_id: "basico" })), [201, { plan: "granted" }]);
   // No plan named, an empty one or null: the grant the platform has always made.
   for (const tier_id of ["", null]) assert.deepEqual(await answer(await post(grant, { days: 7, tier_id })), [201, { plan: "granted" }]);
-  for (const tier_id of ["Basico", "b", "basico/x", "../tiers", 7, true, ["basico"], "a".repeat(33)]) {
+  for (const tier_id of ["Basico", "_b", "basico/x", "../tiers", 7, true, ["basico"], "a".repeat(33)]) {
     assert.deepEqual(await answer(await post(grant, { days: 30, tier_id })), [400, { error: "bad_request" }], JSON.stringify(tier_id));
   }
   const target = `/v1/admin/families/${FAMILY}/grant`;
@@ -288,16 +288,20 @@ test("a plan of the beta is saved by its id with the fields the platform takes, 
   assert.deepEqual(await answer(await post("/api/tiers/basico/save", { ...TIER, id: "otro", extra: 1 })), [200, sent]);
   // No cap on hours or sessions is null, and a plan turned off is still saved.
   const open = { ...TIER, minutes_per_month: null, sessions_per_week: null, active: false, price_cents: 0 };
-  assert.deepEqual((await post("/api/tiers/libre-1/save", open)).status, 200);
+  assert.deepEqual((await post("/api/tiers/libre_1/save", open)).status, 200);
+  // The platform's widest: a one-letter id, 30 days of minutes, a session an hour, position 1000.
+  const widest = { ...TIER, minutes_per_month: 43_200, sessions_per_week: 168, position: 1000, price_cents: 1_000_000 };
+  assert.deepEqual((await post("/api/tiers/b/save", widest)).status, 200);
   assert.deepEqual(heardSince(from), [
     ["PUT", "/v1/admin/tiers/basico", `Bearer ${token}`, sent],
-    ["PUT", "/v1/admin/tiers/libre-1", `Bearer ${token}`, { id: "libre-1", ...open, name: "Básico" }],
+    ["PUT", "/v1/admin/tiers/libre_1", `Bearer ${token}`, { id: "libre_1", ...open, name: "Básico" }],
+    ["PUT", "/v1/admin/tiers/b", `Bearer ${token}`, { id: "b", ...widest, name: "Básico" }],
   ]);
 });
 
 test("a plan with a field that is none, or an id that is no plan's, never reaches the platform", async () => {
   const from = platform.heard.length;
-  for (const id of ["Basico", "b", "a%2Fb", "basico%0A", "a".repeat(33)]) {
+  for (const id of ["Basico", "_b", "1b", "a%2Fb", "basico%0A", "a".repeat(33)]) {
     assert.deepEqual(await answer(await post(`/api/tiers/${id}/save`, TIER)), [400, { error: "bad_request" }], id);
   }
   for (const wrong of [
@@ -312,16 +316,17 @@ test("a plan with a field that is none, or an id that is no plan's, never reache
     { price_cents: 1_000_001 },
     { currency: "pen" },
     { currency: "SOLES" },
+    { currency: "USD" },
     { minutes_per_month: 0 },
     { minutes_per_month: 10.5 },
-    { minutes_per_month: 744 * 60 + 1 },
+    { minutes_per_month: 43_201 },
     { minutes_per_month: undefined },
     { sessions_per_week: 0 },
-    { sessions_per_week: 100 },
+    { sessions_per_week: 169 },
     { active: "true" },
     { active: undefined },
     { position: -1 },
-    { position: 1000 },
+    { position: 1001 },
     { position: null },
   ]) {
     assert.deepEqual(await answer(await post("/api/tiers/basico/save", { ...TIER, ...wrong })), [400, { error: "bad_request" }], JSON.stringify(wrong));

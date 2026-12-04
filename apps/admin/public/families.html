@@ -46,7 +46,7 @@
             <option value="none">Sin plan</option>
             <option value="team">Equipo</option>
             <option value="free">Gratis ilimitado</option>
-            <option value="waitlist">Lista de espera de la beta</option>
+            <option value="waitlist">En espera de la beta</option>
           </select>
           <button type="submit" id="search">Buscar</button>
         </form>
@@ -55,7 +55,7 @@
           <table>
             <thead>
               <tr>
-                <th>Familia</th><th>Enlace</th><th>Correos</th><th>Alumnos</th><th>Plan</th><th>Beta</th><th>Horas del mes</th>
+                <th>Familia</th><th>Enlace</th><th>Correos</th><th>Alumnos</th><th>Plan</th><th>Beta</th><th>Horas (30 días)</th>
                 <th>7 días</th><th>30 días</th>
                 <th>Minutos (30 días)</th><th>Última sesión</th><th></th>
               </tr>
@@ -84,7 +84,10 @@
             <label for="grant-note">Por qué (opcional)</label>
             <input id="grant-note" name="note" type="text" maxlength="500" autocomplete="off" placeholder="Pagó con Yape o Plin, beca, equipo…" />
           </div>
-          <p class="lead">En las cifras del piloto, un plan activado después de la prueba cuenta como pagado, aunque sea un regalo.</p>
+          <p class="lead">
+            Regalar un plan también acepta a la familia en la beta. En las cifras del piloto, un plan activado después
+            de la prueba cuenta como pagado, aunque sea un regalo.
+          </p>
           <p id="grant-error" class="message" role="alert" hidden></p>
           <p class="actions">
             <button type="submit" id="grant-save" value="grant">Regalar plan</button>
