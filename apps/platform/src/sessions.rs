@@ -356,6 +356,8 @@ pub async fn open_session(
         "platform_token": agent_token,
         "progressive_board": progressive_board,
         "primary_pace": primary_pace,
+        // Every session's own length, primary or not: the agent ends it then.
+        "limit_minutes": limit_minutes,
         "tutor_name": tutor["name"],
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],

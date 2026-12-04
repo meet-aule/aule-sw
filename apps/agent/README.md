@@ -123,7 +123,11 @@ unused.
 
 Each call to the model is laid out for that cache just before it is sent (`providers.layout`, around the plugin's own client). The cache is a prefix match over tools, system prompt and messages, in that order, so the system prompt is two marked blocks, the rules (the same for every session of their kind) and the student's part (what is known of them, the plan and the tone, the same all session but for a late plan), and the history, which only grows, is marked where the newest turn ends and where the previous request ended. What changes between turns, the supervisor's guidance and the engine's rules for talk, is read for each request and sent last with the output-language rule after it, unmarked and not kept: at the end of the system prompt, or after the history with `AULE_NOTES_AFTER_HISTORY`. Either way the language rule is the last instruction of every request ([PROMPTS.md](PROMPTS.md)). The tutor still holds the whole prompt as its instructions, updated on every change; a reply is asked with them as they are when it is asked, so a turn whose rules the engine has just changed is answered within them. `tool_choice` is the same on every call, since a change of it drops the cached history.
 
-## When a primary session ends
+## When a session ends
+
+The platform sets every session's length when it opens the room, and sends it in the dispatch as `limit_minutes`: the deployment's length, a primary pupil's plan with its extra minutes, or less when that is all a family has left. The agent ends a session it was dispatched by the platform at that limit, or at its own `AULE_SESSION_MAX_MINUTES` ceiling when that is shorter, and says beforehand that the end is near: five minutes before, or two in a session shorter than ten minutes. A dispatch without a whole number of minutes from 1 to 120 gets the ceiling, and the log says `the platform's session limit is not used`, as a warning, with why (`missing` or `malformed`) and the minutes used instead; never what the dispatch said.
+
+### Primary pupils
 
 For pupils in grades P1–P6, the team sets the planned minutes and optional extra minutes in the admin panel. The platform sends the two deadlines when it opens the room. These settings apply to new sessions. The agent respects its own `AULE_SESSION_MAX_MINUTES` ceiling as well.
 
@@ -259,7 +263,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `AULE_TTS_VOICE` | Optional voice id |
 | `AULE_LLM_MODEL` | Default `claude-haiku-5-5`, as in production, with thinking disabled for tutor replies. `claude-sonnet-5-5` is also set up to speak, thinking only between tool calls. |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
-| `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |
+| `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). A session the platform opened ends at its own `limit_minutes` when that is shorter ([When a session ends](#when-a-session-ends)). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |
 | `AULE_AGENT_NAME` | Default `aule-tutor` |
 | `AULE_PLATFORM_URL` | Optional. Where the [platform](../platform/README.md) is; without it the tutor has no memory of the student |
 | `AULE_EARLY_REPLY` | `1` asks the model for a turn's reply while the input gates still judge the turn, so the two waits overlap. Default: the model is asked once both gates let the turn through, as before. Not to be turned on before the maintainer changes AGENTS.md: see [Who it talks to](#who-it-talks-to) |
