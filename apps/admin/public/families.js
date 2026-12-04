@@ -1,16 +1,20 @@
 // «Familias»: every family with its plan and the link it came from, found by
-// a guardian's address or the family's name, and filtered by link and by plan,
-// a page at a time. The filters live in the page's address, so a reload or
+// a guardian's address or the family's name, and filtered by link and by plan
+// or by the closed beta's waiting list, a page at a time. The filters live in the page's address, so a reload or
 // Back keeps them; each value read from it is checked as the console checks
 // it, and one that is no good is left out.
 
-import { $, cell, familyLink, get, planButtons, say, signOutButton } from "./common.js";
-import { PLANS, day, planText } from "./labels.js";
+import { $, cell, familyLink, get, say, signOutButton } from "./common.js";
+import { familyButtons } from "./grant.js";
+import { PLANS, betaText, day, hoursText, planText } from "./labels.js";
 
 // As many as the console lets a page ask for.
 const PAGE = 100;
 const MAX_SEARCH = 100;
 const SOURCE = /^[a-z][a-z0-9-]{0,23}$/;
+// Not a plan: the families waiting to be let into the closed beta.
+const WAITLIST = "waitlist";
+const goodStatus = (status) => status === WAITLIST || Object.hasOwn(PLANS, status);
 
 let next = null;
 let shown = 0;
@@ -31,7 +35,7 @@ function fromAddress() {
   return {
     q: goodSearch(q) ? q : "",
     source: SOURCE.test(source) ? source : "",
-    status: Object.hasOwn(PLANS, status) ? status : "",
+    status: goodStatus(status) ? status : "",
   };
 }
 
@@ -67,25 +71,33 @@ function row(family) {
   const name = document.createElement("td");
   name.append(familyLink(family.id, family.name));
   const plan = cell(planText(family.standing));
-  // After «Regalar plan» or «Quitar», this row alone shows the family's plan
-  // as it is now: the other rows, the pages already loaded and the filters
-  // stay as they were.
+  const beta = cell(betaText(family));
+  const hours = cell(hoursText(family.standing));
+  // After «Regalar plan», «Quitar» or a change in the beta, this row alone
+  // shows the family as it is now: the other rows, the pages already loaded
+  // and the filters stay as they were.
   const replan = async () => {
     try {
       const now = await get(`/api/families/${encodeURIComponent(family.id)}`);
-      plan.textContent = planText(now.standing);
-      actions.replaceChildren(...planButtons(family, now.standing, replan).childNodes);
+      const shown = { ...family, standing: now.standing };
+      if (Object.hasOwn(now, "beta_accepted_at")) shown.beta_accepted_at = now.beta_accepted_at;
+      plan.textContent = planText(shown.standing);
+      beta.textContent = betaText(shown);
+      hours.textContent = hoursText(shown.standing);
+      actions.replaceChildren(...familyButtons(shown, replan).childNodes);
     } catch (error) {
       if (error.message !== "signed_out") say("No se pudo mostrar el plan nuevo de la familia. Recarga la página.");
     }
   };
-  const actions = planButtons(family, family.standing, replan);
+  const actions = familyButtons(family, replan);
   line.append(
     name,
     cell(family.source ?? "", "code"),
     cell(family.emails),
     cell(family.children),
     plan,
+    beta,
+    hours,
     cell(family.sessions_7d),
     cell(family.sessions_30d),
     cell(family.minutes_30d),
@@ -95,14 +107,15 @@ function row(family) {
   return line;
 }
 
-function countText(total) {
+function countText(total, status) {
   if (Number.isInteger(total)) {
     const found = total === 1 ? "1 familia" : `${total} familias`;
     return shown < total ? `${found} · se muestran ${shown}` : found;
   }
   // With a plan asked for, the platform looks at the families a page at a time.
   const listed = shown === 1 ? "1 familia" : `${shown} familias`;
-  return next ? `${listed} con ese plan hasta ahora` : `${listed} con ese plan`;
+  const which = status === WAITLIST ? "en la lista de espera" : "con ese plan";
+  return next ? `${listed} ${which} hasta ahora` : `${listed} ${which}`;
 }
 
 /** The first page for the filters chosen, or the next one with `more`. */
@@ -123,7 +136,7 @@ async function load(more = false) {
     shown = (more ? shown : 0) + families.length;
     next = typeof answer.next === "string" ? answer.next : null;
     showSources(answer.sources, values.source);
-    $("count").textContent = countText(answer.total);
+    $("count").textContent = countText(answer.total, values.status);
     // A search by plan can come back short and still have more to look at.
     $("more").textContent = values.status && families.length < PAGE ? "Seguir buscando" : "Más familias";
     $("more").hidden = next === null;

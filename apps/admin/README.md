@@ -3,7 +3,8 @@
 The team's console at https://admin.meetaule.com: how Aule is used and what it
 costs, the pilot's numbers, every family with its plan and the link it came
 from, found by address or name and filtered by link and plan, a page per family
-with its sessions, a plan granted for free, and who is in a session now, with
+with its sessions, a plan granted for free, the closed beta's plans and its
+waiting list, and who is in a session now, with
 one line that says whether a deploy can go. It is its own app, apart from the children's
 [playground](../playground/README.md), with its own sign-in, and each team
 member's passkeys for it. A child's conversation, text or audio, appears
@@ -31,9 +32,10 @@ Design notes, measurements and history that are not needed to build, run, test o
 | GET, HEAD | `/live` | nothing | «En vivo»: who is in a session now, and whether a deploy can go |
 | GET, HEAD | `/families` | nothing | «Familias»: the families, with search and filters |
 | GET, HEAD | `/family?id=<uuid>` | nothing | One family's page |
+| GET, HEAD | `/plans` | nothing | «Planes»: the closed beta's plans, to make and change |
 | GET, HEAD | `/passkeys` | nothing | «Passkeys»: the team member's own, to create and delete |
 | GET, HEAD | `/signin` | nothing | The sign-in page |
-| GET, HEAD | `/style.css`, `/admin.js`, `/tutoring.js`, `/live.js`, `/families.js`, `/family.js`, `/passkeys.js`, `/credential.js`, `/common.js`, `/labels.js`, `/pilot.js`, `/signin.js`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's) |
+| GET, HEAD | `/style.css`, `/admin.js`, `/tutoring.js`, `/live.js`, `/families.js`, `/family.js`, `/plans.js`, `/grant.js`, `/passkeys.js`, `/credential.js`, `/common.js`, `/labels.js`, `/pilot.js`, `/signin.js`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's) |
 | GET, HEAD | `/healthz` | nothing | `{"ok":true,"version":"0.0.1","commit":"abc123456789"}` |
 | GET, HEAD | `/robots.txt` | nothing | Disallows everything |
 | POST | `/api/signin/start` | the write rules | `{email}`: a code by mail, for a team address only. Always `202 {"sent":true}` |
@@ -46,12 +48,16 @@ Design notes, measurements and history that are not needed to build, run, test o
 | GET | `/api/build` | a session | `{admin: {version, commit}, platform: {version, commit}}` |
 | GET | `/api/metrics/daily` | a session | The platform's `GET /v1/metrics/daily?days=14` |
 | GET | `/api/metrics/weekly` | a session | The platform's `GET /v1/metrics/weekly?weeks=12` |
-| GET | `/api/families` | a session | The platform's `GET /v1/admin/families`, with `q` (up to 100 characters, one line), `source` (a link code), `status` (`trial`, `paid`, `granted`, `none`, `team` or `free`), `before` (a cursor) and `limit` (1 to 100) |
+| GET | `/api/families` | a session | The platform's `GET /v1/admin/families`, with `q` (up to 100 characters, one line), `source` (a link code), `status` (`trial`, `paid`, `granted`, `none`, `team`, `free`, or `waitlist` for the families waiting to be let into the closed beta), `before` (a cursor) and `limit` (1 to 100) |
 | GET | `/api/families/{id}` | a session | The platform's `GET /v1/admin/families/{id}`: the family's page |
 | GET | `/api/families/{id}/sessions`, `/api/families/{id}/notices` | a session | The platform's same routes, with `before` and `limit` (1 to 50) |
 | GET | `/api/sessions/open` | a session | The platform's `GET /v1/admin/sessions/open` |
-| POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?}`: the platform's `POST /v1/admin/families/{id}/grant` |
+| POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?, tier_id?}`: the platform's `POST /v1/admin/families/{id}/grant`, with one of the beta's plans when one is named |
 | POST | `/api/families/{id}/ungrant` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/grant` |
+| POST | `/api/families/{id}/beta` | a session, the write rules | The platform's `POST /v1/admin/families/{id}/beta`: the family is let into the closed beta |
+| POST | `/api/families/{id}/unbeta` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/beta`: back to the waiting list |
+| GET | `/api/tiers` | a session | The platform's `GET /v1/admin/tiers`: the beta's plans |
+| POST | `/api/tiers/{id}/save` | a session, the write rules | `{name, price_cents, currency, minutes_per_month, sessions_per_week, active, position}`: the platform's `PUT /v1/admin/tiers/{id}`, made or changed. A plan is turned off (`active: false`), never deleted. Null minutes or sessions is no cap |
 | POST | `/api/families/{id}/hearing` | a session, the write rules | `{hearing}`: a provider's name is the platform's `PUT /v1/admin/families/{id}/hearing`, and `null` its `DELETE`. `200` with the family's hearing as its page has it |
 | GET | `/api/passkeys` | a session | The platform's `GET /v1/admin/passkeys`: the member's own, by name and dates |
 | POST | `/api/passkeys/options` | a session, the write rules | The platform's `POST /v1/admin/passkeys/options`: `200 {publicKey}` for the browser, and the ceremony in its own cookie. `409 {"error":"sign_in_again"}` when the sign-in is more than 15 minutes old; the session stays |
@@ -63,7 +69,10 @@ Worker; their scripts ask the API. Any
 other path is `404 {"error":"not_found"}`, and a known path asked with another
 method `405` (`OPTIONS` too, with no CORS headers). An `{id}` must be a family's
 UUID, `days` a whole number from 1 to 366, and a note is trimmed and cut to 500
-characters. A query value is checked as the platform checks it and written
+characters. A plan's id is 2 to 32 lowercase letters, digits or hyphens starting
+with a letter, its name 1 to 60 characters on one line, its price whole cents
+from 0 to 1,000,000 in a three-letter currency, its minutes a month 1 to 44,640
+or null, its sessions a week 1 to 99 or null, and its position 0 to 999. A query value is checked as the platform checks it and written
 again; an empty one is left out, a bad one is `400`, and no other query or field
 reaches the platform. The platform's
 refusals come back in the console's words, never in the platform's: 400, 404,
@@ -272,10 +281,13 @@ hand (`test/credential.test.mjs`). The pages' scripts also run in a
 fake document (`test/dom.mjs`) that cannot read HTML from a string: «En vivo»'s
 line, its table, what it draws as text, and how it asks again
 (`test/live.test.mjs`); «Familias»'s filters from the address, its rows and
-links, its pages and its grants (`test/families.test.mjs`); and a family's page,
-its id checked, every section drawn as text, its lists a page at a time, and its
-speech recognition provider chosen, saved, refused and left alone
-(`test/family.test.mjs`); and «Passkeys», with a stand-in for the browser's
+links, its pages, its grants in their dialog with a plan of the beta, the
+waiting list and the beta's buttons (`test/families.test.mjs`); a family's page,
+its id checked, every section drawn as text, its lists a page at a time, its
+place in the beta and its month's hours, and its speech recognition provider
+chosen, saved, refused and left alone (`test/family.test.mjs`); «Planes», its
+list as text, a plan made and changed in cents and minutes, and each mistake
+said by its field (`test/plans.test.mjs`); and «Passkeys», with a stand-in for the browser's
 WebAuthn: its list as text, «Crear passkey» from the name to the passkey sent
 back, what each failure says, a browser that cannot, and «Borrar»
 (`test/passkeys.test.mjs`); and the sign-in page's «Entrar con passkey»

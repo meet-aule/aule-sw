@@ -16,6 +16,8 @@ class Text {
   }
 }
 
+let focused = null;
+
 const refused = () => {
   throw new Error("a page may not make HTML from a string");
 };
@@ -31,6 +33,8 @@ export class Element {
     this.className = attributes.match(/\sclass="([^"]*)"/)?.[1] ?? "";
     this.value = "";
     this.href = "";
+    this.open = false;
+    this.focused = false;
   }
   get textContent() {
     return this.childNodes.map((node) => node.textContent).join("");
@@ -58,11 +62,25 @@ export class Element {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(listener);
   }
-  /** What the browser does when the person acts: the listeners run, and their promises are returned. */
-  fire(type) {
-    return Promise.all((this.listeners.get(type) ?? []).map((listener) => listener({ type, target: this, preventDefault() {} })));
+  /** What the browser does when the person acts: the listeners run, and their promises are returned. `more` adds to the event, as a form's `submitter`. */
+  fire(type, more = {}) {
+    return Promise.all((this.listeners.get(type) ?? []).map((listener) => listener({ type, target: this, preventDefault() {}, ...more })));
   }
-  focus() {}
+  /** Where the page sent the focus last: only the latest element asked holds it. */
+  focus() {
+    if (focused) focused.focused = false;
+    focused = this;
+    this.focused = true;
+  }
+  /** A <dialog>: open as a modal, and closed with its close event. */
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    void this.fire("close");
+  }
   querySelectorAll() {
     return [];
   }

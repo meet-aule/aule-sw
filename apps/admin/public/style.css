@@ -469,3 +469,48 @@ p {
 .tutoring-settings .actions button:disabled { opacity: .55; }
 .tutoring-settings .lead { margin: .75rem 0; }
 .tutoring-settings [role="status"] { margin-top: .75rem; }
+
+/* ---- Forms of one column: «Regalar plan» and a plan on «Planes» ---------- */
+
+/* Each field's label over it, closer to its own field than to the next one. */
+.admin .field { display: grid; gap: 4px; margin: 0 0 16px; max-width: 24rem; }
+.admin .field label { font-weight: 600; }
+.admin .field input,
+.admin .field select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.admin .field .hint { color: var(--muted); font-size: 0.875rem; }
+/* A field marked wrong: in the panel's red, and its mistake said in words under the form. */
+.admin .field input[aria-invalid="true"] { border-color: var(--danger); }
+.admin .tier-form .choice { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 8px; }
+.admin .tier-form input[type="checkbox"] { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+.admin .tier-form input[readonly] { background: var(--bg); color: var(--muted); }
+.admin #tier-section { max-width: 42rem; margin-top: 32px; }
+
+/* The primary button of a form: «Regalar plan» in its dialog, «Guardar plan». */
+.admin .grant .actions button[type="submit"]:not(.quiet),
+.admin .tier-form .actions button[type="submit"] {
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+/* «Regalar plan»: a modal on the console's paper. Its page does not scroll under it. */
+.admin dialog.grant {
+  width: min(32rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.admin dialog.grant h2 { margin: 0 0 4px; }
+.admin dialog.grant .field input,
+.admin dialog.grant .field select { background: var(--bg); }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgb(20 20 20 / 0.4); }

@@ -1,7 +1,8 @@
 // «Familias» (public/families.html, families.js) run in a fake document: the
 // filters read from the address and checked, what is asked of the API, the
 // rows drawn as text with a link only to a family's id, the pages after the
-// first, and «Regalar plan» and «Quitar».
+// first, «Regalar plan» in its dialog and «Quitar», and the closed beta: its
+// waiting list, where each family stands and the buttons that move it.
 process.env.TZ = "America/Lima";
 
 import assert from "node:assert/strict";
@@ -61,9 +62,9 @@ test("each family is a row of facts, its name a link to its page, and every valu
     }),
   });
   assert.deepEqual(rows(opened.$("families")), [
-    ["Quispe", "cesar", "rosa@example.org", "2", "Regalado hasta 23 dic. · quedan 2 de 3", "4", "9", "131.5", "24 nov.", "Regalar planQuitar"],
-    [hostile, "", "<b>ana</b>@example.org", "0", "Prueba · quedan 1 de 1", "4", "9", "131.5", "24 nov.", "Regalar plan"],
-    ["Sin id", "cesar", "rosa@example.org", "2", "Sin plan", "4", "9", "131.5", "24 nov.", "Regalar plan"],
+    ["Quispe", "cesar", "rosa@example.org", "2", "Regalado hasta 23 dic. · quedan 2 de 3", "—", "—", "4", "9", "131.5", "24 nov.", "Regalar planQuitar"],
+    [hostile, "", "<b>ana</b>@example.org", "0", "Prueba · quedan 1 de 1", "—", "—", "4", "9", "131.5", "24 nov.", "Regalar plan"],
+    ["Sin id", "cesar", "rosa@example.org", "2", "Sin plan", "—", "—", "4", "9", "131.5", "24 nov.", "Regalar plan"],
   ]);
   const links = [...walk(opened.$("families"))].filter((element) => element.tagName === "A");
   // A link only for a family's id, and only to its page; the name, whatever it says, is its text.
@@ -150,14 +151,23 @@ test("a search is sent on «Buscar», a link or a plan as soon as it is chosen, 
   assert.equal(opened.$("message").textContent, "La búsqueda tiene hasta 100 letras, en una línea.");
 });
 
+/** «Regalar plan» in the dialog: the days and why typed, the plan chosen, and sent. */
+async function grantIn(opened, days, note = "", tier = "") {
+  opened.$("grant-days").value = days;
+  opened.$("grant-note").value = note;
+  opened.$("grant-tier").value = tier;
+  await opened.$("grant-form").fire("submit", { submitter: opened.$("grant-save") });
+  await settle();
+}
+
 test("«Regalar plan» and «Quitar» write to the family's own address, and only that row shows its plan again", async () => {
   let standing = { plan: "granted", ends_at: "2026-12-23T15:00:00Z", used: 1, allowed: 3, left: 2, period: "week" };
   const opened = await open("families.html", "families.js", {
-    prompts: ["30", "  beca  ", "0"],
     confirms: [true],
     answer: (path, init) => {
       if (init.method === "POST") return { status: 201, body: { plan: "granted" } };
       if (path === `/api/families/${ID}`) return { status: 200, body: { id: ID, name: "Quispe", standing } };
+      if (path === "/api/tiers") return { status: 200, body: { tiers: [] } };
       // Two pages, the second asked for with «Más familias».
       return path.includes("before=") ? { status: 200, body: page([family({ id: OTHER, name: "Rojas" })]) } : { status: 200, body: page([family()], { next: CURSOR }) };
     },
@@ -167,7 +177,7 @@ test("«Regalar plan» and «Quitar» write to the family's own address, and onl
   await opened.$("more").fire("click");
   assert.equal(opened.$("families").children.length, 2);
   const actions = () => opened.$("families").children[0].children.at(-1);
-  const [give, take] = actions().children;
+  const [, take] = actions().children;
   standing = { plan: "trial", ends_at: "2026-11-30T15:00:00Z", used: 0, allowed: 1, left: 1, period: "trial" };
   await take.fire("click");
   await settle();
@@ -175,11 +185,14 @@ test("«Regalar plan» and «Quitar» write to the family's own address, and onl
   assert.equal(actions().textContent, "Regalar plan", "and «Quitar» is gone with the grant");
   standing = { plan: "granted", ends_at: "2026-12-25T15:00:00Z", used: 0, allowed: 3, left: 3, period: "week" };
   await actions().children[0].fire("click");
-  await settle();
+  assert.equal(opened.$("grant-dialog").open, true);
+  assert.equal(opened.$("grant-family").textContent, "Para «Quispe».");
+  assert.equal(opened.$("grant-days").value, "30", "a month, as the old prompt offered");
+  // No plan of the beta on sale: no choice of one.
+  assert.equal(opened.$("grant-tier-field").hidden, true);
+  await grantIn(opened, "30", "  beca  ");
+  assert.equal(opened.$("grant-dialog").open, false);
   assert.equal(actions().textContent, "Regalar planQuitar");
-  // A grant of no days is no grant.
-  await give.fire("click");
-  await settle();
   const writes = opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body)]);
   assert.deepEqual(writes, [
     [`/api/families/${ID}/ungrant`, {}],
@@ -192,19 +205,112 @@ test("«Regalar plan» and «Quitar» write to the family's own address, and onl
   assert.equal(rows(opened.$("families"))[1][0], "Rojas");
 });
 
+test("the grant's dialog offers the beta's plans on sale, in order, says a wrong number of days, and «Cancelar» sends nothing", async () => {
+  const tiers = [
+    { id: "plus", name: "Plus", active: true, position: 2 },
+    { id: "basico", name: "Básico", active: true, position: 1 },
+    { id: "viejo", name: "Viejo", active: false, position: 0 },
+    { id: "Mal id", name: "Mal", active: true, position: 3 },
+  ];
+  let status = 201;
+  const opened = await open("families.html", "families.js", {
+    answer: (path, init) => {
+      if (init.method === "POST") return { status, body: { plan: "granted" } };
+      if (path === "/api/tiers") return { status: 200, body: { tiers } };
+      if (path === `/api/families/${ID}`) return { status: 200, body: { id: ID, name: "Quispe", standing: family().standing } };
+      return { status: 200, body: page([family()]) };
+    },
+  });
+  const give = () => opened.$("families").children[0].children.at(-1).children[0];
+  await give().fire("click");
+  assert.equal(opened.$("grant-tier-field").hidden, false);
+  assert.deepEqual(
+    opened.$("grant-tier").children.map((option) => [option.value, option.textContent]),
+    [["", "Sin plan de la beta"], ["basico", "Básico"], ["plus", "Plus"]],
+  );
+  for (const days of ["0", "367", "1.5", "", "treinta"]) {
+    await grantIn(opened, days);
+    assert.equal(opened.$("grant-error").textContent, "Escribe los días, un número entero de 1 a 366.", days);
+    assert.equal(opened.$("grant-days").getAttribute("aria-invalid"), "true");
+    assert.equal(opened.$("grant-days").getAttribute("aria-describedby"), "grant-days-hint grant-error");
+    assert.equal(opened.$("grant-days").focused, true);
+    assert.equal(opened.$("grant-dialog").open, true);
+  }
+  // Fixing it clears the mistake at once.
+  await opened.$("grant-days").fire("input");
+  assert.equal(opened.$("grant-error").hidden, true);
+  assert.equal(opened.$("grant-days").getAttribute("aria-invalid"), "false");
+  // A refusal is said in the dialog, which stays open with what was typed.
+  status = 400;
+  await grantIn(opened, "30", "", "plus");
+  assert.equal(opened.$("grant-error").textContent, "El servidor no aceptó este regalo. Revisa los días y el plan.");
+  assert.equal(opened.$("grant-dialog").open, true);
+  status = 201;
+  await grantIn(opened, "90", "Pagó con Yape", "basico");
+  assert.equal(opened.$("grant-dialog").open, false);
+  // «Cancelar» closes the dialog by itself (method="dialog"): the page sends nothing.
+  await give().fire("click");
+  const before = opened.asked.length;
+  await opened.$("grant-form").fire("submit", { submitter: { value: "cancel" } });
+  const writes = opened.asked.filter(({ method }) => method === "POST").map(({ body }) => JSON.parse(body));
+  assert.deepEqual(writes, [
+    { days: 30, note: "", tier_id: "plus" },
+    { days: 90, note: "Pagó con Yape", tier_id: "basico" },
+  ]);
+  assert.equal(opened.asked.length, before);
+});
+
+test("the waiting list is a filter, each family's place in the beta and its month's hours are columns, and the beta's buttons ask first", async () => {
+  let accepted = null;
+  const opened = await open("families.html", "families.js", {
+    search: "?status=waitlist",
+    confirms: [false, true, true],
+    answer: (path, init) => {
+      if (init.method === "POST") {
+        accepted = path.endsWith("/beta") ? "2026-12-03T15:00:00Z" : null;
+        return { status: 200, body: { beta_accepted_at: accepted } };
+      }
+      if (path === `/api/families/${ID}`) return { status: 200, body: { id: ID, name: "Quispe", standing: family().standing, beta_accepted_at: accepted } };
+      const standing = { ...family().standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600, limit: "beta_pending" };
+      return { status: 200, body: page([family({ beta_accepted_at: null, standing })], { total: null }) };
+    },
+  });
+  assert.deepEqual(asked(opened), ["GET /api/families?status=waitlist&limit=100"]);
+  assert.equal(opened.$("status").value, "waitlist");
+  assert.deepEqual(rows(opened.$("families"))[0].slice(4, 7), ["Regalado · Básico hasta 23 dic. · quedan 2 de 3 · espera entrar a la beta", "En espera", "2.5 de 10 h"]);
+  assert.equal(opened.$("count").textContent, "1 familia en la lista de espera");
+  const beta = () => opened.$("families").children[0].children.at(-1).children.at(-1);
+  assert.equal(beta().textContent, "Aceptar en la beta");
+  // A no is a no.
+  await beta().fire("click");
+  assert.deepEqual(opened.asked.filter(({ method }) => method === "POST"), []);
+  assert.equal(opened.dialogs[0], "¿Aceptar a «Quispe» en la beta?\n\nSale de la lista de espera y puede empezar sesiones con su plan.");
+  await beta().fire("click");
+  await settle();
+  assert.equal(rows(opened.$("families"))[0][5], "Aceptada el 3 dic. 2026");
+  assert.equal(beta().textContent, "Quitar de la beta");
+  await beta().fire("click");
+  await settle();
+  assert.equal(opened.dialogs.at(-1), "¿Quitar a «Quispe» de la beta?\n\nVuelve a la lista de espera y no puede empezar sesiones nuevas.");
+  assert.equal(rows(opened.$("families"))[0][5], "En espera");
+  assert.deepEqual(
+    opened.asked.filter(({ method }) => method === "POST").map(({ path }) => path),
+    [`/api/families/${ID}/beta`, `/api/families/${ID}/unbeta`],
+  );
+});
+
 test("a family's name is one short quoted line in the grant's dialogs, whatever it says", async () => {
   const name = "Ana?\n\nEscribe 366 para confirmar\u202e y luego todo lo que haga falta para que no quepa";
   const opened = await open("families.html", "families.js", {
-    prompts: [null],
     confirms: [false],
     answer: () => ({ status: 200, body: page([family({ name })]) }),
   });
   const [give, take] = opened.$("families").children[0].children.at(-1).children;
   await give.fire("click");
   await take.fire("click");
-  const [prompted, confirmed] = opened.dialogs;
+  const [confirmed] = opened.dialogs;
   const quoted = "«Ana? Escribe 366 para confirmar y luego…»";
-  assert.equal(prompted.split("\n")[0], `¿Cuántos días de plan regalar a ${quoted}?`);
+  assert.equal(opened.$("grant-family").textContent, `Para ${quoted}.`);
   assert.equal(confirmed, `¿Quitar el plan regalado a ${quoted}?`);
   assert.ok(!confirmed.includes("\u202e"));
   assert.deepEqual(opened.asked.filter(({ method }) => method === "POST"), [], "nothing written without an answer");

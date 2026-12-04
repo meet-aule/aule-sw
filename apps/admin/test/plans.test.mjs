@@ -1,0 +1,149 @@
+// «Planes» (public/plans.html, plans.js) run in a fake document: the beta's
+// plans listed as text in their order, a new one and a changed one sent in
+// cents and minutes, each mistake said by its field before anything is sent,
+// and what the platform refuses.
+process.env.TZ = "America/Lima";
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { open, rows, settle } from "./dom.mjs";
+
+const TIERS = [
+  { id: "libre", name: "Libre", price_cents: 9990, currency: "PEN", minutes_per_month: null, sessions_per_week: null, active: false, position: 2 },
+  { id: "basico", name: "Básico", price_cents: 4990, currency: "PEN", minutes_per_month: 450, sessions_per_week: 3, active: true, position: 1 },
+];
+
+/** The platform as the console passes it on: the plans, and each save answered with what was sent. */
+function platform(tiers = TIERS, saved = () => 200) {
+  return (path, init) => {
+    if (path === "/api/tiers") return { status: 200, body: { tiers } };
+    const status = saved(path, init);
+    return { status, body: status === 200 ? JSON.parse(init.body) : { error: "bad_request" } };
+  };
+}
+const posts = (opened) => opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body)]);
+
+/** Types into the plan's form, field by field, as a person would. */
+function type($, values) {
+  for (const [name, value] of Object.entries(values)) {
+    if (name === "active") $("tier-active").checked = value;
+    else $(`tier-${name}`).value = value;
+  }
+}
+
+test("the plans are listed in their order, every value as text, with no cap said in words", async () => {
+  const hostile = { id: "raro", name: "<img src=x onerror=alert(1)>", price_cents: 100, currency: "PEN", minutes_per_month: 60, sessions_per_week: 1, active: true, position: 3 };
+  const opened = await open("plans.html", "plans.js", { answer: platform([...TIERS, hostile]) });
+  const table = rows(opened.$("tiers")).map((row) => row.map((text) => text.replace(/\s/g, " ")));
+  assert.deepEqual(table, [
+    ["1", "Básico", "basico", "S/ 49.90", "7.5 h", "3", "Activo", "Editar"],
+    ["2", "Libre", "libre", "S/ 99.90", "Sin tope", "Sin tope", "Inactivo", "Editar"],
+    ["3", hostile.name, "raro", "S/ 1.00", "1 h", "1", "Activo", "Editar"],
+  ]);
+  assert.equal(opened.$("tiers").children[0].children.at(-1).children[0].getAttribute("aria-label"), "Editar Básico");
+  assert.equal(opened.$("empty").hidden, true);
+  assert.equal(opened.$("tier-section").hidden, true);
+});
+
+test("a new plan is checked field by field, then sent in cents and minutes, and the list shows it", async () => {
+  const tiers = [...TIERS];
+  const opened = await open("plans.html", "plans.js", {
+    answer: platform(tiers, (_path, init) => {
+      tiers.push(JSON.parse(init.body));
+      return 200;
+    }),
+  });
+  const { $ } = opened;
+  await $("new-tier").fire("click");
+  assert.equal($("tier-section").hidden, false);
+  assert.equal($("tier-title").textContent, "Nuevo plan");
+  assert.equal($("tier-id").readOnly, false);
+  assert.equal($("tier-active").checked, true, "a new plan starts active");
+  assert.equal($("tier-position").value, "3", "and after the others");
+  assert.equal($("tier-name").focused, true);
+
+  // Nothing typed: the first field is said, marked and focused, and nothing is sent.
+  await $("tier-form").fire("submit");
+  assert.equal($("tier-error").textContent, "Ponle un nombre de hasta 60 letras.");
+  assert.equal($("tier-name").getAttribute("aria-invalid"), "true");
+  assert.equal($("tier-name").getAttribute("aria-describedby"), "tier-name-hint tier-error");
+  assert.equal($("tier-name").focused, true);
+  type($, { name: "Plus", id: "Plus", price: "79,90", hours: "12.5", sessions: "", position: "3" });
+  await $("tier-form").fire("input");
+  assert.equal($("tier-error").hidden, true, "the mistake goes as soon as it is being fixed");
+  assert.equal($("tier-name").getAttribute("aria-invalid"), "false");
+  await $("tier-form").fire("submit");
+  assert.equal($("tier-id").getAttribute("aria-invalid"), "true");
+  assert.equal($("tier-id").focused, true);
+  // A code that is taken would change that plan.
+  type($, { id: "basico" });
+  await $("tier-form").fire("submit");
+  assert.equal($("tier-error").textContent, "Ya hay un plan con ese código. Cámbialo, o edita ese plan en la lista.");
+  assert.deepEqual(posts(opened), []);
+
+  type($, { id: "plus" });
+  await $("tier-form").fire("submit");
+  await settle();
+  assert.deepEqual(posts(opened), [
+    ["/api/tiers/plus/save", { id: "plus", name: "Plus", price_cents: 7990, currency: "PEN", minutes_per_month: 750, sessions_per_week: null, active: true, position: 3 }],
+  ]);
+  assert.equal($("tier-section").hidden, true);
+  assert.equal($("status").textContent, "Plan «Plus» guardado.");
+  assert.equal(rows($("tiers")).at(-1)[1], "Plus");
+  assert.equal($("new-tier").focused, true);
+});
+
+test("a plan is changed from its row: its code stays, and turning it off is a save, never a delete", async () => {
+  const opened = await open("plans.html", "plans.js", { answer: platform() });
+  const { $ } = opened;
+  await $("tiers").children[0].children.at(-1).children[0].fire("click");
+  assert.equal($("tier-title").textContent, "Editar Básico");
+  assert.deepEqual(
+    ["name", "id", "price", "hours", "sessions", "position"].map((name) => $(`tier-${name}`).value),
+    ["Básico", "basico", "49.90", "7.5", "3", "1"],
+  );
+  assert.equal($("tier-id").readOnly, true);
+  type($, { active: false, hours: "" });
+  await $("tier-form").fire("submit");
+  await settle();
+  assert.deepEqual(posts(opened), [
+    ["/api/tiers/basico/save", { id: "basico", name: "Básico", price_cents: 4990, currency: "PEN", minutes_per_month: null, sessions_per_week: 3, active: false, position: 1 }],
+  ]);
+  assert.ok(opened.asked.every(({ method }) => method === "GET" || method === "POST"));
+});
+
+test("«Cancelar» closes the form and sends nothing; a refusal or a failure is said and the form stays", async () => {
+  let status = 400;
+  const opened = await open("plans.html", "plans.js", { answer: platform(TIERS, () => status) });
+  const { $ } = opened;
+  await $("new-tier").fire("click");
+  await $("tier-cancel").fire("click");
+  assert.equal($("tier-section").hidden, true);
+  assert.equal($("new-tier").focused, true);
+  await $("new-tier").fire("click");
+  type($, { name: "Plus", id: "plus", price: "10", position: "4" });
+  await $("tier-form").fire("submit");
+  assert.equal($("tier-error").textContent, "El servidor no aceptó este plan. Revisa los valores.");
+  assert.equal($("tier-section").hidden, false);
+  assert.equal($("tier-save").disabled, false);
+  status = 502;
+  await $("tier-form").fire("submit");
+  assert.equal($("tier-error").textContent, "No se pudo guardar el plan. Inténtalo otra vez.");
+  assert.equal($("tier-name").value, "Plus", "what was typed stays");
+});
+
+test("no plans yet is said, a list that does not load can be asked for again, and a 401 goes to the sign-in", async () => {
+  const none = await open("plans.html", "plans.js", { answer: platform([]) });
+  assert.equal(none.$("empty").hidden, false);
+  let status = 502;
+  const failed = await open("plans.html", "plans.js", { answer: () => ({ status, body: status === 200 ? { tiers: TIERS } : {} }) });
+  assert.equal(failed.$("message").textContent, "No se pudieron cargar los planes.");
+  assert.equal(failed.$("retry").hidden, false);
+  status = 200;
+  await failed.$("retry").fire("click");
+  assert.equal(failed.$("message").hidden, true);
+  assert.equal(rows(failed.$("tiers")).length, 2);
+  const out = await open("plans.html", "plans.js", { answer: () => ({ status: 401, body: {} }) });
+  assert.deepEqual(out.moves, ["/signin"]);
+});
