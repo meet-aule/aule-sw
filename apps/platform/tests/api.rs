@@ -5896,7 +5896,6 @@ async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgP
     assert_eq!(
         fields,
         [
-            "active",
             "allowed",
             "amount_cents",
             "beta_accepted_at",
@@ -5916,7 +5915,6 @@ async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgP
             "name",
             "period",
             "plan",
-            "position",
             "price",
             "price_cents",
             "sessions_30d",
@@ -6504,7 +6502,6 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
     assert_eq!(
         fields,
         [
-            "active",
             "age",
             "allowed",
             "amount_cents",
@@ -6543,7 +6540,6 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "period",
             "plan",
             "plans",
-            "position",
             "price",
             "price_cents",
             "sessions",

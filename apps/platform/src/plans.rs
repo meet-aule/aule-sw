@@ -32,7 +32,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::auth::{Guardian, Input, Staff};
-use crate::entity::{family, guardian, plan_tier, subscription};
+use crate::entity::{billing_checkout, family, guardian, plan_tier, subscription};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::team::{self, Cursor};
@@ -109,11 +109,16 @@ pub struct Standing {
     pub allowed: Option<i64>,
     /// `day` for the trial, `week` (any seven days) for a plan.
     pub period: &'static str,
-    /// The tier of the family's plan; without a plan, the one it would buy
-    /// (`offered_tier`). None when there is neither.
-    pub tier: Option<Tier>,
-    /// Minutes of the family's sessions that count, in the last 30 days.
+    /// What the family's plan gives, as it was when the plan was bought or
+    /// granted; without a plan, the tier it would buy (`offered_tier`). None
+    /// when there is neither.
+    pub tier: Option<Terms>,
+    /// Minutes of the family's sessions that count, since `minutes_from`.
     pub minutes_used: i64,
+    /// Where the minutes are counted from: 30 days ago, or when the plan
+    /// started if that was later, so what a family used before its plan
+    /// (its trial, another plan) does not count against it.
+    pub minutes_from: OffsetDateTime,
     /// The minutes the family's plan allows in any 30 days; none is no cap.
     pub minutes_allowed: Option<i64>,
 }
@@ -141,7 +146,7 @@ impl Standing {
                 "currency": tier.currency,
                 "sessions_per_week": tier.sessions_per_week,
             })),
-            "tier": self.tier.as_ref().map(tier_json),
+            "tier": self.tier.as_ref().map(Terms::json),
             "minutes_used": self.minutes_used,
             "minutes_allowed": self.minutes_allowed,
             "minutes_left": self.minutes_left(),
@@ -182,6 +187,101 @@ pub fn tier_json(tier: &Tier) -> Value {
         "active": tier.active,
         "position": tier.position,
     })
+}
+
+/// What a plan gives, kept with it when it is bought or granted: the tier it
+/// is of, that tier's name and price then, and its caps (none is no cap).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Terms {
+    pub tier_id: String,
+    pub name: String,
+    pub price_cents: i32,
+    pub currency: String,
+    pub minutes_per_month: Option<i32>,
+    pub sessions_per_week: Option<i32>,
+}
+
+impl Terms {
+    /// What the tier gives now.
+    pub fn of_tier(tier: &Tier) -> Self {
+        Self {
+            tier_id: tier.id.clone(),
+            name: tier.name.clone(),
+            price_cents: tier.price_cents,
+            currency: tier.currency.clone(),
+            minutes_per_month: tier.minutes_per_month,
+            sessions_per_week: tier.sessions_per_week,
+        }
+    }
+
+    /// The one plan there was before tiers, which a row that names no tier is
+    /// on: S/59, three sessions in any seven days, no cap on minutes.
+    pub fn before_tiers() -> Self {
+        Self {
+            tier_id: DEFAULT_TIER.into(),
+            name: "Monthly plan".into(),
+            price_cents: 5900,
+            currency: CURRENCY.into(),
+            minutes_per_month: None,
+            sessions_per_week: Some(3),
+        }
+    }
+
+    /// What a subscription was given.
+    pub fn of_subscription(row: &subscription::Model) -> Self {
+        match &row.tier_id {
+            None => Self::before_tiers(),
+            Some(id) => Self {
+                tier_id: id.clone(),
+                name: row.tier_name.clone().unwrap_or_else(|| id.clone()),
+                price_cents: row.price_cents.unwrap_or(0),
+                currency: CURRENCY.into(),
+                minutes_per_month: row.minutes_per_month,
+                sessions_per_week: row.sessions_per_week,
+            },
+        }
+    }
+
+    /// What a plan's checkout bought, at the price it charges every month.
+    pub fn of_checkout(row: &billing_checkout::Model) -> Self {
+        match &row.tier_id {
+            None => Self {
+                price_cents: i32::try_from(row.amount_cents).unwrap_or(i32::MAX),
+                ..Self::before_tiers()
+            },
+            Some(id) => Self {
+                tier_id: id.clone(),
+                name: row.tier_name.clone().unwrap_or_else(|| id.clone()),
+                price_cents: i32::try_from(row.amount_cents).unwrap_or(i32::MAX),
+                currency: row.currency.clone(),
+                minutes_per_month: row.minutes_per_month,
+                sessions_per_week: row.sessions_per_week,
+            },
+        }
+    }
+
+    /// A new subscription with these terms; the caller sets the rest.
+    pub fn subscription(&self) -> subscription::ActiveModel {
+        subscription::ActiveModel {
+            tier_id: Set(Some(self.tier_id.clone())),
+            tier_name: Set(Some(self.name.clone())),
+            price_cents: Set(Some(self.price_cents)),
+            minutes_per_month: Set(self.minutes_per_month),
+            sessions_per_week: Set(self.sessions_per_week),
+            ..Default::default()
+        }
+    }
+
+    pub fn json(&self) -> Value {
+        json!({
+            "id": self.tier_id,
+            "name": self.name,
+            "price_cents": self.price_cents,
+            "currency": self.currency,
+            "minutes_per_month": self.minutes_per_month,
+            "sessions_per_week": self.sessions_per_week,
+        })
+    }
 }
 
 /// The start of today where the family lives, as an instant.
@@ -225,30 +325,46 @@ async fn counted(db: &impl ConnectionTrait, family_id: Uuid, since: OffsetDateTi
     Ok(row.map(|row| row.try_get::<i64>("", "counted")).transpose()?.unwrap_or(0))
 }
 
-/// The seconds of the family's sessions that count, started since `since`:
-/// each from its start to its end, or to now while it goes on, and never more
-/// than its own length (`limit_minutes`, or `default_minutes` for a session
-/// from before it was kept).
+/// The longest a tutor may run a session, whatever the session's own length:
+/// the platform's, or the agent's own when it is longer.
+fn longest_minutes(config: &crate::config::Config) -> u32 {
+    config.session_minutes.max(config.agent_max_minutes.unwrap_or(0))
+}
+
+/// The seconds of the family's sessions that count, started since `since`.
+/// A session counts as for the plans (started, not ended within
+/// `SHORT_MINUTES`), and only a child's: the operator's own sessions with a
+/// child's profile are not the family's. Each counts as long as it really
+/// ran, from its start to its end or to now, so a tutor that ran past the
+/// session's own length is counted as it ran; but never past the longest a
+/// tutor may run and the grace of its room (`longest_minutes`,
+/// `OPEN_GRACE_MINUTES`), so a session the housekeeping closed hours later is
+/// not charged those hours. One that failed on Aule's side is not counted:
+/// its tutor was lost (`agent_lost`), a provider failed (`provider_error`),
+/// or the service could not run it (`error`).
 async fn seconds_used(
     db: &impl ConnectionTrait,
+    config: &crate::config::Config,
     family_id: Uuid,
     since: OffsetDateTime,
-    default_minutes: u32,
 ) -> ApiResult<i64> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "select coalesce(sum(least(
                       extract(epoch from coalesce(sessions.ended_at, now()) - sessions.started_at),
-                      coalesce(sessions.limit_minutes, $4) * 60)), 0)::bigint as seconds
+                      (greatest(coalesce(sessions.limit_minutes, $4), $5) + $6) * 60)), 0)::bigint as seconds
              from sessions join children on children.id = sessions.child_id
-             where children.family_id = $1 and sessions.started_at >= $2
-               and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))",
+             where children.family_id = $1 and sessions.audience = 'child' and sessions.started_at >= $2
+               and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))
+               and coalesce(sessions.end_reason, '') not in ('agent_lost', 'provider_error', 'error')",
             [
                 family_id.into(),
                 since.into(),
                 SHORT_MINUTES.into(),
-                i32::try_from(default_minutes).unwrap_or(i32::MAX).into(),
+                i32::try_from(config.session_minutes).unwrap_or(i32::MAX).into(),
+                i32::try_from(longest_minutes(config)).unwrap_or(i32::MAX).into(),
+                OPEN_GRACE_MINUTES.into(),
             ],
         ))
         .await?;
@@ -336,9 +452,8 @@ pub async fn waiting(state: &AppState, family_id: Uuid) -> ApiResult<bool> {
 
 pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) -> ApiResult<Standing> {
     let db = &state.db;
-    let minutes_used = minutes_of(
-        seconds_used(db, family_id, now - Duration::days(MONTH_DAYS), state.config.session_minutes).await?,
-    );
+    let month_ago = now - Duration::days(MONTH_DAYS);
+    let minutes_used = minutes_of(seconds_used(db, &state.config, family_id, month_ago).await?);
     let unlimited = |plan| Standing {
         plan,
         ends_at: None,
@@ -347,6 +462,7 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         period: "week",
         tier: None,
         minutes_used,
+        minutes_from: month_ago,
         minutes_allowed: None,
     };
     if is_team(db, family_id, &state.config.admin_emails).await? {
@@ -366,27 +482,33 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
             ..unlimited(Plan::Free)
         });
     }
-    // A plan that holds now; with two, the one that lasts longer.
+    // A plan that holds now. With two at once, a paid one before a granted
+    // one, whatever each lasts: a grant the team gave for long does not hide
+    // what the family has just bought. Of two of a kind, the one that started
+    // last: the family's latest purchase, or the team's latest word.
     let plan = subscription::Entity::find()
         .filter(subscription::Column::FamilyId.eq(family_id))
         .filter(subscription::Column::StartsAt.lte(now))
         .filter(subscription::Column::EndsAt.gt(now))
-        .order_by_desc(subscription::Column::EndsAt)
+        .order_by(sea_orm::sea_query::Expr::cust("plan = 'paid'"), sea_orm::sea_query::Order::Desc)
+        .order_by_desc(subscription::Column::StartsAt)
+        .order_by_desc(subscription::Column::Id)
         .one(db)
         .await?;
     if let Some(plan) = plan {
-        // A plan keeps its tier when the team changes or retires the tier.
-        let tier_id = plan.tier_id.as_deref().unwrap_or(DEFAULT_TIER);
-        let tier = plan_tier::Entity::find_by_id(tier_id).one(db).await?.ok_or(ApiError::NotFound("tier"))?;
+        // What it was bought or granted with, whatever the tier is now.
+        let terms = Terms::of_subscription(&plan);
+        let minutes_from = plan.starts_at.max(month_ago);
         return Ok(Standing {
             plan: if plan.plan == "paid" { Plan::Paid } else { Plan::Granted },
             ends_at: Some(plan.ends_at),
             used: counted(db, family_id, now - Duration::days(7)).await?,
-            allowed: tier.sessions_per_week.map(i64::from),
+            allowed: terms.sessions_per_week.map(i64::from),
             period: "week",
-            minutes_allowed: tier.minutes_per_month.map(i64::from),
-            tier: Some(tier),
-            minutes_used,
+            minutes_allowed: terms.minutes_per_month.map(i64::from),
+            tier: Some(terms),
+            minutes_used: minutes_of(seconds_used(db, &state.config, family_id, minutes_from).await?),
+            minutes_from,
         });
     }
     let tier = offered_tier(db).await?;
@@ -399,20 +521,10 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
             allowed: Some(TRIAL_PER_DAY),
             period: "day",
             tier,
-            minutes_used,
-            minutes_allowed: None,
+            ..unlimited(Plan::Trial)
         });
     }
-    Ok(Standing {
-        plan: Plan::None,
-        ends_at: trial_ends,
-        used: 0,
-        allowed: Some(0),
-        period: "week",
-        tier,
-        minutes_used,
-        minutes_allowed: None,
-    })
+    Ok(Standing { ends_at: trial_ends, allowed: Some(0), tier, ..unlimited(Plan::None) })
 }
 
 /// Every tier, the lowest position first: what the team lists.
@@ -437,8 +549,8 @@ pub async fn buyable_tiers(db: &impl ConnectionTrait) -> ApiResult<Vec<Tier>> {
 }
 
 /// The tier a family without a plan is shown: the first it can buy.
-async fn offered_tier(db: &impl ConnectionTrait) -> ApiResult<Option<Tier>> {
-    Ok(buyable_tiers(db).await?.into_iter().next())
+async fn offered_tier(db: &impl ConnectionTrait) -> ApiResult<Option<Terms>> {
+    Ok(buyable_tiers(db).await?.first().map(Terms::of_tier))
 }
 
 /// The tier a family buys: the one asked for, which must be on sale, or with
@@ -471,34 +583,42 @@ pub async fn session_cap(state: &AppState, family_id: Uuid) -> ApiResult<Option<
         return Err(ApiError::PlanLimit("beta_pending"));
     }
     let Some(cap) = standing.minutes_allowed else { return Ok(None) };
-    let default_minutes = state.config.session_minutes;
-    let used = seconds_used(&state.db, family_id, now - Duration::days(MONTH_DAYS), default_minutes).await?;
-    let held = seconds_held(&state.db, family_id, default_minutes).await?;
+    let used = seconds_used(&state.db, &state.config, family_id, standing.minutes_from).await?;
+    let held = seconds_held(&state.db, family_id, state.config.session_minutes).await?;
     let minutes = minutes_for_session(cap, used, held).ok_or(ApiError::PlanLimit("month_hours_used"))?;
     Ok(Some(u32::try_from(minutes).unwrap_or(u32::MAX)))
 }
 
-#[derive(Deserialize)]
+/// A tier as the team sends it. A field left out stays as the tier has it,
+/// so changing one thing resets nothing else; a new tier needs `name` and
+/// `price_cents`, and has no cap, is active and goes first where it says
+/// nothing. A cap sent as null is no cap.
+#[derive(Deserialize, Default)]
 pub struct TierInput {
-    pub name: String,
-    pub price_cents: i64,
-    /// Only `CURRENCY` for now; left out, it is.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub price_cents: Option<i64>,
+    /// Only `CURRENCY` for now.
     #[serde(default)]
     pub currency: Option<String>,
-    /// Left out or null: no cap.
+    #[serde(default, deserialize_with = "sent")]
+    pub minutes_per_month: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "sent")]
+    pub sessions_per_week: Option<Option<i64>>,
     #[serde(default)]
-    pub minutes_per_month: Option<i64>,
-    /// Left out or null: no cap.
+    pub active: Option<bool>,
     #[serde(default)]
-    pub sessions_per_week: Option<i64>,
-    #[serde(default = "active_by_default")]
-    pub active: bool,
-    #[serde(default)]
-    pub position: i64,
+    pub position: Option<i64>,
 }
 
-fn active_by_default() -> bool {
-    true
+/// A field that was sent, null or not, apart from one left out (`None`).
+fn sent<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Whether a tier's id is a lowercase slug, as its table checks.
@@ -522,26 +642,46 @@ fn within(value: i64, range: std::ops::RangeInclusive<i64>, field: &str) -> ApiR
     i32::try_from(value).map_err(|_| ApiError::bad_request(format!("{field} is too large")))
 }
 
-/// Creates the tier or changes it, whole. A change is for what is bought or
-/// granted from now: a plan already paid or granted keeps what it was bought
-/// with, and a checkout keeps its price on every renewal.
+/// Creates the tier or changes what is sent of it (`TierInput`). A change is
+/// for what is bought or granted from then on: a plan already paid or
+/// granted keeps what it was given (`Terms`), and a checkout charges the
+/// price it was made with on every renewal.
 pub async fn upsert_tier(db: &impl ConnectionTrait, id: &str, input: TierInput) -> ApiResult<Tier> {
     if !valid_tier_id(id) {
         return Err(ApiError::bad_request(
             "the tier's id must be 1 to 32 lowercase letters, digits, - or _, starting with a letter",
         ));
     }
-    let name = input.name.trim();
+    let old = plan_tier::Entity::find_by_id(id).one(db).await?;
+    let name = match (input.name, &old) {
+        (Some(name), _) => name.trim().to_string(),
+        (None, Some(old)) => old.name.clone(),
+        (None, None) => return Err(ApiError::bad_request("a new tier needs name and price_cents")),
+    };
     if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
         return Err(ApiError::bad_request("name must be one line of 1 to 60 characters"));
     }
-    let price_cents = within(input.price_cents, 0..=MAX_PRICE_CENTS, "price_cents")?;
+    let price_cents = match (input.price_cents, &old) {
+        (Some(price), _) => within(price, 0..=MAX_PRICE_CENTS, "price_cents")?,
+        (None, Some(old)) => old.price_cents,
+        (None, None) => return Err(ApiError::bad_request("a new tier needs name and price_cents")),
+    };
     if input.currency.as_deref().is_some_and(|currency| currency != CURRENCY) {
         return Err(ApiError::bad_request(format!("currency must be {CURRENCY}")));
     }
-    let minutes = input.minutes_per_month.map(|m| within(m, 1..=MAX_MINUTES_PER_MONTH, "minutes_per_month"));
-    let sessions = input.sessions_per_week.map(|s| within(s, 1..=MAX_SESSIONS_PER_WEEK, "sessions_per_week"));
-    let position = within(input.position, 0..=MAX_POSITION, "position")?;
+    let minutes = match input.minutes_per_month {
+        Some(sent) => sent.map(|m| within(m, 1..=MAX_MINUTES_PER_MONTH, "minutes_per_month")).transpose()?,
+        None => old.as_ref().and_then(|old| old.minutes_per_month),
+    };
+    let sessions = match input.sessions_per_week {
+        Some(sent) => sent.map(|s| within(s, 1..=MAX_SESSIONS_PER_WEEK, "sessions_per_week")).transpose()?,
+        None => old.as_ref().and_then(|old| old.sessions_per_week),
+    };
+    let position = match input.position {
+        Some(position) => within(position, 0..=MAX_POSITION, "position")?,
+        None => old.as_ref().map_or(0, |old| old.position),
+    };
+    let active = input.active.or(old.as_ref().map(|old| old.active)).unwrap_or(true);
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "insert into plan_tiers (id, name, price_cents, currency, minutes_per_month, sessions_per_week, active, position)
@@ -555,14 +695,33 @@ pub async fn upsert_tier(db: &impl ConnectionTrait, id: &str, input: TierInput) 
             name.into(),
             price_cents.into(),
             CURRENCY.into(),
-            minutes.transpose()?.into(),
-            sessions.transpose()?.into(),
-            input.active.into(),
+            minutes.into(),
+            sessions.into(),
+            active.into(),
             position.into(),
         ],
     ))
     .await?;
     plan_tier::Entity::find_by_id(id).one(db).await?.ok_or(ApiError::NotFound("tier"))
+}
+
+/// Lets a family that is not in the beta into it, as part of something that
+/// gives it a plan (a grant, the months of a device): nobody gets a plan they
+/// cannot use. One already in keeps when and by whom it first was.
+pub(crate) async fn accept_with_plan(
+    db: &impl ConnectionTrait,
+    family_id: Uuid,
+    by: Option<String>,
+    now: OffsetDateTime,
+) -> ApiResult<()> {
+    family::Entity::update_many()
+        .col_expr(family::Column::BetaAcceptedAt, sea_orm::sea_query::Expr::value(now))
+        .col_expr(family::Column::BetaAcceptedBy, sea_orm::sea_query::Expr::value(by))
+        .filter(family::Column::Id.eq(family_id))
+        .filter(family::Column::BetaAcceptedAt.is_null())
+        .exec(db)
+        .await?;
+    Ok(())
 }
 
 /// The team accepts the family into the closed beta, once: accepting it again
@@ -586,6 +745,20 @@ pub async fn accept_into_beta(state: &AppState, family_id: Uuid, staff: &Staff) 
 /// The team takes the family's acceptance back: while the beta is closed it
 /// waits again, from its next session. A session going on is not stopped.
 pub async fn remove_from_beta(state: &AppState, family_id: Uuid, staff: &Staff) -> ApiResult<()> {
+    // A family that pays keeps what it paid for: it is not shut out of it.
+    let now = crate::when::now();
+    let paying = subscription::Entity::find()
+        .filter(subscription::Column::FamilyId.eq(family_id))
+        .filter(subscription::Column::Plan.eq("paid"))
+        .filter(subscription::Column::StartsAt.lte(now))
+        .filter(subscription::Column::EndsAt.gt(now))
+        .one(&state.db)
+        .await?;
+    if paying.is_some() {
+        return Err(ApiError::Conflict(
+            "the family has a paid plan now: it stays in the beta while the plan lasts",
+        ));
+    }
     let removed = family::Entity::update_many()
         .col_expr(family::Column::BetaAcceptedAt, sea_orm::sea_query::Expr::value(None::<OffsetDateTime>))
         .col_expr(family::Column::BetaAcceptedBy, sea_orm::sea_query::Expr::value(None::<String>))
@@ -930,11 +1103,16 @@ pub async fn grant_plan(
     if note.as_ref().is_some_and(|note| note.chars().count() > 500) {
         return Err(ApiError::bad_request("note must have at most 500 characters"));
     }
+    let asked = input.tier_id.is_some();
     let tier_id = input.tier_id.unwrap_or_else(|| DEFAULT_TIER.to_string());
     let tier = plan_tier::Entity::find_by_id(tier_id.as_str()).one(&state.db).await?;
-    if !tier.is_some_and(|tier| tier.active) {
-        return Err(ApiError::bad_request("tier_id is not an active tier"));
-    }
+    let Some(tier) = tier.filter(|tier| tier.active) else {
+        return Err(ApiError::bad_request(if asked {
+            "tier_id is not an active tier"
+        } else {
+            "tier_id is needed: the default tier, paid, is retired"
+        }));
+    };
     let txn = state.db.begin().await?;
     family::Entity::find_by_id(family_id).one(&txn).await?.ok_or(ApiError::NotFound("family"))?;
     let now = crate::when::now();
@@ -947,18 +1125,11 @@ pub async fn grant_plan(
         ends_at: Set(ends_at),
         granted_by: Set(staff.email.clone()),
         note: Set(note),
-        tier_id: Set(Some(tier_id.clone())),
-        ..Default::default()
+        ..Terms::of_tier(&tier).subscription()
     })
     .exec_without_returning(&txn)
     .await?;
-    family::Entity::update_many()
-        .col_expr(family::Column::BetaAcceptedAt, sea_orm::sea_query::Expr::value(now))
-        .col_expr(family::Column::BetaAcceptedBy, sea_orm::sea_query::Expr::value(staff.email.clone()))
-        .filter(family::Column::Id.eq(family_id))
-        .filter(family::Column::BetaAcceptedAt.is_null())
-        .exec(&txn)
-        .await?;
+    accept_with_plan(&txn, family_id, staff.email.clone(), now).await?;
     txn.commit().await?;
     tracing::info!(%family_id, days = input.days, tier = %tier_id, by = %who(staff), "a plan was granted");
     standing(state, family_id, now).await
@@ -1098,6 +1269,7 @@ mod tests {
             period: "day",
             tier: None,
             minutes_used: 0,
+            minutes_from: crate::when::now(),
             minutes_allowed: None,
         }
     }
@@ -1166,7 +1338,7 @@ mod tests {
             updated_at: now,
         };
         let shown = Standing {
-            tier: Some(tier),
+            tier: Some(Terms::of_tier(&tier)),
             minutes_used: 125,
             minutes_allowed: Some(600),
             ..standing(Plan::Paid, 2, None)
@@ -1189,6 +1361,41 @@ mod tests {
             (Some(125), Some(600), Some(475))
         );
         assert_eq!((shown["allowed"].clone(), shown["left"].clone()), (Value::Null, Value::Null));
+    }
+
+    #[test]
+    fn a_plan_keeps_what_it_was_given_and_a_plan_from_before_tiers_is_the_old_plan() {
+        let now = crate::when::now();
+        let row = |tier_id: Option<&str>| subscription::Model {
+            id: Uuid::nil(),
+            family_id: Uuid::nil(),
+            plan: "granted".into(),
+            starts_at: now,
+            ends_at: now,
+            payment_token: None,
+            provider_subscription: None,
+            cancelled_at: None,
+            granted_by: None,
+            note: None,
+            created_at: now,
+            tier_id: tier_id.map(str::to_string),
+            tier_name: tier_id.map(|_| "Two hours".to_string()),
+            price_cents: tier_id.map(|_| 2900),
+            minutes_per_month: tier_id.map(|_| 120),
+            sessions_per_week: None,
+        };
+        // Whatever the tier says now, the row says what was given.
+        let given = Terms::of_subscription(&row(Some("two-hours")));
+        assert_eq!(
+            (given.tier_id.as_str(), given.price_cents, given.minutes_per_month, given.sessions_per_week),
+            ("two-hours", 2900, Some(120), None)
+        );
+        assert_eq!(Terms::of_subscription(&row(None)), Terms::before_tiers());
+        assert_eq!(
+            (Terms::before_tiers().sessions_per_week, Terms::before_tiers().minutes_per_month),
+            (Some(3), None),
+            "three sessions a week and no cap on minutes, as before tiers"
+        );
     }
 
     #[test]

@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::auth::{Guardian, Input, Staff, same_token};
 use crate::config::Payments;
 use crate::entity::{
-    billing_checkout as checkout, billing_payment as payment, family, guardian, subscription,
+    billing_checkout as checkout, billing_payment as payment, family, guardian, plan_tier, subscription,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::plans::{self, CURRENCY};
@@ -300,7 +300,11 @@ pub async fn subscribe(
             updated_at: Set(now),
             checked_at: Set(None),
             cancelled_at: Set(None),
+            // What the tier gives now is what this checkout buys every month.
             tier_id: Set(Some(tier.id.clone())),
+            tier_name: Set(Some(tier.name.clone())),
+            minutes_per_month: Set(tier.minutes_per_month),
+            sessions_per_week: Set(tier.sessions_per_week),
         };
         (row.insert(&txn).await?, true)
     };
@@ -511,8 +515,8 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
             granted_by: Set(None),
             note: Set(None),
             created_at: Set(now),
-            // Every month of a checkout is of the tier it bought.
-            tier_id: Set(row.tier_id.clone()),
+            // Every month of a checkout gives what it was bought with.
+            ..plans::Terms::of_checkout(row).subscription()
         })
         .exec(&txn)
         .await?;
@@ -1024,6 +1028,11 @@ pub async fn redeem(
         let end = crate::when::add_months(start, row.included_months as u32)
             .ok_or(ApiError::bad_request("invalid included period"))?;
         let id = Uuid::new_v4();
+        // The months of a device are the monthly plan, as it is now.
+        let terms = match plan_tier::Entity::find_by_id(plans::DEFAULT_TIER).one(&txn).await? {
+            Some(tier) => plans::Terms::of_tier(&tier),
+            None => plans::Terms::before_tiers(),
+        };
         subscription::Entity::insert(subscription::ActiveModel {
             id: Set(id),
             family_id: Set(guardian.family_id),
@@ -1036,7 +1045,7 @@ pub async fn redeem(
             granted_by: Set(None),
             note: Set(Some("Months included with device purchase".into())),
             created_at: Set(now),
-            tier_id: Set(None),
+            ..terms.subscription()
         })
         .exec(&txn)
         .await?;
@@ -1047,6 +1056,8 @@ pub async fn redeem(
         order.family_id = Set(Some(guardian.family_id));
         order.activated_at = Set(Some(now));
         order.update(&txn).await?;
+        // Months the family bought are months it can use: a closed beta lets it in.
+        plans::accept_with_plan(&txn, guardian.family_id, None, now).await?;
     }
     txn.commit().await?;
     mine(guardian, State(state.clone())).await

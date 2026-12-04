@@ -39,23 +39,38 @@ A plan's tier (`plans`, the table `plan_tiers`) says what it gives: at most
 `sessions_per_week` sessions in any seven days and at most `minutes_per_month`
 minutes of sessions in any 30 days, each none for no cap. The team sets them
 (`/v1/admin/tiers`); the migration made one, `paid`, the plan there was (S/59,
-three sessions a week, no cap on minutes), and a subscription or a checkout
-that names no tier is on it. A session's minutes run from its start to its
-end, never past its own length, and count only as a session counts (started,
-and not ended within two minutes). Under a cap on minutes a new session lasts
-at most what is left of the 30 days, after what the family's sessions open now
-may still take: its length and its planned length are cut to it, the optional
-minutes first, and the engine and the tutor's primary pace are given the cut
-lengths. With fewer than 5 minutes left it is refused with `402 plan_limit`
-and `month_hours_used`; a used week is `week_used` as before. A plan already
-paid or granted keeps its tier when the team changes or retires it.
+three sessions a week, no cap on minutes), and put every subscription and plan
+checkout from before on it. A plan keeps what its tier was when it was bought
+or granted (`plans::Terms`: the tier's name, price and caps, kept on the
+subscription and on the checkout that renews it), so changing or retiring a
+tier changes what is bought or granted from then on, never a plan a family
+already has; `/v1/me/plan` shows that plan's price, not the tier's now. A row
+that names no tier is the old plan. With two plans at once, a paid one is
+the family's before a granted one, and of two of a kind the one that started
+last.
+
+A plan's minutes are counted from when it started, or 30 days ago if that was
+later: what a family used in its trial or another plan does not count against
+it. A session's minutes are a child's session's (the operator's own are not),
+counted as a session counts (started, and not ended within two minutes), for
+as long as it really ran, past its own length too, but never longer than the
+longest a tutor may run (`AULE_SESSION_MINUTES`, or the agent's
+`AULE_SESSION_MAX_MINUTES` when longer) and the 5 minutes of its room's grace:
+a session the housekeeping closed hours later is not charged those hours. One
+that failed on Aule's side is not counted: `agent_lost`, `provider_error`,
+`error`. Under a cap on minutes a new session lasts at most what is left,
+after what the family's sessions open now may still take: its length and its
+planned length are cut to it, the optional minutes first, and the engine and
+the tutor's primary pace are given the cut lengths. With fewer than 5 minutes
+left it is refused with `402 plan_limit` and `month_hours_used`; a used week
+is `week_used` as before.
 
 `AULE_CLOSED_BETA=1` closes the beta: a family the team has not accepted
 (`POST /v1/admin/families/{id}/beta`) is on the `waitlist`, starts no session
 (`402 plan_limit`, `beta_pending`, a device's included), cannot subscribe
 (`403`, `beta_pending`) and so never starts its trial. It comes before
 `AULE_FREE_ACCESS`. The team's families never wait, a family the team grants a
-plan is accepted with it, and every family from before the setting existed is
+plan or that activates a device's months is accepted with it, and every family from before the setting existed is
 accepted, as is one that signs up while it is `0` (the default: nobody waits).
 
 `AULE_FREE_ACCESS=1` temporarily lets signed-in families start sessions without
@@ -371,9 +386,9 @@ their address. It is tried again while no mail at all could be sent.
 | `POST /v1/admin/families/{id}/grant` | Gives the family the plan for `days` (1 to 366) from now, with an optional `note` of up to 500 characters and an optional `tier_id`, an active tier (`paid` when left out). Records who on the team granted it, and accepts the family into the beta if it was not |
 | `DELETE /v1/admin/families/{id}/grant` | Ends what the team granted, from now. A paid plan is not touched |
 | `POST /v1/admin/families/{id}/beta` | Accepts the family into the closed beta: `{family_id, beta_accepted_at, standing}`. Accepting it again keeps when and by whom it first was. Records who on the team accepted it |
-| `DELETE /v1/admin/families/{id}/beta` | Takes the acceptance back: while the beta is closed the family waits again, from its next session. The same answer, with `beta_accepted_at` null |
+| `DELETE /v1/admin/families/{id}/beta` | Takes the acceptance back: while the beta is closed the family waits again, from its next session. The same answer, with `beta_accepted_at` null. `409` while the family has a paid plan: it stays in the beta while the plan lasts |
 | `GET /v1/admin/tiers` | Every tier, the lowest `position` first: `{tiers: [{id, name, price_cents, currency, minutes_per_month, sessions_per_week, active, position}]}` |
-| `PUT /v1/admin/tiers/{id}` | Creates the tier or replaces it whole, and answers with it. `id` is 1 to 32 lowercase letters, digits, `-` or `_`, starting with a letter. Body: `name` (1 to 60 characters), `price_cents` (0 to 1000000; 0 is a tier the team grants and nobody buys), `currency` (`PEN`, the default), `minutes_per_month` (1 to 43200) and `sessions_per_week` (1 to 168), each null or left out for no cap, `active` (default `true`) and `position` (0 to 1000, default 0). A tier is never deleted: `active: false` retires it. A change applies to what is bought or granted from then on; a plan already paid or granted, and the renewals of a checkout, keep what they were bought with |
+| `PUT /v1/admin/tiers/{id}` | Creates the tier or changes it, and answers with it. `id` is 1 to 32 lowercase letters, digits, `-` or `_`, starting with a letter. Body: `name` (1 to 60 characters), `price_cents` (0 to 1000000; 0 is a tier the team grants and nobody buys), `currency` (`PEN`), `minutes_per_month` (1 to 43200) and `sessions_per_week` (1 to 168), each null for no cap, `active` and `position` (0 to 1000). A field left out stays as it is, so changing one resets nothing; a new tier needs `name` and `price_cents`, and is otherwise active, first and without caps. A tier is never deleted: `active: false` retires it. A change applies to what is bought or granted from then on: a plan already paid or granted, and the renewals of a checkout, keep what they were bought with. With `paid` retired, a grant must name its `tier_id` |
 | `PUT /v1/admin/families/{id}/hearing` | `{"hearing": "deepgram"}` or `"assemblyai"`: the provider that [hears this family's sessions](#which-provider-hears-a-family), from the next one that is opened. Answers with the family's `hearing` as its page has it. `400` for any other value, `404` for a family that is not there. The log says who chose it |
 | `DELETE /v1/admin/families/{id}/hearing` | No choice: the agent's own setting again, from the next session. The same answer |
 | `GET /v1/metrics/weekly?weeks=12` | The pilot's four numbers, for the families that signed up each week (Monday to Sunday, in the configured local time) and by the link they came from: how many there are and how many `started` (a session of 10 minutes or more; one the housekeeping closed has no known length). A number that takes time counts only the families whose time for it is over, so a week still running does not read low: `repeated` (3 sessions in the 7 days from their first) out of `week1_over`, those whose 7 days, and so their trial, are over; `week4` (a session on days 21 to 27 from their first) out of `week4_over`, those whose fourth week is over; and `paying`, out of `week1_over` too. Nobody can pay in the app yet, so a plan the team granted once a family's trial was over counts as paid, even one given as a gift, unless the team ended it within a day. Sessions count as they do for the plan, and the team's own families (`AULE_ADMIN_EMAILS`) are left out. Next to the cohorts, two numbers about children rather than families, in the same weeks and from child sessions only, counted as for the plan: `children.back_in_week1`, those with a second session within 7 days of their first, out of `children.week1_over`, those whose 7 days are over, and `children.back_so_far` out of `children.with_a_session`, all whose first session falls in those weeks; and `talk.median_child_turns_per_minute`, the median of the child's turns per minute (from start to end, breaks included) over the sessions started in those weeks with a known length (one decimal, `null` when there is none), with how many `talk.sessions` that is. A turn is one the agent reported; in a session the engine runs it is anything the child sent to the engine (said, written in the chat, tapped, or typed in the answer box), counted by the platform as it comes, since the agent reports only the turns its model answered there. Counts and link codes only |

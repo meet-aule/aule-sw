@@ -247,14 +247,37 @@ async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_t
     );
     assert_eq!((&granted["allowed"], &granted["left"]), (&Value::Null, &Value::Null));
     assert_eq!(granted["price"]["amount_cents"], 2900);
-
-    // An hour and three quarters used this month; a session from 40 days ago is another month's.
-    let used = app.past_session(&mateo, "3 days", 105).await;
-    sqlx::query("update sessions set planned_minutes = 105, limit_minutes = 105 where id = $1::uuid")
-        .bind(&used)
+    // Granted ten days ago: what the family used since counts against it.
+    sqlx::query("update subscriptions set starts_at = now() - interval '10 days'")
         .execute(&app.state.pool)
         .await
         .unwrap();
+
+    // An hour and three quarters used this month. A session counts as long as
+    // it ran, past its own length too; one the housekeeping closed hours later
+    // only as long as a tutor may run (30 minutes here) and its room's grace;
+    // one that failed on Aule's side not at all; one from 40 days ago is
+    // another month's.
+    let set = async |session: &str, sql: &'static str| {
+        sqlx::query(sql).bind(session.to_string()).execute(&app.state.pool).await.unwrap();
+    };
+    let overran = app.past_session(&mateo, "3 days", 70).await;
+    set(&overran, "update sessions set planned_minutes = 65, limit_minutes = 65 where id = $1::uuid").await;
+    let stuck = app.past_session(&mateo, "4 days", 600).await;
+    set(
+        &stuck,
+        "update sessions set planned_minutes = 20, limit_minutes = 20, end_reason = 'device_offline'
+         where id = $1::uuid",
+    )
+    .await;
+    for sql in [
+        "update sessions set end_reason = 'agent_lost' where id = $1::uuid",
+        "update sessions set end_reason = 'provider_error' where id = $1::uuid",
+        "update sessions set end_reason = 'error' where id = $1::uuid",
+    ] {
+        let failed = app.past_session(&mateo, "2 days", 30).await;
+        set(&failed, sql).await;
+    }
     app.past_session(&mateo, "40 days", 20).await;
     let standing = plan(&app, &ana).await;
     assert_eq!((standing["minutes_used"].as_i64(), standing["minutes_left"].as_i64()), (Some(105), Some(15)));
@@ -303,11 +326,19 @@ async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_t
     let (status, answer) = start(&app, &ana, &mateo).await;
     assert_eq!((status, refused(&answer).1), (StatusCode::PAYMENT_REQUIRED, Some("month_hours_used")));
 
-    // The team's own sessions are not counted against the family, nor held.
-    let (status, _) = app
+    // The team's own sessions with a child's profile are not held, nor
+    // counted against the family once they have run.
+    let (status, own) = app
         .admin(Method::POST, "/v1/sessions", Some(json!({ "child_id": mateo, "audience": "operator" })))
         .await;
-    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(status, StatusCode::CREATED, "{own}");
+    set(
+        own["session_id"].as_str().unwrap(),
+        "update sessions set status = 'ended', started_at = now() - interval '10 minutes', ended_at = now()
+         where id = $1::uuid",
+    )
+    .await;
+    assert_eq!(plan(&app, &ana).await["minutes_used"], 120);
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
@@ -363,7 +394,8 @@ async fn only_the_team_sets_tiers_and_a_tier_is_checked_and_retired_not_deleted(
         json!({ "id": "basic", "name": "Basic", "price_cents": 2900, "currency": "PEN", "minutes_per_month": null,
                 "sessions_per_week": 2, "active": true, "position": 0 })
     );
-    let changed = json!({ "name": " Básico ", "price_cents": 3500, "minutes_per_month": 300, "position": 5 });
+    let changed = json!({ "name": " Básico ", "price_cents": 3500, "minutes_per_month": 300,
+                          "sessions_per_week": null, "position": 5 });
     let (status, made) = app.call(Method::PUT, "/v1/admin/tiers/basic", Some(&team), Some(changed)).await;
     assert_eq!(status, StatusCode::OK, "{made}");
     assert_eq!(
@@ -385,7 +417,32 @@ async fn only_the_team_sets_tiers_and_a_tier_is_checked_and_retired_not_deleted(
     let (status, granted) =
         app.call(Method::POST, &grant, Some(&team), Some(json!({ "days": 10, "tier_id": "basic" }))).await;
     assert_eq!((status, granted["tier"]["id"].as_str()), (StatusCode::CREATED, Some("basic")));
-    let retired = json!({ "name": "Básico", "price_cents": 3500, "minutes_per_month": 300, "active": false });
+    // A field left out stays as it was: changing the cap resets nothing else.
+    let fewer = json!({ "minutes_per_month": 60 });
+    let (status, edited) = app.call(Method::PUT, "/v1/admin/tiers/basic", Some(&team), Some(fewer)).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(
+        (edited["name"].as_str(), edited["price_cents"].as_i64(), edited["minutes_per_month"].as_i64()),
+        (Some("Básico"), Some(3500), Some(60))
+    );
+    assert_eq!((edited["position"].as_i64(), edited["active"].as_bool()), (Some(5), Some(true)));
+    // ...and the family granted it keeps what it was given: 300 minutes, at its price then.
+    let kept = plan(&app, &ana).await;
+    assert_eq!(
+        (
+            kept["tier"]["id"].as_str(),
+            kept["minutes_allowed"].as_i64(),
+            kept["price"]["amount_cents"].as_i64()
+        ),
+        (Some("basic"), Some(300), Some(3500))
+    );
+    // A new tier says at least its name and its price.
+    for partial in [json!({ "name": "Half" }), json!({ "price_cents": 100 })] {
+        let (status, answer) =
+            app.call(Method::PUT, "/v1/admin/tiers/half", Some(&team), Some(partial)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    }
+    let retired = json!({ "active": false });
     assert_eq!(
         app.call(Method::PUT, "/v1/admin/tiers/basic", Some(&team), Some(retired)).await.0,
         StatusCode::OK
@@ -396,4 +453,14 @@ async fn only_the_team_sets_tiers_and_a_tier_is_checked_and_retired_not_deleted(
         assert_eq!(app.call(Method::POST, &grant, Some(&team), Some(body)).await.0, StatusCode::BAD_REQUEST);
     }
     assert_eq!(app.count("select count(*) from plan_tiers").await, 2);
+
+    // With the default tier retired, a grant says which tier it gives.
+    let retired = json!({ "active": false });
+    assert_eq!(
+        app.call(Method::PUT, "/v1/admin/tiers/paid", Some(&team), Some(retired)).await.0,
+        StatusCode::OK
+    );
+    let (status, answer) = app.call(Method::POST, &grant, Some(&team), Some(json!({ "days": 10 }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(answer["error"]["message"].as_str().unwrap().contains("tier_id is needed"), "{answer}");
 }

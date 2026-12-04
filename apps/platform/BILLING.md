@@ -36,9 +36,12 @@ see the platform's README). `GET /v1/me/billing` lists the tiers on sale
 `price_cents` as the first one's. `subscribe` takes `tier_id`, needed only
 while more than one is on sale. The checkout records the tier and its price;
 the provider's agreement is for that amount, every renewal is checked against
-it and every paid month is of that tier, whatever the team changes later. A
-family with a plan in progress buys another tier only after cancelling it
-(409). While `AULE_CLOSED_BETA=1`, a family the team has not accepted cannot
+it and every paid month gives what the tier gave when it was bought (its caps
+are kept on the checkout and on each month's subscription), whatever the team
+changes later. A family with a plan in progress buys another tier only after
+cancelling it (409); a checkout left pending at the provider is cancelled the
+same way, from **My plan and payments**. Activating a device's months lets a
+family into a closed beta: they are the monthly plan, as it is then. While `AULE_CLOSED_BETA=1`, a family the team has not accepted cannot
 subscribe (403 `beta_pending`), and `GET /v1/me/billing` says `waitlist: true`.
 
 Store token: `GET /v1/store/catalog`, `POST /v1/store/orders`,
