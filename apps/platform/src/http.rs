@@ -102,6 +102,12 @@ pub fn router(state: AppState) -> Router {
             "/v1/admin/families/{family_id}/hearing",
             put(crate::hearing::choose).delete(crate::hearing::clear),
         )
+        .route(
+            "/v1/admin/families/{family_id}/session-duration",
+            get(crate::session_duration::get)
+                .put(crate::session_duration::set)
+                .delete(crate::session_duration::clear),
+        )
         .route("/v1/admin/families/{family_id}/sessions", get(crate::team::family_sessions))
         .route("/v1/admin/families/{family_id}/notices", get(crate::team::family_notices))
         .route("/v1/admin/sessions/open", get(crate::team::open_sessions))
