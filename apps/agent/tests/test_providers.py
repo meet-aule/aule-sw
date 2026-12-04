@@ -50,6 +50,8 @@ ENV = {
     "DEEPGRAM_API_KEY": "dg",
     "AULE_TTS": "cartesia",
     "CARTESIA_API_KEY": "car",
+    # The notes after the history need a model that takes a system message.
+    "AULE_LLM_MODEL": "claude-sonnet-5-5",
 }
 AFTER_HISTORY = {**ENV, "AULE_NOTES_AFTER_HISTORY": "1"}
 # Where the notes go: ending the system prompt (as before), or after the history.

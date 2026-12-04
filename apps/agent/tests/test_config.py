@@ -157,7 +157,8 @@ def test_a_blank_gate_key_means_no_gate_and_a_broken_one_is_a_problem():
 
 def test_the_tutor_model_answers_with_text_not_only_thinking(monkeypatch):
     # On a model that thinks by default, the thinking counts against the reply
-    # ceiling and can leave no text: every call must limit it to between tools.
+    # ceiling and can leave no text: every call must turn it off or keep it
+    # between tool calls.
     from livekit.plugins import anthropic
 
     from aule_agent import providers
@@ -166,16 +167,19 @@ def test_the_tutor_model_answers_with_text_not_only_thinking(monkeypatch):
     seen = {}
     monkeypatch.setattr(anthropic.LLM, "chat", lambda self, **kwargs: seen.update(kwargs))
 
-    providers.build_llm(Settings.from_env(COMPLETE)).chat(chat_ctx=None)
-    assert seen["extra_kwargs"]["thinking"] == {"type": "between_tools"}
-
-    # Haiku 5.5 speaks with no thinking at all, under the same reply ceiling.
-    seen.clear()
-    on_haiku = Settings.from_env({**COMPLETE, "AULE_LLM_MODEL": "claude-haiku-5-5"})
-    haiku = providers.build_llm(on_haiku)
+    # Haiku 5.5, the default, speaks with no thinking at all.
+    haiku = providers.build_llm(Settings.from_env(COMPLETE))
     haiku.chat(chat_ctx=None)
     assert seen["extra_kwargs"]["thinking"] == {"type": "disabled"}
     assert haiku._opts.max_tokens == providers.MAX_REPLY_TOKENS
+
+    # Sonnet 5.5 thinks only between tool calls, under the same reply ceiling.
+    seen.clear()
+    on_sonnet = Settings.from_env({**COMPLETE, "AULE_LLM_MODEL": "claude-sonnet-5-5"})
+    sonnet = providers.build_llm(on_sonnet)
+    sonnet.chat(chat_ctx=None)
+    assert seen["extra_kwargs"]["thinking"] == {"type": "between_tools"}
+    assert sonnet._opts.max_tokens == providers.MAX_REPLY_TOKENS
 
     seen.clear()
     other = Settings.from_env({**COMPLETE, "AULE_LLM_MODEL": "claude-opus-5-5"})

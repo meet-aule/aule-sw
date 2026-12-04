@@ -257,7 +257,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `TYPESAFE_API_KEY` | Turns on the physical-safety gate |
 | `POSTHOG_API_KEY`, `POSTHOG_HOST` | Optional AI observability: a PostHog project token (`phc_…`) and `https://eu.i.posthog.com`, both or neither |
 | `AULE_TTS_VOICE` | Optional voice id |
-| `AULE_LLM_MODEL` | Production sets `claude-haiku-5-5` with thinking disabled for tutor replies. When unset, the worker defaults to `claude-sonnet-5-5`. |
+| `AULE_LLM_MODEL` | Default `claude-haiku-5-5`, as in production, with thinking disabled for tutor replies. `claude-sonnet-5-5` is also set up to speak, thinking only between tool calls. |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
 | `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |
 | `AULE_AGENT_NAME` | Default `aule-tutor` |
