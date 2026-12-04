@@ -14,54 +14,78 @@ let latestRead = 0;
 let accountVersion = 0;
 let refreshTimer;
 function message(key) { $("billing-state").textContent = t(`billing.${key}`); }
-// The plans on sale: the offer and the consent name the one bought, its own
-// price and what it includes (the old plan reads as the page always said).
-// With more than one the family picks one.
-function tiers() { return Array.isArray(state?.tiers) ? state.tiers : []; }
-function chosenTier() {
-  const all = tiers();
-  return all.length > 1 ? all.find((tier) => tier.id === $("billing-tier").value) ?? all[0] : all[0];
-}
-function drawOffer() {
-  const tier = chosenTier();
-  const words = tier ? tierWords(tier, language()) : null;
-  $("billing-offer-words").hidden = Boolean(words);
-  $("billing-consent-words").hidden = Boolean(words);
-  $("billing-offer-tier").hidden = !words;
-  $("billing-consent-tier").hidden = !words;
-  $("billing-offer-tier").textContent = words?.offer ?? "";
-  $("billing-consent-tier").textContent = words?.consent ?? "";
-}
-function drawTiers() {
-  const all = tiers();
-  const choose = all.length > 1;
-  $("billing-tier-label").hidden = !choose;
-  if (choose) {
-    const picked = $("billing-tier").value;
-    $("billing-tier").replaceChildren(...all.map((tier) => {
-      const option = document.createElement("option");
-      option.value = tier.id;
-      option.textContent = tierWords(tier, language()).option;
-      option.selected = tier.id === picked;
-      return option;
-    }));
+const consent = $("billing-consent");
+let selectedTier = null;
+
+function saleTiers() {
+  if (Array.isArray(state.tiers)) return state.tiers;
+  // A pre-catalog platform returned its one monthly price and included three
+  // sessions per seven days. A missing price cannot be authorized.
+  if (state.tiers === undefined && Number.isSafeInteger(state.price_cents) && state.price_cents > 0) {
+    return [{ name: t("billing.monthly_plan"), price_cents: state.price_cents, sessions_per_week: 3 }];
   }
-  drawOffer();
+  return [];
 }
+
+function drawCheckout() {
+  $("billing-consent-words").textContent = selectedTier ? tierWords(selectedTier, language()).consent : "";
+  $("billing-renewal").hidden = !selectedTier;
+  $("billing-plans").disabled = busy;
+  consent.disabled = busy || !selectedTier;
+  $("billing-subscribe").disabled = busy || !selectedTier || !consent.checked;
+}
+
+function planCard(tier) {
+  const card = $("billing-card").content.firstElementChild.cloneNode(true);
+  const radio = card.querySelector("input");
+  radio.value = tier.id ?? "";
+  radio.checked = tier === selectedTier;
+  const { price, includes } = tierWords(tier, language());
+  card.querySelector(".billing-name").textContent = tier.name;
+  card.querySelector("b").textContent = `S/${price}`;
+  card.querySelector("small").textContent = t("billing.per_month");
+  card.querySelector(".billing-includes").textContent = includes;
+  radio.addEventListener("change", () => {
+    selectedTier = tier;
+    consent.checked = false;
+    drawCheckout();
+  });
+  return card;
+}
+
+function drawTiers(tiers) {
+  const next = tiers.find((tier) => selectedTier && tier.id === selectedTier.id)
+    ?? (tiers.length === 1 ? tiers[0] : null);
+  // A refresh can keep the tier id while changing the price or the allowance.
+  if (!next || !selectedTier || ["id", "price_cents", "sessions_per_week", "minutes_per_month", "currency"]
+    .some((key) => next[key] !== selectedTier[key])) consent.checked = false;
+  selectedTier = next;
+  $("billing-options").replaceChildren(...tiers.map(planCard));
+  drawCheckout();
+}
+
 function draw() {
   if (!state) return;
   const status = state.subscription?.status ?? "none";
-  // The closed beta comes first: a family that waits pays nothing yet.
-  message(state.waitlist ? "waitlist" : state.free_access ? "free" : !state.available ? "unavailable" : status);
-  // Nothing is offered when nothing is on sale, nor to a family the team
-  // gives a plan at no cost (the closed beta's): it has nothing to buy.
   const plan = getAccount().plan;
   const freeGrant = plan?.plan === "granted" && plan.tier?.price_cents === 0;
-  const nothingOnSale = Array.isArray(state.tiers) && state.tiers.length === 0;
-  $("billing-offer").hidden = state.waitlist || !state.available || state.free_access || state.included_until || freeGrant || nothingOnSale || ["authorized", "paused", "creating"].includes(status);
-  drawTiers();
-  if (state.included_until && !state.free_access) message("included");
-  $("billing-cancel").hidden = !state.available || !state.subscription || Boolean(state.subscription.cancelled_at);
+  const included = Boolean(state.included_until);
+  if (state.waitlist) message("waitlist");
+  else if (state.free_access) message("free");
+  else if (included) message("included");
+  else if (freeGrant) $("billing-state").textContent = t("billing.free_plan", { name: plan.tier.name });
+  else if (!state.available) message("unavailable");
+  else if (status === "authorized" && Number.isSafeInteger(state.subscription.amount_cents)) {
+    const price = new Intl.NumberFormat(locale()).format(state.subscription.amount_cents / 100);
+    $("billing-state").textContent = t("billing.active_price", { price });
+  } else message(status);
+
+  const canOffer = state.available && !state.waitlist && !state.free_access && !included && !freeGrant
+    && !["authorized", "paused", "creating"].includes(status);
+  const tiers = canOffer ? saleTiers() : [];
+  $("billing-offer").hidden = tiers.length === 0;
+  drawTiers(tiers);
+  $("billing-cancel").hidden = !state.available || !state.subscription || Boolean(state.subscription.cancelled_at) || status === "cancelled";
   $("billing-history").replaceChildren(...(state.payments ?? []).map((payment) => {
     const line = document.createElement("li");
     const status = ["approved", "rejected", "refunded", "charged_back", "pending", "in_process", "cancelled"].includes(payment.status) ? payment.status : "unknown";
@@ -94,6 +118,7 @@ async function read(refresh = false) {
 async function act(action, body = {}) {
   if (busy || getAccount().signed_in !== true) return;
   busy = true;
+  drawCheckout();
   const version = accountVersion;
   const buttons = [...panel.querySelectorAll("button")];
   buttons.forEach((b) => { b.disabled = true; });
@@ -112,10 +137,12 @@ async function act(action, body = {}) {
     if (version === accountVersion) {
       busy = false;
       buttons.forEach((button) => { button.disabled = false; });
+      drawCheckout();
     }
   }
 }
 panel.addEventListener("toggle", () => {
+  $("home-menu").classList.toggle("billing-open", panel.open);
   if (panel.open) read(refreshOnOpen);
   refreshOnOpen = false;
 });
@@ -128,15 +155,12 @@ $("billing-refresh").addEventListener("click", async () => {
   refreshTimer = setTimeout(() => read(), 2500);
 });
 $("billing-subscribe").addEventListener("click", () => {
-  if (!$("billing-consent").checked) { message("accept"); return; }
-  const tier = chosenTier();
-  act("subscribe", tier ? { accept_recurring: true, tier_id: tier.id } : { accept_recurring: true });
+  if (!selectedTier || !consent.checked) return;
+  const body = { accept_recurring: true };
+  if (selectedTier.id) body.tier_id = selectedTier.id;
+  act("subscribe", body);
 });
-// Agreeing to one price is not agreeing to another.
-$("billing-tier").addEventListener("change", () => {
-  $("billing-consent").checked = false;
-  drawOffer();
-});
+consent.addEventListener("change", drawCheckout);
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
 export function showBilling(openMenu) {
   if (new URLSearchParams(location.search).get("billing") === "return") {
@@ -171,9 +195,9 @@ onAccount((account) => {
   $("billing-state").textContent = "";
   $("billing-offer").hidden = true;
   $("billing-cancel").hidden = true;
-  $("billing-consent").checked = false;
   $("billing-history").replaceChildren();
   $("billing-devices").replaceChildren();
   for (const button of panel.querySelectorAll("button")) button.disabled = false;
+  drawTiers([]);
 });
 onLanguage(draw);

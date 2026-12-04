@@ -439,13 +439,25 @@
                       <summary class="link" data-i18n="billing.title">Mi plan y mis pagos</summary>
                       <p class="small-help" id="billing-state" role="status" aria-live="polite"></p>
                       <div id="billing-offer" hidden>
-                        <p id="billing-offer-words" data-i18n="billing.offer">S/59 al mes · 3 sesiones cada 7 días.</p><p id="billing-offer-tier" hidden></p>
-                        <label id="billing-tier-label" hidden><span data-i18n="billing.tier">Plan</span> <select id="billing-tier"></select></label>
-                        <label><input type="checkbox" id="billing-consent" /> <span id="billing-consent-words" data-i18n="billing.consent">Autorizo la renovación automática de S/59 cada mes. Puedo cancelarla desde mi cuenta.</span><span id="billing-consent-tier" hidden></span></label>
-                        <button class="primary" type="button" id="billing-subscribe" data-i18n="billing.subscribe">Continuar a Mercado Pago</button>
+                        <fieldset id="billing-plans">
+                          <legend data-i18n="billing.plans">Planes disponibles</legend>
+                          <div id="billing-options"></div>
+                          <template id="billing-card">
+                            <label class="billing-card">
+                              <input type="radio" name="billing-plan" />
+                              <span class="billing-card-body">
+                                <strong class="billing-name"></strong>
+                                <span class="billing-price"><b></b> <small></small></span>
+                                <span class="billing-includes"></span>
+                              </span>
+                            </label>
+                          </template>
+                        </fieldset>
+                        <label id="billing-renewal" hidden><input type="checkbox" id="billing-consent" /> <span id="billing-consent-words"></span></label>
+                        <button class="primary" type="button" id="billing-subscribe" disabled data-i18n="billing.subscribe">Continuar a Mercado Pago</button>
                       </div>
                       <button class="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">Cancelar renovación</button>
-                      <button class="link" type="button" id="billing-refresh" data-i18n="billing.refresh">Actualizar pagos</button>
+                      <button class="link" type="button" id="billing-refresh" data-i18n="billing.refresh">¿Ya pagaste? Actualizar</button>
                       <ul id="billing-devices"></ul>
                       <ul id="billing-history" aria-label="Pagos" data-i18n-attr="aria-label:billing.history"></ul>
                     </details>

@@ -1738,9 +1738,34 @@ html[data-screen="p03"] .entry-picture.ready {
 .home-menu .account[open] > :not(summary) { margin: 12px 8px 0; }
 .home-menu .account ul { padding-inline-start: 18px; }
 .home-menu .account ul:empty { display: none; }
-#billing-offer { display: grid; gap: 12px; }
-#billing-offer label { line-height: 1.45; }
-#billing-offer input { accent-color: var(--copper); }
+#home-menu.billing-open { --menu-width: min(560px, calc(100vw - 48px)); }
+#billing-offer { display: grid; gap: 16px; }
+#billing-plans { min-width: 0; margin: 0; padding: 0; border: 0; }
+#billing-plans legend { padding: 0 0 8px; font-weight: 600; }
+#billing-options { display: grid; gap: 8px; }
+.billing-card { position: relative; display: grid; min-width: 0; cursor: pointer; }
+.billing-card input { position: absolute; top: 16px; right: 14px; margin: 0; }
+#billing-offer input { width: 18px; height: 18px; accent-color: var(--copper); }
+.billing-card-body {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.billing-card input:checked + .billing-card-body { border-color: var(--copper); box-shadow: inset 0 0 0 1px var(--copper); }
+.billing-card input:focus + .billing-card-body { outline: 2px solid var(--focus); outline-offset: 2px; }
+.billing-name { padding-right: 28px; font: 600 16px/1.35 var(--sans); }
+.billing-price b { font: 600 32px/1.1 var(--serif); }
+.billing-price small, .billing-includes { color: var(--muted); font: 400 14px/1.4 var(--sans); }
+#billing-renewal { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font: 400 14px/1.5 var(--sans); }
+#billing-renewal input { flex: none; margin: 2px 0 0; }
+#billing-refresh, #billing-cancel { min-height: 44px; font-size: 14px; }
+@media (min-width: 640px) {
+  #billing-options { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
+}
 .home-menu .message { margin: 0; }
 
 .erase {

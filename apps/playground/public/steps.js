@@ -222,13 +222,7 @@ export function planLine(plan, lang = SOURCE, now = Date.now()) {
   return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
 }
 
-/**
- * What a tier costs and includes, in `lang`: its price as the page writes it
- * (S/59), what it includes, the offer's line, the consent to its monthly
- * charge, and its line in the picker. The monthly plan from before tiers
- * (5900, 3 sessions in any 7 days, no cap on minutes) reads word for word as
- * the page always said it.
- */
+/** The price, allowance and renewal consent for the same monthly tier. */
 export function tierWords(tier, lang = SOURCE) {
   const price = new Intl.NumberFormat(localeOf(lang)).format(tier.price_cents / 100);
   const sessions = tier.sessions_per_week ?? null;
@@ -238,8 +232,6 @@ export function tierWords(tier, lang = SOURCE) {
   return {
     price,
     includes,
-    offer: wordsIn(lang, "billing.offer_tier", { price, includes }),
     consent: wordsIn(lang, "billing.consent_tier", { price }),
-    option: wordsIn(lang, "billing.tier_option", { name: tier.name, price, includes }),
   };
 }
