@@ -66,6 +66,7 @@ export function grant(family, done) {
   $("grant-days").value = "30";
   $("grant-note").value = "";
   wrong("");
+  wire($("grant-dialog"));
   $("grant-dialog").showModal();
   return showTiers();
 }
@@ -101,12 +102,20 @@ async function send(event) {
   }
 }
 
-$("grant-form").addEventListener("submit", send);
-// A mistake is cleared as soon as it is being fixed, and said again only on «Regalar plan».
-$("grant-days").addEventListener("input", () => wrong(""));
-$("grant-dialog").addEventListener("close", () => {
-  granting = null;
-});
+// The dialogs whose form is listened to: each is wired the first time it opens,
+// not when this module loads, so the module is the same for every page that imports it.
+const wired = new WeakSet();
+
+function wire(dialog) {
+  if (wired.has(dialog)) return;
+  wired.add(dialog);
+  $("grant-form").addEventListener("submit", send);
+  // A mistake is cleared as soon as it is being fixed, and said again only on «Regalar plan».
+  $("grant-days").addEventListener("input", () => wrong(""));
+  dialog.addEventListener("close", () => {
+    granting = null;
+  });
+}
 
 /** Asks first, writes, then calls `done`; a failure is said in the page's message line. */
 async function confirmed(question, action, family, failed, done) {
