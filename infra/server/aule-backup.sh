@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Backup of Aule's database, every six hours, (families, children, their learning
-# history and memories). New dumps are compressed, not encrypted. Their files
+# history and memories). Dumps are compressed, not encrypted. Their files
 # and containing directories must stay private to the backup users.
 #
 #   /etc/aule/aule-backup.sh

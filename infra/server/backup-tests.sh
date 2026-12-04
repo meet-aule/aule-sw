@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Backup tests for Aule's database, run from the Mac that holds the private key.
-# Decrypted data only flows through pipes: it is never written to a disk, and it
-# is restored into a throwaway Postgres on aule-prod with no network, in memory,
-# removed at the end. Only counts and statuses are printed.
+# Backup tests for Aule's database, run by hand from a machine with both SSH
+# aliases. What aule-restore-check.sh does not: every checksum on both hosts,
+# the live row counts, a second restore over the first, the platform's migrate
+# on the newest and the oldest dump kept, and the home server's copy restored.
+# Dumps only flow through pipes: never written to a disk, restored into a
+# throwaway Postgres on aule-prod with no network, in memory, removed at the
+# end. Only counts and statuses are printed.
 set -euo pipefail
-GPG=(gpg --homedir "$HOME/.config/aule/backup-gpg" --batch --pinentry-mode error --quiet --decrypt)
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 TEST="aule-restore-test-$RUN"
 NET="aule-restore-net-$RUN"
@@ -35,11 +37,11 @@ COUNTS_SQL="select format('select %L, count(*) from public.%I', table_name, tabl
   from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'
   and table_name <> '_sqlx_migrations' order by 1 \gexec"
 
-echo "== 1. existing historical encrypted backups (the private key is still required)"
+echo "== 1. the dumps kept on the server"
 # Production counts right after the dump, to compare with its restore.
 prod_counts=$(remote "echo \"$COUNTS_SQL\" | docker exec -i aule-sw-postgres-1 sh -c 'psql -At -F\" \" -U \$POSTGRES_USER -d \$POSTGRES_DB'")
-newest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1t /var/lib/aule/backups/aule-sw/*/aule-*.sql.gz.gpg | head -1"')
-oldest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1tr /var/lib/aule/backups/aule-sw/*/aule-*.sql.gz.gpg | head -1"')
+newest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1t /var/lib/aule/backups/aule-sw/*/*.sql.gz | head -1"')
+oldest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1tr /var/lib/aule/backups/aule-sw/*/*.sql.gz | head -1"')
 echo "== 2. every backup file is whole"
 # sha256sum answers in the machine's language ("La suma coincide" on a Spanish
 # one); the checks below read its English "OK", so the language is fixed.
@@ -49,17 +51,9 @@ while read -r line; do
 done <<<"$checks"
 size=$(remote "sudo -n -u aule-admin stat -c %s $newest")
 [ "$size" -gt 100000 ] && ok "newest file is $size bytes (not empty or cut)" || ko "newest file is only $size bytes"
-# The first packet names the key it is encrypted to; anything else is not a backup we can read.
-# (\| alternation is not portable to the Mac's grep, which made this check pass whatever it saw.)
-# Only the start of the file is read, so gpg complains about the rest: its
-# listing is kept and checked apart from its exit status.
-packets=$(remote "sudo -n -u aule-admin head -c 4096 $newest" | gpg --list-packets --batch 2>/dev/null || true)
-grep -q -E "pubkey enc packet: .*keyid 26CC75B6BC18FD63" <<<"$packets" \
-  && ok "encrypted to the backup key (subkey 26CC75B6BC18FD63)" || ko "not encrypted to the backup key (subkey 26CC75B6BC18FD63)"
 
-restore() { # Restore an encrypted file into the throwaway database.
-  remote "sudo -n -u aule-admin cat $1" | "${GPG[@]}" | gunzip \
-    | remote "docker exec -i '$TEST' psql -q -v ON_ERROR_STOP=1 -U aule -d aule >/dev/null 2>/dev/null"
+restore() { # Restore a dump into the throwaway database, on the server.
+  remote "sudo -n -u aule-admin cat $1 | gunzip | docker exec -i '$TEST' psql -q -v ON_ERROR_STOP=1 -U aule -d aule >/dev/null 2>/dev/null"
 }
 counts() { remote "echo \"$COUNTS_SQL\" | docker exec -i $TEST psql -At -F' ' -U aule -d aule"; }
 
@@ -99,59 +93,40 @@ echo "      ($total rows in all)"
 remote "docker exec $TEST psql -At -U aule -d aule -c \"select extname from pg_extension order by 1\"" | tr '\n' ' ' | grep -q "vector" \
   && ok "extensions restored (pgvector included)" || ko "pgvector missing after restore"
 restored_history=$(remote "docker exec $TEST psql -At -U aule -d aule -c 'select string_agg(version::text, chr(44) order by version) from _sqlx_migrations where success'")
-[ -n "$restored_history" ] && ok "historical migration history is readable" || ko "migration history is empty"
+[ -n "$restored_history" ] && ok "migration history is readable" || ko "migration history is empty"
 
 if restore "$newest" again; then ok "restoring the same backup again over it works (--clean --if-exists)"; else ko "restoring over an existing copy failed"; fi
 [ "$(counts)" = "$restored" ] && ok "the second restore gives the same rows" || ko "the second restore differs"
 
 migrate() {
-  local output status=0
-  output=$(remote "docker run --rm --name '$MIGRATE' --label aule.restore-test='$RUN' --log-driver none --network '$NET' -e DATABASE_URL=postgres://aule:$PW@$TEST:5432/aule -e AULE_ADMIN_TOKEN=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n') '$platform_image' migrate >/dev/null" 2>&1) || status=$?
-  # Error details can contain rows: only expose the expected refusal marker.
-  if [[ "$output" == *pre-baseline* ]]; then echo pre-baseline; fi
-  return "$status"
+  # Error details can contain rows: none are printed.
+  remote "docker run --rm --name '$MIGRATE' --label aule.restore-test='$RUN' --log-driver none --network '$NET' -e DATABASE_URL=postgres://aule:$PW@$TEST:5432/aule -e AULE_ADMIN_TOKEN=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n') '$platform_image' migrate >/dev/null 2>&1"
 }
 version() { remote "docker exec $TEST psql -At -U aule -d aule -c 'select max(version) from _sqlx_migrations'"; }
 current=$(remote "echo 'select max(version) from _sqlx_migrations' | docker exec -i aule-sw-postgres-1 sh -c 'psql -At -U \$POSTGRES_USER -d \$POSTGRES_DB'")
 migrate && [ "$(version)" = "$current" ] && ok "the platform finds the restored copy up to date (migration $current)" || ko "migrate on the restored copy failed or moved it"
 
-echo "== 4. an old backup: refused by the platform, brought back with the pre-baseline image"
+echo "== 4. the oldest dump kept migrates to the current schema"
 if [ "$oldest" != "$newest" ]; then
   remote "docker exec $TEST psql -q -U aule -d aule -c 'drop schema public cascade; create schema public;'" >/dev/null 2>&1 && ok "schema emptied"
   if restore "$oldest" oldest; then ok "oldest backup kept ($(basename "$oldest"), migration $(version)) restores"; else ko "oldest backup did not restore"; fi
   old_version=$(version)
-  if [ "$old_version" -ge 16 ] 2>/dev/null; then
-    migrate && [ "$(version)" = "$current" ] && ok "old backup migrated from $old_version to $current" || ko "migrate failed on a baseline-compatible backup"
-  else
-    if out=$(migrate); then
-      ko "the platform started on a pre-baseline backup"
-    elif [ "$out" = pre-baseline ]; then
-      ok "the platform refuses it, naming the pre-baseline image"
-    else
-      ko "refused without the expected pre-baseline message"
-    fi
-    [ "$(version)" = "$old_version" ] && ok "left as it was (migration $old_version)" || ko "the refusal changed it"
-    # The documented way back: the pre-baseline image brings it to 16, then the platform converts it.
-    legacy_image=$(remote "docker image inspect aule-sw-platform:pre-baseline --format '{{.Id}}'")
-    remote "docker run --rm --name '$MIGRATE' --label aule.restore-test='$RUN' --log-driver none --network '$NET' -e DATABASE_URL=postgres://aule:$PW@$TEST:5432/aule -e AULE_ADMIN_TOKEN=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n') '$legacy_image' migrate >/dev/null 2>&1" \
-      && [ "$(version)" = "16" ] && ok "the pre-baseline image brought it to migration 16" || ko "the pre-baseline image did not reach 16 (at $(version))"
-    migrate && [ "$(version)" = "$current" ] && ok "then the platform converted it (migration $current)" || ko "the conversion after the pre-baseline image failed"
-  fi
+  migrate && [ "$(version)" = "$current" ] && ok "old backup migrated from $old_version to $current" || ko "migrate failed on the oldest backup"
   old_rows=$(counts | awk '{s += $2} END {print s}')
   [ "${old_rows:-0}" -gt 0 ] && ok "the old backup's data is there ($old_rows rows)" || ko "no rows"
 fi
 
-echo "== 5. the historical offsite copy is intact and restorable"
+echo "== 5. the home server's copy is intact and restorable"
 checks=$(offsite 'set -e; for f in "$HOME"/respaldos/aule-sw/*/*.sha256; do (cd "$(dirname "$f")" && LC_ALL=C sha256sum -c "$(basename "$f")"); done') || ko "offsite checksum verification failed"
 while read -r line; do
   case "$line" in *": OK") ok "offsite checksum ${line%%:*}" ;; *) ko "offsite checksum $line" ;; esac
 done <<<"$checks"
-replica=$(offsite 'ls -1t "$HOME"/respaldos/aule-sw/*/aule-*.sql.gz.gpg | head -1')
+replica=$(offsite 'ls -1t "$HOME"/respaldos/aule-sw/*/*.sql.gz | head -1')
 origin="/var/lib/aule/backups/aule-sw/${replica##*/aule-sw/}"
 origin_hash=$(remote "sudo -n -u aule-admin sha256sum '$origin'" | cut -d ' ' -f 1)
 replica_hash=$(offsite "sha256sum '$replica'" | cut -d ' ' -f 1)
-[ "$origin_hash" = "$replica_hash" ] && ok "offsite ciphertext matches the original" || ko "offsite copy differs from the original"
-offsite "cat '$replica'" | "${GPG[@]}" | gunzip \
+[ "$origin_hash" = "$replica_hash" ] && ok "offsite copy matches the original" || ko "offsite copy differs from the original"
+offsite "cat '$replica'" | gunzip \
   | remote "docker exec -i '$TEST' psql -q -v ON_ERROR_STOP=1 -U aule -d aule >/dev/null 2>/dev/null" \
   && ok "offsite backup restores with no error" || ko "offsite backup did not restore"
 replica_counts=$(counts)

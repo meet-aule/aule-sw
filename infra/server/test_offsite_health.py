@@ -1,4 +1,4 @@
-"""Synthetic encrypted-copy files only; no backup contents or remote connections."""
+"""Synthetic backup files only; no backup contents or remote connections."""
 
 import hashlib
 import importlib.util
@@ -26,8 +26,8 @@ class OffsiteTests(unittest.TestCase):
         self.backups = self.root / "backups"
         day = self.backups / "2026-11-23"
         day.mkdir(parents=True)
-        self.backup = day / "aule-20261123T120000Z.sql.gz.gpg"
-        self.backup.write_bytes(b"synthetic ciphertext" * 512)
+        self.backup = day / "aule-20261123T120000Z.sql.gz"
+        self.backup.write_bytes(b"synthetic dump" * 512)
         os.utime(self.backup, (NOW - 60, NOW - 60))
         self.sidecar = self.backup.with_name(self.backup.name + ".sha256")
         self.sidecar.write_text(
@@ -53,19 +53,16 @@ class OffsiteTests(unittest.TestCase):
         self.assertEqual(self.report.stat().st_mode & 0o777, 0o644)
         self.assertNotIn(self.backup.name, self.report.read_text())
 
-    def test_new_compressed_format_is_verified_too(self) -> None:
-        old = self.backup
-        self.backup = old.with_suffix("")
-        old.rename(self.backup)
-        self.sidecar.unlink()
-        self.sidecar = self.backup.with_name(self.backup.name + ".sha256")
-        self.sidecar.write_text(
-            hashlib.sha256(self.backup.read_bytes()).hexdigest()
-            + "  "
-            + self.backup.name
-            + "\n"
-        )
+    def test_a_newer_file_of_another_kind_is_not_taken_for_a_backup(self) -> None:
+        # Encrypted dumps are no longer made; a stray one cannot stand in for a dump.
+        stray = self.backup.with_name("aule-20261123T180000Z.sql.gz.gpg")
+        stray.write_bytes(b"synthetic" * 512)
+        os.utime(stray, (NOW, NOW))
+        stray.with_name(stray.name + ".sha256").write_text("0" * 64 + "  " + stray.name + "\n")
         self.assertTrue(self.publish())
+        self.assertEqual(
+            json.loads(self.report.read_text())["backup_at"], self.backup.stat().st_mtime
+        )
 
     def test_shared_status_directory_must_be_owned_and_not_writable_by_others(
         self,
@@ -99,7 +96,7 @@ class OffsiteTests(unittest.TestCase):
         self.assertFalse(health.healthy(self.report, NOW))
 
     def test_corruption_and_missing_checksum_fail(self) -> None:
-        self.backup.write_bytes(b"corrupted ciphertext" * 512)
+        self.backup.write_bytes(b"corrupted dump" * 512)
         os.utime(self.backup, (NOW - 60, NOW - 60))
         self.assertFalse(self.publish())
         self.sidecar.unlink()
@@ -120,7 +117,7 @@ class OffsiteTests(unittest.TestCase):
         self.assertFalse(self.publish())
         self.backup.unlink()
         saved.rename(self.backup)
-        self.sidecar.write_text("0" * 64 + "  another.sql.gz.gpg\n")
+        self.sidecar.write_text("0" * 64 + "  another.sql.gz\n")
         self.assertFalse(self.publish())
 
     def test_missing_or_malformed_status_fails_closed(self) -> None:

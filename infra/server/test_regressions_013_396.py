@@ -1,4 +1,4 @@
-"""Regression tests for fixes to compose.yaml and to the backup tests run from the Mac.
+"""Regression tests for fixes to compose.yaml and to the backup tests run by hand.
 
 compose.yaml is read as data, with its ${VAR:-default} settings filled in as Compose
 fills them. backup-tests.sh runs against a stand-in ssh that answers as the server
@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKUP_TESTS = Path(__file__).with_name("backup-tests.sh")
-BACKUP = "/var/lib/aule/backups/aule-sw/2026-11/aule-20261101.sql.gz.gpg"
+BACKUP = "/var/lib/aule/backups/aule-sw/2026-11-01/aule-20261101T002500Z.sql.gz"
 
 
 def composed(environment: dict[str, str]) -> str:
@@ -87,19 +87,10 @@ elif "ls -1t" in command:
     print(backup)
 elif "stat -c %s" in command:
     print(200000)
-elif "head -c 4096" in command:
-    print("ciphertext")
 elif "--format '{{.Image}}'" in command:
     print("sha256:synthetic")
 elif "pg_isready" in command:
     sys.exit(1)
-"""
-FAKE_GPG = r"""
-import sys
-
-if "--list-packets" in sys.argv:
-    sys.stdin.read()
-    print(":pubkey enc packet: version 3, algo 1, keyid 26CC75B6BC18FD63")
 """
 
 
@@ -110,7 +101,7 @@ class BackupTestsScriptTests(unittest.TestCase):
         self.root = Path(temp.name)
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
-        for name, source in (("ssh", FAKE_SSH), ("gpg", FAKE_GPG), ("sleep", "")):
+        for name, source in (("ssh", FAKE_SSH), ("sleep", "")):
             fake = fake_bin / name
             fake.write_text("#!" + sys.executable + "\n" + source)
             fake.chmod(0o755)
