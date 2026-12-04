@@ -54,7 +54,7 @@ function write() {
 // --- The picker --------------------------------------------------------------------
 //
 // One in each place the page leaves for it (data-language): the entry's corner
-// and the home's account links. Closed, it says the language showing; open,
+// and the family's account page. Closed, it says the language showing; open,
 // each language by its own name, whatever the interface's.
 
 function drawPicker(place) {

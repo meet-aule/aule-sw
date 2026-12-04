@@ -218,7 +218,7 @@ test("the plan line says the plan in its own words: «el plan Aule», S/59 al me
   assert.equal(used.open, false);
   assert.match(used.text, /ya usaste las 3 sesiones de estos 7 días; cada una vuelve a los 7 días de usarla\.$/);
   assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, price }, "es", now), {
-    text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
+    text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Pagos» en la barra lateral para ver tus opciones.",
     open: false,
   });
   assert.doesNotMatch(planLine({ plan: "none", left: 0 }).text, /suscrib|por semana|pronto/i);
@@ -266,7 +266,7 @@ test("tier labels and renewal consent use the quoted terms in both languages", (
   // An ended trial is offered the tier on sale, not the old plan's words.
   const now = Date.parse("2026-11-23T12:00:00Z");
   const over = planLine({ plan: "none", left: 0, allowed: 0, price: { amount_cents: 6900, currency: "PEN", sessions_per_week: null }, tier: hours }, "es", now);
-  assert.equal(over.text, "Tu prueba gratis terminó. El plan Aule cuesta S/69 al mes e incluye 600 minutos cada 30 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.");
+  assert.equal(over.text, "Tu prueba gratis terminó. El plan Aule cuesta S/69 al mes e incluye 600 minutos cada 30 días. Abre «Pagos» en la barra lateral para ver tus opciones.");
 });
 
 test("a family on the beta's waitlist is told so in both languages, and cannot start", () => {

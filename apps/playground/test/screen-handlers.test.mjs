@@ -259,6 +259,7 @@ function family({ answers = {}, open = true } = {}) {
   const shown = {};
   const needs = {};
   const state = {
+    familyPage: () => null,
     $, document, GRADES, LIKES, interestsFrom, went: [], said: [], calls: [], handedOff: [], account,
     Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
     call: async (path, body) => {

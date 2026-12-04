@@ -3,8 +3,11 @@
 Aule's browser interface for families and students. Families sign in, set up a
 student and consent, and start tutoring sessions with voice, typing, exercises
 and an optional camera. The team works from its own console at
-https://admin.meetaule.com ([apps/admin](../admin/README.md)), and the home
+https://admin.meetaule.com ([apps/admin](../admin/README.md)), and the sidebar
 shows the team a link to it. A separate access-code API supports operator tests.
+
+Signed-in families navigate between their students, billing (`?page=billing`) and account settings
+(`?page=account`) in the sidebar. The documentation link opens the public guide index in the current language.
 
 The Node server serves the page, handles sign-in and cookies, and calls the
 [platform](../platform/README.md) for accounts, consent, plans, session lifecycle
@@ -19,7 +22,7 @@ The page's screens follow the Figma file «Login-Aule» v8, with the owner-reque
 Family screens and the guide use a subtle, static CSS paper texture (FIGMA.md
 D38), disabled for increased contrast, forced colours and printing.
 
-At the head of every paper screen and of the guide is Aule's logo, a hand-drawn
+At the head of the family sidebar, the other paper screens and the guide is Aule's logo, a hand-drawn
 cuy reading a notebook that stands for the «A» of «Aule»: one image named «Aule»
 (`public/aule-logo.svg`), 40 px tall, and 52 px on the entry and its code step
 from 960 px wide. Where those two are near-dark its letters are cream
@@ -53,7 +56,7 @@ The page works in **Safari and iOS/iPadOS 15 and later, Chrome and Edge 100 and 
 
 - **Scripts** use no syntax newer than Safari 15.0 (no regular-expression lookbehind, no class static blocks): one such line stops its whole module. A newer function is called only behind a check that it exists, with the older way beside it (`structuredClone`, `Object.hasOwn`, `Array.prototype.at`, `requestSubmit`, `crypto.randomUUID`, which LiveKit calls too, and `<dialog>`'s `showModal`, where «Terminar» falls back to the browser's own confirm and the docs leave out their search).
 - **Styles** give a newer value an older one first (`100vh` before `100dvh`, a plain colour before `color-mix()`, `-webkit-mask` and `-webkit-appearance` beside the unprefixed ones). A selector list never mixes `:focus-visible` with selectors that do not need it, since an older browser drops the whole list; before Safari 15.4 the focus rings show on `:focus`.
-- **What degrades on Safari 15.0–15.3** and stays usable: layout refinements written with `:has()`, `text-wrap: balance`, the home menu's `inert` while it fades, and a photo's EXIF orientation (Safari before 17 rejects `imageOrientation: "from-image"`; the photo is decoded with the browser's default). An iPad or iPhone on iOS 15 can update to 15.8, whose Safari 15.6 has `:has()` and `<dialog>`.
+- **What degrades on Safari 15.0–15.3** and stays usable: layout refinements written with `:has()`, `text-wrap: balance`, and a photo's EXIF orientation (Safari before 17 rejects `imageOrientation: "from-image"`; the photo is decoded with the browser's default). An iPad or iPhone on iOS 15 can update to 15.8, whose Safari 15.6 has `:has()` and `<dialog>`.
 
 `test/browser-floor.test.mjs` holds the page's scripts, LiveKit's and wobnimo's bundles and the style sheets to this, with plain Node: Safari 15 itself cannot be automated. `test/browser/` opens the signed-out entry in Chromium, Firefox and WebKit, and in WebKit as an iPhone 13 and an iPad Mini, with Playwright: no page or console error, every module loaded, LiveKit's client present, the language picker working, and Aule's face defined, or left out where there is no WebGL2. CI runs both; to run the browsers yourself, `npx playwright install --with-deps` once, then `pnpm --filter @aule/playground test:browser`.
 

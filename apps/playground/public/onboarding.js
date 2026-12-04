@@ -11,7 +11,7 @@
 
 import { $, GRADES, call, gradeName, say, sessionClosed } from "./students.js";
 import { LIKES, interestsFrom, planLine } from "./steps.js";
-import { getAccount, go, landing, need, onAccount, onShow, setAccount } from "./screens.js";
+import { familyPage, getAccount, go, landing, need, onAccount, onShow, setAccount } from "./screens.js";
 import { handOff } from "./home.js";
 import { language, onLanguage, t } from "./i18n.js";
 
@@ -187,7 +187,7 @@ $("child-name-form").addEventListener("submit", async (event) => {
   // The steps that made the child are over: Back does not make it again. With a
   // session left, «Empezar su primera sesión» hands the browser to the child.
   if (starting && planOpen && handOff(made.id)) return;
-  go("home", { replace: true, fresh: true, message: t("child.done", { name: made.name }), tone: "info" });
+  go(familyPage() ?? "home", { replace: true, fresh: true, message: t("child.done", { name: made.name }), tone: "info" });
 });
 
 // --- The interview, from the home: P05, the grade, P06 and P07 (D34) ---------------------

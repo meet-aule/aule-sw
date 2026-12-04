@@ -487,7 +487,8 @@ test("leaving to sign in with a provider keeps the language the address asked fo
   ]) {
     const replaced = [];
     const outcome = runInNewContext(`${cleaning}\noutcome`, {
-      URL, location: { href: address },
+      URL, location: { href: address }, familyPage: () => null,
+      tab: () => null, RETURN_PAGE: "aule.returnPage", recall: () => null, forget() {},
       history: { replaceState: (_state, _title, next) => replaced.push(next) },
     });
     assert.equal(outcome, said, address);

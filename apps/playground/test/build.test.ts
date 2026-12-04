@@ -96,8 +96,8 @@ test("the page carries the build in two meta tags, and nothing is left unstamped
 test("the family's account ends with a faint line: the name, the version and the short commit", async () => {
   const lastLine = async (origin: string) => {
     const page = await (await fetch(`${origin}/`)).text();
-    const account = page.match(/<details class="account" id="account">([\s\S]*?)<\/details>/)?.[1] ?? "";
-    return account.trim().split("\n").at(-1)?.trim();
+    const account = page.match(/<section [^>]*data-screen="account"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "";
+    return account.match(/(<p class="build">[^<]+<\/p>)(?:\s*<\/div>)+\s*<\/section>$/)?.[1];
   };
   assert.equal(await lastLine(base), `<p class="build">Aule ${VERSION} · ${COMMIT.slice(0, 7)}</p>`);
   // Without a commit the line stops at the version: a family never reads "unknown".

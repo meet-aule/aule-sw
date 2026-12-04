@@ -303,6 +303,7 @@ function screenAddress(screen) {
   if (screen === "session") return sessionAddress(sessionId);
   if (screen === "a05") return recoverable === undefined ? undefined : sessionAddress(recoverable?.session_id);
   if (screen === "home" && openedSession()) return undefined;
+  if (["home", "billing", "account"].includes(screen)) return sessionAddress(null, screen);
   return sessionAddress(null);
 }
 addressFor(screenAddress);

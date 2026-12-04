@@ -57,14 +57,30 @@ export function sessionNamed(path) {
   return SESSION_ID.test(id) ? id : null;
 }
 
-/** The address of the session `id`, or the session page's own for anything that is no id; the query and the hash stay. */
-export function sessionAddress(id) {
-  return `${PAGE}${SESSION_ID.test(id ?? "") ? id : ""}${location.search}${location.hash}`;
+/** A family page named by a link, including a return from the payment provider. */
+export function familyPage() {
+  const query = new URL(location.href).searchParams;
+  if (query.get("billing") === "return") return "billing";
+  const page = query.get("page");
+  return page === "billing" || page === "account" ? page : null;
+}
+
+/** Keep unrelated query parameters and the hash when moving between family or session addresses. */
+export function sessionAddress(id, page) {
+  const url = new URL(location.href);
+  url.pathname = PAGE + (SESSION_ID.test(id ?? "") ? id : "");
+  if (page || id) {
+    url.searchParams.delete("page");
+    if (url.searchParams.get("billing") === "return") url.searchParams.delete("billing");
+    if (page === "billing" || page === "account") url.searchParams.set("page", page);
+  }
+  return url.pathname + url.search + url.hash;
 }
 
 /** Says what each screen's address is: `of(id)` gives it, or undefined to leave the address as it is. */
 export function addressFor(of) {
   addressOf = of;
+  if (showing) readdress();
 }
 
 /** Writes the address of the screen showing in place of its entry's, so no entry is added. */
@@ -240,7 +256,8 @@ addEventListener("popstate", (event) => {
     return;
   }
   const behind = !state || n < floor;
-  const target = behind ? settle(landing()) : settle(state.screen);
+  const previousPage = !state && signedIn() ? familyPage() : null;
+  const target = behind ? settle(previousPage ?? landing()) : settle(state.screen);
   if (behind || target !== state.screen) {
     const at = behind ? (state?.n ?? 1) : n;
     history.replaceState({ visit, screen: target, n: at }, "");

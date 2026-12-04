@@ -15,8 +15,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   } }));
   await page.route("**/api/billing/subscribe", (route) => route.fulfill({ json: {} }));
   await page.goto("./");
-  await page.locator("#home-menu-toggle").click();
-  await page.getByText("Mi plan y mis pagos", { exact: true }).click();
+  await page.getByRole("link", { name: "Pagos", exact: true }).click();
   const plans = page.getByRole("group", { name: "Planes disponibles" });
   const testPlan = plans.getByRole("radio", { name: /Prueba de pago.*S\/5/ });
   const monthly = plans.getByRole("radio", { name: /Plan mensual.*S\/59/ });

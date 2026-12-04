@@ -49,6 +49,7 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 | — (after P10 Nombre de usuario; the child's username is now the device's S18) | — | `p10-name` takes its place, with an optional grade and «Empezar su primera sesión» | paper | web-only | `onboarding.js`, `home.js` |
 | O01 Agenda nuestras sesiones de tutoría; O03 Al finalizar cada sesión queremos enviarte un resumen; O04 Tu número de WhatsApp (+ · Marcada, · Países, · Otro país, · Otro país · Marcada); O05 Escribe el código (+ · Reenviar); O06 Todo listo (+ · Sin agenda, · Panel, · Panel · Sin agenda) | 974:1160 / 974:1426; 974:1281 / 974:1554; 974:1182 / 974:1449 (974:1240 / 974:1511, 974:1355 / 974:1633, 974:1389 / 974:1668, 974:1407 / 974:1687); 974:1199 / 974:1467 (974:1292 / 974:1566); 974:1220 / 974:1489 (974:1315 / 974:1590, 974:1232 / 974:1502, 974:1323 / 974:1599) | — | — | out (§8) | — |
 | — (the family's students, with each one's latest sessions, D35; O06 · Panel's «Ir a mi panel» leads to a panel the Figma does not draw) | — | `home` | paper | restyle | `home.js`, `summaries.js`, `signin.js` (signing out, erasing) |
+| — (family billing and account pages in the shared sidebar) | — | `billing`, `account` | paper | web-only | `family-navigation.js`, `billing.js`, `signin.js` |
 | — (a student's settings; no Figma screen) | — | `editor` | paper | restyle | `students.js`, `home.js` |
 | — (the family's session summaries, D43) | — | `summaries` | paper | web-only | `reviews.js` |
 

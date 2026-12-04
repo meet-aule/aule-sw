@@ -151,6 +151,8 @@ export default {
     p14: "Revisa tu correo",
     p15: "Escríbenos",
     home: "Tus alumnos",
+    billing: "Pagos",
+    account: "Cuenta",
     summaries: "Resúmenes",
     editor: "Configurar",
     a02: "¿Eres tú?",
@@ -331,8 +333,8 @@ export default {
   },
 
   // The family's home, and a student's row on it.
+  nav: { label: "Navegación familiar", home: "Inicio", billing: "Pagos", account: "Cuenta", team: "Equipo" },
   home: {
-    menu: "Menú",
     docs: "Documentación",
     new_tab: "(se abre en otra pestaña)",
     title: "¿Quién va a estudiar hoy?",
@@ -351,10 +353,11 @@ export default {
     account_failed: "No se pudo leer tu cuenta. Carga la página otra vez.",
   },
 
-  // «Mi cuenta y mis datos», on the home: what is kept, erasing it, and signing out.
+  // «Mi cuenta y mis datos»: what is kept, erasing it, and signing out.
   account: {
     summary: "Mi cuenta y mis datos",
     kept: "Guardamos tu nombre y tu correo, y de cada alumno lo que tú decidas al configurarlo. No guardamos audio ni video.",
+    email_label: "Correo de tu cuenta",
     erase_label: "Para borrar tu cuenta y los datos de aprendizaje, escribe tu correo. Los registros de pagos y entregas se conservan por separado.",
     erase: "Borrar mi cuenta",
     no_undo: "No se puede deshacer.",
@@ -384,12 +387,12 @@ export default {
     left_one: "El plan Aule hasta el {date}: te queda {n} sesión de {allowed} en estos 7 días.",
     left_other: "El plan Aule hasta el {date}: te quedan {n} sesiones de {allowed} en estos 7 días.",
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
-    over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
-    limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Mi plan y mis pagos».",
+    over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» en la barra lateral para ver tus opciones.",
+    limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Pagos».",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
-    limit_trial_over: "Tu prueba venció. Mira «Mi plan y mis pagos».",
+    limit_trial_over: "Tu prueba venció. Mira «Pagos».",
     // A plan whose tier caps the minutes in 30 days, or none at all.
     minutes_left_one: "El plan Aule hasta el {date}: te queda {n} minuto de {allowed} en estos 30 días.",
     minutes_left_other: "El plan Aule hasta el {date}: te quedan {n} minutos de {allowed} en estos 30 días.",

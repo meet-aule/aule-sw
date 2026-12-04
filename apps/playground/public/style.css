@@ -530,8 +530,8 @@ p[tabindex="-1"]:focus {
   font-size: 13px;
 }
 
-/* Web-only: the language picker (language.js), in the entry's corner and among the home's account
-   links. Closed, Enlace/Base saying the language that shows; open, each language by its own name,
+/* Web-only: the language picker (language.js), in the entry's corner and on the family's account
+   page. Closed, Enlace/Base saying the language that shows; open, each language by its own name,
    in a small card under it. Every row is a 44 px target. */
 .language {
   position: relative;
@@ -1613,132 +1613,69 @@ html[data-screen="p03"] .entry-picture.ready {
   padding-block: 12px;
 }
 
-/* The family uses the same header as the other paper screens. Keep longer settings
-   inside a scrollable surface, clear of the cookie notice even on a short phone. */
-@media (min-width: 768px) {
-  .screen[data-screen="home"]:not([hidden]) { align-items: start; padding-top: 32px; }
-}
-/* The landing's grid disclosure, with room for the family's account forms. */
-.home-menu {
-  --menu-paper: #e8e6dc;
-  --menu-ink: #30302e;
-  --menu-active: #141413;
-  --menu-width: min(248px, calc(100vw - 48px));
-  position: relative;
-}
-.home-menu:has(.account[open]) { --menu-width: min(360px, calc(100vw - 48px)); }
-#home-menu-toggle {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid #c8c5ba;
-  border-radius: 8px;
-  background: var(--menu-paper);
-  color: var(--menu-ink);
-  cursor: pointer;
-  list-style: none;
-}
-@media (max-width: 600px) {
-  #home-menu-toggle { width: 44px; height: 44px; }
-}
-.home-menu summary::-webkit-details-marker { display: none; }
-.home-menu .account > summary::after,
-.home-menu .language summary::after {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin: -3px 2px 0 auto;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-.home-menu details[open] > summary::after { transform: translateY(3px) rotate(225deg); }
-/* A bridge outside the scroll container keeps the trigger and panel under the pointer. */
-.home-menu[open]::before {
-  content: "";
-  position: absolute;
-  z-index: 4;
-  top: 100%;
-  right: 0;
-  width: var(--menu-width);
-  height: 13px;
-}
-.home-menu-panel {
-  display: grid;
-  gap: 4px;
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 12px);
-  right: 0;
-  width: var(--menu-width);
-  max-height: calc(100vh - var(--notice-room) - 100px);
-  max-height: calc(100dvh - var(--notice-room) - 100px);
+/* The family's destinations stay visible while the main column scrolls. */
+html[data-family] { --sidebar-width: 208px; }
+html[data-family] main, html[data-family] .site-footer { margin-inline-start: var(--sidebar-width); }
+#family-sidebar {
+  position: fixed;
+  z-index: 2;
+  inset: 0 auto var(--notice-room) 0;
+  width: var(--sidebar-width);
   overflow-y: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
-  padding: 16px;
-  border: 1px solid #c9c3b4;
-  border-radius: 16px;
-  background: var(--menu-paper);
+  padding: 28px 14px;
+  border-inline-end: 1px solid var(--line);
+  background: #eeeae0;
 }
-.home-menu-group { display: grid; gap: 4px; }
-.home-menu-group > .danger {
-  --menu-ink: var(--danger);
-  --menu-active: var(--danger);
-}
-.home-menu-group > .link,
-.home-menu-panel summary.link {
+#family-sidebar .wordmark { margin: 0 10px 32px; }
+#family-sidebar nav { display: grid; gap: 4px; }
+#family-sidebar a {
   display: flex;
   align-items: center;
-  gap: 4px;
-  width: 100%;
+  gap: 12px;
   min-height: 44px;
-  margin: 0;
-  padding: 10px 8px;
-  border-radius: 8px;
-  color: var(--menu-ink);
-  font: 400 16px/1.5 var(--sans);
+  padding: 8px 12px;
+  border-radius: 7px;
+  color: var(--ink);
+  font: 500 14px/1.35 var(--sans);
   text-decoration: none;
 }
-#home-menu-toggle,
-.home-menu-group > .link,
-.home-menu-panel summary.link {
-  transition: background-color 250ms ease, color 250ms ease, border-color 250ms ease, transform 250ms ease;
+#family-sidebar svg { flex: none; }
+#family-sidebar a:hover { background: var(--picked); }
+#family-sidebar a[aria-current] { background: #e2dbcc; font-weight: 600; }
+#family-sidebar #home-docs { margin-top: 20px; }
+.nav-short { display: none; }
+html[data-family] .screen:not([hidden]) {
+  display: block;
+  min-height: calc(100vh - var(--notice-room));
+  min-height: calc(100dvh - var(--notice-room));
+  padding: clamp(24px, 5vw, 72px) clamp(24px, 6vw, 88px);
 }
-.home-menu[open] > #home-menu-toggle {
-  background: var(--menu-active);
-  color: #faf9f5;
-  border-color: var(--menu-active);
+html[data-family] .frame { width: min(100%, 720px); min-height: 0; margin-inline: auto; padding: 0; }
+html[data-family] .screen-body { padding: 0; }
+html[data-family] .screen-head { margin-bottom: 24px; }
+html[data-family] .question-title { font-size: clamp(28px, 3.1vw, 42px); line-height: 1.14; }
+#billing-panel ul:empty { display: none; }
+#billing-panel ul { padding-inline-start: 18px; }
+#billing-panel > .small-help, #account > .small-help { font: 400 16px/1.55 var(--sans); }
+#account { max-width: 580px; }
+.account-preferences { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 24px; }
+.account-preferences .language summary .sr-only { position: static; width: auto; height: auto; clip: auto; }
+.account-preferences .language ul { position: static; }
+@media (max-width: 719px) {
+  html[data-family] { --sidebar-width: 68px; }
+  #family-sidebar { padding: 22px 5px; }
+  #family-sidebar .wordmark { margin: 0 auto 24px; }
+  #family-sidebar .wordmark img { width: 50px; height: auto; margin: auto; }
+  #family-sidebar a { flex-direction: column; gap: 4px; justify-content: center; min-height: 55px; padding: 6px 2px; font-size: 11px; }
+  #family-sidebar .nav-short { display: inline; }
+  #family-sidebar .nav-full { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  html[data-family] .screen:not([hidden]) { padding: 26px clamp(14px, 4vw, 24px); }
 }
-#home-menu-toggle:focus-visible,
-.home-menu-group > .link:focus-visible,
-.home-menu-panel summary:focus-visible {
-  background: var(--menu-active);
-  color: #faf9f5;
-  border-color: var(--menu-active);
+@media (max-width: 479px) {
+  .student-row { justify-content: flex-start; column-gap: 14px; }
+  .student-go { flex: 1 0 100%; }
+  .student-summaries { flex: 0 1 auto; margin: 0; }
 }
-@media (hover: hover) {
-  #home-menu-toggle:hover,
-  .home-menu-group > .link:hover,
-  .home-menu-panel summary.link:hover { background: var(--menu-active); color: #faf9f5; border-color: var(--menu-active); }
-  #home-menu-toggle:hover { transform: translateY(-1px); }
-}
-#home-menu-toggle:active { transform: translateY(0); }
-@media (prefers-reduced-motion: reduce) {
-  #home-menu-toggle, .home-menu-group > .link, .home-menu-panel summary.link { transition: none; transform: none; }
-}
-.home-menu .new-tab-mark { margin-left: auto; }
-.home-menu .new-tab-mark::after { content: "↗"; }
-.home-menu .language summary .sr-only { position: static; width: auto; height: auto; clip: auto; }
-.home-menu .language ul { position: static; padding: 2px 8px 6px; border: 0; }
-.home-menu .account[open] { padding-bottom: 12px; }
-.home-menu .account[open] > :not(summary) { margin: 12px 8px 0; }
-.home-menu .account ul { padding-inline-start: 18px; }
-.home-menu .account ul:empty { display: none; }
-#home-menu.billing-open { --menu-width: min(560px, calc(100vw - 48px)); }
 #billing-offer { display: grid; gap: 16px; }
 #billing-plans { min-width: 0; margin: 0; padding: 0; border: 0; }
 #billing-plans legend { padding: 0 0 8px; font-weight: 600; }
@@ -1766,7 +1703,7 @@ html[data-screen="p03"] .entry-picture.ready {
 @media (min-width: 640px) {
   #billing-options { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
 }
-.home-menu .message { margin: 0; }
+#account .message { margin: 0; }
 
 .erase {
   display: grid;
@@ -1777,6 +1714,10 @@ html[data-screen="p03"] .entry-picture.ready {
 }
 
 .erase .field input {
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--surface);
   font-size: 18px;
 }
 

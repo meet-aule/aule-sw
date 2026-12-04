@@ -1,13 +1,12 @@
 // The guardian's billing controls. Provider redirects never stand in for a receipt.
 import { $, call } from "./students.js";
-import { current, getAccount, onAccount } from "./screens.js";
+import { current, getAccount, onAccount, onHide, onShow } from "./screens.js";
 import { language, locale, onLanguage, t } from "./i18n.js";
 import { tierWords } from "./steps.js";
 
 const panel = $("billing-panel");
 let state = null;
 let busy = false;
-let refreshOnOpen = false;
 // Reads supersede older reads. Account changes also invalidate actions and
 // callbacks that have not started their next read yet.
 let latestRead = 0;
@@ -107,11 +106,11 @@ function draw() {
   }));
 }
 async function read(refresh = false) {
-  if (current() !== "home" || getAccount().signed_in !== true) return;
+  if (current() !== "billing" || getAccount().signed_in !== true) return;
   const request = ++latestRead;
   try {
     const result = await call(refresh ? "api/billing/refresh" : "api/billing", refresh ? {} : undefined);
-    if (request !== latestRead || current() !== "home" || getAccount().signed_in !== true) return;
+    if (request !== latestRead || current() !== "billing" || getAccount().signed_in !== true) return;
     state = result; draw();
   } catch { if (request === latestRead) message("error"); }
 }
@@ -141,11 +140,7 @@ async function act(action, body = {}) {
     }
   }
 }
-panel.addEventListener("toggle", () => {
-  $("home-menu").classList.toggle("billing-open", panel.open);
-  if (panel.open) read(refreshOnOpen);
-  refreshOnOpen = false;
-});
+onShow("billing", () => read(new URLSearchParams(location.search).get("billing") === "return"));
 $("billing-refresh").addEventListener("click", async () => {
   const version = accountVersion;
   clearTimeout(refreshTimer);
@@ -162,36 +157,12 @@ $("billing-subscribe").addEventListener("click", () => {
 });
 consent.addEventListener("change", drawCheckout);
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
-export function showBilling(openMenu) {
-  if (new URLSearchParams(location.search).get("billing") === "return") {
-    // The router focuses the home title after showing the screen. Open and
-    // focus billing together so that intermediate focus cannot dismiss it.
-    const version = accountVersion;
-    queueMicrotask(() => {
-      if (version !== accountVersion || current() !== "home" || getAccount().signed_in !== true) return;
-      openMenu();
-      if (!panel.open) {
-        // The toggle refreshes once; retain the result of that read.
-        refreshOnOpen = true;
-        panel.open = true;
-      } else {
-        read(true);
-      }
-      panel.querySelector("summary").focus();
-    });
-  } else if (panel.open) {
-    read(true);
-  }
-}
-onAccount((account) => {
-  if (account.signed_in === true) return;
+function clearBilling() {
   accountVersion++;
   latestRead++;
   clearTimeout(refreshTimer);
   state = null;
   busy = false;
-  refreshOnOpen = false;
-  panel.open = false;
   $("billing-state").textContent = "";
   $("billing-offer").hidden = true;
   $("billing-cancel").hidden = true;
@@ -199,5 +170,7 @@ onAccount((account) => {
   $("billing-devices").replaceChildren();
   for (const button of panel.querySelectorAll("button")) button.disabled = false;
   drawTiers([]);
-});
+}
+onHide("billing", clearBilling);
+onAccount((account) => { if (account.signed_in !== true) clearBilling(); });
 onLanguage(draw);

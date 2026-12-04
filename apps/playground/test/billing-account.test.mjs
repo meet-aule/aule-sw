@@ -27,7 +27,6 @@ function page(plan) {
     return fields.get(id);
   };
   const buttons = ["billing-subscribe", "billing-refresh", "billing-cancel"].map($);
-  $("home-menu").classList = { toggle() {} };
   $("billing-card").content = { firstElementChild: { cloneNode() {
     const parts = new Map();
     return { querySelector(selector) {
@@ -37,14 +36,15 @@ function page(plan) {
   } } };
   const panel = $("billing-panel");
   panel.querySelectorAll = () => buttons;
-  panel.querySelector = () => ({ focus() {} });
   $("billing-offer").hidden = $("billing-cancel").hidden = true;
   const calls = [];
   let account = { signed_in: true, name: "First fixture", plan };
   let accountChanged;
   const redirects = [];
-  const showBilling = runInNewContext(source + "\nshowBilling", {
-    $, current: () => "home", getAccount: () => account, onAccount: (watch) => { accountChanged = watch; },
+  let openPanel, leavePage;
+  runInNewContext(source, {
+    onShow(_id, handler) { openPanel = handler; }, onHide(_id, handler) { leavePage = handler; },
+    $, current: () => "billing", getAccount: () => account, onAccount: (watch) => { accountChanged = watch; },
     onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key, values) => wordsIn("es", key, values), tierWords,
     call(path, body) {
       const response = Promise.withResolvers();
@@ -53,12 +53,11 @@ function page(plan) {
     },
     document: { createElement: element },
     window: { confirm: () => true, location: { assign: (url) => redirects.push(url) } },
-    setTimeout, clearTimeout, queueMicrotask, URL, URLSearchParams, location: { search: "?billing=return" },
+    setTimeout, clearTimeout, queueMicrotask, URL, URLSearchParams, location: { search: "" },
   });
   function signOut() { account = { signed_in: false }; accountChanged(account); }
   function signIn() { account = { signed_in: true, name: "Second fixture" }; accountChanged(account); }
-  function openPanel() { panel.open = true; panel.fire("toggle"); }
-  return { $, calls, redirects, showBilling, signIn, signOut, openPanel };
+  return { $, calls, redirects, leavePage, signIn, signOut, openPanel };
 }
 
 const previous = {
@@ -83,7 +82,6 @@ test("a new family sees no old billing while its read is pending, even after a l
   $("billing-consent").checked = true;
   const refreshing = $("billing-refresh").fire("click");
   signOut();
-  assert.equal($("billing-panel").open, false);
   signIn();
   openPanel();
   calls[1].resolve(previous);
@@ -101,20 +99,20 @@ test("a new family sees no old billing while its read is pending, even after a l
   assert.equal($("billing-state").textContent, wordsIn("es", "billing.unavailable"));
 });
 
-test("sign-out cancels an already scheduled reread and a queued payment return", async (context) => {
+test("leaving the page cancels a scheduled reread and invalidates a late checkout", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
-  const { $, calls, signIn, signOut, showBilling } = page();
+  const { $, calls, redirects, leavePage } = page();
   const refreshing = $("billing-refresh").fire("click");
   calls[0].resolve(previous);
   await refreshing;
-  let reopened = false;
-  showBilling(() => { reopened = true; });
-  signOut();
-  signIn();
+  $("billing-consent").checked = true;
+  $("billing-subscribe").fire("click");
+  leavePage();
+  calls[1].resolve({ checkout_url: "https://sandbox.mercadopago.com.pe/old-fixture" });
   await settle();
   context.mock.timers.tick(3000);
-  assert.equal(reopened, false);
-  assert.equal(calls.length, 1);
+  assert.deepEqual(redirects, []);
+  assert.equal(calls.length, 2);
 });
 
 test("an old checkout cannot redirect or unlock a new family's pending action", async () => {

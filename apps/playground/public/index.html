@@ -38,6 +38,31 @@
       each section names its frame; steps.js holds the same table and FIGMA.md maps
       screens, components and tokens to the code.
     -->
+    <aside id="family-sidebar" hidden>
+      <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
+      <nav aria-label="Navegación familiar" data-i18n-attr="aria-label:nav.label">
+        <a data-family-page="home" href="./">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H15v-7H9v7H3z"/></svg>
+          <span data-i18n="nav.home">Inicio</span>
+        </a>
+        <a data-family-page="billing" href="?page=billing">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M3 10h18m-14 5h4"/></svg>
+          <span data-i18n="nav.billing">Pagos</span>
+        </a>
+        <a data-family-page="account" href="?page=account">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2"/></svg>
+          <span data-i18n="nav.account">Cuenta</span>
+        </a>
+        <a id="home-docs" href="docs" target="_blank" rel="noopener noreferrer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/></svg>
+          <span class="nav-short">Docs</span><span class="nav-full" data-i18n="home.docs">Documentación</span><span class="sr-only" data-i18n="home.new_tab">(se abre en otra pestaña)</span>
+        </a>
+        <a id="team-panel" href="https://admin.meetaule.com/" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M2.5 20v-2a6.5 6.5 0 0 1 13 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/></svg>
+          <span class="nav-full" data-i18n="account.team">Panel del equipo</span><span class="nav-short" aria-hidden="true" data-i18n="nav.team">Equipo</span>
+        </a>
+      </nav>
+    </aside>
     <main>
       <!-- Figma: S10 Crea tu cuenta · Móvil 160:1636 / Escritorio 160:1455, with S11 Tu correo 160:1624 / 160:1755, and the
            Login's L01 Entra a tu cuenta 160:1674 / 160:1920 and L02 Tu correo 454:520 / 454:553: one entry for both (D42).
@@ -417,76 +442,6 @@
       <!-- Figma: web-only, the family's account, where O06 · Panel's «Ir a mi panel» leads (the panel is not drawn); built from Pregunta/Base 161:2101, Fila/Alumno 161:2110, Acción/Pequeña 161:2104, Enlace/Base 161:2096 -->
       <section class="screen" data-screen="home" data-surface="paper" hidden aria-labelledby="home-title">
         <div class="frame">
-          <header class="screen-head">
-            <div class="head-row">
-              <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
-              <details class="home-menu" id="home-menu">
-                <summary id="home-menu-toggle" aria-label="Menú" data-i18n-attr="aria-label:home.menu">
-                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
-                    <rect x="2.8125" y="2.8125" width="4.5" height="4.5" rx="1" />
-                    <rect x="10.6875" y="2.8125" width="4.5" height="4.5" rx="1" />
-                    <rect x="2.8125" y="10.6875" width="4.5" height="4.5" rx="1" />
-                    <rect x="10.6875" y="10.6875" width="4.5" height="4.5" rx="1" />
-                  </svg>
-                </summary>
-                <nav class="home-menu-panel" aria-labelledby="home-menu-toggle">
-                  <div class="home-menu-group">
-                    <a class="link" id="home-docs" href="docs" target="_blank" rel="noopener noreferrer"><span data-i18n="home.docs">Documentación</span><span class="new-tab-mark" aria-hidden="true"></span> <span class="sr-only" data-i18n="home.new_tab">(se abre en otra pestaña)</span></a>
-                  </div>
-                  <div class="home-menu-group">
-                    <details class="account" id="billing-panel">
-                      <summary class="link" data-i18n="billing.title">Mi plan y mis pagos</summary>
-                      <p class="small-help" id="billing-state" role="status" aria-live="polite"></p>
-                      <div id="billing-offer" hidden>
-                        <fieldset id="billing-plans">
-                          <legend data-i18n="billing.plans">Planes disponibles</legend>
-                          <div id="billing-options"></div>
-                          <template id="billing-card">
-                            <label class="billing-card">
-                              <input type="radio" name="billing-plan" />
-                              <span class="billing-card-body">
-                                <strong class="billing-name"></strong>
-                                <span class="billing-price"><b></b> <small></small></span>
-                                <span class="billing-includes"></span>
-                              </span>
-                            </label>
-                          </template>
-                        </fieldset>
-                        <label id="billing-renewal" hidden><input type="checkbox" id="billing-consent" /> <span id="billing-consent-words"></span></label>
-                        <button class="primary" type="button" id="billing-subscribe" disabled data-i18n="billing.subscribe">Continuar a Mercado Pago</button>
-                      </div>
-                      <button class="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">Cancelar renovación</button>
-                      <button class="link" type="button" id="billing-refresh" data-i18n="billing.refresh">¿Ya pagaste? Actualizar</button>
-                      <ul id="billing-devices"></ul>
-                      <ul id="billing-history" aria-label="Pagos" data-i18n-attr="aria-label:billing.history"></ul>
-                    </details>
-                    <!-- The account: what is kept, and how to remove it. -->
-                    <details class="account" id="account">
-                      <summary class="link" data-i18n="account.summary">Mi cuenta y mis datos</summary>
-                      <p class="small-help" data-i18n="account.kept">Guardamos tu nombre y tu correo, y de cada alumno lo que tú decidas al configurarlo. No guardamos audio ni video.</p>
-                      <form id="erase" class="erase" novalidate autocomplete="off">
-                        <div class="field">
-                          <label for="erase-email" data-i18n="account.erase_label">Para borrar tu cuenta y los datos de aprendizaje, escribe tu correo. Los registros de pagos y entregas se conservan por separado.</label>
-                          <input id="erase-email" type="email" autocomplete="off" aria-describedby="erase-error" />
-                        </div>
-                        <button type="submit" class="primary danger" data-i18n="account.erase">Borrar mi cuenta</button>
-                        <p class="small-help" data-i18n="account.no_undo">No se puede deshacer.</p>
-                        <p class="message" id="erase-error" data-tone="error" role="alert" hidden></p>
-                      </form>
-                      <!-- The build, for a report to the team: the name and numbers only (src/build.ts). -->
-                      <p class="build">{{build}}</p>
-                    </details>
-                    <a class="link" id="team-panel" href="https://admin.meetaule.com/" hidden data-i18n="account.team">Panel del equipo</a>
-                    <div class="language" data-language hidden></div>
-                  </div>
-                  <div class="home-menu-group">
-                    <button type="button" class="link danger" id="sign-out" data-i18n="account.sign_out">Salir de la cuenta</button>
-                  </div>
-                </nav>
-              </details>
-            </div>
-            <ol class="progress plain" aria-hidden="true"></ol>
-          </header>
           <div class="screen-body">
             <div class="question">
               <p class="question-step greeting" id="hello"></p>
@@ -509,12 +464,73 @@
         </div>
       </section>
 
+      <!-- Figma: web-only family billing page, built from Pregunta/Base 161:2101 and Botón/Principal 160:1392. -->
+      <section class="screen" data-screen="billing" data-surface="paper" hidden aria-labelledby="billing-title">
+        <div class="frame">
+          <div class="screen-body">
+            <h2 class="question-title" id="billing-title" tabindex="-1" data-i18n="billing.title">Mi plan y mis pagos</h2>
+            <div class="controls" id="billing-panel">
+              <p class="small-help" id="billing-state" role="status" aria-live="polite"></p>
+              <div id="billing-offer" hidden>
+                <fieldset id="billing-plans">
+                  <legend data-i18n="billing.plans">Planes disponibles</legend>
+                  <div id="billing-options"></div>
+                  <template id="billing-card">
+                    <label class="billing-card">
+                      <input type="radio" name="billing-plan" />
+                      <span class="billing-card-body">
+                        <strong class="billing-name"></strong>
+                        <span class="billing-price"><b></b> <small></small></span>
+                        <span class="billing-includes"></span>
+                      </span>
+                    </label>
+                  </template>
+                </fieldset>
+                <label id="billing-renewal" hidden><input type="checkbox" id="billing-consent" /> <span id="billing-consent-words"></span></label>
+                <button class="primary" type="button" id="billing-subscribe" disabled data-i18n="billing.subscribe">Continuar a Mercado Pago</button>
+              </div>
+              <button class="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">Cancelar renovación</button>
+              <button class="link" type="button" id="billing-refresh" data-i18n="billing.refresh">¿Ya pagaste? Actualizar</button>
+              <ul id="billing-devices"></ul>
+              <ul id="billing-history" aria-label="Pagos" data-i18n-attr="aria-label:billing.history"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Figma: web-only family account page, built from Pregunta/Base 161:2101 and Botón/Principal 160:1392. -->
+      <section class="screen" data-screen="account" data-surface="paper" hidden aria-labelledby="account-title">
+        <div class="frame">
+          <div class="screen-body">
+            <h2 class="question-title" id="account-title" tabindex="-1" data-i18n="account.summary">Mi cuenta y mis datos</h2>
+            <div class="controls" id="account">
+              <div class="account-preferences">
+                <div class="language" data-language hidden></div>
+                <button type="button" class="link" id="sign-out" data-i18n="account.sign_out">Salir de la cuenta</button>
+              </div>
+              <p class="small-help" data-i18n="account.kept">Guardamos tu nombre y tu correo, y de cada alumno lo que tú decidas al configurarlo. No guardamos audio ni video.</p>
+              <form id="erase" class="erase" novalidate autocomplete="off">
+                <p class="small-help" id="erase-help" data-i18n="account.erase_label">Para borrar tu cuenta y los datos de aprendizaje, escribe tu correo. Los registros de pagos y entregas se conservan por separado.</p>
+                <div class="field">
+                  <label for="erase-email" data-i18n="account.email_label">Correo de tu cuenta</label>
+                  <input id="erase-email" type="email" autocomplete="off" aria-describedby="erase-help erase-error" />
+                </div>
+                <button type="submit" class="primary danger" data-i18n="account.erase">Borrar mi cuenta</button>
+                <p class="small-help" data-i18n="account.no_undo">No se puede deshacer.</p>
+                <p class="message" id="erase-error" data-tone="error" role="alert" hidden></p>
+              </form>
+              <!-- The build, for a report to the team: the name and numbers only (src/build.ts). -->
+              <p class="build">{{build}}</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Figma: web-only summaries (D43), built from Pregunta/Base 161:2101 and Enlace/Base 161:2096. -->
       <section class="screen" data-screen="summaries" data-surface="paper" hidden aria-labelledby="summaries-title">
         <div class="frame">
           <header class="screen-head">
             <div class="head-row">
-              <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
               <button type="button" class="link back" id="summaries-back" data-back data-i18n="summary.back_home">Volver al inicio</button>
             </div>
             <ol class="progress plain" aria-hidden="true"></ol>
@@ -547,7 +563,6 @@
         <form class="frame" id="student-editor" novalidate autocomplete="off">
           <header class="screen-head">
             <div class="head-row">
-              <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
               <button type="button" class="link back" data-back><span aria-hidden="true">←</span> <span data-i18n="common.back">Atrás</span></button>
             </div>
             <ol class="progress plain" aria-hidden="true"></ol>
@@ -1045,6 +1060,8 @@
          before the call library has arrived, and the face's engine comes last, after the session's
          script has asked whether this browser can draw a face (app.js). -->
     <script type="module" src="language.js"></script>
+    <script type="module" src="family-navigation.js"></script>
+    <script type="module" src="billing.js"></script>
     <script type="module" src="signin.js"></script>
     <script type="module" src="onboarding.js"></script>
     <script type="module" src="home.js"></script>

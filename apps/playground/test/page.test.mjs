@@ -106,7 +106,7 @@ test("no inline script and no style attribute in the page, so the policy stays s
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   // The language first: it is settled, and the markup written in it, before any other script draws a word.
   // The face's engine last: the session's script asks first whether this browser can draw a face (face.test.mjs).
-  assert.deepEqual(loaded, ["language.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "app.js", "wobnimo.js"]);
+  assert.deepEqual(loaded, ["language.js", "family-navigation.js", "billing.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "app.js", "wobnimo.js"]);
 });
 
 test("the page's own modules import each other without a cycle, and only i18n.js reads the words", () => {
@@ -160,9 +160,11 @@ test("storage is limited to sign-in, the language choice and a public activity s
   assert.equal(picker.match(/\.setItem\(/g).length, 1);
   assert.ok(picker.includes('"aule.language"'));
   assert.doesNotMatch(picker, /sessionStorage|fetch\(|sendBeacon|document\.cookie|removeItem/);
-  // Sign-in keeps one thing through one helper of each kind; no identity is persisted.
+  // Across a provider redirect, only the named destination can be written to the tab.
   const signin = scripts["signin.js"];
-  assert.doesNotMatch(signin, /sessionStorage|document\.cookie/);
+  assert.doesNotMatch(signin, /document\.cookie/);
+  assert.equal(signin.match(/sessionStorage/g)?.length, 1);
+  assert.deepEqual(signin.match(/remember\(tab,[^;]+;/g), ['remember(tab, RETURN_PAGE, returning ? "return" : page);']);
   for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(signin.match(use).length, 1, String(use));
 });
 
@@ -353,7 +355,7 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
     "El plan Aule",
     "S/59 al mes",
     "3 sesiones cada 7 días",
-    "abre «Mi plan y mis pagos» para ver tus opciones",
+    "abre «Pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
     "Un lugar tranquilo",
     "Audífonos, si quieres: son opcionales",
@@ -365,7 +367,7 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
     "The Aule plan",
     "S/59 a month",
     "3 sessions in any 7 days",
-    "select “My plan and payments”",
+    "open “Billing”",
     "If you see “Continue to Mercado Pago”",
     "A quiet place",
     "Headphones, if you like",
@@ -411,7 +413,7 @@ test("a full service is said in calm words; a used free day is said as the plan'
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   for (const words of [es, en]) {
     assert.match(words.plan.limit_trial_used, /\b4\b/);
-    assert.ok(words.plan.limit_trial_over.includes(words.billing.title));
+    assert.ok(words.plan.limit_trial_over.includes(words.nav.billing));
     assert.ok(words.billing.unavailable.includes(words.docs.families));
     assert.ok(words.billing.unavailable.includes(words.home.docs));
   }
@@ -577,22 +579,17 @@ test("when Aule does not arrive the page says so in a status line that is never 
   assert.match(html, /<span id="clock" class="clock" aria-label="Reloj de la sesión" hidden><\/span>/);
 });
 
-test("the family's secondary actions are in one header disclosure, with activities reached through documentation", async () => {
-  const home = html.slice(html.indexOf('data-screen="home"'), html.indexOf('data-screen="summaries"'));
-  const header = home.slice(0, home.indexOf("</header>"));
-  const menu = header.match(/<details class="home-menu" id="home-menu">([\s\S]+?)<\/nav>/)?.[1];
-  assert.ok(menu, "the top bar starts closed");
-  assert.match(menu, /<summary id="home-menu-toggle" aria-label="Menú" data-i18n-attr="aria-label:home.menu">\s*<svg[^>]+aria-hidden="true"/);
-  assert.equal(es.home.menu, "Menú");
-  assert.equal(en.home.menu, "Menu");
-  assert.doesNotMatch(menu, /href="resources["?#]/);
-  assert.match(await read("docs.html"), /href="resources"[^>]*data-i18n="docs.resources"/);
-  for (const item of ['id="billing-panel"', 'id="account"', 'id="sign-out"', 'id="team-panel"', 'data-language', 'id="home-docs"']) {
-    assert.ok(menu.includes(item), item);
-    assert.ok(!home.slice(header.length).includes(item), item);
+test("family pages share native sidebar links and activities are reached through documentation", async () => {
+  const nav = html.match(/<aside id="family-sidebar" hidden>([\s\S]*?)<\/aside>/)?.[1];
+  assert.ok(nav);
+  for (const [page, href] of [["home", "./"], ["billing", "?page=billing"], ["account", "?page=account"]]) {
+    assert.ok(nav.includes(`data-family-page="${page}" href="${href}"`), page);
   }
-  assert.match(menu, /id="home-docs" href="docs" target="_blank" rel="noopener noreferrer"/);
-  assert.match(menu, /data-i18n="home.new_tab"/);
+  assert.doesNotMatch(nav, /href="resources["?#]/);
+  assert.match(await read("docs.html"), /href="resources"[^>]*data-i18n="docs.resources"/);
+  assert.match(nav, /id="home-docs" href="docs" target="_blank" rel="noopener noreferrer"/);
+  assert.match(nav, /data-i18n="home.new_tab"/);
+  assert.match(nav, /id="team-panel"[^>]*hidden/);
 });
 
 test("the home reads the family's account again each time it shows", () => {
@@ -626,9 +623,14 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   }
   // The paper screens and the purpose picker carry a wordmark.
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
-  assert.equal(starts.length, 19);
+  assert.equal(starts.length, 21);
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
+    if (["home", "billing", "account", "editor", "summaries"].includes(id)) {
+      assert.equal(wordmarks(screen).length, 0, id);
+      assert.match(html, /<aside id="family-sidebar" hidden>\s*<p class="wordmark">/);
+      return;
+    }
     assert.equal(wordmarks(screen).length, surface === "paper" || ["a04", "a04-details"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
@@ -1252,8 +1254,9 @@ test("the session is the screen's height: what does not fit scrolls as one page 
 test("the team's link goes to the team's console, and the page names no other way to it", () => {
   // Source check kept: a family's page never calls the team's API; any script could, so all are read.
   assert.ok(!files.includes("admin.html") && !files.includes("admin.js") && !files.includes("pilot.js"), "the panel's files are gone");
-  const link = html.match(/<a [^>]*id="team-panel"[^>]*>[^<]*<\/a>/)?.[0] ?? "";
-  assert.equal(link, '<a class="link" id="team-panel" href="https://admin.meetaule.com/" hidden data-i18n="account.team">Panel del equipo</a>');
+  const link = html.match(/<a id="team-panel"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+  assert.ok(link.startsWith('<a id="team-panel" href="https://admin.meetaule.com/" hidden>'));
+  assert.match(link, /data-i18n="account.team">Panel del equipo</);
   // Every other «admin» on the page is the team's mail address.
   assert.deepEqual([...new Set(html.match(/[\w.:/-]*admin[\w.:/@-]*/g))].sort(), ["admin@meetaule.com", "https://admin.meetaule.com/", "mailto:admin@meetaule.com"]);
   for (const [name, text] of Object.entries(scripts)) assert.doesNotMatch(text, /api\/admin|["'`]admin["'`]/, name);

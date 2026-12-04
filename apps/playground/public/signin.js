@@ -4,7 +4,7 @@
 
 import { $, call, say } from "./students.js";
 import { codeDigits, maskEmail } from "./steps.js";
-import { current, getAccount, go, landing, need, onHide, onShow, setAccount } from "./screens.js";
+import { current, familyPage, getAccount, go, landing, need, onHide, onShow, sessionAddress, setAccount } from "./screens.js";
 import { language, onLanguage, t } from "./i18n.js";
 
 const GOOGLE_SCRIPT = "https://accounts.google.com/gsi/client";
@@ -170,6 +170,18 @@ function forget(store, key) {
 }
 
 const local = () => localStorage;
+const tab = () => sessionStorage;
+const RETURN_PAGE = "aule.returnPage";
+
+// The provider redirects back to the bare address. Keep only the destination in this tab.
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("a[data-provider][href]") || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const page = familyPage();
+  if (page) {
+    const returning = new URL(location.href).searchParams.get("billing") === "return";
+    remember(tab, RETURN_PAGE, returning ? "return" : page);
+  }
+});
 
 // The address the code goes to, held in memory only, for S12, L04 and P15.
 let emailAddress = "";
@@ -377,7 +389,7 @@ function entered(account) {
   $("email-name").value = "";
   setAccount(account);
   // What came before (the ways in, the code) is over: Back does not go into it.
-  go(account.students?.length ? "home" : "p04", { replace: true, fresh: true });
+  go(account.students?.length ? familyPage() ?? "home" : "p04", { replace: true, fresh: true });
 }
 
 // --- The email field on the entry --------------------------------------------
@@ -585,6 +597,7 @@ function eraseError(text) {
 }
 
 async function signedOut(message) {
+  history.replaceState(history.state, "", sessionAddress(null, "home"));
   // Nothing typed while signed in stays in a hidden field: the address, the one to erase with.
   forgetAddress();
   $("erase-email").value = "";
@@ -660,6 +673,13 @@ $("cookies-ok").addEventListener("click", () => {
 // is cleaned so that reloading the page does not say it again; what else it
 // asks for (a language) stays.
 const address = new URL(location.href);
+const savedPage = recall(tab, RETURN_PAGE);
+forget(tab, RETURN_PAGE);
+if (!familyPage() && ["billing", "account", "return"].includes(savedPage)) {
+  if (savedPage === "return") address.searchParams.set("billing", "return");
+  else address.searchParams.set("page", savedPage);
+  history.replaceState(history.state, "", address);
+}
 const outcome = address.searchParams.get("signin");
 if (outcome) {
   address.searchParams.delete("signin");
@@ -671,7 +691,7 @@ function start(account) {
   showWays(account);
   if (account.signed_in) {
     remember(local, RETURNING, "1");
-    return go(account.students?.length ? "home" : "p04", { fresh: true });
+    return go(account.students?.length ? familyPage() ?? "home" : "p04", { fresh: true });
   }
   if (outcome && landing()) {
     const message = outcome === "failed" ? entryText("provider_failed") : "";

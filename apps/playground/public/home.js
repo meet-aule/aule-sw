@@ -5,11 +5,9 @@
 // 974:818). The session itself is app.js's; this builds the request it is
 // asked with, and says whether it is the student's first run.
 
-import { showBilling } from "./billing.js";
-import { bindHomeMenu } from "./home-menu.js";
 import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.js";
 import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, planLine } from "./steps.js";
-import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
+import { back, current, getAccount, go, landing, need, onAccount, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
 import { languageOf, words } from "./first-steps.js";
 import { homeWords, sessionLine } from "./summaries.js";
 import { openSummaries } from "./reviews.js";
@@ -186,9 +184,6 @@ function sayLines(item) {
   list.hidden = lines.length === 0;
 }
 
-const menu = bindHomeMenu($("home-menu"));
-onHide("home", menu.reset);
-
 function drawHome() {
   const account = getAccount();
   if (account.signed_in !== true) return;
@@ -198,8 +193,6 @@ function drawHome() {
   const plan = planLine(account.plan, language());
   $("plan-line").textContent = plan.text;
   $("plan-line").hidden = !plan.text;
-  $("team-panel").hidden = account.team !== true;
-  $("home-docs").href = `docs?lang=${language()}`;
   const students = account.students ?? [];
   $("student-list").replaceChildren(...students.map((student) => row(student, plan.open)));
   $("student-list").hidden = students.length === 0;
@@ -209,7 +202,6 @@ function drawHome() {
 }
 
 onShow("home", () => {
-  showBilling(menu.open);
   chosen = null;
   offeredSheet = null;
   usingSheet = false;
@@ -526,7 +518,6 @@ onAccount((account) => {
   $("hello").textContent = "";
   $("plan-line").textContent = "";
   $("student-list").replaceChildren();
-  $("team-panel").hidden = true;
   // SE00 · Detalles' subject is the child's default one; it is drawn again for the next family.
   $("subject").replaceChildren();
   $("topic").value = "";
