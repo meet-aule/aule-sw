@@ -199,6 +199,34 @@ export function planLine(plan, lang = SOURCE, now = Date.now()) {
     if (minutes) return { text: countIn(lang, "plan.minutes_left", minutes.left, minutes.values), open: true };
     return { text: wordsIn(lang, "plan.no_cap", { date }), open: true };
   }
-  const price = new Intl.NumberFormat(locale).format((plan.price?.amount_cents ?? 5900) / 100);
-  return { text: wordsIn(lang, "plan.over", { price, sessions: plan.price?.sessions_per_week ?? 3 }), open: false };
+  // The tier it would buy; a platform from before tiers says only the price.
+  const tier = plan.tier ?? {
+    price_cents: plan.price?.amount_cents ?? 5900,
+    sessions_per_week: plan.price ? plan.price.sessions_per_week ?? null : 3,
+    minutes_per_month: null,
+  };
+  const { price, includes } = tierWords(tier, lang);
+  return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
+}
+
+/**
+ * What a tier costs and includes, in `lang`: its price as the page writes it
+ * (S/59), what it includes, the offer's line, the consent to its monthly
+ * charge, and its line in the picker. The monthly plan from before tiers
+ * (5900, 3 sessions in any 7 days, no cap on minutes) reads word for word as
+ * the page always said it.
+ */
+export function tierWords(tier, lang = SOURCE) {
+  const price = new Intl.NumberFormat(localeOf(lang)).format(tier.price_cents / 100);
+  const sessions = tier.sessions_per_week ?? null;
+  const minutes = tier.minutes_per_month ?? null;
+  const kind = sessions !== null && minutes !== null ? "both" : sessions !== null ? "sessions" : minutes !== null ? "minutes" : "open";
+  const includes = wordsIn(lang, `billing.includes_${kind}`, { sessions, minutes });
+  return {
+    price,
+    includes,
+    offer: wordsIn(lang, "billing.offer_tier", { price, includes }),
+    consent: wordsIn(lang, "billing.consent_tier", { price }),
+    option: wordsIn(lang, "billing.tier_option", { name: tier.name, price, includes }),
+  };
 }

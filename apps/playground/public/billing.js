@@ -2,6 +2,7 @@
 import { $, call } from "./students.js";
 import { current, getAccount, onAccount } from "./screens.js";
 import { language, locale, onLanguage, t } from "./i18n.js";
+import { tierWords } from "./steps.js";
 
 const panel = $("billing-panel");
 let state = null;
@@ -13,37 +14,39 @@ let latestRead = 0;
 let accountVersion = 0;
 let refreshTimer;
 function message(key) { $("billing-state").textContent = t(`billing.${key}`); }
-function money(cents, currency) { return new Intl.NumberFormat(locale(), { style: "currency", currency }).format(cents / 100); }
-// The plans on sale. With more than one the family picks one, and agrees to
-// its own price; with one, the page reads as it always has.
+// The plans on sale: the offer and the consent name the one bought, its own
+// price and what it includes (the old plan reads as the page always said).
+// With more than one the family picks one.
 function tiers() { return Array.isArray(state?.tiers) ? state.tiers : []; }
 function chosenTier() {
   const all = tiers();
   return all.length > 1 ? all.find((tier) => tier.id === $("billing-tier").value) ?? all[0] : all[0];
 }
-function drawConsent() {
+function drawOffer() {
   const tier = chosenTier();
-  const own = tiers().length > 1 && Boolean(tier);
-  $("billing-consent-words").hidden = own;
-  $("billing-consent-tier").hidden = !own;
-  $("billing-consent-tier").textContent = own ? t("billing.consent_tier", { price: money(tier.price_cents, tier.currency) }) : "";
+  const words = tier ? tierWords(tier, language()) : null;
+  $("billing-offer-words").hidden = Boolean(words);
+  $("billing-consent-words").hidden = Boolean(words);
+  $("billing-offer-tier").hidden = !words;
+  $("billing-consent-tier").hidden = !words;
+  $("billing-offer-tier").textContent = words?.offer ?? "";
+  $("billing-consent-tier").textContent = words?.consent ?? "";
 }
 function drawTiers() {
   const all = tiers();
   const choose = all.length > 1;
   $("billing-tier-label").hidden = !choose;
-  $("billing-offer-words").hidden = choose;
   if (choose) {
     const picked = $("billing-tier").value;
     $("billing-tier").replaceChildren(...all.map((tier) => {
       const option = document.createElement("option");
       option.value = tier.id;
-      option.textContent = t("billing.tier_option", { name: tier.name, price: money(tier.price_cents, tier.currency) });
+      option.textContent = tierWords(tier, language()).option;
       option.selected = tier.id === picked;
       return option;
     }));
   }
-  drawConsent();
+  drawOffer();
 }
 function draw() {
   if (!state) return;
@@ -124,7 +127,11 @@ $("billing-subscribe").addEventListener("click", () => {
   const tier = chosenTier();
   act("subscribe", tier ? { accept_recurring: true, tier_id: tier.id } : { accept_recurring: true });
 });
-$("billing-tier").addEventListener("change", drawConsent);
+// Agreeing to one price is not agreeing to another.
+$("billing-tier").addEventListener("change", () => {
+  $("billing-consent").checked = false;
+  drawOffer();
+});
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
 export function showBilling(openMenu) {
   if (new URLSearchParams(location.search).get("billing") === "return") {

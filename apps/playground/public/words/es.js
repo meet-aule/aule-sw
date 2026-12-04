@@ -100,8 +100,15 @@ export default {
     "waitlist": "Tu familia está en la lista de espera de la beta. Los pagos se abren cuando el equipo de Aule te dé acceso.",
     // More than one plan on sale: the family picks one, and agrees to its price.
     "tier": "Plan",
-    "tier_option": "{name} · {price} al mes",
-    "consent_tier": "Autorizo la renovación automática de {price} cada mes. Puedo cancelarla desde mi cuenta."
+    // What a tier costs and includes (steps.js tierWords): the monthly plan
+    // from before tiers reads as «offer» and «consent» above, word for word.
+    "offer_tier": "S/{price} al mes · {includes}.",
+    "consent_tier": "Autorizo la renovación automática de S/{price} cada mes. Puedo cancelarla desde mi cuenta.",
+    "tier_option": "{name} · S/{price} al mes · {includes}",
+    "includes_sessions": "{sessions} sesiones cada 7 días",
+    "includes_minutes": "{minutes} minutos cada 30 días",
+    "includes_both": "{sessions} sesiones cada 7 días y {minutes} minutos cada 30 días",
+    "includes_open": "sesiones sin tope semanal ni mensual"
 },
   // The language itself: its own name, as the picker lists it, and the locale
   // its dates and numbers are written in.
@@ -377,7 +384,7 @@ export default {
     left_one: "El plan Aule hasta el {date}: te queda {n} sesión de {allowed} en estos 7 días.",
     left_other: "El plan Aule hasta el {date}: te quedan {n} sesiones de {allowed} en estos 7 días.",
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
-    over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {sessions} sesiones cada 7 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
+    over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
     limit_trial_day_used: "Hoy ya usaste la sesión de tu prueba gratis. Vuelve mañana.",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",

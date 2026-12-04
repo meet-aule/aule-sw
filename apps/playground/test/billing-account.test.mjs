@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { tierWords } from "../public/steps.js";
 
 const source = (await readFile(new URL("../public/billing.js", import.meta.url), "utf8"))
   .replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
@@ -35,7 +36,7 @@ function page() {
   const redirects = [];
   const showBilling = runInNewContext(source + "\nshowBilling", {
     $, current: () => "home", getAccount: () => account, onAccount: (watch) => { accountChanged = watch; },
-    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key) => key,
+    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key) => key, tierWords,
     call(path, body) {
       const response = Promise.withResolvers();
       calls.push({ path, body, ...response });
@@ -154,22 +155,31 @@ test("a scheduled read for the same family preserves its own checkout response",
   assert.deepEqual(redirects, [checkout]);
 });
 
-const PAID = { id: "paid", name: "Plan mensual", price_cents: 5900, currency: "PEN" };
-const HOURS = { id: "hours", name: "Diez horas", price_cents: 2900, currency: "PEN" };
+const PAID = { id: "paid", name: "Plan mensual", price_cents: 5900, currency: "PEN", sessions_per_week: 3, minutes_per_month: null };
+const HOURS = { id: "hours", name: "Diez horas", price_cents: 2900, currency: "PEN", sessions_per_week: null, minutes_per_month: 600 };
 
-test("with more than one plan on sale the family picks one, agrees to its own price and buys that one", async () => {
+test("with more than one plan on sale the family picks one, sees what each includes, and agrees to the one it buys", async () => {
   const { $, calls, openPanel } = page();
   openPanel();
   calls[0].resolve({ available: true, tiers: [PAID, HOURS] });
   await settle();
   assert.equal($("billing-tier-label").hidden, false);
+  assert.deepEqual(
+    $("billing-tier").children.map((option) => [option.value, option.textContent]),
+    [
+      ["paid", "Plan mensual · S/59 al mes · 3 sesiones cada 7 días"],
+      ["hours", "Diez horas · S/29 al mes · 600 minutos cada 30 días"],
+    ],
+  );
   assert.equal($("billing-offer-words").hidden, true, "the one plan's words would name the wrong price");
-  assert.deepEqual($("billing-tier").children.map((option) => option.value), ["paid", "hours"]);
-  assert.equal($("billing-consent-words").hidden, true);
-  assert.equal($("billing-consent-tier").hidden, false);
-  assert.equal($("billing-consent-tier").textContent, "billing.consent_tier");
+  assert.equal($("billing-consent-tier").textContent, "Autorizo la renovación automática de S/59 cada mes. Puedo cancelarla desde mi cuenta.");
+  // Agreeing to one price is not agreeing to another: another tier unticks the box.
+  $("billing-consent").checked = true;
   $("billing-tier").value = "hours";
   $("billing-tier").fire("change");
+  assert.equal($("billing-consent").checked, false);
+  assert.equal($("billing-offer-tier").textContent, "S/29 al mes · 600 minutos cada 30 días.");
+  assert.equal($("billing-consent-tier").textContent, "Autorizo la renovación automática de S/29 cada mes. Puedo cancelarla desde mi cuenta.");
   $("billing-consent").checked = true;
   $("billing-subscribe").fire("click");
   const checkout = calls.find(({ path }) => path === "api/billing/subscribe");
@@ -177,18 +187,27 @@ test("with more than one plan on sale the family picks one, agrees to its own pr
   assert.deepEqual(JSON.parse(JSON.stringify(checkout.body)), { accept_recurring: true, tier_id: "hours", language: "es" });
 });
 
-test("with the one plan there is the page reads as it always has, and a family on the waitlist is offered nothing", async () => {
+test("the one plan on sale is named as it is: the old plan word for word, another at its own price and minutes", async () => {
   const one = page();
   one.openPanel();
   one.calls[0].resolve({ available: true, tiers: [PAID] });
   await settle();
   assert.equal(one.$("billing-tier-label").hidden, true);
-  assert.equal(one.$("billing-offer-words").hidden, false);
-  assert.equal(one.$("billing-consent-words").hidden, false);
-  assert.equal(one.$("billing-consent-tier").hidden, true);
+  assert.equal(one.$("billing-offer-tier").textContent, "S/59 al mes · 3 sesiones cada 7 días.");
+  assert.equal(one.$("billing-consent-tier").textContent, "Autorizo la renovación automática de S/59 cada mes. Puedo cancelarla desde mi cuenta.");
   one.$("billing-consent").checked = true;
   one.$("billing-subscribe").fire("click");
   assert.equal(one.calls.find(({ path }) => path === "api/billing/subscribe").body.tier_id, "paid");
+
+  const other = page();
+  other.openPanel();
+  other.calls[0].resolve({ available: true, tiers: [{ ...HOURS, id: "only", price_cents: 6900 }] });
+  await settle();
+  assert.equal(other.$("billing-offer-words").hidden, true);
+  assert.equal(other.$("billing-consent-words").hidden, true);
+  assert.equal(other.$("billing-offer-tier").textContent, "S/69 al mes · 600 minutos cada 30 días.");
+  assert.equal(other.$("billing-consent-tier").textContent, "Autorizo la renovación automática de S/69 cada mes. Puedo cancelarla desde mi cuenta.");
+  assert.doesNotMatch(other.$("billing-offer-tier").textContent + other.$("billing-consent-tier").textContent, /S\/59|3 sesiones/);
 
   const waiting = page();
   waiting.openPanel();

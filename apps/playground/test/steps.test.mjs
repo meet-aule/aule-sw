@@ -20,6 +20,7 @@ import {
   objectiveFor,
   planLine,
   progressAt,
+  tierWords,
 } from "../public/steps.js";
 import { objectiveFrom } from "../src/students.ts";
 import { words } from "../public/first-steps.js";
@@ -220,6 +221,27 @@ test("the plan line of a tier without a weekly cap counts minutes, never closes 
     text: "El plan Aule hasta el 20 de diciembre.",
     open: true,
   });
+});
+
+test("a tier is said at its own price and with what it includes; the old plan word for word as the page always said it", async () => {
+  const { default: es } = await import("../public/words/es.js");
+  const { default: en } = await import("../public/words/en.js");
+  const old = { name: "Plan mensual", price_cents: 5900, sessions_per_week: 3, minutes_per_month: null };
+  assert.equal(tierWords(old, "es").offer, es.billing.offer);
+  assert.equal(tierWords(old, "es").consent, es.billing.consent);
+  assert.equal(tierWords(old, "en").offer, en.billing.offer);
+  assert.equal(tierWords(old, "en").consent, en.billing.consent);
+  const hours = { name: "Diez horas", price_cents: 6900, sessions_per_week: null, minutes_per_month: 600 };
+  assert.equal(tierWords(hours, "es").offer, "S/69 al mes · 600 minutos cada 30 días.");
+  assert.match(tierWords(hours, "es").consent, /renovación automática de S\/69 cada mes/);
+  assert.equal(
+    tierWords({ ...hours, sessions_per_week: 2 }, "en").offer,
+    "S/69 per month · 2 sessions in any 7 days and 600 minutes in any 30 days.",
+  );
+  // An ended trial is offered the tier on sale, not the old plan's words.
+  const now = Date.parse("2026-11-23T12:00:00Z");
+  const over = planLine({ plan: "none", left: 0, allowed: 0, price: { amount_cents: 6900, currency: "PEN", sessions_per_week: null }, tier: hours }, "es", now);
+  assert.equal(over.text, "Tu prueba gratis terminó. El plan Aule cuesta S/69 al mes e incluye 600 minutos cada 30 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.");
 });
 
 test("a family on the beta's waitlist is told so in both languages, and cannot start", () => {

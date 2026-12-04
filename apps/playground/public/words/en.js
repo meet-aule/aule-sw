@@ -92,8 +92,13 @@ export default {
     "included": "Your included months are active. You do not need another subscription now.",
     "waitlist": "Your family is on the beta's waiting list. Payments open once the Aule team lets you in.",
     "tier": "Plan",
-    "tier_option": "{name} · {price} a month",
-    "consent_tier": "I authorize automatic renewal at {price} every month. I can cancel from my account."
+    "offer_tier": "S/{price} per month · {includes}.",
+    "consent_tier": "I authorize automatic renewal at S/{price} every month. I can cancel from my account.",
+    "tier_option": "{name} · S/{price} a month · {includes}",
+    "includes_sessions": "{sessions} sessions in any 7 days",
+    "includes_minutes": "{minutes} minutes in any 30 days",
+    "includes_both": "{sessions} sessions in any 7 days and {minutes} minutes in any 30 days",
+    "includes_open": "no weekly or monthly cap on sessions"
 },
   language: {
     name: "English",
@@ -346,7 +351,7 @@ export default {
     left_one: "The Aule plan until {date}: you have {n} session left of {allowed} in these 7 days.",
     left_other: "The Aule plan until {date}: you have {n} sessions left of {allowed} in these 7 days.",
     used: "The Aule plan until {date}: you have used the {allowed} sessions of these 7 days; each one comes back 7 days after you use it.",
-    over: "Your free trial has ended. The Aule plan costs S/{price} a month and includes {sessions} sessions in any 7 days. Open “My plan and payments” in the menu to see your options.",
+    over: "Your free trial has ended. The Aule plan costs S/{price} a month and includes {includes}. Open “My plan and payments” in the menu to see your options.",
     limit_trial_day_used: "You have already used today's session of your free trial. Come back tomorrow.",
     limit_free_day_used: "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.",
     limit_week_used: "You have used the Aule plan's sessions for these 7 days. Each one comes back 7 days after you use it.",
