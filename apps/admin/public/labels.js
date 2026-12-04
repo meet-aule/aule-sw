@@ -233,10 +233,15 @@ export function readTier(fields, currency = "PEN") {
   };
 }
 
-/** The trial: from the first session that counts, for seven days. */
+/**
+ * The trial: its sessions used of four, and from when to when (from the
+ * family's acceptance into the closed beta, or its first session with the
+ * beta open). A platform from before says no sessions.
+ */
 export function trialText(trial) {
-  if (!trial?.started_at) return "Prueba: empieza con la primera sesión.";
-  return `Prueba: del ${dayYear(trial.started_at)} al ${dayYear(trial.ends_at)}.`;
+  if (!trial?.started_at) return "Prueba: sin empezar.";
+  const used = Number.isInteger(trial.used) && Number.isInteger(trial.sessions) ? ` ${trial.used} de ${trial.sessions} sesiones ·` : "";
+  return `Prueba:${used} del ${dayYear(trial.started_at)} al ${dayYear(trial.ends_at)}.`;
 }
 
 /** How many days a plan ran or runs, rounded. */

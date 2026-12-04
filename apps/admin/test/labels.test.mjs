@@ -99,7 +99,8 @@ test("a code is shown in words, as itself when there are none, and «—» when 
 
 test("a plan in one line, as the panel has always said it", () => {
   assert.equal(planText({ plan: "granted", ends_at: "2026-12-23T15:00:00Z", left: 2, allowed: 3 }), "Regalado hasta 23 dic. · quedan 2 de 3");
-  assert.equal(planText({ plan: "trial", ends_at: null, left: 1, allowed: 1 }), "Prueba · quedan 1 de 1");
+  assert.equal(planText({ plan: "trial", ends_at: null, left: 4, allowed: 4 }), "Prueba · quedan 4 de 4");
+  assert.equal(planText({ plan: "trial", ends_at: "2027-01-03T15:00:00Z", left: 3, allowed: 4 }), "Prueba hasta 3 ene. · quedan 3 de 4");
   assert.equal(planText({ plan: "none", ends_at: "2026-11-23T15:00:00Z", left: 0, allowed: 0 }), "Sin plan hasta 23 nov.");
   assert.equal(planText({ plan: "team", ends_at: null, left: null, allowed: null }), "Equipo");
   assert.equal(planText({ plan: "free", ends_at: null, left: null, allowed: null }), "Gratis ilimitado");
@@ -109,9 +110,13 @@ test("a plan in one line, as the panel has always said it", () => {
 });
 
 test("the trial's dates, and every plan's days and who gave it", () => {
+  assert.equal(
+    trialText({ started_at: "2026-12-04T15:00:00Z", ends_at: "2027-01-03T15:00:00Z", used: 1, sessions: 4 }),
+    "Prueba: 1 de 4 sesiones · del 4 dic. 2026 al 3 ene. 2027.",
+  );
   assert.equal(trialText({ started_at: "2026-11-08T15:00:00Z", ends_at: "2026-11-15T15:00:00Z" }), "Prueba: del 8 nov. 2026 al 15 nov. 2026.");
-  assert.equal(trialText({ started_at: null, ends_at: null }), "Prueba: empieza con la primera sesión.");
-  assert.equal(trialText(undefined), "Prueba: empieza con la primera sesión.");
+  assert.equal(trialText({ started_at: null, ends_at: null, used: 0, sessions: 4 }), "Prueba: sin empezar.");
+  assert.equal(trialText(undefined), "Prueba: sin empezar.");
   assert.equal(planDays({ starts_at: "2026-11-23T15:00:00Z", ends_at: "2026-12-23T15:00:00Z" }), "30");
   // A grant the team ended early shows the days it ran.
   assert.equal(planDays({ starts_at: "2026-11-23T15:00:00Z", ends_at: "2026-11-24T20:00:00Z" }), "1");
