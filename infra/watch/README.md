@@ -87,7 +87,7 @@ The outside watch also reads `/var/tmp/aule-backup-health/latest.json`. The back
 pull user publishes only a success flag and verification/backup timestamps after
 the nightly copy. Failed pulls, missing/corrupt files, a newest backup older than
 seven hours at copy time, or a verification older than 26 hours alert. The watch
-cannot read the backups or the decryption key. See the offsite installation in
+cannot read the backups. See the offsite installation in
 [`infra/server/README.md`](../server/README.md).
 
 Each machine watches the other. The outside watch covers the server being
@@ -116,5 +116,5 @@ The restore test and the home server's fetch each start on the same minute as
 the watch and end while it runs, so each time is compared with a clock read
 after it, not with the time the watch began: a time written a few seconds into
 the run is not one to come.
-New primary backups must be `.sql.gz`; an old encrypted file cannot mask failure
-to create the newly configured format.
+Only a `.sql.gz` primary backup counts; a file of another kind cannot mask a
+failure to make one.

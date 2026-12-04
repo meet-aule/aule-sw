@@ -7,10 +7,11 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`. It passes the console and the device bridge their own env files once they are there |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
+| `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 10 newest backups and deletes the rest ([Retention](#retention)) |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
 | `aule-restore-check.sh` | `/etc/aule/aule-restore-check.sh` | Weekly restore of a new backup into a temporary database |
-| `backup-tests.sh` | (run from the Mac with the key) | Backup and restore tests |
+| `backup-tests.sh` | (run by hand from a machine with both SSH aliases) | Backup and restore tests across both servers |
 
 Each image carries the commit it is built from ([RELEASING.md](../../RELEASING.md)), so
 after any new commit a rebuilt service restarts even when its own code did not change.
@@ -358,8 +359,10 @@ in the pull user's `~/bin/` (mode 750). No root installation or new privilege is
 needed. The wrapper creates `/var/tmp/aule-backup-health`, owned by `aule-agent`,
 mode 755. Publisher and reader verify ownership and reject writable or symlinked
 status directories. It holds only
-`latest.json`, mode 644: a boolean and two timestamps. Keep the backup directory,
-SSH credentials and decryption key permissions unchanged.
+`latest.json`, mode 644: a boolean and two timestamps. Keep the backup directory
+and SSH credentials' permissions unchanged. Install `aule-backup-prune.sh` in the
+pull user's `~/.local/lib/aule/` too (mode 750): after a pull that worked, the
+wrapper keeps the same 10 newest dumps there as on the server ([Retention](#retention)).
 
 Replace the existing nightly cron command with `~/bin/aule-offsite-backup.sh`,
 keeping its schedule and log. The wrapper locks concurrent runs, calls the
@@ -368,15 +371,64 @@ SHA-256 and source age before atomically publishing health. Run the publisher
 once after a successful copy before updating the external watch, to avoid a
 missing-status alert during installation. No mail is sent by the publisher.
 
-This check proves copy integrity and freshness, for both `.sql.gz` and historical
-`.sql.gz.gpg` files. It does not restore a database.
+This check proves copy integrity and freshness of the newest `.sql.gz`. It does
+not restore a database.
+
+## Retention
+
+Each server keeps the 10 newest backups, about two and a half days at one every
+six hours; the owner wants no more. Every encrypted backup made before
+(`*.sql.gz.gpg` and their `.sha256`) was deleted from the server on 2026-12-04,
+and nothing reads or makes them any more.
+
+`aule-backup.sh` calls `aule-backup-prune.sh` after each dump, with
+`BACKUP_KEEP_COUNT` (default 10, set in the crontab line to change it) and the
+dump it just wrote. The nightly wrapper on the home server calls the same script
+with 10 after a pull that worked, replacing the 180 days it kept before. The
+script:
+
+- orders dumps by the UTC stamp in their name, `aule-<stamp>.sql.gz` and the
+  older `capricorn-<stamp>.sql.gz` alike, not by modification time;
+- counts only a dump with its `.sha256` beside it, and deletes nothing while
+  fewer than the count exist, so a server that stops making backups keeps the
+  last ones it made (the 14-day age limit it replaces would have deleted them);
+- deletes older dumps with their `.sha256`, then the day folders left empty;
+- never deletes the dump just written, nor any other file (a `.part` being
+  written stays, and so does its folder);
+- refuses a count below 1.
+
+Install it before the backup script that calls it, keeping the previous copy:
+
+```sh
+# On the server, with both scripts copied to /tmp
+sudo install -o root -g aule-admin -m 750 /tmp/aule-backup-prune.sh /etc/aule/aule-backup-prune.sh
+sudo cp -p /etc/aule/aule-backup.sh /etc/aule/aule-backup.sh.before-keep-count
+sudo install -o root -g aule-admin -m 750 /tmp/aule-backup.sh /etc/aule/aule-backup.sh
+```
+
+The next backup trims the server to 10. On the home server, install the script
+and the new `aule-offsite-backup.sh` ([Offsite copy health](#offsite-copy-health));
+the next nightly pull trims the copy there. Encrypted copies the home server
+may still hold are not dumps the script counts or deletes; remove them once, as
+the pull user:
+
+```sh
+find ~/respaldos/aule-sw -mindepth 2 -maxdepth 2 -type f \( -name '*.sql.gz.gpg' -o -name '*.sql.gz.gpg.sha256' \) -delete
+find ~/respaldos/aule-sw -mindepth 1 -maxdepth 1 -type d -empty -delete
+```
+
+Test without a server (synthetic folders):
+
+```sh
+python3 -m unittest discover -s infra/server -p 'test_backup_prune.py' -v
+```
 
 ## Weekly restore
 
-New backups use gzip without encryption, as requested by the owner. Existing
-ciphertext and the private key are kept. Backup files are mode 600 and directories
-700 on both hosts; anyone who can read a new file can read the database. SSH
-still encrypts the offsite transfer. Do not make backup directories web-accessible.
+Backups use gzip without encryption, as requested by the owner. Backup files are
+mode 600 and directories 700 on both hosts; anyone who can read a file can read
+the database. SSH still encrypts the offsite transfer. Do not make backup
+directories web-accessible.
 
 Install `aule-restore-check.sh` as `/etc/aule/aule-restore-check.sh`, mode 750,
 owned by the existing backup operator. Run it once successfully before enabling
@@ -397,9 +449,8 @@ A hard host failure may require removing the container labeled `aule.restore-che
 
 The optional `AULE_BACKUP_ROOT`, `AULE_RESTORE_STATE`, and `AULE_POSTGRES_CONTAINER`
 environment overrides isolate synthetic CI fixtures; production uses the defaults.
-Historical encrypted backups can still be tested with `backup-tests.sh` from the
-Mac. Keep its private key; this weekly test does not test old ciphertext or migrate
-old schema versions.
+This weekly test does not run the platform's migrations or read the home server's
+copy; `backup-tests.sh` does, by hand (RESTORE.md).
 
 Test without real backups or credentials:
 
