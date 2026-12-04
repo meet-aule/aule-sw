@@ -85,6 +85,8 @@ ENV = {
     "LIVEKIT_API_KEY": "key",
     "LIVEKIT_API_SECRET": "secret",
     "ANTHROPIC_API_KEY": "sk-ant-synthetic",
+    # The fake model answers as Sonnet 5.5 does (fakes.py); the default is Haiku.
+    "AULE_LLM_MODEL": "claude-sonnet-5-5",
     "AULE_STT": "deepgram",
     "DEEPGRAM_API_KEY": "dg-synthetic",
     "AULE_TTS": "assemblyai",

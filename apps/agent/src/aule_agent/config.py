@@ -178,7 +178,7 @@ class Settings:
             stt=stt,
             tts=tts,
             tts_voice=get("AULE_TTS_VOICE") or None,
-            llm_model=get("AULE_LLM_MODEL", "claude-sonnet-5-5"),
+            llm_model=get("AULE_LLM_MODEL", "claude-haiku-5-5"),
             language=language,
             session_max_minutes=minutes,
             push_to_talk=push_to_talk,
