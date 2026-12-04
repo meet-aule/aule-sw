@@ -250,7 +250,7 @@ async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_t
 
     // An hour and three quarters used this month; a session from 40 days ago is another month's.
     let used = app.past_session(&mateo, "3 days", 105).await;
-    sqlx::query("update sessions set limit_minutes = 105 where id = $1::uuid")
+    sqlx::query("update sessions set planned_minutes = 105, limit_minutes = 105 where id = $1::uuid")
         .bind(&used)
         .execute(&app.state.pool)
         .await

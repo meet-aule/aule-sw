@@ -179,13 +179,16 @@ async fn the_families_from_before_the_closed_beta_are_in_it_and_the_old_plan_is_
     .await
     .unwrap();
     assert_eq!((accepted, named), (1, 0));
-    let tiers: Vec<(String, i32, String, Option<i32>, Option<i32>, bool)> = sqlx::query_as(
-        "select id, price_cents, currency, minutes_per_month, sessions_per_week, active from plan_tiers",
+    let tiers: i64 = sqlx::query_scalar("select count(*) from plan_tiers").fetch_one(&pool).await.unwrap();
+    let as_before: bool = sqlx::query_scalar(
+        "select price_cents = 5900 and currency = 'PEN' and minutes_per_month is null
+                and sessions_per_week = 3 and active
+         from plan_tiers where id = 'paid'",
     )
-    .fetch_all(&pool)
+    .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(tiers, [("paid".to_string(), 5900, "PEN".to_string(), None, Some(3), true)]);
+    assert_eq!((tiers, as_before), (1, true));
     // A tier's id is a slug, and a cap is more than nothing.
     for bad in [
         "insert into plan_tiers (id, name, price_cents) values ('Ten Hours', 'x', 100)",

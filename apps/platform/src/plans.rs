@@ -193,7 +193,8 @@ pub fn start_of_day(now: OffsetDateTime, offset_minutes: i32) -> OffsetDateTime 
 /// Whole minutes from seconds, a started minute counted: a cap is never
 /// passed by the seconds rounding leaves out.
 pub fn minutes_of(seconds: i64) -> i64 {
-    (seconds.max(0) + 59) / 60
+    let seconds = seconds.max(0);
+    seconds / 60 + i64::from(seconds % 60 != 0)
 }
 
 /// How long a new session may last under a cap on minutes, given the seconds
