@@ -23,6 +23,20 @@ pub struct Model {
     pub granted_by: Option<String>,
     pub note: Option<String>,
     pub created_at: TimeDateTimeWithTimeZone,
+    /// The tier it gives (`plan_tier`), and what that tier was when the plan
+    /// was bought or granted: its name, its price, and its caps (none is no
+    /// cap). A change to the tier does not reach a plan that already has it.
+    /// A row without a tier is the plan from before tiers
+    /// (`plans::Terms::before_tiers`).
+    #[sea_orm(column_type = "Text")]
+    pub tier_id: Option<String>,
+    #[sea_orm(column_type = "Text")]
+    pub tier_name: Option<String>,
+    pub price_cents: Option<i32>,
+    pub minutes_per_month: Option<i32>,
+    pub sessions_per_week: Option<i32>,
+    #[sea_orm(belongs_to, from = "tier_id", to = "id", on_delete = "Restrict")]
+    pub tier: HasOne<super::plan_tier::Entity>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]
     pub family: BelongsTo<super::family::Entity>,
 }

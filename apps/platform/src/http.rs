@@ -91,6 +91,12 @@ pub fn router(state: AppState) -> Router {
             post(crate::plans::grant).delete(crate::plans::ungrant),
         )
         .route(
+            "/v1/admin/families/{family_id}/beta",
+            post(crate::plans::accept_beta).delete(crate::plans::revoke_beta),
+        )
+        .route("/v1/admin/tiers", get(crate::plans::list_tiers))
+        .route("/v1/admin/tiers/{tier_id}", put(crate::plans::put_tier))
+        .route(
             "/v1/admin/families/{family_id}/hearing",
             put(crate::hearing::choose).delete(crate::hearing::clear),
         )

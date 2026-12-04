@@ -6,6 +6,8 @@
 mod authenticator;
 #[path = "support/billing_cases.rs"]
 mod billing_cases;
+#[path = "support/plans_tiers_beta.rs"]
+mod plans_tiers_beta;
 // Regression tests for fix pull requests, one file per range of PR numbers
 // (docs/regressions.md lists which test covers which fix).
 #[path = "support/regressions_014_182.rs"]
@@ -282,6 +284,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         // The console as the tests' browser would reach it.
         admin_passkeys: AdminPasskeys { rp_id: "localhost".into(), origin: "http://localhost:8092".into() },
         free_access: false,
+        closed_beta: false,
         max_open_sessions: None,
         free_sessions_per_day: None,
         payments: None,
@@ -5888,11 +5891,14 @@ async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgP
     );
     let mut fields = keys(&answer["families"][1]);
     fields.sort();
+    // The family's and its tier's `id` and `name` are each one name here.
+    fields.dedup();
     assert_eq!(
         fields,
         [
             "allowed",
             "amount_cents",
+            "beta_accepted_at",
             "children",
             "created_at",
             "currency",
@@ -5902,16 +5908,23 @@ async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgP
             "last_session",
             "left",
             "minutes_30d",
+            "minutes_allowed",
+            "minutes_left",
+            "minutes_per_month",
+            "minutes_used",
             "name",
             "period",
             "plan",
             "price",
+            "price_cents",
             "sessions_30d",
             "sessions_7d",
             "sessions_per_week",
             "source",
             "standing",
+            "tier",
             "used",
+            "waitlist",
         ]
     );
 
@@ -6493,6 +6506,7 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "allowed",
             "amount_cents",
             "at",
+            "beta_accepted_at",
             "cancelled_at",
             "children",
             "choice",
@@ -6513,6 +6527,10 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "last_started_at",
             "left",
             "memory",
+            "minutes_allowed",
+            "minutes_left",
+            "minutes_per_month",
+            "minutes_used",
             "name",
             "nickname",
             "note",
@@ -6523,6 +6541,7 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "plan",
             "plans",
             "price",
+            "price_cents",
             "sessions",
             "sessions_per_week",
             "source",
@@ -6530,10 +6549,13 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "started",
             "started_at",
             "starts_at",
+            "tier",
+            "tier_id",
             "transcripts",
             "trial",
             "used",
             "voice",
+            "waitlist",
         ]
     );
     assert_nothing_said(&page, &[&team, &ana]);

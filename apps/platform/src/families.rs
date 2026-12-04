@@ -58,7 +58,15 @@ pub async fn create_family(
 
     let (family_id, guardian_id) = (Uuid::now_v7(), Uuid::now_v7());
     let txn = state.db.begin().await?;
-    family::ActiveModel { id: Set(family_id), name: Set(name), ..Default::default() }.insert(&txn).await?;
+    // Made while the beta is open, the family is in it (`signin::enter`).
+    family::ActiveModel {
+        id: Set(family_id),
+        name: Set(name),
+        beta_accepted_at: Set((!state.config.closed_beta).then(crate::when::now)),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await?;
     let inserted = guardian::Entity::insert(guardian::ActiveModel {
         id: Set(guardian_id),
         family_id: Set(family_id),

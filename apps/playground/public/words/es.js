@@ -96,7 +96,19 @@ export default {
     "redeem": "Activar {months} meses incluidos",
     "activated": "Meses incluidos activados",
     "confirm_redeem": "¿Activar los meses incluidos? Si tienes renovación mensual, se cancelará para evitar cobros mientras los usas. Conservas el tiempo ya pagado. Al terminar, podrás contratar el plan mensual.",
-    "included": "Tienes meses incluidos activos. No necesitas contratar otra suscripción ahora."
+    "included": "Tienes meses incluidos activos. No necesitas contratar otra suscripción ahora.",
+    "waitlist": "Tu familia está en la lista de espera de la beta. Los pagos se abren cuando el equipo de Aule te dé acceso.",
+    // More than one plan on sale: the family picks one, and agrees to its price.
+    "tier": "Plan",
+    // What a tier costs and includes (steps.js tierWords): the monthly plan
+    // from before tiers reads as «offer» and «consent» above, word for word.
+    "offer_tier": "S/{price} al mes · {includes}.",
+    "consent_tier": "Autorizo la renovación automática de S/{price} cada mes. Puedo cancelarla desde mi cuenta.",
+    "tier_option": "{name} · S/{price} al mes · {includes}",
+    "includes_sessions": "{sessions} sesiones cada 7 días",
+    "includes_minutes": "{minutes} minutos cada 30 días",
+    "includes_both": "{sessions} sesiones cada 7 días y {minutes} minutos cada 30 días",
+    "includes_open": "sesiones sin tope semanal ni mensual"
 },
   // The language itself: its own name, as the picker lists it, and the locale
   // its dates and numbers are written in.
@@ -372,12 +384,21 @@ export default {
     left_one: "El plan Aule hasta el {date}: te queda {n} sesión de {allowed} en estos 7 días.",
     left_other: "El plan Aule hasta el {date}: te quedan {n} sesiones de {allowed} en estos 7 días.",
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
-    over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {sessions} sesiones cada 7 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
+    over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
     limit_trial_day_used: "Hoy ya usaste la sesión de tu prueba gratis. Vuelve mañana.",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba gratis de 7 días terminó. Vuelve al inicio de la familia y abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
+    // A plan whose tier caps the minutes in 30 days, or none at all.
+    minutes_left_one: "El plan Aule hasta el {date}: te queda {n} minuto de {allowed} en estos 30 días.",
+    minutes_left_other: "El plan Aule hasta el {date}: te quedan {n} minutos de {allowed} en estos 30 días.",
+    month_used: "El plan Aule hasta el {date}: ya usaste los {allowed} minutos de estos 30 días; cada minuto vuelve a los 30 días de usarlo.",
+    no_cap: "El plan Aule hasta el {date}.",
+    limit_month_hours_used: "Ya usaste los minutos del plan Aule de estos 30 días. Cada minuto vuelve a los 30 días de usarlo.",
+    // The closed beta: the team lets each family in.
+    waitlist: "Tu familia está en la lista de espera de la beta de Aule. Podrás empezar las sesiones cuando el equipo de Aule te dé acceso.",
+    limit_beta_pending: "Tu familia está en la lista de espera de la beta de Aule. Podrás empezar las sesiones cuando el equipo de Aule te dé acceso.",
   },
 
   // A student's settings (students.js).

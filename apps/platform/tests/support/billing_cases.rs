@@ -15,7 +15,7 @@ struct Provider {
     lose_create: AtomicBool,
     cancel_down: AtomicBool,
 }
-fn agreement(id: Uuid) -> Agreement {
+fn agreement(id: Uuid, amount_cents: i64) -> Agreement {
     Agreement {
         id: id.simple().to_string(),
         external_reference: reference(id),
@@ -24,7 +24,7 @@ fn agreement(id: Uuid) -> Agreement {
         auto_recurring: Recurring {
             frequency: 1,
             frequency_type: "months".into(),
-            transaction_amount: 59.0,
+            transaction_amount: amount_cents as f64 / 100.0,
             currency_id: "PEN".into(),
         },
         init_point: Some("https://www.mercadopago.com.pe/subscriptions/checkout".into()),
@@ -32,9 +32,9 @@ fn agreement(id: Uuid) -> Agreement {
 }
 #[async_trait]
 impl Gateway for Provider {
-    async fn create_agreement(&self, id: Uuid, _: &str) -> Result<Agreement> {
+    async fn create_agreement(&self, id: Uuid, _: &str, amount_cents: i64) -> Result<Agreement> {
         self.creates.fetch_add(1, Ordering::SeqCst);
-        let row = agreement(id);
+        let row = agreement(id, amount_cents);
         self.agreements.lock().unwrap().insert(id, row.clone());
         if self.lose_create.load(Ordering::SeqCst) {
             return Err(GatewayError::Unavailable);
@@ -591,6 +591,242 @@ async fn billing_webhook_commits_work_before_answer_and_worker_grants_once(pool:
     assert_eq!(saved.notified_status.as_deref(), Some("approved"));
 }
 
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_checkout_charges_the_tier_chosen_and_its_months_keep_that_tier_and_price(pool: PgPool) {
+    let (app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let plan = async || app.call(Method::GET, "/v1/me/plan", Some(&token), None).await.1;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let child = app.child_of(&family).await;
+    app.consent(&child, "voice", true).await;
+    // Fifty minutes of its trial, before it buys anything.
+    app.past_session(&child, "2 days", 25).await;
+    app.past_session(&child, "1 days", 25).await;
+    assert_eq!(plan().await["minutes_used"], 50);
+    let offer = async || app.call(Method::GET, "/v1/me/billing", Some(&token), None).await.1;
+    let buy = |tier: Value| {
+        let body = json!({ "accept_recurring": true, "tier_id": tier });
+        app.call(Method::POST, "/v1/me/billing/subscribe", Some(&token), Some(body))
+    };
+    let tier_ids = |offer: &Value| -> Vec<String> {
+        offer["tiers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tier| tier["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // With the one tier the migration made, there is nothing to choose: the price there was.
+    let before = offer().await;
+    assert_eq!((before["price_cents"].as_i64(), before["waitlist"].as_bool()), (Some(5900), Some(false)));
+    assert_eq!(tier_ids(&before), ["paid"]);
+
+    // A second tier on sale, one the team only grants, and one retired.
+    for (id, body) in [
+        (
+            "hours",
+            json!({ "name": "Ten hours", "price_cents": 2900, "minutes_per_month": 600, "position": 1 }),
+        ),
+        ("gift", json!({ "name": "Gift", "price_cents": 0, "minutes_per_month": 60, "position": 2 })),
+        ("old", json!({ "name": "Old", "price_cents": 4900, "active": false })),
+    ] {
+        let (status, answer) = app.admin(Method::PUT, &format!("/v1/admin/tiers/{id}"), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+    let listed = offer().await;
+    assert_eq!(tier_ids(&listed), ["paid", "hours"], "only what can be bought, in order");
+    assert_eq!(listed["price_cents"], 5900);
+
+    // With two on sale the family says which; a tier not on sale is not bought.
+    let (status, answer) = buy(Value::Null).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(answer["error"]["message"].as_str().unwrap().contains("tier_id"), "{answer}");
+    for tier in ["gift", "old", "nope"] {
+        assert_eq!(buy(json!(tier)).await.0, StatusCode::BAD_REQUEST, "{tier}");
+    }
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
+
+    // The checkout keeps the tier and charges its price, and the provider is asked for that price.
+    let (status, answer) = buy(json!("hours")).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!((answer["tier_id"].as_str(), answer["amount_cents"].as_i64()), (Some("hours"), Some(2900)));
+    let row = checkout::Entity::find_by_id(answer["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .one(&app.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (row.tier_id.as_deref(), row.amount_cents, row.buyer["monthly_cents"].as_i64()),
+        (Some("hours"), 2900, Some(2900))
+    );
+    assert_eq!(provider.agreements.lock().unwrap()[&row.id].auto_recurring.transaction_amount, 29.0);
+    // One plan at a time: another tier waits until this one is cancelled.
+    assert_eq!(buy(json!("paid")).await.0, StatusCode::CONFLICT);
+
+    // Paid: the family has the tier it bought, its price and its hours, all of
+    // them: what its trial used is not counted against the plan.
+    billing::apply_payment(&app.state, &row, approved(&row, 300)).await.unwrap();
+    let paid = plan().await;
+    assert_eq!(
+        (paid["plan"].as_str(), paid["tier"]["id"].as_str(), paid["minutes_allowed"].as_i64()),
+        (Some("paid"), Some("hours"), Some(600))
+    );
+    assert_eq!((paid["price"]["amount_cents"].as_i64(), &paid["allowed"]), (Some(2900), &Value::Null));
+    assert_eq!((paid["minutes_used"].as_i64(), paid["minutes_left"].as_i64()), (Some(0), Some(600)));
+    let (status, session) = app
+        .call(
+            Method::POST,
+            "/v1/sessions",
+            Some(&token),
+            Some(json!({ "child_id": child, "audience": "child" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+
+    // The team raises the price: the month the checkout renews is still charged what it was bought for.
+    let raised = json!({ "name": "Ten hours", "price_cents": 3900, "minutes_per_month": 600, "position": 1 });
+    assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/hours", Some(raised)).await.0, StatusCode::OK);
+    assert!(
+        billing::apply_payment(&app.state, &row, Payment { transaction_amount: 39.0, ..approved(&row, 301) })
+            .await
+            .is_err()
+    );
+    billing::apply_payment(&app.state, &row, approved(&row, 302)).await.unwrap();
+    let months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    assert_eq!(months.len(), 2);
+    assert!(
+        months.iter().all(|month| (month.tier_id.as_deref(), month.price_cents, month.minutes_per_month)
+            == (Some("hours"), Some(2900), Some(600))),
+        "{months:?}"
+    );
+    // The family is shown what it pays, not what the tier costs now.
+    assert_eq!(plan().await["price"]["amount_cents"], 2900);
+
+    // A longer grant of another tier does not hide what the family paid for.
+    let grant = format!("/v1/admin/families/{family}/grant");
+    assert_eq!(app.admin(Method::POST, &grant, Some(json!({ "days": 300 }))).await.0, StatusCode::CREATED);
+    let both = plan().await;
+    assert_eq!((both["plan"].as_str(), both["tier"]["id"].as_str()), (Some("paid"), Some("hours")));
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_family_waiting_for_the_beta_cannot_pay_until_the_team_accepts_it(pool: PgPool) {
+    let (mut app, provider) = configured(pool);
+    Arc::make_mut(&mut app.state.config).closed_beta = true;
+    app.router = http::router(app.state.clone());
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+
+    let body = Some(json!({ "accept_recurring": true }));
+    let (status, answer) = app.call(Method::POST, "/v1/me/billing/subscribe", Some(&token), body).await;
+    assert_eq!((status, answer["error"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("beta_pending")));
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
+    let (_, offer) = app.call(Method::GET, "/v1/me/billing", Some(&token), None).await;
+    assert_eq!(offer["waitlist"], true);
+
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;
+    let beta = format!("/v1/admin/families/{}/beta", me["family_id"].as_str().unwrap());
+    assert_eq!(app.admin(Method::POST, &beta, None).await.0, StatusCode::OK);
+    let row = subscribe(&app, &token).await;
+    assert_eq!((row.tier_id.as_deref(), row.amount_cents), (Some("paid"), 5900));
+
+    // Paying, the family stays in the beta while its plan lasts.
+    billing::apply_payment(&app.state, &row, approved(&row, 400)).await.unwrap();
+    let (status, answer) = app.admin(Method::DELETE, &beta, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!(plan["plan"], "paid");
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_months_of_a_device_let_a_waiting_family_into_the_beta(pool: PgPool) {
+    let (mut app, _) = configured(pool);
+    Arc::make_mut(&mut app.state.config).closed_beta = true;
+    app.router = http::router(app.state.clone());
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!(plan["plan"], "waitlist");
+
+    let id = Uuid::new_v4();
+    assert_eq!(
+        app.call(Method::POST, "/v1/store/orders", Some(STORE), Some(order(id))).await.0,
+        StatusCode::OK
+    );
+    let row = checkout::Entity::find_by_id(id).one(&app.state.db).await.unwrap().unwrap();
+    billing::apply_payment(&app.state, &row, approved(&row, 500)).await.unwrap();
+    let redeem = Some(json!({ "order_id": id, "cancel_renewal": true }));
+    let (status, answer) = app.call(Method::POST, "/v1/me/billing/redeem", Some(&token), redeem).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    // The months bought are months it can use, of the monthly plan.
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!((plan["plan"].as_str(), plan["waitlist"].as_bool()), (Some("paid"), Some(false)));
+    assert_eq!((plan["tier"]["id"].as_str(), plan["allowed"].as_i64()), (Some("paid"), Some(3)));
+    assert_eq!(app.count("select count(*) from families where beta_accepted_at is not null").await, 1);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn changing_tier_pays_no_day_twice_and_a_paying_family_stays_in_the_beta(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;
+    let beta = format!("/v1/admin/families/{}/beta", me["family_id"].as_str().unwrap());
+    let first = subscribe(&app, &token).await;
+    billing::apply_payment(&app.state, &first, approved(&first, 600)).await.unwrap();
+
+    // To change tier the family cancels and buys again: the new month waits for the one it paid.
+    let cancel = app.call(Method::POST, "/v1/me/billing/cancel", Some(&token), Some(json!({}))).await;
+    assert_eq!(cancel.0, StatusCode::OK, "{}", cancel.1);
+    let hours = json!({ "name": "Ten hours", "price_cents": 2900, "minutes_per_month": 600, "position": 1 });
+    assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/hours", Some(hours)).await.0, StatusCode::OK);
+    let body = Some(json!({ "accept_recurring": true, "tier_id": "hours" }));
+    let (status, answer) = app.call(Method::POST, "/v1/me/billing/subscribe", Some(&token), body).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let second = checkout::Entity::find_by_id(answer["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .one(&app.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    billing::apply_payment(&app.state, &second, approved(&second, 601)).await.unwrap();
+    let mut months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    months.sort_by_key(|month| month.starts_at);
+    assert_eq!(months.len(), 2);
+    assert_eq!((months[0].tier_id.as_deref(), months[1].tier_id.as_deref()), (Some("paid"), Some("hours")));
+    assert_eq!(months[1].starts_at, months[0].ends_at, "the new tier begins where the paid month ends");
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!(plan["tier"]["id"], "paid", "the month paid first runs first");
+
+    // While it pays, the team cannot take the family out of the beta: a month running...
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::CONFLICT);
+    // ...or waiting its turn...
+    sqlx::query(
+        "update subscriptions set starts_at = now() + interval '1 day', ends_at = now() + interval '30 days'",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::CONFLICT);
+    // ...or a monthly renewal it authorized and has not cancelled.
+    sqlx::query("delete from subscriptions").execute(&app.state.pool).await.unwrap();
+    sqlx::query("update billing_checkouts set status = 'authorized' where id = $1")
+        .bind(second.id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::CONFLICT);
+    sqlx::query("update billing_checkouts set cancelled_at = now(), active_family_id = null where id = $1")
+        .bind(second.id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::OK);
+    assert_eq!(app.count("select count(*) from families where beta_accepted_at is null").await, 1);
+
+    // A payment that comes in lets the family back in: who paid never waits.
+    billing::apply_payment(&app.state, &second, approved(&second, 602)).await.unwrap();
+    assert_eq!(app.count("select count(*) from families where beta_accepted_at is null").await, 0);
+}
 #[test]
 fn billing_accepts_provider_decimal_strings_and_normalizes_cancellation() {
     let value = json!({"id":"abc123", "external_reference":"aule:test", "collector_id":7, "status":"canceled", "auto_recurring":{"frequency":1,"frequency_type":"months","transaction_amount":"59.00","currency_id":"PEN"}});

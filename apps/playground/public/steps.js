@@ -165,15 +165,22 @@ export function greeting(returning) {
 }
 
 const DAY_MS = 86_400_000;
+// With fewer minutes than this left of a plan's month, the platform starts no
+// session (its plans::MIN_SESSION_MINUTES).
+const MIN_SESSION_MINUTES = 5;
 
 /**
  * What the family's plan allows now, in a line of `lang`; and whether a
- * session can start. A granted plan has the same quota as a paid one.
+ * session can start. A granted plan has the same quota as a paid one. A plan's
+ * tier may cap the sessions in 7 days, the minutes in 30, both or neither
+ * (`allowed` and `minutes_allowed` null for no cap); a family the closed beta
+ * has not let in yet waits.
  */
 export function planLine(plan, lang = SOURCE, now = Date.now()) {
   if (!plan) return { text: "", open: true };
   if (plan.plan === "team") return { text: wordsIn(lang, "plan.team"), open: true };
   if (plan.plan === "free") return { text: wordsIn(lang, "plan.free"), open: true };
+  if (plan.plan === "waitlist") return { text: wordsIn(lang, "plan.waitlist"), open: false };
   const left = plan.left ?? 0;
   if (plan.plan === "trial" && !plan.ends_at) return { text: wordsIn(lang, "plan.trial_new"), open: true };
   if (plan.plan === "trial") {
@@ -182,9 +189,44 @@ export function planLine(plan, lang = SOURCE, now = Date.now()) {
   }
   const locale = localeOf(lang);
   if (plan.plan === "paid" || plan.plan === "granted") {
-    const values = { date: new Date(plan.ends_at).toLocaleDateString(locale, { day: "numeric", month: "long" }), allowed: plan.allowed };
-    return { text: left > 0 ? countIn(lang, "plan.left", left, values) : wordsIn(lang, "plan.used", values), open: left > 0 };
+    const date = new Date(plan.ends_at).toLocaleDateString(locale, { day: "numeric", month: "long" });
+    const minutes = plan.minutes_allowed == null ? null : { left: plan.minutes_left ?? 0, values: { date, allowed: plan.minutes_allowed } };
+    if (minutes && minutes.left < MIN_SESSION_MINUTES) return { text: wordsIn(lang, "plan.month_used", minutes.values), open: false };
+    if (plan.allowed != null) {
+      const values = { date, allowed: plan.allowed };
+      return { text: left > 0 ? countIn(lang, "plan.left", left, values) : wordsIn(lang, "plan.used", values), open: left > 0 };
+    }
+    if (minutes) return { text: countIn(lang, "plan.minutes_left", minutes.left, minutes.values), open: true };
+    return { text: wordsIn(lang, "plan.no_cap", { date }), open: true };
   }
-  const price = new Intl.NumberFormat(locale).format((plan.price?.amount_cents ?? 5900) / 100);
-  return { text: wordsIn(lang, "plan.over", { price, sessions: plan.price?.sessions_per_week ?? 3 }), open: false };
+  // The tier it would buy; a platform from before tiers says only the price.
+  const tier = plan.tier ?? {
+    price_cents: plan.price?.amount_cents ?? 5900,
+    sessions_per_week: plan.price ? plan.price.sessions_per_week ?? null : 3,
+    minutes_per_month: null,
+  };
+  const { price, includes } = tierWords(tier, lang);
+  return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
+}
+
+/**
+ * What a tier costs and includes, in `lang`: its price as the page writes it
+ * (S/59), what it includes, the offer's line, the consent to its monthly
+ * charge, and its line in the picker. The monthly plan from before tiers
+ * (5900, 3 sessions in any 7 days, no cap on minutes) reads word for word as
+ * the page always said it.
+ */
+export function tierWords(tier, lang = SOURCE) {
+  const price = new Intl.NumberFormat(localeOf(lang)).format(tier.price_cents / 100);
+  const sessions = tier.sessions_per_week ?? null;
+  const minutes = tier.minutes_per_month ?? null;
+  const kind = sessions !== null && minutes !== null ? "both" : sessions !== null ? "sessions" : minutes !== null ? "minutes" : "open";
+  const includes = wordsIn(lang, `billing.includes_${kind}`, { sessions, minutes });
+  return {
+    price,
+    includes,
+    offer: wordsIn(lang, "billing.offer_tier", { price, includes }),
+    consent: wordsIn(lang, "billing.consent_tier", { price }),
+    option: wordsIn(lang, "billing.tier_option", { name: tier.name, price, includes }),
+  };
 }

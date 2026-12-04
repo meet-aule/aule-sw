@@ -89,7 +89,16 @@ export default {
     "redeem": "Activate {months} included months",
     "activated": "Included months activated",
     "confirm_redeem": "Activate the included months? Any existing monthly renewal will be cancelled to avoid charges while you use them. You keep the time already paid for. You can subscribe again after the included months end.",
-    "included": "Your included months are active. You do not need another subscription now."
+    "included": "Your included months are active. You do not need another subscription now.",
+    "waitlist": "Your family is on the beta's waiting list. Payments open once the Aule team lets you in.",
+    "tier": "Plan",
+    "offer_tier": "S/{price} per month · {includes}.",
+    "consent_tier": "I authorize automatic renewal at S/{price} every month. I can cancel from my account.",
+    "tier_option": "{name} · S/{price} a month · {includes}",
+    "includes_sessions": "{sessions} sessions in any 7 days",
+    "includes_minutes": "{minutes} minutes in any 30 days",
+    "includes_both": "{sessions} sessions in any 7 days and {minutes} minutes in any 30 days",
+    "includes_open": "no weekly or monthly cap on sessions"
 },
   language: {
     name: "English",
@@ -342,11 +351,18 @@ export default {
     left_one: "The Aule plan until {date}: you have {n} session left of {allowed} in these 7 days.",
     left_other: "The Aule plan until {date}: you have {n} sessions left of {allowed} in these 7 days.",
     used: "The Aule plan until {date}: you have used the {allowed} sessions of these 7 days; each one comes back 7 days after you use it.",
-    over: "Your free trial has ended. The Aule plan costs S/{price} a month and includes {sessions} sessions in any 7 days. Open “My plan and payments” in the menu to see your options.",
+    over: "Your free trial has ended. The Aule plan costs S/{price} a month and includes {includes}. Open “My plan and payments” in the menu to see your options.",
     limit_trial_day_used: "You have already used today's session of your free trial. Come back tomorrow.",
     limit_free_day_used: "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.",
     limit_week_used: "You have used the Aule plan's sessions for these 7 days. Each one comes back 7 days after you use it.",
     limit_trial_over: "Your 7-day free trial has ended. Return to the family home and open “My plan and payments” in the menu to see your options.",
+    minutes_left_one: "The Aule plan until {date}: you have {n} minute left of {allowed} in these 30 days.",
+    minutes_left_other: "The Aule plan until {date}: you have {n} minutes left of {allowed} in these 30 days.",
+    month_used: "The Aule plan until {date}: you have used the {allowed} minutes of these 30 days; each minute comes back 30 days after you use it.",
+    no_cap: "The Aule plan until {date}.",
+    limit_month_hours_used: "You have used the Aule plan's minutes for these 30 days. Each minute comes back 30 days after you use it.",
+    waitlist: "Your family is on the waiting list for Aule's beta. You can start sessions once the Aule team lets you in.",
+    limit_beta_pending: "Your family is on the waiting list for Aule's beta. You can start sessions once the Aule team lets you in.",
   },
 
   editor: {
