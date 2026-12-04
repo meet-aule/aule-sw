@@ -1354,9 +1354,10 @@ VERDICTS = {
     # for talk of abuse, beside which it can now stand, so that such a flag is
     # no repeat of one without it.
     # Changed on purpose once more: sexual content in an image the child
-    # showed is flagged with a category of its own (sexual_image).
+    # showed is flagged with a category of its own (sexual_image), and the
+    # categories only the team is told of are pinned (TEAM_ONLY).
     "safety": (
-        "2544e9e86a9afc1bf0634e600e78ff7b70aaa92086b340d5160772b501f3d779",
+        "6695607f51a7535e97e024a57cc00d5b28df5ed259077a819bf44a6bd46157c9",
         lambda: [
             sorted(safety.FLAG_GATES),
             sorted(safety.FLAG_ACTIONS),
@@ -1364,6 +1365,7 @@ VERDICTS = {
             safety._PROVIDER_CATEGORY,
             safety.MAX_TUTOR_LINE_CHARS,
             safety.AFTER_A_CARING_LINE,
+            safety.TEAM_ONLY,
         ],
     ),
 }
