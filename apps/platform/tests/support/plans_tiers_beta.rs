@@ -312,6 +312,8 @@ async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_t
     let (status, second) = start(&app, &ana, &lucia).await;
     assert_eq!(status, StatusCode::CREATED, "{second}");
     assert!(app.dispatched(&second)["primary_pace"].is_null());
+    // The tutor is told the cut length too, and ends there (#444).
+    assert_eq!(app.dispatched(&second)["limit_minutes"], 6);
     assert_eq!(second["expiresInSeconds"], 360);
     assert_eq!(lengths(&app, &second).await, (6, 6));
 
