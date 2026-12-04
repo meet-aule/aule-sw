@@ -121,15 +121,15 @@ function wire(dialog) {
   });
 }
 
-/** Asks first, writes, then calls `done`; a failure is said in the page's message line. */
-async function confirmed(question, action, family, failed, done) {
+/** Asks first, writes, then calls `done`; a failure is said in the page's message line, a conflict in its own words. */
+async function confirmed(question, action, family, failed, done, conflict = failed) {
   if (!window.confirm(question)) return;
   try {
     await post(path(family.id, action), {});
     say("");
     await done();
   } catch (error) {
-    if (error.message !== "signed_out") say(failed);
+    if (error.message !== "signed_out") say(error.status === 409 ? conflict : failed);
   }
 }
 
@@ -155,6 +155,7 @@ export const removeBeta = (family, done) =>
     family,
     "No se pudo quitar a la familia de la beta. Inténtalo otra vez.",
     done,
+    "Esta familia paga un plan: no se puede quitar de la beta mientras lo pague.",
   );
 
 /** Whether the platform says where a family stands in the beta: an older one does not, and then no button is offered. */

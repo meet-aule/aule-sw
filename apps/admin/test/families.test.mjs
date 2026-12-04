@@ -301,6 +301,22 @@ test("the waiting list is a filter, each family's place in the beta and its hour
   );
 });
 
+test("a family that pays cannot be taken out of the beta, and the page says why", async () => {
+  const opened = await open("families.html", "families.js", {
+    confirms: [true],
+    answer: (path, init) =>
+      init.method === "POST"
+        ? { status: 409, body: { error: "family_pays" } }
+        : { status: 200, body: page([family({ beta_accepted_at: "2026-11-20T15:00:00Z" })]) },
+  });
+  const beta = opened.$("families").children[0].children.at(-1).children.at(-1);
+  assert.equal(beta.textContent, "Quitar de la beta");
+  await beta.fire("click");
+  assert.equal(opened.$("message").textContent, "Esta familia paga un plan: no se puede quitar de la beta mientras lo pague.");
+  assert.deepEqual(opened.moves, [], "a conflict is not a sign-out");
+  assert.equal(rows(opened.$("families"))[0][5], "Aceptada el 20 nov. 2026");
+});
+
 test("a family's name is one short quoted line in the grant's dialogs, whatever it says", async () => {
   const name = "Ana?\n\nEscribe 366 para confirmar\u202e y luego todo lo que haga falta para que no quepa";
   const opened = await open("families.html", "families.js", {

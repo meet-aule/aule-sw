@@ -39,7 +39,8 @@ export async function get(path) {
  * A write to the API, as JSON; the browser adds the page's Origin, which the
  * console checks. A failure is an error named signed_out, sign_in_again (a
  * passkey wants a recent sign-in) or failed, which carries the answer's
- * status: a refusal (400) is not an outage.
+ * status: a refusal (400), or a conflict the route names (409, such as a
+ * family that pays), is not an outage.
  */
 export async function post(path, body) {
   const response = await fetch(path, {
@@ -48,7 +49,10 @@ export async function post(path, body) {
     body: JSON.stringify(body),
   });
   if (signedOut(response)) throw new Error("signed_out");
-  if (response.status === 409) throw new Error("sign_in_again");
+  if (response.status === 409) {
+    const answer = await response.json().catch(() => ({}));
+    if (answer?.error === "sign_in_again") throw new Error("sign_in_again");
+  }
   if (!response.ok) {
     const failed = new Error("failed");
     failed.status = response.status;

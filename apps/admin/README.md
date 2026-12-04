@@ -55,7 +55,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?, tier_id?}`: the platform's `POST /v1/admin/families/{id}/grant`, with one of the beta's plans when one is named |
 | POST | `/api/families/{id}/ungrant` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/grant` |
 | POST | `/api/families/{id}/beta` | a session, the write rules | The platform's `POST /v1/admin/families/{id}/beta`: the family is let into the closed beta |
-| POST | `/api/families/{id}/unbeta` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/beta`: back to the waiting list |
+| POST | `/api/families/{id}/unbeta` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/beta`: back to the waiting list. `409 {"error":"family_pays"}` while the family pays |
 | GET | `/api/tiers` | a session | The platform's `GET /v1/admin/tiers`: the beta's plans |
 | POST | `/api/tiers/{id}/save` | a session, the write rules | `{name, price_cents, currency, minutes_per_month, sessions_per_week, active, position}`: the platform's `PUT /v1/admin/tiers/{id}`, made or changed. A plan is turned off (`active: false`), never deleted. Null minutes or sessions is no cap |
 | POST | `/api/families/{id}/hearing` | a session, the write rules | `{hearing}`: a provider's name is the platform's `PUT /v1/admin/families/{id}/hearing`, and `null` its `DELETE`. `200` with the family's hearing as its page has it |

@@ -119,6 +119,8 @@ export class FakePlatform {
   passkeys: unknown[] = [];
   /** Whether the sign-in is too old for the platform to add a passkey (409), at the start or the finish. */
   staleSignIn = false;
+  /** Whether the family pays, so the platform will not take it out of the beta (409). */
+  familyPays = false;
   /** Whose the passkey is, as a passkey sign-in's answer names them. */
   passkeyOwner: unknown = TEAM;
   // Tokens the platform's Staff check refuses (403) although they are alive.
@@ -245,7 +247,10 @@ export class FakePlatform {
     // Into the closed beta and out of it.
     if (path === `/v1/admin/families/${FAMILY}/beta`) {
       if (method === "POST") return { status: 200, body: { beta_accepted_at: "2026-12-03T15:00:00Z" } };
-      if (method === "DELETE") return { status: 200, body: { beta_accepted_at: null } };
+      if (method === "DELETE") {
+        if (this.familyPays) return error(409, "conflict", "the family pays for a plan");
+        return { status: 200, body: { beta_accepted_at: null } };
+      }
     }
     if (/^\/v1\/admin\/families\/[^/]+\/(grant|hearing|beta)$/.test(path)) return error(404, "not_found", "family not found");
     if (method === "GET" && path === "/v1/admin/tiers") return { status: 200, body: { tiers: TIERS } };

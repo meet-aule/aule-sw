@@ -278,6 +278,13 @@ test("a family is let into the closed beta and taken out of it, each one platfor
   ]);
   const unknown = "01a1f5f4-ede7-7028-a524-9d8e2f36b92e";
   assert.deepEqual(await answer(await post(`/api/families/${unknown}/beta`, {})), [404, { error: "not_found" }]);
+  // A family that pays stays in the beta: told as such, not as an outage.
+  platform.familyPays = true;
+  try {
+    assert.deepEqual(await answer(await post(`/api/families/${FAMILY}/unbeta`, {})), [409, { error: "family_pays" }]);
+  } finally {
+    platform.familyPays = false;
+  }
 });
 
 const TIER = { name: " Básico ", price_cents: 4990, currency: "PEN", minutes_per_month: 600, sessions_per_week: 3, active: true, position: 1 };

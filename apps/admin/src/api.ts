@@ -243,10 +243,11 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
         return chosen;
       });
     }
-    // Into the closed beta, or out of it: the platform's log names who did.
+    // Into the closed beta, or out of it: the platform's log names who did. A
+    // family that pays cannot be taken out (409), which the page says as such.
     const beta = `/v1/admin/families/${id}/beta`;
-    if (action === "beta") return asTeam(request, response, 200, () => platform.teamCall(token, "POST", beta));
-    if (action === "unbeta") return asTeam(request, response, 200, () => platform.teamCall(token, "DELETE", beta));
+    if (action === "beta") return asTeam(request, response, 200, () => platform.teamCall(token, "POST", beta), undefined, "family_pays");
+    if (action === "unbeta") return asTeam(request, response, 200, () => platform.teamCall(token, "DELETE", beta), undefined, "family_pays");
     const grant = `/v1/admin/families/${id}/grant`;
     if (action === "ungrant") return asTeam(request, response, 200, () => platform.teamCall(token, "DELETE", grant));
     const days = body.days;
