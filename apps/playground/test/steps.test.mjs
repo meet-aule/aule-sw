@@ -195,6 +195,41 @@ test("the plan line says the plan in its own words: «el plan Aule», S/59 al me
   assert.doesNotMatch(planLine({ plan: "none", left: 0 }).text, /suscrib|por semana|pronto/i);
 });
 
+test("the plan line of a tier without a weekly cap counts minutes, never closes on a null, and says when the month is used", () => {
+  const now = Date.parse("2026-11-23T12:00:00Z");
+  const hours = { plan: "paid", ends_at: "2026-12-20T12:00:00Z", used: 4, allowed: null, left: null, minutes_allowed: 600 };
+  assert.deepEqual(planLine({ ...hours, minutes_used: 125, minutes_left: 475 }, "es", now), {
+    text: "El plan Aule hasta el 20 de diciembre: te quedan 475 minutos de 600 en estos 30 días.",
+    open: true,
+  });
+  assert.equal(
+    planLine({ ...hours, minutes_left: 1 }, "en", now).text,
+    "The Aule plan until 20 December: you have 1 minute left of 600 in these 30 days.",
+  );
+  // Fewer than five minutes left: the platform starts no session (plans::MIN_SESSION_MINUTES).
+  for (const left of [4, 0]) {
+    const used = planLine({ ...hours, minutes_left: left }, "es", now);
+    assert.equal(used.open, false, String(left));
+    assert.match(used.text, /ya usaste los 600 minutos de estos 30 días/);
+  }
+  assert.equal(planLine({ ...hours, minutes_left: 5 }, "es", now).open, true);
+  // A month used closes the line even with sessions left in the week.
+  assert.equal(planLine({ ...hours, allowed: 3, left: 2, minutes_left: 0 }, "es", now).open, false);
+  // No cap at all.
+  assert.deepEqual(planLine({ ...hours, minutes_allowed: null, minutes_left: null }, "es", now), {
+    text: "El plan Aule hasta el 20 de diciembre.",
+    open: true,
+  });
+});
+
+test("a family on the beta's waitlist is told so in both languages, and cannot start", () => {
+  for (const [lang, pattern] of [["es", /lista de espera/], ["en", /waiting list/]]) {
+    const line = planLine({ plan: "waitlist", allowed: 0, left: 0, waitlist: true }, lang);
+    assert.equal(line.open, false);
+    assert.match(line.text, pattern);
+  }
+});
+
 test("P13 welcomes back only a browser that signed in before", () => {
   assert.equal(greeting(true), "¡Qué bueno que estés de vuelta!");
   assert.equal(greeting(false), "Te damos la bienvenida");

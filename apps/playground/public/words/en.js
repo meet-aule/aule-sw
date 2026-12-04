@@ -89,7 +89,11 @@ export default {
     "redeem": "Activate {months} included months",
     "activated": "Included months activated",
     "confirm_redeem": "Activate the included months? Any existing monthly renewal will be cancelled to avoid charges while you use them. You keep the time already paid for. You can subscribe again after the included months end.",
-    "included": "Your included months are active. You do not need another subscription now."
+    "included": "Your included months are active. You do not need another subscription now.",
+    "waitlist": "Your family is on the beta's waiting list. Payments open once the Aule team lets you in.",
+    "tier": "Plan",
+    "tier_option": "{name} · {price} a month",
+    "consent_tier": "I authorize automatic renewal at {price} every month. I can cancel from my account."
 },
   language: {
     name: "English",
@@ -347,6 +351,13 @@ export default {
     limit_free_day_used: "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.",
     limit_week_used: "You have used the Aule plan's sessions for these 7 days. Each one comes back 7 days after you use it.",
     limit_trial_over: "Your 7-day free trial has ended. Return to the family home and open “My plan and payments” in the menu to see your options.",
+    minutes_left_one: "The Aule plan until {date}: you have {n} minute left of {allowed} in these 30 days.",
+    minutes_left_other: "The Aule plan until {date}: you have {n} minutes left of {allowed} in these 30 days.",
+    month_used: "The Aule plan until {date}: you have used the {allowed} minutes of these 30 days; each minute comes back 30 days after you use it.",
+    no_cap: "The Aule plan until {date}.",
+    limit_month_hours_used: "You have used the Aule plan's minutes for these 30 days. Each minute comes back 30 days after you use it.",
+    waitlist: "Your family is on the waiting list for Aule's beta. You can start sessions once the Aule team lets you in.",
+    limit_beta_pending: "Your family is on the waiting list for Aule's beta. You can start sessions once the Aule team lets you in.",
   },
 
   editor: {

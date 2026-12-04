@@ -36,9 +36,9 @@ function page() {
   const showBilling = runInNewContext(source + "\nshowBilling", {
     $, current: () => "home", getAccount: () => account, onAccount: (watch) => { accountChanged = watch; },
     onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key) => key,
-    call(path) {
+    call(path, body) {
       const response = Promise.withResolvers();
-      calls.push({ path, ...response });
+      calls.push({ path, body, ...response });
       return response.promise;
     },
     document: { createElement: element },
@@ -152,4 +152,47 @@ test("a scheduled read for the same family preserves its own checkout response",
   calls[1].resolve({ checkout_url: checkout });
   await settle();
   assert.deepEqual(redirects, [checkout]);
+});
+
+const PAID = { id: "paid", name: "Plan mensual", price_cents: 5900, currency: "PEN" };
+const HOURS = { id: "hours", name: "Diez horas", price_cents: 2900, currency: "PEN" };
+
+test("with more than one plan on sale the family picks one, agrees to its own price and buys that one", async () => {
+  const { $, calls, openPanel } = page();
+  openPanel();
+  calls[0].resolve({ available: true, tiers: [PAID, HOURS] });
+  await settle();
+  assert.equal($("billing-tier-label").hidden, false);
+  assert.equal($("billing-offer-words").hidden, true, "the one plan's words would name the wrong price");
+  assert.deepEqual($("billing-tier").children.map((option) => option.value), ["paid", "hours"]);
+  assert.equal($("billing-consent-words").hidden, true);
+  assert.equal($("billing-consent-tier").hidden, false);
+  assert.equal($("billing-consent-tier").textContent, "billing.consent_tier");
+  $("billing-tier").value = "hours";
+  $("billing-tier").fire("change");
+  $("billing-consent").checked = true;
+  $("billing-subscribe").fire("click");
+  const checkout = calls.find(({ path }) => path === "api/billing/subscribe");
+  assert.deepEqual(checkout.body, { accept_recurring: true, tier_id: "hours", language: "es" });
+});
+
+test("with the one plan there is the page reads as it always has, and a family on the waitlist is offered nothing", async () => {
+  const one = page();
+  one.openPanel();
+  one.calls[0].resolve({ available: true, tiers: [PAID] });
+  await settle();
+  assert.equal(one.$("billing-tier-label").hidden, true);
+  assert.equal(one.$("billing-offer-words").hidden, false);
+  assert.equal(one.$("billing-consent-words").hidden, false);
+  assert.equal(one.$("billing-consent-tier").hidden, true);
+  one.$("billing-consent").checked = true;
+  one.$("billing-subscribe").fire("click");
+  assert.equal(one.calls.find(({ path }) => path === "api/billing/subscribe").body.tier_id, "paid");
+
+  const waiting = page();
+  waiting.openPanel();
+  waiting.calls[0].resolve({ available: true, waitlist: true, tiers: [PAID] });
+  await settle();
+  assert.equal(waiting.$("billing-state").textContent, "billing.waitlist");
+  assert.equal(waiting.$("billing-offer").hidden, true);
 });

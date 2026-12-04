@@ -13,11 +13,45 @@ let latestRead = 0;
 let accountVersion = 0;
 let refreshTimer;
 function message(key) { $("billing-state").textContent = t(`billing.${key}`); }
+function money(cents, currency) { return new Intl.NumberFormat(locale(), { style: "currency", currency }).format(cents / 100); }
+// The plans on sale. With more than one the family picks one, and agrees to
+// its own price; with one, the page reads as it always has.
+function tiers() { return Array.isArray(state?.tiers) ? state.tiers : []; }
+function chosenTier() {
+  const all = tiers();
+  return all.length > 1 ? all.find((tier) => tier.id === $("billing-tier").value) ?? all[0] : all[0];
+}
+function drawConsent() {
+  const tier = chosenTier();
+  const own = tiers().length > 1 && Boolean(tier);
+  $("billing-consent-words").hidden = own;
+  $("billing-consent-tier").hidden = !own;
+  $("billing-consent-tier").textContent = own ? t("billing.consent_tier", { price: money(tier.price_cents, tier.currency) }) : "";
+}
+function drawTiers() {
+  const all = tiers();
+  const choose = all.length > 1;
+  $("billing-tier-label").hidden = !choose;
+  $("billing-offer-words").hidden = choose;
+  if (choose) {
+    const picked = $("billing-tier").value;
+    $("billing-tier").replaceChildren(...all.map((tier) => {
+      const option = document.createElement("option");
+      option.value = tier.id;
+      option.textContent = t("billing.tier_option", { name: tier.name, price: money(tier.price_cents, tier.currency) });
+      option.selected = tier.id === picked;
+      return option;
+    }));
+  }
+  drawConsent();
+}
 function draw() {
   if (!state) return;
   const status = state.subscription?.status ?? "none";
-  message(state.free_access ? "free" : !state.available ? "unavailable" : status);
-  $("billing-offer").hidden = !state.available || state.free_access || state.included_until || ["authorized", "paused", "creating"].includes(status);
+  // The closed beta comes first: a family that waits pays nothing yet.
+  message(state.waitlist ? "waitlist" : state.free_access ? "free" : !state.available ? "unavailable" : status);
+  $("billing-offer").hidden = state.waitlist || !state.available || state.free_access || state.included_until || ["authorized", "paused", "creating"].includes(status);
+  drawTiers();
   if (state.included_until && !state.free_access) message("included");
   $("billing-cancel").hidden = !state.available || !state.subscription || Boolean(state.subscription.cancelled_at);
   $("billing-history").replaceChildren(...(state.payments ?? []).map((payment) => {
@@ -87,8 +121,10 @@ $("billing-refresh").addEventListener("click", async () => {
 });
 $("billing-subscribe").addEventListener("click", () => {
   if (!$("billing-consent").checked) { message("accept"); return; }
-  act("subscribe", { accept_recurring: true });
+  const tier = chosenTier();
+  act("subscribe", tier ? { accept_recurring: true, tier_id: tier.id } : { accept_recurring: true });
 });
+$("billing-tier").addEventListener("change", drawConsent);
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
 export function showBilling(openMenu) {
   if (new URLSearchParams(location.search).get("billing") === "return") {
