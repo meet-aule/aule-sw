@@ -19,7 +19,7 @@ function element() {
   };
 }
 
-function page() {
+function page(plan) {
   const fields = new Map();
   const $ = (id) => {
     if (!fields.has(id)) fields.set(id, element());
@@ -31,7 +31,7 @@ function page() {
   panel.querySelector = () => ({ focus() {} });
   $("billing-offer").hidden = $("billing-cancel").hidden = true;
   const calls = [];
-  let account = { signed_in: true, name: "First fixture" };
+  let account = { signed_in: true, name: "First fixture", plan };
   let accountChanged;
   const redirects = [];
   const showBilling = runInNewContext(source + "\nshowBilling", {
@@ -215,4 +215,25 @@ test("the one plan on sale is named as it is: the old plan word for word, anothe
   await settle();
   assert.equal(waiting.$("billing-state").textContent, "billing.waitlist");
   assert.equal(waiting.$("billing-offer").hidden, true);
+});
+
+test("a family on a plan the team gives at no cost, or with nothing on sale, is offered nothing to buy", async () => {
+  const beta = page({ plan: "granted", tier: { id: "beta", name: "Beta cerrada", price_cents: 0 } });
+  beta.openPanel();
+  beta.calls[0].resolve({ available: true, tiers: [PAID] });
+  await settle();
+  assert.equal(beta.$("billing-offer").hidden, true);
+
+  const nothing = page({ plan: "none" });
+  nothing.openPanel();
+  nothing.calls[0].resolve({ available: true, tiers: [] });
+  await settle();
+  assert.equal(nothing.$("billing-offer").hidden, true, "the old plan's words would offer what cannot be bought");
+
+  // A grant of a tier with a price is no gift of it: the family may still buy it.
+  const paying = page({ plan: "granted", tier: { ...PAID, price_cents: 5900 } });
+  paying.openPanel();
+  paying.calls[0].resolve({ available: true, tiers: [PAID] });
+  await settle();
+  assert.equal(paying.$("billing-offer").hidden, false);
 });

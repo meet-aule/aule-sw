@@ -80,12 +80,12 @@ export function purposeAsked() {
 /**
  * Whether the session about to start is a first run, when A16's words and the
  * coach of the talk button show: the child said «Sí, soy yo» on a02 in this
- * visit, or the family's trial has not started (no session has counted yet).
+ * visit, or no session of the family's trial has counted yet.
  * Held in this page's memory only; the home and signing out forget it.
  */
 export function firstRun() {
   const plan = getAccount().plan;
-  return confirmed || (plan?.plan === "trial" && !plan.ends_at);
+  return confirmed || (plan?.plan === "trial" && !plan.used);
 }
 
 const asked = (objective) => ({
@@ -235,7 +235,7 @@ onLanguage(() => {
 
 /**
  * Reads the family's account again each time the home shows: a session that
- * just ended may have used the day or started the trial. It is drawn while
+ * just ended may have used a session or started the trial. It is drawn while
  * the page still shows the home, signed in; a sign-in that expired meanwhile
  * goes back to signing in. A failed read keeps what is drawn. True while the
  * home still shows, signed in.

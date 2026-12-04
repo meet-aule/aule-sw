@@ -247,6 +247,78 @@ fn order(id: Uuid) -> Value {
 }
 const STORE: &str = "test-store-token-at-least-32-characters";
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_store_catalog_adds_the_plans_on_sale_the_trial_and_the_beta(pool: PgPool) {
+    let (mut app, _) = configured(pool);
+    let catalog = async |app: &App| {
+        let (status, catalog) = app.call(Method::GET, "/v1/store/catalog", Some(STORE), None).await;
+        assert_eq!(status, StatusCode::OK, "{catalog}");
+        catalog
+    };
+    let guardian = app.sign_in("buyer@example.org", "Buyer").await;
+    assert_eq!(app.call(Method::GET, "/v1/store/catalog", None, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        app.call(Method::GET, "/v1/store/catalog", Some(&guardian), None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Every field the store read before, as it was, and the new ones beside them.
+    assert_eq!(
+        catalog(&app).await,
+        json!({
+            "available": true, "price_cents": 10000, "shipping_cents": 0, "currency": "PEN",
+            "delivery": "Pre-order of the first batch, no delivery date yet; Lima Metropolitana and Callao",
+            "included_months": 3, "coverage": ["Lima Metropolitana", "Callao"],
+            "plans": [{ "id": "paid", "name": "Monthly plan", "price_cents": 5900, "currency": "PEN",
+                        "sessions_per_week": 3, "minutes_per_month": null }],
+            "trial": { "sessions": 4, "days": 30 },
+            "closed_beta": false,
+        })
+    );
+
+    // The plans on sale, by position and then id: not one the team only
+    // grants at no cost, nor one retired.
+    for (id, tier) in [
+        (
+            "beta",
+            json!({ "name": "Beta cerrada", "price_cents": 500, "sessions_per_week": 3, "position": 0 }),
+        ),
+        (
+            "hours",
+            json!({ "name": "Ten hours", "price_cents": 2900, "minutes_per_month": 600, "position": 1 }),
+        ),
+        ("gift", json!({ "name": "Gift", "price_cents": 0, "sessions_per_week": 3 })),
+        ("old", json!({ "name": "Old", "price_cents": 4900, "active": false })),
+    ] {
+        assert_eq!(
+            app.admin(Method::PUT, &format!("/v1/admin/tiers/{id}"), Some(tier)).await.0,
+            StatusCode::OK
+        );
+    }
+    Arc::make_mut(&mut app.state.config).closed_beta = true;
+    app.router = http::router(app.state.clone());
+    let catalog = catalog(&app).await;
+    assert_eq!(
+        catalog["plans"],
+        json!([
+            { "id": "beta", "name": "Beta cerrada", "price_cents": 500, "currency": "PEN",
+              "sessions_per_week": 3, "minutes_per_month": null },
+            { "id": "paid", "name": "Monthly plan", "price_cents": 5900, "currency": "PEN",
+              "sessions_per_week": 3, "minutes_per_month": null },
+            { "id": "hours", "name": "Ten hours", "price_cents": 2900, "currency": "PEN",
+              "sessions_per_week": null, "minutes_per_month": 600 },
+        ])
+    );
+    assert_eq!((&catalog["closed_beta"], &catalog["price_cents"]), (&json!(true), &json!(10000)));
+
+    // The beta's tier made free is no longer on sale.
+    let free = json!({ "price_cents": 0 });
+    assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/beta", Some(free)).await.0, StatusCode::OK);
+    let (_, catalog) = app.call(Method::GET, "/v1/store/catalog", Some(STORE), None).await;
+    let ids: Vec<&str> =
+        catalog["plans"].as_array().unwrap().iter().map(|plan| plan["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["paid", "hours"]);
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn billing_device_price_coverage_free_reservation_and_redemption_are_enforced(pool: PgPool) {
     let (mut app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;

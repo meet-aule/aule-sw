@@ -451,6 +451,19 @@ async fn a_grant_through_the_tools_changes_the_plan_and_names_who_gave_it(pool: 
         assert!(error.contains(says), "{name} {arguments}: {error}");
     }
     assert_eq!(app.count("select count(*) from subscriptions").await, 2, "nothing refused was kept");
+
+    // A tier the team gives at no cost, as the closed beta's, is granted the same way.
+    let free = json!({ "name": "Beta cerrada", "price_cents": 0, "sessions_per_week": 3 });
+    assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/beta", Some(free)).await.0, StatusCode::OK);
+    let granted = tool(
+        &app,
+        &team,
+        "family_grant",
+        json!({ "family_id": family, "days": 30, "tier_id": "beta", "note": "" }),
+    )
+    .await;
+    let tier = &granted["standing"]["tier"];
+    assert_eq!((tier["id"].as_str(), tier["price_cents"].as_i64()), (Some("beta"), Some(0)));
 }
 
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]

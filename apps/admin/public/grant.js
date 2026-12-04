@@ -62,7 +62,7 @@ function option(value, text) {
 }
 
 // Nobody can pay in the app yet, so the pilot's numbers count a plan granted
-// after a family's trial as paid; the dialog says so before granting one.
+// after a family's first 7 days as paid; the dialog says so before granting one.
 /** «Regalar plan»: opens the dialog for this family; `done` runs once the plan is granted. */
 export function grant(family, done) {
   granting = { family, done };

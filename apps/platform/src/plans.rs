@@ -1,8 +1,8 @@
 //! What a family may use, and how much of it is left.
 //!
-//! A new family has a trial: seven days from its first session, one session a
-//! day. After that it needs a plan, paid every month or granted by the team for
-//! as long as the team says. What a plan gives is its tier's (`plan_tier`): at
+//! A new family has a trial: four sessions, within 30 days of its start
+//! (`trial`). After that it needs a plan, paid every month or granted by the
+//! team for as long as the team says. What a plan gives is its tier's (`plan_tier`): at
 //! most so many sessions in any seven days, at most so many minutes of
 //! sessions in any 30 days, or both; `paid`, the tier every plan from before
 //! tiers is on, gives three sessions in any seven days and no cap on minutes.
@@ -11,7 +11,8 @@
 //! (`AULE_ADMIN_EMAILS`) are not counted: they use Aule to try it.
 //!
 //! While the beta is closed (`AULE_CLOSED_BETA`), a family the team has not
-//! accepted waits (`Plan::Waitlist`): no session, no payment, no trial.
+//! accepted waits (`Plan::Waitlist`): no session, no payment, no trial. Its
+//! trial starts when the team accepts it, not at its first session.
 //!
 //! Apart from the plans, two ceilings keep the service from being used up
 //! (`hold`), each only when its setting is there: how many sessions are open at
@@ -37,8 +38,9 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::team::{self, Cursor};
 
-pub const TRIAL_DAYS: i64 = 7;
-pub const TRIAL_PER_DAY: i64 = 1;
+/// The sessions of the trial, and the days from its start it lasts at most.
+pub const TRIAL_SESSIONS: i64 = 4;
+pub const TRIAL_DAYS: i64 = 30;
 pub const CURRENCY: &str = "PEN";
 /// A session shorter than this does not count.
 pub const SHORT_MINUTES: i32 = 2;
@@ -108,7 +110,7 @@ pub struct Standing {
     pub used: i64,
     /// The sessions the period allows; none is no cap.
     pub allowed: Option<i64>,
-    /// `day` for the trial, `week` (any seven days) for a plan.
+    /// `trial` for the whole trial, `week` (any seven days) for a plan.
     pub period: &'static str,
     /// What the family's plan gives, as it was when the plan was bought or
     /// granted; without a plan, the tier it would buy (`offered_tier`). None
@@ -161,7 +163,7 @@ impl Standing {
             Plan::Team | Plan::Free => None,
             Plan::Waitlist => Some("beta_pending"),
             Plan::None => Some("trial_over"),
-            Plan::Trial => (self.left() == Some(0)).then_some("trial_day_used"),
+            Plan::Trial => (self.left() == Some(0)).then_some("trial_used"),
             // The month first: a family that used it waits longer than a week.
             Plan::Paid | Plan::Granted => {
                 if self.minutes_left().is_some_and(|left| left < MIN_SESSION_MINUTES) {
@@ -312,7 +314,18 @@ pub fn within_cap(planned: u32, limit: u32, cap: Option<u32>) -> (u32, u32) {
     (planned.min(limit), limit)
 }
 
-/// The family's sessions that count, started since `since`.
+/// What makes a session count for the trial and for a tier's minutes, with
+/// `SHORT_MINUTES` as `$3`: a child's (the operator's own sessions with a
+/// child's profile are not the family's), started and not ended within
+/// `SHORT_MINUTES`, and not one that failed on Aule's side: its tutor was lost
+/// (`agent_lost`), a provider failed (`provider_error`), or the service could
+/// not run it (`error`).
+const COUNTS: &str = "sessions.audience = 'child' and sessions.started_at is not null
+   and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))
+   and coalesce(sessions.end_reason, '') not in ('agent_lost', 'provider_error', 'error')";
+
+/// The family's sessions that count against a weekly cap, started since
+/// `since`.
 async fn counted(db: &impl ConnectionTrait, family_id: Uuid, since: OffsetDateTime) -> ApiResult<i64> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
@@ -332,17 +345,12 @@ fn longest_minutes(config: &crate::config::Config) -> u32 {
     config.session_minutes.max(config.agent_max_minutes.unwrap_or(0))
 }
 
-/// The seconds of the family's sessions that count, started since `since`.
-/// A session counts as for the plans (started, not ended within
-/// `SHORT_MINUTES`), and only a child's: the operator's own sessions with a
-/// child's profile are not the family's. Each counts as long as it really
-/// ran, from its start to its end or to now, so a tutor that ran past the
-/// session's own length is counted as it ran; but never past the longest a
-/// tutor may run and the grace of its room (`longest_minutes`,
-/// `OPEN_GRACE_MINUTES`), so a session the housekeeping closed hours later is
-/// not charged those hours. One that failed on Aule's side is not counted:
-/// its tutor was lost (`agent_lost`), a provider failed (`provider_error`),
-/// or the service could not run it (`error`).
+/// The seconds of the family's sessions that count (`COUNTS`), started since
+/// `since`. Each counts as long as it really ran, from its start to its end
+/// or to now, so a tutor that ran past the session's own length is counted as
+/// it ran; but never past the longest a tutor may run and the grace of its
+/// room (`longest_minutes`, `OPEN_GRACE_MINUTES`), so a session the
+/// housekeeping closed hours later is not charged those hours.
 async fn seconds_used(
     db: &impl ConnectionTrait,
     config: &crate::config::Config,
@@ -352,13 +360,13 @@ async fn seconds_used(
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "select coalesce(sum(least(
-                      extract(epoch from coalesce(sessions.ended_at, now()) - sessions.started_at),
-                      (greatest(coalesce(sessions.limit_minutes, $4), $5) + $6) * 60)), 0)::bigint as seconds
-             from sessions join children on children.id = sessions.child_id
-             where children.family_id = $1 and sessions.audience = 'child' and sessions.started_at >= $2
-               and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))
-               and coalesce(sessions.end_reason, '') not in ('agent_lost', 'provider_error', 'error')",
+            format!(
+                "select coalesce(sum(least(
+                          extract(epoch from coalesce(sessions.ended_at, now()) - sessions.started_at),
+                          (greatest(coalesce(sessions.limit_minutes, $4), $5) + $6) * 60)), 0)::bigint as seconds
+                 from sessions join children on children.id = sessions.child_id
+                 where children.family_id = $1 and sessions.started_at >= $2 and {COUNTS}"
+            ),
             [
                 family_id.into(),
                 since.into(),
@@ -395,21 +403,101 @@ async fn seconds_held(db: &impl ConnectionTrait, family_id: Uuid, default_minute
     Ok(row.map(|row| row.try_get::<i64>("", "seconds")).transpose()?.unwrap_or(0))
 }
 
-/// When the family's first session that counts started: the trial's first day.
-pub(crate) async fn first_session(
+/// The family's sessions that count for the trial (`COUNTS`), started since
+/// `since` and, with `off_plan`, not while a plan of the family held: those
+/// are the plan's. And when the first of them started.
+async fn trial_sessions(
     db: &impl ConnectionTrait,
     family_id: Uuid,
-) -> ApiResult<Option<OffsetDateTime>> {
+    since: OffsetDateTime,
+    off_plan: bool,
+) -> ApiResult<(i64, Option<OffsetDateTime>)> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "select min(sessions.started_at) as first from sessions join children on children.id = sessions.child_id
-             where children.family_id = $1 and sessions.started_at is not null
-               and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $2))",
-            [family_id.into(), SHORT_MINUTES.into()],
+            format!(
+                "select count(*) as counted, min(sessions.started_at) as first
+                 from sessions join children on children.id = sessions.child_id
+                 where children.family_id = $1 and sessions.started_at >= $2 and {COUNTS}
+                   and not ($4 and exists (select 1 from subscriptions
+                     where subscriptions.family_id = $1 and subscriptions.starts_at <= sessions.started_at
+                       and subscriptions.ends_at > sessions.started_at))"
+            ),
+            [family_id.into(), since.into(), SHORT_MINUTES.into(), off_plan.into()],
         ))
         .await?;
-    Ok(row.map(|row| row.try_get::<Option<OffsetDateTime>>("", "first")).transpose()?.flatten())
+    let Some(row) = row else { return Ok((0, None)) };
+    Ok((row.try_get("", "counted")?, row.try_get("", "first")?))
+}
+
+/// A family's trial: when it started and ends (none while it has not
+/// started) and the sessions it has used of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Trial {
+    pub starts_at: Option<OffsetDateTime>,
+    pub ends_at: Option<OffsetDateTime>,
+    pub used: i64,
+}
+
+/// When a trial that starts at `start` ends, given the family's plans (when
+/// each started and ended): `TRIAL_DAYS` later, not counting the time a plan
+/// held. A family accepted with a grant, as every family was when the closed
+/// beta began, has its whole trial once the grant ends, whichever came
+/// first by a few hours; one given a plan halfway through has the rest of
+/// its days after it.
+pub fn trial_ends(start: OffsetDateTime, plans: &[(OffsetDateTime, OffsetDateTime)]) -> OffsetDateTime {
+    let mut plans = plans.to_vec();
+    plans.sort();
+    let mut left = Duration::days(TRIAL_DAYS);
+    let mut at = start;
+    for (from, to) in plans {
+        if to <= at {
+            continue;
+        }
+        if from > at {
+            if from - at >= left {
+                break;
+            }
+            left -= from - at;
+        }
+        at = to;
+    }
+    at + left
+}
+
+/// The family's trial. While the beta is closed it starts when the team
+/// accepted the family, and time and sessions under a plan are not the
+/// trial's (`trial_ends`): a family waits for the team, not for its first
+/// session, and one the team has not accepted has none. With the beta open,
+/// it starts at the family's first session that counts and lasts
+/// `TRIAL_DAYS`, as it always did.
+pub async fn trial(state: &AppState, family_id: Uuid) -> ApiResult<Trial> {
+    let db = &state.db;
+    if !state.config.closed_beta {
+        let (used, first) = trial_sessions(db, family_id, OffsetDateTime::UNIX_EPOCH, false).await?;
+        let ends_at = first.map(|first| first + Duration::days(TRIAL_DAYS));
+        return Ok(Trial { starts_at: first, ends_at, used });
+    }
+    let accepted_at: Option<Option<OffsetDateTime>> = family::Entity::find_by_id(family_id)
+        .select_only()
+        .column(family::Column::BetaAcceptedAt)
+        .into_tuple()
+        .one(db)
+        .await?;
+    let Some(start) = accepted_at.flatten() else {
+        return Ok(Trial { starts_at: None, ends_at: None, used: 0 });
+    };
+    let plans: Vec<(OffsetDateTime, OffsetDateTime)> = subscription::Entity::find()
+        .select_only()
+        .column(subscription::Column::StartsAt)
+        .column(subscription::Column::EndsAt)
+        .filter(subscription::Column::FamilyId.eq(family_id))
+        .filter(subscription::Column::EndsAt.gt(start))
+        .into_tuple()
+        .all(db)
+        .await?;
+    let (used, _) = trial_sessions(db, family_id, start, true).await?;
+    Ok(Trial { starts_at: Some(start), ends_at: Some(trial_ends(start, &plans)), used })
 }
 
 /// Whether one of the family's guardians is on Aule's team.
@@ -478,7 +566,6 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
     if state.config.closed_beta && !accepted(db, family_id).await? {
         return Ok(Standing { allowed: Some(0), tier: offered_tier(db).await?, ..unlimited(Plan::Waitlist) });
     }
-    let offset_minutes = state.config.timezone_offset_minutes;
     if state.config.free_access {
         return Ok(Standing {
             used: counted(db, family_id, now - Duration::days(7)).await?,
@@ -516,14 +603,17 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         });
     }
     let tier = offered_tier(db).await?;
-    let trial_ends = first_session(db, family_id).await?.map(|first| first + Duration::days(TRIAL_DAYS));
+    // Four sessions until the 30 days are over: the fifth is refused as
+    // `trial_used`, and after the 30 days, used or not, it is `trial_over`.
+    let trial = trial(state, family_id).await?;
+    let trial_ends = trial.ends_at;
     if trial_ends.is_none_or(|ends| now < ends) {
         return Ok(Standing {
             plan: Plan::Trial,
             ends_at: trial_ends,
-            used: counted(db, family_id, start_of_day(now, offset_minutes)).await?,
-            allowed: Some(TRIAL_PER_DAY),
-            period: "day",
+            used: trial.used,
+            allowed: Some(TRIAL_SESSIONS),
+            period: "trial",
             tier,
             ..unlimited(Plan::Trial)
         });
@@ -1369,7 +1459,7 @@ mod tests {
             ends_at: None,
             used,
             allowed,
-            period: "day",
+            period: "trial",
             tier: None,
             minutes_used: 0,
             minutes_from: crate::when::now(),
@@ -1379,8 +1469,8 @@ mod tests {
 
     #[test]
     fn the_limit_is_said_only_when_nothing_is_left() {
-        assert_eq!(standing(Plan::Trial, 0, Some(1)).limit(), None);
-        assert_eq!(standing(Plan::Trial, 1, Some(1)).limit(), Some("trial_day_used"));
+        assert_eq!(standing(Plan::Trial, 3, Some(TRIAL_SESSIONS)).limit(), None);
+        assert_eq!(standing(Plan::Trial, 4, Some(TRIAL_SESSIONS)).limit(), Some("trial_used"));
         assert_eq!(standing(Plan::Granted, 3, Some(3)).limit(), Some("week_used"));
         assert_eq!(standing(Plan::None, 0, Some(0)).limit(), Some("trial_over"));
         assert_eq!(standing(Plan::Team, 9, None).limit(), None);
@@ -1389,6 +1479,30 @@ mod tests {
         assert_eq!(free["left"], Value::Null);
         assert_eq!(free["allowed"], Value::Null);
         assert_eq!(standing(Plan::Paid, 5, Some(3)).left(), Some(0));
+    }
+
+    #[test]
+    fn the_trials_30_days_do_not_count_the_time_a_plan_held() {
+        let at = |text: &str| crate::when::parse(text).unwrap();
+        let accepted = at("2026-12-03T15:00:00Z");
+        // No plan: 30 days from the acceptance.
+        assert_eq!(trial_ends(accepted, &[]), at("2027-01-02T15:00:00Z"));
+        // Accepted with a 30-day grant, given an hour before or a day after:
+        // the whole trial comes once it ends.
+        let grant = (at("2026-12-03T14:00:00Z"), at("2027-01-02T14:00:00Z"));
+        assert_eq!(trial_ends(accepted, &[grant]), at("2027-02-01T14:00:00Z"));
+        let next_day = (at("2026-12-04T15:00:00Z"), at("2027-01-03T15:00:00Z"));
+        assert_eq!(trial_ends(accepted, &[next_day]), at("2027-02-01T15:00:00Z"));
+        // Plans that touch or overlap, in any order, are one pause.
+        let renewal = (at("2027-01-01T00:00:00Z"), at("2027-02-01T00:00:00Z"));
+        assert_eq!(trial_ends(accepted, &[renewal, grant]), at("2027-03-03T00:00:00Z"));
+        // A plan halfway through: ten days used, twenty after it.
+        let halfway = (at("2026-12-13T15:00:00Z"), at("2026-12-23T15:00:00Z"));
+        assert_eq!(trial_ends(accepted, &[halfway]), at("2027-01-12T15:00:00Z"));
+        // One that ended before, or starts after the trial is over, changes nothing.
+        let before = (at("2026-11-01T00:00:00Z"), at("2026-12-01T00:00:00Z"));
+        let after = (at("2027-01-05T00:00:00Z"), at("2027-02-05T00:00:00Z"));
+        assert_eq!(trial_ends(accepted, &[before, after]), at("2027-01-02T15:00:00Z"));
     }
 
     #[test]

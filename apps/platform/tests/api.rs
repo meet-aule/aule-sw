@@ -5219,9 +5219,12 @@ async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one
     let plan = || app.call(Method::GET, "/v1/me/plan", Some(ana.as_str()), None);
     let set = |sql: &'static str| sqlx::query(sql).execute(&app.state.pool);
 
-    // A new family is on the trial, not yet started: one session today.
+    // A new family is on the trial, not yet started: four sessions, and no date yet.
     let (_, standing) = plan().await;
-    assert_eq!((standing["plan"].as_str(), standing["left"].as_i64()), (Some("trial"), Some(1)));
+    assert_eq!(
+        (standing["plan"].as_str(), standing["left"].as_i64(), standing["period"].as_str()),
+        (Some("trial"), Some(4), Some("trial"))
+    );
     assert_eq!(standing["team"], false);
     assert_eq!(standing["ends_at"], Value::Null);
 
@@ -5231,27 +5234,40 @@ async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one
                              ended_at = now() - interval '4 minutes'")
     .await
     .unwrap();
-    assert_eq!(plan().await.1["left"], 1);
+    assert_eq!(plan().await.1["left"], 4);
 
-    // One that lasted uses the day, and starts the seven days. It starts now so
-    // it stays in today's Lima day even when the test runs just after midnight.
-    assert_eq!(start().await.0, StatusCode::CREATED);
-    set("update sessions set status = 'ended', started_at = now(), ended_at = now() + interval '20 minutes'
-         where started_at is null")
-    .await
-    .unwrap();
+    // Four that lasted, on four days, are the trial; the first starts its 30 days.
+    for days_ago in [3, 2, 1, 0] {
+        assert_eq!(start().await.0, StatusCode::CREATED);
+        sqlx::query(
+            "update sessions set status = 'ended', started_at = now() - make_interval(days => $1),
+                                 ended_at = now() - make_interval(days => $1) + interval '20 minutes'
+             where started_at is null",
+        )
+        .bind(days_ago)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+        assert_eq!(plan().await.1["used"], 4 - days_ago);
+    }
     let (_, standing) = plan().await;
-    assert_eq!((standing["used"].as_i64(), standing["left"].as_i64()), (Some(1), Some(0)));
-    assert!(standing["ends_at"].is_string());
+    assert_eq!((standing["used"].as_i64(), standing["left"].as_i64()), (Some(4), Some(0)));
+    let ends = aule_platform::when::parse(standing["ends_at"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (ends - aule_platform::when::now()).whole_days(),
+        26,
+        "30 days from the first, three days ago"
+    );
+    // The fifth is refused while the 30 days run.
     let (status, refused) = start().await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{refused}");
     assert_eq!(
         (refused["error"]["code"].as_str(), refused["error"]["message"].as_str()),
-        (Some("plan_limit"), Some("trial_day_used"))
+        (Some("plan_limit"), Some("trial_used"))
     );
 
-    // Eight days later the trial is over.
-    set("update sessions set started_at = started_at - interval '8 days', ended_at = ended_at - interval '8 days'")
+    // When the 30 days are over, the trial is.
+    set("update sessions set started_at = started_at - interval '27 days', ended_at = ended_at - interval '27 days'")
         .await
         .unwrap();
     assert_eq!(plan().await.1["plan"], "none");
@@ -5360,7 +5376,7 @@ async fn free_access_allows_used_and_expired_trials_without_staff_privileges(poo
         app.call(Method::POST, "/v1/sessions", Some(&luis), Some(body.clone())).await.0,
         StatusCode::NOT_FOUND
     );
-    sqlx::query("update sessions set started_at = started_at - interval '8 days', ended_at = ended_at - interval '8 days'")
+    sqlx::query("update sessions set started_at = started_at - interval '31 days', ended_at = ended_at - interval '31 days'")
         .execute(&app.state.pool).await.unwrap();
     assert_eq!(
         app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body.clone())).await.0,
@@ -5964,7 +5980,7 @@ async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgP
     let (status, _) = app.call(Method::POST, &grant, Some(&team), Some(json!({ "days": 30 }))).await;
     assert_eq!(status, StatusCode::CREATED);
     let child = app.child_of(&flores).await;
-    app.past_session(&child, "9 days", 20).await;
+    app.past_session(&child, "31 days", 20).await;
     for (status, expected) in [
         ("trial", names(&["Torres", "Mamani"])),
         ("granted", names(&["Rojas"])),
@@ -6504,11 +6520,12 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
     );
     let ended = aule_platform::when::parse(page["plans"][1]["ends_at"].as_str().unwrap()).unwrap();
     assert!(ended <= aule_platform::when::now(), "the team's grant shows the days it really ran");
-    // The trial runs from the first session, nine days ago, whatever the plan now.
+    // With the beta open, the trial runs from the first session, nine days ago, whatever the plan now.
     let started = aule_platform::when::parse(page["trial"]["started_at"].as_str().unwrap()).unwrap();
     let ends = aule_platform::when::parse(page["trial"]["ends_at"].as_str().unwrap()).unwrap();
     assert_eq!((aule_platform::when::now() - started).whole_days(), 9);
-    assert_eq!((ends - started).whole_days(), 7);
+    assert_eq!((ends - started).whole_days(), 30);
+    assert_eq!(page["trial"]["sessions"], 4);
     assert_eq!((&page["sessions"]["started"], &page["sessions"]["open"]), (&json!(2), &json!(0)));
     assert!(page["sessions"]["last_started_at"].is_string());
     // Exactly these fields, and none of what was said, written or paid with.
