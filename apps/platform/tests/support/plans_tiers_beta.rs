@@ -1,0 +1,399 @@
+//! Plans as tiers the team sets, each with a cap on sessions in any seven
+//! days, on minutes in any 30 or both, and the closed beta the team lets
+//! families into one by one. The checkout of a tier is in `billing_cases`.
+
+use super::*;
+
+/// The app as it is with `AULE_CLOSED_BETA` and `AULE_FREE_ACCESS` set so.
+fn set_access(app: &mut App, closed_beta: bool, free_access: bool) {
+    let config = Arc::make_mut(&mut app.state.config);
+    config.closed_beta = closed_beta;
+    config.free_access = free_access;
+    app.router = http::router(app.state.clone());
+}
+
+/// The family of the guardian signed in with `token`.
+async fn family_of(app: &App, token: &str) -> String {
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(token), None).await;
+    me["family_id"].as_str().unwrap().to_string()
+}
+
+/// A child's session, started by their guardian.
+async fn start(app: &App, token: &str, child: &str) -> (StatusCode, Value) {
+    let body = json!({ "child_id": child, "audience": "child" });
+    app.call(Method::POST, "/v1/sessions", Some(token), Some(body)).await
+}
+
+async fn plan(app: &App, token: &str) -> Value {
+    let (status, plan) = app.call(Method::GET, "/v1/me/plan", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    plan
+}
+
+/// The code and the reason of a refusal.
+fn refused(answer: &Value) -> (Option<&str>, Option<&str>) {
+    (answer["error"]["code"].as_str(), answer["error"]["message"].as_str())
+}
+
+/// The session's own length and planned length, as its row keeps them.
+async fn lengths(app: &App, session: &Value) -> (i32, i32) {
+    sqlx::query_as("select planned_minutes, limit_minutes from sessions where id = $1::uuid")
+        .bind(session["session_id"].as_str().unwrap())
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn with_the_defaults_the_one_tier_is_the_old_plan_and_nothing_changes(pool: PgPool) {
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).session_minutes = 30;
+    app.router = http::router(app.state.clone());
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let team = app.sign_in("team@example.org", "Team").await;
+
+    // The tier the migration made is the plan there was: S/59, three sessions a week, no cap on hours.
+    let (status, tiers) = app.call(Method::GET, "/v1/admin/tiers", Some(&team), None).await;
+    assert_eq!(status, StatusCode::OK, "{tiers}");
+    assert_eq!(
+        tiers["tiers"],
+        json!([{ "id": "paid", "name": "Monthly plan", "price_cents": 5900, "currency": "PEN",
+                 "minutes_per_month": null, "sessions_per_week": 3, "active": true, "position": 0 }])
+    );
+
+    // A new family is on the trial and is shown the price it always was.
+    let standing = plan(&app, &ana).await;
+    assert_eq!((standing["plan"].as_str(), standing["left"].as_i64()), (Some("trial"), Some(1)));
+    assert_eq!(standing["price"], json!({ "amount_cents": 5900, "currency": "PEN", "sessions_per_week": 3 }));
+    assert_eq!(standing["tier"]["id"], "paid");
+    assert_eq!(
+        (
+            &standing["minutes_used"],
+            &standing["minutes_allowed"],
+            &standing["minutes_left"],
+            &standing["waitlist"]
+        ),
+        (&json!(0), &Value::Null, &Value::Null, &json!(false))
+    );
+
+    // It signed up while the beta is open, so it is in it; and while the beta
+    // is open, a family that is not plays all the same.
+    let family = family_of(&app, &ana).await;
+    let (_, page) = app.call(Method::GET, &format!("/v1/admin/families/{family}"), Some(&team), None).await;
+    assert!(page["beta_accepted_at"].is_string(), "{page}");
+    sqlx::query("update families set beta_accepted_at = null").execute(&app.state.pool).await.unwrap();
+    let (status, session) = start(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    // The session is as long as before tiers: no cap, no clipping.
+    assert_eq!(
+        app.dispatched(&session)["primary_pace"],
+        json!({ "planned_minutes": 20, "limit_minutes": 30 })
+    );
+    assert_eq!(
+        (session["expiresInSeconds"].as_i64(), session["optionalSeconds"].as_i64()),
+        (Some(1800), Some(600))
+    );
+    assert_eq!(lengths(&app, &session).await, (20, 30));
+
+    // A grant names no tier and gets the old plan: three sessions a week, any minutes.
+    let grant = format!("/v1/admin/families/{family}/grant");
+    let (status, granted) = app.call(Method::POST, &grant, Some(&team), Some(json!({ "days": 30 }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{granted}");
+    assert_eq!(
+        (granted["plan"].as_str(), granted["allowed"].as_i64(), granted["tier"]["id"].as_str()),
+        (Some("granted"), Some(3), Some("paid"))
+    );
+    assert_eq!(granted["minutes_allowed"], Value::Null);
+    assert_eq!(app.count("select count(*) from subscriptions where tier_id = 'paid'").await, 1);
+    // A grant lets the family into the beta too.
+    let (_, page) = app.call(Method::GET, &format!("/v1/admin/families/{family}"), Some(&team), None).await;
+    assert!(page["beta_accepted_at"].is_string(), "{page}");
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_closed_beta_keeps_a_family_out_until_the_team_accepts_it(pool: PgPool) {
+    let mut app = app(pool);
+    // Closed, and access free: the closed beta comes first.
+    set_access(&mut app, true, true);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let team = app.sign_in("team@example.org", "Team").await;
+    let family = family_of(&app, &ana).await;
+
+    let standing = plan(&app, &ana).await;
+    assert_eq!(
+        (standing["plan"].as_str(), standing["waitlist"].as_bool(), standing["left"].as_i64()),
+        (Some("waitlist"), Some(true), Some(0))
+    );
+    // What the family would pay is still said; nothing has started its trial.
+    assert_eq!(standing["price"]["amount_cents"], 5900);
+    assert_eq!(standing["ends_at"], Value::Null);
+    let (status, answer) = start(&app, &ana, &child).await;
+    assert_eq!(
+        (status, refused(&answer)),
+        (StatusCode::PAYMENT_REQUIRED, (Some("plan_limit"), Some("beta_pending")))
+    );
+    assert_eq!(app.count("select count(*) from sessions").await, 0);
+
+    // The team's own family never waits, and the team sees who does.
+    assert_eq!(plan(&app, &team).await["plan"], "team");
+    let (status, waiting) =
+        app.call(Method::GET, "/v1/admin/families?status=waitlist", Some(&team), None).await;
+    assert_eq!(status, StatusCode::OK, "{waiting}");
+    let rows = waiting["families"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{waiting}");
+    assert_eq!((rows[0]["id"].as_str(), &rows[0]["beta_accepted_at"]), (Some(family.as_str()), &Value::Null));
+
+    // Only the team lets a family in; a family that is not there is not found.
+    let beta = format!("/v1/admin/families/{family}/beta");
+    assert_eq!(app.call(Method::POST, &beta, Some(&ana), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(app.call(Method::DELETE, &beta, Some(&ana), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(app.call(Method::POST, &beta, None, None).await.0, StatusCode::UNAUTHORIZED);
+    let nobody = format!("/v1/admin/families/{}/beta", uuid::Uuid::now_v7());
+    assert_eq!(app.call(Method::POST, &nobody, Some(&team), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(app.call(Method::DELETE, &nobody, Some(&team), None).await.0, StatusCode::NOT_FOUND);
+
+    let (status, accepted) = app.call(Method::POST, &beta, Some(&team), None).await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    let at = accepted["beta_accepted_at"].as_str().unwrap().to_string();
+    assert_eq!(
+        (accepted["family_id"].as_str(), accepted["standing"]["plan"].as_str()),
+        (Some(family.as_str()), Some("free"))
+    );
+    assert_eq!(
+        app.count("select count(*) from families where beta_accepted_by = 'team@example.org'").await,
+        1
+    );
+    // Accepting again keeps when it first was.
+    let (_, again) = app.call(Method::POST, &beta, Some(&team), None).await;
+    assert_eq!(again["beta_accepted_at"].as_str(), Some(at.as_str()));
+
+    // In the beta, the family is where its plans put it: free now, the trial without free access.
+    set_access(&mut app, true, false);
+    assert_eq!(plan(&app, &ana).await["plan"], "trial");
+    let (status, session) = start(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    let end = format!("/v1/sessions/{}/end", session["session_id"].as_str().unwrap());
+    assert_eq!(app.call(Method::POST, &end, Some(&ana), None).await.0, StatusCode::NO_CONTENT);
+
+    // Taken back, it waits again.
+    let (status, removed) = app.call(Method::DELETE, &beta, Some(&team), None).await;
+    assert_eq!((status, &removed["beta_accepted_at"]), (StatusCode::OK, &Value::Null));
+    assert_eq!(removed["standing"]["plan"], "waitlist");
+    let (status, answer) = start(&app, &ana, &child).await;
+    assert_eq!((status, refused(&answer).1), (StatusCode::PAYMENT_REQUIRED, Some("beta_pending")));
+
+    // With the beta open again nobody waits, accepted or not.
+    set_access(&mut app, false, false);
+    assert_eq!(plan(&app, &ana).await["plan"], "trial");
+    assert_eq!(
+        app.call(Method::GET, "/v1/admin/families?status=waitlist", Some(&team), None).await.1["families"],
+        json!([])
+    );
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_family_that_signs_up_while_the_beta_is_closed_waits_and_one_from_before_does_not(pool: PgPool) {
+    let mut app = app(pool);
+    let before = app.sign_in("rosa@example.org", "Rosa").await;
+    set_access(&mut app, true, false);
+    let after = app.sign_in("luis@example.org", "Luis").await;
+    assert_eq!(plan(&app, &before).await["plan"], "trial");
+    assert_eq!(plan(&app, &after).await["plan"], "waitlist");
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_they_are_used(pool: PgPool) {
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).session_minutes = 30;
+    app.router = http::router(app.state.clone());
+    let mateo = app.child().await;
+    app.consent(&mateo, "voice", true).await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let team = app.sign_in("team@example.org", "Team").await;
+    let family = family_of(&app, &ana).await;
+    // A sister in secondary school: no primary pace, the service's own length.
+    let (status, lucia) = app
+        .admin(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(json!({ "nickname": "Lucía", "grade": "S2" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{lucia}");
+    let lucia = lucia["id"].as_str().unwrap().to_string();
+    app.consent(&lucia, "voice", true).await;
+
+    // Two hours a month, with no cap on sessions a week, granted to the family.
+    let two_hours =
+        json!({ "name": "Two hours", "price_cents": 2900, "minutes_per_month": 120, "position": 1 });
+    let (status, tier) =
+        app.call(Method::PUT, "/v1/admin/tiers/two-hours", Some(&team), Some(two_hours)).await;
+    assert_eq!(status, StatusCode::OK, "{tier}");
+    assert_eq!(
+        (tier["minutes_per_month"].as_i64(), &tier["sessions_per_week"], tier["active"].as_bool()),
+        (Some(120), &Value::Null, Some(true))
+    );
+    let grant = format!("/v1/admin/families/{family}/grant");
+    let body = json!({ "days": 30, "tier_id": "two-hours" });
+    let (status, granted) = app.call(Method::POST, &grant, Some(&team), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{granted}");
+    assert_eq!(
+        (granted["tier"]["id"].as_str(), granted["minutes_allowed"].as_i64()),
+        (Some("two-hours"), Some(120))
+    );
+    assert_eq!((&granted["allowed"], &granted["left"]), (&Value::Null, &Value::Null));
+    assert_eq!(granted["price"]["amount_cents"], 2900);
+
+    // An hour and three quarters used this month; a session from 40 days ago is another month's.
+    let used = app.past_session(&mateo, "3 days", 105).await;
+    sqlx::query("update sessions set limit_minutes = 105 where id = $1::uuid")
+        .bind(&used)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    app.past_session(&mateo, "40 days", 20).await;
+    let standing = plan(&app, &ana).await;
+    assert_eq!((standing["minutes_used"].as_i64(), standing["minutes_left"].as_i64()), (Some(105), Some(15)));
+
+    // Mateo's session gets the fifteen minutes left: the optional ones go first, then the planned ones.
+    let (status, first) = start(&app, &ana, &mateo).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    assert_eq!(app.dispatched(&first)["primary_pace"], json!({ "planned_minutes": 15, "limit_minutes": 15 }));
+    assert_eq!((first["expiresInSeconds"].as_i64(), first["optionalSeconds"].as_i64()), (Some(900), Some(0)));
+    assert_eq!(lengths(&app, &first).await, (15, 15));
+
+    // While it is open it may still take them all: Lucía has none to start with.
+    let (status, answer) = start(&app, &ana, &lucia).await;
+    assert_eq!(
+        (status, refused(&answer)),
+        (StatusCode::PAYMENT_REQUIRED, (Some("plan_limit"), Some("month_hours_used")))
+    );
+
+    // It ran nine minutes: six are left, and Lucía's session is six minutes long.
+    sqlx::query(
+        "update sessions set status = 'ended', started_at = now() - interval '9 minutes', ended_at = now()
+         where id = $1::uuid",
+    )
+    .bind(first["session_id"].as_str().unwrap())
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(plan(&app, &ana).await["minutes_left"], 6);
+    let (status, second) = start(&app, &ana, &lucia).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    assert!(app.dispatched(&second)["primary_pace"].is_null());
+    assert_eq!(second["expiresInSeconds"], 360);
+    assert_eq!(lengths(&app, &second).await, (6, 6));
+
+    // Used to its end, the month refuses another session and says why.
+    sqlx::query(
+        "update sessions set status = 'ended', started_at = now() - interval '6 minutes', ended_at = now()
+         where id = $1::uuid",
+    )
+    .bind(second["session_id"].as_str().unwrap())
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    let standing = plan(&app, &ana).await;
+    assert_eq!((standing["minutes_used"].as_i64(), standing["minutes_left"].as_i64()), (Some(120), Some(0)));
+    let (status, answer) = start(&app, &ana, &mateo).await;
+    assert_eq!((status, refused(&answer).1), (StatusCode::PAYMENT_REQUIRED, Some("month_hours_used")));
+
+    // The team's own sessions are not counted against the family, nor held.
+    let (status, _) = app
+        .admin(Method::POST, "/v1/sessions", Some(json!({ "child_id": mateo, "audience": "operator" })))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn only_the_team_sets_tiers_and_a_tier_is_checked_and_retired_not_deleted(pool: PgPool) {
+    let app = app(pool);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let team = app.sign_in("team@example.org", "Team").await;
+    let family = family_of(&app, &ana).await;
+    let tier = json!({ "name": "Basic", "price_cents": 2900, "sessions_per_week": 2 });
+
+    // A family's token, or none, reaches no tier.
+    assert_eq!(app.call(Method::GET, "/v1/admin/tiers", Some(&ana), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        app.call(Method::PUT, "/v1/admin/tiers/basic", Some(&ana), Some(tier.clone())).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(app.call(Method::GET, "/v1/admin/tiers", None, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.count("select count(*) from plan_tiers").await, 1);
+
+    // What a tier may not be.
+    let with = |field: &str, value: Value| {
+        let mut body = tier.clone();
+        body[field] = value;
+        body
+    };
+    for (id, body) in [
+        ("Basic", tier.clone()),
+        ("2basic", tier.clone()),
+        ("ba sic", tier.clone()),
+        ("basic", with("name", json!(""))),
+        ("basic", with("name", json!("x".repeat(61)))),
+        ("basic", with("name", json!("two\nlines"))),
+        ("basic", with("price_cents", json!(-1))),
+        ("basic", with("price_cents", json!(1_000_001))),
+        ("basic", with("currency", json!("USD"))),
+        ("basic", with("minutes_per_month", json!(0))),
+        ("basic", with("minutes_per_month", json!(43_201))),
+        ("basic", with("sessions_per_week", json!(0))),
+        ("basic", with("position", json!(-1))),
+    ] {
+        let path = format!("/v1/admin/tiers/{}", id.replace(' ', "%20"));
+        let (status, answer) = app.call(Method::PUT, &path, Some(&team), Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{id} {body}: {answer}");
+    }
+    assert_eq!(app.count("select count(*) from plan_tiers").await, 1);
+
+    // Made, changed whole, and listed by position.
+    let (status, made) =
+        app.call(Method::PUT, "/v1/admin/tiers/basic", Some(&team), Some(tier.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(
+        made,
+        json!({ "id": "basic", "name": "Basic", "price_cents": 2900, "currency": "PEN", "minutes_per_month": null,
+                "sessions_per_week": 2, "active": true, "position": 0 })
+    );
+    let changed = json!({ "name": " Básico ", "price_cents": 3500, "minutes_per_month": 300, "position": 5 });
+    let (status, made) = app.call(Method::PUT, "/v1/admin/tiers/basic", Some(&team), Some(changed)).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(
+        (
+            made["name"].as_str(),
+            made["price_cents"].as_i64(),
+            made["minutes_per_month"].as_i64(),
+            &made["sessions_per_week"]
+        ),
+        (Some("Básico"), Some(3500), Some(300), &Value::Null)
+    );
+    let (_, listed) = app.call(Method::GET, "/v1/admin/tiers", Some(&team), None).await;
+    let ids: Vec<&str> =
+        listed["tiers"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["paid", "basic"]);
+
+    // Granted, then retired: the plan granted keeps it, and it is granted no more.
+    let grant = format!("/v1/admin/families/{family}/grant");
+    let (status, granted) =
+        app.call(Method::POST, &grant, Some(&team), Some(json!({ "days": 10, "tier_id": "basic" }))).await;
+    assert_eq!((status, granted["tier"]["id"].as_str()), (StatusCode::CREATED, Some("basic")));
+    let retired = json!({ "name": "Básico", "price_cents": 3500, "minutes_per_month": 300, "active": false });
+    assert_eq!(
+        app.call(Method::PUT, "/v1/admin/tiers/basic", Some(&team), Some(retired)).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(plan(&app, &ana).await["tier"]["id"], "basic");
+    for tier_id in ["basic", "nope"] {
+        let body = json!({ "days": 10, "tier_id": tier_id });
+        assert_eq!(app.call(Method::POST, &grant, Some(&team), Some(body)).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(app.count("select count(*) from plan_tiers").await, 2);
+}

@@ -161,3 +161,37 @@ async fn the_api_and_the_worker_starting_together_swap_once(pool: PgPool) {
         .unwrap();
     assert_eq!(rows, 1);
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_families_from_before_the_closed_beta_are_in_it_and_the_old_plan_is_a_tier(pool: PgPool) {
+    as_before(&pool, 16).await;
+
+    migrate(&pool).await.unwrap();
+
+    // Nobody already using Aule is locked out when the beta closes, and
+    // nobody on the team is named as having let them in.
+    let (accepted, named): (i64, i64) = sqlx::query_as(
+        "select count(*) filter (where beta_accepted_at is not null),
+                count(*) filter (where beta_accepted_by is not null)
+         from families",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((accepted, named), (1, 0));
+    let tiers: Vec<(String, i32, String, Option<i32>, Option<i32>, bool)> = sqlx::query_as(
+        "select id, price_cents, currency, minutes_per_month, sessions_per_week, active from plan_tiers",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tiers, [("paid".to_string(), 5900, "PEN".to_string(), None, Some(3), true)]);
+    // A tier's id is a slug, and a cap is more than nothing.
+    for bad in [
+        "insert into plan_tiers (id, name, price_cents) values ('Ten Hours', 'x', 100)",
+        "insert into plan_tiers (id, name, price_cents) values ('hours', 'x', -1)",
+        "insert into plan_tiers (id, name, price_cents, minutes_per_month) values ('hours', 'x', 100, 0)",
+    ] {
+        assert!(sqlx::query(bad).execute(&pool).await.is_err(), "{bad}");
+    }
+}

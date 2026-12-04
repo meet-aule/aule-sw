@@ -15,7 +15,7 @@ struct Provider {
     lose_create: AtomicBool,
     cancel_down: AtomicBool,
 }
-fn agreement(id: Uuid) -> Agreement {
+fn agreement(id: Uuid, amount_cents: i64) -> Agreement {
     Agreement {
         id: id.simple().to_string(),
         external_reference: reference(id),
@@ -24,7 +24,7 @@ fn agreement(id: Uuid) -> Agreement {
         auto_recurring: Recurring {
             frequency: 1,
             frequency_type: "months".into(),
-            transaction_amount: 59.0,
+            transaction_amount: amount_cents as f64 / 100.0,
             currency_id: "PEN".into(),
         },
         init_point: Some("https://www.mercadopago.com.pe/subscriptions/checkout".into()),
@@ -32,9 +32,9 @@ fn agreement(id: Uuid) -> Agreement {
 }
 #[async_trait]
 impl Gateway for Provider {
-    async fn create_agreement(&self, id: Uuid, _: &str) -> Result<Agreement> {
+    async fn create_agreement(&self, id: Uuid, _: &str, amount_cents: i64) -> Result<Agreement> {
         self.creates.fetch_add(1, Ordering::SeqCst);
-        let row = agreement(id);
+        let row = agreement(id, amount_cents);
         self.agreements.lock().unwrap().insert(id, row.clone());
         if self.lose_create.load(Ordering::SeqCst) {
             return Err(GatewayError::Unavailable);
@@ -589,6 +589,116 @@ async fn billing_webhook_commits_work_before_answer_and_worker_grants_once(pool:
     assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 1);
     let saved = payment::Entity::find_by_id("104").one(&app.state.db).await.unwrap().unwrap();
     assert_eq!(saved.notified_status.as_deref(), Some("approved"));
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_checkout_charges_the_tier_chosen_and_its_months_keep_that_tier_and_price(pool: PgPool) {
+    let (app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let offer = async || app.call(Method::GET, "/v1/me/billing", Some(&token), None).await.1;
+    let buy = |tier: Value| {
+        let body = json!({ "accept_recurring": true, "tier_id": tier });
+        app.call(Method::POST, "/v1/me/billing/subscribe", Some(&token), Some(body))
+    };
+    let tier_ids = |offer: &Value| -> Vec<String> {
+        offer["tiers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tier| tier["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // With the one tier the migration made, there is nothing to choose: the price there was.
+    let before = offer().await;
+    assert_eq!((before["price_cents"].as_i64(), before["waitlist"].as_bool()), (Some(5900), Some(false)));
+    assert_eq!(tier_ids(&before), ["paid"]);
+
+    // A second tier on sale, one the team only grants, and one retired.
+    for (id, body) in [
+        (
+            "hours",
+            json!({ "name": "Ten hours", "price_cents": 2900, "minutes_per_month": 600, "position": 1 }),
+        ),
+        ("gift", json!({ "name": "Gift", "price_cents": 0, "minutes_per_month": 60, "position": 2 })),
+        ("old", json!({ "name": "Old", "price_cents": 4900, "active": false })),
+    ] {
+        let (status, answer) = app.admin(Method::PUT, &format!("/v1/admin/tiers/{id}"), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+    let listed = offer().await;
+    assert_eq!(tier_ids(&listed), ["paid", "hours"], "only what can be bought, in order");
+    assert_eq!(listed["price_cents"], 5900);
+
+    // With two on sale the family says which; a tier not on sale is not bought.
+    let (status, answer) = buy(Value::Null).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(answer["error"]["message"].as_str().unwrap().contains("tier_id"), "{answer}");
+    for tier in ["gift", "old", "nope"] {
+        assert_eq!(buy(json!(tier)).await.0, StatusCode::BAD_REQUEST, "{tier}");
+    }
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
+
+    // The checkout keeps the tier and charges its price, and the provider is asked for that price.
+    let (status, answer) = buy(json!("hours")).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!((answer["tier_id"].as_str(), answer["amount_cents"].as_i64()), (Some("hours"), Some(2900)));
+    let row = checkout::Entity::find_by_id(answer["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .one(&app.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (row.tier_id.as_deref(), row.amount_cents, row.buyer["monthly_cents"].as_i64()),
+        (Some("hours"), 2900, Some(2900))
+    );
+    assert_eq!(provider.agreements.lock().unwrap()[&row.id].auto_recurring.transaction_amount, 29.0);
+    // One plan at a time: another tier waits until this one is cancelled.
+    assert_eq!(buy(json!("paid")).await.0, StatusCode::CONFLICT);
+
+    // Paid: the family has the tier it bought, its price and its hours.
+    billing::apply_payment(&app.state, &row, approved(&row, 300)).await.unwrap();
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!(
+        (plan["plan"].as_str(), plan["tier"]["id"].as_str(), plan["minutes_allowed"].as_i64()),
+        (Some("paid"), Some("hours"), Some(600))
+    );
+    assert_eq!((plan["price"]["amount_cents"].as_i64(), &plan["allowed"]), (Some(2900), &Value::Null));
+
+    // The team raises the price: the month the checkout renews is still charged what it was bought for.
+    let raised = json!({ "name": "Ten hours", "price_cents": 3900, "minutes_per_month": 600, "position": 1 });
+    assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/hours", Some(raised)).await.0, StatusCode::OK);
+    assert!(
+        billing::apply_payment(&app.state, &row, Payment { transaction_amount: 39.0, ..approved(&row, 301) })
+            .await
+            .is_err()
+    );
+    billing::apply_payment(&app.state, &row, approved(&row, 302)).await.unwrap();
+    let months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    assert_eq!(months.len(), 2);
+    assert!(months.iter().all(|month| month.tier_id.as_deref() == Some("hours")), "{months:?}");
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_family_waiting_for_the_beta_cannot_pay_until_the_team_accepts_it(pool: PgPool) {
+    let (mut app, provider) = configured(pool);
+    Arc::make_mut(&mut app.state.config).closed_beta = true;
+    app.router = http::router(app.state.clone());
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+
+    let body = Some(json!({ "accept_recurring": true }));
+    let (status, answer) = app.call(Method::POST, "/v1/me/billing/subscribe", Some(&token), body).await;
+    assert_eq!((status, answer["error"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("beta_pending")));
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
+    let (_, offer) = app.call(Method::GET, "/v1/me/billing", Some(&token), None).await;
+    assert_eq!(offer["waitlist"], true);
+
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;
+    let beta = format!("/v1/admin/families/{}/beta", me["family_id"].as_str().unwrap());
+    assert_eq!(app.admin(Method::POST, &beta, None).await.0, StatusCode::OK);
+    let row = subscribe(&app, &token).await;
+    assert_eq!((row.tier_id.as_deref(), row.amount_cents), (Some("paid"), 5900));
 }
 
 #[test]
