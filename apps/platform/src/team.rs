@@ -18,7 +18,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::Staff;
@@ -26,7 +26,7 @@ use crate::entity::{child, family, guardian, subscription};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{PURPOSES, age};
 use crate::jobs::STALE_SESSION_HOURS;
-use crate::plans::{self, TRIAL_DAYS};
+use crate::plans::{self, TRIAL_SESSIONS};
 use crate::state::AppState;
 
 /// The most characters a search may have.
@@ -399,9 +399,8 @@ pub async fn family(
         }),
         None => json!({ "started": 0, "last_started_at": null, "open": 0 }),
     };
-    // The trial runs from the first session that counts, whatever plan the
-    // family has now.
-    let trial_started = plans::first_session(db, family_id).await?;
+    // The trial as it runs, or would once the plan the family has now ends.
+    let trial = plans::trial(&state, family_id).await?;
     let standing = plans::standing(&state, family_id, now).await?;
     Ok(Json(json!({
         "id": family_id,
@@ -413,8 +412,10 @@ pub async fn family(
         "children": children,
         "standing": standing.json(),
         "trial": {
-            "started_at": crate::when::json(trial_started),
-            "ends_at": crate::when::json(trial_started.map(|first| first + Duration::days(TRIAL_DAYS))),
+            "started_at": crate::when::json(trial.starts_at),
+            "ends_at": crate::when::json(trial.ends_at),
+            "used": trial.used,
+            "sessions": TRIAL_SESSIONS,
         },
         "plans": plans,
         "sessions": sessions,
