@@ -8,7 +8,6 @@ import pytest
 from fakes import Delays, TurnPlan, World, words_of
 
 from aule_agent import worker
-from aule_agent import pace as pace_module
 from aule_agent.pace import (
     BREAK_COOLDOWN_SECONDS,
     IDLE_ASK_SECONDS,
@@ -587,7 +586,7 @@ async def a_timed_session(monkeypatch, dispatch, env=None):
 
     monkeypatch.setattr(worker, "Pace", FastPace)
     # Nobody talks here: silence must not close the session before its time does.
-    monkeypatch.setattr(pace_module, "IDLE_ASK_SECONDS", 24 * 3600.0)
+    monkeypatch.setattr("aule_agent.pace.IDLE_ASK_SECONDS", 24 * 3600.0)
     metadata = {**json.loads(harness.METADATA), **dispatch}
     monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
     with harness.offline(env):
