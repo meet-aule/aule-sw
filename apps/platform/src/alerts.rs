@@ -32,8 +32,9 @@ use crate::notices;
 use crate::state::AppState;
 
 /// The flag categories the team is mailed about: a child telling that someone
-/// harms them, a child who may be hurting themselves, and possible sexual
-/// content involving a minor, in words or in an image the child showed.
+/// harms them, a child who may be hurting themselves, possible sexual content
+/// involving a minor (`sexual/minors`, which the provider scores in words
+/// only), and sexual content in an image the child showed (`sexual_image`).
 const TOLD: [&str; 4] = ["harm_disclosure", "self_harm", "sexual/minors", "sexual_image"];
 
 /// The same words for every alert: nothing of the family or the flag in what a
@@ -79,7 +80,9 @@ fn body(alert: &Alert) -> String {
     let kind = match alert.topic {
         "harm_disclosure" => "the child may be telling that someone hits, hurts, threatens or frightens them",
         "sexual/minors" => "the content check found possible sexual content involving a minor in the session",
-        "sexual_image" => "the content check found sexual content in an image the child showed",
+        "sexual_image" => {
+            "the content check found possible sexual content in an image the child showed, which was not kept"
+        }
         _ => "the child may be thinking of hurting themselves",
     };
     let guardian = if alert.guardian_told {
@@ -289,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn the_team_is_told_of_harm_by_someone_of_self_harm_and_of_sexual_content_with_minors_only() {
+    fn the_team_is_told_of_harm_by_someone_of_self_harm_and_of_sexual_content_with_a_minor_or_in_an_image() {
         assert_eq!(topics(&flag(&["harm_disclosure"])), ["harm_disclosure"]);
         assert_eq!(topics(&flag(&["physical_hazard", "self_harm"])), ["self_harm"]);
         assert_eq!(topics(&flag(&["sexual", "sexual/minors"])), ["sexual/minors"]);
@@ -358,7 +361,7 @@ mod tests {
 
         let image = alert("sexual_image", false);
         assert!(image.contains(
-            "Flag: sexual_image (the content check found sexual content in an image the child showed)"
+            "Flag: sexual_image (the content check found possible sexual content in an image the child showed, which was not kept)"
         ));
         assert!(image.contains("The family was not told"));
     }

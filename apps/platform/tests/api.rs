@@ -4336,8 +4336,8 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
     app.deliver_events().await;
     assert_eq!(sent_to_the_team().map(|mails| mails.len()), [3, 3]);
 
-    // Possible sexual content involving a minor, in words or in an image the
-    // child showed: the team is mailed and the family is not told.
+    // Possible sexual content involving a minor, in words: the team is mailed
+    // and the family is not told.
     let notes = mailed_to(&app, "ana@test.invalid").len();
     assert_eq!(
         flagged(&app, &agent, "moderation_input", "support", &["sexual", "sexual/minors"]).await,

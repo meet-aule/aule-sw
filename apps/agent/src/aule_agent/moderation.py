@@ -460,8 +460,10 @@ def classify_seen(finding: Finding) -> Decision:
 
     The provider scores ``sexual/minors`` on text only (its CSAM classifier
     guide), so an image alone is never found with it today: a sexual image is
-    found as ``sexual`` and set aside like anything else flagged. Its branch
-    below stays for a provider that scores images in that category."""
+    found as ``sexual`` and set aside like anything else flagged; its flag
+    then also carries ``sexual_image`` (``safety.Gates.seen``), which the
+    platform mails to the team and tells no guardian of. The ``sexual/minors``
+    branch below stays for a provider that scores images in that category."""
     if any(category.startswith("self-harm") for category in finding.categories):
         return Decision(Action.SUPPORT, "self_harm_support")
     if not finding.available:
