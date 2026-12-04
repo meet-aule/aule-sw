@@ -4336,8 +4336,8 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
     app.deliver_events().await;
     assert_eq!(sent_to_the_team().map(|mails| mails.len()), [3, 3]);
 
-    // Possible sexual content involving a minor, in words or in an image the
-    // child showed: the team is mailed and the family is not told.
+    // Possible sexual content involving a minor, in words: the team is mailed
+    // and the family is not told.
     let notes = mailed_to(&app, "ana@test.invalid").len();
     assert_eq!(
         flagged(&app, &agent, "moderation_input", "support", &["sexual", "sexual/minors"]).await,
@@ -4348,6 +4348,19 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
     assert_eq!(told.clone().map(|mails| mails.len()), [4, 4]);
     assert!(told[0][3].1.contains("Flag: sexual/minors ("), "{}", told[0][3].1);
     assert!(told[0][3].1.contains("The family was not told"));
+    assert_eq!(mailed_to(&app, "ana@test.invalid").len(), notes);
+
+    // Sexual content in an image the child showed: the child is told nothing new, the
+    // team is mailed and the family is not told.
+    assert_eq!(
+        flagged(&app, &agent, "moderation_input", "redirect", &["sexual_image", "sexual"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    let told = sent_to_the_team();
+    assert_eq!(told.clone().map(|mails| mails.len()), [5, 5]);
+    assert!(told[0][4].1.contains("Flag: sexual_image ("), "{}", told[0][4].1);
+    assert!(told[0][4].1.contains("The family was not told"));
     assert_eq!(mailed_to(&app, "ana@test.invalid").len(), notes);
 }
 

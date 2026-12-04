@@ -38,10 +38,16 @@ const CHILD_GATES: [&str; 2] = ["moderation_input", "physical_safety"];
 /// where it changes.
 ///
 /// Possible sexual content involving a minor (`sexual/minors`), in what the
-/// child says or in an image they show, is not told either: the adult may be
-/// the one who made or asked for it, and the team looks at it first. Decided
-/// by the owner on 2026-12-04.
-const UNTOLD: [&str; 2] = ["harm_disclosure", "sexual/minors"];
+/// child says, is not told either: the adult may be the one who made or asked
+/// for it, and the team looks at it first. Decided by the owner on 2026-12-04.
+///
+/// Sexual content in an image the child showed (`sexual_image`) is the team's
+/// too. Such an image is set aside with `redirect`, which leaves no note
+/// anyway; the entry is what keeps the family from being told when the same
+/// image also scores self-harm (`support`): then only the team is mailed, of
+/// both. For now, until an image classifier for child sexual abuse material is
+/// in place; decided by the owner on 2026-12-04.
+const UNTOLD: [&str; 3] = ["harm_disclosure", "sexual/minors", "sexual_image"];
 
 /// The attention note a flag leaves, if any, named by what the gate did: the
 /// action its text is for, and the note's topic.
@@ -362,6 +368,7 @@ mod tests {
                     &["self_harm", "harm_disclosure"],
                     &["sexual/minors"],
                     &["harm_disclosure", "sexual/minors"],
+                    &["sexual_image", "sexual"],
                 ] {
                     assert_eq!(attention_topic(&flag(gate, action, categories)), None, "{gate} {action}");
                 }

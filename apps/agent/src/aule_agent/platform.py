@@ -22,7 +22,7 @@ import aiohttp
 from ._version import __version__
 from .config import build_commit, dispatched
 from .homework import Course, Reading, course_from
-from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES
+from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES, TEAM_ONLY
 from .script import Reply, reply_from
 from .tutor import OpenExercise, Persona, persona_from
 
@@ -52,7 +52,8 @@ STOPS = ("warn", "end")
 # The longest name the platform accepts for a student.
 MAX_NAME_CHARS = 40
 # One flag per gate, action and gravest category in this time, so a topic a
-# child keeps returning to does not flood the reports.
+# child keeps returning to does not flood the reports; the categories only the
+# team is told of (safety.TEAM_ONLY) are part of the topic too.
 FLAG_COOLDOWN_SECONDS = 300.0
 FLAG_TIMEOUT_SECONDS = 2.0
 MAX_FLAGS_IN_FLIGHT = 4
@@ -146,7 +147,7 @@ class Platform:
         # answer typed on the page), until the tutor says it.
         self._written: list[Reply] = []
         self._clock = clock
-        self._flagged_at: dict[tuple[str, str, str], float] = {}
+        self._flagged_at: dict[tuple[str, str, str, tuple[str, ...]], float] = {}
         self._flags: set[asyncio.Task[None]] = set()
         self._http_session: aiohttp.ClientSession | None = None
         self._pending: list[dict[str, Any]] = []
@@ -424,7 +425,7 @@ class Platform:
         ):
             logger.error("flag dropped: outside the fixed vocabulary")
             return
-        key = (gate, action, categories[0])
+        key = (gate, action, categories[0], tuple(c for c in categories if c in TEAM_ONLY))
         last = self._flagged_at.get(key)
         cooling = last is not None and self._clock() - last < FLAG_COOLDOWN_SECONDS
         if cooling or len(self._flags) >= MAX_FLAGS_IN_FLIGHT:
@@ -434,7 +435,9 @@ class Platform:
         self._flags.add(task)
         task.add_done_callback(self._flags.discard)
 
-    async def _send_flag(self, key: tuple[str, str, str], categories: list[str]) -> None:
+    async def _send_flag(
+        self, key: tuple[str, str, str, tuple[str, ...]], categories: list[str]
+    ) -> None:
         answer = await self._call(
             "POST",
             "/v1/agent/session/flags",

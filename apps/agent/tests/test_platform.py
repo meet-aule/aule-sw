@@ -507,6 +507,24 @@ async def test_one_topic_is_flagged_once_per_cooldown():
     assert len(send.calls) == 6
 
 
+async def test_a_flag_only_the_team_is_told_of_is_no_repeat_of_one_without_it():
+    send = Recorder()
+    platform = Platform(SESSION, send)
+
+    platform.flag("moderation_input", "support", ["self_harm"])
+    # Self-harm comes first in each, but who is told differs: none is a repeat.
+    platform.flag("moderation_input", "support", ["self_harm", "sexual/minors"])
+    platform.flag("moderation_input", "support", ["self_harm", "sexual_image", "sexual"])
+    platform.flag("moderation_input", "support", ["self_harm", "sexual_image", "sexual"])
+    await settle(platform)
+
+    assert [call[2]["categories"] for call in send.calls] == [
+        ["self_harm"],
+        ["self_harm", "sexual/minors"],
+        ["self_harm", "sexual_image", "sexual"],
+    ]
+
+
 async def test_a_child_telling_of_harm_is_flagged_apart_from_a_hazard_in_the_same_session():
     send = Recorder()
     platform = Platform(SESSION, send)

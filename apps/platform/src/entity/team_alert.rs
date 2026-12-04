@@ -10,7 +10,8 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub session_id: Uuid,
-    /// The flag category the alert is about: `harm_disclosure`, `self_harm` or `sexual/minors`.
+    /// The flag category the alert is about: `harm_disclosure`, `self_harm`,
+    /// `sexual/minors` or `sexual_image`.
     #[sea_orm(primary_key, auto_increment = false)]
     pub topic: String,
     pub created_at: TimeDateTimeWithTimeZone,
