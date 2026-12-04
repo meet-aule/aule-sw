@@ -766,6 +766,67 @@ async fn the_months_of_a_device_let_a_waiting_family_into_the_beta(pool: PgPool)
     assert_eq!(app.count("select count(*) from families where beta_accepted_at is not null").await, 1);
 }
 
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn changing_tier_pays_no_day_twice_and_a_paying_family_stays_in_the_beta(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;
+    let beta = format!("/v1/admin/families/{}/beta", me["family_id"].as_str().unwrap());
+    let first = subscribe(&app, &token).await;
+    billing::apply_payment(&app.state, &first, approved(&first, 600)).await.unwrap();
+
+    // To change tier the family cancels and buys again: the new month waits for the one it paid.
+    let cancel = app.call(Method::POST, "/v1/me/billing/cancel", Some(&token), Some(json!({}))).await;
+    assert_eq!(cancel.0, StatusCode::OK, "{}", cancel.1);
+    let hours = json!({ "name": "Ten hours", "price_cents": 2900, "minutes_per_month": 600, "position": 1 });
+    assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/hours", Some(hours)).await.0, StatusCode::OK);
+    let body = Some(json!({ "accept_recurring": true, "tier_id": "hours" }));
+    let (status, answer) = app.call(Method::POST, "/v1/me/billing/subscribe", Some(&token), body).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let second = checkout::Entity::find_by_id(answer["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .one(&app.state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    billing::apply_payment(&app.state, &second, approved(&second, 601)).await.unwrap();
+    let mut months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    months.sort_by_key(|month| month.starts_at);
+    assert_eq!(months.len(), 2);
+    assert_eq!((months[0].tier_id.as_deref(), months[1].tier_id.as_deref()), (Some("paid"), Some("hours")));
+    assert_eq!(months[1].starts_at, months[0].ends_at, "the new tier begins where the paid month ends");
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!(plan["tier"]["id"], "paid", "the month paid first runs first");
+
+    // While it pays, the team cannot take the family out of the beta: a month running...
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::CONFLICT);
+    // ...or waiting its turn...
+    sqlx::query(
+        "update subscriptions set starts_at = now() + interval '1 day', ends_at = now() + interval '30 days'",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::CONFLICT);
+    // ...or a monthly renewal it authorized and has not cancelled.
+    sqlx::query("delete from subscriptions").execute(&app.state.pool).await.unwrap();
+    sqlx::query("update billing_checkouts set status = 'authorized' where id = $1")
+        .bind(second.id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::CONFLICT);
+    sqlx::query("update billing_checkouts set cancelled_at = now() where id = $1")
+        .bind(second.id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(app.admin(Method::DELETE, &beta, None).await.0, StatusCode::OK);
+    assert_eq!(app.count("select count(*) from families where beta_accepted_at is null").await, 1);
+
+    // A payment that comes in lets the family back in: who paid never waits.
+    billing::apply_payment(&app.state, &second, approved(&second, 602)).await.unwrap();
+    assert_eq!(app.count("select count(*) from families where beta_accepted_at is null").await, 0);
+}
 #[test]
 fn billing_accepts_provider_decimal_strings_and_normalizes_cancellation() {
     let value = json!({"id":"abc123", "external_reference":"aule:test", "collector_id":7, "status":"canceled", "auto_recurring":{"frequency":1,"frequency_type":"months","transaction_amount":"59.00","currency_id":"PEN"}});

@@ -139,7 +139,10 @@ async fn a_closed_beta_keeps_a_family_out_until_the_team_accepts_it(pool: PgPool
     assert_eq!(app.count("select count(*) from sessions").await, 0);
 
     // The team's own family never waits, and the team sees who does.
-    assert_eq!(plan(&app, &team).await["plan"], "team");
+    let own = plan(&app, &team).await;
+    assert_eq!(own["plan"], "team");
+    // The price is said for every plan, as before tiers.
+    assert_eq!(own["price"], json!({ "amount_cents": 5900, "currency": "PEN", "sessions_per_week": 3 }));
     let (status, waiting) =
         app.call(Method::GET, "/v1/admin/families?status=waitlist", Some(&team), None).await;
     assert_eq!(status, StatusCode::OK, "{waiting}");
@@ -463,4 +466,42 @@ async fn only_the_team_sets_tiers_and_a_tier_is_checked_and_retired_not_deleted(
     let (status, answer) = app.call(Method::POST, &grant, Some(&team), Some(json!({ "days": 10 }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(answer["error"]["message"].as_str().unwrap().contains("tier_id is needed"), "{answer}");
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_device_of_its_own_lets_a_family_in_whatever_the_beta_and_free_access_say(pool: PgPool) {
+    let mut app = app(pool);
+    // Closed, with free access on, as the store's offer runs now.
+    set_access(&mut app, true, true);
+    let key = [9u8; 32];
+    let devices =
+        json!({ "devices": [{ "serial": "CAP-0101", "hmac_key": hex::encode(key), "model": "aule-v0.2" }] });
+    assert_eq!(app.admin(Method::POST, "/v1/devices", Some(devices)).await.0, StatusCode::CREATED);
+    let waiting = app.check_in("CAP-0101", "0.0.2").await;
+    let challenge = waiting["activation"]["challenge"].as_str().unwrap().to_string();
+    let activation = json!({
+        "algorithm": "hmac-sha256",
+        "serial_number": "CAP-0101",
+        "challenge": challenge,
+        "hmac": sign(&key, &challenge),
+    });
+    assert_eq!(app.call(Method::POST, "/ota/activate", None, Some(activation)).await.0, StatusCode::ACCEPTED);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let child = app.child_of(&family_of(&app, &ana).await).await;
+    app.consent(&child, "voice", true).await;
+    assert_eq!(plan(&app, &ana).await["plan"], "waitlist");
+
+    // Linking the device lets the family in: free access applies, and the device starts sessions.
+    let code = waiting["activation"]["code"].as_str().unwrap();
+    assert_eq!(claim(&app, &ana, code, Some(&child)).await.0, StatusCode::OK);
+    let standing = plan(&app, &ana).await;
+    assert_eq!(
+        (standing["plan"].as_str(), standing["price"]["amount_cents"].as_i64()),
+        (Some("free"), Some(5900))
+    );
+    let now = aule_platform::when::now().unix_timestamp();
+    let request = json!({ "serial_number": "CAP-0101", "timestamp": now,
+                          "hmac": sign(&key, &format!("session:CAP-0101:{now}")) });
+    let (status, session) = app.call(Method::POST, "/ota/session", None, Some(request)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
 }

@@ -40,9 +40,13 @@ it and every paid month gives what the tier gave when it was bought (its caps
 are kept on the checkout and on each month's subscription), whatever the team
 changes later. A family with a plan in progress buys another tier only after
 cancelling it (409); a checkout left pending at the provider is cancelled the
-same way, from **My plan and payments**. Activating a device's months lets a
-family into a closed beta: they are the monthly plan, as it is then. While `AULE_CLOSED_BETA=1`, a family the team has not accepted cannot
+same way, from **My plan and payments**. The new tier's first month begins
+where the paid months still running or waiting end, so no day is paid twice.
+While `AULE_CLOSED_BETA=1`, a family the team has not accepted cannot
 subscribe (403 `beta_pending`), and `GET /v1/me/billing` says `waitlist: true`.
+A family that pays, links an Aule device or activates a device's months is let
+into the beta, free access or not: what it bought always works. The team
+cannot take it out again while it pays (409).
 
 Store token: `GET /v1/store/catalog`, `POST /v1/store/orders`,
 `GET /v1/store/order?id=<uuid>`. Orders persist before an external checkout is

@@ -468,6 +468,8 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
     if is_team(db, family_id, &state.config.admin_emails).await? {
         return Ok(Standing {
             used: counted(db, family_id, now - Duration::days(7)).await?,
+            // The price is said as it always was: what a plan would cost.
+            tier: offered_tier(db).await?,
             ..unlimited(Plan::Team)
         });
     }
@@ -479,6 +481,7 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
     if state.config.free_access {
         return Ok(Standing {
             used: counted(db, family_id, now - Duration::days(7)).await?,
+            tier: offered_tier(db).await?,
             ..unlimited(Plan::Free)
         });
     }
@@ -706,14 +709,15 @@ pub async fn upsert_tier(db: &impl ConnectionTrait, id: &str, input: TierInput) 
 }
 
 /// Lets a family that is not in the beta into it, as part of something that
-/// gives it a plan (a grant, the months of a device): nobody gets a plan they
-/// cannot use. One already in keeps when and by whom it first was.
+/// gives it a plan or a device (a grant, a payment, the months of a device, a
+/// device linked): nobody gets what they cannot use. One already in keeps
+/// when and by whom it first was.
 pub(crate) async fn accept_with_plan(
     db: &impl ConnectionTrait,
     family_id: Uuid,
     by: Option<String>,
     now: OffsetDateTime,
-) -> ApiResult<()> {
+) -> Result<(), DbErr> {
     family::Entity::update_many()
         .col_expr(family::Column::BetaAcceptedAt, sea_orm::sea_query::Expr::value(now))
         .col_expr(family::Column::BetaAcceptedBy, sea_orm::sea_query::Expr::value(by))
@@ -745,18 +749,24 @@ pub async fn accept_into_beta(state: &AppState, family_id: Uuid, staff: &Staff) 
 /// The team takes the family's acceptance back: while the beta is closed it
 /// waits again, from its next session. A session going on is not stopped.
 pub async fn remove_from_beta(state: &AppState, family_id: Uuid, staff: &Staff) -> ApiResult<()> {
-    // A family that pays keeps what it paid for: it is not shut out of it.
-    let now = crate::when::now();
-    let paying = subscription::Entity::find()
-        .filter(subscription::Column::FamilyId.eq(family_id))
-        .filter(subscription::Column::Plan.eq("paid"))
-        .filter(subscription::Column::StartsAt.lte(now))
-        .filter(subscription::Column::EndsAt.gt(now))
-        .one(&state.db)
+    // A family that pays keeps what it paid for: not while a paid plan or
+    // a device's months run or wait their turn, nor while a monthly renewal
+    // it authorized may still charge it.
+    let row = state
+        .db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "select exists(select 1 from subscriptions
+                           where family_id = $1 and plan = 'paid' and ends_at > now())
+                 or exists(select 1 from billing_checkouts
+                           where family_id = $1 and kind = 'plan' and status = 'authorized'
+                             and cancelled_at is null) as paying",
+            [family_id.into()],
+        ))
         .await?;
-    if paying.is_some() {
+    if row.map(|row| row.try_get::<bool>("", "paying")).transpose()?.unwrap_or(false) {
         return Err(ApiError::Conflict(
-            "the family has a paid plan now: it stays in the beta while the plan lasts",
+            "the family pays for a plan: it stays in the beta while the plan lasts or renews",
         ));
     }
     let removed = family::Entity::update_many()

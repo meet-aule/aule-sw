@@ -309,6 +309,9 @@ async fn complete_if_ready(db: &impl ConnectionTrait, device_id: Uuid) -> Result
         .next()
         .ok_or_else(|| DbErr::RecordNotFound("device".into()))?;
     device_claim::Entity::delete_by_id(device_id).exec(db).await?;
+    // A family with an Aule device of its own is in the beta: the device
+    // works whatever the beta or free access says, and its months too.
+    crate::plans::accept_with_plan(db, family_id, None, crate::when::now()).await?;
 
     let mut data = json!({
         "device_id": device_id,

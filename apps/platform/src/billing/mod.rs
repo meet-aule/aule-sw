@@ -465,15 +465,12 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
     let revoked = ["refunded", "charged_back", "cancelled"].contains(&value.status.as_str())
         || cents(value.transaction_amount_refunded) == Some(row.amount_cents);
     let now = crate::when::now();
-    let period = if approved {
+    let approved_at = if approved {
         let start = value.date_approved.ok_or(ApiError::Unavailable("payment approval date missing"))?;
         if start > now + Duration::minutes(5) {
             return Err(ApiError::Unavailable("payment approval date is in the future"));
         }
-        Some((
-            start,
-            crate::when::add_months(start, 1).ok_or(ApiError::Unavailable("invalid billing period"))?,
-        ))
+        Some(start)
     } else {
         None
     };
@@ -500,9 +497,22 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         .and_then(|p| p.access_id)
         .or_else(|| (approved && row.kind == "plan").then(Uuid::new_v4));
     if row.kind == "plan"
-        && let (Some(id), Some(family_id), Some((start, end))) = (access_id, row.family_id, period)
+        && let (Some(id), Some(family_id), Some(approved_at)) = (access_id, row.family_id, approved_at)
         && subscription::Entity::find_by_id(id).one(&txn).await?.is_none()
     {
+        // A month already paid is not paid twice: one that runs then, or
+        // waits its turn (another tier's, cancelled to change tier, or this
+        // checkout's own paid early), comes first, and this one begins
+        // where the last of them ends.
+        let start = subscription::Entity::find()
+            .filter(subscription::Column::FamilyId.eq(family_id))
+            .filter(subscription::Column::Plan.eq("paid"))
+            .filter(subscription::Column::EndsAt.gt(approved_at))
+            .order_by_desc(subscription::Column::EndsAt)
+            .one(&txn)
+            .await?
+            .map_or(approved_at, |paid| paid.ends_at);
+        let end = crate::when::add_months(start, 1).ok_or(ApiError::Unavailable("invalid billing period"))?;
         subscription::Entity::insert(subscription::ActiveModel {
             id: Set(id),
             family_id: Set(family_id),
@@ -520,6 +530,8 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         })
         .exec(&txn)
         .await?;
+        // A family that paid is never left waiting for the beta.
+        plans::accept_with_plan(&txn, family_id, None, now).await?;
     }
     if revoked && let Some(id) = access_id {
         subscription::Entity::delete_by_id(id).exec(&txn).await?;
