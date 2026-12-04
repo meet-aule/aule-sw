@@ -39,7 +39,8 @@ export async function get(path) {
  * A write to the API, as JSON; the browser adds the page's Origin, which the
  * console checks. A failure is an error named signed_out, sign_in_again (a
  * passkey wants a recent sign-in) or failed, which carries the answer's
- * status: a refusal (400) is not an outage.
+ * status: a refusal (400), or a conflict the route names (409, such as a
+ * family that pays), is not an outage.
  */
 export async function post(path, body) {
   const response = await fetch(path, {
@@ -48,7 +49,10 @@ export async function post(path, body) {
     body: JSON.stringify(body),
   });
   if (signedOut(response)) throw new Error("signed_out");
-  if (response.status === 409) throw new Error("sign_in_again");
+  if (response.status === 409) {
+    const answer = await response.json().catch(() => ({}));
+    if (answer?.error === "sign_in_again") throw new Error("sign_in_again");
+  }
   if (!response.ok) {
     const failed = new Error("failed");
     failed.status = response.status;
@@ -70,8 +74,6 @@ export function familyLink(id, name) {
   return link;
 }
 
-const grantPath = (id, action) => `/api/families/${encodeURIComponent(id)}/${action}`;
-
 /**
  * A family's name as a dialog can hold it: one short line between quotes. A
  * family names itself at sign-up, so a line break, a control or direction
@@ -86,58 +88,6 @@ export function dialogName(name) {
   const letters = [...line];
   const short = letters.length > 40 ? `${letters.slice(0, 40).join("").trimEnd()}…` : line;
   return `«${short || "sin nombre"}»`;
-}
-
-// Nobody can pay in the app yet, so the pilot's numbers count a plan granted
-// after a family's trial as paid; the team is told so before granting one.
-/** «Regalar plan»: asks for the days and why, grants it, then calls `done`. */
-export async function grant(family, done) {
-  const days = Number(
-    window.prompt(
-      `¿Cuántos días de plan regalar a ${dialogName(family.name)}?\n\nEn las cifras del piloto, un plan activado después de la prueba cuenta como pagado, aunque sea un regalo.`,
-      "30",
-    ),
-  );
-  if (!Number.isInteger(days) || days < 1) return;
-  const note = window.prompt("¿Por qué? (opcional: pagó con Yape o Plin, beca, equipo…)", "") ?? "";
-  try {
-    await post(grantPath(family.id, "grant"), { days, note });
-    say("");
-    await done();
-  } catch (error) {
-    if (error.message !== "signed_out") say("No se pudo regalar el plan. Inténtalo otra vez.");
-  }
-}
-
-/** «Quitar»: ends a granted plan once confirmed, then calls `done`. */
-export async function ungrant(family, done) {
-  if (!window.confirm(`¿Quitar el plan regalado a ${dialogName(family.name)}?`)) return;
-  try {
-    await post(grantPath(family.id, "ungrant"), {});
-    say("");
-    await done();
-  } catch (error) {
-    if (error.message !== "signed_out") say("No se pudo quitar el plan. Inténtalo otra vez.");
-  }
-}
-
-/** A table row's «Regalar plan» and, on a granted plan, «Quitar». */
-export function planButtons(family, standing, done) {
-  const actions = document.createElement("td");
-  const give = document.createElement("button");
-  give.type = "button";
-  give.textContent = "Regalar plan";
-  give.addEventListener("click", () => grant(family, done));
-  actions.append(give);
-  if (standing?.plan === "granted") {
-    const take = document.createElement("button");
-    take.type = "button";
-    take.className = "quiet";
-    take.textContent = "Quitar";
-    take.addEventListener("click", () => ungrant(family, done));
-    actions.append(take);
-  }
-  return actions;
 }
 
 /** «Salir» in the header: the console's session ends, and its platform session with it. */

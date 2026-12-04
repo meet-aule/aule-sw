@@ -36,10 +36,28 @@ export const READS: ReadonlyMap<string, string | null> = new Map([
   ["/api/sessions/open", "/v1/admin/sessions/open"],
   // The team member's own passkeys, for «Passkeys».
   ["/api/passkeys", "/v1/admin/passkeys"],
+  // The closed beta's plans, for «Planes» and the grant's choice of one.
+  ["/api/tiers", "/v1/admin/tiers"],
 ]);
 
-/** A family's plan, «Regalar plan» and «Quitar», and the provider that recognizes its speech. */
-export const WRITE = /^\/api\/families\/([^/]+)\/(grant|ungrant|hearing)$/;
+/**
+ * A family's plan, «Regalar plan» and «Quitar», the provider that recognizes
+ * its speech, and its place in the closed beta: «Aceptar en la beta» and
+ * «Quitar de la beta».
+ */
+export const WRITE = /^\/api\/families\/([^/]+)\/(grant|ungrant|hearing|beta|unbeta)$/;
+/** «Guardar plan» on «Planes»: one of the beta's plans, made or changed. */
+export const TIER_WRITE = /^\/api\/tiers\/([^/]+)\/save$/;
+/** A plan's id, as the platform takes one into its path (plans.rs, plan_tiers_id_check). */
+export const TIER_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+// The platform's own bounds for a tier (plans.rs, upsert_tier).
+export const MAX_TIER_NAME = 60;
+const MAX_PRICE_CENTS = 1_000_000;
+const MAX_MINUTES_PER_MONTH = 30 * 24 * 60;
+const MAX_SESSIONS_PER_WEEK = 7 * 24;
+const MAX_POSITION = 1_000;
+// The one currency the platform takes for now.
+const CURRENCY = "PEN";
 /**
  * A speech recognition provider's name as the platform writes one
  * (contracts/speech/hearings.json). Which of them a family can be given is
@@ -54,8 +72,9 @@ export const PASSKEY_WRITE = /^\/api\/passkeys\/(?:(options|create)|([^/]+)\/del
 /** The most families, and the most of a family's sessions or notices, one page asks for. */
 export const MAX_FAMILIES_PAGE = 100;
 export const MAX_FAMILY_PAGE = 50;
-// The platform's own rules (plans.rs, team.rs, signin::source_code).
-const PLANS = new Set(["trial", "paid", "granted", "none", "team", "free"]);
+// The platform's own rules (plans.rs, team.rs, signin::source_code). «waitlist»
+// is the families waiting to be let into the closed beta.
+const PLANS = new Set(["trial", "paid", "granted", "none", "team", "free", "waitlist"]);
 const SOURCE = /^[a-z][a-z0-9-]{0,23}$/;
 const CURSOR = /^\d{1,18}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_SEARCH_CHARS = 100;
@@ -89,6 +108,27 @@ function passedOn(asked: URLSearchParams, rules: Record<string, Rule>): string |
   }
   const query = sent.toString();
   return query ? `?${query}` : "";
+}
+
+const wholeIn = (value: unknown, least: number, most: number): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= least && value <= most;
+
+/**
+ * A plan of the beta built again from what the page sent: each field the
+ * platform takes, checked, and nothing else. Null when one is no good.
+ */
+export function tierBody(id: string, body: Record<string, unknown>): Record<string, unknown> | null {
+  const { name, price_cents, currency, minutes_per_month, sessions_per_week, active, position } = body;
+  if (typeof name !== "string") return null;
+  const trimmed = name.trim();
+  if (!trimmed || [...trimmed].length > MAX_TIER_NAME || /\p{Cc}/u.test(trimmed)) return null;
+  if (!wholeIn(price_cents, 0, MAX_PRICE_CENTS)) return null;
+  if (currency !== CURRENCY) return null;
+  // Null is no cap: no hours a month, or no sessions a week.
+  if (minutes_per_month !== null && !wholeIn(minutes_per_month, 1, MAX_MINUTES_PER_MONTH)) return null;
+  if (sessions_per_week !== null && !wholeIn(sessions_per_week, 1, MAX_SESSIONS_PER_WEEK)) return null;
+  if (typeof active !== "boolean" || !wholeIn(position, 0, MAX_POSITION)) return null;
+  return { id, name: trimmed, price_cents, currency, minutes_per_month, sessions_per_week, active, position };
 }
 
 export type ApiParts = { platform: Platform; sessions: Sessions; commit: string; reply: Reply };
@@ -203,6 +243,11 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
         return chosen;
       });
     }
+    // Into the closed beta, or out of it: the platform's log names who did. A
+    // family that pays cannot be taken out (409), which the page says as such.
+    const beta = `/v1/admin/families/${id}/beta`;
+    if (action === "beta") return asTeam(request, response, 200, () => platform.teamCall(token, "POST", beta), undefined, "family_pays");
+    if (action === "unbeta") return asTeam(request, response, 200, () => platform.teamCall(token, "DELETE", beta), undefined, "family_pays");
     const grant = `/v1/admin/families/${id}/grant`;
     if (action === "ungrant") return asTeam(request, response, 200, () => platform.teamCall(token, "DELETE", grant));
     const days = body.days;
@@ -211,8 +256,22 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     }
     // Cut by characters, as the platform counts them, so no pair of a surrogate is ever split.
     const note = typeof body.note === "string" ? [...body.note.trim()].slice(0, MAX_NOTE_CHARS).join("").trim() : "";
-    const sent = note ? { days, note } : { days };
+    // A plan of the beta is optional: without one the platform grants as it always has.
+    const tier = body.tier_id;
+    if (tier !== undefined && tier !== null && tier !== "" && (typeof tier !== "string" || !TIER_ID.test(tier))) {
+      return reply(response, 400, { error: "bad_request" });
+    }
+    const sent = { days, ...(note ? { note } : {}), ...(typeof tier === "string" && tier ? { tier_id: tier } : {}) };
     return asTeam(request, response, 201, () => platform.teamCall(token, "POST", grant, sent));
+  }
+
+  /** «Guardar plan»: one plan of the beta, made or changed; a plan is turned off, never deleted. */
+  async function saveTier(
+    id: string, request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>,
+  ): Promise<void> {
+    const tier = TIER_ID.test(id) ? tierBody(id, body) : null;
+    if (!tier) return reply(response, 400, { error: "bad_request" });
+    return asTeam(request, response, 200, () => platform.teamCall(token, "PUT", `/v1/admin/tiers/${id}`, tier));
   }
 
   /**
@@ -268,5 +327,5 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     });
   }
 
-  return { read, write, passkeyWrite, savePace };
+  return { read, write, passkeyWrite, savePace, saveTier };
 }

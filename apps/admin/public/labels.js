@@ -9,7 +9,16 @@ export const NONE = "—";
 /** An open session's status. */
 export const STATUSES = { created: "empezando", active: "en curso", ended: "terminada" };
 /** A family's plan, as the panel has always named it (the platform's plans::Plan). */
-export const PLANS = { trial: "Prueba", paid: "Pagado", granted: "Regalado", none: "Sin plan", team: "Equipo", free: "Gratis ilimitado" };
+export const PLANS = {
+  trial: "Prueba",
+  paid: "Pagado",
+  granted: "Regalado",
+  none: "Sin plan",
+  team: "Equipo",
+  free: "Gratis ilimitado",
+  // Not let into the closed beta yet: no session, no trial, no payment.
+  waitlist: "En espera de la beta",
+};
 /** How a session ended (the platform's sessions::END_REASONS). */
 export const ENDINGS = {
   child_ended: "la terminó el alumno",
@@ -91,12 +100,137 @@ export function since(iso, now = Date.now()) {
   return Number.isNaN(at.getTime()) ? NONE : `${clock(at)}, ${ago(iso, now)}`;
 }
 
-/** A family's plan in one line: «Regalado hasta 23 dic. · quedan 2 de 3», as the panel has always said it. */
+/** The beta's plan a family is on, by its name or, when the platform gives only its id, by that. */
+export function tierName(standing) {
+  const tier = standing?.tier;
+  if (typeof tier === "string") return tier;
+  return (typeof tier?.name === "string" && tier.name) || (typeof tier?.id === "string" && tier.id) || "";
+}
+
+// The plans that are a tier the family has; on any other, the platform's tier
+// is only the one it would buy.
+const TIERED = new Set(["paid", "granted"]);
+
+/**
+ * A family's plan in one line: «Regalado hasta 23 dic. · quedan 2 de 3», as the
+ * panel has always said it, with the beta's plan after its kind.
+ */
 export function planText(standing) {
   if (!standing) return "";
+  const tier = TIERED.has(standing.plan) && tierName(standing) ? ` · ${tierName(standing)}` : "";
   const until = standing.ends_at ? ` hasta ${day(standing.ends_at)}` : "";
-  const left = standing.left == null || standing.plan === "none" ? "" : ` · quedan ${standing.left} de ${standing.allowed}`;
-  return `${label(PLANS, standing.plan)}${until}${left}`;
+  // No plan, or waiting for the beta: no session left to count.
+  const left = standing.left == null || standing.plan === "none" || standing.plan === "waitlist" ? "" : ` · quedan ${standing.left} de ${standing.allowed}`;
+  return `${label(PLANS, standing.plan)}${tier}${until}${left}`;
+}
+
+/** Minutes as hours, to a tenth: «2.5 h», «10 h». */
+export function hours(minutes) {
+  if (typeof minutes !== "number" || !Number.isFinite(minutes)) return NONE;
+  return `${(minutes / 60).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} h`;
+}
+
+/**
+ * The hours of the last 30 days, used of allowed (the platform counts a tier's
+ * hours a month over any 30 days): «2.5 de 10 h», «2.5 h, sin tope» on a plan
+ * with no cap, «—» when the platform does not say.
+ */
+export function hoursText(standing) {
+  const used = standing?.minutes_used;
+  if (typeof used !== "number" || !Number.isFinite(used)) return NONE;
+  const allowed = standing.minutes_allowed;
+  if (allowed === null) return `${hours(used)}, sin tope`;
+  if (typeof allowed !== "number" || !Number.isFinite(allowed)) return hours(used);
+  return `${hours(used).slice(0, -2)} de ${hours(allowed)}`;
+}
+
+/**
+ * Where a family stands in the closed beta: accepted on a day, waiting, or «—»
+ * from a platform that does not say (the field is not there at all).
+ */
+export function betaText(family) {
+  if (!family || !Object.hasOwn(family, "beta_accepted_at")) return NONE;
+  const accepted = dayYear(family.beta_accepted_at);
+  return accepted ? `Aceptada el ${accepted}` : "En espera";
+}
+
+/** A price in its currency, from cents: «S/ 49.90». */
+export function price(cents, currency) {
+  if (!Number.isSafeInteger(cents)) return NONE;
+  try {
+    return (cents / 100).toLocaleString(LOCALE, { style: "currency", currency: currency || "PEN" });
+  } catch {
+    // A currency the browser does not know is shown by its code.
+    return `${currency} ${(cents / 100).toFixed(2)}`;
+  }
+}
+
+/** A plan's id: a lowercase letter, then up to 31 lowercase letters, digits, «-» or «_» (the platform's plan_tiers_id_check). */
+export const TIER_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+/** The platform's bounds for a plan (plans.rs, upsert_tier): its name, price in soles, hours in 30 days, sessions a week and order. */
+export const MAX_TIER_NAME = 60;
+export const MAX_PRICE = 10_000;
+export const MAX_HOURS = 720;
+export const MAX_SESSIONS = 168;
+export const MAX_POSITION = 1_000;
+
+// A decimal as a person types it: a point or a comma, at most two places.
+const DECIMAL = /^\d{1,5}(?:[.,]\d{1,2})?$/;
+const decimal = (text) => Number(text.replace(",", "."));
+
+/** A plan's values as its form shows them: soles, hours, and blank for no cap. */
+export function tierFields(tier) {
+  const blank = (value) => (value === null || value === undefined ? "" : String(value));
+  return {
+    id: tier?.id ?? "",
+    name: tier?.name ?? "",
+    price: Number.isSafeInteger(tier?.price_cents) ? (tier.price_cents / 100).toFixed(2) : "",
+    hours: typeof tier?.minutes_per_month === "number" ? String(Math.round((tier.minutes_per_month / 60) * 100) / 100) : "",
+    sessions: blank(tier?.sessions_per_week),
+    position: blank(tier?.position),
+    active: tier ? tier.active !== false : true,
+  };
+}
+
+/**
+ * A plan from what its form holds, in the platform's units: cents and
+ * minutes. `{tier}` when every field is good, or `{field, error}` for the
+ * first that is not, with what to do about it.
+ */
+export function readTier(fields, currency = "PEN") {
+  // In the form's order, so the first field that is wrong is the one said.
+  const name = String(fields.name ?? "").trim();
+  if (!name || [...name].length > MAX_TIER_NAME || /\p{Cc}/u.test(name)) return { field: "name", error: `Ponle un nombre de hasta ${MAX_TIER_NAME} letras.` };
+  const id = String(fields.id ?? "").trim();
+  if (!TIER_ID.test(id)) return { field: "id", error: "El código va en minúsculas, hasta 32 letras, números, «-» o «_», y empieza con una letra." };
+  const priceText = String(fields.price ?? "").trim();
+  if (!DECIMAL.test(priceText) || decimal(priceText) > MAX_PRICE) {
+    return { field: "price", error: `Escribe el precio en soles, como 49.90, de 0 a ${MAX_PRICE}.` };
+  }
+  const hoursTyped = String(fields.hours ?? "").trim();
+  let minutes = null;
+  if (hoursTyped) {
+    minutes = DECIMAL.test(hoursTyped) ? Math.round(decimal(hoursTyped) * 60) : NaN;
+    if (!(minutes >= 1 && minutes <= MAX_HOURS * 60)) return { field: "hours", error: `Escribe las horas al mes, como 10 o 7.5, hasta ${MAX_HOURS}; vacío es sin tope.` };
+  }
+  const whole = (text, least, most) => (/^\d{1,4}$/.test(text) && Number(text) >= least && Number(text) <= most ? Number(text) : null);
+  const sessionsTyped = String(fields.sessions ?? "").trim();
+  const sessions = sessionsTyped ? whole(sessionsTyped, 1, MAX_SESSIONS) : null;
+  if (sessionsTyped && sessions === null) return { field: "sessions", error: `Escribe las sesiones por semana, un número entero de 1 a ${MAX_SESSIONS}; vacío es sin tope.` };
+  const position = whole(String(fields.position ?? "").trim(), 0, MAX_POSITION);
+  if (position === null) return { field: "position", error: `Escribe el orden, un número entero de 0 a ${MAX_POSITION}.` };
+  return {
+    tier: {
+      id,
+      name,
+      price_cents: Math.round(decimal(priceText) * 100),
+      currency,
+      minutes_per_month: minutes,
+      sessions_per_week: sessions,
+      active: fields.active === true,
+      position,
+    },
+  };
 }
 
 /** The trial: from the first session that counts, for seven days. */

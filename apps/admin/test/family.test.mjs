@@ -1,7 +1,8 @@
 // A family's page (public/family.html, family.js) run in a fake document: the
 // id in the address checked before anything is asked, every section drawn as
 // text, its sessions and notices a page at a time, its plan granted or ended
-// from the page, and the provider that recognizes its speech chosen there.
+// from the page, its place in the closed beta and its month's hours, and the
+// provider that recognizes its speech chosen there.
 process.env.TZ = "America/Lima";
 
 import assert from "node:assert/strict";
@@ -200,9 +201,16 @@ test("«Más sesiones» and «Más avisos» bring the next pages under the first
 });
 
 test("a plan granted or ended from the page goes to this family, and the page shows it again", async () => {
-  const opened = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform(), prompts: ["7", "beca"], confirms: [false, true] });
+  const opened = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform(), confirms: [false, true] });
   const { $ } = opened;
   await $("grant").fire("click");
+  assert.equal($("grant-dialog").open, true);
+  assert.equal($("grant-family").textContent, "Para «Quispe Mamani».");
+  $("grant-days").value = "7";
+  $("grant-note").value = "beca";
+  await $("grant-form").fire("submit", { submitter: $("grant-save") });
+  await settle();
+  assert.equal($("grant-dialog").open, false);
   // «Quitar» asks first; a no is a no.
   await $("ungrant").fire("click");
   await $("ungrant").fire("click");
@@ -297,4 +305,55 @@ test("a platform that says nothing of the provider, or does not name the server'
     ["El del servidor", "", true],
     ["Deepgram", "deepgram", false],
   ]);
+});
+
+test("a family's place in the beta and its month's hours are shown, and it is let in or taken out from the page", async () => {
+  let accepted = null;
+  const family = () => ({
+    ...FAMILY,
+    beta_accepted_at: accepted,
+    standing: { ...FAMILY.standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600 },
+  });
+  const opened = await open("family.html", "family.js", {
+    search: `?id=${ID}`,
+    confirms: [true, true],
+    answer: platform({
+      [`/api/families/${ID}`]: () => ({ status: 200, body: family() }),
+      [`/api/families/${ID}/beta`]: () => {
+        accepted = "2026-12-03T15:00:00Z";
+        return { status: 200, body: {} };
+      },
+      [`/api/families/${ID}/unbeta`]: () => {
+        accepted = null;
+        return { status: 200, body: {} };
+      },
+    }),
+  });
+  const { $ } = opened;
+  assert.equal($("plan").textContent, "Regalado · Básico hasta 23 dic. · quedan 2 de 3");
+  assert.equal($("hours").textContent, "Horas en los últimos 30 días: 2.5 de 10 h.");
+  assert.equal($("hours").hidden, false);
+  assert.equal($("beta-block").hidden, false);
+  assert.equal($("beta").textContent, "En espera");
+  assert.deepEqual([$("beta-accept").hidden, $("beta-remove").hidden], [false, true]);
+  await $("beta-accept").fire("click");
+  await settle();
+  assert.equal($("beta").textContent, "Aceptada el 3 dic. 2026");
+  assert.deepEqual([$("beta-accept").hidden, $("beta-remove").hidden], [true, false]);
+  await $("beta-remove").fire("click");
+  await settle();
+  assert.equal($("beta").textContent, "En espera");
+  assert.deepEqual(
+    opened.asked.filter(({ method }) => method === "POST").map(({ path }) => path),
+    [`/api/families/${ID}/beta`, `/api/families/${ID}/unbeta`],
+  );
+  assert.equal(opened.dialogs.length, 2, "each asked first");
+});
+
+test("a platform that says nothing of the beta or the hours shows neither, and offers no button for them", async () => {
+  const opened = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform() });
+  const { $ } = opened;
+  assert.equal($("beta-block").hidden, true);
+  assert.equal($("hours").hidden, true);
+  assert.deepEqual([$("beta-accept").hidden, $("beta-remove").hidden], [true, true]);
 });

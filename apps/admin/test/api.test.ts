@@ -17,6 +17,7 @@ import {
   OPEN_SESSIONS,
   PASSKEY,
   PASSKEY_ID,
+  TIERS,
   logged,
   signIn,
   startConsole,
@@ -52,6 +53,7 @@ test("each read is the one platform call it stands for, made with the team membe
     ["/api/metrics/daily", "/v1/metrics/daily?days=14", { days: [] }],
     ["/api/metrics/weekly", "/v1/metrics/weekly?weeks=12", { timezone_offset_minutes: -300, weeks: 12, cohorts: [{ week: "2026-11-23", source: "cesar", families: 2 }] }],
     ["/api/sessions/open", "/v1/admin/sessions/open", OPEN_SESSIONS],
+    ["/api/tiers", "/v1/admin/tiers", { tiers: TIERS }],
   ] as const) {
     const from = platform.heard.length;
     // A query a route does not take is never passed on: the console asks for what the page shows.
@@ -104,6 +106,8 @@ test("the families' search, link, plan and page reach the platform checked, writ
     ["?q=%3Cscript%3E%27", "?q=%3Cscript%3E%27"],
     [`?q=${"ñ".repeat(100)}`, `?q=${encodeURIComponent("ñ".repeat(100))}`],
     ["?status=free&status=trial", "?status=free"],
+    // Not a plan: the families waiting for the closed beta.
+    ["?status=waitlist", "?status=waitlist"],
   ] as const) {
     const from = platform.heard.length;
     assert.deepEqual(await answer(await get(`/api/families${asked}`)), [200, { families: [{ id: FAMILY, name: "Quispe" }] }], asked);
@@ -122,6 +126,7 @@ test("a search, a link, a plan, a cursor or a page size that is none never reach
     `?source=${"a".repeat(25)}`,
     "?status=gratis",
     "?status=TRIAL",
+    "?status=Waitlist",
     "?before=ayer",
     `?before=${CURSOR.toUpperCase()}`,
     `?before=-1_${FAMILY}`,
@@ -242,6 +247,103 @@ test("the log says a hearing was chosen or cleared, and nothing of it", async ()
   assert.deepEqual(lines, ["aule-admin: hearing_chosen cleared=false", "aule-admin: hearing_chosen cleared=true"]);
 });
 
+test("a grant may name one of the beta's plans, by an id the console checks", async () => {
+  const from = platform.heard.length;
+  const grant = `/api/families/${FAMILY}/grant`;
+  assert.deepEqual(await answer(await post(grant, { days: 30, tier_id: "basico" })), [201, { plan: "granted" }]);
+  // No plan named, an empty one or null: the grant the platform has always made.
+  for (const tier_id of ["", null]) assert.deepEqual(await answer(await post(grant, { days: 7, tier_id })), [201, { plan: "granted" }]);
+  for (const tier_id of ["Basico", "_b", "basico/x", "../tiers", 7, true, ["basico"], "a".repeat(33)]) {
+    assert.deepEqual(await answer(await post(grant, { days: 30, tier_id })), [400, { error: "bad_request" }], JSON.stringify(tier_id));
+  }
+  const target = `/v1/admin/families/${FAMILY}/grant`;
+  assert.deepEqual(heardSince(from), [
+    ["POST", target, `Bearer ${token}`, { days: 30, tier_id: "basico" }],
+    ["POST", target, `Bearer ${token}`, { days: 7 }],
+    ["POST", target, `Bearer ${token}`, { days: 7 }],
+  ]);
+});
+
+test("a family is let into the closed beta and taken out of it, each one platform call", async () => {
+  const from = platform.heard.length;
+  assert.deepEqual(await answer(await post(`/api/families/${FAMILY}/beta`, { family_id: "x" })), [200, { beta_accepted_at: "2026-12-03T15:00:00Z" }]);
+  assert.deepEqual(await answer(await post(`/api/families/${FAMILY}/unbeta`, {})), [200, { beta_accepted_at: null }]);
+  for (const id of ["x", FAMILY.toUpperCase()]) {
+    assert.deepEqual(await answer(await post(`/api/families/${id}/beta`, {})), [400, { error: "bad_request" }], id);
+  }
+  const target = `/v1/admin/families/${FAMILY}/beta`;
+  assert.deepEqual(heardSince(from), [
+    ["POST", target, `Bearer ${token}`, null],
+    ["DELETE", target, `Bearer ${token}`, null],
+  ]);
+  const unknown = "01a1f5f4-ede7-7028-a524-9d8e2f36b92e";
+  assert.deepEqual(await answer(await post(`/api/families/${unknown}/beta`, {})), [404, { error: "not_found" }]);
+  // A family that pays stays in the beta: told as such, not as an outage.
+  platform.familyPays = true;
+  try {
+    assert.deepEqual(await answer(await post(`/api/families/${FAMILY}/unbeta`, {})), [409, { error: "family_pays" }]);
+  } finally {
+    platform.familyPays = false;
+  }
+});
+
+const TIER = { name: " Básico ", price_cents: 4990, currency: "PEN", minutes_per_month: 600, sessions_per_week: 3, active: true, position: 1 };
+
+test("a plan of the beta is saved by its id with the fields the platform takes, built again", async () => {
+  const from = platform.heard.length;
+  const sent = { id: "basico", ...TIER, name: "Básico" };
+  assert.deepEqual(await answer(await post("/api/tiers/basico/save", { ...TIER, id: "otro", extra: 1 })), [200, sent]);
+  // No cap on hours or sessions is null, and a plan turned off is still saved.
+  const open = { ...TIER, minutes_per_month: null, sessions_per_week: null, active: false, price_cents: 0 };
+  assert.deepEqual((await post("/api/tiers/libre_1/save", open)).status, 200);
+  // The platform's widest: a one-letter id, 30 days of minutes, a session an hour, position 1000.
+  const widest = { ...TIER, minutes_per_month: 43_200, sessions_per_week: 168, position: 1000, price_cents: 1_000_000 };
+  assert.deepEqual((await post("/api/tiers/b/save", widest)).status, 200);
+  assert.deepEqual(heardSince(from), [
+    ["PUT", "/v1/admin/tiers/basico", `Bearer ${token}`, sent],
+    ["PUT", "/v1/admin/tiers/libre_1", `Bearer ${token}`, { id: "libre_1", ...open, name: "Básico" }],
+    ["PUT", "/v1/admin/tiers/b", `Bearer ${token}`, { id: "b", ...widest, name: "Básico" }],
+  ]);
+});
+
+test("a plan with a field that is none, or an id that is no plan's, never reaches the platform", async () => {
+  const from = platform.heard.length;
+  for (const id of ["Basico", "_b", "1b", "a%2Fb", "basico%0A", "a".repeat(33)]) {
+    assert.deepEqual(await answer(await post(`/api/tiers/${id}/save`, TIER)), [400, { error: "bad_request" }], id);
+  }
+  for (const wrong of [
+    { name: "" },
+    { name: "   " },
+    { name: "a".repeat(61) },
+    { name: "a\nb" },
+    { name: 7 },
+    { price_cents: -1 },
+    { price_cents: 49.9 },
+    { price_cents: "4990" },
+    { price_cents: 1_000_001 },
+    { currency: "pen" },
+    { currency: "SOLES" },
+    { currency: "USD" },
+    { minutes_per_month: 0 },
+    { minutes_per_month: 10.5 },
+    { minutes_per_month: 43_201 },
+    { minutes_per_month: undefined },
+    { sessions_per_week: 0 },
+    { sessions_per_week: 169 },
+    { active: "true" },
+    { active: undefined },
+    { position: -1 },
+    { position: 1001 },
+    { position: null },
+  ]) {
+    assert.deepEqual(await answer(await post("/api/tiers/basico/save", { ...TIER, ...wrong })), [400, { error: "bad_request" }], JSON.stringify(wrong));
+  }
+  assert.deepEqual(heardSince(from), []);
+  assert.deepEqual(await answer(await write(base, "/api/tiers/basico/save", TIER)), [401, { error: "signed_out" }]);
+  assert.deepEqual(await answer(await write(base, "/api/tiers/basico/save", TIER, { cookie, origin: null })), [403, { error: "wrong_origin" }]);
+  assert.equal((await get("/api/tiers/basico/save")).status, 405);
+});
+
 test("a note is cut to 500 characters, never inside one", async () => {
   const from = platform.heard.length;
   const smile = String.fromCodePoint(0x1f642);
@@ -306,10 +408,10 @@ test("the platform's refusals are told in the console's words, never in the plat
 });
 
 test("every data route needs a session, and a write the console's own Origin", async () => {
-  for (const path of ["/api/build", "/api/families", "/api/metrics/daily", "/api/metrics/weekly", "/api/sessions/open"]) {
+  for (const path of ["/api/build", "/api/families", "/api/metrics/daily", "/api/metrics/weekly", "/api/sessions/open", "/api/tiers"]) {
     assert.deepEqual(await answer(await fetch(`${base}${path}`)), [401, { error: "signed_out" }], path);
   }
-  for (const action of ["grant", "ungrant", "hearing"]) {
+  for (const action of ["grant", "ungrant", "hearing", "beta", "unbeta"]) {
     const path = `/api/families/${FAMILY}/${action}`;
     assert.deepEqual(await answer(await write(base, path, { days: 30 })), [401, { error: "signed_out" }], path);
     assert.deepEqual(await answer(await write(base, path, { days: 30 }, { cookie, origin: null })), [403, { error: "wrong_origin" }], path);

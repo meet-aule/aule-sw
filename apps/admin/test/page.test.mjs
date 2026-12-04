@@ -14,13 +14,14 @@ const scripts = Object.fromEntries(await Promise.all(files.filter((name) => name
 const css = await read("style.css");
 
 test("the console has its pages and their scripts, and nothing else of the playground's", () => {
-  assert.deepEqual(Object.keys(pages).sort(), ["families.html", "family.html", "index.html", "live.html", "orders.html", "passkeys.html", "signin.html", "tutoring.html"]);
+  assert.deepEqual(Object.keys(pages).sort(), ["families.html", "family.html", "index.html", "live.html", "orders.html", "passkeys.html", "plans.html", "signin.html", "tutoring.html"]);
   assert.deepEqual(Object.keys(scripts).sort(), [
-    "admin.js", "common.js", "credential.js", "families.js", "family.js", "labels.js", "live.js", "orders.js", "passkeys.js", "pilot.js", "signin.js", "tutoring.js",
+    "admin.js", "common.js", "credential.js", "families.js", "family.js", "grant.js", "labels.js", "live.js", "orders.js", "passkeys.js", "pilot.js", "plans.js", "signin.js", "tutoring.js",
   ]);
   assert.deepEqual(files.sort(), [
-    "admin.js", "aule-logo.svg", "common.js", "credential.js", "families.html", "families.js", "family.html", "family.js", "icon.svg", "index.html",
-    "labels.js", "live.html", "live.js", "orders.html", "orders.js", "passkeys.html", "passkeys.js", "pilot.js", "signin.html", "signin.js", "style.css", "tutoring.html", "tutoring.js",
+    "admin.js", "aule-logo.svg", "common.js", "credential.js", "families.html", "families.js", "family.html", "family.js", "grant.js", "icon.svg", "index.html",
+    "labels.js", "live.html", "live.js", "orders.html", "orders.js", "passkeys.html", "passkeys.js", "pilot.js", "plans.html", "plans.js", "signin.html", "signin.js", "style.css",
+    "tutoring.html", "tutoring.js",
   ]);
 });
 
@@ -30,6 +31,7 @@ const NAVIGATION = [
   ["/live", "live.html", "En vivo"],
   ["/tutoring", "tutoring.html", "Tutorías"],
   ["/families", "families.html", "Familias"],
+  ["/plans", "plans.html", "Planes"],
   ["/orders", "orders.html", "Pedidos"],
   ["/passkeys", "passkeys.html", "Passkeys"],
 ];
@@ -56,6 +58,7 @@ test("no inline script, style or handler in any page, and exactly one module of 
   assert.match(pages["families.html"], /src="families\.js"/);
   assert.match(pages["family.html"], /src="family\.js"/);
   assert.match(pages["passkeys.html"], /src="passkeys\.js"/);
+  assert.match(pages["plans.html"], /src="plans\.js"/);
   assert.match(pages["signin.html"], /src="signin\.js"/);
 });
 
@@ -110,7 +113,7 @@ test("a page sends people only to the console's fixed addresses, and never to on
   assert.match(scripts["common.js"], /if \(typeof id !== "string" \|\| !FAMILY_ID\.test\(id\)\) return document\.createTextNode\(text\);\s*const link = document\.createElement\("a"\);\s*link\.href = `\/family\?id=\$\{id\}`;/);
   // Signed out on any data call, a page goes to the sign-in; signed in, the sign-in goes to the overview.
   assert.match(scripts["common.js"], /if \(response\.status !== 401 && response\.status !== 403\) return false;\s*location\.replace\("\/signin"\);/);
-  for (const name of ["admin.js", "live.js", "families.js", "family.js", "orders.js", "passkeys.js", "tutoring.js"]) {
+  for (const name of ["admin.js", "live.js", "families.js", "family.js", "grant.js", "orders.js", "passkeys.js", "plans.js", "tutoring.js"]) {
     assert.doesNotMatch(scripts[name], /\bfetch\(/, `${name} asks the API only through common.js`);
   }
   assert.match(scripts["signin.js"], /if \(status === 200\) return location\.replace\("\/"\);/);
@@ -119,7 +122,9 @@ test("a page sends people only to the console's fixed addresses, and never to on
 test("the scripts import each other as the pages draw them, and the sign-in stands alone", () => {
   const imports = (text) => [...text.matchAll(/\bfrom\s+"\.\/([\w-]+\.js)"/g)].map(([, dep]) => dep);
   assert.deepEqual(imports(scripts["admin.js"]), ["common.js", "pilot.js"]);
-  for (const page of ["live.js", "families.js", "family.js", "orders.js"]) assert.deepEqual(imports(scripts[page]), ["common.js", "labels.js"], page);
+  for (const page of ["live.js", "orders.js", "plans.js", "grant.js"]) assert.deepEqual(imports(scripts[page]), ["common.js", "labels.js"], page);
+  // «Familias» and a family's page grant a plan and move a family in the beta the same way.
+  for (const page of ["families.js", "family.js"]) assert.deepEqual(imports(scripts[page]), ["common.js", "grant.js", "labels.js"], page);
   assert.deepEqual(imports(scripts["passkeys.js"]), ["common.js", "credential.js", "labels.js"]);
   // The sign-in takes nothing of the pages behind it: only a passkey's JSON.
   assert.deepEqual(imports(scripts["signin.js"]), ["credential.js"]);
@@ -138,6 +143,9 @@ test("every element a script looks for is in its page", () => {
     ["families.js", "families.html"],
     ["family.js", "family.html"],
     ["passkeys.js", "passkeys.html"],
+    ["plans.js", "plans.html"],
+    ["grant.js", "families.html"],
+    ["grant.js", "family.html"],
     ["signin.js", "signin.html"],
     // What every page but the sign-in shares: the header's «Salir» and the message line.
     ...HEADED.map((page) => ["common.js", page]),
@@ -253,6 +261,7 @@ test("«Familias» and a family's page say what they are, in the panel's words",
     ["none", "Sin plan"],
     ["team", "Equipo"],
     ["free", "Gratis ilimitado"],
+    ["waitlist", "En espera de la beta"],
   ]);
   const family = pages["family.html"];
   assert.match(family, /<a href="\/families">← Familias<\/a>/);
@@ -316,4 +325,28 @@ test("only the sign-in signs in with a passkey, with the browser's own picker, a
   ]) {
     assert.ok(scripts["signin.js"].includes(words), words);
   }
+});
+
+test("«Regalar plan» is a native modal dialog on both pages that grant, named by its title, with a way out", () => {
+  for (const name of ["families.html", "family.html"]) {
+    const html = pages[name];
+    // The browser gives the modal its role, keeps focus inside and returns it: nothing of that by hand.
+    assert.match(html, /<dialog id="grant-dialog" class="grant" aria-labelledby="grant-title">\s*<form id="grant-form" method="dialog" novalidate>/, name);
+    assert.doesNotMatch(html, /role="dialog"|aria-modal/, name);
+    assert.match(html, /<button type="submit" value="cancel" formnovalidate class="quiet">Cancelar<\/button>/, name);
+    assert.match(html, /<label for="grant-days">Días<\/label>\s*<input id="grant-days"[^>]* autofocus \/>/, name);
+  }
+  assert.match(scripts["grant.js"], /\$\("grant-dialog"\)\.showModal\(\)/);
+  assert.doesNotMatch(scripts["grant.js"], /\.show\(\)|setAttribute\("open"/);
+  assert.match(css, /dialog:modal \{ overscroll-behavior: contain; \}/);
+});
+
+test("«Planes» labels every field above it, and says a plan is turned off, never deleted", () => {
+  const html = pages["plans.html"];
+  for (const id of ["tier-name", "tier-id", "tier-price", "tier-hours", "tier-sessions", "tier-position"]) {
+    assert.match(html, new RegExp(`<label for="${id}">[^<]+</label>\\s*<input id="${id}"[^>]* aria-describedby="${id}-hint" />\\s*<p id="${id}-hint" class="hint">`), id);
+  }
+  assert.match(html, /<input id="tier-active" name="active" type="checkbox" \/>\s*<label for="tier-active">/);
+  assert.match(html, /Un plan no se borra: se\s+desactiva/);
+  assert.doesNotMatch(scripts["plans.js"], /"DELETE"|\/delete/);
 });

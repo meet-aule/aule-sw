@@ -1,10 +1,12 @@
 // A family's page: its adults, its children with what each kind of consent
-// says now, its plan with the trial and every plan it has had, the provider
+// says now, its plan with the trial, the month's hours and every plan it has
+// had, its place in the closed beta, the provider
 // that recognizes its speech, its sessions and the notices it was sent. Never
 // what was said: the platform does not send it. The family is the one in the
 // page's address, checked to be a family's id before anything is asked.
 
-import { $, FAMILY_ID, cell, get, grant, post, say, signOutButton, ungrant } from "./common.js";
+import { $, FAMILY_ID, cell, get, post, say, signOutButton } from "./common.js";
+import { acceptBeta, grant, knowsBeta, removeBeta, ungrant } from "./grant.js";
 import {
   CONSENTS,
   HEARINGS,
@@ -13,12 +15,14 @@ import {
   NOTICES,
   PLANS,
   age,
+  betaText,
   consentText,
   day,
   dayTime,
   dayYear,
   ending,
   grantedBy,
+  hoursText,
   label,
   length,
   mode,
@@ -148,6 +152,13 @@ function show(family) {
   $("plan").textContent = planText(family.standing);
   $("trial").textContent = trialText(family.trial);
   $("ungrant").hidden = family.standing?.plan !== "granted";
+  const hours = hoursText(family.standing);
+  $("hours").textContent = `Horas en los últimos 30 días: ${hours}.`;
+  $("hours").hidden = hours === NONE;
+  $("beta-block").hidden = !knowsBeta(family);
+  $("beta").textContent = betaText(family);
+  $("beta-accept").hidden = !knowsBeta(family) || Boolean(family.beta_accepted_at);
+  $("beta-remove").hidden = !knowsBeta(family) || !family.beta_accepted_at;
   $("plans").replaceChildren(
     ...(family.plans ?? []).map((plan) =>
       line(cell(label(PLANS, plan.plan)), cell(day(plan.starts_at)), cell(day(plan.ends_at)), cell(planDays(plan)), cell(plan.note ?? NONE), cell(grantedBy(plan))),
@@ -197,9 +208,12 @@ if (!FAMILY_ID.test(id)) {
   const notices = paged(`/api/families/${id}/notices`, "notices", "notices", "more-notices", (notice) =>
     line(cell(dayTime(notice.created_at)), cell(label(NOTICES, notice.kind)), cell(notice.child ?? NONE), cell(dayTime(notice.read_at)), cell(dayTime(notice.emailed_at)), cell(dayTime(notice.pushed_at))),
   );
-  // Granting and ending a plan here works as on «Familias»; the page then shows the plan as it is.
+  // Granting and ending a plan, and letting the family into the beta or out
+  // of it, work here as on «Familias»; the page then shows the family as it is.
   $("hearing-form").addEventListener("submit", saveHearing);
   $("grant").addEventListener("click", () => family && grant(family, load));
   $("ungrant").addEventListener("click", () => family && ungrant(family, load));
+  $("beta-accept").addEventListener("click", () => family && acceptBeta(family, load));
+  $("beta-remove").addEventListener("click", () => family && removeBeta(family, load));
   load().then((found) => found && Promise.all([sessions(true), notices(true)]));
 }

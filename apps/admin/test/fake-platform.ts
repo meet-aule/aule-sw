@@ -78,6 +78,11 @@ export const USED = {
 export const USED_SENT = { id: "AQIDBA", rawId: "AQIDBA", type: "public-key", response: USED.response, clientExtensionResults: {} };
 /** The speech recognition providers the platform lets a family be given. */
 export const HEARINGS = ["deepgram", "assemblyai"];
+/** The closed beta's plans, as GET /v1/admin/tiers lists them. */
+export const TIERS = [
+  { id: "basico", name: "Básico", price_cents: 4990, currency: "PEN", minutes_per_month: 600, sessions_per_week: 3, active: true, position: 1 },
+  { id: "libre", name: "Libre", price_cents: 9990, currency: "PEN", minutes_per_month: null, sessions_per_week: null, active: false, position: 2 },
+];
 /** A passkey as the platform lists it. */
 export const PASSKEY = { id: PASSKEY_ID, label: "MacBook de Ana", created_at: "2026-11-25T15:00:00Z", last_used_at: null };
 
@@ -114,6 +119,8 @@ export class FakePlatform {
   passkeys: unknown[] = [];
   /** Whether the sign-in is too old for the platform to add a passkey (409), at the start or the finish. */
   staleSignIn = false;
+  /** Whether the family pays, so the platform will not take it out of the beta (409). */
+  familyPays = false;
   /** Whose the passkey is, as a passkey sign-in's answer names them. */
   passkeyOwner: unknown = TEAM;
   // Tokens the platform's Staff check refuses (403) although they are alive.
@@ -237,7 +244,18 @@ export class FakePlatform {
         return HEARINGS.includes(asked as string) ? chosen(asked) : error(400, "bad_request", "hearing must be one of: deepgram, assemblyai");
       }
     }
-    if (/^\/v1\/admin\/families\/[^/]+\/(grant|hearing)$/.test(path)) return error(404, "not_found", "family not found");
+    // Into the closed beta and out of it.
+    if (path === `/v1/admin/families/${FAMILY}/beta`) {
+      if (method === "POST") return { status: 200, body: { beta_accepted_at: "2026-12-03T15:00:00Z" } };
+      if (method === "DELETE") {
+        if (this.familyPays) return error(409, "conflict", "the family pays for a plan");
+        return { status: 200, body: { beta_accepted_at: null } };
+      }
+    }
+    if (/^\/v1\/admin\/families\/[^/]+\/(grant|hearing|beta)$/.test(path)) return error(404, "not_found", "family not found");
+    if (method === "GET" && path === "/v1/admin/tiers") return { status: 200, body: { tiers: TIERS } };
+    const tier = /^\/v1\/admin\/tiers\/([^/]+)$/.exec(path);
+    if (method === "PUT" && tier) return { status: 200, body: body };
     // The member's own passkeys: a ceremony is the one this platform handed out.
     if (method === "POST" && path === "/v1/admin/passkeys/options") {
       if (this.staleSignIn) return error(409, "conflict", "sign in again to add a passkey");

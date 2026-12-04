@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { FAMILY_READ, PASSKEY_WRITE, PRIMARY_PACE, READS, WRITE, apiRoutes } from "./api.ts";
+import { FAMILY_READ, PASSKEY_WRITE, PRIMARY_PACE, READS, TIER_WRITE, WRITE, apiRoutes } from "./api.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { VERSION, stamps } from "./build.ts";
 import { ConfigError, isLoopback, readSettings, type Settings } from "./config.ts";
@@ -39,6 +39,7 @@ const STATIC: Record<string, AssetSource> = {
   "/orders": { file: new URL("orders.html", publicDir), type: HTML },
   "/families": { file: new URL("families.html", publicDir), type: HTML },
   "/family": { file: new URL("family.html", publicDir), type: HTML },
+  "/plans": { file: new URL("plans.html", publicDir), type: HTML },
   "/passkeys": { file: new URL("passkeys.html", publicDir), type: HTML },
   "/style.css": { file: new URL("style.css", publicDir), type: "text/css; charset=utf-8" },
   // Aule's logo in every page's header, and its cuy alone for the tab: the playground's files, copied.
@@ -55,6 +56,9 @@ const OWN_SCRIPTS = new Set([
   "/families.js",
   "/orders.js",
   "/family.js",
+  "/plans.js",
+  // «Regalar plan» and the beta's buttons, shared by «Familias» and a family's page.
+  "/grant.js",
   "/passkeys.js",
   // A passkey's JSON, written by hand where a password manager's credential cannot write it.
   "/credential.js",
@@ -255,7 +259,8 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
     }
     const write = WRITE.exec(path);
     const passkey = PASSKEY_WRITE.exec(path);
-    if (write || passkey || path === `${PRIMARY_PACE}/save`) {
+    const tier = TIER_WRITE.exec(path);
+    if (write || passkey || tier || path === `${PRIMARY_PACE}/save`) {
       if (method !== "POST") return notAllowed(response, "POST");
       const body = await writeBody(request, response, path);
       if (!body) return;
@@ -263,6 +268,7 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
       if (!token) return reply(response, 401, { error: "signed_out" });
       if (write) return api.write(write[1]!, write[2]!, request, response, token, body);
       if (passkey) return api.passkeyWrite(passkey, request, response, token, body);
+      if (tier) return api.saveTier(tier[1]!, request, response, token, body);
       return api.savePace(request, response, token, body);
     }
 

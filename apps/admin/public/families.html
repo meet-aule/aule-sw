@@ -21,6 +21,7 @@
           <a href="/live">En vivo</a>
           <a href="/tutoring">Tutorías</a>
           <a href="/families" aria-current="page">Familias</a>
+          <a href="/plans">Planes</a>
           <a href="/orders">Pedidos</a>
           <a href="/passkeys">Passkeys</a>
           <button type="button" class="link" id="signout">Salir</button>
@@ -45,6 +46,7 @@
             <option value="none">Sin plan</option>
             <option value="team">Equipo</option>
             <option value="free">Gratis ilimitado</option>
+            <option value="waitlist">En espera de la beta</option>
           </select>
           <button type="submit" id="search">Buscar</button>
         </form>
@@ -53,7 +55,8 @@
           <table>
             <thead>
               <tr>
-                <th>Familia</th><th>Enlace</th><th>Correos</th><th>Alumnos</th><th>Plan</th><th>7 días</th><th>30 días</th>
+                <th>Familia</th><th>Enlace</th><th>Correos</th><th>Alumnos</th><th>Plan</th><th>Beta</th><th>Horas (30 días)</th>
+                <th>7 días</th><th>30 días</th>
                 <th>Minutos (30 días)</th><th>Última sesión</th><th></th>
               </tr>
             </thead>
@@ -62,6 +65,36 @@
         </div>
         <p class="more"><button type="button" id="more" hidden>Más familias</button></p>
       </section>
+      <!-- «Regalar plan», opened by grant.js for one family. «Cancelar», Esc and the back gesture close it;
+           the browser keeps focus inside while it is open and returns it to the button that opened it. -->
+      <dialog id="grant-dialog" class="grant" aria-labelledby="grant-title">
+        <form id="grant-form" method="dialog" novalidate>
+          <h2 id="grant-title">Regalar plan</h2>
+          <p id="grant-family" class="lead"></p>
+          <div class="field">
+            <label for="grant-days">Días</label>
+            <input id="grant-days" name="days" type="text" inputmode="numeric" maxlength="3" required autocomplete="off" aria-describedby="grant-days-hint" autofocus />
+            <p id="grant-days-hint" class="hint">Un número entero de 1 a 366.</p>
+          </div>
+          <div id="grant-tier-field" class="field" hidden>
+            <label for="grant-tier">Plan de la beta</label>
+            <select id="grant-tier" name="tier"></select>
+          </div>
+          <div class="field">
+            <label for="grant-note">Por qué (opcional)</label>
+            <input id="grant-note" name="note" type="text" maxlength="500" autocomplete="off" placeholder="Pagó con Yape o Plin, beca, equipo…" />
+          </div>
+          <p class="lead">
+            Regalar un plan también acepta a la familia en la beta. En las cifras del piloto, un plan activado después
+            de la prueba cuenta como pagado, aunque sea un regalo.
+          </p>
+          <p id="grant-error" class="message" role="alert" hidden></p>
+          <p class="actions">
+            <button type="submit" id="grant-save" value="grant">Regalar plan</button>
+            <button type="submit" value="cancel" formnovalidate class="quiet">Cancelar</button>
+          </p>
+        </form>
+      </dialog>
     </main>
     <script type="module" src="families.js"></script>
   </body>
