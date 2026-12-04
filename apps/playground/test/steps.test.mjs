@@ -163,22 +163,50 @@ test("the plan line: free access is open with no number in both languages, and a
     assert.doesNotMatch(free.text, /sin límite|unlimited|ilimitad|\d/i, lang);
   }
   const now = Date.parse("2026-11-23T12:00:00Z");
-  assert.deepEqual(planLine({ plan: "trial", ends_at: "2026-11-28T12:00:00Z", left: 1 }, "es", now), {
-    text: "Prueba gratis: te quedan 5 días, y hoy tienes tu sesión.",
+  assert.deepEqual(planLine({ plan: "trial", ends_at: "2026-11-28T12:00:00Z", used: 3, allowed: 4, left: 1 }, "es", now), {
+    text: "1 de 4 sesiones gratis · vence el 28 de noviembre",
     open: true,
   });
-  assert.equal(planLine({ plan: "trial", ends_at: "2026-11-24T12:00:00Z", left: 0 }, "es", now).open, false);
+  assert.equal(planLine({ plan: "trial", ends_at: "2026-11-24T12:00:00Z", used: 4, allowed: 4, left: 0 }, "es", now).open, false);
   assert.equal(planLine({ plan: "none", left: 0 }).open, false);
   assert.deepEqual(planLine(null), { text: "", open: true });
 });
 
-test("the plan line says the plan in its own words: «el plan Aule», S/59 al mes, 3 sesiones cada 7 días, 7 días gratis", () => {
-  const now = Date.parse("2026-11-23T12:00:00Z");
-  const price = { amount_cents: 5900, currency: "PEN", sessions_per_week: 3 };
-  assert.deepEqual(planLine({ plan: "trial", ends_at: null, left: 1, price }, "es", now), {
-    text: "Tu prueba: 7 días gratis desde la primera sesión, una sesión al día, sin tarjeta.",
+test("the trial is said in one short line: sessions left of four and the day it ends, or that they are used", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const trial = { plan: "trial", ends_at: "2027-01-03T12:00:00Z", used: 1, allowed: 4, left: 3, period: "trial" };
+  assert.deepEqual(planLine(trial, "es", now), { text: "3 de 4 sesiones gratis · vence el 3 de enero", open: true });
+  assert.deepEqual(planLine(trial, "en", now), { text: "3 of 4 free sessions left · ends 3 January", open: true });
+  // The fifth is refused: the line closes, whatever days are left.
+  const used = { ...trial, used: 4, left: 0 };
+  assert.deepEqual(planLine(used, "es", now), { text: "Usaste tus 4 sesiones gratis", open: false });
+  assert.deepEqual(planLine(used, "en", now), { text: "You've used your 4 free sessions", open: false });
+  // Not started yet (no session with the beta open): no date to say.
+  assert.deepEqual(planLine({ ...trial, ends_at: null, used: 0, left: 4 }, "es", now), { text: "4 sesiones gratis · sin tarjeta", open: true });
+  // A platform that does not say how many still reads right.
+  assert.equal(planLine({ plan: "trial", ends_at: null, left: 4 }, "en", now).text, "4 free sessions · no card");
+});
+
+test("a plan the team gives at no cost, as the closed beta's, says its name and that it is free, with no price", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const beta = {
+    plan: "granted", ends_at: "2027-01-03T12:00:00Z", used: 1, allowed: 3, left: 2, period: "week",
+    price: { amount_cents: 0, currency: "PEN", sessions_per_week: 3 },
+    tier: { id: "beta", name: "Beta cerrada", price_cents: 0, currency: "PEN", sessions_per_week: 3, minutes_per_month: null },
+  };
+  assert.deepEqual(planLine(beta, "es", now), { text: "Beta cerrada · gratis · 2 de 3 sesiones esta semana", open: true });
+  assert.deepEqual(planLine(beta, "en", now), { text: "Beta cerrada · free · 2 of 3 sessions left this week", open: true });
+  assert.equal(planLine({ ...beta, used: 3, left: 0 }, "es", now).open, false);
+  assert.deepEqual(planLine({ ...beta, allowed: null, left: null, tier: { ...beta.tier, sessions_per_week: null } }, "es", now), {
+    text: "Beta cerrada · gratis",
     open: true,
   });
+  for (const lang of ["es", "en"]) assert.doesNotMatch(planLine(beta, lang, now).text, /S\/|plan Aule|Aule plan/);
+});
+
+test("the plan line says the plan in its own words: «el plan Aule», S/59 al mes, 3 sesiones cada 7 días", () => {
+  const now = Date.parse("2026-11-23T12:00:00Z");
+  const price = { amount_cents: 5900, currency: "PEN", sessions_per_week: 3 };
   // Paid subscriptions and access granted by the team have the same rolling allowance.
   for (const kind of ["paid", "granted"]) {
     const line = planLine({ plan: kind, ends_at: "2026-12-20T12:00:00Z", left: 2, allowed: 3, price }, "es", now);

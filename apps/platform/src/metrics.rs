@@ -15,10 +15,15 @@ use serde_json::{Map, Value, json};
 use crate::auth::Staff;
 use crate::error::ApiResult;
 use crate::jobs::STALE_SESSION_HOURS;
-use crate::plans::{SHORT_MINUTES, TRIAL_DAYS};
+use crate::plans::SHORT_MINUTES;
 use crate::state::AppState;
 
 const MAX_METRICS: usize = 40;
+/// A family's first week, from its first session: the pilot's window for
+/// coming back, and after which a plan the team grants counts as paid. It was
+/// the trial's length until the trial became four sessions in 30 days; the
+/// pilot's numbers keep it so they read as before.
+const FIRST_WEEK_DAYS: i32 = 7;
 const MAX_NAME_CHARS: usize = 40;
 
 /// The agent's own measurements, kept only when they are what they claim to
@@ -399,12 +404,12 @@ pub struct WeeklyQuery {
 ///
 /// - `started`: a session of ten minutes or more, out of all of them;
 /// - `repeated`: three sessions in the seven days from their first, out of
-///   `week1_over`, those whose seven days are over (their trial with them);
+///   `week1_over`, those whose seven days are over;
 /// - `week4`: a session on days 21 to 27 from their first, out of
 ///   `week4_over`, those whose fourth week is over;
 /// - `paying`: out of `week1_over` as well. Nobody can pay in the app yet, so
-///   a plan the team granted once a family's trial was over counts as paid,
-///   unless the team ended it within a day.
+///   a plan the team granted once a family's first week was over
+///   (`FIRST_WEEK_DAYS`) counts as paid, unless the team ended it within a day.
 ///
 /// Sessions count as they do for the plan (`plans`), and the team's own
 /// families are left out.
@@ -503,7 +508,7 @@ pub async fn weekly_report(state: &AppState, weeks: i32) -> ApiResult<Value> {
                 STARTED_MINUTES.into(),
                 STALE_SESSION_HOURS.into(),
                 REPEAT_SESSIONS.into(),
-                (TRIAL_DAYS as i32).into(),
+                FIRST_WEEK_DAYS.into(),
                 UNDONE_GRANT_HOURS.into(),
             ],
         ))

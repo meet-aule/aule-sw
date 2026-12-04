@@ -65,7 +65,7 @@ async fn with_the_defaults_the_one_tier_is_the_old_plan_and_nothing_changes(pool
 
     // A new family is on the trial and is shown the price it always was.
     let standing = plan(&app, &ana).await;
-    assert_eq!((standing["plan"].as_str(), standing["left"].as_i64()), (Some("trial"), Some(1)));
+    assert_eq!((standing["plan"].as_str(), standing["left"].as_i64()), (Some("trial"), Some(4)));
     assert_eq!(standing["price"], json!({ "amount_cents": 5900, "currency": "PEN", "sessions_per_week": 3 }));
     assert_eq!(standing["tier"]["id"], "paid");
     assert_eq!(
@@ -506,4 +506,162 @@ async fn a_device_of_its_own_lets_a_family_in_whatever_the_beta_and_free_access_
                           "hmac": sign(&key, &format!("session:CAP-0101:{now}")) });
     let (status, session) = app.call(Method::POST, "/ota/session", None, Some(request)).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
+}
+
+/// Every session not started yet becomes one that ran: started `ago`,
+/// `minutes` long, after `also` changed it.
+async fn ran(app: &App, ago: &str, minutes: i32, also: Option<&'static str>) {
+    if let Some(also) = also {
+        sqlx::query(also).execute(&app.state.pool).await.unwrap();
+    }
+    sqlx::query(
+        "update sessions set status = 'ended', started_at = now() - $1::interval,
+                             ended_at = now() - $1::interval + make_interval(mins => $2)
+         where started_at is null",
+    )
+    .bind(ago)
+    .bind(minutes)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn closed_beta_trial_is_four_child_sessions_within_30_days_of_acceptance(pool: PgPool) {
+    let mut app = app(pool);
+    set_access(&mut app, true, false);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let team = app.sign_in("team@example.org", "Team").await;
+    let page = format!("/v1/admin/families/{}", family_of(&app, &ana).await);
+
+    // Waiting, the family has no trial clock.
+    let standing = plan(&app, &ana).await;
+    assert_eq!((standing["plan"].as_str(), &standing["ends_at"]), (Some("waitlist"), &Value::Null));
+    let (_, waiting) = app.call(Method::GET, &page, Some(&team), None).await;
+    assert_eq!(waiting["trial"]["started_at"], Value::Null, "{waiting}");
+
+    // Accepted, its 30 days start then, before any session.
+    let (status, accepted) = app.call(Method::POST, &format!("{page}/beta"), Some(&team), None).await;
+    assert_eq!(status, StatusCode::OK, "{accepted}");
+    let at = aule_platform::when::parse(accepted["beta_accepted_at"].as_str().unwrap()).unwrap();
+    let standing = plan(&app, &ana).await;
+    assert_eq!(
+        (standing["plan"].as_str(), standing["used"].as_i64(), standing["left"].as_i64()),
+        (Some("trial"), Some(0), Some(4))
+    );
+    assert_eq!((standing["allowed"].as_i64(), standing["period"].as_str()), (Some(4), Some("trial")));
+    let ends = aule_platform::when::parse(standing["ends_at"].as_str().unwrap()).unwrap();
+    assert_eq!(ends - at, time::Duration::days(30));
+
+    // Ten days on, the team's own try with the child's profile, a slip, and
+    // sessions that failed on Aule's side are not the family's trial.
+    sqlx::query("update families set beta_accepted_at = now() - interval '10 days'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    for (minutes, also) in [
+        (20, Some("update sessions set audience = 'operator' where started_at is null")),
+        (1, None),
+        (20, Some("update sessions set end_reason = 'agent_lost' where started_at is null")),
+        (20, Some("update sessions set end_reason = 'provider_error' where started_at is null")),
+        (20, Some("update sessions set end_reason = 'error' where started_at is null")),
+    ] {
+        let (status, session) = start(&app, &ana, &child).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        ran(&app, "5 days", minutes, also).await;
+    }
+    assert_eq!(plan(&app, &ana).await["used"], 0);
+
+    // Four that count, on four days, and the fifth is refused while the 30 days run.
+    for (n, ago) in ["4 days", "3 days", "2 days", "1 day"].into_iter().enumerate() {
+        let (status, session) = start(&app, &ana, &child).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        ran(&app, ago, 20, None).await;
+        assert_eq!(plan(&app, &ana).await["used"], n + 1);
+    }
+    let standing = plan(&app, &ana).await;
+    assert_eq!((standing["plan"].as_str(), standing["left"].as_i64()), (Some("trial"), Some(0)));
+    let (status, answer) = start(&app, &ana, &child).await;
+    assert_eq!(
+        (status, refused(&answer)),
+        (StatusCode::PAYMENT_REQUIRED, (Some("plan_limit"), Some("trial_used")))
+    );
+    let (_, family) = app.call(Method::GET, &page, Some(&team), None).await;
+    assert_eq!((&family["trial"]["used"], &family["trial"]["sessions"]), (&json!(4), &json!(4)));
+
+    // Once 30 days have passed since the acceptance, the trial is over, used or not.
+    sqlx::query("update families set beta_accepted_at = now() - interval '31 days'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(plan(&app, &ana).await["plan"], "none");
+    let (status, answer) = start(&app, &ana, &child).await;
+    assert_eq!((status, refused(&answer).1), (StatusCode::PAYMENT_REQUIRED, Some("trial_over")));
+}
+
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_family_accepted_with_a_free_grant_has_its_whole_trial_once_the_grant_ends(pool: PgPool) {
+    let mut app = app(pool);
+    set_access(&mut app, true, false);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let family = family_of(&app, &ana).await;
+
+    // The closed beta's own tier, at no cost: the team grants it, nobody buys it.
+    let beta = json!({ "name": "Beta cerrada", "price_cents": 0, "sessions_per_week": 3, "position": 0 });
+    assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/beta", Some(beta)).await.0, StatusCode::OK);
+    let grant = json!({ "days": 30, "tier_id": "beta" });
+    let (status, granted) =
+        app.admin(Method::POST, &format!("/v1/admin/families/{family}/grant"), Some(grant)).await;
+    assert_eq!(status, StatusCode::CREATED, "{granted}");
+    let standing = plan(&app, &ana).await;
+    assert_eq!(
+        (standing["plan"].as_str(), standing["waitlist"].as_bool(), standing["allowed"].as_i64()),
+        (Some("granted"), Some(false), Some(3))
+    );
+    assert_eq!(
+        standing["tier"],
+        json!({ "id": "beta", "name": "Beta cerrada", "price_cents": 0, "currency": "PEN",
+                "minutes_per_month": null, "sessions_per_week": 3 })
+    );
+    assert_eq!(standing["price"]["amount_cents"], 0);
+    // It is never on sale.
+    let (status, offer) = app.call(Method::GET, "/v1/me/billing", Some(&ana), None).await;
+    assert_eq!(status, StatusCode::OK, "{offer}");
+    let on_sale: Vec<&str> =
+        offer["tiers"].as_array().unwrap().iter().map(|tier| tier["id"].as_str().unwrap()).collect();
+    assert_eq!(on_sale, ["paid"]);
+
+    // A session on the grant is the grant's.
+    assert_eq!(start(&app, &ana, &child).await.0, StatusCode::CREATED);
+    ran(&app, "1 hour", 20, None).await;
+    assert_eq!(plan(&app, &ana).await["left"], 2);
+
+    // As the families let in when the beta began: accepted, granted 30 days a
+    // day later, and the grant over now. The trial is whole: the day before
+    // the grant is all it has used, and the session on the grant is not its.
+    for sql in [
+        "update families set beta_accepted_at = now() - interval '31 days'",
+        "update subscriptions set starts_at = now() - interval '30 days',
+                                  ends_at = now() - interval '1 minute'",
+    ] {
+        sqlx::query(sql).execute(&app.state.pool).await.unwrap();
+    }
+    let now = aule_platform::when::now();
+    let standing = plan(&app, &ana).await;
+    assert_eq!(
+        (standing["plan"].as_str(), standing["used"].as_i64(), standing["left"].as_i64()),
+        (Some("trial"), Some(0), Some(4))
+    );
+    let ends = aule_platform::when::parse(standing["ends_at"].as_str().unwrap()).unwrap();
+    let expected = now - time::Duration::minutes(1) + time::Duration::days(29);
+    assert!((ends - expected).abs() < time::Duration::seconds(30), "{ends} is not {expected}");
+
+    // A session now is the trial's.
+    assert_eq!(start(&app, &ana, &child).await.0, StatusCode::CREATED);
+    ran(&app, "10 seconds", 20, None).await;
+    assert_eq!(plan(&app, &ana).await["left"], 3);
 }

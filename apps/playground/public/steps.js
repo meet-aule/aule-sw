@@ -164,7 +164,8 @@ export function greeting(returning) {
   return returning ? "¡Qué bueno que estés de vuelta!" : "Te damos la bienvenida";
 }
 
-const DAY_MS = 86_400_000;
+// The trial's sessions, for a platform that does not say them (its plans::TRIAL_SESSIONS).
+const TRIAL_SESSIONS = 4;
 // With fewer minutes than this left of a plan's month, the platform starts no
 // session (its plans::MIN_SESSION_MINUTES).
 const MIN_SESSION_MINUTES = 5;
@@ -174,7 +175,9 @@ const MIN_SESSION_MINUTES = 5;
  * session can start. A granted plan has the same quota as a paid one. A plan's
  * tier may cap the sessions in 7 days, the minutes in 30, both or neither
  * (`allowed` and `minutes_allowed` null for no cap); a family the closed beta
- * has not let in yet waits.
+ * has not let in yet waits. The trial is so many sessions until a date (none
+ * before it starts), and a plan the team grants at no cost says so by its
+ * tier's name.
  */
 export function planLine(plan, lang = SOURCE, now = Date.now()) {
   if (!plan) return { text: "", open: true };
@@ -182,14 +185,24 @@ export function planLine(plan, lang = SOURCE, now = Date.now()) {
   if (plan.plan === "free") return { text: wordsIn(lang, "plan.free"), open: true };
   if (plan.plan === "waitlist") return { text: wordsIn(lang, "plan.waitlist"), open: false };
   const left = plan.left ?? 0;
-  if (plan.plan === "trial" && !plan.ends_at) return { text: wordsIn(lang, "plan.trial_new"), open: true };
-  if (plan.plan === "trial") {
-    const days = Math.max(1, Math.ceil((new Date(plan.ends_at) - now) / DAY_MS));
-    return { text: countIn(lang, left > 0 ? "plan.trial_open" : "plan.trial_used", days), open: left > 0 };
-  }
   const locale = localeOf(lang);
+  const dateOf = (at) => new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long" });
+  if (plan.plan === "trial") {
+    const values = { n: left, allowed: plan.allowed ?? TRIAL_SESSIONS };
+    if (!plan.ends_at) return { text: wordsIn(lang, "plan.trial_new", values), open: true };
+    if (left <= 0) return { text: wordsIn(lang, "plan.trial_used", values), open: false };
+    return { text: wordsIn(lang, "plan.trial_open", { ...values, date: dateOf(plan.ends_at) }), open: true };
+  }
+  if (plan.plan === "granted" && plan.tier?.price_cents === 0) {
+    const values = { name: plan.tier.name, n: left, allowed: plan.allowed };
+    if (plan.minutes_allowed != null && (plan.minutes_left ?? 0) < MIN_SESSION_MINUTES) {
+      return { text: wordsIn(lang, "plan.month_used", { date: dateOf(plan.ends_at), allowed: plan.minutes_allowed }), open: false };
+    }
+    if (plan.allowed == null) return { text: wordsIn(lang, "plan.free_tier", values), open: true };
+    return { text: wordsIn(lang, left > 0 ? "plan.free_tier_left" : "plan.free_tier_used", values), open: left > 0 };
+  }
   if (plan.plan === "paid" || plan.plan === "granted") {
-    const date = new Date(plan.ends_at).toLocaleDateString(locale, { day: "numeric", month: "long" });
+    const date = dateOf(plan.ends_at);
     const minutes = plan.minutes_allowed == null ? null : { left: plan.minutes_left ?? 0, values: { date, allowed: plan.minutes_allowed } };
     if (minutes && minutes.left < MIN_SESSION_MINUTES) return { text: wordsIn(lang, "plan.month_used", minutes.values), open: false };
     if (plan.allowed != null) {

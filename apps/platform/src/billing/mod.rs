@@ -777,12 +777,39 @@ pub(crate) fn from_the_store(state: &AppState, headers: &HeaderMap) -> ApiResult
         state.config.payments.as_ref().ok_or(ApiError::Unavailable("the store is not configured"))?;
     store_authorized(settings, headers)
 }
+/// What the store shows: the device's offer, and with it the plans a family
+/// can buy (`plans::buyable_tiers`: active, with a price, in the team's
+/// order; a tier the team only grants, at no cost, is not one), the trial
+/// and whether the beta is closed.
 pub async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let (settings, _) = configured(&state)?;
     store_authorized(settings, &headers)?;
-    Ok(Json(
-        json!({ "available": settings.device_price_cents.is_some(), "price_cents": settings.device_price_cents, "shipping_cents": settings.shipping_cents, "currency": CURRENCY, "delivery": settings.delivery, "included_months": 3, "coverage": ["Lima Metropolitana", "Callao"] }),
-    ))
+    let on_sale: Vec<Value> = plans::buyable_tiers(&state.db)
+        .await?
+        .iter()
+        .map(|tier| {
+            json!({
+                "id": tier.id,
+                "name": tier.name,
+                "price_cents": tier.price_cents,
+                "currency": tier.currency,
+                "sessions_per_week": tier.sessions_per_week,
+                "minutes_per_month": tier.minutes_per_month,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "available": settings.device_price_cents.is_some(),
+        "price_cents": settings.device_price_cents,
+        "shipping_cents": settings.shipping_cents,
+        "currency": CURRENCY,
+        "delivery": settings.delivery,
+        "included_months": 3,
+        "coverage": ["Lima Metropolitana", "Callao"],
+        "plans": on_sale,
+        "trial": { "sessions": plans::TRIAL_SESSIONS, "days": plans::TRIAL_DAYS },
+        "closed_beta": state.config.closed_beta,
+    })))
 }
 #[derive(Deserialize)]
 pub struct DeviceOrder {

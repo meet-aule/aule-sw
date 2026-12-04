@@ -778,13 +778,16 @@ test("a tile on A04 («No lo sé» among them) is an answer, and a platform that
   assert.equal(purposeAsked(), true);
 });
 
-test("a first run is what a02 confirmed, or a trial that has not started", () => {
+test("a first run is what a02 confirmed, or a trial with no session yet", () => {
   const state = { confirmed: false, getAccount: () => ({ plan: null }) };
   const { firstRun } = runInNewContext(`${exported(home, "firstRun")}\n({ firstRun })`, state);
   assert.equal(firstRun(), false);
   state.getAccount = () => ({ plan: { plan: "trial" } });
   assert.equal(firstRun(), true);
-  state.getAccount = () => ({ plan: { plan: "trial", ends_at: "2026-12-08T00:00:00Z" } });
+  // Under the closed beta the trial runs from the family's acceptance: a date, and no session yet.
+  state.getAccount = () => ({ plan: { plan: "trial", ends_at: "2027-01-03T00:00:00Z", used: 0 } });
+  assert.equal(firstRun(), true);
+  state.getAccount = () => ({ plan: { plan: "trial", ends_at: "2027-01-03T00:00:00Z", used: 1 } });
   assert.equal(firstRun(), false);
   state.confirmed = true;
   assert.equal(firstRun(), true);

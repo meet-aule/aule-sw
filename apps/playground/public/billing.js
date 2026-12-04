@@ -53,7 +53,12 @@ function draw() {
   const status = state.subscription?.status ?? "none";
   // The closed beta comes first: a family that waits pays nothing yet.
   message(state.waitlist ? "waitlist" : state.free_access ? "free" : !state.available ? "unavailable" : status);
-  $("billing-offer").hidden = state.waitlist || !state.available || state.free_access || state.included_until || ["authorized", "paused", "creating"].includes(status);
+  // Nothing is offered when nothing is on sale, nor to a family the team
+  // gives a plan at no cost (the closed beta's): it has nothing to buy.
+  const plan = getAccount().plan;
+  const freeGrant = plan?.plan === "granted" && plan.tier?.price_cents === 0;
+  const nothingOnSale = Array.isArray(state.tiers) && state.tiers.length === 0;
+  $("billing-offer").hidden = state.waitlist || !state.available || state.free_access || state.included_until || freeGrant || nothingOnSale || ["authorized", "paused", "creating"].includes(status);
   drawTiers();
   if (state.included_until && !state.free_access) message("included");
   $("billing-cancel").hidden = !state.available || !state.subscription || Boolean(state.subscription.cancelled_at);

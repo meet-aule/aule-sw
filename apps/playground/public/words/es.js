@@ -376,20 +376,23 @@ export default {
     team: "Equipo de Aule: sesiones sin límite.",
     // Says what free access is, not how many sessions: the service may set a ceiling a day.
     free: "Acceso gratuito: las sesiones no tienen costo.",
-    trial_new: "Tu prueba: 7 días gratis desde la primera sesión, una sesión al día, sin tarjeta.",
-    trial_open_one: "Prueba gratis: te queda {n} día, y hoy tienes tu sesión.",
-    trial_open_other: "Prueba gratis: te quedan {n} días, y hoy tienes tu sesión.",
-    trial_used_one: "Prueba gratis: te queda {n} día, y la sesión de hoy ya la usaste: vuelve mañana.",
-    trial_used_other: "Prueba gratis: te quedan {n} días, y la sesión de hoy ya la usaste: vuelve mañana.",
+    // The trial: four sessions within 30 days of its start (the platform's plans::TRIAL_*).
+    trial_new: "{allowed} sesiones gratis · sin tarjeta",
+    trial_open: "{n} de {allowed} sesiones gratis · vence el {date}",
+    trial_used: "Usaste tus {allowed} sesiones gratis",
+    // A plan the team grants at no cost, such as the closed beta's.
+    free_tier: "{name} · gratis",
+    free_tier_left: "{name} · gratis · {n} de {allowed} sesiones esta semana",
+    free_tier_used: "{name} · gratis · usaste las {allowed} sesiones de esta semana",
     left_one: "El plan Aule hasta el {date}: te queda {n} sesión de {allowed} en estos 7 días.",
     left_other: "El plan Aule hasta el {date}: te quedan {n} sesiones de {allowed} en estos 7 días.",
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
-    limit_trial_day_used: "Hoy ya usaste la sesión de tu prueba gratis. Vuelve mañana.",
+    limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Mi plan y mis pagos».",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
-    limit_trial_over: "Tu prueba gratis de 7 días terminó. Vuelve al inicio de la familia y abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
+    limit_trial_over: "Tu prueba venció. Mira «Mi plan y mis pagos».",
     // A plan whose tier caps the minutes in 30 days, or none at all.
     minutes_left_one: "El plan Aule hasta el {date}: te queda {n} minuto de {allowed} en estos 30 días.",
     minutes_left_other: "El plan Aule hasta el {date}: te quedan {n} minutos de {allowed} en estos 30 días.",
