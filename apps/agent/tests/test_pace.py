@@ -1,10 +1,13 @@
 import asyncio
 import json
+import logging
+import time
 
 import latency_harness as harness
 import pytest
 from fakes import Delays, TurnPlan, World, words_of
 
+from aule_agent import worker
 from aule_agent.pace import (
     BREAK_COOLDOWN_SECONDS,
     IDLE_ASK_SECONDS,
@@ -13,6 +16,7 @@ from aule_agent.pace import (
     Pace,
     PrimaryPace,
     says_tired,
+    session_minutes,
     warning,
 )
 from aule_agent.replies import BREAKS, REPLIES, RESTS
@@ -507,3 +511,140 @@ async def test_in_a_session_a_tired_student_is_offered_a_calm_break_and_others_a
     # The platform hears that the break was taken, either way.
     for world in (tired, other):
         assert world.metrics["breaks_taken"] == 1
+
+
+@pytest.mark.parametrize(
+    ("limit", "ceiling", "expected"),
+    [(7, 15, 7), (1, 15, 1), (20, 15, 15), (15, 15, 15), (120, 120, 120)],
+)
+def test_a_platform_session_lasts_its_own_limit_within_the_agents_ceiling(
+    limit, ceiling, expected, caplog
+):
+    metadata = json.dumps({"audience": "child", "limit_minutes": limit})
+    with caplog.at_level(logging.WARNING, logger="aule.agent.pace"):
+        assert session_minutes(metadata, ceiling) == expected
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ("metadata", "why"),
+    [
+        ("", "missing"),
+        ("bad", "missing"),
+        ("[]", "missing"),
+        (json.dumps({"audience": "child"}), "missing"),
+        (json.dumps({"limit_minutes": None}), "missing"),
+        # A platform from before every session had a limit sent only the primary one.
+        (
+            json.dumps({"primary_pace": {"planned_minutes": 20, "limit_minutes": 30}}),
+            "missing",
+        ),
+        (json.dumps({"limit_minutes": "7"}), "malformed"),
+        (json.dumps({"limit_minutes": 0}), "malformed"),
+        (json.dumps({"limit_minutes": -3}), "malformed"),
+        (json.dumps({"limit_minutes": 121}), "malformed"),
+        (json.dumps({"limit_minutes": True}), "malformed"),
+        (json.dumps({"limit_minutes": 7.0}), "malformed"),
+        (json.dumps({"limit_minutes": {"minutes": 7}}), "malformed"),
+    ],
+)
+def test_without_a_valid_limit_a_session_gets_the_ceiling_and_a_count_only_warning(
+    metadata, why, caplog
+):
+    with caplog.at_level(logging.WARNING, logger="aule.agent.pace"):
+        assert session_minutes(metadata, 15) == 15
+    (record,) = caplog.records
+    assert record.getMessage() == "the platform's session limit is not used"
+    assert (record.levelno, record.why, record.minutes) == (logging.WARNING, why, 15)
+
+
+# A minute of a session takes half a second of the test.
+SCALE = 120.0
+
+
+async def a_timed_session(monkeypatch, dispatch, env=None):
+    """A whole session through the worker (``latency_harness``) with ``dispatch``
+    added to its metadata, in which the child says nothing after the greeting.
+    Its pace runs ``SCALE`` times faster and records when it says each line, in
+    the session's minutes."""
+    lines: list[tuple[str, float]] = []
+    made: list[Pace] = []
+
+    class FastPace(Pace):
+        def __init__(self, *args, **kwargs):
+            super().__init__(
+                *args,
+                clock=lambda: time.monotonic() * SCALE,
+                sleep=lambda seconds: asyncio.sleep(seconds / SCALE),
+                **kwargs,
+            )
+            made.append(self)
+
+        async def _say(self, line, **kwargs):
+            lines.append((line, self.minutes()))
+            await super()._say(line, **kwargs)
+
+    monkeypatch.setattr(worker, "Pace", FastPace)
+    # Nobody talks here: silence must not close the session before its time does.
+    monkeypatch.setattr("aule_agent.pace.IDLE_ASK_SECONDS", 24 * 3600.0)
+    metadata = {**json.loads(harness.METADATA), **dispatch}
+    monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
+    with harness.offline(env):
+        world = World(seed=9, delays=Delays(scale=0.05))
+        await harness.run_session(
+            world,
+            [],
+            until=lambda: world.session is not None and world.session.shutdown_asked,
+        )
+    (pace_made,) = made
+    assert pace_made.closed_for_time and world.session.shutdown_asked
+    return world, lines
+
+
+@pytest.mark.parametrize(
+    ("dispatch", "warned_with", "ends_at"),
+    [
+        # A secondary-school pupil, or a child without a grade, with 3 minutes
+        # left of the family's month: the worker's ceiling here is 60.
+        ({"limit_minutes": 3}, "two_minutes_left", 3),
+        # A primary pupil: as before, the plan with its offer of extra time.
+        (
+            {"primary_pace": {"planned_minutes": 2, "limit_minutes": 3}, "limit_minutes": 3},
+            "primary_wrap_up",
+            2,
+        ),
+    ],
+    ids=["not primary", "primary"],
+)
+async def test_a_session_ends_at_the_platforms_limit_and_is_warned_before(
+    monkeypatch, caplog, dispatch, warned_with, ends_at
+):
+    assert harness.ENV["AULE_SESSION_MAX_MINUTES"] == "60"
+    with caplog.at_level(logging.WARNING, logger="aule.agent.pace"):
+        world, lines = await a_timed_session(monkeypatch, dispatch)
+
+    assert [line for line, _ in lines] == [warned_with, "goodbye"]
+    warned, ended = (at for _, at in lines)
+    assert 1.0 <= warned < ended
+    # Not before its time, and nowhere near the ceiling.
+    assert ends_at <= ended < ends_at + 3
+    assert spoken(warned_with) in heard(world)
+    assert not [r for r in caplog.records if "session limit" in r.getMessage()]
+
+
+@pytest.mark.parametrize(
+    ("dispatch", "why"),
+    [({"limit_minutes": None}, "missing"), ({"limit_minutes": "2"}, "malformed")],
+)
+async def test_a_session_without_a_valid_limit_ends_at_the_ceiling_and_says_why(
+    monkeypatch, caplog, dispatch, why
+):
+    with caplog.at_level(logging.WARNING, logger="aule.agent.pace"):
+        _, lines = await a_timed_session(
+            monkeypatch, dispatch, env={"AULE_SESSION_MAX_MINUTES": "3"}
+        )
+
+    assert [line for line, _ in lines] == ["two_minutes_left", "goodbye"]
+    assert 3 <= lines[-1][1] < 6
+    (record,) = [r for r in caplog.records if "session limit" in r.getMessage()]
+    assert (record.why, record.minutes) == (why, 3)

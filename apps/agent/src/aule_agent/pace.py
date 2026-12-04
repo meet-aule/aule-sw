@@ -75,6 +75,23 @@ class PrimaryPace:
         return None
 
 
+def session_minutes(metadata: str, ceiling: int) -> int:
+    """How long a session the platform opened may last: the limit it set for
+    that session (``limit_minutes`` in the dispatch), within the agent's own
+    ceiling. The platform may set a session shorter than usual, to what is left
+    of a family's minutes, and a session that ran on to the ceiling would use
+    minutes the family does not have. A dispatch without a whole number of
+    minutes in range gets the ceiling, and a warning with no word of it."""
+    limit = dispatched(metadata).get("limit_minutes")
+    if type(limit) is int and 1 <= limit <= MAX_SESSION_MINUTES:
+        return min(limit, ceiling)
+    logger.warning(
+        "the platform's session limit is not used",
+        extra={"why": "missing" if limit is None else "malformed", "minutes": ceiling},
+    )
+    return ceiling
+
+
 def requests_extension(text: str) -> bool:
     words = " ".join(re.findall(r"[^\W_]+", text.casefold()))
     return words in {
