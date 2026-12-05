@@ -4,7 +4,7 @@ set -euo pipefail
 # This public snapshot predates the move to aule-content. It supplies known
 # exercise IDs and answers to the software tests without private credentials.
 root=$(git rev-parse --show-toplevel)
-revision=acd940c7c4ab94495792ace75b21f747dc6d64dd
+revision=9de0168a2f6f4e72901109757078f5bac1929943
 if ! git -C "$root" cat-file -e "$revision^{commit}" 2>/dev/null; then
     git -C "$root" fetch --no-tags --depth=1 https://github.com/meet-aule/aule-sw.git "$revision"
 fi

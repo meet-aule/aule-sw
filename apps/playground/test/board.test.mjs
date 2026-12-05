@@ -46,6 +46,10 @@ function tab(language = "es", exerciseOptions = true) {
   return { board, rpc, read, apply, point, markup: () => markup, visible: v => { visible = v; }, canApply: v => { canApply = v; } };
 }
 
+test("the board advertises pictograms on its first read", async () => {
+  assert.equal((await tab().rpc({ read: true })).counterIcons, true);
+});
+
 test("the tutor sees whether this session can submit an exercise from the board", async () => {
   assert.equal((await tab("es", true).rpc({ read: true })).exerciseOptions, true);
   assert.equal((await tab("es", false).rpc({ read: true })).exerciseOptions, false);

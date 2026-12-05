@@ -54,6 +54,9 @@ in order, are:
    drawing, tutor mark and selected part. Diagram notes include validated
    geometry and tutor-authored labels previously moderated and confirmed in this room.
    A drawing step may group related objects before the next learner question.
+   In free practice, `show(kind=count_objects)` takes one icon and quantity.
+   After a capable screen confirms the picture, its localized title is also
+   the question that goes through the speech gate.
    Tapping a part makes no model request. Generic
    questions about the selected part get a short, gated explanation derived
    directly from the drawing. In unrestricted practice, fraction drawings include their exact
