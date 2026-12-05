@@ -91,10 +91,14 @@ def source_hash():
     files = sorted((ROOT / "apps/agent/src/aule_agent").glob("*.py"))
     files += [
         ROOT / "apps/platform/src/exercise.rs",
+        ROOT / "engine/crates/aule-core/src/texto.rs",
+        ROOT / "engine/crates/aule-core/src/fraccion.rs",
         HERE / "evaluate.py",
         HERE / "budget.py",
         HERE / "cases.py",
         HERE / "meaning.py",
+        HERE / "checker/Cargo.toml",
+        HERE / "checker/Cargo.lock",
         HERE / "checker/src/main.rs",
     ]
     hasher = hashlib.sha256()
