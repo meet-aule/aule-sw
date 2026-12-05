@@ -5,8 +5,12 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const root = new URL('../', import.meta.url);
+const root = process.env.AULE_CONTENT_DIR
+  ? pathToFileURL(resolve(process.env.AULE_CONTENT_DIR, 'catalogs') + sep)
+  : new URL('../../.test-content/catalogs/', import.meta.url);
 const files = readdirSync(root).filter((file) => file.endsWith('.json') && file !== 'package.json');
 
 // Same rule as is_slug in apps/platform/src/learning/mod.rs.

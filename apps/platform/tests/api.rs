@@ -252,6 +252,20 @@ struct App {
     mail: Arc<Outbox>,
 }
 
+fn test_bank() -> Arc<aule_core::banco::Banco> {
+    static BANK: std::sync::OnceLock<Arc<aule_core::banco::Banco>> = std::sync::OnceLock::new();
+    BANK.get_or_init(|| {
+        Arc::new(
+            contenido::cargar_validado(std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../.test-content/fractions"
+            )))
+            .expect("valid test package"),
+        )
+    })
+    .clone()
+}
+
 fn app(pool: PgPool) -> App {
     app_with(pool, None)
 }
@@ -274,6 +288,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
+        content_dir: None,
         supervisor: None,
         embeddings: None,
         // The names are read by PretendNames, set on the state below.
@@ -322,6 +337,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         claim_attempts: Arc::new(Mutex::new(HashMap::new())),
         code_clients: Default::default(),
         engines: Default::default(),
+        bank: Some(test_bank()),
         webauthn: Some(webauthn),
         passkey_ceremonies: Default::default(),
     };
@@ -7352,7 +7368,7 @@ fn said_in(response: &Value) -> String {
 /// never tells the answer; the test reads it from the bank's own key.
 fn solve(card: &Value, right: bool) -> (String, Option<String>) {
     use aule_core::banco::Ejercicio;
-    let bank = contenido::cargar_validado().unwrap();
+    let bank = test_bank();
     let statement = card["statement"].as_str().unwrap();
     let wrong = |answer: &str, options: &[String]| {
         options.iter().find(|option| option.as_str() != answer).cloned().unwrap_or_else(|| "97/98".into())
@@ -7846,8 +7862,8 @@ async fn an_engine_sessions_row_counts_its_break_and_all_the_student_sent(pool: 
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
-    let catalog =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../curriculum/math-primaria.json");
+    let catalog = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.test-content/catalogs/math-primaria.json");
     let catalog: Value = serde_json::from_str(&std::fs::read_to_string(catalog).unwrap()).unwrap();
     assert_eq!(app.admin(Method::PUT, "/v1/skills", Some(catalog)).await.0, StatusCode::OK);
     let (session, token) = engine_session(&app, &child, fractions("homework")).await;
@@ -8035,8 +8051,8 @@ async fn an_engine_session_leaves_the_level_and_its_evidence_and_the_next_one_st
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
-    let catalog =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../curriculum/math-primaria.json");
+    let catalog = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.test-content/catalogs/math-primaria.json");
     let catalog: Value = serde_json::from_str(&std::fs::read_to_string(catalog).unwrap()).unwrap();
     let (status, stored) = app.admin(Method::PUT, "/v1/skills", Some(catalog)).await;
     assert_eq!(status, StatusCode::OK, "{stored}");

@@ -21,7 +21,7 @@ mod visuals;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use aule_core::banco::{Banco, Ejercicio};
 use aule_core::conversacion::{self, Intencion};
@@ -52,7 +52,7 @@ use crate::families::{child_for, find_child};
 use crate::learning::CheckedItem;
 use crate::state::AppState;
 
-/// The subject, as families name it, of the bank compiled into the binary.
+/// The subject, as families name it, of the Fractions bank.
 const BANK_SUBJECT: &str = "matematica";
 /// The engine's texts exist in Spanish only.
 const BANK_LANGUAGE: &str = "es";
@@ -76,26 +76,12 @@ const SAY_AGAIN: &str = "No te entendí, ¿me repites tu respuesta?";
 /// The report greets the guardian by name; a family always has one.
 const GUARDIAN_FALLBACK: &str = "familia";
 
-/// The bank compiled into the binary, checked once. Nothing when it fails
-/// its own validation: then no session is run by the engine.
-fn bank() -> Option<Arc<Banco>> {
-    static BANK: OnceLock<Option<Arc<Banco>>> = OnceLock::new();
-    BANK.get_or_init(|| match contenido::cargar_validado() {
-        Ok(bank) => Some(Arc::new(bank)),
-        Err(problems) => {
-            tracing::error!(problems = problems.len(), "the engine's bank is not valid; the engine is off");
-            None
-        }
-    })
-    .clone()
-}
-
 /// What a photo of the homework is read against: the bank's topic and what
 /// each of its levels is about, in the bank's own words. The agent builds its
 /// question from this, so a bank for another topic, or with other levels,
 /// needs no change there. Nothing when the bank is not valid.
-pub fn homework_course() -> Option<Value> {
-    let bank = bank()?;
+pub fn homework_course(bank: Option<&Banco>) -> Option<Value> {
+    let bank = bank?;
     let levels: Vec<Value> =
         bank.niveles.iter().map(|level| json!({ "level": level.nivel, "about": level.titulo })).collect();
     Some(json!({ "topic": bank.tema, "levels": levels }))
@@ -175,8 +161,8 @@ fn requests_bank_topic(topic: &str, bank_topic: &str) -> bool {
 
 /// The objective as the engine can run it, or nothing when the bank does not
 /// cover it: today the bank is fractions in mathematics, in Spanish.
-pub fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<Date>)> {
-    let (objective, bank) = (objective?, bank()?);
+pub fn goal(bank: Option<&Banco>, objective: Option<&Value>, language: &str) -> Option<(Goal, Option<Date>)> {
+    let (objective, bank) = (objective?, bank?);
     if language != BANK_LANGUAGE {
         return None;
     }
@@ -246,8 +232,8 @@ pub struct StartAt {
 
 impl StartAt {
     /// What it stands for, when its topics and levels are the bank's.
-    pub fn kept(self) -> ApiResult<Kept> {
-        let bank = bank().ok_or(ApiError::Unavailable("the session engine is off"))?;
+    pub fn kept(self, bank: Option<&Banco>) -> ApiResult<Kept> {
+        let bank = bank.ok_or(ApiError::Unavailable("the session engine is off"))?;
         let highest = bank.niveles.iter().map(|level| level.nivel).max().unwrap_or(0);
         for (topic, level) in &self.levels {
             if *topic != bank.tema {
@@ -583,7 +569,7 @@ struct Working {
 }
 
 /// What an exercise of the bank practises, as a skill of the curriculum
-/// (`curriculum/math-primaria.json`). The engine has five levels of
+/// (`catalogs/math-primaria.json` in the content package). The engine has five levels of
 /// fractions, and a level mixes more than one skill, so the exercise's own
 /// arithmetic (the bank's checking expression) chooses within the level.
 const SKILLS: [(u8, Work, &str); 10] = [
@@ -1626,7 +1612,9 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
         .await?;
     let stored = session_row::Entity::find_by_id(session.id).one(&state.db).await?;
     let objective: Option<Value> = stored.as_ref().and_then(|row| row.objective.clone());
-    let Some((goal, due)) = goal(objective.as_ref(), &session.language) else { return Err(not_runnable) };
+    let Some((goal, due)) = goal(state.bank.as_deref(), objective.as_ref(), &session.language) else {
+        return Err(not_runnable);
+    };
     // The session's own day, so an engine rebuilt after midnight is the same one.
     let today =
         (session.created_at + Duration::minutes(i64::from(state.config.timezone_offset_minutes))).date();
@@ -1647,7 +1635,7 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
 
 /// The session's engine rebuilt from its stored inputs.
 async fn load(state: &AppState, session: &Session) -> ApiResult<Live> {
-    let bank = bank().ok_or(ApiError::Unavailable("the session engine's bank is not valid"))?;
+    let bank = state.bank.clone().ok_or(ApiError::Unavailable("the session engine is off"))?;
     let setup = setup(state, session).await?;
     let rows = session_engine_input::Entity::find()
         .filter(session_engine_input::Column::SessionId.eq(session.id))
@@ -1791,15 +1779,14 @@ async fn count_child_turn(
 
 /// The ids of the bank's screening questions. They are asked to find a level,
 /// with no right or wrong said: not exercises a session worked on.
-pub fn screening_questions() -> Vec<String> {
-    bank()
-        .map(|bank| {
-            bank.niveles
-                .iter()
-                .flat_map(|level| level.tamizaje.iter().map(|question| question.id.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
+pub fn screening_questions(bank: Option<&Banco>) -> Vec<String> {
+    bank.map(|bank| {
+        bank.niveles
+            .iter()
+            .flat_map(|level| level.tamizaje.iter().map(|question| question.id.clone()))
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 /// The engine's opening lines, for the tutor that just joined. `homework` is

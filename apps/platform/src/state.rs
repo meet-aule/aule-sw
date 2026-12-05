@@ -51,6 +51,8 @@ pub struct AppState {
     /// The engines of the sessions the session engine runs. Each can be
     /// rebuilt from the database, so losing this loses nothing.
     pub engines: crate::engine::Engines,
+    /// The validated, immutable exercise bank for this deployment.
+    pub bank: Option<Arc<aule_core::banco::Banco>>,
     /// The team console's relying party, for its passkeys. None only if the
     /// library refused the settings config.rs accepted (logged): passkeys
     /// then answer 503, and the emailed code still works.
@@ -147,6 +149,7 @@ impl AppState {
             claim_attempts: Arc::default(),
             code_clients: Arc::default(),
             engines: Arc::default(),
+            bank: None,
             webauthn,
             passkey_ceremonies: Arc::default(),
         }

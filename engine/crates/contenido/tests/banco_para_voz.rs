@@ -21,7 +21,15 @@ const NO_PARA_VOZ: [&str; 12] = [
 
 #[test]
 fn ningun_texto_del_banco_pide_escribir_ni_apretar() {
-    let carpeta = concat!(env!("CARGO_MANIFEST_DIR"), "/data");
+    let carpeta = std::env::var_os("AULE_CONTENT_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../.test-content"
+            ))
+        })
+        .join("fractions");
     let mut marcados = Vec::new();
     for entrada in fs::read_dir(carpeta).expect("la carpeta del banco") {
         let ruta = entrada.expect("un archivo").path();

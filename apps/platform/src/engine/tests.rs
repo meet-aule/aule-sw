@@ -6,6 +6,26 @@ use super::visuals::tests::{assert_follows, contract};
 use super::*;
 use aule_core::motor::{NO_TENGO_TAREA, SEGUIMOS};
 
+fn bank() -> Option<Arc<Banco>> {
+    static BANK: std::sync::OnceLock<Arc<Banco>> = std::sync::OnceLock::new();
+    Some(
+        BANK.get_or_init(|| {
+            Arc::new(
+                contenido::cargar_validado(std::path::Path::new(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../.test-content/fractions"
+                )))
+                .expect("valid test package"),
+            )
+        })
+        .clone(),
+    )
+}
+
+fn goal(objective: Option<&Value>, language: &str) -> Option<(Goal, Option<Date>)> {
+    super::goal(bank().as_deref(), objective, language)
+}
+
 fn setup(goal: Goal) -> Setup {
     Setup {
         student: "Mateo".into(),
@@ -449,7 +469,7 @@ fn the_course_a_homework_photo_is_read_against_is_the_banks_own() {
     // at most nine levels numbered from 1 with no gap, each with at most 160
     // characters on one line (`apps/agent`, `homework.course_from`).
     let bank = bank().unwrap();
-    let course = homework_course().unwrap();
+    let course = homework_course(Some(bank.as_ref())).unwrap();
     assert_eq!(course["topic"], bank.tema.as_str());
     assert!((1..=60).contains(&bank.tema.chars().count()));
     let levels = course["levels"].as_array().unwrap();
@@ -1319,7 +1339,7 @@ fn over_a_whole_session_a_marked_turn_is_an_answer_the_engine_found_right_and_sa
 
 #[test]
 fn every_exercise_of_the_bank_practises_a_skill_of_the_curriculum() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../curriculum/math-primaria.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.test-content/catalogs/math-primaria.json");
     let catalog: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let known: Vec<&str> =
         catalog["skills"].as_array().unwrap().iter().map(|skill| skill["id"].as_str().unwrap()).collect();

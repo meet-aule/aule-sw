@@ -208,7 +208,7 @@ pub async fn create_session(
     if body.engine_start.is_some() && body.audience != "operator" {
         return Err(ApiError::bad_request("engine_start is for an operator's session"));
     }
-    let start_at = body.engine_start.map(engine::StartAt::kept).transpose()?;
+    let start_at = body.engine_start.map(|start| start.kept(state.bank.as_deref())).transpose()?;
     // A family's sessions are what its plan allows; the team's are not counted.
     if let (Caller::Guardian { .. }, Some(child)) = (&caller, &child) {
         crate::plans::admit(&state, child.family_id).await?;
@@ -292,7 +292,9 @@ pub async fn open_session(
         None => (false, false),
     };
     // Asked for, and able to: a child, and an objective the engine's bank covers.
-    let runs_engine = engine && child.is_some() && engine::goal(objective.as_ref(), &language).is_some();
+    let runs_engine = engine
+        && child.is_some()
+        && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some();
     // The minute of the day where the family lives, for the engine's night (PAU-07).
     let local = crate::when::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());
@@ -818,7 +820,7 @@ pub async fn agent_start(
         start["script"] = engine::open(&state, &session, homework).await?;
         // An agent that reads photos of the homework is told against what.
         if homework > 0
-            && let Some(course) = engine::homework_course()
+            && let Some(course) = engine::homework_course(state.bank.as_deref())
         {
             start["homework"] = course;
         }

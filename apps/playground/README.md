@@ -62,8 +62,11 @@ The page works in **Safari and iOS/iPadOS 15 and later, Chrome and Edge 100 and 
 The public activity library at `<base path>/resources` includes original, bilingual
 fifth-grade fraction exercises with lesson plans, observation rubrics and exit
 questions. Families and teachers can print or download an editable Markdown
-guide under Apache-2.0 without an account or model credentials. To adapt the
-activities in a self-hosted installation, edit `public/teaching-resources.js`.
+guide under Apache-2.0 without an account or model credentials. The activities
+are published from `public/teaching-resources.json` inside the installed content
+package. Set `AULE_CONTENT_DIR` for native runs or `AULE_CONTENT_PACKAGE` in the
+shell that runs Compose. For software tests, run
+`bash scripts/prepare-test-content.sh --guides` from the repository root.
 Choosing to practise with the tutor takes a family through the usual sign-in,
 student selection and session checks. The session planner receives the topic
 and the exercise in the student's language. The worked example and answer key

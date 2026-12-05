@@ -1,51 +1,73 @@
 //! `aule-platform serve` runs the API, `worker` runs the jobs, `migrate`
 //! only brings the database up to date, and `import-skills <file>` loads a
-//! skill catalog such as `curriculum/math-primaria.json`. `serve` and `worker`
-//! also migrate first, so one of them is enough to start from an empty database,
-//! and `serve` loads the catalogs the image carries, so a new or restored
-//! server has the same skills as the repository. `version` (or `--version`)
-//! prints which build this is and needs nothing else.
+//! skill catalog. `check-content <directory>` checks an external content
+//! package without a database. `serve` imports the installed package's skills
+//! and both `serve` and `worker` migrate and load the package's exercise bank.
+//! `version` (or `--version`) prints which build this is.
 
 use aule_platform::config::{self, Config};
 use aule_platform::state::AppState;
-use aule_platform::{http, jobs, learning};
+use aule_platform::{families, http, jobs, learning};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
 
 #[derive(serde::Deserialize)]
 struct SkillFile {
     skills: Vec<learning::Skill>,
 }
 
-/// Where the image puts `curriculum/*.json`. Absent outside the image (a
-/// local run), and then nothing is loaded.
-const CURRICULUM_DIR: &str = "/usr/share/aule/curriculum";
+#[derive(serde::Deserialize)]
+struct ContentManifest {
+    format: u32,
+    version: String,
+}
 
-/// Loads every catalog in `CURRICULUM_DIR`: new skills are added and changed
-/// ones updated; none is removed. A catalog that cannot be read is reported
-/// and skipped, so a bad file never keeps the API from starting.
-async fn load_curriculum(db: &sea_orm::DatabaseConnection) {
-    let Ok(entries) = std::fs::read_dir(CURRICULUM_DIR) else { return };
-    let mut paths: Vec<_> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        // The folder's package.json is the test runner's, not a catalog.
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .filter(|path| path.file_name().is_some_and(|name| name != "package.json"))
-        .collect();
-    paths.sort();
-    for path in paths {
-        let file = path.display().to_string();
-        let catalog = std::fs::read_to_string(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|text| serde_json::from_str::<SkillFile>(&text).map_err(|error| error.to_string()));
-        match catalog {
-            Ok(catalog) => match learning::upsert_skills(db, &catalog.skills).await {
-                Ok(stored) => tracing::info!(file, stored, "skill catalog loaded"),
-                Err(error) => tracing::error!(file, %error, "skill catalog not stored"),
-            },
-            Err(error) => tracing::error!(file, %error, "skill catalog not read"),
+struct ContentPackage {
+    manifest: ContentManifest,
+    bank: aule_core::banco::Banco,
+    skills: Vec<learning::Skill>,
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn load_content(directory: &Path) -> Result<ContentPackage, String> {
+    let manifest: ContentManifest = read_json(&directory.join("manifest.json"))?;
+    if manifest.format != 1 || !learning::is_slug(&manifest.version) {
+        return Err("expected content manifest format 1 and a version".into());
+    }
+    let bank =
+        contenido::cargar_validado(&directory.join("fractions")).map_err(|errors| errors.join("\n"))?;
+    let catalogs = directory.join("catalogs");
+    let entries = std::fs::read_dir(&catalogs).map_err(|error| format!("{}: {error}", catalogs.display()))?;
+    let mut skills = Vec::new();
+    for entry in entries {
+        let file = entry.map_err(|error| error.to_string())?.path();
+        if file.extension().is_some_and(|extension| extension == "json") {
+            skills.extend(read_json::<SkillFile>(&file)?.skills);
         }
     }
+    learning::validate_skill_ids(&skills)?;
+    let ids: HashSet<&str> = skills.iter().map(|skill| skill.id.as_str()).collect();
+    if ids.is_empty() || ids.len() != skills.len() {
+        return Err("expected a nonempty catalog with unique skill IDs".into());
+    }
+    let subjects: HashSet<&str> = families::SUBJECTS.into_iter().map(families::catalog_subject).collect();
+    for skill in &skills {
+        if !subjects.contains(skill.subject.as_str()) {
+            return Err(format!("skill {} names an unavailable subject {}", skill.id, skill.subject));
+        }
+        for id in &skill.prerequisites {
+            if !ids.contains(id.as_str()) {
+                return Err(format!("skill {} has an unknown prerequisite {id}", skill.id));
+            }
+        }
+    }
+    Ok(ContentPackage { manifest, bank, skills })
 }
 
 #[tokio::main]
@@ -59,14 +81,30 @@ async fn main() {
         println!("{}", aule_platform::version_line(&config::commit(&std::env::vars().collect())));
         return;
     }
+    if command == "check-content" {
+        let path = std::env::args().nth(2).unwrap_or_else(|| fail("check-content", "a directory is needed"));
+        let content = load_content(Path::new(&path)).unwrap_or_else(|error| fail("content package", error));
+        println!("Content {} is valid ({} skills)", content.manifest.version, content.skills.len());
+        return;
+    }
     if !["serve", "worker", "migrate", "import-skills"].contains(&command.as_str()) {
-        eprintln!("usage: aule-platform [serve|worker|migrate|import-skills <file>|version]");
+        eprintln!(
+            "usage: aule-platform [serve|worker|migrate|import-skills <file>|check-content <directory>|version]"
+        );
         std::process::exit(2);
     }
     let config = Config::from_env().unwrap_or_else(|error| {
         eprintln!("aule-platform: {error}");
         std::process::exit(1);
     });
+    let content = if matches!(command.as_str(), "serve" | "worker") {
+        config
+            .content_dir
+            .as_deref()
+            .map(|path| load_content(path).unwrap_or_else(|error| fail("content package", error)))
+    } else {
+        None
+    };
     // The platform's queries are short: compiling one with JIT costs more than
     // it saves, and a parallel plan only adds workers to wait for.
     let options = config
@@ -81,7 +119,16 @@ async fn main() {
         .unwrap_or_else(|error| fail("the database could not be reached", error));
     aule_platform::migrate(&pool).await.unwrap_or_else(|error| fail("migrations failed", error));
 
-    let state = AppState::new(pool, config);
+    let mut state = AppState::new(pool, config);
+    if let Some(content) = content {
+        if command == "serve" {
+            learning::upsert_skills(&state.db, &content.skills)
+                .await
+                .unwrap_or_else(|error| fail("content skills could not be stored", error));
+        }
+        tracing::info!(version = %content.manifest.version, skills = content.skills.len(), "content package loaded");
+        state.bank = Some(Arc::new(content.bank));
+    }
     match command.as_str() {
         "migrate" => {}
         "import-skills" => {
@@ -103,7 +150,6 @@ async fn main() {
             }
         }
         _ => {
-            load_curriculum(&state.db).await;
             let addr = state.config.addr;
             let listener = tokio::net::TcpListener::bind(addr)
                 .await

@@ -67,6 +67,7 @@ import {
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
 import { matchesPractice } from "../public/practice-intent.js";
+import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { appApi, LIMITS, type Limits } from "./passthrough.ts";
 
@@ -299,7 +300,15 @@ export function createPlayground(
     /<!-- (free|paid)-access -->([\s\S]*?)<!-- \/access -->/g,
     (_, mode: string, content: string) => mode === access ? content : "",
   );
-  const assets = keptUntilEdited(publicDir, () => loadAssets(STATIC, OWN_SCRIPTS, renderPage));
+  const teachingContent = readTeachingContent(settings.contentDir);
+  const sources: Record<string, AssetSource> = {
+    ...STATIC,
+    "/teaching-content.js": {
+      body: Buffer.from("export default " + JSON.stringify(teachingContent) + ";\n"),
+      type: "text/javascript; charset=utf-8",
+    },
+  };
+  const assets = keptUntilEdited(publicDir, () => loadAssets(sources, OWN_SCRIPTS, renderPage));
   const assetFor = async (path: string) => (await assets.get()).get(path);
   const limiter = new GuessLimiter();
   const clientName = clientNamer(settings);
@@ -599,7 +608,7 @@ export function createPlayground(
     const objective = objectiveFrom(body.objective);
     if (objective === null) return json(response, 400, { error: "bad_request" });
     const practicing = body.practice !== undefined;
-    if (practicing && (body.language !== language || !matchesPractice(body.practice, language, objective))) {
+    if (practicing && (body.language !== language || !matchesPractice(teachingContent, body.practice, language, objective))) {
       return json(response, 400, { error: "bad_request" });
     }
     try {
