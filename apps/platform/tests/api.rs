@@ -1597,9 +1597,16 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     assert_eq!(pose("100").await.0, StatusCode::BAD_REQUEST);
     assert_eq!(pose("0,75").await.0, StatusCode::BAD_REQUEST);
     assert_eq!(pose("3 cm + 4 cm = ?").await.0, StatusCode::CREATED);
-    // The tutor gives the answer away before the student has it.
-    let slip = json!({ "turns": [{ "seq": 2, "role": "tutor", "content": "Mira, la respuesta es 7 cm." }] });
-    app.call(Method::POST, "/v1/agent/session/turns", agent, Some(slip)).await;
+    // A bad turn after the tutor's answer rejects the batch. A corrected retry must still count the help.
+    let slip = json!({ "seq": 2, "role": "tutor", "content": "Mira, la respuesta es 7 cm." });
+    let invalid = json!({ "seq": -1, "role": "child", "content": "Hola." });
+    let report = |turns: Value| {
+        app.call(Method::POST, "/v1/agent/session/turns", agent, Some(json!({ "turns": turns })))
+    };
+    assert_eq!(report(json!([slip, invalid])).await.0, StatusCode::BAD_REQUEST);
+    let stored_after_rejection = app.count("select count(*) from session_turns where seq = 2").await;
+    assert_eq!(report(json!([slip])).await.0, StatusCode::OK);
+    assert_eq!(report(json!([slip])).await.0, StatusCode::OK);
     let (status, _) =
         app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "siete" }))).await;
     assert_eq!(status, StatusCode::OK);
@@ -1638,6 +1645,7 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     assert_eq!(day["exercises"]["not_checkable"], 1);
     assert_eq!(day["exercises"]["correct"], 2);
     assert_eq!(day["exercises"]["answer_given_away"], 1);
+    assert_eq!(stored_after_rejection, 0);
     assert_eq!(day["agent"], json!({ "first_word_ms": 2600.0 }));
     // A session that reported no model usage has no cost to add up yet.
     assert_eq!(day["cost_usd"], Value::Null);

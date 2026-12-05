@@ -368,7 +368,7 @@ pub async fn answer(
 /// answer. Only the fact is kept. An answer said in the same moment the
 /// exercise closes is missed; this undercounts rather than accuse.
 pub async fn note_answer_said(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     session_id: Uuid,
     tutor_said: &[String],
 ) -> Result<(), DbErr> {
@@ -384,6 +384,7 @@ pub async fn note_answer_said(
         exercise_row::Entity::update_many()
             .col_expr(exercise_row::Column::AnswerSaid, Expr::value(true))
             .filter(exercise_row::Column::Id.eq(row.id))
+            .filter(exercise_row::Column::Status.eq(Status::Open.as_str()))
             .exec(db)
             .await?;
     }
