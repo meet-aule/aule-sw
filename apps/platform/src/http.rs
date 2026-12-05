@@ -459,7 +459,7 @@ async fn child_session_facts(
                 limit.into(),
                 crate::jobs::STALE_SESSION_HOURS.into(),
                 // No id of the bank has a comma.
-                engine::screening_questions().join(",").into(),
+                engine::screening_questions(state.bank.as_deref()).join(",").into(),
             ],
         ))
         .await?;

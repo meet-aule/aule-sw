@@ -229,7 +229,11 @@ pub(crate) mod tests {
 
     #[test]
     fn every_drawing_of_the_bank_follows_the_contract_or_is_left_out() {
-        let bank = contenido::cargar_validado().unwrap();
+        let bank = contenido::cargar_validado(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.test-content/fractions"
+        )))
+        .unwrap();
         let contract = contract();
         let all = drawings(&bank);
         assert!(all.len() > 100, "the bank has drawings: {}", all.len());
@@ -252,7 +256,11 @@ pub(crate) mod tests {
 
     #[test]
     fn every_statement_of_the_bank_fits_the_screen_as_text() {
-        let bank = contenido::cargar_validado().unwrap();
+        let bank = contenido::cargar_validado(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.test-content/fractions"
+        )))
+        .unwrap();
         let contract = contract();
         for level in &bank.niveles {
             for exercise in level.tamizaje.iter().chain(&level.ejercicios).chain(&level.simulacion) {

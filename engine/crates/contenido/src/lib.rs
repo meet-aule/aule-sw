@@ -1,6 +1,4 @@
-//! Banco de contenido de Fracciones (Matemáticas, 5to de primaria, Perú).
-//! Los datos están en `data/*.toml`, embebidos en el binario y validados al
-//! arrancar y por tests. Todo el contenido es [PROPUESTA] (ver docs/PENDIENTES.md).
+//! Lee y valida el banco TOML de Fracciones de un paquete de aule-content.
 
 pub mod graficos;
 
@@ -13,15 +11,7 @@ use aule_core::fraccion::{Fraccion, FraccionEscrita};
 use aule_core::texto::normalizar;
 use serde::Deserialize;
 use std::collections::{BTreeSet, HashSet};
-
-const NIVELES: [&str; 5] = [
-    include_str!("../data/nivel1.toml"),
-    include_str!("../data/nivel2.toml"),
-    include_str!("../data/nivel3.toml"),
-    include_str!("../data/nivel4.toml"),
-    include_str!("../data/nivel5.toml"),
-];
-const EXTRAS: &str = include_str!("../data/extras.toml");
+use std::path::Path;
 
 pub const INTERESES_OBLIGATORIOS: [&str; 5] =
     ["futbol", "videojuegos", "dinosaurios", "cocina", "musica"];
@@ -36,12 +26,17 @@ struct Extras {
     intereses: Vec<Interes>,
 }
 
-/// Carga el banco embebido. Error si no parsea; la validación es aparte.
-pub fn cargar() -> Result<Banco, String> {
+/// Lee el banco del directorio del curso. La validación es aparte.
+fn cargar(directorio: &Path) -> Result<Banco, String> {
+    fn leer<T: serde::de::DeserializeOwned>(directorio: &Path, archivo: &str) -> Result<T, String> {
+        let ruta = directorio.join(archivo);
+        let texto = std::fs::read_to_string(&ruta)
+            .map_err(|error| format!("{}: {error}", ruta.display()))?;
+        toml::from_str(&texto).map_err(|error| format!("{}: {error}", ruta.display()))
+    }
     let mut niveles = vec![];
-    for (i, t) in NIVELES.iter().enumerate() {
-        let mut n: NivelContenido =
-            toml::from_str(t).map_err(|e| format!("nivel{}.toml: {e}", i + 1))?;
+    for i in 1..=5 {
+        let mut n: NivelContenido = leer(directorio, &format!("nivel{i}.toml"))?;
         let nv = n.nivel;
         for e in n
             .tamizaje
@@ -58,7 +53,7 @@ pub fn cargar() -> Result<Banco, String> {
         }
         niveles.push(n);
     }
-    let x: Extras = toml::from_str(EXTRAS).map_err(|e| format!("extras.toml: {e}"))?;
+    let x: Extras = leer(directorio, "extras.toml")?;
     Ok(Banco {
         curso: x.curso,
         tema: x.tema,
@@ -71,8 +66,8 @@ pub fn cargar() -> Result<Banco, String> {
 }
 
 /// Carga y valida; si hay errores los devuelve todos.
-pub fn cargar_validado() -> Result<Banco, Vec<String>> {
-    let b = cargar().map_err(|e| vec![e])?;
+pub fn cargar_validado(directorio: &Path) -> Result<Banco, Vec<String>> {
+    let b = cargar(directorio).map_err(|e| vec![e])?;
     let errores = validar(&b);
     if errores.is_empty() {
         Ok(b)
@@ -471,14 +466,22 @@ mod tests {
 
     #[test]
     fn el_banco_carga_y_es_valido() {
-        let b = cargar().expect("parsea");
+        let b = cargar(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../.test-content/fractions"
+        )))
+        .expect("parsea");
         let e = validar(&b);
         assert!(e.is_empty(), "errores de contenido:\n{}", e.join("\n"));
     }
 
     #[test]
     fn ningun_similar_es_igual_a_su_ejercicio() {
-        let b = cargar().unwrap();
+        let b = cargar(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../.test-content/fractions"
+        )))
+        .unwrap();
         for n in &b.niveles {
             for e in &n.ejercicios {
                 let s = e.similar.as_ref().unwrap();
@@ -494,7 +497,11 @@ mod tests {
 
     #[test]
     fn cada_nivel_tiene_los_5_angulos() {
-        let b = cargar().unwrap();
+        let b = cargar(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../.test-content/fractions"
+        )))
+        .unwrap();
         for n in &b.niveles {
             for a in Angulo::TODOS {
                 assert!(

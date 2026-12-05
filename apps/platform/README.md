@@ -6,11 +6,21 @@ What Aule knows and decides outside the conversation: children and what their gu
 aule-platform serve     # the API
 aule-platform worker    # session reviews, retention, housekeeping
 aule-platform migrate   # only bring the database up to date
-aule-platform import-skills curriculum/math-primaria.json
+aule-platform import-skills "$AULE_CONTENT_DIR/catalogs/math-primaria.json"
+aule-platform check-content "$AULE_CONTENT_DIR"  # offline check of a content package
 aule-platform version   # which build this is (also --version); needs no settings
 ```
 
 `serve` and `worker` migrate on start, so either is enough for an empty database. [ARCHITECTURE.md](../../ARCHITECTURE.md) explains how the pieces think together.
+
+Set `AULE_CONTENT_DIR` for a native run or `AULE_CONTENT_PACKAGE` in the shell
+that runs Compose. The directory is `packages/pe-mathematics` from an approved
+revision of [aule-content](https://github.com/meet-aule/aule-content). Both
+processes load the validated Fractions bank once on startup, and the API
+imports the skill catalogs in one transaction. An invalid configured package
+stops startup before reaching the database. With the setting omitted the
+conversational tutor runs without the bank and the API can still read skills
+already stored in the database. [Server content releases](../../infra/server/README.md#content-releases)
 
 Design notes, measurements and history that are not needed to build, run, test or configure this are in [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md).
 

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use webauthn_rs::prelude::Url;
 
@@ -31,6 +32,8 @@ pub struct Config {
     /// most: 0 nothing, 1 the photo sets the homework's level. The agent says
     /// what it can do when it starts the session, and gets the lesser.
     pub engine_homework: u8,
+    /// The installed, read-only curriculum and exercise package.
+    pub content_dir: Option<PathBuf>,
     pub supervisor: Option<Supervisor>,
     pub embeddings: Option<Embeddings>,
     /// The agent's moderation key (`OPENAI_API_KEY`): with it, a child's name
@@ -613,6 +616,10 @@ impl Config {
             break_every_minutes,
             transcript_hours,
             engine_homework,
+            content_dir: env
+                .get("AULE_CONTENT_DIR")
+                .filter(|path| !path.trim().is_empty())
+                .map(PathBuf::from),
             supervisor,
             embeddings,
             moderation_key: get("OPENAI_API_KEY").map(str::to_string),

@@ -119,6 +119,9 @@ test("the page's own modules import each other without a cycle, and only i18n.js
       return [name, imports.map(([, path]) => posix.join(posix.dirname(name), path))];
     }),
   );
+  // The server's fingerprinted teaching module exports only the package data.
+  // The HTTP asset test checks that the module is served with the page.
+  graph["teaching-content.js"] = [];
   // The page's words: one file a language, which i18n.js alone reads; whoever says a word asks it.
   assert.deepEqual(graph["words/es.js"], []);
   assert.deepEqual(graph["words/en.js"], []);

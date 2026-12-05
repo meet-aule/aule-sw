@@ -19,11 +19,22 @@ const NO_PARA_VOZ: [&str; 12] = [
     "http",
 ];
 
+fn directorio_del_banco() -> std::path::PathBuf {
+    std::env::var_os("AULE_CONTENT_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../.test-content"
+            ))
+        })
+        .join("fractions")
+}
+
 #[test]
 fn ningun_texto_del_banco_pide_escribir_ni_apretar() {
-    let carpeta = concat!(env!("CARGO_MANIFEST_DIR"), "/data");
     let mut marcados = Vec::new();
-    for entrada in fs::read_dir(carpeta).expect("la carpeta del banco") {
+    for entrada in fs::read_dir(directorio_del_banco()).expect("la carpeta del banco") {
         let ruta = entrada.expect("un archivo").path();
         if ruta.extension().is_none_or(|ext| ext != "toml") {
             continue;
@@ -50,7 +61,7 @@ fn ningun_texto_del_banco_pide_escribir_ni_apretar() {
 fn las_pistas_compartidas_conservan_el_contexto_del_problema() {
     use aule_core::banco::Grafico;
 
-    let banco = contenido::cargar_validado().unwrap();
+    let banco = contenido::cargar_validado(&directorio_del_banco()).unwrap();
     // Each of these variants changes the objects being counted. The same
     // spoken hints and picture serve all variants of a given exercise.
     for (id, ajenas) in [

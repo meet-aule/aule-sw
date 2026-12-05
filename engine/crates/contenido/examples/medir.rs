@@ -8,8 +8,9 @@
 //! hablan de WhatsApp o de una fecha inventada) o se repiten.
 //!
 //! ```bash
-//! cd engine && cargo run --release -p contenido --example medir
-//! cargo run --release -p contenido --example medir -- --lineas   # y las líneas marcadas
+//! cd engine
+//! cargo run --release -p contenido --example medir -- "$AULE_CONTENT_DIR/fractions"
+//! cargo run --release -p contenido --example medir -- "$AULE_CONTENT_DIR/fractions" --lineas
 //! ```
 
 use aule_core::config::Config;
@@ -128,7 +129,11 @@ fn palabras(t: &str) -> usize {
 }
 
 fn sesion(conducta: Conducta, con_fecha: bool) -> Medida {
-    let banco = Arc::new(contenido::cargar_validado().expect("banco válido"));
+    let curso = std::env::args_os()
+        .nth(1)
+        .expect("indica el directorio fractions del paquete");
+    let banco =
+        Arc::new(contenido::cargar_validado(std::path::Path::new(&curso)).expect("banco válido"));
     let reloj = RelojManual::new();
     let perfil = Perfil::nuevo("Liam", "fútbol", "Ana", hoy());
     let tarea = banco.tareas.first().map(|t| t.id.clone());

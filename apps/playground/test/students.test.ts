@@ -6,9 +6,11 @@ import { after, before, beforeEach, test } from "node:test";
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
 import { objectiveFrom, profileFrom } from "../src/students.ts";
+import { readTeachingContent } from "../src/teaching-content.ts";
 import { COMPLETE } from "./fixtures.ts";
 import { teachingResource } from "../public/teaching-resources.js";
 
+const teachingContent = readTeachingContent(COMPLETE.AULE_CONTENT_DIR);
 const TOKEN = "cd".repeat(32);
 const LIAM = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const SOFIA = "02a1f5f4-ede7-7028-a524-9d8e2f36b92c";
@@ -579,8 +581,8 @@ test("a page set to the engine asks for it on an ordinary family session", async
 });
 
 test("the BFF uses the child's selected guided activity only for the authorized, unedited question", async () => {
-  const spanish = teachingResource("add-fractions", "es")!.practiceTopic;
-  const english = teachingResource("add-fractions", "en")!.practiceTopic;
+  const spanish = teachingResource(teachingContent, "add-fractions", "es")!.practiceTopic;
+  const english = teachingResource(teachingContent, "add-fractions", "en")!.practiceTopic;
   const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
   const server = createPlayground(readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin", PLAYGROUND_ENGINE: "1" }));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

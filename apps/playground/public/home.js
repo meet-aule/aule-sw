@@ -13,6 +13,7 @@ import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow
 import { languageOf, words } from "./first-steps.js";
 import { homeWords, sessionLine } from "./summaries.js";
 import { openSummaries } from "./reviews.js";
+import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
 import { language, onLanguage, t } from "./i18n.js";
 
@@ -24,7 +25,7 @@ let kind;
 let request = null;
 // Whose details the details screen holds, so coming back to it keeps them.
 let detailsOf = "";
-const takePractice = linkedPractice(window);
+const takePractice = linkedPractice(window, teachingContent);
 let offeredSheet = null;
 let usingSheet = false;
 let hadAccount = false;
@@ -494,7 +495,7 @@ $("details-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const objective = objectiveFor(kind, { subject: $("subject").value, topic: $("topic").value, due: $("due").value });
   request = asked(objective);
-  if (usingSheet && matchesPractice(offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
+  if (usingSheet && matchesPractice(teachingContent, offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
   go("a05");
 });
 

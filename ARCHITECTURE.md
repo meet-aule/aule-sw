@@ -42,7 +42,7 @@ Trace a learner's answer across the system to decide where a change belongs.
 
 | Responsibility | Owner | Boundary |
 | --- | --- | --- |
-| Curriculum and authored content | `curriculum/` and `engine/crates/contenido/` | Describe skills, prerequisites, tasks and hints. A new lesson that uses an existing interaction can reuse the same session flow and screen. |
+| Curriculum and authored content | [aule-content](https://github.com/meet-aule/aule-content) | Supplies the skill catalogs and exercises as a versioned package. `curriculum/` and `engine/crates/contenido/` here define and validate their formats. |
 | Teaching and assessment rules | `engine/crates/aule-core/` for authored sessions, `apps/platform/src/practice/` for tutor-generated practice | Given the exercise, earlier attempts and the current answer, decide what happens next. Test these decisions with ordinary values, without a room, database or language model. |
 | Session coordination and evidence | `apps/platform/` | Authenticate the actor, load session state, call the appropriate rules and persist the outcome. A checked answer, a teacher's correction and a supervisor's inference have different meanings for the learner model. |
 | Conversation | `apps/agent/` | Interpret the learner's turn, run the safety checks and explain the next step. A change of voice or provider should leave the grading criteria intact. |
@@ -147,4 +147,4 @@ Not validated:
 - Automated sign-in and notice tests use a stand-in mail service. Each deployment still needs to verify its configured SMTP delivery; a passing test does not establish inbox delivery.
 - No push has been sent through Firebase: the sender was written from its documentation and tested against a stand-in.
 - The safety gates have automated tests with stand-ins and [provider evaluations on synthetic conversations](apps/agent/evals/physical-safety/README.md), with a [second-reading evaluation](apps/agent/evals/second-reading/README.md). These do not validate outcomes with children or establish provider agreements. Requirement 4 is not met by code: the physical-safety provider needs an agreement covering minors' data, and the moderation provider's terms need checking, before a real child uses the tutor. "Configured and working" is checked when a child's session starts: each provider must answer and take its key. The physical-safety provider lists only model aliases, so whether its pinned model is still served is known from each verdict, not from that check.
-- The curriculum in `curriculum/` is a draft that no teacher has reviewed.
+- The curriculum in `aule-content` is a draft that no teacher has reviewed.

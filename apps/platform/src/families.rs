@@ -776,9 +776,9 @@ mod tests {
 
     #[test]
     fn every_subject_in_the_skill_catalogs_is_one_a_family_can_ask_for() {
-        // Read from `curriculum/*.json` itself: a catalog for a new subject
+        // Read from the test content package: a catalog for a new subject
         // fails here until `CATALOG_SUBJECTS` (or `SUBJECTS`) names it.
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../curriculum");
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.test-content/catalogs");
         let known: BTreeSet<&str> = SUBJECTS.iter().map(|subject| catalog_subject(subject)).collect();
         let mut seen = BTreeSet::new();
         for entry in std::fs::read_dir(folder).unwrap() {
