@@ -1606,15 +1606,15 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     assert_eq!(report(json!([slip, invalid])).await.0, StatusCode::BAD_REQUEST);
     let stored_after_rejection = app.count("select count(*) from session_turns where seq = 2").await;
     assert_eq!(report(json!([slip])).await.0, StatusCode::OK);
-    assert_eq!(report(json!([slip])).await.0, StatusCode::OK);
     let (status, _) =
         app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "siete" }))).await;
     assert_eq!(status, StatusCode::OK);
 
-    // Both answers are right on the first try. Only the second was given without the tutor's answer.
-    assert_eq!(pose("4 cm + 5 cm").await.0, StatusCode::CREATED);
+    // The next exercise has the same answer. Replaying the accepted turn must not mark this one.
+    assert_eq!(pose("5 cm + 2 cm").await.0, StatusCode::CREATED);
+    assert_eq!(report(json!([slip])).await.0, StatusCode::OK);
     let (status, _) =
-        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "nueve" }))).await;
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": "siete" }))).await;
     assert_eq!(status, StatusCode::OK);
     let grading: Vec<(bool, bool, bool, f64, i32)> = sqlx::query_as(
         "select e.first_try, e.answer_said, a.correct, a.credit, a.hints
