@@ -17,7 +17,7 @@ A tutor for children should not stop working when a company changes its plans. S
 - **The voice tutor.** A [LiveKit Agents](https://github.com/livekit/agents) worker joins the session's room, listens, thinks and answers out loud. It keeps turns short and patient, asks before it explains, and does not hand out answers.
 - **The browser experience.** Families sign in, manage students and consent, and start voice or typed sessions with exercises and a device-style display. The team has its own console at admin.meetaule.com. Reload recovery can rejoin a still-running tutor within the room's departure window.
 - **Devices.** Links a new device to its family, issues per-device credentials and room tokens, and serves firmware updates over the air, speaking the bootstrap protocol of [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) that the [firmware](https://github.com/meet-aule/aule-fw) is built on.
-- **Families.** The API used by the browser and intended for the planned [mobile app](https://github.com/meet-aule/aule-app): setup, progress, invitations, consent, privacy settings and deleting a child's data.
+- **Families.** The browser uses the family API for setup, progress, invitations, consent, privacy settings and deleting a child's data.
 - **A model of what each child knows.** An open learner model estimates, skill by skill, what a child has mastered and what they are forgetting, and picks what to work on next. It needs no language model and can be corrected by a parent or a teacher.
 - **A supervisor.** A second model plans each session, follows it without slowing the conversation down, and afterwards turns it into progress, memories and a note for the family.
 - **Memory.** The tutor remembers what matters about a child between sessions, with embeddings computed on your own server.
@@ -90,8 +90,9 @@ not been validated end to end by this repository's tests.
 
 The [session engine](engine/README.md) can run supported topics with deterministic
 exercises, hints and a report. [ARCHITECTURE.md](ARCHITECTURE.md) separates built
-features from gaps and validation limits. The mobile family app is a separate,
-planned project; the browser playground is the current family interface.
+features from gaps and validation limits. Families use the browser tutor in a
+closed beta. The [native iOS and Android apps](https://github.com/meet-aule/aule-app)
+are in early development and both open the browser tutor.
 
 Operational tooling includes backups, restore checks and internal/external
 [health monitors](infra/watch/README.md). Install these scripts separately from
@@ -131,7 +132,7 @@ It does not outperform repeating the previous grade and is not used by the tutor
 aule-hw   the device: board, e-ink, audio, enclosure
 aule-fw   firmware: xiaozhi-esp32 + a LiveKit (WebRTC) transport
 aule-sw   central server: voice tutor, devices, family API     (this repository)
-aule-app  the family app: set up the device, see progress, privacy controls
+aule-app  native iOS and Android apps that open the browser tutor
 ```
 
 ## License
