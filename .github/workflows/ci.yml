@@ -71,7 +71,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ hashFiles('apps/playground/package.json') }}
       # The system libraries are installed every time; the browsers only when not cached.
-      - run: bash scripts/prepare-test-content.sh --guides
+      - run: bash ../../scripts/prepare-test-content.sh --guides
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: pnpm test:browser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

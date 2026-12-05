@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
-import teachingContent from "../../../.test-content/public/teaching-resources.json" with { type: "json" };
 
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
 import { objectiveFrom, profileFrom } from "../src/students.ts";
+import { readTeachingContent } from "../src/teaching-content.ts";
 import { COMPLETE } from "./fixtures.ts";
 import { teachingResource } from "../public/teaching-resources.js";
 
+const teachingContent = readTeachingContent(COMPLETE.AULE_CONTENT_DIR);
 const TOKEN = "cd".repeat(32);
 const LIAM = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const SOFIA = "02a1f5f4-ede7-7028-a524-9d8e2f36b92c";

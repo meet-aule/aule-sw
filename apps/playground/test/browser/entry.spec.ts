@@ -14,6 +14,8 @@ function pageModules(): Set<string> {
   const follow = (name: string) => {
     if (found.has(name)) return;
     found.add(name);
+    // The server generates this data-only module. The browser must still load it.
+    if (name === "teaching-content.js") return;
     const source = readFileSync(new URL(name, pub), "utf8");
     for (const [, imported] of source.matchAll(/^(?:import|export)\s[^;]*?from\s+"\.\/([\w/.-]+\.js)";/gms)) {
       follow(new URL(imported, new URL(name, "file:///")).pathname.slice(1));
