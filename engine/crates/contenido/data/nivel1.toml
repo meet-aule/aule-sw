@@ -221,7 +221,7 @@ respuesta = "5/12"
 verificar = "5/12"
 tiempo_s = 90
 pistas = ["¿Cuántos objetos hay en total en el grupo?", "¿Cuántos cumplen lo que te preguntan?"]
-pista_grafica = { texto = "El total del grupo va abajo; los marcados van arriba.", grafico = { tipo = "conjunto", total = 12, marcados = 5 } }
+pista_grafica = { texto = "Cada ficha representa un elemento del problema. Cuenta todas para el denominador y las marcadas para el numerador.", grafico = { tipo = "conjunto", total = 12, marcados = 5 } }
 [ejercicios.similar]
 enunciado = "En una fiesta hay 10 globos y 7 son rojos. ¿Qué fracción de los globos son rojos?"
 grafico = { tipo = "conjunto", total = 10, marcados = 7, icono = "🎈" }

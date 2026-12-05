@@ -28,7 +28,7 @@ from aule_agent.config import Settings
 from aule_agent.events import contracts_dir
 from aule_agent.prompts import response_language
 from aule_agent.script import Line, Reply
-from aule_agent.tutor import Tutor
+from aule_agent.tutor import SHOWN, Tutor
 
 LESSONS = json.loads((contracts_dir() / "board" / "lesson.v1.example.json").read_text())
 
@@ -51,6 +51,197 @@ class Screen:
             self.point_at(self.point if request["keepPoint"] else None)
         view = {"scene": self.scene, "point": self.point, "revision": self.revision}
         return json.dumps({"applied": accepted, "view": view, "diagrams": True, "perimeter": True})
+
+
+def counter_view(revision, *, applied=False, capable=True):
+    return json.dumps(
+        {
+            "view": {"revision": revision, "scene": None, "point": None},
+            "counterIcons": capable,
+            "applied": applied,
+        }
+    )
+
+
+# Regression: #457, the spoken question must name the objects drawn on this turn.
+@pytest.mark.parametrize(
+    "language,questions",
+    [
+        ("es", ["¿Cuántos dinosaurios hay?", "¿Cuántas pelotas hay?"]),
+        ("en", ["How many dinosaurs are there?", "How many balls are there?"]),
+    ],
+)
+async def test_counting_asks_exactly_what_the_board_draws_across_turns(language, questions):
+    before, first, second = (str(uuid4()) for _ in range(3))
+    exchange = AsyncMock(
+        side_effect=[
+            counter_view(before),
+            counter_view(first, applied=True),
+            counter_view(first),
+            counter_view(second, applied=True),
+        ]
+    )
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language=language, gates=gates, show=AsyncMock(), board_exchange=exchange)
+    show = tool(tutor, "show")
+    for icon, count, expected in zip(["🦕", "⚽"], [4, 2], questions, strict=True):
+        assert await hear(
+            tutor, Session(), "Otro ejemplo." if language == "es" else "Another example."
+        )
+        assert await show({"kind": "count_objects", "count": count, "icon": icon}) == SHOWN
+        drawing = exchange.await_args.args[0]["replace"]
+        assert drawing == {
+            "kind": "counters",
+            "title": expected,
+            "icon": icon,
+            "groups": [{"count": count}],
+        }
+        assert "wait" in await show({"kind": "count_objects", "count": 7, "icon": "⭐"})
+        spoken = "".join(
+            [part async for part in tutor.llm_node(tutor.chat_ctx, tutor.tools, ModelSettings())]
+        )
+        assert spoken == drawing["title"] and gates.spoken_texts[-1] == spoken
+
+
+@pytest.mark.parametrize("applied,changed", [(False, True), (True, False)])
+async def test_an_unconfirmed_picture_never_asks_the_child_to_count_it(applied, changed):
+    before = str(uuid4())
+    exchange = AsyncMock(
+        side_effect=[
+            counter_view(before),
+            counter_view(str(uuid4()) if changed else before, applied=applied),
+        ]
+    )
+    tutor = Tutor(
+        language="en",
+        gates=ScriptedGates(ALLOW, ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=exchange,
+    )
+    assert await hear(tutor, Session(), "Give me a counting question.")
+    result = await tool(tutor, "show")({"kind": "count_objects", "count": 3, "icon": "🦕"})
+    assert "did not confirm" in result
+    spoken = "".join(
+        [part async for part in tutor.llm_node(tutor.chat_ctx, tutor.tools, ModelSettings())]
+    )
+    assert spoken == "Shall we count out loud?"
+
+
+async def test_the_counting_question_passes_the_speech_gate_after_the_board_accepts_it():
+    exchange = AsyncMock(
+        side_effect=[counter_view(str(uuid4())), counter_view(str(uuid4()), applied=True)]
+    )
+    gates = ScriptedGates(ALLOW, ALLOW, HAZARD)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Contemos.")
+    assert await tool(tutor, "show")({"kind": "count_objects", "count": 3, "icon": "🪁"}) == SHOWN
+    spoken = "".join(
+        [part async for part in tutor.llm_node(tutor.chat_ctx, tutor.tools, ModelSettings())]
+    )
+    assert gates.spoken_texts[-1] == "¿Cuántas cometas hay?" and spoken != gates.spoken_texts[-1]
+
+
+@pytest.mark.parametrize(
+    "capable,arguments",
+    [
+        (False, {"count": 4, "icon": "🦕"}),
+        (True, {"count": 4, "icon": "🐈"}),
+        (True, {"count": 31, "icon": "⚽"}),
+        (True, {"count": 4, "icon": "⚽", "title": "How many dinosaurs?"}),
+    ],
+)
+async def test_uncountable_object_calls_do_not_change_the_board(capable, arguments):
+    exchange = AsyncMock(return_value=counter_view(str(uuid4()), capable=capable))
+    gates = ScriptedGates(ALLOW)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Let's count.")
+    assert await tool(tutor, "show")({"kind": "count_objects", **arguments}) != SHOWN
+    assert exchange.await_count == 1 and not gates.spoken_texts
+
+
+async def test_raw_icon_counters_cannot_attach_a_different_exercise_to_the_picture():
+    exchange = AsyncMock(return_value=counter_view(str(uuid4())))
+    gates = ScriptedGates(ALLOW)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Contemos.")
+    shown = await tool(tutor, "show")(
+        {
+            "kind": "counters",
+            "groups": [{"count": 2}],
+            "title": "¿Cuántas pelotas hay?",
+            "icon": "🦕",
+        }
+    )
+    assert "count_objects" in shown and exchange.await_count == 1 and not gates.spoken_texts
+
+
+@pytest.mark.parametrize(
+    "capable,visual,accepted",
+    [
+        (
+            True,
+            {"title": "Cuenta las estrellas", "groups": [{"count": 3, "label": "estrellas"}]},
+            False,
+        ),
+        (True, {"groups": [{"count": 3, "label": "estrellas"}]}, False),
+        (True, {"title": "Cuenta las estrellas", "groups": [{"count": 3}]}, False),
+        (True, {"groups": [{"count": 3}]}, True),
+        (
+            True,
+            {
+                "title": "¿Qué grupo tiene más?",
+                "groups": [{"count": 3, "label": "A"}, {"count": 1, "label": "B"}],
+            },
+            True,
+        ),
+        (False, {"title": "Cuenta las fichas", "groups": [{"count": 3, "label": "fichas"}]}, True),
+    ],
+)
+async def test_free_board_keeps_named_counts_distinct_from_generic_counters(
+    capable, visual, accepted
+):
+    exchange = AsyncMock(
+        side_effect=[
+            counter_view(str(uuid4()), capable=capable),
+            counter_view(str(uuid4()), applied=True, capable=capable),
+        ]
+    )
+    gates = ScriptedGates(ALLOW, ALLOW)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Contemos.")
+    visual = {"kind": "counters", **visual}
+    result = await tool(tutor, "show")(visual)
+    if accepted:
+        assert result == SHOWN and exchange.await_args.args[0]["replace"] == visual
+    else:
+        assert "count_objects" in result and exchange.await_count == 1 and not gates.spoken_texts
+
+
+@pytest.mark.parametrize("interrupt_during", ["visible_text_gate", "screen_confirmation"])
+async def test_an_interrupted_counting_turn_never_voices_the_old_question(interrupt_during):
+    before, after = str(uuid4()), str(uuid4())
+
+    async def exchange(request):
+        if "replace" in request:
+            assert interrupt_during == "screen_confirmation"
+            tutor.board_interrupted()
+            return counter_view(after, applied=True)
+        return counter_view(before)
+
+    gates = ScriptedGates(ALLOW, ALLOW)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Let's count.")
+    if interrupt_during == "visible_text_gate":
+
+        async def interrupt(_):
+            tutor.board_interrupted()
+            return ALLOW
+
+        gates.spoken = interrupt
+    assert await tool(tutor, "show")({"kind": "count_objects", "count": 4, "icon": "🦕"}) != SHOWN
+    assert [
+        part async for part in tutor.llm_node(tutor.chat_ctx, tutor.tools, ModelSettings())
+    ] == []
 
 
 async def test_draw_label_mark_and_erase_on_the_same_acknowledged_diagram():

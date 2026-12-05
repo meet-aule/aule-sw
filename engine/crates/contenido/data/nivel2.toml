@@ -223,8 +223,8 @@ respuesta = "3/4"
 forma = "simplificada"
 verificar = "15/20"
 tiempo_s = 120
-pistas = ["¿Qué fracción formas con el total abajo y las azules arriba?", "¿Qué número divide a la vez a 15 y a 20?"]
-pista_grafica = { texto = "Agrupa las canicas de 5 en 5: ¿cuántos grupos hay y cuántos son azules?", grafico = { tipo = "conjunto", total = 20, marcados = 15 } }
+pistas = ["¿Qué cantidad va en el denominador? ¿Qué parte del grupo va en el numerador?", "¿Qué número divide a la vez a 15 y a 20?"]
+pista_grafica = { texto = "Cada ficha representa un elemento del problema. Agrúpalas de 5 en 5. ¿Cuántos grupos hay en total? ¿Cuántos son de fichas marcadas?", grafico = { tipo = "conjunto", total = 20, marcados = 15 } }
 [ejercicios.similar]
 enunciado = "Tienes 12 lápices y 8 son rojos. ¿Qué fracción de los lápices son rojos? Dila simplificada."
 pasos = ["Total abajo y rojos arriba: 8/12.", "8 y 12 se dividen entre 4: 8 ÷ 4 = 2 y 12 ÷ 4 = 3.", "La fracción simplificada es 2/3."]

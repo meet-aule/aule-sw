@@ -337,6 +337,7 @@ fn assert_no_answer(student: &Student) {
         "label",
         "labelled",
         "groups",
+        "icon",
         "count",
         "fill",
         "from",
