@@ -127,6 +127,17 @@ The [student performance benchmark](https://github.com/meet-aule/aule-docs/blob/
 evaluates grade prediction on public data and includes an offline explorer.
 It does not outperform repeating the previous grade and is not used by the tutor.
 
+## AI toy research
+
+The local research command collects public sources from Exa for product
+research. It returns URLs, publication dates when available, and highlights.
+Choose `overview`, `learning` or `privacy`. Keep `EXA_API_KEY` in your local
+environment or a private profile outside the checkout.
+
+```bash
+uv run --no-project --env-file "$HOME/.config/aule/exa.env" python3 scripts/research_ai_toys.py privacy
+```
+
 ## How the pieces fit
 
 ```
