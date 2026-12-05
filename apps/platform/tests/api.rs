@@ -1568,7 +1568,7 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
-    let (_, token) = app.session(&child).await;
+    let (session, token) = app.session(&child).await;
     let agent = Some(token.as_str());
     app.call(Method::GET, "/v1/agent/session", agent, None).await;
     let turns = json!({ "turns": [
@@ -1617,6 +1617,10 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(grading, [(true, true, false, 0.5, 0), (true, false, true, 1.0, 0)]);
+
+    let checked = aule_platform::practice::checked(&app.state.db, session.parse().unwrap()).await.unwrap();
+    let outcomes: Vec<_> = checked.iter().map(|exercise| exercise["result"].as_str().unwrap()).collect();
+    assert_eq!(outcomes, ["right after the tutor gave the answer", "right at the first try"]);
 
     let end = json!({ "metrics": { "first_word_ms": 2600, "note": "what the student said" } });
     let (status, _) = app.call(Method::POST, "/v1/agent/session/end", agent, Some(end)).await;
