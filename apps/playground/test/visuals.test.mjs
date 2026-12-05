@@ -149,6 +149,26 @@ test("counters draw each group with its own fill and label", () => {
   assert.ok(svg.includes(">rojas<") && svg.includes(">azul<"), "each group is named");
 });
 
+test("every counter icon has its own drawing and preserves count, group labels and marks", () => {
+  const schema = JSON.parse(readFileSync(new URL("../visual.v1.schema.json", examples), "utf8"));
+  const drawings = new Set();
+  for (const icon of schema.properties.icon.enum) {
+    const svg = renderVisual({ kind: "counters", icon, groups: [
+      { count: 2, label: "A" }, { count: 1, fill: "open", label: "B" },
+    ] });
+    const items = [...svg.matchAll(/<g role="img" aria-label="([^"]+)"[^>]*>(.*?)<\/g>/g)];
+    assert.deepEqual(items.map(item => item[1]), [icon, icon, icon]);
+    assert.equal(items[0][2], items[1][2]);
+    assert.match(items[0][2], /fill="#111" stroke="#111"/);
+    assert.match(items[2][2], /fill="#fff" stroke="#111"/);
+    assert.ok(svg.includes(">A<") && svg.includes(">B<"));
+    assert.equal(count(svg, "circle"), 0, "no generic replacement counters");
+    drawings.add(items[0][2]);
+  }
+  assert.equal(drawings.size, schema.properties.icon.enum.length);
+  assert.throws(() => renderVisual({ kind: "counters", icon: "unknown", groups: [{ count: 1 }] }));
+});
+
 test("a number line labels its ticks, marks points and draws jumps", () => {
   const svg = renderVisual(example("number_line"));
 

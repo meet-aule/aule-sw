@@ -194,8 +194,8 @@ contextos = { futbol = "Diego tenía 24 figuritas del álbum de fútbol y regal�
 respuesta = "15"
 verificar = "24 - (3/8) * 24"
 tiempo_s = 130
-pistas = ["¿Cuántas son 3/8 de 24? ¿Entre qué número divides primero?", "Si sabes cuántas se fueron, ¿qué operación haces para saber cuántas quedan?"]
-pista_grafica = { texto = "24 figuritas en 8 grupos de 3. Las resaltadas son las que regaló.", grafico = { tipo = "conjunto", total = 24, marcados = 9, icono = "🃏" } }
+pistas = ["¿Cuánto es 3/8 de 24? ¿Entre qué número divides primero?", "Una vez que encuentres esa parte, ¿cómo calculas cuánto queda?"]
+pista_grafica = { texto = "Cada ficha representa un elemento del problema. Forma 8 grupos iguales. Las fichas marcadas corresponden a 3 de esos grupos.", grafico = { tipo = "conjunto", total = 24, marcados = 9 } }
 [ejercicios.similar]
 enunciado = "Ana tenía 30 stickers y regaló 2/5 a su amiga. ¿Cuántos stickers le quedan?"
 pasos = ["Calculo 2/5 de 30: 30 ÷ 5 = 6 y 2 × 6 = 12. Regaló 12.", "Resto del total: 30 − 12 = 18.", "Le quedan 18 stickers."]
@@ -210,8 +210,8 @@ contextos = { futbol = "Un club tenía 60 entradas para el partido. Vendió 1/4 
 respuesta = "25"
 verificar = "60 - (1/4) * 60 - (1/3) * 60"
 tiempo_s = 180
-pistas = ["¿Cuánto es 1/4 de 60? ¿Y cuánto es 1/3 de 60?", "Si sumas lo que gastó, ¿cuánto le falta para llegar a 60?"]
-pista_grafica = { texto = "Una barra de 60 soles en doceavos: 1/4 son 3 partes y 1/3 son 4 partes. Mira cuántas partes quedan sin pintar.", grafico = { tipo = "barras", filas = [{ partes = 12, sombreadas = 3, etiqueta = "libro 1/4" }, { partes = 12, sombreadas = 4, etiqueta = "polo 1/3" }, { partes = 12, sombreadas = 7, etiqueta = "gastado" }] } }
+pistas = ["¿Cuánto es 1/4 de 60? ¿Y cuánto es 1/3 de 60?", "Si sumas las dos cantidades, ¿cuánto falta para llegar a 60?"]
+pista_grafica = { texto = "Cada barra representa el total de 60 en doceavos: 1/4 son 3 partes y 1/3 son 4 partes. Mira cuántas partes quedan sin pintar.", grafico = { tipo = "barras", filas = [{ partes = 12, sombreadas = 3, etiqueta = "1/4" }, { partes = 12, sombreadas = 4, etiqueta = "1/3" }, { partes = 12, sombreadas = 7, etiqueta = "en total" }] } }
 [ejercicios.similar]
 enunciado = "Mateo tenía 40 soles. Gastó 1/2 en zapatillas y 1/8 en un helado. ¿Cuántos soles le quedan?"
 pasos = ["1/2 de 40 = 20 soles.", "1/8 de 40: 40 ÷ 8 = 5 soles.", "Gastó 20 + 5 = 25 soles.", "Le quedan 40 − 25 = 15 soles."]
