@@ -701,6 +701,31 @@ fn a_spoken_number_that_sounds_like_the_right_one_is_asked_for_once_more() {
 }
 
 #[test]
+fn a_report_that_the_question_cannot_be_heard_or_seen_spends_no_hint_or_attempt() {
+    for mut student in [in_screening(), in_practice()] {
+        let at = student.at();
+        let before = marks(&student);
+        let question = student.engine.card().unwrap().enunciado;
+        for (said, typed) in [("No se escucha la pregunta.", false), ("Profe, no se ve bien.", true)] {
+            let stored = student.records.len();
+            let turn = says_at_once(&mut student, said, typed);
+            assert_eq!(student.at(), at, "{said}");
+            assert_eq!(marks(&student), before, "{said}");
+            let inputs: Vec<_> = student.records[stored..].iter().map(|record| &record.input).collect();
+            assert_eq!(inputs, [&Input::Chat { text: String::new(), intent: Intencion::RepetirEnunciado }]);
+            assert_eq!(turn.converse, None, "{said}");
+            assert_eq!(said_by_tutor(&turn), question, "{said}");
+        }
+    }
+    let mut student = in_screening();
+    student.says("tres octavos");
+    let before = marks(&student);
+    student.says("no se oye la pregunta");
+    assert_eq!(student.at(), "tamizaje:1");
+    assert_eq!(marks(&student), before);
+}
+
+#[test]
 fn asking_for_a_hint_is_not_the_answer_one() {
     // By voice «una pista» was read as the number 1 and marked wrong.
     for said in ["No sé. ¿Aula me das una pista?", "No sé cuánto es, me das una pista."] {
