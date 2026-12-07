@@ -1017,7 +1017,10 @@ async fn a_month_paid_at_once_is_reminded_of_once_per_step_until_the_next_is_pai
     let ends_in = async |app: &App, left: time::Duration| {
         let row = subscription::Entity::find_by_id(month.id).one(&app.state.db).await.unwrap().unwrap();
         let mut update = row.into_active_model();
-        update.ends_at = Set(aule_platform::when::now() + left);
+        // A month is a month long, wherever its end is put.
+        let end = aule_platform::when::now() + left;
+        update.starts_at = Set(end - time::Duration::days(30));
+        update.ends_at = Set(end);
         update.update(&app.state.db).await.unwrap();
     };
     let reminders = async |app: &App| {
@@ -1061,7 +1064,9 @@ async fn a_month_that_ended_is_told_once_and_a_renewal_is_never_reminded(pool: P
     // Both months end an hour ago.
     for row in subscription::Entity::find().all(&app.state.db).await.unwrap() {
         let mut update = row.into_active_model();
-        update.ends_at = Set(aule_platform::when::now() - time::Duration::hours(1));
+        let end = aule_platform::when::now() - time::Duration::hours(1);
+        update.starts_at = Set(end - time::Duration::days(30));
+        update.ends_at = Set(end);
         update.update(&app.state.db).await.unwrap();
     }
     for _ in 0..2 {
