@@ -874,11 +874,11 @@ pub async fn erase_family(
         .exec(&txn)
         .await?;
     // Accounting/delivery records survive account erasure, but recurring billing
-    // has stopped and no learner data or guardian contact stays on plan receipts.
+    // has stopped and no learner data or guardian contact stays on plan or month receipts.
     crate::entity::billing_checkout::Entity::update_many()
         .col_expr(crate::entity::billing_checkout::Column::Buyer, Expr::value(serde_json::json!({})))
         .filter(crate::entity::billing_checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(crate::entity::billing_checkout::Column::Kind.eq("plan"))
+        .filter(crate::entity::billing_checkout::Column::Kind.is_in(["plan", "month"]))
         .exec(&txn)
         .await?;
     // While the family's rows still say which events and codes are its own.

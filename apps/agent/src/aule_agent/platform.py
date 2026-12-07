@@ -130,6 +130,9 @@ class Platform:
         # leave it out of what it sends. Never logged, never stored by the agent.
         self.student_name: str | None = None
         self.session_number: int | None = None
+        # Whether the platform says this is the student's session zero, which
+        # opens with its own greeting (``greetings.SESSION_ZERO_GREETINGS``).
+        self.session_zero = False
         # For the physical-safety gate only: the student's age, from their
         # year of birth, and their school grade. Never logged; the gate decides
         # which of them it passes on.
@@ -256,6 +259,7 @@ class Platform:
         number = answer.get("session_number")
         if type(number) is int and number >= 0:
             self.session_number = number
+        self.session_zero = answer.get("session_zero") is True
         age = answer.get("student_age")
         if type(age) is int:
             self.student_age = age

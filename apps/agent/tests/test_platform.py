@@ -643,6 +643,18 @@ async def test_the_name_and_the_number_of_the_session_are_read_for_the_greeting(
 
     assert (platform.student_name, platform.session_number) == ("Liam", 7)
     assert (odd.student_name, odd.session_number) == (None, None)
+    assert not platform.session_zero and not odd.session_zero
+
+
+async def test_a_session_zero_is_what_the_platform_says_it_is():
+    zero = Platform(SESSION, Recorder({"session_number": 0, "session_zero": True}))
+    odd = Platform(SESSION, Recorder({"session_number": 0, "session_zero": "yes"}))
+    silent = Platform(SESSION, Recorder({}))
+
+    for platform in (zero, odd, silent):
+        await platform.start()
+
+    assert (zero.session_zero, odd.session_zero, silent.session_zero) == (True, False, False)
 
 
 async def test_how_old_the_student_is_is_read_for_the_physical_safety_gate():

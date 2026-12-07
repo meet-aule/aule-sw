@@ -45,7 +45,7 @@ The strand says which of the four competencies the skill was written under:
 | Resuelve problemas de forma, movimiento y localización | `geometria`, `ubicacion`, `longitud`, `capacidad` | 41 |
 | Resuelve problemas de gestión de datos e incertidumbre | `datos`, `azar` | 21 |
 
-Skills per grade in `math-primaria.json`: P1 29, P2 24, P3 29, P4 37, P5 31, P6 31, and S1 6, S2 1.
+Skills per grade in `math-primaria.json`: P1 30, P2 23, P3 28, P4 36, P5 33, P6 31, and S1 6, S2 1.
 
 ## Load it
 
@@ -62,6 +62,13 @@ curl -X PUT "$AULE_PLATFORM_URL/v1/skills" \
 ```
 
 The request inserts new skills and updates existing ones by id (at most 2000 per request). It does not delete: a skill removed from the file stays in the database.
+
+When the package's manifest names `minedu.path` (`sources/minedu-primaria.json`), the
+platform also reads, for each primary skill, what MINEDU's teacher guides say of its
+likely doubts and how to explain them. The tutor gets that text under each skill of
+its plan ([PROMPTS.md](../apps/agent/PROMPTS.md), block 3). A package without the
+file loads as before; one that names a missing file, or explains an unknown skill,
+does not load.
 
 ## Check
 
