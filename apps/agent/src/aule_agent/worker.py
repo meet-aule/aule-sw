@@ -32,6 +32,7 @@ from .camera import Camera
 from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatched
 from .events import contracts_dir
 from .homework import HomeworkReader
+from .link import Link
 from .logs import keep_personal_fields_out
 from .observability import Observability
 from .pace import Pace, PrimaryPace, says_tired, session_minutes
@@ -626,7 +627,12 @@ async def entrypoint(ctx: JobContext) -> None:
         taken=break_taken,
         primary=primary,
     )
-    tasks = [asyncio.create_task(pace.run()), asyncio.create_task(pace.watch())]
+    link = Link()
+    tasks = [
+        asyncio.create_task(pace.run()),
+        asyncio.create_task(pace.watch()),
+        asyncio.create_task(link.follow(ctx.room)),
+    ]
     asides: set[asyncio.Task[None]] = set()
 
     def aside(saying) -> None:
@@ -738,6 +744,8 @@ async def entrypoint(ctx: JobContext) -> None:
         if reconnect:
             reconnect.close()
         pace.close()
+        # The last reading, while the room may still be connected.
+        await link.read(ctx.room)
         for task in [*tasks, *asides]:
             task.cancel()
         await asyncio.gather(*tasks, *asides, return_exceptions=True)
@@ -745,6 +753,7 @@ async def entrypoint(ctx: JobContext) -> None:
         photos.stop()
         logger.info("session usage", extra=usage.summary())
         logger.info("session timing", extra=timing.summary())
+        logger.info("session audio link", extra=link.summary())
         if settings.early_reply:
             logger.info("session early replies", extra=dict(tutor.early_replies))
         logger.info("session voice ahead", extra=dict(tutor.voiced_ahead))
@@ -777,7 +786,9 @@ async def entrypoint(ctx: JobContext) -> None:
                 "closed_for_inactivity": int(pace.closed_for_inactivity),
                 "closed_after_goodbye": int(pace.closed_after_goodbye),
             }
-            await platform.end({**usage.summary(), **timing.summary(), **measures})
+            await platform.end(
+                {**usage.summary(), **timing.summary(), **link.summary(), **measures}
+            )
 
     async def cleanup_then_last_events() -> None:
         try:
