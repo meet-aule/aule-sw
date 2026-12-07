@@ -1209,7 +1209,7 @@ mod tests {
         ));
     }
 
-    // Regression: #PR. The hearing writes «doce mil» as 12.000 in Spanish and
+    // Regression: #493. The hearing writes «doce mil» as 12.000 in Spanish and
     // "one thousand two hundred fifty" as 1,250 in English; both were read as
     // decimals and a right answer was marked wrong.
     #[test]
@@ -1236,7 +1236,7 @@ mod tests {
         assert_eq!(check(&one_and_a_quarter, Form::Any, "1.250", "es").verdict, Verdict::Ambiguous);
     }
 
-    // Regression: #PR.
+    // Regression: #493.
     #[test]
     fn a_result_or_an_exercise_in_digits_is_read_in_the_session_notation() {
         let (es, en) = (notation("es"), notation("en"));
