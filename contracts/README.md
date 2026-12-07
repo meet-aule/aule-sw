@@ -12,6 +12,7 @@ right-answer/          the tutor telling a screen that an answer was checked and
 speech/                regional Deepgram recognition locales and the countries that suggest them,
                        and the speech recognition providers a session can be heard through
 device/                the device routes: check-in, activation and a signed session, with examples
+math-answers/          how a student's number answer should be judged, run against every checker
 ```
 
 The [Deepgram regions file](speech/deepgram-regions.json) maps each supported
