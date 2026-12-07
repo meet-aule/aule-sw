@@ -296,6 +296,12 @@ pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
          e as (
            select x.*, s.day from session_exercises x join s on s.id = x.session_id
          ),
+         practice as (
+           select day, count(*) as resolved, count(*) filter (where first_try) as first_try_right,
+                  round(avg(hints)::numeric, 2) as hints_per_exercise
+           from e where not probe and status in ('correct', 'failed')
+           group by day
+         ),
          f as (
            select g.gate, g.action, s.day, g.session_id from session_flags g join s on s.id = g.session_id
          )
@@ -328,10 +334,10 @@ pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
              'correct', (select count(*) from e where e.day = b.day and status = 'correct'),
              'failed', (select count(*) from e where e.day = b.day and status = 'failed'),
              'left_open', (select count(*) from e where e.day = b.day and status = 'dropped'),
-             'first_try_rate', (select round(avg(case when first_try then 1 else 0 end)::numeric, 2)
-                                from e where e.day = b.day and not probe and status in ('correct', 'failed')),
-             'hints_per_exercise', (select round(avg(hints)::numeric, 2)
-                                    from e where e.day = b.day and not probe and status in ('correct', 'failed')),
+             'practice_resolved', coalesce(p.resolved, 0),
+             'practice_first_try_right', coalesce(p.first_try_right, 0),
+             'first_try_rate', round(p.first_try_right::numeric / p.resolved, 2),
+             'hints_per_exercise', p.hints_per_exercise,
              'answer_given_away', (select count(*) from e where e.day = b.day and answer_said),
              'sessions_with_one', (select count(distinct session_id) from e where e.day = b.day)
            ),
@@ -364,7 +370,7 @@ pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
                                    and n.emailed_at is not null)
            )
          )
-         from bounds b order by b.day desc",
+         from bounds b left join practice p on p.day = b.day order by b.day desc",
             [days.into(), offset.into()],
         ))
         .await?;
