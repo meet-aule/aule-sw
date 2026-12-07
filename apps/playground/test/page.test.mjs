@@ -813,6 +813,18 @@ test("the small print says that continuing is with Aule's privacy policy known, 
   assert.match(html, /<a class="link" href="https:\/\/meetaule\.com\/legal\/privacy" target="_blank" rel="noopener" data-i18n="consent\.privacy">Política de privacidad<\/a>/);
 });
 
+test("the code step says the code comes every time and is not a password (AUL-10, D51)", () => {
+  const code = html.slice(html.indexOf('data-screen="p03"'), html.indexOf('data-screen="p04"'));
+  const line = /<p class="small-help entry-legal" id="code-every-time" data-i18n="entry\.code_every_time">([^<]*)<\/p>/;
+  assert.equal(code.match(line)?.[1], "Te enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.");
+  assert.equal(es.entry.code_every_time, code.match(line)?.[1]);
+  assert.equal(en.entry.code_every_time, "We send you a code every time you sign in. It is not a password: you do not need to remember it or create one.");
+  // In the card, right under the six digits, before the name a new account is asked, and always shown.
+  assert.ok(code.indexOf('id="code-every-time"') > code.indexOf('class="digit-boxes"'));
+  assert.ok(code.indexOf('id="code-every-time"') < code.indexOf('id="email-name-field"'));
+  assert.doesNotMatch(scripts["signin.js"], /code-every-time|code_every_time/);
+});
+
 test("family and student greetings use the landing's handwriting and the footer contains only navigation", () => {
   assert.match(html, /class="question-step greeting" id="hello"/);
   assert.match(html, /class="ink-text greeting" id="a04-hello"/);

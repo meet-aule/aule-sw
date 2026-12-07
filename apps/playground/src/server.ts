@@ -31,12 +31,14 @@ import {
   supervisorView,
 } from "./session.ts";
 import {
+  chooseMascot,
   createStudent,
   forget,
   known,
   memoryPage,
   latestSessions,
   objectiveFrom,
+  MASCOTS,
   profileFrom,
   readStudent,
   readStudents,
@@ -125,6 +127,7 @@ const OWN_SCRIPTS = new Set([
   "/right-answer.js",
   "/tutor-gone.js",
   "/cuy.js",
+  "/mascots.js",
   "/pixels.js",
 ]);
 
@@ -580,6 +583,12 @@ export function createPlayground(
         return json(response, 200, await saveStudent(settings, token, id, profile));
       }
       if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
+      // The tutor's mascot the student chose on A05, for their next session to offer first.
+      if (path === "/api/student/mascot") {
+        const mascot = MASCOTS.find((one) => one === body.mascot);
+        if (!mascot) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await chooseMascot(settings, token, id, mascot));
+      }
       if (path === "/api/student/memories") {
         if (body.before !== undefined && (typeof body.before !== "string" || body.before.length > 100)) {
           return json(response, 400, { error: "bad_request" });
@@ -870,6 +879,7 @@ export function createPlayground(
         path === "/api/student/read" ||
         path === "/api/student/save" ||
         path === "/api/student/known" ||
+        path === "/api/student/mascot" ||
         path === "/api/student/memories" ||
         path === "/api/student/sessions" ||
         path === "/api/student/forget" ||

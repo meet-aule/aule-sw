@@ -461,8 +461,8 @@ A hard host failure may require removing the container labeled `aule.restore-che
 
 The optional `AULE_BACKUP_ROOT`, `AULE_RESTORE_STATE`, and `AULE_POSTGRES_CONTAINER`
 environment overrides isolate synthetic CI fixtures; production uses the defaults.
-This weekly test does not run the platform's migrations or read the home server's
-copy; `backup-tests.sh` does, by hand (RESTORE.md).
+This weekly test does not run the platform's migrations (nor the schema sync from
+its entities) or read the home server's copy; `backup-tests.sh` does, by hand (RESTORE.md).
 
 Test without real backups or credentials:
 

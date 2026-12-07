@@ -27,6 +27,7 @@ pub fn router(state: AppState) -> Router {
             get(families::get_child).put(families::update_child).delete(families::delete_child),
         )
         .route("/v1/children/{child_id}/consents", post(families::record_consent))
+        .route("/v1/children/{child_id}/tutor_mascot", put(families::set_tutor_mascot))
         .route("/v1/children/{child_id}/skills", get(child_skills))
         .route("/v1/children/{child_id}/attempts", post(record_attempts))
         .route("/v1/children/{child_id}/corrections", post(record_correction))

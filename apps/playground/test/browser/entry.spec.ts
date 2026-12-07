@@ -1,6 +1,7 @@
 // What a family meets before signing in, in each browser of playwright.config.ts:
 // the entry draws with no error, every module loads, LiveKit is there, the
-// language changes, and Aule's face is either defined or cleanly left out.
+// language changes, Aule's face is either defined or cleanly left out, and the code
+// step says what the emailed code is.
 import { readFileSync } from "node:fs";
 
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
@@ -100,5 +101,18 @@ test("Aule's face is defined where WebGL2 draws it, and left out where it cannot
     expect(await page.locator("wobnimo-mascot").count()).toBe(0);
     await expect(page.locator("#entry-face")).toBeHidden();
   }
+  expect(seen.errors).toEqual([]);
+});
+
+test("after «Enviarme un código», the code step says the code comes every time and is not a password (AUL-10)", async ({ page }) => {
+  const seen = await openEntry(page);
+  await page.route("**/api/signin/email/start", (route) => route.fulfill({ json: {} }));
+  await page.locator("#email-address").fill("familia@example.test");
+  await page.locator("#email-address").press("Enter");
+  await expect(page.locator('section[data-screen="p03"]')).toBeVisible();
+  await expect(page.locator("#code-every-time")).toBeVisible();
+  await expect(page.locator("#code-every-time")).toHaveText(
+    "Te enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.",
+  );
   expect(seen.errors).toEqual([]);
 });

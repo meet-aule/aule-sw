@@ -143,6 +143,8 @@
                 <input id="email-code" class="digits-input" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" spellcheck="false" />
                 <div class="digit-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
               </div>
+              <!-- What the code is, for a family that took it for a password (AUL-10): it comes each time, and is not one to keep. -->
+              <p class="small-help entry-legal" id="code-every-time" data-i18n="entry.code_every_time">Te enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.</p>
               <!-- Only a valid code for a new account reveals this field. The platform rechecks the code when it is sent (D42). -->
               <div class="field" id="email-name-field" hidden>
                 <label id="email-name-label" for="email-name" data-i18n="entry.name">Tu nombre</label>
@@ -718,6 +720,23 @@
                  another. The words are session-messages.js's, in the session's language. The line is
                  never hidden, only empty, so a screen reader reads its words as they arrive. -->
             <p class="ink-text" id="recovery-note" role="status"></p>
+            <!-- Figma: web-only state of A05 (AUL-11): who keeps the student company in this session. Aule's face
+                 can be one of five animals (mascots.js): the cuy, as it always was, and four of the mascot engine's
+                 own. The one the student's latest session had is chosen already, so «Empezar la sesión» alone keeps
+                 it; a tap on another changes the session's faces at once, and its face hops, as every face does when
+                 it is tapped. Each face is drawn in pixels like the cuy; where faces cannot be drawn, the names
+                 alone. The radio buttons are the browser's, so arrows move between them. The words are
+                 first-steps.js's, in the student's language. -->
+            <fieldset class="pets" id="pets">
+              <legend class="pets-title" id="pets-title">¿Quién te acompaña hoy?</legend>
+              <div class="pets-row">
+                <label class="pet"><input type="radio" name="pet" value="cuy" checked /><span class="pet-tile"><span class="pet-face face-box"><wobnimo-mascot id="pet-cuy" character="mochi" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span><span class="pet-name" id="pet-name-cuy">Cuy</span></span></label>
+                <label class="pet"><input type="radio" name="pet" value="rex" /><span class="pet-tile"><span class="pet-face face-box"><wobnimo-mascot id="pet-rex" character="rex" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span><span class="pet-name" id="pet-name-rex">Dinosaurio</span></span></label>
+                <label class="pet"><input type="radio" name="pet" value="miso" /><span class="pet-tile"><span class="pet-face face-box"><wobnimo-mascot id="pet-miso" character="miso" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span><span class="pet-name" id="pet-name-miso">Gato</span></span></label>
+                <label class="pet"><input type="radio" name="pet" value="hop" /><span class="pet-tile"><span class="pet-face face-box"><wobnimo-mascot id="pet-hop" character="hop" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span><span class="pet-name" id="pet-name-hop">Conejo</span></span></label>
+                <label class="pet"><input type="radio" name="pet" value="bao" /><span class="pet-tile"><span class="pet-face face-box"><wobnimo-mascot id="pet-bao" character="bao" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span><span class="pet-name" id="pet-name-bao">Oso panda</span></span></label>
+              </div>
+            </fieldset>
             <div class="device-rows">
               <!-- Figma: Botón/Micrófono 193:709 (Encendido 193:705, Apagado 193:708); its Apagado when it is off;
                    disabled, with a dashed border (D14), while the microphone cannot be used -->
