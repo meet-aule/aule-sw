@@ -44,8 +44,9 @@ async fn lengths(app: &App, session: &Value) -> (i32, i32) {
         .unwrap()
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn staff_can_fix_the_duration_of_one_familys_new_sessions(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).session_minutes = 60;
     app.router = http::router(app.state.clone());
@@ -100,8 +101,9 @@ async fn staff_can_fix_the_duration_of_one_familys_new_sessions(pool: PgPool) {
     assert_eq!(lengths(&app, &restored).await, (20, 30));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn with_the_defaults_the_one_tier_is_the_old_plan_and_nothing_changes(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).session_minutes = 30;
     app.router = http::router(app.state.clone());
@@ -168,8 +170,9 @@ async fn with_the_defaults_the_one_tier_is_the_old_plan_and_nothing_changes(pool
     assert!(page["beta_accepted_at"].is_string(), "{page}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_closed_beta_keeps_a_family_out_until_the_team_accepts_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     // Closed, and access free: the closed beta comes first.
     set_access(&mut app, true, true);
@@ -254,8 +257,9 @@ async fn a_closed_beta_keeps_a_family_out_until_the_team_accepts_it(pool: PgPool
     );
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_family_that_signs_up_while_the_beta_is_closed_waits_and_one_from_before_does_not(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let before = app.sign_in("rosa@example.org", "Rosa").await;
     set_access(&mut app, true, false);
@@ -264,8 +268,9 @@ async fn a_family_that_signs_up_while_the_beta_is_closed_waits_and_one_from_befo
     assert_eq!(plan(&app, &after).await["plan"], "waitlist");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_they_are_used(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).session_minutes = 30;
     app.router = http::router(app.state.clone());
@@ -405,8 +410,9 @@ async fn a_tier_with_hours_clips_each_session_to_what_is_left_and_refuses_once_t
     assert_eq!(plan(&app, &ana).await["minutes_used"], 120);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn only_the_team_sets_tiers_and_a_tier_is_checked_and_retired_not_deleted(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let ana = app.sign_in("ana@example.org", "Ana").await;
     let team = app.sign_in("team@example.org", "Team").await;
@@ -529,8 +535,9 @@ async fn only_the_team_sets_tiers_and_a_tier_is_checked_and_retired_not_deleted(
     assert!(answer["error"]["message"].as_str().unwrap().contains("tier_id is needed"), "{answer}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_device_of_its_own_lets_a_family_in_whatever_the_beta_and_free_access_say(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     // Closed, with free access on, as the store's offer runs now.
     set_access(&mut app, true, true);
@@ -585,8 +592,9 @@ async fn ran(app: &App, ago: &str, minutes: i32, also: Option<&'static str>) {
     .unwrap();
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn closed_beta_trial_is_four_child_sessions_within_30_days_of_acceptance(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     set_access(&mut app, true, false);
     let child = app.child().await;
@@ -660,8 +668,9 @@ async fn closed_beta_trial_is_four_child_sessions_within_30_days_of_acceptance(p
     assert_eq!((status, refused(&answer).1), (StatusCode::PAYMENT_REQUIRED, Some("trial_over")));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_family_accepted_with_a_free_grant_has_its_whole_trial_once_the_grant_ends(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     set_access(&mut app, true, false);
     let child = app.child().await;

@@ -60,6 +60,7 @@ const SPEC_KEYS = [
   // And A05's title, its one line and its round buttons, which say what each is.
   "a05_title",
   "a05_line",
+  "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao",
   "mic_permission",
   "joining",
   "mic_label",

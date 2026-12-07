@@ -33,9 +33,10 @@ fn answer(value: &str, form: &str) -> Answer {
 
 fn notation(case: &Value) -> Notation {
     match case["notation"].as_str() {
-        None => Notation::Unknown,
-        Some("comma") => Notation::DecimalComma,
-        Some("point") => Notation::DecimalPoint,
+        None => Notation::UNKNOWN,
+        Some("comma") => Notation::DECIMAL_COMMA,
+        Some("point") => Notation::DECIMAL_POINT,
+        Some("spanish-speech") => Notation::SPANISH_SPEECH,
         Some(other) => panic!("unknown notation {other}"),
     }
 }

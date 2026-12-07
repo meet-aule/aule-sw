@@ -166,8 +166,9 @@ fn approved(row: &checkout::Model, id: u64) -> Payment {
         date_approved: Some(aule_platform::when::now()),
     }
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn billing_receipts_are_verified_once_and_refunds_cannot_be_replayed(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let row = subscribe(&app, &token).await;
@@ -216,8 +217,9 @@ async fn billing_receipts_are_verified_once_and_refunds_cannot_be_replayed(pool:
         "refunded"
     );
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn billing_recovers_ambiguous_creation_and_cancellation_keeps_paid_time(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     provider.lose_create.store(true, Ordering::SeqCst);
@@ -237,8 +239,9 @@ async fn billing_recovers_ambiguous_creation_and_cancellation_keeps_paid_time(po
     let state = checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap();
     assert!(state.cancelled_at.is_some());
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn billing_refuses_account_erasure_until_remote_renewal_has_stopped(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let row = subscribe(&app, &token).await;
@@ -259,8 +262,9 @@ fn order(id: Uuid) -> Value {
     json!({"id":id,"quantity":1,"quoted_total_cents":10000,"accept_terms":true,"language":"es","buyer":{"nombres":"Test","apellidos":"Buyer","email":"buyer@example.org","telefono":"999999999","direccion":"Test street 123","distrito":"San Miguel","provincia":"Lima","departamento":"Lima","comprobante":"boleta","documento":"12345678"}})
 }
 const STORE: &str = "test-store-token-at-least-32-characters";
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_store_catalog_adds_the_plans_on_sale_the_trial_and_the_beta(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (mut app, _) = configured(pool);
     let catalog = async |app: &App| {
         let (status, catalog) = app.call(Method::GET, "/v1/store/catalog", Some(STORE), None).await;
@@ -331,8 +335,9 @@ async fn the_store_catalog_adds_the_plans_on_sale_the_trial_and_the_beta(pool: P
         catalog["plans"].as_array().unwrap().iter().map(|plan| plan["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["paid", "hours"]);
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn billing_device_price_coverage_free_reservation_and_redemption_are_enforced(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (mut app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let stranger = app.sign_in("stranger@example.org", "Other").await;
@@ -401,8 +406,9 @@ async fn billing_device_price_coverage_free_reservation_and_redemption_are_enfor
     .unwrap();
     assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 0);
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_device_order_keeps_the_version_of_the_terms_that_were_accepted(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let place = |body: Value| app.call(Method::POST, "/v1/store/orders", Some(STORE), Some(body));
     let kept = async |id: Uuid| checkout::Entity::find_by_id(id).one(&app.state.db).await.unwrap();
@@ -444,8 +450,9 @@ async fn a_device_order_keeps_the_version_of_the_terms_that_were_accepted(pool: 
     body["terms_version"] = json!("2026-12-01");
     assert_eq!(place(body).await.0, StatusCode::CONFLICT);
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_device_order_takes_each_document_a_receipt_may_name(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let place = |body: Value| app.call(Method::POST, "/v1/store/orders", Some(STORE), Some(body));
     let kept = async |id: Uuid| checkout::Entity::find_by_id(id).one(&app.state.db).await.unwrap();
@@ -540,8 +547,9 @@ fn sheet() -> Value {
 fn complaint(id: Uuid) -> Value {
     json!({"id":id,"language":"es","sheet":sheet()})
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_complaints_book_keeps_each_sheet_under_the_next_number_of_its_year(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let file = |token: &'static str, body: Value| {
         app.call(Method::POST, "/v1/store/complaints", Some(token), Some(body))
@@ -612,8 +620,9 @@ async fn the_complaints_book_keeps_each_sheet_under_the_next_number_of_its_year(
     let (_, new_year) = file(STORE, complaint(Uuid::new_v4())).await;
     assert_eq!(new_year["number"], format!("LR-{year}-000001"));
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn billing_reconciliation_finds_a_payment_without_a_webhook(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let row = subscribe(&app, &token).await;
@@ -644,8 +653,9 @@ fn billing_signatures_and_checkout_hosts_fail_closed() {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn billing_webhook_commits_work_before_answer_and_worker_grants_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     use hmac::{Hmac, KeyInit, Mac};
     use sha2::Sha256;
     let (app, provider) = configured(pool);
@@ -676,8 +686,9 @@ async fn billing_webhook_commits_work_before_answer_and_worker_grants_once(pool:
     assert_eq!(saved.notified_status.as_deref(), Some("approved"));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_checkout_charges_the_tier_chosen_and_its_months_keep_that_tier_and_price(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let plan = async || app.call(Method::GET, "/v1/me/plan", Some(&token), None).await.1;
@@ -796,8 +807,9 @@ async fn a_checkout_charges_the_tier_chosen_and_its_months_keep_that_tier_and_pr
     let both = plan().await;
     assert_eq!((both["plan"].as_str(), both["tier"]["id"].as_str()), (Some("paid"), Some("hours")));
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_family_waiting_for_the_beta_cannot_pay_until_the_team_accepts_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (mut app, provider) = configured(pool);
     Arc::make_mut(&mut app.state.config).closed_beta = true;
     app.router = http::router(app.state.clone());
@@ -824,8 +836,9 @@ async fn a_family_waiting_for_the_beta_cannot_pay_until_the_team_accepts_it(pool
     let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
     assert_eq!(plan["plan"], "paid");
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_months_of_a_device_let_a_waiting_family_into_the_beta(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (mut app, _) = configured(pool);
     Arc::make_mut(&mut app.state.config).closed_beta = true;
     app.router = http::router(app.state.clone());
@@ -851,8 +864,9 @@ async fn the_months_of_a_device_let_a_waiting_family_into_the_beta(pool: PgPool)
     assert_eq!(app.count("select count(*) from families where beta_accepted_at is not null").await, 1);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn changing_tier_pays_no_day_twice_and_a_paying_family_stays_in_the_beta(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let (_, me) = app.call(Method::GET, "/v1/me", Some(&token), None).await;

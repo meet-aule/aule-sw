@@ -198,6 +198,8 @@ export default {
     // The same line once the address is known: where the code went, to catch a mistyped one.
     code_help_to: "Lo enviamos a {email} y llega en un minuto. Puedes pegarlo.",
     code_label: "Código de 6 dígitos",
+    // Under the six digits: the code comes each time, and is not a password (AUL-10).
+    code_every_time: "Te enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.",
     code_wait: "Revisando tu código. Suele tardar unos segundos; si no avanza, pide uno nuevo.",
     code_short: "Escribe los seis dígitos del código.",
     wrong_code: "Ese código no es correcto o ya venció. Pide uno nuevo si hace falta.",
@@ -596,6 +598,13 @@ export default {
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
     a05_line: "Puedes hablar con Aule o escribirle.",
+    // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
+    pets_title: "¿Quién te acompaña hoy?",
+    pet_cuy: "Cuy",
+    pet_rex: "Dinosaurio",
+    pet_miso: "Gato",
+    pet_hop: "Conejo",
+    pet_bao: "Oso panda",
     mic_permission: "Para hablar, permite el acceso al micrófono en tu navegador.",
     joining: "Abriendo la sesión…",
     mic_label: "Micrófono",
