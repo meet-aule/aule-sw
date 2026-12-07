@@ -1,4 +1,4 @@
-// A05's mascots in each browser of playwright.config.ts (AUL-11, FIGMA.md D52): the
+// A05's mascots in each browser of playwright.config.ts (AUL-11, FIGMA.md D53): the
 // mascot of the student's latest session is chosen already; a tap or the arrow keys
 // choose another, which the session's faces wear at once and which the platform is
 // asked to keep as the session starts; each face is drawn and hops when it is tapped where WebGL2 draws faces, and the

@@ -1,4 +1,4 @@
-// The tutor's mascots (AUL-11, FIGMA.md D52): the animals a student can have
+// The tutor's mascots (AUL-11, FIGMA.md D53): the animals a student can have
 // Aule look like in a session, chosen on A05. The cuy is Aule's own character
 // (cuy.js) and comes first, as the default; the others are characters of the
 // wobnimo engine's own cast, which its bundle knows by name (index.html names

@@ -80,9 +80,9 @@ impl AppState {
             .clone()
             .map(|settings| Arc::new(HttpEmbedder::new(settings)) as Arc<dyn Embedder>);
         let names = config
-            .moderation_key
+            .names_key
             .clone()
-            .map(|key| Arc::new(crate::names::OpenAiNames::new(key)) as Arc<dyn crate::names::NameCheck>);
+            .map(|key| Arc::new(crate::names::JevNames::new(key)) as Arc<dyn crate::names::NameCheck>);
         let mailer = config.mail.clone().and_then(|settings| match SmtpMailer::new(&settings) {
             Ok(mailer) => Some(Arc::new(mailer) as Arc<dyn Mailer>),
             Err(error) => {

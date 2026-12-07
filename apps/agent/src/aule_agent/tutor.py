@@ -2193,9 +2193,10 @@ class Tutor(Agent):
             await self._say(opening.lines)
             self._voice_the_lines_ahead()
             return
-        # A written greeting, said at once. The name is a family's own text, so
-        # the greeting with it is judged like anything else that is spoken, and
-        # the one without it is said if that does not pass.
+        # A written greeting, said at once. It is judged like anything else
+        # that is spoken, with a stand-in where the name is (``Gates.for_student``):
+        # the platform read the name before it was kept. The one without the
+        # name is said if that does not pass.
         named = written_greeting(
             self._language, self._tutor_name, self._student_name, self._session_number
         )

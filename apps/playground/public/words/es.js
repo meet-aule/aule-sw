@@ -191,6 +191,8 @@ export default {
     // The same line once the address is known: where the code went, to catch a mistyped one.
     code_help_to: "Lo enviamos a {email} y llega en un minuto. Puedes pegarlo.",
     code_label: "Código de 6 dígitos",
+    // Under the six digits: the code comes each time, and is not a password (AUL-10).
+    code_every_time: "Te enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.",
     code_wait: "Revisando tu código. Suele tardar unos segundos; si no avanza, pide uno nuevo.",
     code_short: "Escribe los seis dígitos del código.",
     wrong_code: "Ese código no es correcto o ya venció. Pide uno nuevo si hace falta.",

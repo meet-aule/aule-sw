@@ -657,7 +657,7 @@ if (canDrawFaces()) {
   leaveOut(document.querySelectorAll("wobnimo-mascot"));
 }
 
-// --- A05's mascots (AUL-11, FIGMA.md D52) ---------------------------------------
+// --- A05's mascots (AUL-11, FIGMA.md D53) ---------------------------------------
 //
 // Aule's face can be any animal of mascots.js, chosen on A05 before each
 // session. The one the student's latest session had is chosen already, so

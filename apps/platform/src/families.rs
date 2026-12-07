@@ -165,10 +165,10 @@ fn tutor_note(value: &str) -> ApiResult<String> {
 
 /// A child's age, from the year they were born: this year's birthday counts
 /// as had.
-/// A student the tutor is for: primary and secondary school, 6 to 16 years
+/// A student the tutor is for: primary and secondary school, 6 to 17 years
 /// old, as the impact assessment and the system card say. By birth year
-/// alone a fifth-year secondary student can count 17 this year, so 17 is
-/// the last year counted; preschool (3 to 5) is not served.
+/// alone a fifth-year secondary student counts 17 this year, the last year
+/// counted; preschool (3 to 5) is not served.
 pub fn school_age(birth_year: i32, now: OffsetDateTime) -> bool {
     (6..=17).contains(&(now.year() - birth_year))
 }

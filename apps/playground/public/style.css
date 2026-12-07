@@ -4549,7 +4549,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
 
-/* A05's mascots (web-only, AUL-11, D52): five tiles in one row, each the animal's face over its name, from
+/* A05's mascots (web-only, AUL-11, D53): five tiles in one row, each the animal's face over its name, from
    Opción/Grande 160:1374 (Seleccionada 160:1379: the picked tone, here with a 3 px copper border and the
    name in bold). The radio is the browser's, out of sight over the tile, so the arrows move between them
    and the focus ring is the page's. A face is at most 96 px, so it is drawn in pixels like the cuy

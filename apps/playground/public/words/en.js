@@ -177,6 +177,7 @@ export default {
     code_help: "You can paste it. It should arrive within a minute.",
     code_help_to: "We sent it to {email} and it should arrive within a minute. You can paste it.",
     code_label: "6-digit code",
+    code_every_time: "We send you a code every time you sign in. It is not a password: you do not need to remember it or create one.",
     code_wait: "Checking your code. It usually takes a few seconds; if nothing happens, ask for a new one.",
     code_short: "Enter the six digits of the code.",
     wrong_code: "That code is not right or has expired. Ask for a new one if you need to.",

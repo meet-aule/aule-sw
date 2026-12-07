@@ -1,4 +1,4 @@
-// A05's mascots (AUL-11, FIGMA.md D52): the five animals Aule's face can be, the
+// A05's mascots (AUL-11, FIGMA.md D53): the five animals Aule's face can be, the
 // one A05 offers first, the picker's markup and words in both languages, and the
 // page's wiring: a choice dresses the session's faces at once and is kept by the
 // platform, never in the browser. test/browser/mascots.spec.ts runs it in browsers.
