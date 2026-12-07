@@ -956,8 +956,9 @@ async fn pay_a_month(app: &App, token: &str) -> checkout::Model {
         .unwrap()
         .unwrap()
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_month_paid_at_once_adds_a_month_once_and_two_months_follow_each_other(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let refused = Some(json!({"accept_month":false}));
@@ -1005,8 +1006,9 @@ async fn a_month_paid_at_once_adds_a_month_once_and_two_months_follow_each_other
     assert!(billing["subscription"].is_null(), "{billing}");
     assert_eq!(billing["payments"].as_array().unwrap().len(), 2);
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_month_is_not_paid_at_once_while_a_renewal_may_charge(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let renewal = subscribe(&app, &token).await;
@@ -1024,8 +1026,9 @@ async fn a_month_is_not_paid_at_once_while_a_renewal_may_charge(pool: PgPool) {
     );
     assert_eq!(app.call(Method::POST, "/v1/me/billing/month", Some(&token), body).await.0, StatusCode::OK);
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_month_paid_at_once_is_reminded_of_once_per_step_until_the_next_is_paid(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let first = pay_a_month(&app, &token).await;
@@ -1069,8 +1072,9 @@ async fn a_month_paid_at_once_is_reminded_of_once_per_step_until_the_next_is_pai
     let last = subscription::Entity::find_by_id(month.id).one(&app.state.db).await.unwrap().unwrap();
     assert_eq!(last.reminded, Some(2));
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_month_that_ended_is_told_once_and_a_renewal_is_never_reminded(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let first = pay_a_month(&app, &token).await;
@@ -1101,8 +1105,9 @@ async fn a_month_that_ended_is_told_once_and_a_renewal_is_never_reminded(pool: P
         .collect();
     assert_eq!(told, [("buyer@example.org".to_string(), "Aule · Tu mes de tutoría terminó".to_string())]);
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_month_is_found_after_a_lost_creation_never_made_twice(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let body = Some(json!({"accept_month":true}));
@@ -1118,8 +1123,9 @@ async fn a_month_is_found_after_a_lost_creation_never_made_twice(pool: PgPool) {
     assert_eq!(provider.creates.load(Ordering::SeqCst), 1);
     assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 1);
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_month_refunded_or_charged_back_loses_its_month_and_says_so(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (app, _) = configured(pool);
     let token = app.sign_in("buyer@example.org", "Buyer").await;
     let first = pay_a_month(&app, &token).await;
@@ -1142,8 +1148,9 @@ async fn a_month_refunded_or_charged_back_loses_its_month_and_says_so(pool: PgPo
         );
     }
 }
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_family_waiting_for_the_beta_cannot_pay_a_month_either(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let (mut app, provider) = configured(pool);
     Arc::make_mut(&mut app.state.config).closed_beta = true;
     app.router = http::router(app.state.clone());
