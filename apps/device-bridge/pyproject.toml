@@ -16,7 +16,7 @@ aule-device-bridge = "aule_device_bridge.server:main"
 [dependency-groups]
 dev = [
     # Only the tests sign room tokens; the bridge never holds a LiveKit key.
-    "livekit-api~=1.2",
+    "livekit-api>=1.2,<3.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
