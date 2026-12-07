@@ -6,8 +6,13 @@
 //! literals read the same either way. One shape does not: a single mark
 //! followed by exactly three digits, as in 1.250 or 1,250, is a thousand two
 //! hundred and fifty in one notation and one and a quarter in the other. The
-//! reader never guesses between them: it is told the notation, or it keeps
-//! both readings and the judgement says so.
+//! reader never guesses between them: it is told what each mark means, or it
+//! keeps both readings and the judgement says so.
+//!
+//! Speech makes this sharper, not easier. The recognizer writes what it hears
+//! with whichever mark was said: "uno coma doscientos cincuenta" comes as
+//! 1,250 and "uno punto doscientos cincuenta" as 1.250, while "doce mil
+//! quinientos" comes as 12.500 (`Notation::SPANISH_SPEECH`).
 
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
@@ -17,16 +22,53 @@ use crate::Rational;
 /// The longest number read. Longer is not an answer to anything here.
 const MAX_CHARS: usize = 40;
 
-/// Which mark the text uses for the decimals, when whoever wrote it is known.
+/// What a comma or a point followed by exactly three digits means.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Notation {
-    /// Not known: a literal with two readings keeps both.
+pub enum Mark {
+    /// Not known: the number keeps both readings.
     #[default]
-    Unknown,
-    /// 1.250 is a thousand two hundred and fifty and 1,250 is one and a quarter.
-    DecimalComma,
-    /// 1,250 is a thousand two hundred and fifty and 1.250 is one and a quarter.
-    DecimalPoint,
+    Either,
+    /// It marks the decimals: 1,250 is one and a quarter.
+    Decimal,
+    /// It groups thousands: 1,250 is a thousand two hundred and fifty.
+    Thousands,
+}
+
+/// What a comma and a point mean in a text, as far as whoever wrote it is
+/// known. It only matters for one mark followed by exactly three digits: every
+/// other number reads the same in any notation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Notation {
+    pub comma: Mark,
+    pub point: Mark,
+}
+
+impl Notation {
+    /// Nothing is known: typed text, for one.
+    pub const UNKNOWN: Self = Self {
+        comma: Mark::Either,
+        point: Mark::Either,
+    };
+    /// School books in Peru: 1.250 is a thousand two hundred and fifty and
+    /// 1,250 is one and a quarter.
+    pub const DECIMAL_COMMA: Self = Self {
+        comma: Mark::Decimal,
+        point: Mark::Thousands,
+    };
+    /// Prices in Peru, and English as the speech recognizer writes it: 1,250
+    /// is a thousand two hundred and fifty and 1.250 is one and a quarter.
+    pub const DECIMAL_POINT: Self = Self {
+        comma: Mark::Thousands,
+        point: Mark::Decimal,
+    };
+    /// Spanish as the speech recognizer writes it: a comma is always the
+    /// "coma" of a decimal, and a point is the "punto" of one or groups
+    /// thousands. Measured on synthetic voices through AssemblyAI as the agent
+    /// sets it (`contracts/math-answers`, the `hearing-` cases).
+    pub const SPANISH_SPEECH: Self = Self {
+        comma: Mark::Decimal,
+        point: Mark::Either,
+    };
 }
 
 pub(crate) fn is_digits(text: &str) -> bool {
@@ -76,18 +118,20 @@ fn one_mark(body: &str, mark: char, notation: Notation) -> Option<(String, Optio
         return Some((as_decimal, None));
     }
     let as_thousands = format!("{whole}{decimals}");
-    let decimal_mark = match notation {
-        Notation::DecimalComma => ',',
-        Notation::DecimalPoint => '.',
-        // Said aloud, a thousand is far more common than three decimals: it goes first.
-        Notation::Unknown => return Some((as_thousands, Some(as_decimal))),
-    };
-    let text = if mark == decimal_mark {
-        as_decimal
+    let meaning = if mark == ',' {
+        notation.comma
     } else {
-        as_thousands
+        notation.point
     };
-    Some((text, None))
+    Some(match meaning {
+        Mark::Decimal => (as_decimal, None),
+        Mark::Thousands => (as_thousands, None),
+        // Nobody says or writes a whole number with three zeros for decimals:
+        // "12.000" is twelve thousand.
+        Mark::Either if decimals == "000" => (as_thousands, None),
+        // Said aloud, a thousand is far more common than three decimals: it goes first.
+        Mark::Either => (as_thousands, Some(as_decimal)),
+    })
 }
 
 /// What digits with points and commas mean, as plain digits with a point for
@@ -211,9 +255,10 @@ mod tests {
     #[test]
     fn most_literals_read_the_same_in_every_notation() {
         for notation in [
-            Notation::Unknown,
-            Notation::DecimalComma,
-            Notation::DecimalPoint,
+            Notation::UNKNOWN,
+            Notation::DECIMAL_COMMA,
+            Notation::DECIMAL_POINT,
+            Notation::SPANISH_SPEECH,
         ] {
             for (body, text) in [
                 ("1250", "1250"),
@@ -245,19 +290,52 @@ mod tests {
             ("12.500", "12500", "12.500"),
             ("999,999", "999.999", "999999"),
         ] {
-            assert_eq!(read(body, Notation::DecimalComma), one(comma), "{body}");
-            assert_eq!(read(body, Notation::DecimalPoint), one(point), "{body}");
+            assert_eq!(read(body, Notation::DECIMAL_COMMA), one(comma), "{body}");
+            assert_eq!(read(body, Notation::DECIMAL_POINT), one(point), "{body}");
             let (thousands, decimal) = if body.contains('.') {
                 (comma, point)
             } else {
                 (point, comma)
             };
             assert_eq!(
-                read(body, Notation::Unknown),
+                read(body, Notation::UNKNOWN),
                 Some((thousands.to_string(), Some(decimal.to_string()))),
                 "{body}"
             );
         }
+    }
+
+    #[test]
+    fn each_mark_has_its_own_meaning() {
+        // Spanish speech: the comma was said "coma"; the point was "punto" or groups thousands.
+        let speech = Notation::SPANISH_SPEECH;
+        assert_eq!(read("1,250", speech), one("1.250"));
+        assert_eq!(read("2,375", speech), one("2.375"));
+        assert_eq!(
+            read("1.250", speech),
+            Some(("1250".to_string(), Some("1.250".to_string())))
+        );
+        assert_eq!(
+            read("999.999", speech),
+            Some(("999999".to_string(), Some("999.999".to_string())))
+        );
+        assert_eq!(read("12.500,5", speech), one("12500.5"));
+    }
+
+    #[test]
+    fn three_zeros_are_thousands_unless_the_mark_is_known_to_be_decimal() {
+        for notation in [Notation::UNKNOWN, Notation::SPANISH_SPEECH] {
+            assert_eq!(read("12.000", notation), one("12000"), "{notation:?}");
+            assert_eq!(read("1.000", notation), one("1000"), "{notation:?}");
+        }
+        assert_eq!(read("1,000", Notation::UNKNOWN), one("1000"));
+        assert_eq!(read("1,000", Notation::DECIMAL_POINT), one("1000"));
+        assert_eq!(read("1,000", Notation::DECIMAL_COMMA), one("1.000"));
+        assert_eq!(read("1,000", Notation::SPANISH_SPEECH), one("1.000"));
+        assert_eq!(read("1.000", Notation::DECIMAL_POINT), one("1.000"));
+        // Longer numbers were never in doubt.
+        assert_eq!(read("1.000.000", Notation::UNKNOWN), one("1000000"));
+        assert_eq!(read("0,000", Notation::UNKNOWN), one("0.000"));
     }
 
     #[test]
@@ -273,7 +351,7 @@ mod tests {
             ".",
             ",5,",
         ] {
-            assert_eq!(read(body, Notation::Unknown), None, "{body}");
+            assert_eq!(read(body, Notation::UNKNOWN), None, "{body}");
         }
     }
 

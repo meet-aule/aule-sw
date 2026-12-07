@@ -14,7 +14,7 @@ mod number;
 mod perseus;
 mod read;
 
-pub use number::Notation;
+pub use number::{Mark, Notation};
 pub use perseus::{Answer, Form, Simplify, Status};
 pub use read::{hear, Heard};
 
