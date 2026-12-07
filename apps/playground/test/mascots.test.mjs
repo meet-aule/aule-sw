@@ -1,0 +1,257 @@
+// A05's mascots (AUL-11, FIGMA.md D52): the five animals Aule's face can be, the
+// one A05 offers first, the picker's markup and words in both languages, and the
+// page's wiring: a choice dresses the session's faces at once and is kept by the
+// platform, never in the browser. test/browser/mascots.spec.ts runs it in browsers.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+import { words } from "../public/first-steps.js";
+import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "../public/mascots.js";
+import { dress } from "../public/pixels.js";
+
+const pub = new URL("../public/", import.meta.url);
+const read = (name) => readFile(new URL(name, pub), "utf8");
+const [html, app, css, own] = await Promise.all(["index.html", "app.js", "style.css", "mascots.js"].map(read));
+const engine = await readFile(join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "wobnimo.js"), "utf8");
+
+test("five mascots, the cuy first, the same five for the page, its server and the platform", async () => {
+  assert.deepEqual(MASCOTS, ["cuy", "rex", "miso", "hop", "bao"]);
+  assert.equal(DEFAULT_MASCOT, "cuy");
+  const students = await readFile(new URL("../src/students.ts", import.meta.url), "utf8");
+  assert.match(students, /export const MASCOTS = \["cuy", "rex", "miso", "hop", "bao"\] as const;/);
+  const families = await readFile(new URL("../../platform/src/families.rs", import.meta.url), "utf8");
+  assert.match(families, /pub const TUTOR_MASCOTS: \[&str; 5\] = \["cuy", "rex", "miso", "hop", "bao"\];/);
+  // Every one but the cuy is a character of the engine's own cast, which its bundle knows by that name:
+  // a dinosaur, a cat, a bunny and a panda, as the engine describes them. Nothing was drawn for them.
+  for (const [id, animal] of [["rex", /T\. rex/], ["miso", /tabby/], ["hop", /bunny/], ["bao", /panda/]]) {
+    const tagline = engine.match(new RegExp(`\\{id:"${id}",name:"\\w+",tagline:"([^"]+)"`))?.[1];
+    assert.ok(tagline, id);
+    assert.match(tagline, animal, id);
+  }
+});
+
+test("A05 offers the mascot of the student's latest session, or the one chosen on this page since; else the cuy", () => {
+  assert.equal(offeredMascot(null), "cuy");
+  assert.equal(offeredMascot({ id: "s1" }), "cuy", "a student who never chose");
+  assert.equal(offeredMascot({ id: "s1", mascot: "rex" }), "rex");
+  assert.equal(offeredMascot({ id: "s1", mascot: "dragon" }), "cuy", "one the page cannot draw");
+  const changed = new Map([["s1", "hop"], ["", "bao"]]);
+  assert.equal(offeredMascot({ id: "s1", mascot: "rex" }, changed), "hop");
+  assert.equal(offeredMascot({ id: "s2", mascot: "rex" }, changed), "rex", "another student's choice is theirs");
+  assert.equal(offeredMascot(null, changed), "bao", "a session that is no student's keeps its own");
+  assert.equal(mascotOr(undefined), "cuy");
+  assert.equal(mascotOr("miso"), "miso");
+});
+
+test("A05 asks who keeps the student company: a radio button for each mascot, with its face and its name, in both languages", () => {
+  const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('data-screen="session"'));
+  assert.match(a05, /<fieldset class="pets" id="pets">\s*<legend class="pets-title" id="pets-title">¿Quién te acompaña hoy\?<\/legend>/);
+  const radios = [...a05.matchAll(/<input type="radio" name="pet" value="(\w+)"( checked)? \/>/g)];
+  assert.deepEqual(radios.map(([, id]) => id), MASCOTS);
+  assert.deepEqual(radios.filter(([, , checked]) => checked).map(([, id]) => id), ["cuy"], "one is always chosen");
+  for (const id of MASCOTS) {
+    // The cuy is given its character by the page, as the other faces are; the others are the engine's by name.
+    const character = id === "cuy" ? "mochi" : id;
+    const tile = new RegExp(
+      `<label class="pet"><input type="radio" name="pet" value="${id}"[^>]*/><span class="pet-tile"><span class="pet-face face-box">` +
+        `<wobnimo-mascot id="pet-${id}" character="${character}" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span>` +
+        `<span class="pet-name" id="pet-name-${id}">${words(`pet_${id}`, "es")}</span></span></label>`,
+    );
+    assert.match(a05, tile, id);
+  }
+  for (const language of ["es", "en"]) {
+    const names = MASCOTS.map((id) => words(`pet_${id}`, language));
+    assert.equal(new Set(names).size, MASCOTS.length, `each animal has a name of its own in ${language}`);
+    assert.match(words("pets_title", language), /^[^.!¡]+\?$/, `one question, calm, in ${language}`);
+  }
+  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "es")), ["Cuy", "Dinosaurio", "Gato", "Conejo", "Oso panda"]);
+  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "en")), ["Guinea pig", "Dinosaur", "Cat", "Bunny", "Panda"]);
+  assert.equal(words("pets_title", "en"), "Who keeps you company today?");
+});
+
+test("the tiles: five in a row, the chosen one marked, the page's focus ring, faces only where they are drawn, and nothing that moves", () => {
+  assert.match(css, /\.pets-row \{[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);/);
+  assert.match(css, /\.pet input:checked \+ \.pet-tile \{[^}]*border: 3px solid var\(--copper\);/);
+  assert.match(css, /\.pet input:focus-visible \+ \.pet-tile \{\s*outline: 3px solid var\(--focus\);/);
+  assert.match(css, /\.pet-face \{\s*display: none;/);
+  assert.match(css, /\.pets\.has-mascot \.pet-face \{\s*display: grid;\s*\}/);
+  // A face is at most 96 px, so pixels.js draws it in pixels; the engine keeps it still for less motion.
+  assert.match(css, /\.pet-face \{[^}]*max-width: 96px;/);
+  const rules = css.slice(css.indexOf("/* A05's mascots"), css.indexOf("@media (min-width: 560px) {\n  .pets-row"));
+  assert.ok(rules.length > 0);
+  assert.doesNotMatch(rules, /animation|transition/);
+});
+
+/** app.js's mascots on A05, run with stand-ins for the page, the account, the engine's faces and the network. */
+function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn = true } = {}) {
+  const start = app.indexOf("// --- A05's mascots");
+  const end = app.indexOf("/**\n * Aule's face and the one line under it");
+  assert.ok(start > 0 && end > start, "the mascots' part of app.js");
+  const elements = new Map();
+  const listeners = {};
+  const radios = MASCOTS.map((value) => ({ value, checked: value === "cuy" }));
+  const pokes = [];
+  const $ = (id) => {
+    if (!elements.has(id)) {
+      const element = { id, textContent: "", lang: "" };
+      if (id === "pets") {
+        element.addEventListener = (type, handler) => (listeners[type] = handler);
+        element.querySelectorAll = (selector) => (selector === 'input[name="pet"]' ? radios : []);
+      }
+      const pet = id.match(/^pet-(\w+)$/)?.[1];
+      if (pet && MASCOTS.includes(pet) && drawn) {
+        element.spec = { id: pet };
+        element.mascot = { poke: () => pokes.push(pet) };
+      }
+      if (["check-face", "mascot", "ended-face", "entry-face"].includes(id)) {
+        if (drawn) element.spec = { id: "cuy" };
+        element.parentElement = { classList: { contains: () => true } };
+      }
+      elements.set(id, element);
+    }
+    return elements.get(id);
+  };
+  const page = {
+    $, MASCOTS, DEFAULT_MASCOT, mascotOr, offeredMascot,
+    dress: (face, spec) => { if (spec && face.spec !== spec) face.spec = spec; },
+    request: student ? { student_id: student.id, language } : null,
+    account: { signed_in: true, students: student ? [student] : [] },
+    sent: [],
+    now: 0,
+    watchers: [],
+    fails: false,
+  };
+  const run = runInNewContext(
+    `const sessionRequest = () => request;
+    const getAccount = () => account;
+    const onAccount = (watcher) => watchers.push(watcher);
+    const performance = { now: () => now };
+    const fetch = (url, init) => { sent.push([url, init.method, JSON.parse(init.body)]); return fails ? Promise.reject(new Error("offline")) : Promise.resolve({}); };
+    const words = (key, language) => key + "@" + language;
+    function writeWords(element, key) { element.textContent = words(key, request?.language ?? "es"); }
+    ${app.slice(start, end)}
+    ({ showPets, wear, keepMascot, worn: () => worn })`,
+    page,
+  );
+  const checked = () => radios.filter((radio) => radio.checked).map((radio) => radio.value);
+  const wearing = () => ["check-face", "mascot", "ended-face"].map((id) => $(id).spec?.id ?? null);
+  return { ...run, page, $, listeners, pokes, checked, wearing };
+}
+
+test("A05 chooses the student's latest mascot already, names them in the student's language, and the session's faces wear it", () => {
+  const page = lobby({ language: "en" });
+  page.showPets();
+  assert.deepEqual(page.checked(), ["rex"]);
+  assert.deepEqual(page.wearing(), ["rex", "rex", "rex"]);
+  assert.equal(page.$("entry-face").spec.id, "cuy", "the entry's face is Aule's own, chosen by no one");
+  assert.equal(page.$("pets-title").textContent, "pets_title@en");
+  for (const id of MASCOTS) assert.equal(page.$(`pet-name-${id}`).textContent, `pet_${id}@en`);
+  assert.deepEqual(page.page.sent, [], "showing A05 keeps nothing");
+});
+
+test("a choice dresses the session's faces at once and hops the face once; the session's start asks the platform to keep it", async () => {
+  const page = lobby();
+  page.showPets();
+  // Starting with the mascot the platform keeps already asks nothing.
+  page.keepMascot();
+  assert.deepEqual(page.page.sent, []);
+  // With the arrows, or by its name: the face hops as a tap on it makes it.
+  page.page.now = 5000;
+  page.listeners.change({ target: { value: "miso" } });
+  assert.deepEqual(page.wearing(), ["miso", "miso", "miso"]);
+  assert.deepEqual(page.pokes, ["miso"]);
+  assert.deepEqual(page.page.sent, [], "a tap keeps nothing: the session's start does");
+  // A tap on the face itself: the engine hopped it already, so the choice does not again.
+  page.page.now = 6000;
+  page.listeners.poke();
+  page.page.now = 6050;
+  page.listeners.change({ target: { value: "hop" } });
+  assert.deepEqual(page.pokes, ["miso"]);
+  assert.deepEqual(page.wearing(), ["hop", "hop", "hop"]);
+  // Back on A05 in this visit, before the account is read again: the last choice is offered.
+  page.showPets();
+  assert.deepEqual(page.checked(), ["hop"]);
+  // The session starts: the platform is asked to keep it for the student's next one.
+  page.keepMascot();
+  assert.deepEqual(page.page.sent, [["api/student/mascot", "POST", { student_id: "s1", mascot: "hop" }]]);
+  // Something the page cannot draw is the cuy, and is kept as the cuy.
+  page.page.now = 9000;
+  page.listeners.change({ target: { value: "dragon" } });
+  page.keepMascot();
+  assert.deepEqual(page.page.sent.at(-1), ["api/student/mascot", "POST", { student_id: "s1", mascot: "cuy" }]);
+  // Signing out forgets what was chosen here: the account's own is offered.
+  for (const watcher of page.page.watchers) watcher({ signed_in: false });
+  page.showPets();
+  assert.deepEqual(page.checked(), ["rex"]);
+});
+
+test("a session that is no student's keeps its choice for this visit and sends nothing; a choice that cannot be kept still dresses", async () => {
+  const none = lobby({ student: null });
+  none.showPets();
+  assert.deepEqual(none.checked(), ["cuy"]);
+  none.listeners.change({ target: { value: "bao" } });
+  none.keepMascot();
+  assert.deepEqual(none.page.sent, []);
+  none.showPets();
+  assert.deepEqual(none.checked(), ["bao"]);
+
+  const offline = lobby();
+  offline.page.fails = true;
+  offline.showPets();
+  offline.listeners.change({ target: { value: "hop" } });
+  offline.keepMascot();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(offline.page.sent.length, 1);
+  assert.deepEqual(offline.wearing(), ["hop", "hop", "hop"]);
+});
+
+test("before the engine can draw, a choice is remembered and worn once it can; without faces, the names alone", () => {
+  const page = lobby({ drawn: false });
+  page.showPets();
+  page.listeners.change({ target: { value: "bao" } });
+  assert.equal(page.worn(), "bao");
+  assert.deepEqual(page.wearing(), [null, null, null], "no face to dress");
+  assert.deepEqual(page.pokes, []);
+  page.keepMascot();
+  assert.deepEqual(page.page.sent.at(-1)[2], { student_id: "s1", mascot: "bao" });
+});
+
+test("what a child chose is kept by the platform as the session starts, never in the browser", () => {
+  // Every way a session starts from A05 goes through runLobbyAction, which keeps the mascot first.
+  const run = app.match(/\nasync function runLobbyAction\([^]*?\n\}/)?.[0] ?? "";
+  assert.match(run, /keepMascot\(\);/);
+  for (const button of ["join", "restart", "resume"]) assert.match(app, new RegExp(`\\$\\("${button}"\\)\\.addEventListener\\("click", \\(\\) => runLobbyAction\\(`), button);
+  // Source check kept, as page.test.mjs's: storage could be reached from any branch.
+  const part = app.slice(app.indexOf("// --- A05's mascots"), app.indexOf("/**\n * Aule's face and the one line under it"));
+  for (const text of [part, own]) assert.doesNotMatch(text, /localStorage|sessionStorage|document\.cookie|indexedDB/);
+});
+
+test("a face given another mascot is built again for it, drawn whole in pixels, and only when it changes", () => {
+  const qualities = [];
+  let built = 0;
+  const face = {
+    parentElement: { classList: { contains: (name) => name === "pixels" } },
+    current: "cuy",
+    mascot: null,
+    get spec() {
+      return this.current;
+    },
+    // As the engine's element does: a new character, a new mascot.
+    set spec(value) {
+      this.current = value;
+      built += 1;
+      this.mascot = { tick: (dt, time, quality) => qualities.push(quality) };
+    },
+  };
+  dress(face, "rex");
+  assert.equal(built, 1);
+  face.mascot.tick(1 / 30, 1, 0.5);
+  assert.deepEqual(qualities, [1], "in pixels it is drawn whole");
+  dress(face, "rex");
+  dress(face, undefined);
+  assert.equal(built, 1, "nothing to build again");
+});

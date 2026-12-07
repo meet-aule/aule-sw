@@ -20,7 +20,8 @@ import { TutorGone } from "./tutor-gone.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
-import { canDrawFaces, leaveOut, pixelate } from "./pixels.js";
+import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.js";
+import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.js";
 import { count, t, wordsIn } from "./i18n.js";
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, ConnectionState, createLocalVideoTrack } = LivekitClient;
@@ -637,6 +638,15 @@ if (canDrawFaces()) {
       face.spec = cuy;
       pixelate(face);
     }
+    // A05's mascots: the cuy is Aule's own character, the others the engine's, by name (index.html).
+    for (const id of MASCOTS) {
+      const face = $(`pet-${id}`);
+      if (id === DEFAULT_MASCOT) face.spec = cuy;
+      pixelate(face);
+    }
+    $("pets").classList.add("has-mascot");
+    // A05 may have shown before the engine was ready: the mascot chosen there is worn now.
+    wear(worn);
     $("tutor").classList.add("has-mascot");
     $("mic-check").classList.add("has-mascot");
     $("ended-face").parentElement.classList.add("ready");
@@ -646,6 +656,77 @@ if (canDrawFaces()) {
 } else {
   leaveOut(document.querySelectorAll("wobnimo-mascot"));
 }
+
+// --- A05's mascots (AUL-11, FIGMA.md D52) ---------------------------------------
+//
+// Aule's face can be any animal of mascots.js, chosen on A05 before each
+// session. The one the student's latest session had is chosen already, so
+// starting keeps it; a tap on another dresses the session's faces at once. The
+// session's start, not the tap, has the platform keep it for the student's next
+// one (api/student/mascot), never this browser.
+
+// The faces that are the session's mascot: A05's check, the session's and the farewell's.
+// The entry's stays the cuy: it is Aule's, before anyone chose.
+const WORN_BY = ["check-face", "mascot", "ended-face"];
+// What was chosen on this page since the account was read, by student id ("" for no student's session).
+const petsChosen = new Map();
+let worn = DEFAULT_MASCOT;
+// When a face on A05 last hopped by itself, from a tap on it.
+let petPokedAt = -Infinity;
+
+/** The student A05 is for, as the account has them; null for a session that is no student's. */
+function lobbyStudent() {
+  const id = sessionRequest()?.student_id;
+  if (!id) return null;
+  return (getAccount().students ?? []).find((student) => student.id === id) ?? { id };
+}
+
+/** Has the session's faces look like `mascot`, at once where the engine draws them, else once it can. */
+function wear(mascot) {
+  worn = mascotOr(mascot);
+  const spec = $(`pet-${worn}`)?.spec;
+  if (!spec) return;
+  for (const id of WORN_BY) dress($(id), spec);
+}
+
+/** A05's mascots, named in the student's language, with the one they would have chosen already. */
+function showPets() {
+  writeWords($("pets-title"), "pets_title");
+  for (const id of MASCOTS) writeWords($(`pet-name-${id}`), `pet_${id}`);
+  const mascot = offeredMascot(lobbyStudent(), petsChosen);
+  for (const input of $("pets").querySelectorAll('input[name="pet"]')) input.checked = input.value === mascot;
+  wear(mascot);
+}
+
+$("pets").addEventListener("poke", () => {
+  petPokedAt = performance.now();
+});
+
+$("pets").addEventListener("change", (event) => {
+  const mascot = mascotOr(event.target.value);
+  wear(mascot);
+  // Chosen with the keys, or by its name: the face hops as a tap on it makes it.
+  if (performance.now() - petPokedAt > 300) $(`pet-${mascot}`)?.mascot?.poke();
+  petsChosen.set(lobbyStudent()?.id ?? "", mascot);
+});
+
+/**
+ * As a session starts from A05: has the platform keep the mascot it starts
+ * with for the student's next session, when it is not the one kept already.
+ * If that fails, this session still has it, and the next offers the last one kept.
+ */
+function keepMascot() {
+  const student = lobbyStudent();
+  if (!student || mascotOr(student.mascot) === worn) return;
+  fetch("api/student/mascot", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student_id: student.id, mascot: worn }),
+  }).catch(() => undefined);
+}
+
+// Signed out, nothing chosen here is offered to whoever signs in next.
+onAccount((account) => {
+  if (!account.signed_in) petsChosen.clear();
+});
 
 /**
  * Aule's face and the one line under it, for the tutor's state; with no state,
@@ -2435,6 +2516,7 @@ function openLobby() {
   writeWords($("sound-line"), "");
   // A05's words, in the student's language; nothing of the last showing's.
   writeWords($("a05-text"), "a05_line");
+  showPets();
   nameRound($("lobby-mic"), "mic_label");
   nameRound($("lobby-cam"), "cam_label");
   writeWords($("lobby-back"), "back");
@@ -3055,6 +3137,7 @@ async function runLobbyAction(action) {
   if (joiningLobby || current() !== "a05") return;
   const shown = lobbyShown;
   readySounds();
+  keepMascot();
   joiningLobby = true;
   ++lobbyAsked;
   if (!mediaReady) wanted.mic = false;

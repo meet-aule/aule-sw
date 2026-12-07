@@ -6882,6 +6882,58 @@ async fn the_team_pages_through_a_familys_sessions_and_notices(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_child_chooses_the_tutors_mascot_and_the_next_session_offers_it_first(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    let path = format!("/v1/children/{child}");
+    let mascot = format!("{path}/tutor_mascot");
+
+    // Until one is chosen the tutor is the cuy.
+    let (_, fresh) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(fresh["child"]["tutor_mascot"], "cuy");
+
+    // Only the animals the page can draw.
+    for bad in [json!({ "mascot": "dragon" }), json!({ "mascot": "" }), json!({ "mascot": "Rex" }), json!({})]
+    {
+        let (status, body) = app.admin(Method::PUT, &mascot, Some(bad.clone())).await;
+        assert!(status.is_client_error() && status != StatusCode::NOT_FOUND, "{bad} {status} {body}");
+    }
+    let (_, unchanged) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(unchanged["child"]["tutor_mascot"], "cuy");
+
+    // The child's own guardian keeps the choice; it changes nothing else of the child.
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (status, saved) = app.call(Method::PUT, &mascot, Some(&ana), Some(json!({ "mascot": "rex" }))).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["tutor_mascot"], "rex");
+    assert_eq!((saved["nickname"].as_str(), saved["tutor_name"].as_str()), (Some("Mateo"), Some("Aule")));
+    assert_eq!(saved["interests"], json!(["football"]));
+
+    // Saving the profile, which does not name the mascot, keeps it.
+    let (status, kept) = app
+        .admin(Method::PUT, &path, Some(json!({ "nickname": "Mateo", "birth_year": 2016, "grade": "P4" })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["tutor_mascot"], "rex");
+
+    // Another family's guardian, and a child that does not exist, find nothing.
+    let bea = app.sign_in("bea@example.org", "Bea").await;
+    let (status, _) = app.call(Method::PUT, &mascot, Some(&bea), Some(json!({ "mascot": "hop" }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .admin(
+            Method::PUT,
+            "/v1/children/00000000-0000-0000-0000-000000000000/tutor_mascot",
+            Some(json!({ "mascot": "hop" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, last) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(last["child"]["tutor_mascot"], "rex");
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_family_names_its_tutor_and_the_agent_is_told(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);

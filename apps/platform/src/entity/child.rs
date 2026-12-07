@@ -20,6 +20,9 @@ pub struct Model {
     pub tutor_name: String,
     pub tutor_persona: String,
     pub tutor_persona_note: Option<String>,
+    /// The tutor's mascot the child chose at the start of their latest session,
+    /// one of `families::TUTOR_MASCOTS`; none chosen yet is the cuy.
+    pub tutor_mascot: Option<String>,
     pub created_at: TimeDateTimeWithTimeZone,
     /// The engine's own record of the child, from the latest session it ran.
     #[sea_orm(column_type = "JsonBinary")]

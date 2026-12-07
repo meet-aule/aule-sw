@@ -1,0 +1,28 @@
+// The tutor's mascots (AUL-11, FIGMA.md D52): the animals a student can have
+// Aule look like in a session, chosen on A05. The cuy is Aule's own character
+// (cuy.js) and comes first, as the default; the others are characters of the
+// wobnimo engine's own cast, which its bundle knows by name (index.html names
+// them on A05's faces). All of them are shown in pixels the same way
+// (pixels.js), and all hop when tapped, as the engine makes any face do. Pure:
+// nothing here touches the page, so the tests import it as it is.
+
+/** The mascots in A05's order: the platform's TUTOR_MASCOTS and src/students.ts MASCOTS. */
+export const MASCOTS = Object.freeze(["cuy", "rex", "miso", "hop", "bao"]);
+
+/** The mascot a student has before choosing one. */
+export const DEFAULT_MASCOT = MASCOTS[0];
+
+/** `id` when it is one of the mascots, else the cuy: what the page shows for anything it cannot draw. */
+export function mascotOr(id) {
+  return MASCOTS.includes(id) ? id : DEFAULT_MASCOT;
+}
+
+/**
+ * The mascot A05 offers first: the one the student's latest session had, as
+ * the platform keeps it, unless one was chosen on this page since (`changed`,
+ * by student id, "" for a session that is no student's), as the account is
+ * read again only on the home.
+ */
+export function offeredMascot(student, changed = new Map()) {
+  return mascotOr(changed.get(student?.id ?? "") ?? student?.mascot);
+}
