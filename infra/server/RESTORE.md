@@ -15,8 +15,13 @@ A backup can be older than the code, and restoring it over newer tables fails (t
 
        sudo -u aule-admin sh -c 'gzip -dc /var/lib/aule/backups/aule-sw/DAY/aule-STAMP.sql.gz | /etc/aule/aule-compose.sh exec -T postgres psql -v ON_ERROR_STOP=1 -U aule -d aule'
 
-5. Start them again; the platform applies the migrations newer than the backup:
+5. Start them again; the platform applies the migrations newer than the backup,
+   and the entities add the tables and columns the backup does not have:
    `ssh aule-prod 'sudo -u aule-admin /etc/aule/aule-compose.sh up -d platform worker agent'`
+
+   A schema change made by hand after the backup was taken (the platform's
+   README, "Changing the schema") is not in it: make it again, before step 5
+   if the platform's entities need it to start.
 
 ### Backups from before the baseline
 

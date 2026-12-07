@@ -99,6 +99,8 @@ pub struct Child {
     pub tutor_name: String,
     pub tutor_persona: String,
     pub tutor_persona_note: Option<String>,
+    /// How the tutor looks on the family's screen: one of `TUTOR_MASCOTS`.
+    pub tutor_mascot: String,
     #[serde(with = "crate::when::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -118,6 +120,10 @@ pub fn catalog_subject(subject: &str) -> &str {
     CATALOG_SUBJECTS.iter().find(|(family, _)| *family == subject).map_or(subject, |(_, catalog)| catalog)
 }
 pub const TUTOR_PERSONAS: [&str; 4] = ["calido", "jugueton", "aventurero", "tranquilo"];
+/// The animals the tutor can look like on the family's screen, the cuy first
+/// and by default. Only the picture changes: the tutor is still called and
+/// still talks as the family set it.
+pub const TUTOR_MASCOTS: [&str; 5] = ["cuy", "rex", "miso", "hop", "bao"];
 /// What a guardian can be to a child: FHIR R4's `RelatedPerson.relationship`,
 /// codes of HL7 v3 RoleCode (mother, father, stepmother, stepfather,
 /// grandmother, grandfather, aunt, uncle, sibling, legal guardian, other family
@@ -159,10 +165,10 @@ fn tutor_note(value: &str) -> ApiResult<String> {
 
 /// A child's age, from the year they were born: this year's birthday counts
 /// as had.
-/// A student the tutor is for: primary and secondary school, 6 to 16 years
+/// A student the tutor is for: primary and secondary school, 6 to 17 years
 /// old, as the impact assessment and the system card say. By birth year
-/// alone a fifth-year secondary student can count 17 this year, so 17 is
-/// the last year counted; preschool (3 to 5) is not served.
+/// alone a fifth-year secondary student counts 17 this year, the last year
+/// counted; preschool (3 to 5) is not served.
 pub fn school_age(birth_year: i32, now: OffsetDateTime) -> bool {
     (6..=17).contains(&(now.year() - birth_year))
 }
@@ -204,6 +210,7 @@ impl From<child::Model> for Child {
             tutor_name: row.tutor_name,
             tutor_persona: row.tutor_persona,
             tutor_persona_note: row.tutor_persona_note,
+            tutor_mascot: row.tutor_mascot.unwrap_or_else(|| TUTOR_MASCOTS[0].to_string()),
             created_at: row.created_at,
         }
     }
@@ -541,6 +548,37 @@ pub async fn update_child(
     Ok(Json(updated.into()))
 }
 
+#[derive(Deserialize)]
+pub struct MascotInput {
+    mascot: String,
+}
+
+/// The mascot the child chose for the tutor as a session starts, kept as what
+/// their next session offers first.
+pub async fn set_tutor_mascot(
+    caller: Caller,
+    State(state): State<AppState>,
+    Path(child_id): Path<Uuid>,
+    Input(body): Input<MascotInput>,
+) -> ApiResult<Json<Child>> {
+    child_for(&state.db, &caller, child_id).await?;
+    if !TUTOR_MASCOTS.contains(&body.mascot.as_str()) {
+        return Err(ApiError::bad_request(format!("mascot must be one of {}", TUTOR_MASCOTS.join(", "))));
+    }
+    let updated = child::ActiveModel {
+        id: Unchanged(child_id),
+        tutor_mascot: Set(Some(body.mascot)),
+        ..Default::default()
+    }
+    .update(&state.db)
+    .await
+    .map_err(|error| match error {
+        DbErr::RecordNotUpdated => ApiError::NotFound("child"),
+        other => other.into(),
+    })?;
+    Ok(Json(updated.into()))
+}
+
 pub async fn get_child(
     caller: Caller,
     State(state): State<AppState>,
@@ -776,9 +814,9 @@ mod tests {
 
     #[test]
     fn every_subject_in_the_skill_catalogs_is_one_a_family_can_ask_for() {
-        // Read from `curriculum/*.json` itself: a catalog for a new subject
+        // Read from the test content package: a catalog for a new subject
         // fails here until `CATALOG_SUBJECTS` (or `SUBJECTS`) names it.
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../curriculum");
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.test-content/catalogs");
         let known: BTreeSet<&str> = SUBJECTS.iter().map(|subject| catalog_subject(subject)).collect();
         let mut seen = BTreeSet::new();
         for entry in std::fs::read_dir(folder).unwrap() {

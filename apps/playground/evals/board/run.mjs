@@ -7,12 +7,15 @@ import { readTurn } from './observe.mjs';
 import { personalSocial, plain, followsUp } from './personal-social.mjs';
 import { cases, matches } from './cases.mjs';
 import { mgsmCases, mgsmScore } from './mgsm.mjs';
+import { boardImageCases, boardJudgeInput, VERDICTS } from './board-image.mjs';
 
 const mgsm = process.argv.includes('--mgsm');
 const personal = process.argv.includes('--personal-social');
-if (mgsm && personal) throw Error('Choose a single suite');
+const boardImage = process.argv.includes('--board-image');
+if (mgsm + personal + boardImage > 1) throw Error('Choose a single suite');
 let suite = cases;
 if (personal) suite = personalSocial;
+if (boardImage) suite = boardImageCases;
 if (mgsm) suite = mgsmCases(process.env.AULE_EVAL_MGSM_TSV);
 const caseId = process.env.AULE_EVAL_CASE;
 const queue = caseId ? suite.filter(testCase => testCase.id === caseId) : suite;
@@ -22,6 +25,7 @@ if (!process.argv.includes('--live')) {
   process.exit(0);
 }
 const env = process.env;
+if (boardImage && !env.AULE_EVAL_BOARD_JUDGE) throw Error('--board-image needs AULE_EVAL_BOARD_JUDGE');
 const target = new URL(env.AULE_EVAL_PLAYGROUND_URL);
 const startedAt = new Date().toISOString();
 const output = env.AULE_EVAL_REPORT || 'board-' + Date.now() + '.json';
@@ -47,6 +51,24 @@ async function judgeReference(prompt, reply) {
     });
   });
   child.stdin.end(JSON.stringify({prompt, reply}));
+  return result;
+}
+async function judgeBoard(input) {
+  const child = spawn(env.AULE_EVAL_BOARD_JUDGE, [], {stdio:['pipe','pipe','ignore'], timeout:60000});
+  let output = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+  const result = new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.stdin.on('error', reject);
+    child.on('close', code => {
+      try {
+        const judged = JSON.parse(output);
+        if (code === 0 && VERDICTS.includes(judged.verdict)) return resolve(judged);
+      } catch {}
+      reject(Error('board judge unavailable'));
+    });
+  });
+  child.stdin.end(JSON.stringify(input));
   return result;
 }
 async function observe(page, turn, problem) {
@@ -84,6 +106,8 @@ async function observe(page, turn, problem) {
       // The meaning-based judge can read any settled final reply, including a paraphrase.
       const readyToJudge = turn.verdict && env.AULE_EVAL_MGSM_JUDGE;
       if (settled && (readyToJudge || Object.values(criteria).every(Boolean))) break;
+    } else if (boardImage) {
+      if (settled && state.lines.length) break;
     } else if (personal) {
       const visible = plain([...state.lines.map(line => line.text), ...state.options].join(' ')).replace(/\s+/g, ' ');
       board = turn.labels ? turn.labels.every(label => visible.includes(plain(label))) : null;
@@ -100,6 +124,14 @@ async function observe(page, turn, problem) {
     return {reply, requestedPrefix:criteria.acceptedReference, decision, acceptedReference:decision === 'correcto'};
   }
   if (mgsm) return {reply, ...criteria};
+  if (boardImage) {
+    const state = await page.evaluate(readTurn, turn.prompt);
+    if (!reply || !state.lines.length) return {reply, consistent:false, verdict:null};
+    // Only the verdict and the probabilities reach the report: no picture and no words.
+    const picture = await page.locator('#board').screenshot({type:'png'});
+    const judged = await judgeBoard(boardJudgeInput(picture, state.lines, state.answer));
+    return {reply, consistent:judged.verdict === 'consistent', verdict:judged.verdict, answers:judged.answers, inputTokens:judged.input_tokens};
+  }
   if (turn.tap) return {reply, tapped:true, board, sawBoardText, followUp};
   return personal ? {reply, board, sawBoardText, followUp} : {reply, board, sawBoardText};
 }
@@ -142,7 +174,7 @@ try {
         result.turns.push(await observe(page, turn, problem));
       }
       const passed = result.turns.every(turn =>
-        turn.reply && turn.board !== false && turn.followUp !== false && turn.acceptedReference !== false
+        turn.reply && turn.board !== false && turn.followUp !== false && turn.acceptedReference !== false && turn.consistent !== false
       );
       result.status = passed ? 'pass' : 'fail';
     } catch { result.failedStage = stage; }

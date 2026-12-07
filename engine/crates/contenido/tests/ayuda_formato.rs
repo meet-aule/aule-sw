@@ -72,7 +72,11 @@ fn textos_de(e: &Ejercicio) -> Vec<String> {
 
 #[test]
 fn ayuda_de_formato_nunca_es_la_respuesta() {
-    let b = contenido::cargar_validado().unwrap();
+    let b = contenido::cargar_validado(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../.test-content/fractions"
+    )))
+    .unwrap();
     let mut errores = vec![];
     let mut todos: Vec<&Ejercicio> = vec![];
     for n in &b.niveles {

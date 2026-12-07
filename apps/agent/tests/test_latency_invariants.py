@@ -1490,7 +1490,7 @@ EVALS = {
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"
     ),
     "evals/pedagogy/checker/Cargo.lock": (
-        "e65d94e85f944dfb87051e1f7ad693f08f10aa682066535bba16650df477dc1d"
+        "ef80d103484ccae4ba13105d66d4c249a77e0822bc5d6ed24353e74b136f08e5"
     ),
     "evals/pedagogy/checker/Cargo.toml": (
         "4ff6659bd6f7b1ce6709b52ceafca06d97e67689e4706895a079bf4355b84455"

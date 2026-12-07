@@ -46,6 +46,7 @@ Run the ones for the app you touched. CI runs all of them on every pull request.
 
 ```bash
 # contracts, curriculum, playground, console
+bash scripts/prepare-test-content.sh --guides
 pnpm install --frozen-lockfile
 pnpm --filter @aule/playground typecheck
 pnpm --filter @aule/admin typecheck

@@ -84,7 +84,7 @@ pub fn drawing(drawing: &Grafico) -> Option<Value> {
             }
             Some(line)
         }
-        Grafico::Conjunto { total, marcados, .. } => {
+        Grafico::Conjunto { total, marcados, icono } => {
             if *total == 0 || *total > MAX_COUNTERS || marcados > total {
                 return None;
             }
@@ -95,7 +95,18 @@ pub fn drawing(drawing: &Grafico) -> Option<Value> {
             if total > marcados {
                 groups.push(json!({ "count": total - marcados, "fill": "open" }));
             }
-            Some(json!({ "kind": "counters", "groups": groups }))
+            let mut visual = json!({ "kind": "counters", "groups": groups });
+            if let Some(icon) = icono {
+                // An unrenderable object uses the caller's statement fallback.
+                if !matches!(
+                    icon.as_str(),
+                    "🦕" | "⚽" | "✏️" | "⭐" | "🃏" | "🍎" | "🍬" | "🎈" | "🪙" | "🪁"
+                ) {
+                    return None;
+                }
+                visual["icon"] = json!(icon);
+            }
+            Some(visual)
         }
     }
 }
@@ -174,11 +185,13 @@ pub(crate) mod tests {
     use super::*;
     use aule_core::banco::{Banco, Ejercicio, FilaBarra};
 
+    fn schema() -> Value {
+        serde_json::from_str(include_str!("../../../../contracts/visuals/visual.v1.schema.json")).unwrap()
+    }
+
     /// The contract every visual must follow, compiled once per test.
     pub(crate) fn contract() -> jsonschema::Validator {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contracts/visuals/visual.v1.schema.json");
-        let schema: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        jsonschema::validator_for(&schema).unwrap()
+        jsonschema::validator_for(&schema()).unwrap()
     }
 
     pub(crate) fn assert_follows(contract: &jsonschema::Validator, visual: &Value) {
@@ -216,7 +229,11 @@ pub(crate) mod tests {
 
     #[test]
     fn every_drawing_of_the_bank_follows_the_contract_or_is_left_out() {
-        let bank = contenido::cargar_validado().unwrap();
+        let bank = contenido::cargar_validado(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.test-content/fractions"
+        )))
+        .unwrap();
         let contract = contract();
         let all = drawings(&bank);
         assert!(all.len() > 100, "the bank has drawings: {}", all.len());
@@ -239,7 +256,11 @@ pub(crate) mod tests {
 
     #[test]
     fn every_statement_of_the_bank_fits_the_screen_as_text() {
-        let bank = contenido::cargar_validado().unwrap();
+        let bank = contenido::cargar_validado(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.test-content/fractions"
+        )))
+        .unwrap();
         let contract = contract();
         for level in &bank.niveles {
             for exercise in level.tamizaje.iter().chain(&level.ejercicios).chain(&level.simulacion) {
@@ -284,6 +305,7 @@ pub(crate) mod tests {
 
         let set = drawing(&Grafico::Conjunto { total: 12, marcados: 5, icono: None }).unwrap();
         assert_follows(&contract, &set);
+        assert!(set.get("icon").is_none());
         assert_eq!(set["groups"], json!([{ "count": 5, "fill": "solid" }, { "count": 7, "fill": "open" }]));
 
         // A line cut into fourths has no faithful kind; one of whole numbers has.
@@ -296,6 +318,22 @@ pub(crate) mod tests {
 
         // Outside what a screen can draw: nothing, never a cut-down drawing.
         assert_eq!(drawing(&Grafico::Barra { partes: 24, sombreadas: 5, etiqueta: None }), None);
+    }
+
+    #[test]
+    fn a_set_keeps_the_object_and_its_marked_subset() {
+        let contract = contract();
+        let set = |icon: &str| Grafico::Conjunto { total: 7, marcados: 2, icono: Some(icon.to_string()) };
+        for icon in schema()["properties"]["icon"]["enum"].as_array().unwrap() {
+            let visual = drawing(&set(icon.as_str().unwrap())).unwrap();
+            assert_follows(&contract, &visual);
+            assert_eq!(visual["icon"], *icon);
+            assert_eq!(
+                visual["groups"],
+                json!([{ "count": 2, "fill": "solid" }, { "count": 5, "fill": "open" }])
+            );
+        }
+        assert!(drawing(&set("unknown")).is_none());
     }
 
     #[test]

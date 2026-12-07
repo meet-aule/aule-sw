@@ -11,6 +11,7 @@
 #
 #   AULE_DB_PORT, AULE_EMBEDDINGS_PORT   loopback ports, if 5433 or 11435 are taken
 #   AULE_FCM_KEY_FILE                         the Firebase service account key, for pushes
+#   AULE_CONTENT_PACKAGE                 absolute path of an installed content package
 #   AULE_UID, AULE_GID                   who the platform runs as, to read that key
 #   AULE_COMMIT                          the commit the images are built from, which they
 #                                        report (RELEASING.md); "unknown" if left out
@@ -44,6 +45,14 @@ x-service: &service
       max-size: "10m"
       max-file: "3"
 
+x-content-package: &content-package
+  type: bind
+  source: ${AULE_CONTENT_PACKAGE:-/dev/null}
+  target: /run/aule-content
+  read_only: true
+  bind:
+    create_host_path: false
+
 # The platform and its worker read the Firebase key for push notifications
 # from AULE_FCM_KEY_FILE on this machine, and run as AULE_UID so they
 # can read it when it belongs to the account that runs the server.
@@ -52,8 +61,11 @@ x-platform: &platform
     - ${AULE_ENV_FILE:-.env}
     - ${AULE_BILLING_ENV_FILE:-/dev/null}
   user: "${AULE_UID:-10001}:${AULE_GID:-10001}"
+  environment:
+    AULE_CONTENT_DIR: ${AULE_CONTENT_PACKAGE:+/run/aule-content}
   volumes:
     - ${AULE_FCM_KEY_FILE:-/dev/null}:/run/secrets/firebase.json:ro
+    - *content-package
 
 services:
   agent:
@@ -135,6 +147,10 @@ services:
       - ${AULE_ENV_FILE:-.env}
       - path: ${AULE_MOBILE_ORIGIN_ENV_FILE:-.env.mobile-origin}
         required: false
+    environment:
+      AULE_CONTENT_DIR: ${AULE_CONTENT_PACKAGE:+/run/aule-content}
+    volumes:
+      - *content-package
     build:
       context: .
       dockerfile: apps/playground/Dockerfile

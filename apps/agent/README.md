@@ -116,7 +116,7 @@ sentence, the output gate, the voice's first audio and the tutor's first audio
 (`first_audio_ms`), each at p50 and p90. A release whose commit took no words is no
 turn and is not timed, and neither is a wait longer than 30 seconds. A final
 transcript that comes after its turn was committed, too late for that turn, is
-counted (`stt_finals_after_commit`). Each model call is also logged with its token
+counted (`stt_finals_after_commit`), and so is a release whose commit took no words (`turns_unheard`): the button was held and the tutor heard nothing. How the audio travelled each way is read from the room's WebRTC statistics every ten seconds (`link`): of the child's microphone, the packets lost and their share, the share of its audio the receiver had to fill in, and the most jitter; of the tutor's voice, what the child's device reports it lost, the most it lost in one report, the most jitter and the longest round trip. Each model call is also logged with its token
 counts and how many were read from or written to the prompt cache. A request asked
 early (`AULE_EARLY_REPLY`) is paid, so its tokens are in the totals, but its stages
 are timed only when the tutor uses its reply; `early_calls_dropped` and
@@ -298,6 +298,16 @@ uv run python evals/hearing/check.py clips.json.gz --stt deepgram --dispatch-hea
 ```
 
 With `--dispatch-hearing` the provider is decided as the worker decides it for a session, fall-back included, and the first line printed says which one hears. Each voice's session also prints the `stt_seconds` the worker would report for it, next to the audio the provider's plugin said it was sent.
+
+`evals/hearing/say.py` makes clips with the tutor's own voice: every phrase of a JSON file said by each voice it lists, with the silence of a talk button around it. `numbers.es.json` and `numbers.en.json` are number answers (thousands, decimals said with "coma" and with "punto", fractions, money). What the hearing wrote for them is kept as the `hearing-` cases of [contracts/math-answers](../../contracts/math-answers/README.md), which every answer checker runs.
+
+```bash
+# Prints what would be said. No calls, no key needed.
+uv run python evals/hearing/say.py evals/hearing/numbers.es.json clips.json.gz
+
+# Calls the voice's provider once per clip: its key in the environment.
+uv run python evals/hearing/say.py evals/hearing/numbers.es.json clips.json.gz --live
+```
 
 The confidence a hearing gives its final transcripts is counted for each session (`stt_confidence_mean`, and `stt_low_confidence_share` for those under 0.6) and nothing the tutor does depends on it. Each provider scores itself its own way, so the two numbers do not compare between hearings.
 

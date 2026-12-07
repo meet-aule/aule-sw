@@ -9,6 +9,8 @@ export type Settings = {
   port: number;
   /** Path the page is served under, without a trailing slash ("" for the root). */
   basePath: string;
+  /** Directory of the installed content package. */
+  contentDir: string;
   /** LiveKit URL the browser connects to. */
   livekitUrl: string;
   /** Server-side RoomService address, taken from LIVEKIT_URL when set. */
@@ -119,6 +121,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     host: get("PLAYGROUND_HOST", "127.0.0.1"),
     port,
     basePath,
+    contentDir: get("AULE_CONTENT_DIR"),
     livekitUrl,
     livekitServiceUrl,
     livekitApiKey: get("LIVEKIT_API_KEY"),

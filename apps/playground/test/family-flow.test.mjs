@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey } from "../public/steps.js";
+import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../public/steps.js";
 import { SUBJECTS, homeWords } from "../public/summaries.js";
 import { words } from "../public/first-steps.js";
 import { wordsIn } from "../public/i18n.js";
@@ -82,6 +82,52 @@ test("the topic hint follows the selected subject in the student's language and 
     assert.equal(topic.value, page.offeredSheet.practiceTopic);
     assert.equal(topic.placeholder, words("topic_example_matematica", language));
   }
+});
+
+test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", async () => {
+  const home = await read("home.js");
+  const run = async (id, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map() }) => {
+    const went = [], asked = [];
+    const page = runInNewContext(
+      `let chosen = null, kind, request = null, detailsOf = "", offeredSheet = null, usingSheet = false;
+      const resumable = ${JSON.stringify(resumable)};
+      const asked = (objective) => ({ student_id: chosen.id, language: chosen.language ?? "es", ...(objective ? { objective } : {}) });
+      ${source(home, "latestOf")}
+      ${source(home, "study")}
+      ({ study, state: () => ({ kind, request }) })`,
+      {
+        OWN_SUBJECT, sessionZero, sessionsOf: seen,
+        getAccount: () => ({ students: [{ id: "k1", language: "es" }] }),
+        takePractice: () => sheet,
+        subjectsKept: () => kept,
+        go: (screen) => went.push(screen),
+        call: async (path, body) => {
+          asked.push([path, body.student_id]);
+          if (latest instanceof Error) throw latest;
+          return { sessions: latest };
+        },
+      },
+    );
+    await page.study(id);
+    return { went, asked, ...page.state() };
+  };
+
+  // A student with no session yet: straight to A05, asking for nothing.
+  const first = await run("k1", { latest: [] });
+  assert.deepEqual(first.went, ["a05"]);
+  assert.equal(first.kind, "");
+  assert.deepEqual(JSON.parse(JSON.stringify(first.request)), { student_id: "k1", language: "es" });
+  assert.deepEqual(first.asked, [["api/student/sessions", "k1"]]);
+  // Once they have had one, SE00 asks what the session is for; the home's facts are enough to tell.
+  assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }] })).went, ["a04"]);
+  const seen = await run("k1", { latest: [], seen: new Map([["k1", [{ seconds: 600 }]]]) });
+  assert.deepEqual([seen.went, seen.asked], [["a04"], []]);
+  // Unknown is not none, and a sheet the family came with is still offered on SE00.
+  assert.deepEqual((await run("k1", { latest: new Error("offline") })).went, ["a04"]);
+  assert.deepEqual((await run("k1", { latest: [], sheet: { id: "sheet" } })).went, ["a04"]);
+  // Nothing to ask, or a session to carry on: A05 as before.
+  assert.deepEqual((await run("k1", { latest: [], kept: null })).went, ["a05"]);
+  assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], resumable: "k1" })).went, ["a05"]);
 });
 
 function login(respond, { address = "family@example.test", shown = "es", entryText = (key) => key } = {}) {
@@ -581,14 +627,14 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
   for (const text of drawn) assert.ok(!spanish.has(text), text);
 
   // And nothing a person reads on these screens is written outside the page's words: with the named
-  // elements taken out, what is left is an arrow, a full stop and the team's address (the name is the logo's, above).
+  // elements taken out, what is left is an arrow, a full stop and the support address (the name is the logo's, above).
   const left = screens
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<svg[\s\S]*?<\/svg>/g, "")
     .replace(/(<\w+\b[^>]*\bdata-i18n="[\w.-]+"[^>]*>)[^<]*/g, "$1")
     .replace(/<[^>]+>/g, "\n")
     .split("\n").map((text) => text.trim()).filter(Boolean);
-  assert.deepEqual([...new Set(left)].sort(), [".", "admin@meetaule.com", "←"].sort());
+  assert.deepEqual([...new Set(left)].sort(), [".", "support@meetaule.com", "←"].sort());
   // The eyebrow is written by the script over the markup's own: a line of its pool, or "welcome" or "back".
   assert.match(screens, /<p class="question-step" id="entry-greeting" data-i18n="lines\.welcome">Te damos la bienvenida<\/p>/);
 

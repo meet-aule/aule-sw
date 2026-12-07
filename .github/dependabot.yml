@@ -35,6 +35,17 @@ updates:
     groups:
       agent-compatible:
         update-types: [minor, patch]
+  - package-ecosystem: uv
+    commit-message:
+      prefix: "chore(device-bridge-deps)"
+    directory: /apps/device-bridge
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      device-bridge-compatible:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     commit-message:
       prefix: "chore(web-deps)"
@@ -68,6 +79,7 @@ updates:
     directories:
       - /apps/admin
       - /apps/agent
+      - /apps/device-bridge
       - /apps/platform
       - /apps/playground
       - /infra/runner
@@ -84,23 +96,6 @@ updates:
   - package-ecosystem: docker-compose
     commit-message:
       prefix: "build(compose)"
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-  # The images the services are built from and run, pinned by digest.
-  - package-ecosystem: docker
-    commit-message:
-      prefix: "chore(images)"
-    directories: [/apps/admin, /apps/agent, /apps/platform, /apps/playground]
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-  - package-ecosystem: docker-compose
-    commit-message:
-      prefix: "chore(images)"
     directory: /
     schedule:
       interval: weekly

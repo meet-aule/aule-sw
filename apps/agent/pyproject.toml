@@ -8,7 +8,8 @@ dependencies = [
     "aiohttp>=3.10",
     "jsonschema[format]>=4.23",
     "livekit-agents[anthropic,assemblyai,cartesia,deepgram,elevenlabs,inworld,openai,silero]~=1.9.0",
-    "posthog==8.4.0",
+    "opencv-python-headless>=4.12",
+    "posthog==8.5.0",
 ]
 
 [dependency-groups]
@@ -26,7 +27,7 @@ build-backend = "hatchling.build"
 packages = ["src/aule_agent"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "evals/pedagogy"]
+testpaths = ["tests", "evals/pedagogy", "evals/images"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

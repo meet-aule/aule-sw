@@ -1,3 +1,4 @@
+import teachingContent from "./teaching-content.js";
 import { language, onLanguage, t } from "./i18n.js";
 import { listTeachingResources, teachingResource } from "./teaching-resources.js";
 
@@ -15,8 +16,12 @@ function showList(id, items) {
 }
 
 function render() {
-  const options = listTeachingResources(language());
-  const pack = teachingResource(selected, language()) ?? teachingResource(options[0].id, language());
+  const options = listTeachingResources(teachingContent, language());
+  const pack = teachingResource(teachingContent, selected, language()) ?? teachingResource(teachingContent, options[0]?.id, language());
+  if (!pack) {
+    picker.disabled = true;
+    return;
+  }
   selected = pack.id;
   picker.replaceChildren(...options.map(({ id, title }) => new Option(title, id)));
   picker.value = selected;
@@ -42,7 +47,8 @@ picker.addEventListener("change", () => {
 byId("print").addEventListener("click", () => window.print());
 
 byId("download").addEventListener("click", () => {
-  const pack = teachingResource(selected, language());
+  const pack = teachingResource(teachingContent, selected, language());
+  if (!pack) return;
   const sections = [
     ["goal", pack.goal], ["prompt", pack.prompt],
     ["plan", pack.plan.map((line, i) => `${i + 1}. ${line}`).join("\n")],
