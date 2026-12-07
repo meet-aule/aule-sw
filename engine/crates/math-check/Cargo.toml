@@ -1,0 +1,15 @@
+[package]
+name = "math-check"
+description = "Judges a student's answer to a number exercise: what was said, read exactly, against the answer and the form it asks for"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+num-integer = "0.1"
+num-rational = { version = "0.4", default-features = false, features = ["std"] }
+# Cardinal numbers in Spanish and English words. Fractions are read here: it
+# takes "cuartos" or "doceavos" for ordinals and changes the value.
+text2num = { version = "2.8", default-features = false, features = ["std", "es", "en"] }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,78 @@
+//! Judges the shared cases in `contracts/math-answers` and compares them with
+//! what is already known of this checker. A new difference, or one that got
+//! fixed, fails the test and says what to write in `known`.
+
+use math_check::{judge, parse_rational, Answer, Form, Simplify, Verdict};
+use serde_json::Value;
+
+const CHECKER: &str = "math-check";
+
+fn answer(value: &str, form: &str) -> Answer {
+    let value = parse_rational(value).unwrap_or_else(|| panic!("unreadable answer {value}"));
+    let strict = |forms: Vec<Form>| Answer {
+        forms,
+        strict: true,
+        simplify: Simplify::Required,
+        ..Answer::any(value)
+    };
+    match form {
+        "any" => Answer::any(value),
+        "simplified" => Answer {
+            simplify: Simplify::Required,
+            ..Answer::any(value)
+        },
+        "mixed" => strict(vec![Form::Mixed, Form::Integer]),
+        "improper" => strict(vec![Form::Improper, Form::Integer]),
+        "integer" => strict(vec![Form::Integer]),
+        other => panic!("unknown form {other}"),
+    }
+}
+
+fn verdict(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Correct => "correct",
+        Verdict::WrongForm => "wrong_form",
+        Verdict::Incorrect => "incorrect",
+        Verdict::Unreadable => "unreadable",
+        Verdict::DontKnow => "dont_know",
+    }
+}
+
+#[test]
+fn shared_cases_give_what_is_known() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/math-answers/cases.json"
+    );
+    let corpus: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut differences = Vec::new();
+    for case in corpus["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let answer = answer(
+            case["answer"].as_str().unwrap(),
+            case["form"].as_str().unwrap(),
+        );
+        let judgement = judge(&[answer], case["said"].as_str().unwrap());
+        let given = verdict(judgement.verdict);
+        let expected = case["known"][CHECKER]
+            .as_str()
+            .unwrap_or_else(|| case["verdict"].as_str().unwrap());
+        if given != expected {
+            let right = case["verdict"].as_str().unwrap();
+            let known = if given == right {
+                "remove".to_string()
+            } else {
+                format!("\"{given}\"")
+            };
+            differences.push(format!(
+                "{id}: {CHECKER} = {known} (read {:?})",
+                judgement.read
+            ));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "known for {CHECKER} does not match:\n{}",
+        differences.join("\n")
+    );
+}

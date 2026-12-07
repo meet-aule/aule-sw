@@ -50,7 +50,7 @@ test('every math answer case names a known form, verdict and checker, once', () 
     assert.equal(typeof item.said, 'string', item.id);
     assert.ok(corpus.verdicts.includes(item.verdict), item.id);
     for (const [checker, verdict] of Object.entries(item.known ?? {})) {
-      assert.ok(['aule-core', 'platform'].includes(checker), `${item.id}: ${checker}`);
+      assert.ok(['aule-core', 'platform', 'math-check'].includes(checker), `${item.id}: ${checker}`);
       assert.ok(corpus.verdicts.includes(verdict) || verdict === 'unsupported', `${item.id}: ${verdict}`);
       assert.notEqual(verdict, item.verdict, `${item.id}: ${checker} already agrees`);
     }

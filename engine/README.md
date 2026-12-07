@@ -14,6 +14,7 @@ to the rules of the demo are marked `[PROPUESTA]` in the code.
 | Path | What |
 |---|---|
 | `crates/aule-core` | The engine (`motor.rs`), the model of a session, checking of answers, the report for the family. No IO |
+| `crates/math-check` | Judges a number a student said against the exercise's answers and the form they ask for, with exact rationals. Scoring ported from Khan Academy's Perseus (MIT); cardinal words read with `text2num` |
 | `crates/contenido` | Reads the Fractions TOML from a package in [aule-content](https://github.com/meet-aule/aule-content) and validates each exercise and drawing |
 | [`docs/spec-demo-web.md`](https://github.com/meet-aule/aule-docs/blob/main/engine/docs/spec-demo-web.md), in aule-docs | The rules, each with an id (`TAM-02`, `E2-03`, `PIS-01`...). The code cites the id of the rule it implements |
 
