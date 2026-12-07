@@ -101,20 +101,3 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-  # The images the services are built from and run, pinned by digest.
-  - package-ecosystem: docker
-    commit-message:
-      prefix: "chore(images)"
-    directories: [/apps/admin, /apps/agent, /apps/device-bridge, /apps/platform, /apps/playground]
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-  - package-ecosystem: docker-compose
-    commit-message:
-      prefix: "chore(images)"
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
