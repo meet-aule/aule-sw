@@ -35,6 +35,7 @@ the cases document current behaviour and a change in it fails a test:
 | --- | --- |
 | `aule-core` (`correccion::corregir`) | `engine/crates/aule-core/tests/math_answers.rs` |
 | `platform` (`exercise::check`) | `apps/platform/tests/math_answers.rs` |
+| `math-check` (`judge`), which is to replace both | `engine/crates/math-check/tests/math_answers.rs` |
 
 `unsupported` means the checker cannot take the exercise's answer or form. When
 a test fails it prints the line to write in `known`, or `remove` when the checker
