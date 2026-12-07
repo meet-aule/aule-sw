@@ -341,7 +341,7 @@ mod tests {
         assert!(OwnNames::new(Arc::new(other)).read("Mati").await.is_err());
     }
 
-    // Regression: #NNN. Jev took «penetroncito» for a name (2026-12-07): the name is kept
+    // Regression: #480. Jev took «penetroncito» for a name (2026-12-07): the name is kept
     // only when the platform's model finds nothing in it either.
     #[tokio::test]
     async fn what_either_reader_refuses_is_refused() {
