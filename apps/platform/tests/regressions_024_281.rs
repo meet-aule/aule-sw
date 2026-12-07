@@ -38,6 +38,7 @@ async fn the_plan_is_asked_for_activities_that_do_not_depend_on_colour() {
         last_next_step: None,
         objective: None,
         minutes: 15,
+        first_session: false,
     };
 
     plan(&llm, &inputs).await.unwrap();

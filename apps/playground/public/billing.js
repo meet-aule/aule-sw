@@ -16,6 +16,9 @@ let refreshTimer;
 function message(key) { $("billing-state").textContent = t(`billing.${key}`); }
 const consent = $("billing-consent");
 let selectedTier = null;
+// How the chosen tier is paid: a card subscription that renews by itself, or
+// one month at once (Checkout Pro: Yape, a card or cash, no account).
+let way = "card";
 
 function saleTiers() {
   if (Array.isArray(state.tiers)) return state.tiers;
@@ -28,9 +31,12 @@ function saleTiers() {
 }
 
 function drawCheckout() {
-  $("billing-consent-words").textContent = selectedTier ? tierWords(selectedTier, language()).consent : "";
+  const words = selectedTier ? tierWords(selectedTier, language()) : null;
+  $("billing-consent-words").textContent = !words ? ""
+    : way === "month" ? t("billing.consent_month", { price: words.price }) : words.consent;
   $("billing-renewal").hidden = !selectedTier;
   $("billing-plans").disabled = busy;
+  $("billing-ways").disabled = busy;
   consent.disabled = busy || !selectedTier;
   $("billing-subscribe").disabled = busy || !selectedTier || !consent.checked;
 }
@@ -74,7 +80,10 @@ function draw() {
   else if (state.free_access) message("free");
   else if (included) message("included");
   else if (freeGrant) $("billing-state").textContent = t("billing.free_plan", { name: plan.tier.name });
-  else if (!state.available) message("unavailable");
+  else if (state.paid_until && !["authorized", "paused"].includes(status)) {
+    const date = new Date(state.paid_until).toLocaleDateString(locale());
+    $("billing-state").textContent = t("billing.paid_until", { date });
+  } else if (!state.available) message("unavailable");
   else if (status === "authorized" && Number.isSafeInteger(state.subscription.amount_cents)) {
     const price = new Intl.NumberFormat(locale()).format(state.subscription.amount_cents / 100);
     $("billing-state").textContent = t("billing.active_price", { price });
@@ -126,7 +135,7 @@ async function act(action, body = {}) {
   try {
     const result = await call(`api/billing/${action}`, { ...body, language: language() });
     if (version !== accountVersion || getAccount().signed_in !== true) return;
-    if (action === "subscribe" && typeof result.checkout_url === "string") {
+    if ((action === "subscribe" || action === "month") && typeof result.checkout_url === "string") {
       const url = new URL(result.checkout_url);
       if (url.protocol !== "https:" || !["www.mercadopago.com.pe", "sandbox.mercadopago.com.pe"].includes(url.hostname) || url.username || url.password) throw new Error("invalid checkout");
       window.location.assign(url.href); return;
@@ -156,10 +165,18 @@ $("billing-refresh").addEventListener("click", async () => {
 });
 $("billing-subscribe").addEventListener("click", () => {
   if (!selectedTier || !consent.checked) return;
-  const body = { accept_recurring: true };
+  const body = way === "month" ? { accept_month: true } : { accept_recurring: true };
   if (selectedTier.id) body.tier_id = selectedTier.id;
-  act("subscribe", body);
+  act(way === "month" ? "month" : "subscribe", body);
 });
+for (const id of ["billing-way-card", "billing-way-month"]) {
+  $(id).addEventListener("change", () => {
+    way = $("billing-way-month").checked ? "month" : "card";
+    // Each way asks for its own consent: a renewal is not a single month.
+    consent.checked = false;
+    drawCheckout();
+  });
+}
 consent.addEventListener("change", drawCheckout);
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
 export function showBilling(openMenu) {
@@ -198,6 +215,10 @@ onAccount((account) => {
   $("billing-history").replaceChildren();
   $("billing-devices").replaceChildren();
   for (const button of panel.querySelectorAll("button")) button.disabled = false;
+  // The next family starts from the subscription, as the page loads.
+  way = "card";
+  $("billing-way-card").checked = true;
+  $("billing-way-month").checked = false;
   drawTiers([]);
 });
 onLanguage(draw);

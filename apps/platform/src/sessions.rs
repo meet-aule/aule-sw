@@ -479,6 +479,7 @@ struct Planning {
     last_next_step: Option<String>,
     objective: Option<Value>,
     minutes: u32,
+    first_session: bool,
 }
 
 impl Planning {
@@ -490,6 +491,7 @@ impl Planning {
             last_next_step: self.last_next_step.as_deref(),
             objective: self.objective.as_ref(),
             minutes: self.minutes,
+            first_session: self.first_session,
         }
     }
 }
@@ -522,7 +524,7 @@ async fn planning_for(
             }
         }
     }
-    let memories = if use_memory { memory::latest(&state.db, child.id, 8).await? } else { Vec::new() };
+    let memories = if use_memory { memory::for_planning(&state.db, child.id).await? } else { Vec::new() };
     let last_next_step: Option<String> = if beyond_catalog {
         None
     } else {
@@ -544,6 +546,7 @@ async fn planning_for(
         last_next_step,
         objective,
         minutes,
+        first_session: false,
     })
 }
 
@@ -575,6 +578,26 @@ async fn topic_chosen(db: &DatabaseConnection, session_id: Uuid) -> Result<bool,
     Ok(objective_of(db, session_id).await?.is_some_and(|objective| objective["topic"].is_string()))
 }
 
+/// Whether a session is the child's session zero (`supervisor::SESSION_ZERO`):
+/// the first session of theirs, asked for nothing in particular, which the
+/// tutor leads instead of offering activities. A session the family asked for
+/// something (homework the first day, say) is that, and the engine's sessions
+/// are its own.
+async fn session_zero(db: &impl ConnectionTrait, session_id: Uuid) -> Result<bool, DbErr> {
+    let Some(row) = session_row::Entity::find_by_id(session_id).one(db).await? else { return Ok(false) };
+    let Some(child_id) = row.child_id else { return Ok(false) };
+    if row.audience != "child" || row.objective.is_some() || row.engine {
+        return Ok(false);
+    }
+    let before = session_row::Entity::find()
+        .filter(session_row::Column::ChildId.eq(child_id))
+        .filter(session_row::Column::Id.ne(session_id))
+        .filter(session_row::Column::StartedAt.is_not_null())
+        .count(db)
+        .await?;
+    Ok(before == 0)
+}
+
 /// What the family said the session is for, if it did.
 async fn objective_of(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<Value>, DbErr> {
     Ok(session_row::Entity::find_by_id(session_id)
@@ -598,7 +621,8 @@ async fn prepare_brief(
 ) -> ApiResult<()> {
     let now = crate::when::now();
     let objective = objective_of(&state.db, session_id).await?;
-    let planning = planning_for(state, child, objective, use_memory, now, planned_minutes).await?;
+    let mut planning = planning_for(state, child, objective, use_memory, now, planned_minutes).await?;
+    planning.first_session = session_zero(&state.db, session_id).await?;
     let key = planning.inputs().key();
     let brief = match ahead::find(&state.db, child.id, &key, now).await? {
         Some(brief) => brief,
@@ -693,11 +717,16 @@ async fn late_brief(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
 }
 
 /// The plan in the words the tutor gets: whole in a session its model leads,
-/// offered as choices when the family named no topic;
+/// offered as choices when the family named no topic, with what the teacher
+/// guides say of each skill's doubts;
 /// in one the engine runs, only what it says about the student, since the
 /// engine decides what is worked on and a plan to follow would work against it.
-fn plan_for_the_tutor(session: &Session, brief: &Brief, chosen: bool) -> Option<String> {
-    if engine::runs(session) { brief.as_notes() } else { Some(brief.as_instructions(chosen)) }
+fn plan_for_the_tutor(state: &AppState, session: &Session, brief: &Brief, chosen: bool) -> Option<String> {
+    if engine::runs(session) {
+        brief.as_notes()
+    } else {
+        Some(brief.as_instructions(chosen, &state.explanations))
+    }
 }
 
 /// What the tutor is told about the student, in words.
@@ -786,14 +815,22 @@ pub async fn agent_start(
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
+    // A session zero is led, not chosen: its plan's topics are not offered.
+    let zero = session_zero(&state.db, session.id).await?;
     let plan = match &brief {
-        Some(brief) => plan_for_the_tutor(&session, brief, topic_chosen(&state.db, session.id).await?),
+        Some(brief) => {
+            plan_for_the_tutor(&state, &session, brief, zero || topic_chosen(&state.db, session.id).await?)
+        }
         None => None,
     };
-    let instructions = match plan {
+    let mut instructions = match plan {
         Some(plan) => format!("{}\n\n{plan}", student_line(&child)),
         None => student_line(&child),
     };
+    if zero {
+        instructions.push_str("\n\n");
+        instructions.push_str(supervisor::SESSION_ZERO);
+    }
     // How many sessions this student has started before this one: lets a
     // written greeting vary without the agent keeping anything.
     let session_number = session_row::Entity::find()
@@ -810,6 +847,8 @@ pub async fn agent_start(
         // For lines that are written, not generated. Never logged.
         "student_name": child.nickname,
         "session_number": session_number,
+        // The agent opens a session zero with its own written greeting.
+        "session_zero": zero,
         // For the physical-safety gate, which judges for the child's age: the
         // age from the year of birth, and the grade for when it is not known.
         "student_age": child.age(crate::when::now()),
@@ -1038,7 +1077,11 @@ pub async fn agent_turns(
         .collect();
     // Repeated on every answer: the agent keeps the first one it sees.
     let plan = match late_brief(&state.db, session.id).await? {
-        Some(brief) => plan_for_the_tutor(&session, &brief, topic_chosen(&state.db, session.id).await?),
+        Some(brief) => {
+            let led =
+                topic_chosen(&state.db, session.id).await? || session_zero(&state.db, session.id).await?;
+            plan_for_the_tutor(&state, &session, &brief, led)
+        }
         None => None,
     };
     // "warn" or "end", repeated while it holds: the agent says each once.
