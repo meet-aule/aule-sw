@@ -1598,6 +1598,7 @@ mod tests {
             tier_id: tier_id.map(str::to_string),
             tier_name: tier_id.map(|_| "Two hours".to_string()),
             price_cents: tier_id.map(|_| 2900),
+            reminded: None,
             minutes_per_month: tier_id.map(|_| 120),
             sessions_per_week: None,
         };

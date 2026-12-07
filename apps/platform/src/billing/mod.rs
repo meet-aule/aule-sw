@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use std::collections::HashMap;
-use time::{Duration, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use crate::auth::{Guardian, Input, Staff, same_token};
@@ -30,6 +30,12 @@ use gateway::{Agreement, Gateway, Payment, cents, reference, safe_checkout, vali
 pub const RECONCILE: &str = "reconcile_payment";
 pub const RECEIPT: &str = "payment_receipt";
 pub const ORDER_NOTICE: &str = "paid_order_notice";
+pub const REMINDER: &str = "paid_month_reminder";
+/// A checkout whose approved payments each give one month of a plan: the
+/// monthly renewal (`plan`), or a month paid at once (`month`).
+fn gives_months(kind: &str) -> bool {
+    matches!(kind, "plan" | "month")
+}
 /// What a device order keeps of its buyer, in the order the team's notice lists it.
 const BUYER_FIELDS: [&str; 13] = [
     "nombres",
@@ -198,12 +204,13 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
         .await?;
     let rows = checkout::Entity::find()
         .filter(checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(checkout::Column::Kind.eq("plan"))
+        .filter(checkout::Column::Kind.is_in(["plan", "month"]))
         .order_by_desc(checkout::Column::CreatedAt)
         .limit(10)
         .all(&state.db)
         .await?;
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let renewal = rows.iter().find(|row| row.kind == "plan");
     let payments = if ids.is_empty() {
         vec![]
     } else {
@@ -220,7 +227,7 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
     Ok(Json(
         json!({ "available": configured(&state).is_ok(), "free_access": state.config.free_access, "waitlist": waitlist,
         "price_cents": tiers.first().map(|tier| tier.price_cents), "currency": CURRENCY, "tiers": tiers.iter().map(plans::tier_json).collect::<Vec<_>>(),
-        "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "subscription": rows.first().map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
+        "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "paid_until": crate::when::json(paid_until(&state, guardian.family_id).await?), "subscription": renewal.map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
     ))
 }
 
@@ -327,6 +334,94 @@ pub async fn subscribe(
     Ok(Json(public_checkout(&row)))
 }
 
+#[derive(Deserialize)]
+pub struct Month {
+    pub accept_month: bool,
+    #[serde(default)]
+    pub language: String,
+    /// The tier bought, as for `Subscribe`.
+    #[serde(default)]
+    pub tier_id: Option<String>,
+}
+/// One month of a plan paid at once through Checkout Pro: with Yape, a card or
+/// cash, without a Mercado Pago account. Nothing renews it; the family is
+/// reminded before it ends (`schedule`). Each approved payment adds a month
+/// after the time already paid for, as a renewal's does.
+pub async fn month(
+    guardian: Guardian,
+    State(state): State<AppState>,
+    Input(body): Input<Month>,
+) -> ApiResult<Json<Value>> {
+    let (_, gateway) = configured(&state)?;
+    if !body.accept_month {
+        return Err(ApiError::bad_request("the month's price must be accepted"));
+    }
+    if plans::waiting(&state, guardian.family_id).await? {
+        return Err(ApiError::Forbidden("beta_pending"));
+    }
+    if state.config.free_access {
+        return Err(ApiError::Conflict("free access is currently enabled"));
+    }
+    let tier = plans::tier_to_buy(&state.db, body.tier_id.as_deref()).await?;
+    let _billing_lock = family_lock(&state, guardian.family_id).await?;
+    if included_until(&state, guardian.family_id).await?.is_some() {
+        return Err(ApiError::Conflict("included tutoring months are still active"));
+    }
+    // A renewal that may still charge would pay the same month twice.
+    if renews(&state, guardian.family_id).await? {
+        return Err(ApiError::Conflict("monthly renewal is authorized; cancel it to pay a month at a time"));
+    }
+    let adult =
+        guardian::Entity::find_by_id(guardian.id).one(&state.db).await?.ok_or(ApiError::Unauthorized)?;
+    let now = crate::when::now();
+    // A month asked for today and not paid yet is offered again, not made twice.
+    let open = checkout::Entity::find()
+        .filter(checkout::Column::FamilyId.eq(guardian.family_id))
+        .filter(checkout::Column::Kind.eq("month"))
+        .filter(checkout::Column::Status.eq("pending"))
+        .filter(checkout::Column::TierId.eq(tier.id.clone()))
+        .filter(checkout::Column::AmountCents.eq(i64::from(tier.price_cents)))
+        .filter(checkout::Column::CreatedAt.gt(now - Duration::days(1)))
+        .filter(checkout::Column::CheckoutUrl.is_not_null())
+        .order_by_desc(checkout::Column::CreatedAt)
+        .one(&state.db)
+        .await?;
+    if let Some(row) = open {
+        return Ok(Json(public_checkout(&row)));
+    }
+    // The columns left out are nullable with no default: they start empty.
+    let row = checkout::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        family_id: Set(Some(guardian.family_id)),
+        kind: Set("month".into()),
+        included_months: Set(0),
+        amount_cents: Set(i64::from(tier.price_cents)),
+        quantity: Set(1),
+        currency: Set(CURRENCY.into()),
+        language: Set(language(&body.language).into()),
+        buyer: Set(
+            json!({ "email": adult.email, "month_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": tier.price_cents, "tier_id": tier.id }),
+        ),
+        status: Set("creating".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        tier_id: Set(Some(tier.id.clone())),
+        tier_name: Set(Some(tier.name.clone())),
+        minutes_per_month: Set(tier.minutes_per_month),
+        sessions_per_week: Set(tier.sessions_per_week),
+        ..Default::default()
+    }
+    .insert(&state.db)
+    .await?;
+    let hosted =
+        gateway.create_month(row.id, &adult.email, &tier.name, row.amount_cents).await.map_err(provider)?;
+    let mut update = row.into_active_model();
+    update.provider_id = Set(Some(hosted.id));
+    update.checkout_url = Set(Some(hosted.url));
+    update.status = Set("pending".into());
+    Ok(Json(public_checkout(&update.update(&state.db).await?)))
+}
+
 pub async fn cancel_family(state: &AppState, family_id: Uuid) -> ApiResult<()> {
     let rows = checkout::Entity::find()
         .filter(checkout::Column::FamilyId.eq(family_id))
@@ -367,7 +462,7 @@ pub async fn cancel(guardian: Guardian, State(state): State<AppState>) -> ApiRes
 pub async fn refresh(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let rows = checkout::Entity::find()
         .filter(checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(checkout::Column::Kind.eq("plan"))
+        .filter(checkout::Column::Kind.is_in(["plan", "month"]))
         .order_by_desc(checkout::Column::CreatedAt)
         .limit(2)
         .all(&state.db)
@@ -495,8 +590,8 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
     let access_id = old
         .as_ref()
         .and_then(|p| p.access_id)
-        .or_else(|| (approved && row.kind == "plan").then(Uuid::new_v4));
-    if row.kind == "plan"
+        .or_else(|| (approved && gives_months(&row.kind)).then(Uuid::new_v4));
+    if gives_months(&row.kind)
         && let (Some(id), Some(family_id), Some(approved_at)) = (access_id, row.family_id, approved_at)
         && subscription::Entity::find_by_id(id).one(&txn).await?.is_none()
     {
@@ -520,7 +615,8 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
             starts_at: Set(start),
             ends_at: Set(end),
             payment_token: Set(None),
-            provider_subscription: Set(row.provider_id.clone()),
+            // A month paid at once renews nothing.
+            provider_subscription: Set(if row.kind == "plan" { row.provider_id.clone() } else { None }),
             cancelled_at: Set(None),
             granted_by: Set(None),
             note: Set(None),
@@ -555,7 +651,7 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
     } else {
         model.insert(&txn).await?;
     }
-    if row.kind == "device" {
+    if row.kind != "plan" {
         // One successful payment wins over a later rejected retry.
         let has_approved = payment::Entity::find()
             .filter(payment::Column::CheckoutId.eq(row.id))
@@ -668,7 +764,114 @@ pub async fn schedule(state: &AppState) -> ApiResult<()> {
     }
     state.db.execute_raw(Statement::from_string(DbBackend::Postgres,
         "with due as (select id from billing_checkouts where (checked_at is null or checked_at < now() - interval '15 minutes') and (kind = 'plan' or created_at > now() - interval '90 days') and (cancelled_at is null or cancelled_at > now() - interval '90 days') order by checked_at nulls first, created_at limit 20 for update skip locked), marked as (update billing_checkouts set checked_at = now() from due where billing_checkouts.id = due.id returning billing_checkouts.id) insert into jobs (kind, payload) select 'reconcile_payment', jsonb_build_object('type', 'checkout', 'id', id::text) from marked".to_string())).await?;
+    // A month paid at once is told before it ends: five days before (1), the
+    // day before (2) and the day it ends (3). Each step is marked as it is
+    // queued, so it is sent once. A family's last paid month is the one told
+    // of: one paid after it, a longer plan or a renewal leaves nothing to tell.
+    state.db.execute_raw(Statement::from_string(DbBackend::Postgres,
+        "with latest as (select distinct on (s.family_id) s.id, s.family_id, s.ends_at, c.kind from subscriptions s join billing_payments p on p.access_id = s.id and p.status = 'approved' join billing_checkouts c on c.id = p.checkout_id where s.plan = 'paid' order by s.family_id, s.ends_at desc), due as (select id, case when ends_at <= now() then 3 when ends_at <= now() + interval '1 day' then 2 else 1 end as step from latest where kind = 'month' and ends_at > now() - interval '1 day' and ends_at <= now() + interval '5 days' and not exists (select 1 from billing_checkouts r where r.family_id = latest.family_id and r.kind = 'plan' and r.status = 'authorized' and r.cancelled_at is null) and not exists (select 1 from subscriptions g where g.family_id = latest.family_id and g.ends_at > latest.ends_at)), marked as (update subscriptions set reminded = due.step from due where subscriptions.id = due.id and coalesce(subscriptions.reminded, 0) < due.step returning subscriptions.id, due.step) insert into jobs (kind, payload) select 'paid_month_reminder', jsonb_build_object('subscription_id', id::text, 'step', step) from marked".to_string())).await?;
     Ok(())
+}
+
+/// "14 de diciembre", "14 December".
+fn day_words(language: &str, day: Date) -> String {
+    const MESES: [&str; 12] = [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+    ];
+    let month = usize::from(u8::from(day.month())) - 1;
+    if language == "en" {
+        format!("{} {}", day.day(), day.month())
+    } else {
+        format!("{} de {}", day.day(), MESES[month])
+    }
+}
+
+/// The subject and body of a reminder of a month paid at once, by its step.
+fn reminder_text(language: &str, step: i64, ends: Date, link: &str) -> (String, String) {
+    let day = day_words(language, ends);
+    match (language, step) {
+        ("en", 3) => (
+            "Aule · Your month of tutoring has ended".into(),
+            format!(
+                "Your month of Aule tutoring ended on {day}, and sessions are paused. To come back, pay for a month from your account, with Yape, a card or cash:\n\n{link}"
+            ),
+        ),
+        ("en", _) => (
+            format!("Aule · Your month of tutoring ends on {day}"),
+            format!(
+                "Your month of Aule tutoring ends on {day}.{} To carry on without a break, pay for the next month from your account, with Yape, a card or cash:\n\n{link}\n\nNothing is charged by itself: if you do not pay, sessions stop when the month ends.",
+                if step == 2 { " This is the last reminder before it ends." } else { "" }
+            ),
+        ),
+        (_, 3) => (
+            "Aule · Tu mes de tutoría terminó".into(),
+            format!(
+                "Tu mes de tutoría de Aule terminó el {day} y las sesiones están detenidas. Para volver, paga un mes desde tu cuenta, con Yape, tarjeta o efectivo:\n\n{link}"
+            ),
+        ),
+        _ => (
+            format!("Aule · Tu mes de tutoría termina el {day}"),
+            format!(
+                "Tu mes de tutoría de Aule termina el {day}.{} Para seguir sin pausa, paga el siguiente mes desde tu cuenta, con Yape, tarjeta o efectivo:\n\n{link}\n\nNo se cobra nada por tu cuenta: si no pagas, las sesiones se detienen cuando termine el mes.",
+                if step == 2 { " Es el último aviso antes de que termine." } else { "" }
+            ),
+        ),
+    }
+}
+
+/// Tells the buyer of a month paid at once that it is about to end, or has
+/// ended, with the way back to pay the next one. Queued once per step by
+/// `schedule`; a month paid or a renewal authorized since leaves it unsent.
+pub async fn send_reminder(state: &AppState, payload: &Value) -> ApiResult<()> {
+    let (settings, _) = configured(state)?;
+    let id: Uuid = payload["subscription_id"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .ok_or(ApiError::bad_request("missing subscription id"))?;
+    let step = payload["step"].as_i64().ok_or(ApiError::bad_request("missing reminder step"))?;
+    let Some(month) = subscription::Entity::find_by_id(id).one(&state.db).await? else {
+        return Ok(());
+    };
+    let later = subscription::Entity::find()
+        .filter(subscription::Column::FamilyId.eq(month.family_id))
+        .filter(subscription::Column::EndsAt.gt(month.ends_at))
+        .one(&state.db)
+        .await?;
+    if later.is_some() || renews(state, month.family_id).await? {
+        return Ok(());
+    }
+    let Some(paid) = payment::Entity::find().filter(payment::Column::AccessId.eq(id)).one(&state.db).await?
+    else {
+        return Ok(());
+    };
+    let Some(order) = checkout::Entity::find_by_id(paid.checkout_id).one(&state.db).await? else {
+        return Ok(());
+    };
+    // Erased with the family's account: there is nobody to write to.
+    let Some(email) = order.buyer["email"].as_str() else {
+        return Ok(());
+    };
+    let mailer = state.mailer.as_ref().ok_or(ApiError::Unavailable("reminder email is unavailable"))?;
+    let local =
+        UtcOffset::from_whole_seconds(state.config.timezone_offset_minutes * 60).unwrap_or(UtcOffset::UTC);
+    let (subject, body) = reminder_text(
+        &order.language,
+        step,
+        month.ends_at.to_offset(local).date(),
+        &format!("{}/", settings.public_url),
+    );
+    mailer.send(email, &subject, &body).await.map_err(|_| ApiError::Unavailable("reminder email failed"))
 }
 
 pub async fn send_receipt(state: &AppState, id: &str) -> ApiResult<()> {
@@ -719,15 +922,28 @@ pub async fn send_receipt(state: &AppState, id: &str) -> ApiResult<()> {
             }
         }
     };
+    // A month paid at once has no renewal to cancel: it is told it ends.
+    let account = match (order.kind == "month", en) {
+        (false, true) => "You can review your payments and cancel monthly renewal in your Aule account.",
+        (false, false) => {
+            "Puedes revisar tus pagos y cancelar la renovación mensual desde tu cuenta de Aule."
+        }
+        (true, true) => {
+            "This month does not renew by itself: we will write to you before it ends. You can review your payments in your Aule account."
+        }
+        (true, false) => {
+            "Este mes no se renueva solo: te escribiremos antes de que termine. Puedes revisar tus pagos desde tu cuenta de Aule."
+        }
+    };
     let body = if en {
         format!(
-            "{state_text}.\n\nAmount: S/ {:.2}.\nReference: {}.\n\nYou can review your payments and cancel monthly renewal in your Aule account.",
+            "{state_text}.\n\nAmount: S/ {:.2}.\nReference: {}.\n\n{account}",
             row.amount_cents as f64 / 100.0,
             order.id
         )
     } else {
         format!(
-            "{state_text}.\n\nImporte: S/ {:.2}.\nReferencia: {}.\n\nPuedes revisar tus pagos y cancelar la renovación mensual desde tu cuenta de Aule.",
+            "{state_text}.\n\nImporte: S/ {:.2}.\nReferencia: {}.\n\n{account}",
             row.amount_cents as f64 / 100.0,
             order.id
         )
@@ -1100,6 +1316,29 @@ pub async fn redeem(
     }
     txn.commit().await?;
     mine(guardian, State(state.clone())).await
+}
+
+/// Whether a monthly renewal the family authorized may still charge it.
+async fn renews(state: &AppState, family_id: Uuid) -> ApiResult<bool> {
+    Ok(checkout::Entity::find()
+        .filter(checkout::Column::FamilyId.eq(family_id))
+        .filter(checkout::Column::Kind.eq("plan"))
+        .filter(checkout::Column::Status.eq("authorized"))
+        .filter(checkout::Column::CancelledAt.is_null())
+        .one(&state.db)
+        .await?
+        .is_some())
+}
+/// The end of the last month the family paid for, while one runs or waits its turn.
+async fn paid_until(state: &AppState, family_id: Uuid) -> ApiResult<Option<OffsetDateTime>> {
+    Ok(subscription::Entity::find()
+        .filter(subscription::Column::FamilyId.eq(family_id))
+        .filter(subscription::Column::Plan.eq("paid"))
+        .filter(subscription::Column::EndsAt.gt(crate::when::now()))
+        .order_by_desc(subscription::Column::EndsAt)
+        .one(&state.db)
+        .await?
+        .map(|paid| paid.ends_at))
 }
 
 async fn included_until(state: &AppState, family_id: Uuid) -> ApiResult<Option<OffsetDateTime>> {

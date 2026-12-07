@@ -2,7 +2,8 @@ use super::*;
 use aule_platform::billing::{self, gateway::*};
 use aule_platform::config::Payments;
 use aule_platform::entity::{billing_checkout as checkout, billing_payment as payment, subscription};
-use sea_orm::{EntityTrait, PaginatorTrait};
+use sea_orm::ActiveValue::Set;
+use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, PaginatorTrait};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use uuid::Uuid;
 
@@ -88,6 +89,15 @@ impl Gateway for Provider {
         if self.lose_create.load(Ordering::SeqCst) {
             return Err(GatewayError::Unavailable);
         }
+        Ok(row)
+    }
+    async fn create_month(&self, id: Uuid, _: &str, _: &str, _: i64) -> Result<Hosted> {
+        self.creates.fetch_add(1, Ordering::SeqCst);
+        let row = Hosted {
+            id: id.simple().to_string(),
+            url: "https://sandbox.mercadopago.com.pe/checkout/v1/redirect".into(),
+        };
+        self.orders.lock().unwrap().insert(id, row.clone());
         Ok(row)
     }
     async fn find_order(&self, id: Uuid) -> Result<Option<Hosted>> {
@@ -910,4 +920,162 @@ fn billing_accepts_provider_decimal_strings_and_normalizes_cancellation() {
         value["auto_recurring"]["transaction_amount"] = json!(invalid);
         assert!(serde_json::from_value::<Agreement>(value).is_err());
     }
+}
+
+async fn pay_a_month(app: &App, token: &str) -> checkout::Model {
+    let (status, value) = app
+        .call(
+            Method::POST,
+            "/v1/me/billing/month",
+            Some(token),
+            Some(json!({"accept_month":true,"language":"es"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["checkout_url"], "https://sandbox.mercadopago.com.pe/checkout/v1/redirect");
+    checkout::Entity::find_by_id(value["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .one(&app.state.db)
+        .await
+        .unwrap()
+        .unwrap()
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_paid_at_once_adds_a_month_once_and_two_months_follow_each_other(pool: PgPool) {
+    let (app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let refused = Some(json!({"accept_month":false}));
+    assert_eq!(
+        app.call(Method::POST, "/v1/me/billing/month", Some(&token), refused).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let first = pay_a_month(&app, &token).await;
+    assert_eq!((first.kind.as_str(), first.amount_cents, first.status.as_str()), ("month", 5900, "pending"));
+    assert!(first.active_family_id.is_none());
+    // Asked again before paying: the same checkout, not a second one.
+    assert_eq!(pay_a_month(&app, &token).await.id, first.id);
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 1);
+
+    let paid = approved(&first, 200);
+    let (a, b) = tokio::join!(
+        billing::apply_payment(&app.state, &first, paid.clone()),
+        billing::apply_payment(&app.state, &first, paid.clone())
+    );
+    a.unwrap();
+    b.unwrap();
+    let months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    assert_eq!(months.len(), 1);
+    assert!(months[0].provider_subscription.is_none());
+    assert_eq!(
+        aule_platform::when::micros(months[0].ends_at),
+        aule_platform::when::micros(aule_platform::when::add_months(paid.date_approved.unwrap(), 1).unwrap())
+    );
+    let first = checkout::Entity::find_by_id(first.id).one(&app.state.db).await.unwrap().unwrap();
+    assert_eq!(first.status, "approved");
+
+    // The next month begins where the first ends, not when it is paid.
+    let second = pay_a_month(&app, &token).await;
+    assert_ne!(second.id, first.id);
+    billing::apply_payment(&app.state, &second, approved(&second, 201)).await.unwrap();
+    let mut months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    months.sort_by_key(|month| month.starts_at);
+    assert_eq!(months.len(), 2);
+    assert_eq!(months[1].starts_at, months[0].ends_at);
+    let (_, billing) = app.call(Method::GET, "/v1/me/billing", Some(&token), None).await;
+    assert_eq!(
+        aule_platform::when::parse(billing["paid_until"].as_str().unwrap()).map(aule_platform::when::micros),
+        Some(aule_platform::when::micros(months[1].ends_at))
+    );
+    assert!(billing["subscription"].is_null(), "{billing}");
+    assert_eq!(billing["payments"].as_array().unwrap().len(), 2);
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_is_not_paid_at_once_while_a_renewal_may_charge(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let renewal = subscribe(&app, &token).await;
+    let mut authorized = renewal.into_active_model();
+    authorized.status = Set("authorized".into());
+    authorized.update(&app.state.db).await.unwrap();
+    let body = Some(json!({"accept_month":true}));
+    assert_eq!(
+        app.call(Method::POST, "/v1/me/billing/month", Some(&token), body.clone()).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        app.call(Method::POST, "/v1/me/billing/cancel", Some(&token), Some(json!({}))).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(app.call(Method::POST, "/v1/me/billing/month", Some(&token), body).await.0, StatusCode::OK);
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_paid_at_once_is_reminded_of_once_per_step_until_the_next_is_paid(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let first = pay_a_month(&app, &token).await;
+    billing::apply_payment(&app.state, &first, approved(&first, 300)).await.unwrap();
+    let month = subscription::Entity::find().one(&app.state.db).await.unwrap().unwrap();
+    let ends_in = async |app: &App, left: time::Duration| {
+        let row = subscription::Entity::find_by_id(month.id).one(&app.state.db).await.unwrap().unwrap();
+        let mut update = row.into_active_model();
+        update.ends_at = Set(aule_platform::when::now() + left);
+        update.update(&app.state.db).await.unwrap();
+    };
+    let reminders = async |app: &App| {
+        billing::schedule(&app.state).await.unwrap();
+        while jobs::work_once(&app.state).await.unwrap() {}
+        app.mail
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(to, subject, _)| to == "buyer@example.org" && subject.contains("Tu mes de tutoría"))
+            .count()
+    };
+    // A month far from its end is told nothing.
+    assert_eq!(reminders(&app).await, 0);
+    ends_in(&app, time::Duration::days(4)).await;
+    assert_eq!(reminders(&app).await, 1);
+    assert_eq!(reminders(&app).await, 1, "each step is sent once");
+    ends_in(&app, time::Duration::hours(12)).await;
+    assert_eq!(reminders(&app).await, 2);
+    let (_, subject, body) = app.mail.sent.lock().unwrap().last().unwrap().clone();
+    assert!(subject.starts_with("Aule · Tu mes de tutoría termina el"), "{subject}");
+    assert!(body.contains("Es el último aviso") && body.contains("https://page.example.org/"), "{body}");
+    // Paid again: the month told of is no longer the last, nothing more is sent.
+    let next = pay_a_month(&app, &token).await;
+    billing::apply_payment(&app.state, &next, approved(&next, 301)).await.unwrap();
+    ends_in(&app, time::Duration::hours(-1)).await;
+    assert_eq!(reminders(&app).await, 2);
+    let last = subscription::Entity::find_by_id(month.id).one(&app.state.db).await.unwrap().unwrap();
+    assert_eq!(last.reminded, Some(2));
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_that_ended_is_told_once_and_a_renewal_is_never_reminded(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let first = pay_a_month(&app, &token).await;
+    billing::apply_payment(&app.state, &first, approved(&first, 400)).await.unwrap();
+    let renewing = app.sign_in("renews@example.org", "Renews").await;
+    let renewal = subscribe(&app, &renewing).await;
+    billing::apply_payment(&app.state, &renewal, approved(&renewal, 401)).await.unwrap();
+    // Both months end an hour ago.
+    for row in subscription::Entity::find().all(&app.state.db).await.unwrap() {
+        let mut update = row.into_active_model();
+        update.ends_at = Set(aule_platform::when::now() - time::Duration::hours(1));
+        update.update(&app.state.db).await.unwrap();
+    }
+    for _ in 0..2 {
+        billing::schedule(&app.state).await.unwrap();
+        while jobs::work_once(&app.state).await.unwrap() {}
+    }
+    let told: Vec<(String, String)> = app
+        .mail
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, subject, _)| subject.contains("mes de tutoría"))
+        .map(|(to, subject, _)| (to.clone(), subject.clone()))
+        .collect();
+    assert_eq!(told, [("buyer@example.org".to_string(), "Aule · Tu mes de tutoría terminó".to_string())]);
 }
