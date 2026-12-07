@@ -1,6 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 test.use({ locale: "es-PE" });
+
+// The menu scrolls on its own. Desktop WebKit clicks where a control was
+// before that scroll had settled, so the control is brought to the middle of
+// the menu first, at once.
+async function settle(control: Locator): Promise<Locator> {
+  await control.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+  return control;
+}
 
 test("the plan a family selects is the one it authorizes and sends to checkout", async ({ page }) => {
   await page.route("**/api/account", (route) => route.fulfill({
@@ -25,7 +33,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   await expect(monthly).not.toBeChecked();
   await expect(buy).toBeDisabled();
   await monthly.check();
-  await page.getByRole("checkbox", { name: /renovación automática de S\/59/ }).check();
+  await settle(page.getByRole("checkbox", { name: /renovación automática de S\/59/ })).then((box) => box.check());
   await expect(buy).toBeEnabled();
   await monthly.focus();
   await page.keyboard.press("ArrowRight");
@@ -33,7 +41,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   const consent = page.getByRole("checkbox", { name: /renovación automática de S\/5 cada mes/ });
   await expect(consent).not.toBeChecked();
   await expect(buy).toBeDisabled();
-  await consent.check();
+  await settle(consent).then((box) => box.check());
   const checkout = page.waitForRequest("**/api/billing/subscribe");
   await buy.click();
   expect((await checkout).postDataJSON()).toEqual({ accept_recurring: true, tier_id: "prueba-pago", language: "es" });
@@ -56,7 +64,7 @@ test("a month paid at once is chosen, consented to on its own and sent to its ch
   await ways.getByRole("radio", { name: /Pagar un mes/ }).check();
   const buy = page.getByRole("button", { name: "Continuar a Mercado Pago" });
   await expect(buy).toBeDisabled();
-  await page.getByRole("checkbox", { name: /Pago S\/59 por un mes/ }).check();
+  await settle(page.getByRole("checkbox", { name: /Pago S\/59 por un mes/ })).then((box) => box.check());
   const checkout = page.waitForRequest("**/api/billing/month");
   await buy.click();
   expect((await checkout).postDataJSON()).toEqual({ accept_month: true, tier_id: "paid", language: "es" });
