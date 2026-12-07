@@ -160,4 +160,8 @@ def test_only_known_numbers_in_range_and_a_browser_family_are_kept():
     assert kept == {"client_voice_concealed_share": 0.1235, "client_voice_jitter_ms_max": 13}
     assert client_measures(json.dumps({"client_browser": "chrome"})) is None
     assert client_measures("[1, 2]") is None
+    # What a page could send to make the reading fail: none of it raises.
+    assert client_measures("[" * 1_000) is None
+    assert client_measures('{"client_rtt_ms_max": ' + "9" * 400 + "}") is None
+    assert client_measures('{"client_rtt_ms_max": 1e999, "client_mic_loss_share": NaN}') is None
     assert client_measures(json.dumps({"client_rtt_ms_max": 1, "pad": "x" * 1_000})) is None

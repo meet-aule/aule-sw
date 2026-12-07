@@ -35,7 +35,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -161,14 +160,14 @@ MAX_CLIENT_PAYLOAD = 1_000
 
 
 def client_measures(payload: str) -> dict[str, float | str] | None:
-    """The page's report, as kept: only the names above, each a finite
-    number within its range, and the browser's family. None when the
-    payload is not such a report."""
+    """The page's report, as kept: only the names above, each a number
+    within its range, and the browser's family. None when the payload is not
+    such a report. Never raises: the payload is whatever a browser sent."""
     if len(payload) > MAX_CLIENT_PAYLOAD:
         return None
     try:
         report = json.loads(payload)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(report, dict):
         return None
@@ -180,7 +179,8 @@ def client_measures(payload: str) -> dict[str, float | str] | None:
         value = report.get(name)
         if isinstance(value, bool) or not isinstance(value, int | float):
             continue
-        if math.isfinite(value) and 0 <= value <= top:
+        # Not a number, an infinity and a number too large for a float are all out of range.
+        if 0 <= value <= top:
             out[name] = round(value, 4) if top == 1.0 else round(value)
     if not out:
         return None
