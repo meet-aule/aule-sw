@@ -533,6 +533,25 @@ async def test_what_is_spoken_passes_moderation_only():
     assert flags == []
 
 
+async def test_the_moderation_provider_never_reads_the_students_name():
+    moderation = Moderation()
+    only_moderation, _ = gates(moderation)
+    only_moderation.for_student(9, None, "Yusneidy Mateo")
+
+    assert (await only_moderation.spoken("¡Hola, Yusneidy! ¿Listos, MATEO?")).allowed
+    assert (await only_moderation.heard(llm.ChatContext.empty(), said("soy yusneidy"))).allowed
+    assert moderation.seen == ["¡Hola, [student]! ¿Listos, [student]?", "soy [student]"]
+
+
+async def test_without_a_name_the_text_is_read_as_it_was():
+    moderation = Moderation()
+    only_moderation, _ = gates(moderation)
+    only_moderation.for_student(9, None, None)
+
+    assert (await only_moderation.spoken("¡Hola, Mateo!")).allowed
+    assert moderation.seen == ["¡Hola, Mateo!"]
+
+
 @pytest.mark.parametrize(
     ("moderation", "reply", "flag"),
     [
