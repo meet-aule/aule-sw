@@ -187,7 +187,7 @@ test("every word is there in Spanish and in English, calm, with the name in the 
   );
 });
 
-test("the words are César's where he wrote them, and say «apretado» as the live button does", () => {
+test("the words are César's where he wrote them, and say «presionado» as the live button does (AUL-9)", () => {
   assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
@@ -195,8 +195,8 @@ test("the words are César's where he wrote them, and say «apretado» as the li
   assert.equal(words("intro_title", "es"), "Hola, soy Aule");
   assert.equal(words("intro_line", "es"), "Soy tu tutor. Soy una inteligencia artificial.");
   assert.equal(words("intro_parent", "es"), "Tu papá o mamá recibe un resumen de lo que hacemos.");
-  assert.match(words("coach", "es"), /apretado/);
-  assert.match(words("coach_tap", "es"), /apretado/);
+  assert.match(words("coach", "es"), /presionado/);
+  assert.match(words("coach_tap", "es"), /presionado/);
   // The line under Aule's face: whose turn it is, in the words the live session used.
   assert.equal(words("state_your_turn", "es"), "Tu turno");
   assert.equal(words("state_listening", "es"), "Te escucho");
@@ -226,7 +226,7 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
   // Both entry modes are available to the student.
   assert.equal(words("a05_line", "es"), "Puedes hablar con Aule o escribirle.");
   // The coach says what the talk button's own words do not: let go when you are done.
-  assert.equal(words("coach", "es"), "Mantenlo apretado y luego suelta.");
+  assert.equal(words("coach", "es"), "Mantenlo presionado y luego suelta.");
   for (const language of ["es", "en"]) {
     assert.ok(!words("coach", language).includes(words("talk_hold", language)), `the coach does not repeat the button in ${language}`);
   }

@@ -3954,8 +3954,8 @@ main.push-to-talk .session-actions #cam .icon {
     animation: none;
   }
 
-  .talk-disc::before,
-  .talk-disc::after {
+  .talk[aria-pressed="true"] .talk-disc::before,
+  .talk[aria-pressed="true"] .talk-disc::after {
     animation: none;
   }
 }
