@@ -350,6 +350,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         code_clients: Default::default(),
         engines: Default::default(),
         bank: Some(test_bank()),
+        explanations: Default::default(),
         webauthn: Some(webauthn),
         passkey_ceremonies: Default::default(),
     };
@@ -1121,6 +1122,50 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     assert!(jobs::work_once(&app.state).await.unwrap());
     assert_eq!(app.count("select count(*) from memories").await, 2);
     assert_eq!(app.count("select count(*) from attempts").await, 4);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_tutor_gets_what_the_teacher_guides_say_of_each_planned_skill(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    // The content package's teacher-guide explanations (AUL-15), from a few
+    // entries of aule-content's file: the public test snapshot has none.
+    let mut app = app(pool);
+    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/content"));
+    let explanations = aule_platform::learning::explanations::Explanations::from_package(
+        fixture,
+        Some("sources/minedu-primaria.json"),
+    )
+    .unwrap();
+    let text = explanations.get("fractions.add").unwrap().text.clone();
+    app.state.explanations = Arc::new(explanations);
+    app.router = http::router(app.state.clone());
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let (_, token) = app.session(&child).await;
+    eventually("the plan was written", || async {
+        app.count("select count(*) from session_briefs").await == 1
+    })
+    .await;
+
+    // The plan works on fractions.add: its explanation follows it, as guidance.
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    let instructions = start["instructions"].as_str().unwrap();
+    let expected = format!(
+        "- Work on fractions.add: Started last week. Start with: Half a pitch plus a quarter?\n  {} «{text}»",
+        aule_platform::supervisor::EXPLANATION_LABEL
+    );
+    assert!(instructions.contains(&expected), "{instructions}");
+    // Its sources are for the team, not the tutor; the stored plan keeps none of it.
+    assert!(!instructions.contains("rutas4"), "{instructions}");
+    let stored: Value =
+        sqlx::query_scalar("select brief from session_briefs").fetch_one(&app.state.pool).await.unwrap();
+    assert!(!stored.to_string().contains(&text), "{stored}");
+    // A plan finished after the tutor started carries it the same way.
+    sqlx::query("update session_briefs set sent_at_start = false").execute(&app.state.pool).await.unwrap();
+    let (_, late) =
+        app.call(Method::POST, "/v1/agent/session/turns", Some(&token), Some(json!({ "turns": [] }))).await;
+    assert!(late["plan"].as_str().unwrap().contains(&expected), "{late}");
 }
 
 #[sqlx::test(migrations = false)]
