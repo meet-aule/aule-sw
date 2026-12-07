@@ -21,10 +21,11 @@ impl Random {
     }
 }
 
-const NOTATIONS: [Notation; 3] = [
-    Notation::Unknown,
-    Notation::DecimalComma,
-    Notation::DecimalPoint,
+const NOTATIONS: [Notation; 4] = [
+    Notation::UNKNOWN,
+    Notation::DECIMAL_COMMA,
+    Notation::DECIMAL_POINT,
+    Notation::SPANISH_SPEECH,
 ];
 
 fn rational(numerator: u64, denominator: u64) -> Rational {
@@ -184,10 +185,10 @@ fn every_whole_number_said_in_spanish_is_read_back() {
     let sampled: Vec<u64> = (0..5_000).map(|_| 10_000 + random.below(990_000)).collect();
     for n in (0..10_000).chain(sampled) {
         let said = spanish(n);
-        assert_eq!(values(&said, Notation::Unknown), [rational(n, 1)], "{said}");
+        assert_eq!(values(&said, Notation::UNKNOWN), [rational(n, 1)], "{said}");
         let typed = unaccented(&said);
         assert_eq!(
-            values(&typed, Notation::Unknown),
+            values(&typed, Notation::UNKNOWN),
             [rational(n, 1)],
             "{typed}"
         );
@@ -198,7 +199,7 @@ fn every_whole_number_said_in_spanish_is_read_back() {
 fn every_whole_number_said_in_english_is_read_back() {
     for n in 0..10_000 {
         let said = english(n);
-        assert_eq!(values(&said, Notation::Unknown), [rational(n, 1)], "{said}");
+        assert_eq!(values(&said, Notation::UNKNOWN), [rational(n, 1)], "{said}");
     }
 }
 
@@ -225,27 +226,27 @@ fn every_fraction_said_in_spanish_is_read_back() {
     ];
     for (denominator, name) in parts {
         assert_eq!(
-            values(&format!("un {name}"), Notation::Unknown),
+            values(&format!("un {name}"), Notation::UNKNOWN),
             [rational(1, denominator)],
             "un {name}"
         );
         for numerator in 2..=40 {
             let said = format!("{} {name}s", spanish(numerator));
             assert_eq!(
-                values(&said, Notation::Unknown),
+                values(&said, Notation::UNKNOWN),
                 [rational(numerator, denominator)],
                 "{said}"
             );
             let said = format!("{numerator} {name}s");
             assert_eq!(
-                values(&said, Notation::Unknown),
+                values(&said, Notation::UNKNOWN),
                 [rational(numerator, denominator)],
                 "{said}"
             );
             // "tres enteros y dos quintos"
             let said = format!("tres enteros y {} {name}s", spanish(numerator));
             let mixed = rational(3 * denominator + numerator, denominator);
-            assert_eq!(values(&said, Notation::Unknown), [mixed], "{said}");
+            assert_eq!(values(&said, Notation::UNKNOWN), [mixed], "{said}");
         }
     }
 }
@@ -261,9 +262,9 @@ fn every_decimal_said_in_spanish_is_read_back() {
                 format!("{} coma {}", spanish(whole), spanish(decimals))
             };
             let value = rational(whole * 100 + decimals, 100);
-            assert_eq!(values(&said, Notation::Unknown), [value.clone()], "{said}");
+            assert_eq!(values(&said, Notation::UNKNOWN), [value.clone()], "{said}");
             let negative = format!("menos {said}");
-            assert_eq!(values(&negative, Notation::Unknown), [-value], "{negative}");
+            assert_eq!(values(&negative, Notation::UNKNOWN), [-value], "{negative}");
         }
     }
 }
@@ -316,18 +317,22 @@ fn a_number_written_in_a_notation_is_read_back_in_it() {
         // Prices: a comma between thousands and a point for the decimals.
         // And the two with a point or nothing between thousands.
         let written = [
-            (grouped(whole, " "), ",", Notation::DecimalComma),
-            (grouped(whole, "."), ",", Notation::DecimalComma),
-            (whole.to_string(), ",", Notation::DecimalComma),
-            (grouped(whole, ","), ".", Notation::DecimalPoint),
-            (grouped(whole, " "), ".", Notation::DecimalPoint),
-            (whole.to_string(), ".", Notation::DecimalPoint),
+            (grouped(whole, " "), ",", Notation::DECIMAL_COMMA),
+            (grouped(whole, "."), ",", Notation::DECIMAL_COMMA),
+            (whole.to_string(), ",", Notation::DECIMAL_COMMA),
+            (grouped(whole, ","), ".", Notation::DECIMAL_POINT),
+            (grouped(whole, " "), ".", Notation::DECIMAL_POINT),
+            (whole.to_string(), ".", Notation::DECIMAL_POINT),
         ];
-        for (whole, mark, notation) in written {
+        // The one thing lost when the notation is not known: a whole number
+        // written with three zeros for decimals is read as thousands.
+        let zeros = places == 3 && decimals == "000" && (1..1000).contains(&whole);
+        let thousands = rational(whole * 1000, 1);
+        for (digits, mark, notation) in written {
             let text = if places == 0 {
-                whole
+                digits
             } else {
-                format!("{whole}{mark}{decimals}")
+                format!("{digits}{mark}{decimals}")
             };
             assert_eq!(
                 values(&text, notation),
@@ -336,9 +341,18 @@ fn a_number_written_in_a_notation_is_read_back_in_it() {
             );
             // When the notation is not known the value is still one of the
             // readings, and the first whenever there is only one.
-            let readings = values(&text, Notation::Unknown);
-            assert!(readings.contains(&value), "{text}: {readings:?}");
+            let readings = values(&text, Notation::UNKNOWN);
+            if zeros && !text.contains(' ') {
+                assert_eq!(readings, [thousands.clone()], "{text}");
+            } else {
+                assert!(readings.contains(&value), "{text}: {readings:?}");
+            }
             assert!(readings.len() <= 2, "{text}: {readings:?}");
+            // Speech in Spanish keeps what a comma says and doubts only the point.
+            if notation == Notation::DECIMAL_COMMA {
+                let heard = values(&text, Notation::SPANISH_SPEECH);
+                assert!(heard.contains(&value), "{text} as speech: {heard:?}");
+            }
         }
     }
 }
@@ -352,16 +366,23 @@ fn only_one_mark_and_three_digits_has_two_readings() {
         let decimals = format!("{:0>places$}", random.below(10u64.pow(places as u32)));
         for mark in [",", "."] {
             let text = format!("{whole}{mark}{decimals}");
-            let two = places == 3 && (1..1000).contains(&whole);
-            let readings = values(&text, Notation::Unknown);
+            let two = places == 3 && (1..1000).contains(&whole) && decimals != "000";
+            let readings = values(&text, Notation::UNKNOWN);
             assert_eq!(
                 readings.len(),
                 if two { 2 } else { 1 },
                 "{text}: {readings:?}"
             );
-            for notation in [Notation::DecimalComma, Notation::DecimalPoint] {
+            for notation in [Notation::DECIMAL_COMMA, Notation::DECIMAL_POINT] {
                 assert_eq!(values(&text, notation).len(), 1, "{text} in {notation:?}");
             }
+            // In Spanish speech only the point can be read two ways.
+            let heard = values(&text, Notation::SPANISH_SPEECH).len();
+            assert_eq!(
+                heard,
+                if two && mark == "." { 2 } else { 1 },
+                "{text} as speech"
+            );
         }
     }
 }
@@ -374,7 +395,7 @@ fn a_fraction_counts_however_it_is_written_and_says_when_it_is_not_simplified() 
         simplify: Simplify::Required,
         ..Answer::any(value.clone())
     };
-    let judged = |answer: Answer, said: &str| judge(&[answer], said, Notation::Unknown).verdict;
+    let judged = |answer: Answer, said: &str| judge(&[answer], said, Notation::UNKNOWN).verdict;
     for denominator in 2..=30u64 {
         for numerator in 1..=60u64 {
             let value = rational(numerator, denominator);
@@ -467,14 +488,14 @@ fn a_decimal_that_ends_equals_its_fraction_and_no_other() {
             );
             for mark in [",", "."] {
                 let said = format!("{}{mark}{:04}", thousandths / 10_000, thousandths % 10_000);
-                let judged = judge(&[Answer::any(value.clone())], &said, Notation::Unknown);
+                let judged = judge(&[Answer::any(value.clone())], &said, Notation::UNKNOWN);
                 assert_eq!(
                     judged.verdict,
                     Verdict::Correct,
                     "{said} for {numerator}/{denominator}"
                 );
                 let other = rational(numerator + 1, denominator);
-                let judged = judge(&[Answer::any(other)], &said, Notation::Unknown);
+                let judged = judge(&[Answer::any(other)], &said, Notation::UNKNOWN);
                 assert_eq!(
                     judged.verdict,
                     Verdict::Incorrect,
@@ -523,16 +544,16 @@ fn nothing_a_student_can_type_makes_it_fail() {
     // And what is far too long is not read at all.
     let long = "9".repeat(5_000);
     assert_eq!(
-        judge(&answers, &long, Notation::Unknown).verdict,
+        judge(&answers, &long, Notation::UNKNOWN).verdict,
         Verdict::Unreadable
     );
     let digits = "9".repeat(300);
     assert_eq!(
-        judge(&answers, &digits, Notation::Unknown).verdict,
+        judge(&answers, &digits, Notation::UNKNOWN).verdict,
         Verdict::Unreadable
     );
     assert_eq!(
-        judge(&answers, &format!("1/{digits}"), Notation::Unknown).verdict,
+        judge(&answers, &format!("1/{digits}"), Notation::UNKNOWN).verdict,
         Verdict::Unreadable
     );
 }

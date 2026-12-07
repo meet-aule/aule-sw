@@ -14,19 +14,42 @@ the exercise's answer, the form it asks for (`any`, `simplified`, `mixed`,
 | `dont_know` | A plain request for help with the exercise, and nothing else. |
 | `ambiguous` | The number has two readings and only one is right. The tutor asks which was meant and it does not count. |
 
-`notation` says what a comma and a point mean in `said` when that is known:
-`comma` for a decimal comma, as school books in Peru write (1 250,5 or
-1.250,5), and `point` for a decimal point, as prices do (S/ 1,250.50). Most
-numbers read the same either way. One mark followed by exactly three digits
-does not: 1.250 is a thousand two hundred and fifty in one and one and a
-quarter in the other. Without `notation` such a number is `ambiguous` whenever
-one of its readings is right.
+`notation` says what a comma and a point mean in `said`, as far as that is
+known. It only matters for one mark followed by exactly three digits: 1.250 is
+a thousand two hundred and fifty or one and a quarter. Every other number
+reads the same in any notation.
+
+| `notation` | A comma | A point | Who writes that way |
+| --- | --- | --- | --- |
+| `comma` | decimals | thousands | School books in Peru: 1 250,5 or 1.250,5 |
+| `point` | thousands | decimals | Prices in Peru (S/ 1,250.50), and the hearing in English |
+| `spanish-speech` | decimals | either | The hearing in Spanish |
+| none | either | either | Typed text |
+
+Where a mark may be either, the number has two readings and the verdict is
+`ambiguous` whenever only one of them is right. Three zeros are the exception:
+nobody says or writes a whole number with three zeros for decimals, so 12.000
+is twelve thousand.
+
+The hearing in Spanish writes the mark that was said: "uno coma doscientos
+cincuenta" comes as `1,250` and "uno punto doscientos cincuenta" as `1.250`.
+It also puts a point between thousands, nearly always in numbers of five
+digits or more ("doce mil quinientos" comes as `12.500`; smaller ones come as
+`1250` or in words), which is why its point may be either. Asking it not to
+format its turns does not change how it writes numbers.
 
 The `id` of a case starts with where it came from: `platform-`, `core-` and
 `agent-` for the tests each checker already had, `perseus-` for Khan Academy's
 numeric input, `solve-`, `stack-` and `numbas-` for rules taken from those
 projects' documentation, and `peru-`, `words-`, `notation-` and `help-` for
 cases written here.
+
+The `hearing-` cases are what the agent's hearing wrote when a synthetic voice
+said a number: 111 phrases (94 in Spanish, 17 in English) said by the voice
+provider's library voices and played through `apps/agent/evals/hearing` on
+2026-12-07, with AssemblyAI as production sets it. `answer` is the number that
+was said, and `said` what was written for it, one case for each different
+transcript. `apps/agent/evals/hearing/say.py` makes the clips again.
 
 `known` records a verdict a checker gives today that is not the right one, so
 the cases document current behaviour and a change in it fails a test:

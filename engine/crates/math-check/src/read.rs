@@ -371,11 +371,15 @@ impl Reader<'_> {
         // plural. "Veintiún" is how twenty-one is said before "mil".
         let spelled: Vec<&str> = words
             .iter()
-            .map(|word| match *word {
-                "veintidos" => "veintidós",
-                "veintitres" => "veintitrés",
-                "veintiun" => "veintiuno",
-                word => word,
+            .flat_map(|word| match *word {
+                "veintidos" => vec!["veintidós"],
+                "veintitres" => vec!["veintitrés"],
+                "veintiun" => vec!["veintiuno"],
+                // "veintemil", "dosmil": the thousands written as one word.
+                word => match word.strip_suffix("mil") {
+                    Some(count) if !count.is_empty() && read(count).is_some() => vec![count, "mil"],
+                    _ => vec![word],
+                },
             })
             .collect();
         read(&spelled.join(" ")).or_else(|| match words {
@@ -558,13 +562,23 @@ impl Reader<'_> {
             }
             _ => {}
         }
+        // "2, coma 5": the recognizer sometimes writes a pause before "coma".
+        let paused = matches!(self.raw.get(at), Some(Raw::Pause { end: false }));
+        if paused && matches!(self.word(at + 1), Some("coma" | "punto" | "point")) {
+            if let Some((decimals, next)) = self.decimals_at(at + 2) {
+                return self.percent_after(format!("{whole}.{decimals}"), None, next);
+            }
+        }
         // "dos enteros y un cuarto", "2 y 1/3", "uno y medio", "1 1/2"
         let entire = usize::from(matches!(
             word,
             Some("entero" | "enteros" | "whole" | "wholes")
         ));
-        let and = usize::from(matches!(self.word(at + entire), Some("y" | "con" | "and")));
-        if let Some((part, next)) = self.part_at(at + entire + and, entire + and > 0) {
+        // "tres enteros, un medio": after "enteros" a pause does not end the number.
+        let pause = entire == 1 && matches!(self.raw.get(at + 1), Some(Raw::Pause { end: false }));
+        let after = at + entire + usize::from(pause);
+        let and = usize::from(matches!(self.word(after), Some("y" | "con" | "and")));
+        if let Some((part, next)) = self.part_at(after + and, entire + and > 0) {
             return (
                 Tok::Num {
                     text: format!("{whole} {part}"),
@@ -616,6 +630,12 @@ impl Reader<'_> {
         }
         if matches!(word, "un" | "una" | "a" | "an") {
             let one = matches!(word, "un" | "una");
+            // "un millón doscientos cincuenta mil": "un" starts the number.
+            if one {
+                if let Some((whole, next)) = self.cardinal_at(at).filter(|run| run.1 > at + 1) {
+                    return Some(self.after_whole(whole, next));
+                }
+            }
             return match self.raw.get(at + 1) {
                 Some(Raw::Word(next)) => {
                     // "un cuarto", "a half", "an eighth"
@@ -956,7 +976,7 @@ mod tests {
     use super::*;
 
     fn heard(said: &str) -> Option<String> {
-        match hear(said, Notation::Unknown) {
+        match hear(said, Notation::UNKNOWN) {
             Heard::Number { text, other: None } => Some(text),
             _ => None,
         }
@@ -1008,16 +1028,26 @@ mod tests {
             text: text.into(),
             other: None,
         };
-        assert_eq!(hear("1.250", Notation::Unknown), both("1250", "1.250"));
-        assert_eq!(hear("1,250", Notation::Unknown), both("1250", "1.250"));
-        assert_eq!(hear("1.250", Notation::DecimalComma), one("1250"));
-        assert_eq!(hear("1,250", Notation::DecimalComma), one("1.250"));
-        assert_eq!(hear("1.250", Notation::DecimalPoint), one("1.250"));
-        assert_eq!(hear("1,250", Notation::DecimalPoint), one("1250"));
+        assert_eq!(hear("1.250", Notation::UNKNOWN), both("1250", "1.250"));
+        assert_eq!(hear("1,250", Notation::UNKNOWN), both("1250", "1.250"));
+        assert_eq!(hear("1.250", Notation::DECIMAL_COMMA), one("1250"));
+        assert_eq!(hear("1,250", Notation::DECIMAL_COMMA), one("1.250"));
+        assert_eq!(hear("1.250", Notation::DECIMAL_POINT), one("1.250"));
+        assert_eq!(hear("1,250", Notation::DECIMAL_POINT), one("1250"));
         assert_eq!(
-            hear("menos 1.250", Notation::Unknown),
+            hear("menos 1.250", Notation::UNKNOWN),
             both("-1250", "-1.250")
         );
+        // Speech in Spanish: a comma was said "coma"; a point may be "punto" or thousands.
+        assert_eq!(hear("1,250", Notation::SPANISH_SPEECH), one("1.250"));
+        assert_eq!(
+            hear("12.500", Notation::SPANISH_SPEECH),
+            both("12500", "12.500")
+        );
+        // Three zeros are thousands whenever the mark could group them.
+        assert_eq!(hear("12.000", Notation::SPANISH_SPEECH), one("12000"));
+        assert_eq!(hear("1,000", Notation::UNKNOWN), one("1000"));
+        assert_eq!(hear("1,000", Notation::DECIMAL_COMMA), one("1.000"));
     }
 
     #[test]
@@ -1027,6 +1057,14 @@ mod tests {
             ("doscientos cuarenta y cinco", "245"),
             ("mil quinientos", "1500"),
             ("veintiún mil", "21000"),
+            ("un millón", "1000000"),
+            ("ciento veintemil quinientos", "120500"),
+            ("dosmil", "2000"),
+            ("un millón doscientos cincuenta mil", "1250000"),
+            ("dos millones quinientos mil", "2500000"),
+            ("tres enteros, un medio", "3 1/2"),
+            ("menos 2, coma 5", "-2.5"),
+            ("tres cuartas partes", "3/4"),
             ("veintidos", "22"),
             ("veintitres mil", "23000"),
             ("un", "1"),
@@ -1136,7 +1174,7 @@ mod tests {
             "No se ve bien la pantalla",
             "No sé, mi mamá dice que soy tonto",
         ] {
-            assert_eq!(hear(said, Notation::Unknown), Heard::Nothing, "{said}");
+            assert_eq!(hear(said, Notation::UNKNOWN), Heard::Nothing, "{said}");
         }
     }
 
@@ -1150,7 +1188,7 @@ mod tests {
             "No entiendo 25 + 3 × 2. ¿Me lo explicas con algo de la vida real?",
             "No sé cuánto es, me das una pista.",
         ] {
-            assert_eq!(hear(said, Notation::Unknown), Heard::DontKnow, "{said}");
+            assert_eq!(hear(said, Notation::UNKNOWN), Heard::DontKnow, "{said}");
         }
     }
 }
