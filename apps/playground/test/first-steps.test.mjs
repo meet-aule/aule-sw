@@ -60,6 +60,7 @@ const SPEC_KEYS = [
   // And A05's title, its one line and its round buttons, which say what each is.
   "a05_title",
   "a05_line",
+  "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao",
   "mic_permission",
   "joining",
   "mic_label",
@@ -187,7 +188,7 @@ test("every word is there in Spanish and in English, calm, with the name in the 
   );
 });
 
-test("the words are César's where he wrote them, and say «apretado» as the live button does", () => {
+test("the words are César's where he wrote them, and say «presionado» as the live button does (AUL-9)", () => {
   assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
@@ -195,8 +196,8 @@ test("the words are César's where he wrote them, and say «apretado» as the li
   assert.equal(words("intro_title", "es"), "Hola, soy Aule");
   assert.equal(words("intro_line", "es"), "Soy tu tutor. Soy una inteligencia artificial.");
   assert.equal(words("intro_parent", "es"), "Tu papá o mamá recibe un resumen de lo que hacemos.");
-  assert.match(words("coach", "es"), /apretado/);
-  assert.match(words("coach_tap", "es"), /apretado/);
+  assert.match(words("coach", "es"), /presionado/);
+  assert.match(words("coach_tap", "es"), /presionado/);
   // The line under Aule's face: whose turn it is, in the words the live session used.
   assert.equal(words("state_your_turn", "es"), "Tu turno");
   assert.equal(words("state_listening", "es"), "Te escucho");
@@ -226,7 +227,7 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
   // Both entry modes are available to the student.
   assert.equal(words("a05_line", "es"), "Puedes hablar con Aule o escribirle.");
   // The coach says what the talk button's own words do not: let go when you are done.
-  assert.equal(words("coach", "es"), "Mantenlo apretado y luego suelta.");
+  assert.equal(words("coach", "es"), "Mantenlo presionado y luego suelta.");
   for (const language of ["es", "en"]) {
     assert.ok(!words("coach", language).includes(words("talk_hold", language)), `the coach does not repeat the button in ${language}`);
   }
@@ -389,6 +390,12 @@ test("the talk button's words are the page's own, and the line «Mostrar mi tare
   assert.ok(html.includes(`<span id="talk-label">${words("talk_hold", "es")}</span>`));
   assert.ok(words("talk_hold_key", "es").startsWith(words("talk_hold", "es")));
   assert.ok(words("talk_hold_key", "en").startsWith(words("talk_hold", "en")));
+  // The two large buttons under the board, as the pilot's review named them (AUL-9).
+  assert.equal(words("talk_hold", "es"), "Mantén presionado para hablar");
+  assert.equal(words("talk_hold", "en"), "Hold to talk");
+  assert.equal(words("show_work", "es"), "Tómale foto a tu cuaderno o libro");
+  assert.equal(words("show_work", "en"), "Take a photo of your notebook or book");
+  assert.ok(html.includes(`</span>${words("show_work", "es")}</button>`), "the camera's label index.html starts with");
   // apps/agent tutor.py SHOWN_WORK.
   const tutor = await readFile(new URL("../../agent/src/aule_agent/tutor.py", import.meta.url), "utf8");
   const shown = JSON.parse(tutor.match(/^SHOWN_WORK = (\{.*\})$/m)?.[1] ?? "{}");

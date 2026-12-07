@@ -81,9 +81,9 @@ def test_the_tool_is_the_contract():
 
     assert tool["name"] == "show"
     contract = visuals.schema()["properties"]
-    # Every field of the contract, except what only the agent draws.
+    # The ordinary tool omits agent measurements and icons that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
-    shown = {key: value for key, value in contract.items() if key not in hidden | {"kind"}}
+    shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
     assert "garden" not in kinds
@@ -104,6 +104,19 @@ def test_the_words_on_the_screen_are_all_collected():
     assert "Balones" in text and "Precio (S/)" in text and "24" in text
     assert "table" not in text, "the kind is not something the student reads"
     assert visuals.text_of({"kind": "dot_array", "rows": 3, "columns": 4}) == ""
+
+
+def test_every_supported_counter_icon_can_ask_a_counting_question_in_both_languages():
+    schema = visuals.tool_schema(progressive=True)["parameters"]["properties"]
+    assert set(schema["icon"]["enum"]) == set(visuals.COUNTING_SUBJECTS)
+    assert "count_objects" in schema["kind"]["enum"]
+    assert schema["count"] == {"type": "integer", "minimum": 1, "maximum": 30}
+    for icon in schema["icon"]["enum"]:
+        for language in ("es", "en"):
+            drawing = visuals.counting_question(
+                {"kind": "count_objects", "icon": icon, "count": 1}, language
+            )
+            assert not visuals.problems(drawing) and "1" not in drawing["title"]
 
 
 async def test_a_good_visual_is_shown_and_the_tutor_is_asked_to_say_what_it_is():

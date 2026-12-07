@@ -12,7 +12,7 @@ and progress. It has no database of its own. Family sessions are child sessions:
 the [agent](../agent/README.md) requires both safety gates. Access-code operator
 sessions use a separate path and do not replace family authorization.
 
-In a session, Aule's face is at the centre of the screen, on a stage, with one line under it that says whose turn it is. The face is a cuy with glasses in pixel art: a character (`public/cuy.js`) for the [wobnimo](https://github.com/Pouryaak/wobnimo) mascot engine, shown in pixels by `public/pixels.js`, whose mouth moves while Aule's voice sounds (FIGMA.md D37). `npx wobnimo check public/cuy.js` checks the character and `npx wobnimo preview public/cuy.js` draws it in every state. The engine draws with WebGL2 and throws where there is none, so the page asks for it once, before the engine's script runs (`canDrawFaces` in `public/pixels.js`; `index.html` loads `wobnimo.js` after `app.js` for this): a browser without WebGL2 has its faces left out and keeps the plain dot, as one that cannot run the engine at all does. When the tutor shows something (an exercise, fraction bars, a number line...), the page draws it on the stage from the description it receives, and the face moves to a band at its bottom until the next drawing, a new exercise or the end; `public/visuals.js` is that drawing code, a plain function from the description to SVG. FIGMA.md D30.
+In a session, Aule's face is at the centre of the screen, on a stage, with one line under it that says whose turn it is. The face is a cuy with glasses in pixel art: a character (`public/cuy.js`) for the [wobnimo](https://github.com/Pouryaak/wobnimo) mascot engine, shown in pixels by `public/pixels.js`, whose mouth moves while Aule's voice sounds (FIGMA.md D37). `npx wobnimo check public/cuy.js` checks the character and `npx wobnimo preview public/cuy.js` draws it in every state. Before each session the student can choose another animal for that face on A05: a dinosaur, a cat, a bunny or a panda, characters of the engine's own cast shown in the same pixels (`public/mascots.js`); the platform keeps the last choice for the student's next session (FIGMA.md D53). The engine draws with WebGL2 and throws where there is none, so the page asks for it once, before the engine's script runs (`canDrawFaces` in `public/pixels.js`; `index.html` loads `wobnimo.js` after `app.js` for this): a browser without WebGL2 has its faces left out and keeps the plain dot, as one that cannot run the engine at all does. When the tutor shows something (an exercise, fraction bars, a number line...), the page draws it on the stage from the description it receives, and the face moves to a band at its bottom until the next drawing, a new exercise or the end; `public/visuals.js` is that drawing code, a plain function from the description to SVG. FIGMA.md D30.
 
 The page's screens follow the Figma file «Login-Aule» v8, with the owner-requested usability adaptations documented in D42–D43: the parent's on paper (one entry with email and providers, the emailed code with a name only for a new account, the authorisation, the child's name and, if the family likes, their grade), then the child's in the device's black on white (the hand-off «¿Eres tú?», what today's session is for, the microphone before it, the session). [FIGMA.md](FIGMA.md) maps each screen, component, token and icon to the code, and says where the page differs from the file.
 
@@ -62,8 +62,11 @@ The page works in **Safari and iOS/iPadOS 15 and later, Chrome and Edge 100 and 
 The public activity library at `<base path>/resources` includes original, bilingual
 fifth-grade fraction exercises with lesson plans, observation rubrics and exit
 questions. Families and teachers can print or download an editable Markdown
-guide under Apache-2.0 without an account or model credentials. To adapt the
-activities in a self-hosted installation, edit `public/teaching-resources.js`.
+guide under Apache-2.0 without an account or model credentials. The activities
+are published from `public/teaching-resources.json` inside the installed content
+package. Set `AULE_CONTENT_DIR` for native runs or `AULE_CONTENT_PACKAGE` in the
+shell that runs Compose. For software tests, run
+`bash scripts/prepare-test-content.sh --guides` from the repository root.
 Choosing to practise with the tutor takes a family through the usual sign-in,
 student selection and session checks. The session planner receives the topic
 and the exercise in the student's language. The worked example and answer key

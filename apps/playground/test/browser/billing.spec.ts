@@ -1,6 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 test.use({ locale: "es-PE" });
+
+// The consent sits low in a menu that scrolls on its own, where WebKit's
+// clicks (desktop and iPad) can land beside it. It is ticked as a keyboard
+// does, which needs no position, and seen ticked.
+async function tick(box: Locator) {
+  await box.focus();
+  await box.page().keyboard.press("Space");
+  await expect(box).toBeChecked();
+}
 
 test("the plan a family selects is the one it authorizes and sends to checkout", async ({ page }) => {
   await page.route("**/api/account", (route) => route.fulfill({
@@ -25,7 +34,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   await expect(monthly).not.toBeChecked();
   await expect(buy).toBeDisabled();
   await monthly.check();
-  await page.getByRole("checkbox", { name: /renovación automática de S\/59/ }).check();
+  await tick(page.getByRole("checkbox", { name: /renovación automática de S\/59/ }));
   await expect(buy).toBeEnabled();
   await monthly.focus();
   await page.keyboard.press("ArrowRight");
@@ -33,8 +42,33 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   const consent = page.getByRole("checkbox", { name: /renovación automática de S\/5 cada mes/ });
   await expect(consent).not.toBeChecked();
   await expect(buy).toBeDisabled();
-  await consent.check();
+  await tick(consent);
   const checkout = page.waitForRequest("**/api/billing/subscribe");
-  await buy.click();
+  await buy.focus();
+  await page.keyboard.press("Enter");
   expect((await checkout).postDataJSON()).toEqual({ accept_recurring: true, tier_id: "prueba-pago", language: "es" });
+});
+
+test("a month paid at once is chosen, consented to on its own and sent to its checkout", async ({ page }) => {
+  await page.route("**/api/account", (route) => route.fulfill({
+    json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] },
+  }));
+  await page.route("**/api/billing", (route) => route.fulfill({ json: {
+    available: true,
+    tiers: [{ id: "paid", name: "Plan mensual", price_cents: 5900, sessions_per_week: 3 }],
+  } }));
+  await page.route("**/api/billing/month", (route) => route.fulfill({ json: {} }));
+  await page.goto("./");
+  await page.locator("#home-menu-toggle").click();
+  await page.getByText("Mi plan y mis pagos", { exact: true }).click();
+  const ways = page.getByRole("group", { name: "¿Cómo quieres pagar?" });
+  await expect(ways.getByRole("radio", { name: /Suscripción con tarjeta/ })).toBeChecked();
+  await ways.getByRole("radio", { name: /Pagar un mes/ }).check();
+  const buy = page.getByRole("button", { name: "Continuar a Mercado Pago" });
+  await expect(buy).toBeDisabled();
+  await tick(page.getByRole("checkbox", { name: /Pago S\/59 por un mes/ }));
+  const checkout = page.waitForRequest("**/api/billing/month");
+  await buy.focus();
+  await page.keyboard.press("Enter");
+  expect((await checkout).postDataJSON()).toEqual({ accept_month: true, tier_id: "paid", language: "es" });
 });

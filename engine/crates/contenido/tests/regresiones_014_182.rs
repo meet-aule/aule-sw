@@ -19,7 +19,13 @@ fn bien() -> Entrada {
 #[test]
 fn al_llegar_al_maximo_el_cierre_no_nombra_cuanto_dura_la_sesion() {
     let hoy = ymd(2026, 11, 14).unwrap();
-    let banco = Arc::new(contenido::cargar_validado().expect("banco válido"));
+    let banco = Arc::new(
+        contenido::cargar_validado(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../.test-content/fractions"
+        )))
+        .expect("banco válido"),
+    );
     let reloj = RelojManual::new();
     let mut perfil = Perfil::nuevo("Liam", "fútbol", "Ana", hoy);
     perfil.niveles.insert("Fracciones".into(), 3);

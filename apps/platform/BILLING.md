@@ -13,7 +13,9 @@ the hosted checkout; shipping details remain in Aule and its company email.
   and may cancel before delivery for a full refund), delivery included, only
   Lima Metropolitana and Callao. Three calendar months of tutoring per device.
 - Tutoring: S/59 with explicit monthly renewal consent, when paid access opens
-  (the `paid` tier; the team may add others). Before a plan, a family has a
+  (the `paid` tier; the team may add others). Or one month at a time, at the
+  same price: no renewal, no Mercado Pago account, Yape, a card or cash
+  (below, **A month paid at once**). Before a plan, a family has a
   trial of 4 sessions within 30 days. A tier at price 0 is one the team
   grants and nobody buys: the playground names it and says it is free, and
   offers nothing to buy while it lasts.
@@ -29,7 +31,7 @@ the hosted checkout; shipping details remain in Aule and its company email.
 
 ## Routes
 
-Guardian session: `GET /v1/me/billing`, `POST /v1/me/billing/{subscribe,cancel,refresh,redeem}`.
+Guardian session: `GET /v1/me/billing`, `POST /v1/me/billing/{subscribe,month,cancel,refresh,redeem}`.
 The playground exposes these at `api/billing` and `api/billing/<action>` with
 same-origin JSON checks for writes. The child's session and gates are unchanged.
 
@@ -50,6 +52,37 @@ subscribe (403 `beta_pending`), and `GET /v1/me/billing` says `waitlist: true`.
 A family that pays, links an Aule device or activates a device's months is let
 into the beta, free access or not: what it bought always works. The team
 cannot take it out again while it pays (409).
+
+### A month paid at once
+
+A card subscription (`subscribe`, Mercado Pago's `/preapproval`) can only be
+paid with a card, and Mercado Pago asks the payer to sign in to an account.
+`month` is the other way: a Checkout Pro preference (`/checkout/preferences`,
+as for a device) for one month of the tier chosen, at its price, where the
+family may pay as a guest with Yape, a card or cash. It takes `accept_month:
+true` and `tier_id` as `subscribe` does, and answers the checkout with its
+`checkout_url`. A month still to be paid, at the same tier and price, is the
+one offered again: one checkout and one preference. After a creation whose
+answer was lost, the preference is found by its reference (`find_order`), never
+created a second time.
+
+Its approved payment gives one calendar month, after the months already paid
+or waiting their turn, exactly as a renewal's does (`apply_payment`, the
+checkout's `kind` is `month`), and replaying it gives no more. Nothing renews
+it. It is refused (409) while a renewal the family authorized may still
+charge it; cancelling the renewal first keeps the time paid for. A family may
+start a card subscription after paying a month: its first charge waits behind
+the month. `GET /v1/me/billing` says `paid_until`, the end of the last month
+paid for while one runs or waits.
+
+The worker reminds the buyer, by email, of the family's last month paid at
+once (`schedule`, `send_reminder`): five days before it ends, the day before,
+and the day it ends, when sessions stop with no grace. Each step is sent once
+(`subscriptions.reminded`), with the link back to the account to pay the next
+month. A month paid after it, a longer plan or an authorized renewal leaves
+nothing to tell; a month that ended more than a day ago is not told of. The
+reminders are transactional mail, like receipts: sent to the address that
+paid, in the checkout's language, without an unsubscribe link.
 
 Store token: `GET /v1/store/catalog`, `POST /v1/store/orders`,
 `GET /v1/store/order?id=<uuid>`.
@@ -190,7 +223,8 @@ resource from Mercado Pago, verifies seller, environment, reference, amount and
 currency, then writes the receipt and entitlement in one locked transaction.
 Payment IDs are unique; duplicate events do not extend paid time. Cancellation
 keeps paid access. Full refunds and chargebacks revoke only their own period,
-and stale approvals cannot bring it back.
+and stale approvals cannot bring it back. A month paid at once refunded in full,
+or charged back, loses its month and its checkout says `refunded`.
 
 The worker rotates through due checkouts every minute (up to 20), checking each
 at most every 15 minutes. Recent device orders and active subscriptions recover
@@ -214,12 +248,15 @@ retention and fulfillment process.
 
 Local PostgreSQL tests cover receipt validation, concurrent duplicates, stale
 updates after refunds, ambiguous creation recovery, cancellation, account
-erasure, delivery coverage, free-period reservations and one-time redemption.
+erasure, delivery coverage, free-period reservations, one-time redemption,
+months paid at once (a month each, in turn, refused while a renewal may charge)
+and their reminders (each step once, none after the next month is paid).
 Frontend tests cover signed forwarding, origin checks, server pricing and
 untrusted payment redirects. **Mock-provider tests are not a live integration
 certification.** Account verification and hosted provider tests are required
 before enabling sales; record their result in the release PR.
 
-References: [pending subscriptions](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/integration-configuration/subscription-no-associated-plan/pending-payments),
+References: [Checkout Pro preferences](https://www.mercadopago.com.pe/developers/es/reference/preferences/_checkout_preferences/post),
+[pending subscriptions](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/integration-configuration/subscription-no-associated-plan/pending-payments),
 [webhooks](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/additional-content/your-integrations/notifications/webhooks),
 [API](https://www.mercadopago.com.pe/developers/en/reference/online-payments/subscriptions/overview).

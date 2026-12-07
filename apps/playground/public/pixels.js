@@ -69,6 +69,18 @@ export function leaveOut(faces, doc = document) {
 }
 
 /**
+ * Gives a face that pixelate() keeps another character (a mascot of
+ * mascots.js). The engine builds the face again for it, with a mascot of its
+ * own, which is drawn whole in pixels as the first one was; its state stays.
+ */
+export function dress(face, spec) {
+  if (!spec || face.spec === spec) return;
+  face.spec = spec;
+  const box = face.parentElement;
+  if (face.mascot) drawWhole(face.mascot, () => box.classList.contains("pixels"));
+}
+
+/**
  * Keeps a face in pixels as its box changes size. The face is the only child
  * of its box, and already has the character it will keep.
  */

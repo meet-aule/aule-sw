@@ -31,12 +31,14 @@ import {
   supervisorView,
 } from "./session.ts";
 import {
+  chooseMascot,
   createStudent,
   forget,
   known,
   memoryPage,
   latestSessions,
   objectiveFrom,
+  MASCOTS,
   profileFrom,
   readStudent,
   readStudents,
@@ -67,6 +69,7 @@ import {
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
 import { matchesPractice } from "../public/practice-intent.js";
+import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { appApi, LIMITS, type Limits } from "./passthrough.ts";
 
@@ -124,6 +127,7 @@ const OWN_SCRIPTS = new Set([
   "/right-answer.js",
   "/tutor-gone.js",
   "/cuy.js",
+  "/mascots.js",
   "/pixels.js",
 ]);
 
@@ -299,7 +303,15 @@ export function createPlayground(
     /<!-- (free|paid)-access -->([\s\S]*?)<!-- \/access -->/g,
     (_, mode: string, content: string) => mode === access ? content : "",
   );
-  const assets = keptUntilEdited(publicDir, () => loadAssets(STATIC, OWN_SCRIPTS, renderPage));
+  const teachingContent = readTeachingContent(settings.contentDir);
+  const sources: Record<string, AssetSource> = {
+    ...STATIC,
+    "/teaching-content.js": {
+      body: Buffer.from("export default " + JSON.stringify(teachingContent) + ";\n"),
+      type: "text/javascript; charset=utf-8",
+    },
+  };
+  const assets = keptUntilEdited(publicDir, () => loadAssets(sources, OWN_SCRIPTS, renderPage));
   const assetFor = async (path: string) => (await assets.get()).get(path);
   const limiter = new GuessLimiter();
   const clientName = clientNamer(settings);
@@ -571,6 +583,12 @@ export function createPlayground(
         return json(response, 200, await saveStudent(settings, token, id, profile));
       }
       if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
+      // The tutor's mascot the student chose on A05, for their next session to offer first.
+      if (path === "/api/student/mascot") {
+        const mascot = MASCOTS.find((one) => one === body.mascot);
+        if (!mascot) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await chooseMascot(settings, token, id, mascot));
+      }
       if (path === "/api/student/memories") {
         if (body.before !== undefined && (typeof body.before !== "string" || body.before.length > 100)) {
           return json(response, 400, { error: "bad_request" });
@@ -599,7 +617,7 @@ export function createPlayground(
     const objective = objectiveFrom(body.objective);
     if (objective === null) return json(response, 400, { error: "bad_request" });
     const practicing = body.practice !== undefined;
-    if (practicing && (body.language !== language || !matchesPractice(body.practice, language, objective))) {
+    if (practicing && (body.language !== language || !matchesPractice(teachingContent, body.practice, language, objective))) {
       return json(response, 400, { error: "bad_request" });
     }
     try {
@@ -861,6 +879,7 @@ export function createPlayground(
         path === "/api/student/read" ||
         path === "/api/student/save" ||
         path === "/api/student/known" ||
+        path === "/api/student/mascot" ||
         path === "/api/student/memories" ||
         path === "/api/student/sessions" ||
         path === "/api/student/forget" ||

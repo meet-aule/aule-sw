@@ -16,6 +16,7 @@ no words, no scores.
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, Literal
@@ -37,7 +38,14 @@ from .moderation import (
 )
 from .observability import Observability
 from .opinion import JevReading, SecondOpinion
-from .physical_safety import Judged, PhysicalSafetyGuard, Verdict, combine_input_decisions
+from .physical_safety import (
+    NAME_STANDIN,
+    Judged,
+    PhysicalSafetyGuard,
+    Verdict,
+    combine_input_decisions,
+    name_pattern,
+)
 
 logger = logging.getLogger("aule.agent.safety")
 
@@ -168,6 +176,9 @@ class Gates:
         self._moderation = moderation
         self._physical_safety = physical_safety
         self._report = report
+        # The student's name, kept out of everything the moderation provider
+        # reads (``for_student``).
+        self._name: re.Pattern[str] | None = None
         # Whether the child's turn before this one got the line for a child
         # telling of harm: what they say next may go on with it, or take it
         # back. A fact about the session; their words are not kept.
@@ -237,9 +248,23 @@ class Gates:
         """Tells the physical-safety gate how old the student is, as the
         platform says it: their age, or their school grade when the age is not
         known. The name is given to it only to be left out of the tutor's
-        lines it sends. Nothing else about the student reaches a gate."""
+        lines it sends. Nothing else about the student reaches a gate.
+
+        The moderation provider never gets the name: in what the child says
+        and in what the tutor says, it reads a stand-in where the name was.
+        The platform read the name before it was kept (``apps/platform``,
+        ``names.rs``), so a name a child must not hear never gets here."""
+        # In any case: speech comes back transcribed in lower case. A name that
+        # is also a word ("Rosa", "Luz") takes the word out too, which leaves
+        # nothing the provider needs.
+        named = name_pattern(name)
+        self._name = re.compile(named.pattern, re.IGNORECASE) if named is not None else None
         if self._physical_safety is not None:
             self._physical_safety.for_student(age, grade, name)
+
+    def _unnamed(self, text: str) -> str:
+        """The text as the moderation provider reads it: without the student's name."""
+        return self._name.sub(NAME_STANDIN, text) if self._name is not None else text
 
     @property
     def checks_spoken(self) -> bool:
@@ -259,7 +284,7 @@ class Gates:
             # The group cancels one gate if the other fails unexpectedly.
             async with asyncio.TaskGroup() as group:
                 if self._moderation is not None:
-                    moderating = group.create_task(self._moderation.check(text))
+                    moderating = group.create_task(self._moderation.check(self._unnamed(text)))
                 if self._physical_safety is not None:
                     judging = group.create_task(self._physical_safety.judge(context, message))
         except ExceptionGroup as errors:
@@ -467,7 +492,7 @@ class Gates:
         if self._moderation is None or not text.strip():
             return Decision(Action.ALLOW)
         try:
-            finding = await self._moderation.check(text)
+            finding = await self._moderation.check(self._unnamed(text))
         except Exception as error:
             return self._broken("moderation_output", error)
         decision = classify_spoken(finding)

@@ -25,8 +25,8 @@ DESCRIPTION = (
     "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
     "lines. "
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
-    "(marks and jumps optional); dot_array needs rows and columns; counters needs groups "
-    "(count and fill, solid or open); "
+    "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
+    "needs groups (count and fill, solid or open); "
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
@@ -49,6 +49,54 @@ def _validator() -> Draft202012Validator:
 # of the student's voice in a pronunciation drill.
 DRAWN_BY_THE_AGENT = {"contour": ("count", "segments", "expected")}
 
+# One subject for the counter drawing and the question the student sees and hears.
+# The Spanish question word agrees with the noun. The icon choices follow the contract.
+COUNTING_SUBJECTS = {
+    "🦕": ("Cuántos dinosaurios", "dinosaurs"),
+    "⚽": ("Cuántas pelotas", "balls"),
+    "✏️": ("Cuántos lápices", "pencils"),
+    "⭐": ("Cuántas estrellas", "stars"),
+    "🃏": ("Cuántas cartas", "cards"),
+    "🍎": ("Cuántas manzanas", "apples"),
+    "🍬": ("Cuántos caramelos", "candies"),
+    "🎈": ("Cuántos globos", "balloons"),
+    "🪙": ("Cuántas monedas", "coins"),
+    "🪁": ("Cuántas cometas", "kites"),
+}
+COUNT_WITHOUT_SCREEN = {"es": "¿Contamos en voz alta?", "en": "Shall we count out loud?"}
+
+
+def counting_question(arguments: dict[str, object], language: str) -> dict[str, Any]:
+    icon = arguments.get("icon")
+    if (
+        set(arguments) != {"kind", "icon", "count"}
+        or not isinstance(icon, str)
+        or icon not in COUNTING_SUBJECTS
+    ):
+        raise ValueError(
+            "Use just icon and count for count_objects. For an unlisted subject, "
+            "write the exercise with its original subject."
+        )
+    spanish, english = COUNTING_SUBJECTS[icon]
+    question = f"¿{spanish} hay?" if language == "es" else f"How many {english} are there?"
+    return {
+        "kind": "counters",
+        "icon": icon,
+        "groups": [{"count": arguments["count"]}],
+        "title": question,
+    }
+
+
+def captioned_counter_group(visual: dict[str, object]) -> bool:
+    groups = visual.get("groups")
+    return (
+        visual.get("kind") == "counters"
+        and isinstance(groups, list)
+        and len(groups) == 1
+        and isinstance(groups[0], dict)
+        and ("title" in visual or "label" in groups[0])
+    )
+
 
 def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     """The ``show`` tool as the model sees it.
@@ -59,13 +107,25 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     """
     whole = schema()
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
-    properties = {key: value for key, value in whole["properties"].items() if key not in hidden}
+    properties = {
+        key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
+    }
     kinds = [kind for kind in whole["properties"]["kind"]["enum"] if kind not in DRAWN_BY_THE_AGENT]
     description = DESCRIPTION
     if progressive:
         from . import board
 
-        kinds.append("board_step")
+        kinds.extend(("board_step", "count_objects"))
+        properties["count"] = whole["properties"]["groups"]["items"]["properties"]["count"]
+        properties["icon"] = {
+            **whole["properties"]["icon"],
+            "description": "The pictured object to count.",
+        }
+        description += (
+            " To ask how many pictured objects there are, use count_objects with just icon and "
+            "count. Use the exercise's exact object. If no icon matches, use a written exercise "
+            "about that object."
+        )
         # Keep conditional constraints in the validator. Providers accept these simple
         # object properties on the same existing show tool.
         step = board.validator("step").schema
