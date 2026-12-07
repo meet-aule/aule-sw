@@ -374,20 +374,34 @@ pub async fn month(
     let adult =
         guardian::Entity::find_by_id(guardian.id).one(&state.db).await?.ok_or(ApiError::Unauthorized)?;
     let now = crate::when::now();
-    // A month asked for today and not paid yet is offered again, not made twice.
+    // A month still to be paid, at this tier and price, is the one asked for
+    // again: one checkout, and one preference, however often the page asks.
     let open = checkout::Entity::find()
         .filter(checkout::Column::FamilyId.eq(guardian.family_id))
         .filter(checkout::Column::Kind.eq("month"))
-        .filter(checkout::Column::Status.eq("pending"))
+        .filter(checkout::Column::Status.is_in(["creating", "pending"]))
         .filter(checkout::Column::TierId.eq(tier.id.clone()))
         .filter(checkout::Column::AmountCents.eq(i64::from(tier.price_cents)))
-        .filter(checkout::Column::CreatedAt.gt(now - Duration::days(1)))
-        .filter(checkout::Column::CheckoutUrl.is_not_null())
         .order_by_desc(checkout::Column::CreatedAt)
         .one(&state.db)
         .await?;
     if let Some(row) = open {
-        return Ok(Json(public_checkout(&row)));
+        if row.provider_id.is_some() {
+            return Ok(Json(public_checkout(&row)));
+        }
+        // A timeout may mean the provider made it: as for a device order, the
+        // preference is found by its reference, never created a second time.
+        let hosted = gateway
+            .find_order(row.id)
+            .await
+            .map_err(provider)?
+            .ok_or(ApiError::Unavailable("checkout is being confirmed; try again shortly"))?;
+        let mut update = row.into_active_model();
+        update.provider_id = Set(Some(hosted.id));
+        update.checkout_url = Set(Some(hosted.url));
+        update.status = Set("pending".into());
+        update.updated_at = Set(crate::when::now());
+        return Ok(Json(public_checkout(&update.update(&state.db).await?)));
     }
     // The columns left out are nullable with no default: they start empty.
     let row = checkout::ActiveModel {
@@ -419,6 +433,7 @@ pub async fn month(
     update.provider_id = Set(Some(hosted.id));
     update.checkout_url = Set(Some(hosted.url));
     update.status = Set("pending".into());
+    update.updated_at = Set(crate::when::now());
     Ok(Json(public_checkout(&update.update(&state.db).await?)))
 }
 
@@ -460,13 +475,19 @@ pub async fn cancel(guardian: Guardian, State(state): State<AppState>) -> ApiRes
     mine(guardian, State(state)).await
 }
 pub async fn refresh(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
-    let rows = checkout::Entity::find()
-        .filter(checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(checkout::Column::Kind.is_in(["plan", "month"]))
-        .order_by_desc(checkout::Column::CreatedAt)
-        .limit(2)
-        .all(&state.db)
-        .await?;
+    let mut rows = Vec::new();
+    // The newest of each, so months paid at once do not hide the renewal.
+    for kind in ["plan", "month"] {
+        rows.extend(
+            checkout::Entity::find()
+                .filter(checkout::Column::FamilyId.eq(guardian.family_id))
+                .filter(checkout::Column::Kind.eq(kind))
+                .order_by_desc(checkout::Column::CreatedAt)
+                .limit(2)
+                .all(&state.db)
+                .await?,
+        );
+    }
     for row in rows {
         if row.checked_at.is_none_or(|t| t < crate::when::now() - Duration::seconds(30)) {
             state.db.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres,

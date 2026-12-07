@@ -61,8 +61,10 @@ paid with a card, and Mercado Pago asks the payer to sign in to an account.
 as for a device) for one month of the tier chosen, at its price, where the
 family may pay as a guest with Yape, a card or cash. It takes `accept_month:
 true` and `tier_id` as `subscribe` does, and answers the checkout with its
-`checkout_url`. A pending month asked for again within a day is offered again,
-not made twice.
+`checkout_url`. A month still to be paid, at the same tier and price, is the
+one offered again: one checkout and one preference. After a creation whose
+answer was lost, the preference is found by its reference (`find_order`), never
+created a second time.
 
 Its approved payment gives one calendar month, after the months already paid
 or waiting their turn, exactly as a renewal's does (`apply_payment`, the
@@ -221,7 +223,8 @@ resource from Mercado Pago, verifies seller, environment, reference, amount and
 currency, then writes the receipt and entitlement in one locked transaction.
 Payment IDs are unique; duplicate events do not extend paid time. Cancellation
 keeps paid access. Full refunds and chargebacks revoke only their own period,
-and stale approvals cannot bring it back.
+and stale approvals cannot bring it back. A month paid at once refunded in full,
+or charged back, loses its month and its checkout says `refunded`.
 
 The worker rotates through due checkouts every minute (up to 20), checking each
 at most every 15 minutes. Recent device orders and active subscriptions recover

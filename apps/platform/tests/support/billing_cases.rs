@@ -98,6 +98,9 @@ impl Gateway for Provider {
             url: "https://sandbox.mercadopago.com.pe/checkout/v1/redirect".into(),
         };
         self.orders.lock().unwrap().insert(id, row.clone());
+        if self.lose_create.load(Ordering::SeqCst) {
+            return Err(GatewayError::Unavailable);
+        }
         Ok(row)
     }
     async fn find_order(&self, id: Uuid) -> Result<Option<Hosted>> {
@@ -1083,4 +1086,57 @@ async fn a_month_that_ended_is_told_once_and_a_renewal_is_never_reminded(pool: P
         .map(|(to, subject, _)| (to.clone(), subject.clone()))
         .collect();
     assert_eq!(told, [("buyer@example.org".to_string(), "Aule · Tu mes de tutoría terminó".to_string())]);
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_is_found_after_a_lost_creation_never_made_twice(pool: PgPool) {
+    let (app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let body = Some(json!({"accept_month":true}));
+    // The provider made it but the answer was lost: it is found, not made again.
+    provider.lose_create.store(true, Ordering::SeqCst);
+    assert_eq!(
+        app.call(Method::POST, "/v1/me/billing/month", Some(&token), body).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    provider.lose_create.store(false, Ordering::SeqCst);
+    let month = pay_a_month(&app, &token).await;
+    assert_eq!(month.status, "pending");
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 1);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 1);
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_refunded_or_charged_back_loses_its_month_and_says_so(pool: PgPool) {
+    let (app, _) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let first = pay_a_month(&app, &token).await;
+    billing::apply_payment(&app.state, &first, approved(&first, 500)).await.unwrap();
+    let second = pay_a_month(&app, &token).await;
+    billing::apply_payment(&app.state, &second, approved(&second, 501)).await.unwrap();
+    assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 2);
+    let refunded =
+        Payment { status: "refunded".into(), transaction_amount_refunded: 59.0, ..approved(&first, 500) };
+    billing::apply_payment(&app.state, &first, refunded).await.unwrap();
+    let charged_back = Payment { status: "charged_back".into(), ..approved(&second, 501) };
+    billing::apply_payment(&app.state, &second, charged_back).await.unwrap();
+    // A stale approval cannot bring either back.
+    billing::apply_payment(&app.state, &first, approved(&first, 500)).await.unwrap();
+    assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 0);
+    for (row, status) in [(first.id, "refunded"), (second.id, "charged_back")] {
+        assert_eq!(
+            checkout::Entity::find_by_id(row).one(&app.state.db).await.unwrap().unwrap().status,
+            status
+        );
+    }
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_family_waiting_for_the_beta_cannot_pay_a_month_either(pool: PgPool) {
+    let (mut app, provider) = configured(pool);
+    Arc::make_mut(&mut app.state.config).closed_beta = true;
+    app.router = http::router(app.state.clone());
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let body = Some(json!({"accept_month":true}));
+    let (status, answer) = app.call(Method::POST, "/v1/me/billing/month", Some(&token), body).await;
+    assert_eq!((status, answer["error"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("beta_pending")));
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
 }
