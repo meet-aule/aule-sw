@@ -14,19 +14,39 @@ const NAMES = {
 
 type Kept = { student_id: string; mascot: string };
 
-async function openLobby(page: Page, language: "es" | "en", mascot: string): Promise<{ kept: Kept[]; errors: string[] }> {
+type Way = {
+  // What the platform kept; the playground's server sends the cuy for a child who never chose.
+  mascot?: string;
+  // The subjects the platform keeps, so a session is asked what it is for (SE00) unless it is the first.
+  subjects?: string[];
+  // The student's latest sessions: none is session zero, which skips SE00.
+  sessions?: object[];
+  // A session of the student's still open: A05 offers to carry it on, or to start another.
+  open?: boolean;
+};
+
+async function openLobby(page: Page, language: "es" | "en", way: string | Way): Promise<{ kept: Kept[]; errors: string[] }> {
+  const { mascot = "cuy", subjects, sessions = [], open = false } = typeof way === "string" ? { mascot: way } : way;
   const kept: Kept[] = [];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/account", (route) =>
     route.fulfill({
-      json: { signed_in: true, students: [{ id: "synthetic", name: "Lucía", language, mascot, interests: ["dinosaurios"] }] },
+      json: {
+        signed_in: true,
+        ...(subjects ? { subjects } : {}),
+        students: [{ id: "synthetic", name: "Lucía", language, mascot, interests: ["dinosaurios"] }],
+      },
     }),
   );
-  await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [] } }));
-  await page.route("**/api/session/recovery", (route) => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions } }));
+  await page.route("**/api/session/recovery", (route) =>
+    route.fulfill({ json: open ? { available: true, student_id: "synthetic", session_id: "synthetic-session" } : { available: false } }),
+  );
   // No session starts here: the day's sessions are used up, as the server says.
   await page.route("**/api/session", (route) => route.fulfill({ status: 429, json: { error: "daily_limit" } }));
+  await page.route("**/api/session/end", (route) => route.fulfill({ json: { ended: true } }));
+  await page.route("**/api/session/resume", (route) => route.fulfill({ status: 409, json: { error: "failed" } }));
   await page.route("**/api/student/mascot", async (route) => {
     const body = route.request().postDataJSON() as Kept;
     kept.push(body);
@@ -34,6 +54,12 @@ async function openLobby(page: Page, language: "es" | "en", mascot: string): Pro
   });
   await page.goto("./");
   await page.locator(".student-go").first().click();
+  if (subjects && sessions.length > 0 && !open) {
+    // SE00 asks what the session is for; «No lo sé» leaves it to Aule and goes on to A05.
+    await expect(page.locator('section[data-screen="a04"]')).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.locator('#kinds button[data-kind=""]').click();
+  }
   await expect(page.locator('section[data-screen="a05"]')).toBeVisible();
   // A05 takes no tap where the last screen's was for its first 1.2 s (screens.js): the test waits as a child would.
   await page.waitForTimeout(1300);
@@ -122,3 +148,26 @@ test("where faces cannot be drawn, the names alone choose the mascot", async ({ 
   await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "rex" }]);
   expect(seen.errors).toEqual([]);
 });
+
+// AUL-11: the picker shows before every session, and every way a session starts keeps the mascot it starts
+// with, the cuy a child never changed included (the platform sends the cuy for a child who never chose, so
+// a start with it that sent nothing left children.tutor_mascot NULL).
+const WAYS: [string, Way, string][] = [
+  ["session zero, which skips SE00", { subjects: ["matematica"], sessions: [] }, "#join"],
+  ["a later session, after SE00", { subjects: ["matematica"], sessions: [{ day: "2026-12-06", minutes: 10 }] }, "#join"],
+  ["a family that keeps no subjects", {}, "#join"],
+  ["carrying an open session on", { open: true }, "#resume"],
+  ["starting another while one is open", { open: true }, "#restart"],
+];
+for (const [name, way, button] of WAYS) {
+  test(`${name}: A05 offers the mascots, and starting with the cuy keeps the cuy`, async ({ page }) => {
+    const seen = await openLobby(page, "es", way);
+    await expect(page.getByRole("group", { name: "¿Quién te acompaña hoy?" })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Cuy", exact: true })).toBeChecked();
+    await expect(page.locator(button)).toBeVisible();
+    expect(seen.kept).toEqual([]);
+    await page.locator(button).click();
+    await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "cuy" }]);
+    expect(seen.errors).toEqual([]);
+  });
+}

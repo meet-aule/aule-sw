@@ -9,13 +9,15 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
-    #[sea_orm(unique)]
+    #[sea_orm(unique, column_type = "Text")]
     pub serial: String,
     pub hmac_key: Vec<u8>,
+    #[sea_orm(column_type = "Text")]
     pub model: String,
     pub family_id: Option<Uuid>,
     pub child_id: Option<Uuid>,
     pub claimed_at: Option<TimeDateTimeWithTimeZone>,
+    #[sea_orm(column_type = "Text")]
     pub firmware_version: Option<String>,
     pub last_seen_at: Option<TimeDateTimeWithTimeZone>,
     pub last_signed_at: i64,

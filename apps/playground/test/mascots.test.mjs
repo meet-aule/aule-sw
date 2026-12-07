@@ -86,6 +86,13 @@ test("the tiles: five in a row, the chosen one marked, the page's focus ring, fa
   assert.doesNotMatch(rules, /animation|transition/);
 });
 
+/** The body of a top-level function of `source`, up to its closing brace at the start of a line. */
+function functionBody(source, name) {
+  const start = source.search(new RegExp(`\\n(async )?function ${name}\\(`));
+  assert.ok(start >= 0, name);
+  return source.slice(start, source.indexOf("\n}\n", start) + 3);
+}
+
 /** app.js's mascots on A05, run with stand-ins for the page, the account, the engine's faces and the network. */
 function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn = true } = {}) {
   const start = app.indexOf("// --- A05's mascots");
@@ -158,9 +165,10 @@ test("A05 chooses the student's latest mascot already, names them in the student
 test("a choice dresses the session's faces at once and hops the face once; the session's start asks the platform to keep it", async () => {
   const page = lobby();
   page.showPets();
-  // Starting with the mascot the platform keeps already asks nothing.
+  // Starting with the mascot the platform keeps already keeps it again: one small write per session.
   page.keepMascot();
-  assert.deepEqual(page.sent(), []);
+  assert.deepEqual(page.sent(), [["api/student/mascot", "POST", { student_id: "s1", mascot: "rex" }]]);
+  page.page.sent.length = 0;
   // With the arrows, or by its name: the face hops as a tap on it makes it.
   page.page.now = 5000;
   page.listeners.change({ target: { value: "miso" } });
@@ -189,6 +197,53 @@ test("a choice dresses the session's faces at once and hops the face once; the s
   for (const watcher of page.page.watchers) watcher({ signed_in: false });
   page.showPets();
   assert.deepEqual(page.checked(), ["rex"]);
+});
+
+test("a student who never chose starts with the cuy, and the platform keeps the cuy (AUL-11: children.tutor_mascot was left NULL)", () => {
+  // The platform answers a child with no tutor_mascot with the cuy, as the playground's server reads it too:
+  // the page cannot tell «never chose» from «chose the cuy», so the session's start always keeps it.
+  for (const student of [{ id: "s1", mascot: "cuy" }, { id: "s1" }]) {
+    const page = lobby({ student });
+    page.showPets();
+    assert.deepEqual(page.checked(), ["cuy"]);
+    page.keepMascot();
+    assert.deepEqual(page.sent(), [["api/student/mascot", "POST", { student_id: "s1", mascot: "cuy" }]]);
+  }
+  // Tapping the cuy that was chosen already, then starting: kept once, as the session starts.
+  const tapped = lobby({ student: { id: "s1", mascot: "cuy" } });
+  tapped.showPets();
+  tapped.listeners.change({ target: { value: "cuy" } });
+  assert.deepEqual(tapped.sent(), []);
+  tapped.keepMascot();
+  assert.deepEqual(tapped.sent(), [["api/student/mascot", "POST", { student_id: "s1", mascot: "cuy" }]]);
+});
+
+test("every session starts on A05, where the mascot is chosen and kept: no other path asks the platform for a session", () => {
+  // The two requests that open a room: a new session and carrying one on.
+  const creates = [...app.matchAll(/fetch\("api\/session", \{/g)];
+  assert.equal(creates.length, 1, "one place asks for a new session");
+  const resumes = [...app.matchAll(/sessionAction\("resume"/g)];
+  assert.equal(resumes.length, 1, "one place carries a session on");
+  const inside = (index, name) => {
+    const start = app.indexOf(`async function ${name}(signal) {`);
+    const end = app.indexOf("\n}\n", start);
+    return start > 0 && index > start && index < end;
+  };
+  assert.ok(inside(creates[0].index, "startSession"));
+  assert.ok(inside(resumes[0].index, "resumeSession"));
+  // Each runs only from A05's buttons, and only while A05 shows; each of those buttons keeps the mascot.
+  const callers = [...app.matchAll(/\b(startSession|resumeSession)\b/g)].map((match) => app.slice(app.lastIndexOf("\n", match.index) + 1, app.indexOf("\n", match.index)));
+  for (const line of callers) {
+    if (/^async function (startSession|resumeSession)\(/.test(line) || /^(\/\/|\*)/.test(line.trim())) continue;
+    assert.match(line, /^\$\("(join|restart|resume)"\)\.addEventListener\("click", \(\) => runLobbyAction\((startSession|resumeSession)\)\);$/, line);
+  }
+  assert.match(app, /async function runLobbyAction\(action\) \{\n  if \(joiningLobby \|\| current\(\) !== "a05"\) return;/);
+  assert.match(app, /for \(const id of \["join", "restart", "resume"\]\) \$\(id\)\.addEventListener\("click", keepMascot\);/);
+  // keepMascot is wired before the buttons start anything, so its request goes first.
+  assert.ok(app.indexOf('addEventListener("click", keepMascot)') < app.indexOf('$("join").addEventListener("click", () => runLobbyAction'));
+  // Every way to A05 shows its mascots: opening A05 offers them, session zero's and SE00's alike.
+  assert.match(app, /onShow\("a05", \(\) => \{\n  lobbyShown \+= 1;\n  openLobby\(\);/);
+  assert.match(functionBody(app, "openLobby"), /\n  showPets\(\);\n/);
 });
 
 test("a session that is no student's keeps its choice for this visit and sends nothing; a choice that cannot be kept still dresses", async () => {

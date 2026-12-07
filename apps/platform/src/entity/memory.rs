@@ -11,7 +11,9 @@ pub struct Model {
     pub id: Uuid,
     pub child_id: Uuid,
     pub session_id: Option<Uuid>,
+    #[sea_orm(column_type = "Text")]
     pub kind: String,
+    #[sea_orm(column_type = "Text")]
     pub content: String,
     pub related_to: Option<Uuid>,
     #[sea_orm(column_type = "Vector(Some(1024))")]

@@ -11,6 +11,7 @@ pub struct Model {
     pub guardian_id: Uuid,
     #[sea_orm(primary_key, auto_increment = false)]
     pub child_id: Uuid,
+    #[sea_orm(column_type = "Text")]
     pub relationship: String,
     pub updated_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "guardian_id", to = "id", on_delete = "Cascade")]

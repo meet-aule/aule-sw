@@ -1,7 +1,24 @@
 //! The schema is the frozen SQL migrations and what the entities add to them.
 
+use std::sync::{Arc, Mutex};
+
 use aule_platform::{LAST_MIGRATION, MigrateError, migrate, sync_entities};
 use sqlx::PgPool;
+use tracing::instrument::WithSubscriber;
+
+/// What a log wrote, kept to read back.
+#[derive(Clone, Default)]
+struct Written(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Written {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("the log").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 async fn has_column(pool: &PgPool, table: &str, column: &str) -> bool {
     sqlx::query_scalar(
@@ -29,6 +46,40 @@ async fn the_entities_only_add_to_what_the_migrations_made(pool: PgPool) {
         "the entities and the database still differ after a sync:\n{}",
         again.join("\n")
     );
+}
+
+/// SeaORM's sync warns at every start about each column whose type in the
+/// database is not the one its entity declares, and changes nothing. The
+/// migrations made the strings `text` (and the lists `text[]`), so the
+/// entities say so: a `String` alone would be `varchar`. The one warning left
+/// is pgvector's: sea-schema cannot read a vector's dimension back from the
+/// database, so `memories.embedding` (`vector(1024)`, as its entity says) is
+/// read as `vector`. It also shows this test hears SeaORM's warnings.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_entities_declare_the_column_types_the_migrations_made(pool: PgPool) {
+    let written = Written::default();
+    let writer = written.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_max_level(tracing::Level::WARN)
+        .with_ansi(false)
+        .finish();
+    sync_entities(&pool).with_subscriber(subscriber).await.expect("the entities only add to the migrations");
+
+    let log = String::from_utf8(written.0.lock().expect("the log").clone()).expect("text");
+    let embedding =
+        "`memories`.`embedding` is `vector` in the database but the entity defines `vector(1024)`";
+    let (vector, differing): (Vec<&str>, Vec<&str>) = log
+        .lines()
+        .filter(|line| line.contains("schema sync: column"))
+        .partition(|line| line.contains(embedding));
+    assert!(
+        differing.is_empty(),
+        "{} columns differ in type between the database and their entities:\n{}",
+        differing.len(),
+        differing.join("\n")
+    );
+    assert_eq!(vector.len(), 1, "SeaORM's warnings were not heard:\n{log}");
 }
 
 /// A unique key no entity declares would be dropped by SeaORM's sync: the start

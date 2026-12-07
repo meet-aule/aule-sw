@@ -9,14 +9,17 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
     pub child_id: Option<Uuid>,
+    #[sea_orm(column_type = "Text")]
     pub audience: String,
-    #[sea_orm(unique)]
+    #[sea_orm(unique, column_type = "Text")]
     pub room: String,
+    #[sea_orm(column_type = "Text")]
     pub language: String,
+    #[sea_orm(column_type = "Text")]
     pub status: String,
     pub planned_minutes: Option<i32>,
     pub limit_minutes: Option<i32>,
-    #[sea_orm(unique)]
+    #[sea_orm(unique, column_type = "Text")]
     pub agent_token_hash: String,
     pub keep_transcript: bool,
     pub use_memory: bool,
@@ -29,6 +32,7 @@ pub struct Model {
     pub reviewed_at: Option<TimeDateTimeWithTimeZone>,
     pub device_id: Option<Uuid>,
     pub not_trying_streak: i32,
+    #[sea_orm(column_type = "Text")]
     pub stop_step: Option<String>,
     pub child_turns: Option<i32>,
     pub tutor_turns: Option<i32>,
