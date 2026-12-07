@@ -4660,5 +4660,84 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
 
+/* A05's mascots (web-only, AUL-11, D53): five tiles in one row, each the animal's face over its name, from
+   Opción/Grande 160:1374 (Seleccionada 160:1379: the picked tone, here with a 3 px copper border and the
+   name in bold). The radio is the browser's, out of sight over the tile, so the arrows move between them
+   and the focus ring is the page's. A face is at most 96 px, so it is drawn in pixels like the cuy
+   (pixels.js); without faces the names alone, in tiles as tall as a finger needs. */
+.pets {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pets-title {
+  padding: 0;
+  margin-bottom: 8px;
+  font: 600 1.125rem/1.4 var(--sans);
+}
+.pets-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.pet {
+  position: relative;
+  display: block;
+  min-width: 0;
+  cursor: pointer;
+}
+.pet input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.pet-tile {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  height: 100%;
+  min-height: 56px;
+  padding: 6px 2px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: center;
+  font: 400 0.875rem/1.2 var(--sans);
+  overflow-wrap: anywhere;
+}
+.pet:hover .pet-tile {
+  border-color: var(--ink);
+}
+.pet input:checked + .pet-tile {
+  padding: 4.5px 0.5px;
+  border: 3px solid var(--copper);
+  background: var(--picked);
+  font-weight: 600;
+}
+.pet input:focus-visible + .pet-tile {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.pet-face {
+  display: none;
+  width: 100%;
+  max-width: 96px;
+  aspect-ratio: 1;
+}
+.pets.has-mascot .pet-face {
+  display: grid;
+}
+@media (min-width: 560px) {
+  .pets-row { gap: 10px; }
+  .pet-tile { font-size: 1rem; }
+}
+
 /* Which builds answer (index.html #builds): small and quiet, on a line of their own under the footer's links. */
 .builds { flex-basis: 100%; text-align: center; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }

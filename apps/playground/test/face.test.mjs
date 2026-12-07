@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 
 import { cuy } from "../public/cuy.js";
+import { DEFAULT_MASCOT, MASCOTS } from "../public/mascots.js";
 import { levelOf } from "../public/first-steps.js";
 import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../public/pixels.js";
 
@@ -165,12 +166,15 @@ async function loadFaces(webgl2) {
     }
     return elements.get(id);
   };
-  const mascots = ["mascot", "check-face", "ended-face", "entry-face"].map($);
-  const seen = { asked: 0, pixelated: [], left: [] };
+  const pets = MASCOTS.map((id) => `pet-${id}`);
+  const mascots = ["mascot", "check-face", "ended-face", "entry-face", ...pets].map($);
+  const seen = { asked: 0, pixelated: [], left: [], worn: [] };
   const start = app.match(/\nif \(canDrawFaces\(\)\) \{[^]*?\n\}\n/)?.[0];
   assert.ok(start, "the faces' start");
   runInNewContext(start, {
-    $, cuy,
+    $, cuy, MASCOTS, DEFAULT_MASCOT,
+    worn: "rex",
+    wear: (mascot) => seen.worn.push(mascot),
     canDrawFaces: () => { seen.asked += 1; return webgl2; },
     customElements: { whenDefined: () => Promise.resolve() },
     pixelate: (face) => seen.pixelated.push([face.id, face.spec]),
@@ -184,8 +188,15 @@ async function loadFaces(webgl2) {
 test("with WebGL2 the four faces are the cuy, given before their pixels, and the entry's panel shows once it can be drawn", async () => {
   const faces = await loadFaces(true);
   assert.equal(faces.asked, 1, "asked once");
-  assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face"]);
-  for (const [id, spec] of faces.pixelated) assert.equal(spec, cuy, id);
+  const pets = MASCOTS.map((id) => `pet-${id}`);
+  assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face", ...pets]);
+  for (const [id, spec] of faces.pixelated.slice(0, 4)) assert.equal(spec, cuy, id);
+  // A05's mascots: the cuy is given its character, the others are the engine's by name (index.html); all in pixels.
+  assert.equal(faces.pixelated[4][1], cuy);
+  for (const [id, spec] of faces.pixelated.slice(5)) assert.equal(spec, undefined, id);
+  assert.ok(faces.$("pets").classes.has("has-mascot"), "the tiles show their faces");
+  // A mascot chosen on A05 before the engine was ready is worn once it is.
+  assert.deepEqual(faces.worn, ["rex"]);
   assert.deepEqual(faces.left, []);
   assert.ok(faces.$("entry-face").parentElement.classes.has("ready"));
   assert.ok(faces.$("ended-face").parentElement.classes.has("ready"));
@@ -195,8 +206,10 @@ test("without WebGL2 every face is left out and none is given to the engine", as
   const faces = await loadFaces(false);
   assert.equal(faces.asked, 1, "asked once");
   assert.deepEqual(faces.pixelated, []);
-  assert.deepEqual(faces.left.map((face) => face.id), ["mascot", "check-face", "ended-face", "entry-face"]);
+  assert.deepEqual(faces.left.map((face) => face.id), ["mascot", "check-face", "ended-face", "entry-face", ...MASCOTS.map((id) => `pet-${id}`)]);
   assert.ok(!faces.$("entry-face").parentElement.classes.has("ready"), "the entry's panel stays hidden");
+  assert.ok(!faces.$("pets").classes.has("has-mascot"), "A05's tiles keep their names alone");
+  assert.deepEqual(faces.worn, []);
 });
 
 test("the check, session, farewell and entry faces share the cuy and its pixel rendering", () => {
@@ -312,7 +325,7 @@ test("a browser with no WebGL2 is asked once, before the engine loads, and keeps
   ]);
 
   // In the page: asked once; with it the faces are drawn as before, without it every face is left out (run above).
-  assert.equal(html.match(/<wobnimo-mascot /g).length, 4, "the four faces, and no other for the engine to find");
+  assert.equal(html.match(/<wobnimo-mascot /g).length, 4 + MASCOTS.length, "the four faces and A05's mascots, and no other for the engine to find");
   // The state of a face that was left out is still set, on what took its place: setTutorState finds it by its id (run above).
   // The engine's script runs after the page's own, so the faces are gone before it looks for them.
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);

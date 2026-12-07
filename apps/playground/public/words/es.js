@@ -591,6 +591,13 @@ export default {
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
     a05_line: "Puedes hablar con Aule o escribirle.",
+    // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
+    pets_title: "¿Quién te acompaña hoy?",
+    pet_cuy: "Cuy",
+    pet_rex: "Dinosaurio",
+    pet_miso: "Gato",
+    pet_hop: "Conejo",
+    pet_bao: "Oso panda",
     mic_permission: "Para hablar, permite el acceso al micrófono en tu navegador.",
     joining: "Abriendo la sesión…",
     mic_label: "Micrófono",
