@@ -17,6 +17,8 @@ mod regressions_014_182;
 mod regressions_193_399;
 #[path = "support/regressions_259_419.rs"]
 mod regressions_259_419;
+#[path = "support/session_zero.rs"]
+mod session_zero;
 #[path = "support/team_mcp.rs"]
 mod team_mcp;
 
@@ -52,6 +54,8 @@ struct ScriptedLlm {
     asked: Mutex<Vec<String>>,
     /// What each review was given to read.
     reviewed: Mutex<Vec<String>>,
+    /// Each plan's instructions and what it was given to read.
+    planned: Mutex<Vec<(String, String)>>,
 }
 
 #[async_trait]
@@ -60,6 +64,9 @@ impl Llm for ScriptedLlm {
         self.asked.lock().unwrap().push(request.answer.to_string());
         if request.answer == "session_review" {
             self.reviewed.lock().unwrap().push(request.user.to_string());
+        }
+        if request.answer == "session_brief" {
+            self.planned.lock().unwrap().push((request.system.to_string(), request.user.to_string()));
         }
         Ok(match request.answer {
             "session_brief" => json!({
@@ -316,7 +323,11 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
     };
     let mail = Arc::new(Outbox::default());
     let phones = Arc::new(Phones::default());
-    let llm = Arc::new(ScriptedLlm { asked: Mutex::new(Vec::new()), reviewed: Mutex::new(Vec::new()) });
+    let llm = Arc::new(ScriptedLlm {
+        asked: Mutex::new(Vec::new()),
+        reviewed: Mutex::new(Vec::new()),
+        planned: Mutex::new(Vec::new()),
+    });
     let rooms = Arc::new(PretendLiveKit::default());
     let webauthn = Arc::new(aule_platform::passkeys::relying_party(&config.admin_passkeys).unwrap());
     let state = AppState {

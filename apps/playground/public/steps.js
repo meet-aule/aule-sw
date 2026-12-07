@@ -93,6 +93,15 @@ export const KINDS = [
   // Aule decides: the session carries no objective.
   { kind: "", key: "kind_none", icon: "help_outline" },
 ];
+/**
+ * Whether a student's next session is their session zero (AUL-11): their
+ * latest sessions were read, and there are none. It starts at once, led by
+ * Aule (what they like, their school, then their level), instead of asking
+ * SE00 what it is for; the platform tells the tutor so. Unknown is not zero.
+ */
+export function sessionZero(sessions) {
+  return Array.isArray(sessions) && sessions.length === 0;
+}
 /** A day matters for these: when the homework is due, when the evaluation is. */
 export const DATED = ["homework", "exam_prep"];
 /** The one subject Aule has exercises of its own for today. */
