@@ -8,7 +8,7 @@ import { guardianToken } from "./signin.ts";
 import { platform, PlatformError } from "./session.ts";
 
 const reply = (status: number, body: unknown): Answer => ({ status, body: JSON.stringify(body), type: "application/json; charset=utf-8" });
-const ACTIONS = new Set(["subscribe", "cancel", "refresh", "redeem"]);
+const ACTIONS = new Set(["subscribe", "month", "cancel", "refresh", "redeem"]);
 
 export async function paymentRequest(request: IncomingMessage, settings: Settings, path: string, query: URLSearchParams): Promise<Answer> {
   if (!settings.platform) return reply(503, { error: "unavailable" });

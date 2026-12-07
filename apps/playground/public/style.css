@@ -1740,9 +1740,9 @@ html[data-screen="p03"] .entry-picture.ready {
 .home-menu .account ul:empty { display: none; }
 #home-menu.billing-open { --menu-width: min(560px, calc(100vw - 48px)); }
 #billing-offer { display: grid; gap: 16px; }
-#billing-plans { min-width: 0; margin: 0; padding: 0; border: 0; }
-#billing-plans legend { padding: 0 0 8px; font-weight: 600; }
-#billing-options { display: grid; gap: 8px; }
+#billing-plans, #billing-ways { min-width: 0; margin: 0; padding: 0; border: 0; }
+#billing-plans legend, #billing-ways legend { padding: 0 0 8px; font-weight: 600; }
+#billing-options, #billing-ways { display: grid; gap: 8px; }
 .billing-card { position: relative; display: grid; min-width: 0; cursor: pointer; }
 .billing-card input { position: absolute; top: 16px; right: 14px; margin: 0; }
 #billing-offer input { width: 18px; height: 18px; accent-color: var(--copper); }

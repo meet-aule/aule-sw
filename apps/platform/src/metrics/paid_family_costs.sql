@@ -3,7 +3,7 @@
 with periods as (
     select s.family_id, s.starts_at, s.ends_at
     from billing_payments p
-    join billing_checkouts b on b.id = p.checkout_id and b.kind = 'plan'
+    join billing_checkouts b on b.id = p.checkout_id and b.kind in ('plan', 'month')
     join subscriptions s on s.id = p.access_id and s.family_id = b.family_id
     where p.status = 'approved' and s.plan = 'paid'
       and s.starts_at < now() and s.ends_at > now() - interval '30 days'

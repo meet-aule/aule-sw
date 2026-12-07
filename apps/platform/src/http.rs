@@ -70,6 +70,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/plan", get(crate::plans::mine))
         .route("/v1/me/billing", get(crate::billing::mine))
         .route("/v1/me/billing/subscribe", post(crate::billing::subscribe))
+        .route("/v1/me/billing/month", post(crate::billing::month))
         .route("/v1/me/billing/cancel", post(crate::billing::cancel))
         .route("/v1/me/billing/refresh", post(crate::billing::refresh))
         .route("/v1/me/billing/redeem", post(crate::billing::redeem))
