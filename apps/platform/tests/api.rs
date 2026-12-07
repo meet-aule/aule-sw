@@ -1,6 +1,7 @@
 //! The platform end to end, against a real Postgres with pgvector: each test
-//! gets its own empty database. The language model and the embedding model
-//! are fakes, so nothing leaves the machine.
+//! gets its own empty database, which `migrate` builds as it builds the
+//! server's: the SQL migrations, then what the entities add. The language model
+//! and the embedding model are fakes, so nothing leaves the machine.
 
 #[path = "support/authenticator.rs"]
 mod authenticator;
@@ -540,8 +541,9 @@ where
     panic!("never happened: {what}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_address_belongs_to_one_family(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let family = |name: &str, email: &str| {
         app.admin(
@@ -558,8 +560,9 @@ async fn a_guardian_address_belongs_to_one_family(pool: PgPool) {
     assert_eq!(family("Mamani", "ana@").await.0, StatusCode::BAD_REQUEST);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn every_route_needs_its_credentials(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
 
     let (status, health) = app.call(Method::GET, "/healthz", None, None).await;
@@ -615,8 +618,9 @@ async fn every_route_needs_its_credentials(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.admin(
@@ -689,8 +693,9 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
     assert_eq!((status, body["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn families_can_distinguish_reported_answers_from_checked_exercises(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     let guardian = app.sign_in("ana@example.org", "Ana").await;
@@ -715,8 +720,9 @@ async fn families_can_distinguish_reported_answers_from_checked_exercises(pool: 
     );
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_plan_links_the_latest_checked_attempt_in_its_own_trace(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = uuid::Uuid::parse_str(&app.child().await).unwrap();
     let now = aule_platform::when::parse("2026-11-15T12:00:00Z").unwrap();
@@ -749,8 +755,9 @@ async fn a_plan_links_the_latest_checked_attempt_in_its_own_trace(pool: PgPool) 
     assert_eq!(links.into_iter().collect::<Vec<_>>(), [("a".into(), uuid::Uuid::from_u128(3))]);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn no_session_without_consent_for_voice(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     let start = json!({ "child_id": child, "audience": "child" });
@@ -770,8 +777,9 @@ async fn no_session_without_consent_for_voice(pool: PgPool) {
     assert_eq!(status, StatusCode::CREATED, "an operator can try the tutor with no profile");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_language(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -820,8 +828,9 @@ async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_langua
     assert_eq!(app.count("select count(*) from sessions").await, created);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions_carry_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let db = &app.state.pool;
     let team = app.sign_in("team@example.org", "Equipo").await;
@@ -968,8 +977,9 @@ async fn the_team_chooses_the_provider_that_hears_a_family_and_its_next_sessions
     assert!(!daily.to_string().contains("assemblyai"), "{daily}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1103,8 +1113,9 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
     assert_eq!(app.count("select count(*) from attempts").await, 4);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_tutor_gets_what_the_teacher_guides_say_of_each_planned_skill(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     // The content package's teacher-guide explanations (AUL-15), from a few
     // entries of aule-content's file: the public test snapshot has none.
     let mut app = app(pool);
@@ -1146,8 +1157,9 @@ async fn the_tutor_gets_what_the_teacher_guides_say_of_each_planned_skill(pool: 
     assert!(late["plan"].as_str().unwrap().contains(&expected), "{late}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_nothing(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1206,8 +1218,9 @@ async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_
     assert_eq!(brought, [&json!(true), &json!(false)], "{view}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_review_is_given_what_code_checked_next_to_what_the_tutor_said(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1328,8 +1341,9 @@ async fn hold_session(app: &App, child: &str, objective: &Value) {
     assert!(!jobs::work_once(&app.state).await.unwrap());
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_plan_written_ahead_serves_the_session_that_asks_for_the_same(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     for purpose in ["voice", "memory"] {
@@ -1371,8 +1385,9 @@ async fn a_plan_written_ahead_serves_the_session_that_asks_for_the_same(pool: Pg
     assert_eq!(briefs_asked(&app), 8, "and the one written after it is taken");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_cached_plan_keeps_the_checked_attempt_seen_when_it_was_written(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1431,8 +1446,9 @@ async fn a_cached_plan_keeps_the_checked_attempt_seen_when_it_was_written(pool: 
     assert!(view["brief"].get("recommendations").is_none());
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     for purpose in ["voice", "memory"] {
@@ -1495,8 +1511,9 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
     assert_eq!(briefs_asked(&app), 7);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_student_who_keeps_fooling_around_is_warned_and_then_the_session_closes(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1541,8 +1558,9 @@ async fn a_student_who_keeps_fooling_around_is_warned_and_then_the_session_close
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_tired_student_is_offered_a_break_once_no_exercise_is_open(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1576,8 +1594,9 @@ async fn a_tired_student_is_offered_a_break_once_no_exercise_is_open(pool: PgPoo
     assert_eq!(report(nothing).await["pause"], Value::Null);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_family_says_what_to_reinforce_and_what_a_session_is_for(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1623,8 +1642,9 @@ async fn a_family_says_what_to_reinforce_and_what_a_session_is_for(pool: PgPool)
     assert_eq!(begun["session_number"], 0, "no session of this student had started before");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1705,8 +1725,9 @@ async fn a_day_of_sessions_is_read_as_numbers_and_nothing_else(pool: PgPool) {
     assert!(!text.contains("Mateo") && !text.contains("Siete") && !text.contains("what the student said"));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_tutors_tokens_are_priced_by_the_model_its_session_names(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1736,8 +1757,9 @@ async fn the_tutors_tokens_are_priced_by_the_model_its_session_names(pool: PgPoo
     assert_eq!(cost["tutor"], json!(2.6));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_kept_transcript_expires_and_an_abandoned_session_is_closed(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -1778,8 +1800,9 @@ async fn a_kept_transcript_expires_and_an_abandoned_session_is_closed(pool: PgPo
     );
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn taking_consent_back_and_erasing_a_child_remove_their_data(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     for purpose in ["voice", "memory"] {
@@ -1838,8 +1861,9 @@ async fn taking_consent_back_and_erasing_a_child_remove_their_data(pool: PgPool)
 
 type OutboxRow = (uuid::Uuid, String, Option<String>, Value, OffsetDateTime);
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn queued_review_does_not_restore_revoked_memories(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     for purpose in ["voice", "memory"] {
@@ -1878,8 +1902,9 @@ impl Embedder for BlockedEmbedder {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn revoking_memory_while_embedding_prevents_the_late_write(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool.clone());
     let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool);
     let child = app.child().await;
@@ -1912,8 +1937,9 @@ async fn revoking_memory_while_embedding_prevents_the_late_write(pool: PgPool) {
     assert_eq!(app.count("select count(*) from memories").await, 0);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn revoking_transcript_storage_applies_to_the_current_session(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     for purpose in ["voice", "transcripts"] {
@@ -1966,8 +1992,9 @@ async fn events_follow_the_contracts(app: &App) -> Vec<String> {
         .collect()
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_signs_in_with_a_code_and_reaches_only_their_family(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let start = |email: &str| app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": email })));
     let verify = |body: Value| app.call(Method::POST, "/v1/auth/verify", None, Some(body));
@@ -2104,8 +2131,9 @@ async fn a_guardian_signs_in_with_a_code_and_reaches_only_their_family(pool: PgP
     assert_eq!(app.count("select count(*) from families").await, 1, "Luis is still there");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_name_the_tutor_would_not_say_to_a_child_is_refused_when_made_or_renamed(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let ana = app.sign_in("ana@example.org", "Ana").await;
     let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
@@ -2138,8 +2166,9 @@ async fn a_name_the_tutor_would_not_say_to_a_child_is_refused_when_made_or_renam
 /// A consent record as it is kept: purpose, answer, policy, locale, source and guardian.
 type Answered = (String, bool, String, String, String, Option<String>);
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_adds_a_child_with_their_consents_in_one_go(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let ana = app.sign_in("ana@example.org", "Ana").await;
     let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
@@ -2272,8 +2301,9 @@ fn keys(value: &Value) -> Vec<String> {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let db = &app.state.pool;
     let update = |sql: &'static str, session: &str| sqlx::query(sql).bind(session.to_string()).execute(db);
@@ -2482,8 +2512,9 @@ async fn a_guardian_reads_their_childs_latest_sessions_as_facts(pool: PgPool) {
 
 type When = (String, OffsetDateTime, Option<OffsetDateTime>, Option<OffsetDateTime>);
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_lists_their_childs_sessions_the_live_one_included(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let db = &app.state.pool;
     let update = |sql: &'static str, session: &str| sqlx::query(sql).bind(session.to_string()).execute(db);
@@ -2715,8 +2746,9 @@ async fn session_ends_in(app: &App, token: &str, left: &str) {
         .unwrap();
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_familys_session_is_renewed_as_it_is_used_once_a_day_at_most(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let ana = app.sign_in("ana@example.org", "Ana").await;
     let me = || app.call(Method::GET, "/v1/me", Some(&ana), None);
@@ -2768,8 +2800,9 @@ async fn a_familys_session_is_renewed_as_it_is_used_once_a_day_at_most(pool: PgP
     passkey_options(&app, &team).await;
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn sign_in_codes_are_limited(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let start =
         || app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": "ana@example.org" })));
@@ -2816,8 +2849,9 @@ async fn sign_in_codes_are_limited(pool: PgPool) {
 
 /// A new family's name is one line: a control character in it is refused as
 /// no name at all, and the code still works with a name that is one line.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_new_familys_name_is_one_line(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let (status, _) =
         app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": "ana@example.org" }))).await;
@@ -2845,8 +2879,9 @@ async fn a_new_familys_name_is_one_line(pool: PgPool) {
 /// family's: asking for one leaves nothing a family's sign-in can read, their
 /// limits are counted apart, the session lasts 12 hours, and nothing makes an
 /// account.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_signs_in_with_codes_of_its_own(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let team_start = |email: &'static str| {
         app.call(Method::POST, "/v1/auth/team/start", None, Some(json!({ "email": email })))
@@ -2963,8 +2998,9 @@ async fn team_token(app: &App, email: &str) -> String {
 
 /// The team is mailed one line whenever a session of its console is opened,
 /// by a code or by a passkey: every address of the team, who, when and how.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_is_mailed_whenever_a_console_session_is_opened(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = team_app(pool, &["team@example.org", "otra@example.org"]);
     let mailed = || app.mail.sent.lock().unwrap().len();
     // What the team was mailed since `from`: to whom, and the one line.
@@ -3026,8 +3062,9 @@ async fn the_team_is_mailed_whenever_a_console_session_is_opened(pool: PgPool) {
     assert!(kept.iter().all(|payload| !payload.to_string().contains('@')), "{kept:?}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn only_staff_can_set_primary_pace_and_the_saved_pair_survives_a_restart(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut server = app(pool.clone());
     let set_ceiling = |server: &mut App, minutes| {
         Arc::make_mut(&mut server.state.config).session_minutes = minutes;
@@ -3152,8 +3189,9 @@ async fn passkey_names(app: &App, token: &str) -> Vec<String> {
 /// A team member adds passkeys from the console, sees them (name, when made,
 /// when last used) and deletes them; nobody else sees or deletes them, and no
 /// answer carries anything of the key.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn team_members_add_list_and_delete_their_own_passkeys(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = team_app(pool, &["team@example.org", "otra@example.org"]);
     let family_of_team = app.sign_in("team@example.org", "Equipo").await;
     app.sign_in("otra@example.org", "Otra").await;
@@ -3242,8 +3280,9 @@ async fn team_members_add_list_and_delete_their_own_passkeys(pool: PgPool) {
 /// Adding a passkey needs a session the team's sign-in opened in the last 15
 /// minutes: a stolen older one cannot add a passkey to outlive its 12 hours.
 /// Never the operator's token, a family's, or a team member's own 30-day one.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn adding_a_passkey_needs_a_recent_team_session(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool.clone());
     let family_of_team = app.sign_in("team@example.org", "Equipo").await;
     let family = app.sign_in("ana@example.org", "Ana").await;
@@ -3309,8 +3348,9 @@ async fn adding_a_passkey_needs_a_recent_team_session(pool: PgPool) {
 
 /// A passkey being added works once, and only for the session that asked for
 /// it; a new request replaces the session's earlier one.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_registration_works_once_for_the_session_that_asked(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     app.sign_in("team@example.org", "Equipo").await;
     let first = team_token(&app, "team@example.org").await;
@@ -3365,8 +3405,9 @@ type Misbehave = fn(&mut Authenticator);
 /// The library checks the passkey itself: user verification, the console's
 /// origin and RP id. The platform also wants it discoverable, named, unique,
 /// and at most ten per member.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_registration_needs_user_verification_the_origin_and_the_rp_id(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = team_app(pool, &["team@example.org", "otra@example.org"]);
     app.sign_in("team@example.org", "Equipo").await;
     app.sign_in("otra@example.org", "Otra").await;
@@ -3435,8 +3476,9 @@ async fn a_registration_needs_user_verification_the_origin_and_the_rp_id(pool: P
 /// A team member signs in with a passkey and no address: the options are the
 /// same for everyone, and the session is the one a code opens, 12 hours on the
 /// team's routes. The counter is kept, and a copy that lags behind is refused.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_signs_in_with_a_passkey(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     app.sign_in("team@example.org", "Equipo").await;
     let team = team_token(&app, "team@example.org").await;
@@ -3541,8 +3583,9 @@ async fn the_team_signs_in_with_a_passkey(pool: PgPool) {
 /// Deleting a passkey ends every session it opened, so a stolen one stops
 /// working once its owner deletes it, and so does the session it opened, with
 /// all it could do. Sessions a code opened stay.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn deleting_a_passkey_ends_the_sessions_it_opened(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     app.sign_in("team@example.org", "Equipo").await;
     let owner = team_token(&app, "team@example.org").await;
@@ -3584,8 +3627,9 @@ async fn deleting_a_passkey_ends_the_sessions_it_opened(pool: PgPool) {
 }
 
 /// A sign-in's ceremony works once: the same answer sent again opens nothing.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_passkey_sign_in_works_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     app.sign_in("team@example.org", "Equipo").await;
     let team = team_token(&app, "team@example.org").await;
@@ -3610,8 +3654,9 @@ async fn a_passkey_sign_in_works_once(pool: PgPool) {
 /// another origin or RP id, a ceremony run in another site's frame, a bad
 /// signature, a changed backup eligibility, and a ceremony that is unknown or
 /// a registration's.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn every_failed_passkey_sign_in_gets_the_same_answer(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     app.sign_in("team@example.org", "Equipo").await;
     let team = team_token(&app, "team@example.org").await;
@@ -3691,8 +3736,9 @@ async fn every_failed_passkey_sign_in_gets_the_same_answer(pool: PgPool) {
 
 /// The platform's own team list is read at every sign-in: a passkey of
 /// someone taken off it opens nothing, and says so no differently.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_passkey_opens_nothing_once_its_owner_leaves_the_team(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool.clone());
     app.sign_in("team@example.org", "Equipo").await;
     let team = team_token(&app, "team@example.org").await;
@@ -3713,8 +3759,9 @@ async fn a_passkey_opens_nothing_once_its_owner_leaves_the_team(pool: PgPool) {
 
 /// A synced passkey's backup state may change, as when a device leaves the
 /// sync: the library accepts it, and the new state is kept for the next one.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_change_of_backup_state_is_kept(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     app.sign_in("team@example.org", "Equipo").await;
     let team = team_token(&app, "team@example.org").await;
@@ -3730,8 +3777,9 @@ async fn a_change_of_backup_state_is_kept(pool: PgPool) {
 
 /// A team member's passkeys belong to their guardian account: erasing the
 /// family erases them, and they open nothing after.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn erasing_the_family_erases_its_passkeys(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let family = app.sign_in("team@example.org", "Equipo").await;
     let team = team_token(&app, "team@example.org").await;
@@ -3748,8 +3796,9 @@ async fn erasing_the_family_erases_its_passkeys(pool: PgPool) {
 
 /// Passkeys are optional: a team member who has one still gets codes. Making
 /// them required is the owner's decision (signin::team_start, team_verify).
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_team_member_with_a_passkey_still_gets_codes(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     app.sign_in("team@example.org", "Equipo").await;
     let team = team_token(&app, "team@example.org").await;
@@ -3775,8 +3824,9 @@ fn sign(key: &[u8; 32], message: &str) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let key = [7u8; 32];
     let activate = |challenge: String, hmac: String| {
@@ -3947,8 +3997,9 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
 /// The firmware sets its clock from check-in, adding `timezone_offset` minutes
 /// (`Ota::CheckVersion`), and signs its session requests with that clock. The
 /// platform's own offset (Lima's, -300, in these tests) must not reach it.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_device_signs_its_session_with_the_clock_check_in_gave_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     assert_eq!(app.state.config.timezone_offset_minutes, -300);
     let key = [9u8; 32];
@@ -3997,8 +4048,9 @@ fn device_contract(name: &str) -> jsonschema::Validator {
         .unwrap()
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_linked_device_is_told_where_to_talk_and_its_routes_follow_their_contracts(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let check_in = device_contract("check-in.response");
     let follows = |validator: &jsonschema::Validator, value: &Value| {
@@ -4067,8 +4119,9 @@ async fn a_linked_device_is_told_where_to_talk_and_its_routes_follow_their_contr
 /// With `AULE_DEVICE_EDGE_SECRET` set, the device routes answer only what the
 /// devices' Worker forwarded, with its secret; anything else is a 404 that
 /// reaches no handler, so nothing is checked in, signed or opened.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_device_routes_answer_only_the_devices_worker_once_it_has_a_secret(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let key = [7u8; 32];
     let devices =
@@ -4137,8 +4190,9 @@ async fn the_device_routes_answer_only_the_devices_worker_once_it_has_a_secret(p
     assert_eq!(ask("/ota/session", Some(&secret), session).await.0, StatusCode::CONFLICT);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     // A stand-in for whoever receives the platform's events.
     let received: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -4290,8 +4344,9 @@ fn mailed_to(app: &App, address: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let team = ["equipo@test.invalid", "guardia@test.invalid"];
     let app = team_app(pool, &team);
     let ana = app.sign_in("ana@test.invalid", "Ana").await;
@@ -4424,8 +4479,9 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
     assert_eq!(mailed_to(&app, "ana@test.invalid").len(), notes);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_on_the_team_is_not_mailed_of_harm_told_in_their_own_family(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     // Ana is on the team and is Mateo's guardian. A child telling that someone
     // harms them may be telling of her: the rest of the team is mailed, and she
     // is not. Of a flag the family is told of anyway, she is mailed like the rest.
@@ -4472,8 +4528,9 @@ async fn a_guardian_on_the_team_is_not_mailed_of_harm_told_in_their_own_family(p
     assert_eq!(safeguarding("Ana@test.invalid"), 1);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_safeguarding_flag_with_nobody_to_mail_is_kept_unmailed_and_stops_nothing(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     // No address for the team: the alert is recorded without a time of mailing,
     // and the family's own notice goes out as before.
     let app = team_app(pool, &[]);
@@ -4521,10 +4578,11 @@ async fn flagged(app: &App, agent: &str, gate: &str, action: &str, categories: &
     app.call(Method::POST, "/v1/agent/session/flags", Some(agent), Some(body)).await.0
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_telling_of_harm(
     pool: PgPool,
 ) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let ana = app.sign_in("ana@test.invalid", "Ana").await;
     let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
@@ -4649,8 +4707,9 @@ async fn forget(app: &App, token: &str, guardian: &str) -> StatusCode {
     app.call(Method::DELETE, "/v1/push/tokens", Some(guardian), Some(json!({ "token": token }))).await.0
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_notice_is_announced_on_the_guardians_phones_without_saying_what_it_is(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let ana = app.sign_in("ana@example.org", "Ana").await;
     let luis = app.sign_in("luis@example.org", "Luis").await;
@@ -4745,8 +4804,9 @@ async fn a_notice_is_announced_on_the_guardians_phones_without_saying_what_it_is
     assert_eq!(app.count("select count(*) from push_tokens").await, 1);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_signs_in_with_google_and_it_is_the_same_account_as_by_code(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let google = |body: Value| app.call(Method::POST, "/v1/auth/google", None, Some(body));
 
@@ -4798,8 +4858,9 @@ async fn a_guardian_signs_in_with_google_and_it_is_the_same_account_as_by_code(p
     assert_eq!(app.call(Method::GET, "/v1/me", Some(&by_code), None).await.0, StatusCode::OK);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_guardian_signs_in_with_github_into_the_family_of_that_address(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     const PAGE: &str = "https://page.example.org/api/signin/github/callback";
     let github = |code: &str, redirect: &str| {
@@ -4847,8 +4908,9 @@ async fn a_guardian_signs_in_with_github_into_the_family_of_that_address(pool: P
     assert_eq!(me["guardian"]["name"], "Luis");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_new_family_keeps_the_short_code_of_the_link_it_signed_up_from(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let source = |email: &'static str| {
         sqlx::query_scalar::<_, Option<String>>(
@@ -4911,8 +4973,9 @@ async fn a_new_family_keeps_the_short_code_of_the_link_it_signed_up_from(pool: P
     assert!(refused.is_err(), "the check refuses what the platform would never write");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_reads_the_pilots_four_numbers_by_week_of_sign_up_and_link(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let signed_up = &app;
     let google = |credential: &'static str, link: Value| {
@@ -5122,8 +5185,9 @@ async fn the_team_reads_the_pilots_four_numbers_by_week_of_sign_up_and_link(pool
     assert!(!text.contains("example.org") && !text.contains("Ana") && !text.contains("Mateo"));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let team = app.sign_in("team@example.org", "Team").await;
     // Last Monday's midnight in Lima (05:00 in UTC), where the older of two weeks starts.
@@ -5195,8 +5259,9 @@ async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool
     assert_eq!(one["talk"], json!({ "median_child_turns_per_minute": null, "sessions": 0 }), "{one}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn fraction_transfer_counts_one_open_response_per_student_after_a_full_window(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let team = app.sign_in("team@example.org", "Team").await;
     let account = app.sign_in("family@example.org", "Family").await;
@@ -5279,8 +5344,9 @@ async fn fraction_transfer_counts_one_open_response_per_student_after_a_full_win
     );
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -5410,8 +5476,9 @@ async fn a_family_s_sessions_are_what_its_plan_allows_and_the_team_can_grant_one
     assert_eq!((status, ended["plan"].as_str()), (StatusCode::OK, Some("none")));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn free_access_allows_used_and_expired_trials_without_staff_privileges(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let child = app.child().await;
     let ana = app.sign_in("ana@example.org", "Ana").await;
@@ -5508,8 +5575,9 @@ async fn children_leave(app: &App) {
         .unwrap();
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_child_is_in_one_session_at_a_time_so_a_family_holds_no_more_than_it_has_children(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).free_access = true;
     app.router = http::router(app.state.clone());
@@ -5569,8 +5637,9 @@ async fn a_child_is_in_one_session_at_a_time_so_a_family_holds_no_more_than_it_h
 /// session ended. The worker finds its room without it and closes the session
 /// soon after: the device bridge is told not to join, and the child starts
 /// another at once, even on the last session of the family's day.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_session_whose_tutor_vanished_is_closed_and_the_child_can_start_again(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let config = Arc::make_mut(&mut app.state.config);
     config.free_access = true;
@@ -5642,8 +5711,9 @@ async fn a_session_whose_tutor_vanished_is_closed_and_the_child_can_start_again(
     assert_eq!(status, StatusCode::CREATED, "{again}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let config = Arc::make_mut(&mut app.state.config);
     config.free_access = true;
@@ -5692,8 +5762,9 @@ async fn a_full_service_refuses_a_family_and_never_the_operator(pool: PgPool) {
     assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::CREATED);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn families_asking_at_once_cannot_all_take_the_last_places(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let config = Arc::make_mut(&mut app.state.config);
     config.free_access = true;
@@ -5713,8 +5784,9 @@ async fn families_asking_at_once_cannot_all_take_the_last_places(pool: PgPool) {
     assert_eq!(app.count("select count(*) from sessions where status <> 'ended'").await, 2);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let config = Arc::make_mut(&mut app.state.config);
     config.free_access = true;
@@ -5791,8 +5863,9 @@ async fn ask_code(app: &App, email: &str, headers: &[(&str, &str)]) -> (StatusCo
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_client_the_operator_names_gets_only_so_many_codes_an_hour(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let operator = format!("Bearer {ADMIN}");
     let one = [("Authorization", operator.as_str()), ("X-Aule-Client", "203.0.113.7")];
@@ -5840,8 +5913,9 @@ async fn a_client_the_operator_names_gets_only_so_many_codes_an_hour(pool: PgPoo
 /// named by the service in front, a client spends its own share of the
 /// address's codes and does not replace a code another client is waiting to
 /// type. Every answer is the same 204.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_stranger_cannot_use_up_a_familys_codes_or_replace_the_one_it_waits_for(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let operator = format!("Bearer {ADMIN}");
     let named = |client: &'static str| vec![("Authorization", operator.as_str()), ("X-Aule-Client", client)];
@@ -5976,8 +6050,9 @@ async fn listed(app: &App, token: &str, query: &str) -> (Vec<String>, Value) {
     (names.collect(), answer)
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let team = app.sign_in("team@example.org", "Equipo").await;
     let mamani = family_since(&app, "Mamani", "ana@example.org", Some("cesar"), 5).await;
@@ -6203,8 +6278,9 @@ fn assert_nothing_said(answer: &Value, tokens: &[&str]) {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn confirmed_plan_costs_use_complete_families_and_show_measurement_coverage(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let report = async || {
         let (status, data) = app.admin(Method::GET, "/v1/metrics/daily?days=1", None).await;
@@ -6316,8 +6392,9 @@ async fn confirmed_plan_costs_use_complete_families_and_show_measurement_coverag
     );
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_sees_who_is_in_a_session_and_nothing_said(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let team = app.sign_in("team@example.org", "Equipo").await;
     let open = || app.call(Method::GET, "/v1/admin/sessions/open", Some(&team), None);
@@ -6436,8 +6513,9 @@ async fn the_team_sees_who_is_in_a_session_and_nothing_said(pool: PgPool) {
     assert_eq!(app.admin(Method::GET, "/v1/admin/sessions/open", None).await.0, StatusCode::OK);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let db = &app.state.pool;
     let team = app.sign_in("team@example.org", "Equipo").await;
@@ -6723,8 +6801,9 @@ async fn page_through(
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_pages_through_a_familys_sessions_and_notices(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let db = &app.state.pool;
     let team = app.sign_in("team@example.org", "Equipo").await;
@@ -6847,8 +6926,61 @@ async fn the_team_pages_through_a_familys_sessions_and_notices(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
+async fn the_child_chooses_the_tutors_mascot_and_the_next_session_offers_it_first(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    let path = format!("/v1/children/{child}");
+    let mascot = format!("{path}/tutor_mascot");
+
+    // Until one is chosen the tutor is the cuy.
+    let (_, fresh) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(fresh["child"]["tutor_mascot"], "cuy");
+
+    // Only the animals the page can draw.
+    for bad in [json!({ "mascot": "dragon" }), json!({ "mascot": "" }), json!({ "mascot": "Rex" }), json!({})]
+    {
+        let (status, body) = app.admin(Method::PUT, &mascot, Some(bad.clone())).await;
+        assert!(status.is_client_error() && status != StatusCode::NOT_FOUND, "{bad} {status} {body}");
+    }
+    let (_, unchanged) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(unchanged["child"]["tutor_mascot"], "cuy");
+
+    // The child's own guardian keeps the choice; it changes nothing else of the child.
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (status, saved) = app.call(Method::PUT, &mascot, Some(&ana), Some(json!({ "mascot": "rex" }))).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["tutor_mascot"], "rex");
+    assert_eq!((saved["nickname"].as_str(), saved["tutor_name"].as_str()), (Some("Mateo"), Some("Aule")));
+    assert_eq!(saved["interests"], json!(["football"]));
+
+    // Saving the profile, which does not name the mascot, keeps it.
+    let (status, kept) = app
+        .admin(Method::PUT, &path, Some(json!({ "nickname": "Mateo", "birth_year": 2016, "grade": "P4" })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["tutor_mascot"], "rex");
+
+    // Another family's guardian, and a child that does not exist, find nothing.
+    let bea = app.sign_in("bea@example.org", "Bea").await;
+    let (status, _) = app.call(Method::PUT, &mascot, Some(&bea), Some(json!({ "mascot": "hop" }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .admin(
+            Method::PUT,
+            "/v1/children/00000000-0000-0000-0000-000000000000/tutor_mascot",
+            Some(json!({ "mascot": "hop" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, last) = app.admin(Method::GET, &path, None).await;
+    assert_eq!(last["child"]["tutor_mascot"], "rex");
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_family_names_its_tutor_and_the_agent_is_told(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     let path = format!("/v1/children/{child}");
@@ -6939,8 +7071,9 @@ async fn a_family_names_its_tutor_and_the_agent_is_told(pool: PgPool) {
     assert_eq!((&start["student_age"], &start["student_grade"]), (&Value::Null, &Value::Null));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).session_minutes = 60;
     app.router = http::router(app.state.clone());
@@ -6996,8 +7129,9 @@ async fn the_token_a_family_s_browser_holds_opens_the_room_and_says_nothing_else
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -7063,8 +7197,9 @@ async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(
     assert!((19 * 60..=20 * 60).contains(&legacy["remaining_seconds"].as_i64().unwrap()));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_room_livekit_cannot_open_is_no_session(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -7098,8 +7233,9 @@ async fn a_room_livekit_cannot_open_is_no_session(pool: PgPool) {
     assert_eq!(planned.to_string(), session["session_id"].as_str().unwrap());
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -7331,8 +7467,9 @@ async fn engine_session(app: &App, child: &str, objective: Value) -> (Value, Str
     (session, token)
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn in_an_engine_session_the_tutor_is_told_about_the_student_and_given_no_plan_to_follow(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -7533,8 +7670,9 @@ impl Pupil<'_> {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_report(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -7807,8 +7945,9 @@ fn step_path(session: &str) -> String {
     format!("/v1/sessions/{session}/step")
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn what_a_student_said_to_the_engine_is_kept_and_deleted_like_the_transcript(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     for purpose in ["voice", "transcripts"] {
@@ -7901,8 +8040,9 @@ async fn what_a_student_said_to_the_engine_is_kept_and_deleted_like_the_transcri
     assert_eq!(app.count(inputs).await, 0);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn an_engine_sessions_row_counts_its_break_and_all_the_student_sent(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -8002,8 +8142,9 @@ async fn family_to_erase(app: &App, email: &str) -> (String, String, String) {
     (app.sign_in(email, "Tutor").await, family, child)
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn erasing_a_family_removes_its_events_and_codes_and_keeps_only_the_proof_of_consent(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let db = &app.state.pool;
     let (ana, family, child) = family_to_erase(&app, "ana@example.org").await;
@@ -8090,8 +8231,9 @@ async fn minutes_pass(app: &App, session: &str, minutes: i32) {
     app.state.engines.lock().unwrap().clear();
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn an_engine_session_leaves_the_level_and_its_evidence_and_the_next_one_starts_there(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -8327,8 +8469,9 @@ async fn first_input(app: &App, session: &str) -> Value {
         .unwrap()
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn an_operators_session_can_start_the_engine_at_a_level_and_a_childs_cannot(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -8375,8 +8518,9 @@ async fn an_operators_session_can_start_the_engine_at_a_level_and_a_childs_canno
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_engine_reads_the_homeworks_level_from_a_photo_only_when_allowed(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -8586,8 +8730,9 @@ async fn the_engine_reads_the_homeworks_level_from_a_photo_only_when_allowed(poo
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn secondary_school_algebra_is_checked_like_arithmetic(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -8641,8 +8786,9 @@ async fn secondary_school_algebra_is_checked_like_arithmetic(pool: PgPool) {
     assert_eq!(pose("x^2 = 2").await.0, StatusCode::BAD_REQUEST);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn session_lifecycle_is_private_revocable_and_closes_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -8687,8 +8833,9 @@ async fn session_lifecycle_is_private_revocable_and_closes_once(pool: PgPool) {
     events_follow_the_contracts(&app).await;
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn lifecycle_deadline_and_provider_failure_have_distinct_reasons(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -8724,8 +8871,9 @@ async fn lifecycle_deadline_and_provider_failure_have_distinct_reasons(pool: PgP
     events_follow_the_contracts(&app).await;
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn unsubscribing_needs_a_valid_capability_and_changes_only_its_guardian(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let first = app.sign_in("first@example.org", "First").await;
     let second = app.sign_in("second@example.org", "Second").await;
@@ -8757,8 +8905,9 @@ async fn unsubscribing_needs_a_valid_capability_and_changes_only_its_guardian(po
     assert!(!app.mail.sent.lock().unwrap().is_empty());
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn daily_compaction_keeps_related_details_and_prunes_only_copies(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     use aule_platform::memory::{family_groups, latest, remember};
     let app = app(pool.clone());
     let child = app.child().await;
@@ -8798,8 +8947,9 @@ async fn daily_compaction_keeps_related_details_and_prunes_only_copies(pool: PgP
     assert_eq!(latest(&app.state.db, id, 4).await.unwrap()[0].id, groups[1].id);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn guardian_can_reach_older_memory_groups_after_the_cursor_row_is_deleted(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool.clone());
     let child = app.child().await;
     let id: uuid::Uuid = child.parse().unwrap();
