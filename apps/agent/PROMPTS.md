@@ -37,7 +37,10 @@ in order, are:
 2. Screen rules only with `show`; break rules only with managed breaks; checking
    rules only with `pose_exercise` and `check_answer`.
 3. Student context and the initial or late supervisor plan. In free conversation, a learner's
-   explicit choice of schoolwork takes precedence over an earlier exercise or plan.
+   explicit choice of schoolwork takes precedence over an earlier exercise or plan. In a
+   session zero (a child's first session, asked for nothing) the platform adds after them how
+   the tutor leads it ([supervisor::SESSION_ZERO](../platform/src/supervisor.rs)): what they
+   like and their school first, then their level, with no activities to choose from.
 4. Tutor name and family tone preferences, quoted as data; preset tone in English.
 5. The latest supervisor guidance, replacing the previous guidance.
 6. Current [session engine rules](../../engine/crates/aule-core/src/conversacion.rs),
