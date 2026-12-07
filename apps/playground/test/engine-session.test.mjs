@@ -259,6 +259,26 @@ test("the engine's next exercise is not on the card until Aule poses it, and the
   assert.deepEqual(page.drawn, [], "the card's words are not written on the board as well");
 });
 
+// The pilot's first session (AUL-9): «Tamizaje · Pregunta 1 de 5» in a box under the stage
+// repeated the question Aule had just said in the conversation.
+test("a Tamizaje question is said in the conversation only: its card keeps just the boxes to answer it", async () => {
+  const page = cardPage();
+  const screening = { ...PIZZA, mode: "tamizaje", title: "Tamizaje · Pregunta 1 de 5", asks_explanation: true };
+  page.showCard(screening);
+  page.say(screening.statement);
+  assert.equal(page.$("card").hidden, false);
+  assert.equal(page.$("card-title").hidden, true);
+  assert.equal(page.$("card-statement").hidden, true);
+  assert.equal(page.$("answer").hidden, false);
+  assert.equal(page.$("explanation-line").hidden, false);
+  // The engine's next stage brings its exercise back onto the card, whole.
+  page.showCard({ ...CAKE, mode: "etapa2" });
+  page.say(CAKE.statement);
+  assert.equal(page.$("card-title").hidden, false);
+  assert.equal(page.$("card-statement").hidden, false);
+  assert.equal(page.statement(), CAKE.statement);
+});
+
 test("a new exercise brings what scrolls back to its top, and the same one put up again does not (D30)", async () => {
   const page = cardPage();
   page.showCard(PIZZA);
