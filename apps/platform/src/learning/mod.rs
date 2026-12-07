@@ -2,6 +2,7 @@
 //! function of the child's history; this module stores that history, keeps
 //! the difficulty of questions calibrated, and picks what to work on next.
 
+pub mod explanations;
 pub mod skill_model;
 pub use skill_model::replay;
 

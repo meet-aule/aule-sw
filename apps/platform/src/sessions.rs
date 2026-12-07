@@ -693,11 +693,16 @@ async fn late_brief(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
 }
 
 /// The plan in the words the tutor gets: whole in a session its model leads,
-/// offered as choices when the family named no topic;
+/// offered as choices when the family named no topic, with what the teacher
+/// guides say of each skill's doubts;
 /// in one the engine runs, only what it says about the student, since the
 /// engine decides what is worked on and a plan to follow would work against it.
-fn plan_for_the_tutor(session: &Session, brief: &Brief, chosen: bool) -> Option<String> {
-    if engine::runs(session) { brief.as_notes() } else { Some(brief.as_instructions(chosen)) }
+fn plan_for_the_tutor(state: &AppState, session: &Session, brief: &Brief, chosen: bool) -> Option<String> {
+    if engine::runs(session) {
+        brief.as_notes()
+    } else {
+        Some(brief.as_instructions(chosen, &state.explanations))
+    }
 }
 
 /// What the tutor is told about the student, in words.
@@ -787,7 +792,9 @@ pub async fn agent_start(
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
     let plan = match &brief {
-        Some(brief) => plan_for_the_tutor(&session, brief, topic_chosen(&state.db, session.id).await?),
+        Some(brief) => {
+            plan_for_the_tutor(&state, &session, brief, topic_chosen(&state.db, session.id).await?)
+        }
         None => None,
     };
     let instructions = match plan {
@@ -1038,7 +1045,9 @@ pub async fn agent_turns(
         .collect();
     // Repeated on every answer: the agent keeps the first one it sees.
     let plan = match late_brief(&state.db, session.id).await? {
-        Some(brief) => plan_for_the_tutor(&session, &brief, topic_chosen(&state.db, session.id).await?),
+        Some(brief) => {
+            plan_for_the_tutor(&state, &session, &brief, topic_chosen(&state.db, session.id).await?)
+        }
         None => None,
     };
     // "warn" or "end", repeated while it holds: the agent says each once.

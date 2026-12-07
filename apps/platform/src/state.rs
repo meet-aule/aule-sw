@@ -53,6 +53,9 @@ pub struct AppState {
     pub engines: crate::engine::Engines,
     /// The validated, immutable exercise bank for this deployment.
     pub bank: Option<Arc<aule_core::banco::Banco>>,
+    /// What MINEDU's teacher guides say of each skill's likely doubts, from
+    /// the content package; empty without one or when it has none.
+    pub explanations: Arc<crate::learning::explanations::Explanations>,
     /// The team console's relying party, for its passkeys. None only if the
     /// library refused the settings config.rs accepted (logged): passkeys
     /// then answer 503, and the emailed code still works.
@@ -150,6 +153,7 @@ impl AppState {
             code_clients: Arc::default(),
             engines: Arc::default(),
             bank: None,
+            explanations: Arc::default(),
             webauthn,
             passkey_ceremonies: Arc::default(),
         }
