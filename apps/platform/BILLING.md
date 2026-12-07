@@ -17,6 +17,13 @@ the hosted checkout; shipping details remain in Aule and its company email.
   trial of 4 sessions within 30 days. A tier at price 0 is one the team
   grants and nobody buys: the playground names it and says it is free, and
   offers nothing to buy while it lasts.
+- One month of a tier, paid once, at the tier's price and with no renewal:
+  for a family that would rather not authorize one, or wants to pay with Yape.
+  A subscription is a Mercado Pago agreement, which charges a card every month
+  and, families reported, asks them to sign in to Mercado Pago; Yape's tokens
+  are single-use, so it cannot renew. A month is a Checkout Pro preference instead, like a
+  device order, which shows every method the account has enabled (Yape among
+  them) and takes a guest payer.
 - **Keep `AULE_FREE_ACCESS=1` in platform and playground.** The current owner
   offer is free tutoring with no trial expiry or weekly plan quota. The platform
   can still limit how many sessions each family starts per day with
@@ -29,7 +36,7 @@ the hosted checkout; shipping details remain in Aule and its company email.
 
 ## Routes
 
-Guardian session: `GET /v1/me/billing`, `POST /v1/me/billing/{subscribe,cancel,refresh,redeem}`.
+Guardian session: `GET /v1/me/billing`, `POST /v1/me/billing/{subscribe,month,cancel,refresh,redeem}`.
 The playground exposes these at `api/billing` and `api/billing/<action>` with
 same-origin JSON checks for writes. The child's session and gates are unchanged.
 
@@ -50,6 +57,25 @@ subscribe (403 `beta_pending`), and `GET /v1/me/billing` says `waitlist: true`.
 A family that pays, links an Aule device or activates a device's months is let
 into the beta, free access or not: what it bought always works. The team
 cannot take it out again while it pays (409).
+
+`month` buys one month of a tier (checkout kind `month`). It takes `tier_id`
+as `subscribe` does, and `language`; it needs no renewal consent and no
+subscription has to be cancelled first. It is refused as `subscribe` is: 403
+`beta_pending`, and 409 with free access on or a device's months running.
+While the family's last month checkout at that tier and price is unpaid
+(`creating` or `pending`), asking again answers with it, its `checkout_url`
+included: one checkout and one preference however often the page asks, and
+after a timeout the preference is found by its reference, never made twice.
+A paid one, or one whose payment was declined, makes the next request a new
+checkout. Each approved payment gives one calendar month of the tier, as it
+was when the checkout was made, starting where the family's paid months still
+running or waiting end; a full refund or chargeback takes back that month
+alone. The checkout's `status` follows its payments, as a device order's does.
+The receipt says that nothing renews. `GET /v1/me/billing` lists the payments
+of month checkouts with the subscription's, and says the newest month
+checkout in `month` (with its `checkout_url` while it is `pending`), so the
+page can say it and resume it. Migration 0039 adds `month` to the kinds a
+checkout may be.
 
 Store token: `GET /v1/store/catalog`, `POST /v1/store/orders`,
 `GET /v1/store/order?id=<uuid>`.
@@ -112,8 +138,8 @@ company's fulfillment process; a payment confirmation is not a tax invoice.
 
 Public provider callback: `<AULE_PAYMENTS_PUBLIC_URL>/api/payments/webhook`
 forwards to `/v1/payments/webhook`. The old store callback forwards to the same
-ledger. Configure **payment**, **subscription_preapproval** and
-**subscription_authorized_payment** in Mercado Pago, with the matching signing
+ledger. Configure **payment** (device orders and months paid once),
+**subscription_preapproval** and **subscription_authorized_payment** in Mercado Pago, with the matching signing
 secret. Require HTTPS and preserve `data.id`, `x-signature` and `x-request-id`.
 
 ## Complaints book
@@ -193,7 +219,7 @@ keeps paid access. Full refunds and chargebacks revoke only their own period,
 and stale approvals cannot bring it back.
 
 The worker rotates through due checkouts every minute (up to 20), checking each
-at most every 15 minutes. Recent device orders and active subscriptions recover
+at most every 15 minutes. Recent device orders and months, and active subscriptions, recover
 missed events; cancelled subscriptions remain polled for 90 days. Signed events
 still cover older receipts. Logs contain identifiers and safe error categories,
 not provider bodies, buyer details or credentials.
@@ -206,7 +232,7 @@ acceptance but before commit can repeat an email; it cannot duplicate access.
 
 Deleting a family first stops renewal, or fails without deleting the account.
 Financial and device delivery records remain independent of learner records;
-plan contact data is cleared and the family link becomes null. No child data is
+plan and month contact data is cleared and the family link becomes null. No child data is
 in the billing tables. These retained business records need the company's normal
 retention and fulfillment process.
 
@@ -220,6 +246,7 @@ untrusted payment redirects. **Mock-provider tests are not a live integration
 certification.** Account verification and hosted provider tests are required
 before enabling sales; record their result in the release PR.
 
-References: [pending subscriptions](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/integration-configuration/subscription-no-associated-plan/pending-payments),
+References: [Checkout Pro](https://www.mercadopago.com.pe/developers/es/docs/checkout-pro/overview),
+[pending subscriptions](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/integration-configuration/subscription-no-associated-plan/pending-payments),
 [webhooks](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/additional-content/your-integrations/notifications/webhooks),
 [API](https://www.mercadopago.com.pe/developers/en/reference/online-payments/subscriptions/overview).

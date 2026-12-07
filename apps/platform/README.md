@@ -38,7 +38,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag; pushes through Firebase Cloud Messaging |
 | `sessions` | Starting a session (its room and the token to join it), the agent's API for one session, the review job and the job that plans the next session |
 | `engine` | A session run by the session engine (`engine/`): what the student said becomes the engine's inputs, what the engine answers becomes lines for the tutor and steps for the page |
-| `billing` | Hosted Mercado Pago subscriptions, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
+| `billing` | Hosted Mercado Pago subscriptions, months paid once, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
 | `complaints` | The Libro de Reclamaciones: the sheets the shop's form sends, kept under a correlative number |
 | `jobs` | The Postgres job queue and the housekeeping |
 | `mcp` | The service's numbers and the team's actions for the team's AI agents, over MCP ([below](#mcp-for-the-teams-agents)) |
