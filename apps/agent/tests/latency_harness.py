@@ -159,6 +159,9 @@ class Room:
     def isconnected(self) -> bool:
         return True
 
+    async def get_rtc_stats(self) -> Any:
+        return SimpleNamespace(publisher_stats=[], subscriber_stats=[])
+
 
 class Job:
     """Just enough of LiveKit's JobContext for the entrypoint."""

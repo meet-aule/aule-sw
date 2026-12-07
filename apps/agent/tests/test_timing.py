@@ -253,3 +253,18 @@ def test_a_counted_staged_turn_is_told_with_its_trace_id_as_it_closes():
     clock.now += 1.0
     timing.agent_state("speaking")
     assert [trace for trace, _ in told] == ["trace-1", None]
+
+
+def test_a_release_the_tutor_heard_nothing_of_is_counted():
+    timing = Timing(Clock())
+
+    for heard in (True, False, False):
+        timing.pressed()
+        timing.released()
+        if heard:
+            timing.final_heard()
+            timing.committed()
+        else:
+            timing.nothing_heard()
+
+    assert timing.summary()["turns_unheard"] == 2

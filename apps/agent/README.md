@@ -116,7 +116,7 @@ sentence, the output gate, the voice's first audio and the tutor's first audio
 (`first_audio_ms`), each at p50 and p90. A release whose commit took no words is no
 turn and is not timed, and neither is a wait longer than 30 seconds. A final
 transcript that comes after its turn was committed, too late for that turn, is
-counted (`stt_finals_after_commit`). Each model call is also logged with its token
+counted (`stt_finals_after_commit`), and so is a release whose commit took no words (`turns_unheard`): the button was held and the tutor heard nothing. How the audio travelled each way is read from the room's WebRTC statistics every ten seconds (`link`): of the child's microphone, the packets lost and their share, the share of its audio the receiver had to fill in, and the most jitter; of the tutor's voice, what the child's device reports it lost, the most it lost in one report, the most jitter and the longest round trip. Each model call is also logged with its token
 counts and how many were read from or written to the prompt cache. A request asked
 early (`AULE_EARLY_REPLY`) is paid, so its tokens are in the totals, but its stages
 are timed only when the tutor uses its reply; `early_calls_dropped` and
