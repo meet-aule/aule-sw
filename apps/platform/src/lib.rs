@@ -77,10 +77,16 @@ where
     )
 }
 
+/// The SQL migrations: the schema as it was when the closed beta began, and
+/// what entities cannot say (pgvector, checks, functions, partial indexes).
+/// They are frozen; a table, a column or an index is now added in its entity
+/// and `migrate` adds it from there (README, "Changing the schema").
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 /// The migration that replaced 0001 to 0016 (see `migrations/0017_baseline.sql`).
 pub const BASELINE: i64 = 17;
+/// The last SQL migration there will be while the closed beta lasts.
+pub const LAST_MIGRATION: i64 = 39;
 /// Held while deciding and migrating, so the API and the worker starting
 /// together do one migration, not two.
 const MIGRATE_LOCK: i64 = 0x6175_6c65_6d69_6772; // "aulemigr"
@@ -96,12 +102,20 @@ pub enum MigrateError {
          `pre-baseline` image, start that once to bring it to 16, back it up, then restore that backup"
     )]
     PredatesBaseline(usize),
+    #[error(transparent)]
+    Schema(#[from] sea_orm::DbErr),
+    #[error(
+        "the entities would take something from the database, and nothing was changed: {}",
+        .0.join(" ")
+    )]
+    NotAdditive(Vec<String>),
 }
 
 /// Brings the database up to date. An empty one runs the baseline and what
 /// follows. One that ran 0001 to 0016 before they were collapsed (the server's,
 /// or any backup taken before) is marked as having run the baseline instead,
-/// with its schema untouched, and then migrated as usual.
+/// with its schema untouched, and then migrated as usual. Then the entities add
+/// what they have and the migrations did not ([`sync_entities`]).
 pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), MigrateError> {
     let mut connection = pool.acquire().await?;
     sqlx::query("select pg_advisory_lock($1)").bind(MIGRATE_LOCK).execute(&mut *connection).await?;
@@ -144,12 +158,69 @@ pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), MigrateError> {
             tracing::info!("migrations 1 to 16 are now the baseline");
         }
         MIGRATOR.run(&mut *connection).await?;
+        // Still under the lock: the API and the worker must not both add a column.
+        sync_entities(pool).await?;
         Ok(())
     }
     .await;
     // Unlocked whatever happened; a lost connection drops the lock by itself.
     let _ = sqlx::query("select pg_advisory_unlock($1)").bind(MIGRATE_LOCK).execute(&mut *connection).await;
     result
+}
+
+/// Adds to the database what the entities have and it does not, and returns
+/// the statements that did it. It only ever adds.
+///
+/// SeaORM's sync (2.0.4, `SchemaBuilder::sync` in `src/schema/builder.rs`)
+/// creates missing tables, columns, foreign keys, unique keys and indexes, and
+/// leaves an existing column alone even when its type or nullability differs
+/// (it logs a warning). It ignores tables and columns no entity names. But it
+/// also renames a column whose entity says `renamed_from`, and drops a unique
+/// key on a table when the entity does not declare one on the same columns. So
+/// it runs in one transaction, every statement is read before the commit, and
+/// one that is not a create or an add rolls everything back and stops the start
+/// (`MigrateError::NotAdditive`). Removing, renaming or retyping is done by hand.
+pub async fn sync_entities(pool: &sqlx::PgPool) -> Result<Vec<String>, MigrateError> {
+    use sea_orm::TransactionTrait;
+    use std::sync::{Arc, Mutex};
+
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let mut db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+    let seen = ran.clone();
+    // Everything but the reads that discover the schema, so that a statement
+    // nobody expected is seen, and refused, too.
+    db.set_metric_callback(move |info| {
+        let sql = info.statement.sql.trim();
+        if !sql.to_ascii_uppercase().starts_with("SELECT") {
+            seen.lock().expect("statements").push(format!("{sql};"));
+        }
+    });
+    let tx = db.begin().await?;
+    // On an error the transaction is dropped, and with it whatever sync did.
+    entity::schema().sync(&tx).await?;
+    let statements = std::mem::take(&mut *ran.lock().expect("statements"));
+    let taking: Vec<String> = statements.iter().filter(|sql| !only_adds(sql)).cloned().collect();
+    if !taking.is_empty() {
+        tx.rollback().await?;
+        return Err(MigrateError::NotAdditive(taking));
+    }
+    tx.commit().await?;
+    for statement in &statements {
+        tracing::info!(statement = %statement, "added from the entities");
+    }
+    Ok(statements)
+}
+
+/// A statement that creates something or adds to a table, and nothing else.
+/// Anything else, or anything unsure, is refused.
+fn only_adds(sql: &str) -> bool {
+    let upper = sql.to_ascii_uppercase();
+    let creates = ["CREATE TABLE ", "CREATE INDEX ", "CREATE UNIQUE INDEX ", "CREATE TYPE "]
+        .iter()
+        .any(|start| upper.starts_with(start));
+    let adds = upper.starts_with("ALTER TABLE ")
+        && (upper.contains(" ADD COLUMN ") || upper.contains(" ADD CONSTRAINT "));
+    (creates || adds) && ![" DROP ", " RENAME ", " ALTER COLUMN "].iter().any(|word| upper.contains(word))
 }
 
 #[cfg(test)]
@@ -168,6 +239,29 @@ mod tests {
         }
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
+        }
+    }
+
+    #[test]
+    fn the_entities_may_create_and_add_and_nothing_else() {
+        for adds in [
+            r#"CREATE TABLE "team_alerts" ( "id" uuid NOT NULL PRIMARY KEY );"#,
+            r#"CREATE TYPE "tier" AS ENUM ('free', 'paid');"#,
+            r#"CREATE UNIQUE INDEX IF NOT EXISTS "idx-notices-topic" ON "notices" ("topic");"#,
+            r#"ALTER TABLE "families" ADD COLUMN "hearing" text;"#,
+            r#"ALTER TABLE "attempts" ADD CONSTRAINT "fk-attempts-exercise" FOREIGN KEY ("session_exercise_id") REFERENCES "session_exercises" ("id");"#,
+        ] {
+            assert!(super::only_adds(adds), "{adds}");
+        }
+        for takes in [
+            r#"ALTER TABLE "notices" DROP CONSTRAINT "notices_session_id_kind_key";"#,
+            r#"ALTER TABLE "families" RENAME COLUMN "source" TO "origin";"#,
+            r#"ALTER TABLE "families" ALTER COLUMN "name" TYPE text;"#,
+            r#"DROP INDEX "idx-notices-topic";"#,
+            r#"DROP TABLE "families";"#,
+            r#"TRUNCATE "families";"#,
+        ] {
+            assert!(!super::only_adds(takes), "{takes}");
         }
     }
 
