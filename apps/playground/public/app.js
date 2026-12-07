@@ -1147,6 +1147,11 @@ function presentCard(card) {
   posed.add(plain(card.statement));
   $("card-title").textContent = card.title ?? "";
   $("card-statement").textContent = card.statement ?? "";
+  // The Tamizaje's question is in the conversation already, as Aule says it: the card
+  // keeps only the boxes to answer it in (AUL-9).
+  const saidInChat = card.mode === "tamizaje";
+  $("card-title").hidden = saidInChat;
+  $("card-statement").hidden = saidInChat;
   $("answer").hidden = !card.asks_answer;
   $("explanation-line").hidden = !card.asks_explanation;
   $("card-help").textContent = card.format_help ?? "";
@@ -1223,7 +1228,8 @@ $("answer").addEventListener("submit", async (event) => {
     cardShown = "";
     await showStep(id, next ?? undefined);
   } catch {
-    showMessage(t("session.answer_failed"));
+    const language = sessionLanguage();
+    showMessage(wordsIn(language, "session.answer_failed"), "error", language);
   } finally {
     $("answer-send").disabled = false;
   }
@@ -1686,7 +1692,7 @@ function showTalk() {
   const holdToTalk = manualTurns && wanted.mic;
   $("talk").hidden = !holdToTalk;
   $("mic-group").hidden = holdToTalk || !tutorReady;
-  // On a phone the button then stays at the bottom of the screen (style.css).
+  // Then the talk button and the camera's are the two large ones under the board (style.css).
   document.querySelector("main").classList.toggle("push-to-talk", holdToTalk);
   $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn;
   $("talk").setAttribute("aria-pressed", String(talking));
@@ -1722,8 +1728,6 @@ function showCoach() {
   const line = $("talk-coach");
   const text = words(key, sessionLanguage());
   if (line.textContent !== text) write(line, text);
-  // On a phone the line sits over the page, above the fixed button: the session leaves it room.
-  document.querySelector("main").classList.toggle("coached", Boolean(text));
 }
 
 function coachSays(key, ms) {
@@ -2958,7 +2962,8 @@ need("session", () => room !== null);
  * marked with it, as the line under Aule's face is: «Terminar», the clock's
  * name, the typed message and «Enviar», and the conversation, whose lines are
  * then read in that language. The exercise card is the engine's, in Spanish;
- * its own labels around it are the interface's (index.html, `session`).
+ * the labels of its answer form are the session's too, as a family that reads
+ * the app in English with sessions in Spanish sees them (AUL-9).
  */
 function sessionWords() {
   writeWords($("enable-playback"), "enable_playback");
@@ -2976,6 +2981,10 @@ function sessionWords() {
     [$("transcript"), "aria-label", "conversation"],
   ]) {
     element.setAttribute(attribute, words(key, language));
+    element.lang = language;
+  }
+  for (const element of $("answer").querySelectorAll("[data-i18n]")) {
+    element.textContent = wordsIn(language, element.dataset.i18n);
     element.lang = language;
   }
 }

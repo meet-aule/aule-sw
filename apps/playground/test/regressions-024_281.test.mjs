@@ -148,7 +148,7 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
 
 // Regression: #152, on a phone the hold-to-talk button stays at the bottom of the screen
 // Regression: #158, with hold-to-talk the talk button is the one microphone button
-test("held turns show the talk button alone, marked for the phone's fixed place; automatic ones the switch alone", () => {
+test("held turns show the talk button alone, marked for its place under the board; automatic ones the switch alone", () => {
   const $ = elements();
   const main = $("main");
   const state = {
