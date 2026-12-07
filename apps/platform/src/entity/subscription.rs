@@ -35,6 +35,10 @@ pub struct Model {
     pub price_cents: Option<i32>,
     pub minutes_per_month: Option<i32>,
     pub sessions_per_week: Option<i32>,
+    /// A month paid at once: the last reminder of its end that was sent
+    /// (`billing::schedule`), 1 five days before, 2 the day before, 3 the day
+    /// it ends. None before the first.
+    pub reminded: Option<i16>,
     #[sea_orm(belongs_to, from = "tier_id", to = "id", on_delete = "Restrict")]
     pub tier: HasOne<super::plan_tier::Entity>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]

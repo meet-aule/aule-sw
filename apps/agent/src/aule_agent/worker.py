@@ -567,6 +567,7 @@ async def entrypoint(ctx: JobContext) -> None:
         persona=persona,
         student_name=platform.student_name if platform else None,
         session_number=platform.session_number if platform else None,
+        session_zero=bool(platform and platform.session_zero),
         # With the session engine the answers are its own to check, and the
         # model gets no tools to pose or check an exercise by itself.
         checker=platform if platform and not platform.scripted else None,

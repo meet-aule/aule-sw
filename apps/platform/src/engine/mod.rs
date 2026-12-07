@@ -1622,9 +1622,16 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
         stored.and_then(|row| row.engine_start).and_then(|start| serde_json::from_value(start).ok());
     // A session from before this was stored started from nothing, at the engine's own length.
     let start = start.unwrap_or(Start { minutes: MAX_SESSION_MINUTES, ..Start::default() });
+    // What the child said they like, as remembered with the guardian's consent,
+    // after the family's own list: the bank sets its exercises in the first
+    // interest it recognises (AUL-14).
+    let mut interests = child.interests;
+    if session.use_memory {
+        interests.extend(crate::memory::liked(&state.db, child_id).await?);
+    }
     Ok(Setup {
         student: child.nickname,
-        interests: child.interests,
+        interests,
         guardian: guardian.unwrap_or_else(|| GUARDIAN_FALLBACK.to_string()),
         today,
         goal,

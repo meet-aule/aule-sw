@@ -63,19 +63,41 @@ FIRST_GREETINGS: dict[str, str] = {
     "of what we did. Tell me, how did today go?",
 }
 
+# Session zero (AUL-11): a first session nobody chose an activity for. The
+# tutor leads it, so it opens saying what today is for, getting to know the
+# student and then seeing how they are doing, and asks the first question of
+# getting to know them. Its instructions come from the platform.
+SESSION_ZERO_GREETINGS: dict[str, str] = {
+    "es": "{hello} Soy {tutor}, un tutor hecho con inteligencia artificial. "
+    "Te ayudo a pensar tus tareas, y al final tu familia recibe un resumen de lo que hicimos. "
+    "Hoy quiero conocerte: qué te gusta y cómo te va en el cole, y luego hacemos unos retos "
+    "para ver cómo vas. Para empezar, cuéntame: ¿qué es lo que más te gusta hacer?",
+    "en": "{hello} I'm {tutor}, a tutor made with artificial intelligence. "
+    "I help you think through your homework, and afterwards your family gets a summary "
+    "of what we did. Today I want to get to know you: what you like and how school is going, "
+    "and then we'll try a few challenges to see how you're doing. "
+    "To start, tell me: what do you like doing most?",
+}
+
 
 def greeting(
-    language: str, tutor: str, name: str | None = None, session_number: int | None = None
+    language: str,
+    tutor: str,
+    name: str | None = None,
+    session_number: int | None = None,
+    session_zero: bool = False,
 ) -> str:
     """The greeting for this session.
 
     With the number of the student's session they are taken in turn, so two
     sessions in a row never open the same way; without it, one at random. Every
     one says that the tutor is an AI; the first session (number 0) also says
-    that the family gets a summary.
+    that the family gets a summary, and a session zero what it is for.
     """
     plain, named = _HELLO[language]
     hello = named.format(name=name) if name else plain
+    if session_zero:
+        return SESSION_ZERO_GREETINGS[language].format(hello=hello, tutor=tutor)
     if session_number == 0:
         return FIRST_GREETINGS[language].format(hello=hello, tutor=tutor)
     choices = GREETINGS[language]

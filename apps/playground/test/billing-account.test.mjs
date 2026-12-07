@@ -242,6 +242,42 @@ test("a pre-catalog response uses its quoted price and posts without a tier id",
   assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body)), { accept_recurring: true, language: "es" });
 });
 
+test("a month paid at once asks its own consent, posts to month and goes to its checkout", async () => {
+  const { $, calls, redirects, openPanel } = page();
+  openPanel();
+  calls[0].resolve({ available: true, tiers: [PAID] });
+  await settle();
+  const consent = $("billing-consent");
+  const buy = $("billing-subscribe");
+  consent.checked = true;
+  consent.fire("change");
+  // Choosing the other way takes the renewal's consent back.
+  $("billing-way-month").checked = true;
+  $("billing-way-month").fire("change");
+  assert.equal(consent.checked, false);
+  assert.equal(buy.disabled, true);
+  assert.equal($("billing-consent-words").textContent, "Pago S/59 por un mes. No se renueva solo.");
+  consent.checked = true;
+  consent.fire("change");
+  buy.fire("click");
+  const checkout = calls.at(-1);
+  assert.equal(checkout.path, "api/billing/month");
+  assert.deepEqual(JSON.parse(JSON.stringify(checkout.body)), { accept_month: true, tier_id: "paid", language: "es" });
+  checkout.resolve({ status: "pending", checkout_url: "https://www.mercadopago.com.pe/checkout/v1/redirect?pref_id=1" });
+  await settle();
+  assert.deepEqual(redirects, ["https://www.mercadopago.com.pe/checkout/v1/redirect?pref_id=1"]);
+});
+
+test("a month paid at once says until when, and still offers the next one", async () => {
+  const { $, calls, openPanel } = page();
+  openPanel();
+  calls[0].resolve({ available: true, tiers: [PAID], paid_until: "2027-01-14T17:00:00Z" });
+  await settle();
+  assert.equal($("billing-state").textContent,
+    wordsIn("es", "billing.paid_until", { date: new Date("2027-01-14T17:00:00Z").toLocaleDateString("es-PE") }));
+  assert.equal($("billing-offer").hidden, false);
+});
+
 test("a family on the waitlist sees its status and no offer", async () => {
   const waiting = page();
   waiting.openPanel();

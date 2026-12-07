@@ -59,6 +59,7 @@ async fn plan_asked() -> Asked {
         last_next_step: None,
         objective: None,
         minutes: 15,
+        first_session: false,
     };
     supervisor::plan(&llm, &inputs).await.unwrap();
     llm.only()
