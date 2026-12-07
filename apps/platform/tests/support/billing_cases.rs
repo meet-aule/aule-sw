@@ -90,6 +90,9 @@ impl Gateway for Provider {
         }
         Ok(row)
     }
+    async fn create_month(&self, id: Uuid, email: &str, amount_cents: i64) -> Result<Hosted> {
+        self.create_order(id, email, 1, amount_cents, 0).await
+    }
     async fn find_order(&self, id: Uuid) -> Result<Option<Hosted>> {
         Ok(self.orders.lock().unwrap().get(&id).cloned())
     }
@@ -898,6 +901,144 @@ async fn changing_tier_pays_no_day_twice_and_a_paying_family_stays_in_the_beta(p
     // A payment that comes in lets the family back in: who paid never waits.
     billing::apply_payment(&app.state, &second, approved(&second, 602)).await.unwrap();
     assert_eq!(app.count("select count(*) from families where beta_accepted_at is null").await, 0);
+}
+async fn pay_month(app: &App, token: &str) -> (StatusCode, Value) {
+    app.call(Method::POST, "/v1/me/billing/month", Some(token), Some(json!({ "language": "es" }))).await
+}
+async fn kept(app: &App, answer: &Value) -> checkout::Model {
+    checkout::Entity::find_by_id(answer["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .one(&app.state.db)
+        .await
+        .unwrap()
+        .unwrap()
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_paid_once_waits_for_the_paid_month_renews_nothing_and_a_refund_takes_it_back(pool: PgPool) {
+    let (app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let plan = subscribe(&app, &token).await;
+    billing::apply_payment(&app.state, &plan, approved(&plan, 700)).await.unwrap();
+    let creates = provider.creates.load(Ordering::SeqCst);
+
+    // No renewal to accept and no subscription to cancel first; asked again
+    // while unpaid, it is the same checkout and the same preference.
+    let (status, first) = pay_month(&app, &token).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(
+        (first["kind"].as_str(), first["status"].as_str(), first["amount_cents"].as_i64()),
+        (Some("month"), Some("pending"), Some(5900))
+    );
+    let url = first["checkout_url"].as_str().expect("the page goes to the checkout").to_string();
+    assert_eq!(pay_month(&app, &token).await, (StatusCode::OK, first.clone()));
+    assert_eq!(provider.creates.load(Ordering::SeqCst), creates + 1);
+    let (_, offer) = app.call(Method::GET, "/v1/me/billing", Some(&token), None).await;
+    assert_eq!(
+        (&offer["month"]["id"], offer["month"]["checkout_url"].as_str()),
+        (&first["id"], Some(url.as_str()))
+    );
+    let month = kept(&app, &first).await;
+    assert_eq!((month.tier_id.as_deref(), month.active_family_id), (Some("paid"), None));
+
+    // Paid, it is a month of the tier that begins where the paid month ends.
+    billing::apply_payment(&app.state, &month, approved(&month, 701)).await.unwrap();
+    billing::apply_payment(&app.state, &month, approved(&month, 701)).await.unwrap();
+    // Its receipt goes now, before the refund below sends the next.
+    while jobs::work_once(&app.state).await.unwrap() {}
+    let mut months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    months.sort_by_key(|row| row.starts_at);
+    assert_eq!(months.len(), 2);
+    assert_eq!(months[1].starts_at, months[0].ends_at);
+    assert_eq!(months[1].ends_at, aule_platform::when::add_months(months[1].starts_at, 1).unwrap());
+    assert_eq!((months[1].tier_id.as_deref(), months[1].price_cents), (Some("paid"), Some(5900)));
+    assert_eq!(kept(&app, &first).await.status, "approved");
+    let (_, offer) = app.call(Method::GET, "/v1/me/billing", Some(&token), None).await;
+    assert_eq!(offer["payments"].as_array().unwrap().len(), 2, "{offer}");
+    assert_eq!(offer["month"]["checkout_url"], Value::Null);
+
+    // Another month is another checkout.
+    let (status, second) = pay_month(&app, &token).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_ne!(second["id"], first["id"]);
+
+    // A refund takes back that month alone, and its checkout says so.
+    let refunded =
+        Payment { status: "refunded".into(), transaction_amount_refunded: 59.0, ..approved(&month, 701) };
+    billing::apply_payment(&app.state, &month, refunded).await.unwrap();
+    let left = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, months[0].id);
+    assert_eq!(kept(&app, &first).await.status, "refunded");
+
+    // Each receipt says nothing renews.
+    while jobs::work_once(&app.state).await.unwrap() {}
+    let sent = app.mail.sent.lock().unwrap().clone();
+    let receipts: Vec<&String> = sent
+        .iter()
+        .filter(|(to, _, text)| to == "buyer@example.org" && text.contains(&month.id.to_string()))
+        .map(|(_, _, text)| text)
+        .collect();
+    assert_eq!(receipts.len(), 2, "approved and refunded: {sent:?}");
+    assert!(receipts.iter().all(|text| text.contains("no se renueva")), "{receipts:?}");
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_month_is_found_after_a_lost_creation_and_its_payment_arrives_by_webhook(pool: PgPool) {
+    use hmac::{Hmac, KeyInit, Mac};
+    use sha2::Sha256;
+    let (mut app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+
+    // Free access sells nothing.
+    Arc::make_mut(&mut app.state.config).free_access = true;
+    app.router = http::router(app.state.clone());
+    assert_eq!(pay_month(&app, &token).await.0, StatusCode::CONFLICT);
+    Arc::make_mut(&mut app.state.config).free_access = false;
+    app.router = http::router(app.state.clone());
+
+    // The provider made it but the answer was lost: it is found, not made again.
+    provider.lose_create.store(true, Ordering::SeqCst);
+    assert_eq!(pay_month(&app, &token).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    provider.lose_create.store(false, Ordering::SeqCst);
+    let (status, answer) = pay_month(&app, &token).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 1);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 1);
+    let month = kept(&app, &answer).await;
+    assert_eq!(month.status, "pending");
+
+    // The provider's signed event is the payment; the worker grants the month once.
+    provider.payments.lock().unwrap().insert(702, approved(&month, 702));
+    let ts = aule_platform::when::now().unix_timestamp();
+    let mut mac = Hmac::<Sha256>::new_from_slice(b"test-only-signature").unwrap();
+    mac.update(format!("id:702;request-id:event-2;ts:{ts};").as_bytes());
+    let signature = format!("ts={ts},v1={}", hex::encode(mac.finalize().into_bytes()));
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/payments/webhook?data.id=702")
+        .header("Content-Type", "application/json")
+        .header("x-request-id", "event-2")
+        .header("x-signature", &signature)
+        .body(Body::from(json!({"type":"payment","data":{"id":702}}).to_string()))
+        .unwrap();
+    assert_eq!(app.router.clone().oneshot(request).await.unwrap().status(), StatusCode::OK);
+    while jobs::work_once(&app.state).await.unwrap() {}
+    billing::reconcile_checkout(&app.state, month.id).await.unwrap();
+    let months = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    assert_eq!(months.len(), 1);
+    assert_eq!(months[0].plan, "paid");
+    assert_eq!(kept(&app, &answer).await.status, "approved");
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!(plan["plan"], "paid");
+}
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_family_waiting_for_the_beta_cannot_pay_a_month_either(pool: PgPool) {
+    let (mut app, provider) = configured(pool);
+    Arc::make_mut(&mut app.state.config).closed_beta = true;
+    app.router = http::router(app.state.clone());
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let (status, answer) = pay_month(&app, &token).await;
+    assert_eq!((status, answer["error"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("beta_pending")));
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
 }
 #[test]
 fn billing_accepts_provider_decimal_strings_and_normalizes_cancellation() {

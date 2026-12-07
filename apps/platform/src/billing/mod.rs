@@ -203,7 +203,15 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
         .limit(10)
         .all(&state.db)
         .await?;
-    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    // Months paid once, each its own checkout: the newest may still be paying.
+    let months = checkout::Entity::find()
+        .filter(checkout::Column::FamilyId.eq(guardian.family_id))
+        .filter(checkout::Column::Kind.eq("month"))
+        .order_by_desc(checkout::Column::CreatedAt)
+        .limit(10)
+        .all(&state.db)
+        .await?;
+    let ids: Vec<Uuid> = rows.iter().chain(&months).map(|row| row.id).collect();
     let payments = if ids.is_empty() {
         vec![]
     } else {
@@ -220,7 +228,7 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
     Ok(Json(
         json!({ "available": configured(&state).is_ok(), "free_access": state.config.free_access, "waitlist": waitlist,
         "price_cents": tiers.first().map(|tier| tier.price_cents), "currency": CURRENCY, "tiers": tiers.iter().map(plans::tier_json).collect::<Vec<_>>(),
-        "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "subscription": rows.first().map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
+        "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "subscription": rows.first().map(public_checkout), "month": months.first().map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
     ))
 }
 
@@ -327,6 +335,104 @@ pub async fn subscribe(
     Ok(Json(public_checkout(&row)))
 }
 
+#[derive(Deserialize)]
+pub struct PayMonth {
+    #[serde(default)]
+    pub language: String,
+    /// As for `subscribe`: needed only while more than one tier is on sale.
+    #[serde(default)]
+    pub tier_id: Option<String>,
+}
+/// One month of a tier, paid once through Checkout Pro, where a family pays
+/// with Yape or a card without a Mercado Pago account. Nothing renews it and no
+/// subscription has to stop first: each month paid begins where the last ends.
+pub async fn pay_month(
+    guardian: Guardian,
+    State(state): State<AppState>,
+    Input(body): Input<PayMonth>,
+) -> ApiResult<Json<Value>> {
+    let (_, gateway) = configured(&state)?;
+    if plans::waiting(&state, guardian.family_id).await? {
+        return Err(ApiError::Forbidden("beta_pending"));
+    }
+    if state.config.free_access {
+        return Err(ApiError::Conflict("free access is currently enabled"));
+    }
+    let tier = plans::tier_to_buy(&state.db, body.tier_id.as_deref()).await?;
+    let _billing_lock = family_lock(&state, guardian.family_id).await?;
+    if included_until(&state, guardian.family_id).await?.is_some() {
+        return Err(ApiError::Conflict("included tutoring months are still active"));
+    }
+    let adult =
+        guardian::Entity::find_by_id(guardian.id).one(&state.db).await?.ok_or(ApiError::Unauthorized)?;
+    let txn = state.db.begin().await?;
+    family::Entity::find_by_id(guardian.family_id)
+        .lock_exclusive()
+        .one(&txn)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    // A month still to be paid, at this tier and price, is the one asked for
+    // again: one checkout, and one preference, however often the page asks.
+    let open = checkout::Entity::find()
+        .filter(checkout::Column::FamilyId.eq(guardian.family_id))
+        .filter(checkout::Column::Kind.eq("month"))
+        .filter(checkout::Column::Status.is_in(["creating", "pending"]))
+        .filter(checkout::Column::TierId.eq(tier.id.as_str()))
+        .filter(checkout::Column::AmountCents.eq(i64::from(tier.price_cents)))
+        .order_by_desc(checkout::Column::CreatedAt)
+        .one(&txn)
+        .await?;
+    let (row, fresh) = match open {
+        Some(row) => (row, false),
+        None => {
+            let now = crate::when::now();
+            // The columns left out are nullable with no default: they start empty.
+            let row = checkout::ActiveModel {
+                id: Set(Uuid::new_v4()),
+                family_id: Set(Some(guardian.family_id)),
+                kind: Set("month".into()),
+                included_months: Set(0),
+                amount_cents: Set(i64::from(tier.price_cents)),
+                quantity: Set(1),
+                currency: Set(CURRENCY.into()),
+                language: Set(language(&body.language).into()),
+                buyer: Set(json!({ "email": adult.email, "tier_id": tier.id })),
+                status: Set("creating".into()),
+                created_at: Set(now),
+                updated_at: Set(now),
+                // The month gives what the tier gives now.
+                tier_id: Set(Some(tier.id.clone())),
+                tier_name: Set(Some(tier.name.clone())),
+                minutes_per_month: Set(tier.minutes_per_month),
+                sessions_per_week: Set(tier.sessions_per_week),
+                ..Default::default()
+            };
+            (row.insert(&txn).await?, true)
+        }
+    };
+    txn.commit().await?;
+    if row.provider_id.is_some() {
+        return Ok(Json(public_checkout(&row)));
+    }
+    // As for a device order: after a timeout the preference is found by its
+    // reference, never created a second time.
+    let hosted = if fresh {
+        gateway.create_month(row.id, &adult.email, row.amount_cents).await.map_err(provider)?
+    } else {
+        gateway
+            .find_order(row.id)
+            .await
+            .map_err(provider)?
+            .ok_or(ApiError::Unavailable("checkout is being confirmed; try again shortly"))?
+    };
+    let mut update = row.into_active_model();
+    update.provider_id = Set(Some(hosted.id));
+    update.checkout_url = Set(Some(hosted.url));
+    update.status = Set("pending".into());
+    update.updated_at = Set(crate::when::now());
+    Ok(Json(public_checkout(&update.update(&state.db).await?)))
+}
+
 pub async fn cancel_family(state: &AppState, family_id: Uuid) -> ApiResult<()> {
     let rows = checkout::Entity::find()
         .filter(checkout::Column::FamilyId.eq(family_id))
@@ -365,13 +471,19 @@ pub async fn cancel(guardian: Guardian, State(state): State<AppState>) -> ApiRes
     mine(guardian, State(state)).await
 }
 pub async fn refresh(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
-    let rows = checkout::Entity::find()
-        .filter(checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(checkout::Column::Kind.eq("plan"))
-        .order_by_desc(checkout::Column::CreatedAt)
-        .limit(2)
-        .all(&state.db)
-        .await?;
+    let mut rows = Vec::new();
+    // The newest of each, so a month paid once does not hide the subscription.
+    for kind in ["plan", "month"] {
+        rows.extend(
+            checkout::Entity::find()
+                .filter(checkout::Column::FamilyId.eq(guardian.family_id))
+                .filter(checkout::Column::Kind.eq(kind))
+                .order_by_desc(checkout::Column::CreatedAt)
+                .limit(2)
+                .all(&state.db)
+                .await?,
+        );
+    }
     for row in rows {
         if row.checked_at.is_none_or(|t| t < crate::when::now() - Duration::seconds(30)) {
             state.db.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres,
@@ -449,7 +561,8 @@ pub async fn webhook(
     Ok(StatusCode::OK)
 }
 
-/// A valid receipt gives one calendar month. Replaying it gives no more time.
+/// A valid receipt of a plan or a month paid once gives one calendar month.
+/// Replaying it gives no more time.
 pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payment) -> ApiResult<()> {
     let (settings, _) = configured(state)?;
     if value.collector_id != settings.collector_id
@@ -492,11 +605,10 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
     if old.as_ref().is_some_and(|p| p.status == "approved") && !approved && !revoked {
         return Ok(());
     }
-    let access_id = old
-        .as_ref()
-        .and_then(|p| p.access_id)
-        .or_else(|| (approved && row.kind == "plan").then(Uuid::new_v4));
-    if row.kind == "plan"
+    let monthly = matches!(row.kind.as_str(), "plan" | "month");
+    let access_id =
+        old.as_ref().and_then(|p| p.access_id).or_else(|| (approved && monthly).then(Uuid::new_v4));
+    if monthly
         && let (Some(id), Some(family_id), Some(approved_at)) = (access_id, row.family_id, approved_at)
         && subscription::Entity::find_by_id(id).one(&txn).await?.is_none()
     {
@@ -520,7 +632,8 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
             starts_at: Set(start),
             ends_at: Set(end),
             payment_token: Set(None),
-            provider_subscription: Set(row.provider_id.clone()),
+            // A month paid once has a preference, not a subscription.
+            provider_subscription: Set(if row.kind == "plan" { row.provider_id.clone() } else { None }),
             cancelled_at: Set(None),
             granted_by: Set(None),
             note: Set(None),
@@ -555,8 +668,9 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
     } else {
         model.insert(&txn).await?;
     }
-    if row.kind == "device" {
-        // One successful payment wins over a later rejected retry.
+    if row.kind != "plan" {
+        // A preference's status is its payments': one successful payment
+        // wins over a later rejected retry.
         let has_approved = payment::Entity::find()
             .filter(payment::Column::CheckoutId.eq(row.id))
             .filter(payment::Column::Status.eq("approved"))
@@ -732,7 +846,21 @@ pub async fn send_receipt(state: &AppState, id: &str) -> ApiResult<()> {
             order.id
         )
     };
-    let body = if order.kind == "device" && row.status == "approved" {
+    // A month paid once has no renewal to cancel; saying so is the receipt's point.
+    let body = if order.kind == "month" {
+        format!(
+            "{state_text}.\n\n{}: S/ {:.2}.\n{}: {}.\n\n{}",
+            if en { "Amount" } else { "Importe" },
+            row.amount_cents as f64 / 100.0,
+            if en { "Reference" } else { "Referencia" },
+            order.id,
+            if en {
+                "One month of Aule tutoring, paid once: it does not renew and nothing more will be charged. To keep going, you can pay another month or subscribe from your Aule account, where you can also review your payments."
+            } else {
+                "Un mes de tutoría de Aule, pagado una sola vez: no se renueva y no se te cobrará nada más. Para continuar, puedes pagar otro mes o suscribirte desde tu cuenta de Aule, donde también puedes revisar tus pagos."
+            }
+        )
+    } else if order.kind == "device" && row.status == "approved" {
         format!(
             "{state_text}.\n\nS/ {:.2} · {}\n\n{}\n\n{}",
             row.amount_cents as f64 / 100.0,

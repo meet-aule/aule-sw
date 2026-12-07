@@ -878,7 +878,7 @@ pub async fn erase_family(
     crate::entity::billing_checkout::Entity::update_many()
         .col_expr(crate::entity::billing_checkout::Column::Buyer, Expr::value(serde_json::json!({})))
         .filter(crate::entity::billing_checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(crate::entity::billing_checkout::Column::Kind.eq("plan"))
+        .filter(crate::entity::billing_checkout::Column::Kind.is_in(["plan", "month"]))
         .exec(&txn)
         .await?;
     // While the family's rows still say which events and codes are its own.
