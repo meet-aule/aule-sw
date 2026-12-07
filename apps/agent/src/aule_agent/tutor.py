@@ -1150,6 +1150,7 @@ class Tutor(Agent):
         student_name: str | None = None,
         homework_model: llm.LLM | None = None,
         session_number: int | None = None,
+        session_zero: bool = False,
         engine: Engine | None = None,
         reader: Reader | None = None,
         breaks: bool = False,
@@ -1172,7 +1173,8 @@ class Tutor(Agent):
         # sentence of a reply while the output gate judges it (``HeldVoice``).
         # `checker` judges answers to computations, so the model neither has to
         # work them out nor holds the answer of an exercise that is still open.
-        # `student_name` and `session_number` only choose and fill the greeting.
+        # `student_name`, `session_number` and `session_zero` only choose and
+        # fill the greeting.
         # `engine` is the session engine: what it wrote is said as written, and
         # the model speaks only when the student leaves the script. `reader`
         # reads a photo of the homework for it when it waits for one.
@@ -1219,6 +1221,11 @@ class Tutor(Agent):
             async def show_tool(raw_arguments: dict[str, object]) -> str:
                 send = show
                 exercise_options = False
+                if "icon" in raw_arguments and raw_arguments.get("kind") != "count_objects":
+                    return (
+                        "For a pictured count, use count_objects with just icon and count "
+                        "when supported. Otherwise write the exercise about the same subject."
+                    )
                 if raw_arguments.get("kind") == "code":
                     logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:
@@ -1228,6 +1235,38 @@ class Tutor(Agent):
                         return await self._board_step(turn, raw_arguments)
                     if turn.board_interrupted or turn.board_used or turn is not self._turn:
                         return "Keep the visible drawing and wait for the learner."
+                    if (
+                        self._engine is None
+                        and turn.view
+                        and turn.view.counter_icons
+                        and visuals.captioned_counter_group(raw_arguments)
+                    ):
+                        return (
+                            "Use count_objects with the matching icon for a named count, or a "
+                            "written exercise for other statements. Leave a single group of "
+                            "abstract counters untitled and unlabeled."
+                        )
+                    counting = raw_arguments.get("kind") == "count_objects"
+                    if counting:
+                        if (
+                            not turn.passed
+                            or self._engine is not None
+                            or turn.board_help != "explain"
+                        ):
+                            return "Stay with the current activity and its question."
+                        if self._checker and self._checker.exercise:
+                            return (
+                                "Stay with the open exercise. Do not ask a new counting question."
+                            )
+                        if not turn.view or not turn.view.counter_icons:
+                            return (
+                                "This screen cannot confirm object pictures. "
+                                "Use a written exercise about the same subject."
+                            )
+                        try:
+                            raw_arguments = visuals.counting_question(raw_arguments, self._language)
+                        except ValueError as error:
+                            return str(error)
                     if (
                         turn.view
                         and raw_arguments.get("kind") in ("fraction_bars", "rectangle")
@@ -1248,12 +1287,34 @@ class Tutor(Agent):
                             )
 
                     async def guarded(visual: dict) -> bool | None:
-                        if turn is not self._turn or turn.board_interrupted or turn.board_used:
+                        if turn is not self._turn or turn.board_interrupted:
+                            if counting:
+                                turn.board_reply = visuals.COUNT_WITHOUT_SCREEN[self._language]
+                            return False
+                        if turn.board_used:
                             return False
                         if turn.view:
                             # Validation and the output gate succeeded. Reserve before sending.
                             turn.board_used = True
-                            return await self._replace_board(turn, visual)
+                            before = turn.view.revision
+                            applied = await self._replace_board(turn, visual)
+                            if counting:
+                                confirmed = bool(
+                                    applied
+                                    and turn.view
+                                    and turn.view.revision != before
+                                    and turn.view.counter_icons
+                                    and turn.view.scene is None
+                                )
+                                turn.board_reply = (
+                                    visual["title"]
+                                    if confirmed
+                                    else visuals.COUNT_WITHOUT_SCREEN[self._language]
+                                )
+                                return (
+                                    confirmed and turn is self._turn and not turn.board_interrupted
+                                )
+                            return applied
                         if not turn.board_legacy:
                             return False
                         return await show(visual)
@@ -1407,6 +1468,7 @@ class Tutor(Agent):
         self._tutor_name = persona.name
         self._student_name = student_name
         self._session_number = session_number
+        self._session_zero = session_zero
         # What closes the session when the student says goodbye, and when the
         # model cannot answer any more; set by the worker, which owns the
         # session's pace and its platform.
@@ -2134,17 +2196,24 @@ class Tutor(Agent):
             await self._say(opening.lines)
             self._voice_the_lines_ahead()
             return
-        # A written greeting, said at once. The name is a family's own text, so
-        # the greeting with it is judged like anything else that is spoken, and
-        # the one without it is said if that does not pass.
+        # A written greeting, said at once. It is judged like anything else
+        # that is spoken, with a stand-in where the name is (``Gates.for_student``):
+        # the platform read the name before it was kept. The one without the
+        # name is said if that does not pass.
         named = written_greeting(
-            self._language, self._tutor_name, self._student_name, self._session_number
+            self._language,
+            self._tutor_name,
+            self._student_name,
+            self._session_number,
+            self._session_zero,
         )
         allowed = self._student_name is None or (await self._gates.spoken(named)).allowed
         text = (
             named
             if allowed
-            else written_greeting(self._language, self._tutor_name, None, self._session_number)
+            else written_greeting(
+                self._language, self._tutor_name, None, self._session_number, self._session_zero
+            )
         )
         if not allowed:
             await self._forget_the_name()

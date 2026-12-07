@@ -5,7 +5,7 @@ from aule_agent.camera import Camera
 
 
 async def test_a_fresh_frame_is_one_that_arrives_after_it_was_asked_for():
-    camera = Camera(room=None)
+    camera = Camera(room=None, cover=lambda frame: frame)
     # What the camera saw before the student pointed it at their work.
     camera._frame, camera._frame_at = "the ceiling", time.monotonic() - 1
 
@@ -18,7 +18,7 @@ async def test_a_fresh_frame_is_one_that_arrives_after_it_was_asked_for():
 
 
 async def test_a_camera_that_sends_nothing_gives_up_in_time():
-    camera = Camera(room=None)
+    camera = Camera(room=None, cover=lambda frame: frame)
     camera._frame, camera._frame_at = "the ceiling", time.monotonic()
     started = time.monotonic()
 

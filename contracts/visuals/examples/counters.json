@@ -1,8 +1,9 @@
 {
   "kind": "counters",
-  "title": "¿Qué es más probable?",
+  "title": "¿Cuántas cometas hay en total?",
+  "icon": "🪁",
   "groups": [
-    { "count": 5, "fill": "solid", "label": "negras" },
-    { "count": 1, "fill": "open", "label": "gris" }
+    { "count": 5, "fill": "solid", "label": "marcadas" },
+    { "count": 1, "fill": "open", "label": "sin marcar" }
   ]
 }

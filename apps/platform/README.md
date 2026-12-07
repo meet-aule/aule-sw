@@ -6,11 +6,21 @@ What Aule knows and decides outside the conversation: children and what their gu
 aule-platform serve     # the API
 aule-platform worker    # session reviews, retention, housekeeping
 aule-platform migrate   # only bring the database up to date
-aule-platform import-skills curriculum/math-primaria.json
+aule-platform import-skills "$AULE_CONTENT_DIR/catalogs/math-primaria.json"
+aule-platform check-content "$AULE_CONTENT_DIR"  # offline check of a content package
 aule-platform version   # which build this is (also --version); needs no settings
 ```
 
 `serve` and `worker` migrate on start, so either is enough for an empty database. [ARCHITECTURE.md](../../ARCHITECTURE.md) explains how the pieces think together.
+
+Set `AULE_CONTENT_DIR` for a native run or `AULE_CONTENT_PACKAGE` in the shell
+that runs Compose. The directory is `packages/pe-mathematics` from an approved
+revision of [aule-content](https://github.com/meet-aule/aule-content). Both
+processes load the validated Fractions bank once on startup, and the API
+imports the skill catalogs in one transaction. An invalid configured package
+stops startup before reaching the database. With the setting omitted the
+conversational tutor runs without the bank and the API can still read skills
+already stored in the database. [Server content releases](../../infra/server/README.md#content-releases)
 
 Design notes, measurements and history that are not needed to build, run, test or configure this are in [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md).
 
@@ -28,7 +38,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag; pushes through Firebase Cloud Messaging |
 | `sessions` | Starting a session (its room and the token to join it), the agent's API for one session, the review job and the job that plans the next session |
 | `engine` | A session run by the session engine (`engine/`): what the student said becomes the engine's inputs, what the engine answers becomes lines for the tutor and steps for the page |
-| `billing` | Hosted Mercado Pago subscriptions, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
+| `billing` | Hosted Mercado Pago subscriptions, months paid at once with their reminders, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
 | `complaints` | The Libro de Reclamaciones: the sheets the shop's form sends, kept under a correlative number |
 | `jobs` | The Postgres job queue and the housekeeping |
 | `mcp` | The service's numbers and the team's actions for the team's AI agents, over MCP ([below](#mcp-for-the-teams-agents)) |
@@ -228,6 +238,7 @@ family that already exists keeps the one it came with.
 | `POST /v1/families/{id}/children` | A child's profile. `grade` is `P1` to `P6` or `S1` to `S5`. A signed-in guardian may send what they consent to with it, `consents: {voice, memory, transcripts, policy_version, locale?}`, written in the same transaction as the child and recorded as `POST /v1/children/{id}/consents` records each answer: `voice` must be `true` and `memory` and `transcripts` answered, or the answer is 400 and no child is made. The operator's token gets 400 for it: the operator records answers one at a time, saying how |
 | `GET`, `PUT`, `DELETE /v1/children/{id}` | Read, replace or erase a child and everything derived from them. `tutor_name` (1 to 20 letters, default `Aule`), `tutor_persona` (`calido`, `jugueton`, `aventurero` or `tranquilo`) and `tutor_persona_note` (one line, up to 200 characters; empty removes it) say how the tutor presents itself, and keep their value when left out. `subjects` are the school subjects the family wants reinforced, from the list `GET /v1/me` returns; left out of a `PUT`, they keep their value. `relationship` is what the signed-in guardian is to the child (see [People, as FHIR R4](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#people-as-fhir-r4)); it keeps its value when left out, an empty text removes it, and `GET` returns the caller's own (`null` when not stated, or for the operator). A `PUT` with `consents` is refused (400): an answer has its own route |
 | `POST /v1/children/{id}/consents` | Grant or take back `voice`, `transcripts` or `memory` |
+| `PUT /v1/children/{id}/tutor_mascot` | `{mascot}`: the animal the child chose for the tutor as a session starts (`cuy`, `rex`, `miso`, `hop` or `bao`; anything else is 400). The child's `tutor_mascot`, `cuy` until one is chosen, is what the next session offers first. Only the picture on the family's screen changes |
 | `GET /v1/children/{id}/skills` | What the child knows now, and what the model would work on next |
 | `POST /v1/children/{id}/attempts` | Answers reported by a guardian (the operator can also import past records) |
 | `POST /v1/children/{id}/corrections` | "They already know this": override a skill |
@@ -495,7 +506,7 @@ claude mcp add --transport http aule <PLATFORM_URL>/v1/mcp --header "Authorizati
 
 | Route | What it does |
 |---|---|
-| `GET /v1/agent/session` | Marks the session as running; returns the student's profile as `instructions`, with the plan when it is already written (it is when it was [written ahead](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#the-plan-written-ahead)); in a session the engine runs, with only what the plan says about the student ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#what-the-agent-gets)), `student_name` and `session_number` (how many sessions the student had started before this one) for written lines, `student_age` (from the year of birth) and `student_grade` for the physical-safety gate, which judges for the child's age, and `tutor` (`name`, `persona`, `note`): how the tutor presents itself to this child. The same three travel in the dispatch metadata as `tutor_name`, `tutor_persona`, `tutor_persona_note`, with the agent's token as `platform_token` and the session's length, every session's, as `limit_minutes` (the agent ends the session then); the platform hands that metadata to LiveKit when it opens the room, and LiveKit gives it to the agent's job only. In a session the engine runs it also starts the engine and returns `script`: its opening lines. Optional `?homework=` (0 to 2): what the agent can do with a photo of the homework; see [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-photo-of-the-homework) |
+| `GET /v1/agent/session` | Marks the session as running; returns the student's profile as `instructions`, with the plan when it is already written (it is when it was [written ahead](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#the-plan-written-ahead)); in a session the engine runs, with only what the plan says about the student ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#what-the-agent-gets)), `student_name` and `session_number` (how many sessions the student had started before this one) for written lines, `session_zero`: whether this is the student's first session with nothing asked for, which the tutor leads (what they like and their school, then their level) instead of offering choices, with those instructions added to `instructions`, `student_age` (from the year of birth) and `student_grade` for the physical-safety gate, which judges for the child's age, and `tutor` (`name`, `persona`, `note`): how the tutor presents itself to this child. The same three travel in the dispatch metadata as `tutor_name`, `tutor_persona`, `tutor_persona_note`, with the agent's token as `platform_token` and the session's length, every session's, as `limit_minutes` (the agent ends the session then); the platform hands that metadata to LiveKit when it opens the room, and LiveKit gives it to the agent's job only. In a session the engine runs it also starts the engine and returns `script`: its opening lines. Optional `?homework=` (0 to 2): what the agent can do with a photo of the homework; see [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-photo-of-the-homework) |
 | `POST /v1/agent/session/turns` | Reports turns; returns guidance written since the last call, and `plan` (text for the tutor, or null) when the plan was finished after the tutor started. `stop` is `"warn"` after 2 turns in a row in which the student is plainly not working, `"end"` after 4: the tutor says a fixed line for each, once, and on `"end"` closes the session with `end_reason: "not_working"`. The family gets a notice when the close is asked for. `pause` is `"offer"` when a break is due: `AULE_BREAK_EVERY_MINUTES` of work have passed (default 30) or the supervisor read tiredness, no exercise is open and more than 10 minutes remain; the request's optional `breaks_taken` tells the platform a break happened, and an offer not taken in 2 minutes counts as declined. In a session the engine runs, `guidance` stays empty, `pause` stays null (the engine gives its own breaks), and `script` is present when an answer was typed on the page since the last report. A child's turn may carry `verified`: what it states that the agent verified with exact arithmetic ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#what-the-review-holds-to)) |
 | `POST /v1/agent/session/said` | Only in a session the engine runs: what the student said, and what the tutor does next. See [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#sessions-run-by-the-session-engine) |
 | `POST /v1/agent/session/homework` | Only while the engine waits for a photo of the homework: what the agent read in it. See [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-photo-of-the-homework) |
@@ -548,23 +559,50 @@ The tests in `tests/api.rs` run the API against a real Postgres with pgvector, e
 ### Changing the schema
 
 The code reads and writes the database through SeaORM entities in `src/entity/`.
-To add a table or a column, change its entity, then write the migration from it:
+During the closed beta the schema grows from them: to add a table, a column, an
+index, a unique key or a foreign key, change the entity (a new one is also
+registered in `entity::schema()`). No file is added to `migrations/`: the SQL
+migrations are frozen at 0039 (`LAST_MIGRATION` in `src/lib.rs`), and
+`tests/schema.rs` fails on a later one.
 
-```bash
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres cargo run --example migration -- add_something
-```
+At every start (`serve`, `worker` and `migrate`), `migrate` runs the SQL
+migrations the database has not run and then `sync_entities`, under the same
+lock: SeaORM's schema sync (2.0.4, `SchemaBuilder::sync`) compares the
+registered entities with the database and, in one transaction,
 
-It runs the migrations in a throwaway database, lets SeaORM add what the
-entities have and the migrations do not, and writes those statements as the
-next file in `migrations/`. `tests/schema.rs` fails while an entity has
-something no migration creates, and prints the statements.
+- creates a missing table, with its keys and foreign keys, and a missing enum type;
+- adds a missing column, foreign key, unique key or index;
+- leaves alone a column that exists, even when its type, nullability or default
+  differ from the entity (SeaORM logs a warning), and every table, column,
+  check, function or index that no entity names.
 
-Read the file before committing it. It only adds tables, columns, unique keys
-and foreign keys; a changed type, a rename, a removal or a check constraint is
-written by hand, and a required column on a table that has rows needs a default.
-When an entity leaves out a unique key the table has, the sync would drop it:
-the command then writes nothing and the test fails, both naming it, and the fix
-is `#[sea_orm(unique)]` on the entity.
+It can also take something away: it renames a column whose entity says
+`renamed_from`, and drops a unique key the table has when the entity does not
+declare one on the same columns. `sync_entities` reads every statement before
+committing; if one does more than create or add, it rolls all of them back and
+the platform does not start (`the entities would take something from the
+database`, with the statement). The fix is in the entity, usually
+`#[sea_orm(unique)]` or `unique_key`; the database is left as it was.
+`tests/schema.rs` checks this on the migrated database, and the other tests'
+databases are built by the same `migrate`.
+
+A column added to a table that has rows must be nullable or have a
+`default_value`; otherwise adding it fails, nothing is committed and the
+platform does not start. What an entity cannot say (a check, a partial or
+expression index, a function, a backfill) and anything that removes or changes
+(dropping or renaming a column or a table, changing a type, removing a unique
+key) is done by hand on the server: take a backup first (`/etc/aule/aule-backup.sh`
+as `aule-admin`; it also runs every six hours, `infra/server/README.md`), stop
+the platform and the worker, run the statements in one transaction with
+`sudo -u aule-admin /etc/aule/aule-compose.sh exec -T postgres psql -v ON_ERROR_STOP=1 -U aule -d aule`,
+then start the image whose entities match. Put the statements in the pull
+request that needs them: an empty database (the tests, a new server) gets only
+what the migrations and the entities make.
+
+An image from before an entity change still starts on a database that has it:
+sync never removes a column or a table. The exception is a unique key: an older
+image whose entity lacks it refuses to start until that key is dropped by hand.
+
 Migration 0026 creates `family_access_days`, one local date and two counts.
 The staff daily metrics expose them as `email_access.issued` (the mail service
 accepted a family code) and `redeemed` (the code opened a session). Both count
@@ -671,8 +709,8 @@ devices) and `delete from _sqlx_migrations where version = 22`; for 0021,
 `alter table families drop column source` (the links families came from are
 lost) and `delete from _sqlx_migrations where version = 21`.
 
-The server only runs the files in `migrations/` (never a schema sync), and a
-file already applied is never edited.
+A file in `migrations/` that a database has run is never edited: sqlx refuses
+a changed checksum.
 
 `migrations/0017_baseline.sql` is the whole schema as 0001 to 0016 left it;
 those files are gone. At start, `migrate` (in `src/lib.rs`) marks a database

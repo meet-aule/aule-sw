@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { type FSWatcher, watch } from "node:fs";
 import { readFile } from "node:fs/promises";
 
-export type AssetSource = { file: string | URL; type: string };
+export type AssetSource = ({ file: string | URL } | { body: Buffer }) & { type: string };
 export type Asset = { body: Buffer; type: string; hash: string };
 
 // The files whose references are rewritten: the page's own text, never a
@@ -59,7 +59,8 @@ export async function loadAssets(
   await Promise.all(
     Object.entries(sources).map(async ([path, source]) => {
       try {
-        raw.set(path, { body: await readFile(source.file), type: source.type });
+        const body = "body" in source ? source.body : await readFile(source.file);
+        raw.set(path, { body, type: source.type });
       } catch {
         // Missing on disk: answered as not found.
       }

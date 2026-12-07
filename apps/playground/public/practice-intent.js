@@ -4,13 +4,13 @@ import { teachingResource } from "./teaching-resources.js";
 const KEY = "aule.practice";
 
 /** A sheet selected in this tab is offered to the first student the family chooses. */
-export function linkedPractice(page) {
+export function linkedPractice(page, resources) {
   const address = new URL(page.location.href);
   const linked = address.searchParams.getAll("practice");
   let id = linked.length === 1 ? linked[0] : null;
   try {
     if (!linked.length) id = page.sessionStorage.getItem(KEY);
-    if (teachingResource(id, "es")) page.sessionStorage.setItem(KEY, id);
+    if (teachingResource(resources, id, "es")) page.sessionStorage.setItem(KEY, id);
     else page.sessionStorage.removeItem(KEY);
   } catch {
     // A blocked store still allows a sheet to be used in this visit.
@@ -20,7 +20,7 @@ export function linkedPractice(page) {
     page.history.replaceState(page.history.state, "", address);
   }
   return (language) => {
-    const sheet = teachingResource(id, language);
+    const sheet = teachingResource(resources, id, language);
     id = null;
     try {
       page.sessionStorage.removeItem(KEY);
@@ -32,8 +32,8 @@ export function linkedPractice(page) {
 }
 
 /** Only the authored question may select guided practice in place of the generic fractions bank. */
-export function matchesPractice(id, language, objective) {
+export function matchesPractice(resources, id, language, objective) {
   if (objective?.kind !== "explore" || objective.subject !== "matematica" || objective.due !== null) return false;
-  const sheet = teachingResource(id, language);
+  const sheet = teachingResource(resources, id, language);
   return sheet !== null && objective.topic === sheet.practiceTopic;
 }

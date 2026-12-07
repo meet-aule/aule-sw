@@ -37,7 +37,14 @@ in order, are:
 2. Screen rules only with `show`; break rules only with managed breaks; checking
    rules only with `pose_exercise` and `check_answer`.
 3. Student context and the initial or late supervisor plan. In free conversation, a learner's
-   explicit choice of schoolwork takes precedence over an earlier exercise or plan.
+   explicit choice of schoolwork takes precedence over an earlier exercise or plan. In a
+   session zero (a child's first session, asked for nothing) the platform adds after them how
+   the tutor leads it ([supervisor::SESSION_ZERO](../platform/src/supervisor.rs)): what they
+   like and their school first, then their level, with no activities to choose from.
+   Under each planned skill, when the content package has one, comes what MINEDU's teacher
+   guides say of its likely doubts and how to explain them (`supervisor::EXPLANATION_LABEL`),
+   quoted in Spanish as guidance to teach with, not to read out (AUL-15). It is per-session
+   text, so it travels with the plan and leaves blocks 1–2 unchanged.
 4. Tutor name and family tone preferences, quoted as data; preset tone in English.
 5. The latest supervisor guidance, replacing the previous guidance.
 6. Current [session engine rules](../../engine/crates/aule-core/src/conversacion.rs),
@@ -54,6 +61,9 @@ in order, are:
    drawing, tutor mark and selected part. Diagram notes include validated
    geometry and tutor-authored labels previously moderated and confirmed in this room.
    A drawing step may group related objects before the next learner question.
+   In free practice, `show(kind=count_objects)` takes one icon and quantity.
+   After a capable screen confirms the picture, its localized title is also
+   the question that goes through the speech gate.
    Tapping a part makes no model request. Generic
    questions about the selected part get a short, gated explanation derived
    directly from the drawing. In unrestricted practice, fraction drawings include their exact

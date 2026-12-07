@@ -18,6 +18,18 @@ after any new commit a rebuilt service restarts even when its own code did not c
 Name only the services that changed. Restarting `agent` ends the sessions in progress,
 so name it, or no service (which rebuilds them all), only when no session is open.
 
+### Content releases
+
+Install the approved `packages/pe-mathematics` directory from a specific
+`aule-content` commit in an immutable directory named for that commit under
+`/opt/aule-content/`. Run the target build's `aule-platform check-content`
+against the package. Point `/opt/aule-content/current` to the approved directory
+and start `platform worker playground` once the open session count is zero.
+The installed wrapper resolves the link and Compose mounts that revision
+read-only. The platform logs the content version on startup.
+To revert the bank, point the link back to the previous revision and start the
+same services again. Skill imports upsert existing IDs and keep their history.
+
 The alerts are in `infra/watch`.
 
 ## Daily operations handoff
@@ -449,8 +461,8 @@ A hard host failure may require removing the container labeled `aule.restore-che
 
 The optional `AULE_BACKUP_ROOT`, `AULE_RESTORE_STATE`, and `AULE_POSTGRES_CONTAINER`
 environment overrides isolate synthetic CI fixtures; production uses the defaults.
-This weekly test does not run the platform's migrations or read the home server's
-copy; `backup-tests.sh` does, by hand (RESTORE.md).
+This weekly test does not run the platform's migrations (nor the schema sync from
+its entities) or read the home server's copy; `backup-tests.sh` does, by hand (RESTORE.md).
 
 Test without real backups or credentials:
 

@@ -1,0 +1,78 @@
+{
+  "about": "Synthetic pages of homework, drawn by apps/playground/evals/board/homework-photos.mjs; no child wrote or photographed any of them. The course is a stand-in for the bank's: pass --course with the platform's homework course (engine::homework_course) to read the pages against the bank's own words. `target` is the index of the exercise a box should find, or null when the page has none or several of the course.",
+  "course": {
+    "topic": "Fracciones",
+    "levels": [
+      {"level": 1, "about": "Reconocer la fracción pintada de una figura"},
+      {"level": 2, "about": "Fracciones equivalentes"},
+      {"level": 3, "about": "Comparar fracciones"},
+      {"level": 4, "about": "Sumar y restar fracciones de igual denominador"},
+      {"level": 5, "about": "Sumar y restar fracciones de distinto denominador"}
+    ]
+  },
+  "cases": [
+    {
+      "id": "level-1-clear",
+      "shows": "course_homework",
+      "level": 1,
+      "look": "clear",
+      "title": "Tarea de matemática",
+      "exercises": ["1. Un pastel tiene 8 partes y se pintaron 3. ¿Qué fracción está pintada?", "2. Pinta 2/4 del rectángulo."],
+      "target": null
+    },
+    {
+      "id": "level-4-tilted",
+      "shows": "course_homework",
+      "level": 4,
+      "look": "tilted",
+      "title": "Tarea · jueves",
+      "exercises": ["1. 2/7 + 3/7 =", "2. 5/9 − 1/9 =", "3. Ana comió 1/6 de la pizza y Luis 4/6. ¿Cuánto comieron juntos?"],
+      "target": null
+    },
+    {
+      "id": "level-5-among-other-subjects",
+      "shows": "course_homework",
+      "level": 5,
+      "look": "clear",
+      "title": "Tareas para mañana",
+      "exercises": ["Comunicación: subraya los sustantivos de la oración «El perro corre en el parque».", "Matemática: 1/2 + 1/3 =", "Ciencia: escribe tres partes de una planta."],
+      "target": 1
+    },
+    {
+      "id": "level-3-dim",
+      "shows": "course_homework",
+      "level": 3,
+      "look": "dim",
+      "title": "Matemática",
+      "exercises": ["Escribe > o < : 3/5 __ 2/5", "Escribe > o < : 1/4 __ 1/3"],
+      "target": null
+    },
+    {
+      "id": "other-subject",
+      "shows": "other_homework",
+      "level": 0,
+      "look": "clear",
+      "title": "Comunicación",
+      "exercises": ["1. Escribe un cuento corto sobre tu mascota.", "2. Encierra los verbos: Juan salta, María canta."],
+      "target": null
+    },
+    {
+      "id": "no-homework",
+      "shows": "no_homework",
+      "level": 0,
+      "look": "clear",
+      "title": "Menú de la semana",
+      "exercises": ["Lunes: arroz con pollo", "Martes: lentejas", "Miércoles: tallarines verdes"],
+      "target": null
+    },
+    {
+      "id": "unreadable-blur",
+      "shows": "unreadable",
+      "level": 0,
+      "look": "blurred",
+      "title": "Tarea de matemática",
+      "exercises": ["1. 3/8 + 2/8 =", "2. 7/10 − 3/10 ="],
+      "target": null
+    }
+  ]
+}

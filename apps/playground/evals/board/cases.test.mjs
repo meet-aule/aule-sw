@@ -47,3 +47,10 @@ test('MGSM scores a hint and the requested final verdict separately', async () =
   assert.ok(!mgsmScore({verdict:true}, {answer:'Incorrecto.'}).acceptedReference);
   assert.ok(mgsmScore({verdict:true}, {answer:'¡Correcto!'}).acceptedReference);
 });
+
+test('the board judge gets the picture, the visible lines and the tutor line, and nothing else', async () => {
+  const {boardImageCases, boardJudgeInput} = await import('./board-image.mjs');
+  const input = boardJudgeInput(Buffer.from('png'), [{text:'5 dinosaurios', x:1, y:2}], 'Cuenta las bolas.');
+  assert.deepEqual(input, {board:'cG5n', board_text:['5 dinosaurios'], tutor_line:'Cuenta las bolas.'});
+  assert.equal(new Set(boardImageCases.map(c => c.id)).size, boardImageCases.length);
+});

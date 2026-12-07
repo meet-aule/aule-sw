@@ -35,11 +35,17 @@ test("a shared activity opens without signing in and includes the editable mater
   const code = versionOf(html, "resources.js");
   assert.ok(code);
   const module = await fetch(base + "/resources.js?v=" + code);
-  const catalog = versionOf(await module.text(), "teaching-resources.js");
+  const moduleSource = await module.text();
+  const catalog = versionOf(moduleSource, "teaching-resources.js");
   assert.ok(catalog);
   const content = await fetch(base + "/teaching-resources.js?v=" + catalog);
   assert.equal(content.headers.get("cache-control"), YEAR);
   assert.match(await content.text(), /SPDX-License-Identifier: Apache-2.0/);
+  const dataHash = versionOf(moduleSource, "teaching-content.js");
+  assert.ok(dataHash);
+  const data = await fetch(base + "/teaching-content.js?v=" + dataHash);
+  assert.equal(data.headers.get("cache-control"), YEAR);
+  assert.match(await data.text(), /"id":"add-fractions"/);
   const licence = await fetch(base + "/license.txt");
   assert.equal(await licence.text(), await readFile(new URL("../../../LICENSE", import.meta.url), "utf8"));
 });

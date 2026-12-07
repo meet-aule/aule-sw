@@ -6,9 +6,11 @@ import { after, before, beforeEach, test } from "node:test";
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
 import { objectiveFrom, profileFrom } from "../src/students.ts";
+import { readTeachingContent } from "../src/teaching-content.ts";
 import { COMPLETE } from "./fixtures.ts";
 import { teachingResource } from "../public/teaching-resources.js";
 
+const teachingContent = readTeachingContent(COMPLETE.AULE_CONTENT_DIR);
 const TOKEN = "cd".repeat(32);
 const LIAM = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const SOFIA = "02a1f5f4-ede7-7028-a524-9d8e2f36b92c";
@@ -37,6 +39,7 @@ const liam = () => ({
   tutor_name: "Aule",
   tutor_persona: "aventurero",
   tutor_persona_note: "Ve despacio.",
+  tutor_mascot: "rex",
   ...(keepsSubjects ? { subjects: ["matematica", "latin"] } : {}),
 });
 const platform = createServer(async (request, response) => {
@@ -73,6 +76,7 @@ const platform = createServer(async (request, response) => {
     return answer(200, { child: liam(), consent: { voice: true, memory: true, transcripts: false }, relationship: "GRMTH" });
   }
   if (path === `/v1/children/${LIAM}` && method === "PUT") return answer(200, liam());
+  if (path === `/v1/children/${LIAM}/tutor_mascot` && method === "PUT") return answer(200, { ...liam(), tutor_mascot: body.mascot });
   if (path === "/v1/families/fam-1/children") return answer(201, { id: NEW, nickname: body.nickname });
   if (path.endsWith("/consents")) return answer(201, {});
   if (path === `/v1/children/${LIAM}/skills`) {
@@ -261,6 +265,8 @@ test("the account lists each student as the family set them up, and the subjects
       remembers: true,
       keepsTranscripts: false,
       relationship: "GRMTH",
+      // The tutor's mascot of the latest session, offered first on A05.
+      mascot: "rex",
     },
     // A student that cannot be read is still there to choose.
     { id: SOFIA, name: "Sofía" },
@@ -355,6 +361,21 @@ test("a student made in the onboarding carries its answers, and the consents fol
       { purpose, granted: purpose !== "transcripts", policy_version: "playground-2026-11-v8" },
     ]),
   );
+});
+
+test("the mascot a student chooses on A05 is kept for their next session, and only one the page draws", async () => {
+  assert.equal((await post("student/mascot", { student_id: LIAM, mascot: "hop" }, null)).status, 401);
+  seen.length = 0;
+  for (const mascot of ["dragon", "", "Rex", 3, undefined]) {
+    assert.equal((await post("student/mascot", { student_id: LIAM, mascot })).status, 400, String(mascot));
+  }
+  assert.deepEqual(seen, [], "nothing that is not a mascot reaches the platform");
+
+  const response = await post("student/mascot", { student_id: LIAM, mascot: "hop" });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { mascot: "hop" });
+  assert.deepEqual(seen, [{ method: "PUT", path: `/v1/children/${LIAM}/tutor_mascot`, auth: `Bearer ${TOKEN}`, body: { mascot: "hop" } }]);
 });
 
 test("saving keeps what the page does not show and records only the consent that changed", async () => {
@@ -484,6 +505,7 @@ test("a student who is not the family's, or is nobody's, is a plain 404 on every
     ["student/memories", {}],
     ["student/sessions", {}],
     ["student/save", PROFILE],
+    ["student/mascot", { mascot: "rex" }],
     ["student/forget", { memory_id: MEMORY }],
     ["student/remove", {}],
   ];
@@ -579,8 +601,8 @@ test("a page set to the engine asks for it on an ordinary family session", async
 });
 
 test("the BFF uses the child's selected guided activity only for the authorized, unedited question", async () => {
-  const spanish = teachingResource("add-fractions", "es")!.practiceTopic;
-  const english = teachingResource("add-fractions", "en")!.practiceTopic;
+  const spanish = teachingResource(teachingContent, "add-fractions", "es")!.practiceTopic;
+  const english = teachingResource(teachingContent, "add-fractions", "en")!.practiceTopic;
   const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
   const server = createPlayground(readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin", PLAYGROUND_ENGINE: "1" }));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

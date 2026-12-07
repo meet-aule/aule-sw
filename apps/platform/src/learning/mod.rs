@@ -2,6 +2,7 @@
 //! function of the child's history; this module stores that history, keeps
 //! the difficulty of questions calibrated, and picks what to work on next.
 
+pub mod explanations;
 pub mod skill_model;
 pub use skill_model::replay;
 
@@ -313,15 +314,17 @@ pub async fn catalog(db: &DatabaseConnection) -> ApiResult<Vec<Skill>> {
     Ok(skill::Entity::find().order_by_asc(skill::Column::Id).into_partial_model().all(db).await?)
 }
 
-pub async fn upsert_skills(db: &DatabaseConnection, skills: &[Skill]) -> ApiResult<usize> {
+pub fn validate_skill_ids(skills: &[Skill]) -> Result<(), String> {
     for skill in skills {
         if !is_slug(&skill.id) || skill.prerequisites.iter().any(|id| !is_slug(id)) {
-            return Err(ApiError::bad_request(format!(
-                "skill id {:?} or one of its prerequisites is not valid",
-                skill.id
-            )));
+            return Err(format!("skill id {:?} or one of its prerequisites is not valid", skill.id));
         }
     }
+    Ok(())
+}
+
+pub async fn upsert_skills(db: &DatabaseConnection, skills: &[Skill]) -> ApiResult<usize> {
+    validate_skill_ids(skills).map_err(ApiError::BadRequest)?;
     let txn = db.begin().await?;
     for one in skills {
         skill::Entity::insert(skill::ActiveModel {

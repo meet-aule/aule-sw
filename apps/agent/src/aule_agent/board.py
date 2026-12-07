@@ -200,6 +200,7 @@ class View:
     confirmed_labels: tuple[tuple[str, str], ...] = ()
     perimeter: bool = False
     exercise_options: bool = False
+    counter_icons: bool = False
 
     @classmethod
     def acknowledged(cls, result: dict, *, labels: tuple[tuple[str, str], ...] = ()) -> View | None:
@@ -208,6 +209,7 @@ class View:
             diagrams=result.get("diagrams") is True,
             perimeter=result.get("perimeter") is True,
             exercise_options=result.get("exerciseOptions") is True,
+            counter_icons=result.get("counterIcons") is True,
             labels=labels,
         )
 
@@ -219,6 +221,7 @@ class View:
         diagrams: bool = False,
         perimeter: bool = False,
         exercise_options: bool = False,
+        counter_icons: bool = False,
         labels: tuple[tuple[str, str], ...] = (),
     ) -> View | None:
         if not isinstance(raw, dict) or not validator("view").is_valid(raw):
@@ -245,7 +248,16 @@ class View:
                 return None
         if point and not has_part(scene, point):
             return None
-        return cls(raw["revision"], scene, point, diagrams, labels, perimeter, exercise_options)
+        return cls(
+            raw["revision"],
+            scene,
+            point,
+            diagrams,
+            labels,
+            perimeter,
+            exercise_options,
+            counter_icons,
+        )
 
     @property
     def note(self) -> str:

@@ -1,0 +1,193 @@
+{
+  "formato": 1,
+  "descripcion": "Fixture for the platform tests: a few entries of aule-content packages/pe-mathematics/sources/minedu-primaria.json (2500b84be6), plus fractions.add, the skill the tests' supervisor plans.",
+  "revisado": "2026-12-07",
+  "criterio": "Una habilidad coincide si el libro de su grado la trabaja en alguna ficha. Se movió de grado solo cuando el libro del grado y el programa curricular coinciden contra el catálogo, o cuando el programa no la nombra y los libros son claros. Las páginas son las impresas. Ninguna explicación ha sido revisada por un docente.",
+  "estados": {
+    "coincide": "El libro del grado la trabaja.",
+    "movida": "Cambió de grado en esta revisión; grado_anterior dice dónde estaba.",
+    "ajustada": "Mismo grado; se ajustó la descripción al nivel del libro.",
+    "duda": "El libro y el catálogo o el programa no coinciden, o el libro solo la trabaja en parte.",
+    "sin-ficha": "Ninguna ficha del grado la trabaja; el grado sigue al programa."
+  },
+  "fuentes": {
+    "cuadernillo1": {
+      "titulo": "Cuadernillo de Matemática 1. Primer grado de Primaria",
+      "anio": 2024,
+      "edicion": "2.ª edición (2023), 1.ª reimpresión de julio de 2024, dotación 2025",
+      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/11289",
+      "tipo": "estudiante",
+      "grados": [
+        "P1"
+      ]
+    },
+    "cuaderno1": {
+      "titulo": "Cuaderno de trabajo Matemática 1: primer grado",
+      "anio": 2021,
+      "edicion": "Reedición de 2021 (1.ª edición 2015)",
+      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/7861",
+      "tipo": "estudiante",
+      "grados": [
+        "P1"
+      ]
+    },
+    "evid-cantidad3": {
+      "titulo": "Evaluación diagnóstica, análisis de evidencias: orientaciones para docentes. Competencia: resuelve problemas de cantidad. III Ciclo, 1.er y 2.° grado",
+      "anio": 2023,
+      "edicion": "2023",
+      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/9218",
+      "tipo": "docente",
+      "grados": [
+        "P1",
+        "P2"
+      ]
+    },
+    "rutas3": {
+      "titulo": "Rutas del aprendizaje: ¿Qué y cómo aprenden nuestros estudiantes? III Ciclo, Área Curricular Matemática, 1.° y 2.° grados de Educación Primaria",
+      "anio": 2015,
+      "edicion": "Versión 2015",
+      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/7775",
+      "tipo": "docente",
+      "grados": [
+        "P1",
+        "P2"
+      ]
+    },
+    "rutas4": {
+      "titulo": "Rutas del aprendizaje versión 2015: ¿Qué y cómo aprenden nuestros niños? IV Ciclo, Área Curricular Matemática, 3.° y 4.° grados de Educación Primaria",
+      "anio": 2015,
+      "edicion": "Versión 2015",
+      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/5185",
+      "tipo": "docente",
+      "grados": [
+        "P3",
+        "P4"
+      ]
+    },
+    "texto4": {
+      "titulo": "Texto de Matemática 4. Cuarto grado de Primaria",
+      "anio": 2024,
+      "edicion": "Agosto de 2024",
+      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/11335",
+      "tipo": "estudiante",
+      "grados": [
+        "P4"
+      ]
+    }
+  },
+  "explicaciones": {
+    "conteo": {
+      "titulo": "Contar",
+      "texto": "Es común que el niño se salte un objeto o lo cuente dos veces, que recite los números sin contar de verdad o que no sepa que el último número dicho es cuántos hay. Pídele que toque o mueva cada objeto al contarlo y luego pregúntale: «entonces, ¿cuántos hay?». Practiquen contar desde otro número («guarda el 7 en tu cabeza y sigue»), hacia atrás y de 2 en 2, de 5 en 5 o de 10 en 10.",
+      "duda_explicita": true,
+      "fuentes": [
+        {
+          "fuente": "rutas3",
+          "paginas": "92"
+        },
+        {
+          "fuente": "evid-cantidad3",
+          "paginas": "8-9"
+        }
+      ]
+    },
+    "fracciones-igual-denominador": {
+      "titulo": "Sumar y restar fracciones de igual denominador",
+      "texto": "El niño puede sumar también los denominadores. Con tiras de fracciones, que cuente partes del mismo tamaño: dos octavos más tres octavos son cinco octavos, porque los pedazos siguen siendo octavos. Pregúntale de qué tamaño es cada pedazo y cuántos pedazos tiene ahora. Las guías piden apoyarse en material antes de aplicar una regla.",
+      "duda_explicita": false,
+      "fuentes": [
+        {
+          "fuente": "rutas4",
+          "paginas": "105"
+        },
+        {
+          "fuente": "texto4",
+          "paginas": "104-111"
+        }
+      ]
+    }
+  },
+  "habilidades": [
+    {
+      "id": "numeros.contar-hasta-10",
+      "grado": "P1",
+      "estado": "coincide",
+      "minedu": [
+        {
+          "fuente": "cuadernillo1",
+          "ficha": 16,
+          "titulo": "Contamos 9 y 10",
+          "paginas": "35-36"
+        },
+        {
+          "fuente": "cuaderno1",
+          "ficha": 15,
+          "titulo": "Contamos hasta 10",
+          "paginas": "41-42"
+        }
+      ],
+      "nota": "Conteo uno a uno hasta 10 en las fichas 1 a 18 del cuadernillo.",
+      "explicacion": "conteo"
+    },
+    {
+      "id": "numeros.contar-hasta-20",
+      "grado": "P1",
+      "estado": "coincide",
+      "minedu": [
+        {
+          "fuente": "cuadernillo1",
+          "ficha": 35,
+          "titulo": "Contamos hasta 20",
+          "paginas": "79-80"
+        },
+        {
+          "fuente": "cuaderno1",
+          "ficha": 32,
+          "titulo": "Conocemos los números hasta el 20",
+          "paginas": "75-76"
+        }
+      ],
+      "explicacion": "conteo"
+    },
+    {
+      "id": "fracciones.sumar-igual-denominador",
+      "grado": "P4",
+      "estado": "coincide",
+      "minedu": [
+        {
+          "fuente": "texto4",
+          "ficha": 40,
+          "titulo": "Juntamos las partes de un todo",
+          "paginas": "104-107"
+        },
+        {
+          "fuente": "texto4",
+          "ficha": 43,
+          "titulo": "Agregamos o quitamos para resolver",
+          "paginas": "114-115"
+        }
+      ],
+      "explicacion": "fracciones-igual-denominador"
+    },
+    {
+      "id": "fractions.add",
+      "grado": "P4",
+      "estado": "coincide",
+      "minedu": [
+        {
+          "fuente": "texto4",
+          "ficha": 40,
+          "titulo": "Juntamos las partes de un todo",
+          "paginas": "104-107"
+        },
+        {
+          "fuente": "texto4",
+          "ficha": 43,
+          "titulo": "Agregamos o quitamos para resolver",
+          "paginas": "114-115"
+        }
+      ],
+      "explicacion": "fracciones-igual-denominador"
+    }
+  ]
+}
