@@ -199,6 +199,7 @@ test("a choice dresses the session's faces at once and hops the face once; the s
   assert.deepEqual(page.checked(), ["rex"]);
 });
 
+// Regression: #490, a start with the default cuy left children.tutor_mascot NULL.
 test("a student who never chose starts with the cuy, and the platform keeps the cuy (AUL-11: children.tutor_mascot was left NULL)", () => {
   // The platform answers a child with no tutor_mascot with the cuy, as the playground's server reads it too:
   // the page cannot tell «never chose» from «chose the cuy», so the session's start always keeps it.
@@ -218,6 +219,7 @@ test("a student who never chose starts with the cuy, and the platform keeps the 
   assert.deepEqual(tapped.sent(), [["api/student/mascot", "POST", { student_id: "s1", mascot: "cuy" }]]);
 });
 
+// Regression: #490, every start path keeps the mascot.
 test("every session starts on A05, where the mascot is chosen and kept: no other path asks the platform for a session", () => {
   // The two requests that open a room: a new session and carrying one on.
   const creates = [...app.matchAll(/fetch\("api\/session", \{/g)];

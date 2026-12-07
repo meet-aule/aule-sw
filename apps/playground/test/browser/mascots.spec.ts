@@ -149,7 +149,7 @@ test("where faces cannot be drawn, the names alone choose the mascot", async ({ 
   expect(seen.errors).toEqual([]);
 });
 
-// AUL-11: the picker shows before every session, and every way a session starts keeps the mascot it starts
+// Regression: #490. AUL-11: the picker shows before every session, and every way a session starts keeps the mascot it starts
 // with, the cuy a child never changed included (the platform sends the cuy for a child who never chose, so
 // a start with it that sent nothing left children.tutor_mascot NULL).
 const WAYS: [string, Way, string][] = [

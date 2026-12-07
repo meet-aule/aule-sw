@@ -48,6 +48,7 @@ async fn the_entities_only_add_to_what_the_migrations_made(pool: PgPool) {
     );
 }
 
+// Regression: #490, 79 columns warned at every start.
 /// SeaORM's sync warns at every start about each column whose type in the
 /// database is not the one its entity declares, and changes nothing. The
 /// migrations made the strings `text` (and the lists `text[]`), so the
