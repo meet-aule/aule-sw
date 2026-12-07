@@ -550,23 +550,50 @@ The tests in `tests/api.rs` run the API against a real Postgres with pgvector, e
 ### Changing the schema
 
 The code reads and writes the database through SeaORM entities in `src/entity/`.
-To add a table or a column, change its entity, then write the migration from it:
+During the closed beta the schema grows from them: to add a table, a column, an
+index, a unique key or a foreign key, change the entity (a new one is also
+registered in `entity::schema()`). No file is added to `migrations/`: the SQL
+migrations are frozen at 0039 (`LAST_MIGRATION` in `src/lib.rs`), and
+`tests/schema.rs` fails on a later one.
 
-```bash
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres cargo run --example migration -- add_something
-```
+At every start (`serve`, `worker` and `migrate`), `migrate` runs the SQL
+migrations the database has not run and then `sync_entities`, under the same
+lock: SeaORM's schema sync (2.0.4, `SchemaBuilder::sync`) compares the
+registered entities with the database and, in one transaction,
 
-It runs the migrations in a throwaway database, lets SeaORM add what the
-entities have and the migrations do not, and writes those statements as the
-next file in `migrations/`. `tests/schema.rs` fails while an entity has
-something no migration creates, and prints the statements.
+- creates a missing table, with its keys and foreign keys, and a missing enum type;
+- adds a missing column, foreign key, unique key or index;
+- leaves alone a column that exists, even when its type, nullability or default
+  differ from the entity (SeaORM logs a warning), and every table, column,
+  check, function or index that no entity names.
 
-Read the file before committing it. It only adds tables, columns, unique keys
-and foreign keys; a changed type, a rename, a removal or a check constraint is
-written by hand, and a required column on a table that has rows needs a default.
-When an entity leaves out a unique key the table has, the sync would drop it:
-the command then writes nothing and the test fails, both naming it, and the fix
-is `#[sea_orm(unique)]` on the entity.
+It can also take something away: it renames a column whose entity says
+`renamed_from`, and drops a unique key the table has when the entity does not
+declare one on the same columns. `sync_entities` reads every statement before
+committing; if one does more than create or add, it rolls all of them back and
+the platform does not start (`the entities would take something from the
+database`, with the statement). The fix is in the entity, usually
+`#[sea_orm(unique)]` or `unique_key`; the database is left as it was.
+`tests/schema.rs` checks this on the migrated database, and the other tests'
+databases are built by the same `migrate`.
+
+A column added to a table that has rows must be nullable or have a
+`default_value`; otherwise adding it fails, nothing is committed and the
+platform does not start. What an entity cannot say (a check, a partial or
+expression index, a function, a backfill) and anything that removes or changes
+(dropping or renaming a column or a table, changing a type, removing a unique
+key) is done by hand on the server: take a backup first (`/etc/aule/aule-backup.sh`
+as `aule-admin`; it also runs every six hours, `infra/server/README.md`), stop
+the platform and the worker, run the statements in one transaction with
+`sudo -u aule-admin /etc/aule/aule-compose.sh exec -T postgres psql -v ON_ERROR_STOP=1 -U aule -d aule`,
+then start the image whose entities match. Put the statements in the pull
+request that needs them: an empty database (the tests, a new server) gets only
+what the migrations and the entities make.
+
+An image from before an entity change still starts on a database that has it:
+sync never removes a column or a table. The exception is a unique key: an older
+image whose entity lacks it refuses to start until that key is dropped by hand.
+
 Migration 0026 creates `family_access_days`, one local date and two counts.
 The staff daily metrics expose them as `email_access.issued` (the mail service
 accepted a family code) and `redeemed` (the code opened a session). Both count
@@ -673,8 +700,8 @@ devices) and `delete from _sqlx_migrations where version = 22`; for 0021,
 `alter table families drop column source` (the links families came from are
 lost) and `delete from _sqlx_migrations where version = 21`.
 
-The server only runs the files in `migrations/` (never a schema sync), and a
-file already applied is never edited.
+A file in `migrations/` that a database has run is never edited: sqlx refuses
+a changed checksum.
 
 `migrations/0017_baseline.sql` is the whole schema as 0001 to 0016 left it;
 those files are gone. At start, `migrate` (in `src/lib.rs`) marks a database

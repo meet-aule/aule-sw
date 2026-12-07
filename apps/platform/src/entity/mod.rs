@@ -1,7 +1,7 @@
 //! The tables as SeaORM entities. Each one lists the columns the code reads and
-//! writes. The entities are where a table or a column is added: the migration
-//! that creates it is generated from them (`cargo run --example migration`), and
-//! a test fails while an entity has something the migrations do not create.
+//! writes. The entities are where a table or a column is added: at start,
+//! `crate::migrate` adds what they have and the database does not, and only
+//! adds (`crate::sync_entities`).
 
 pub mod attempt;
 pub mod billing_checkout;
@@ -41,7 +41,7 @@ pub mod subscription;
 pub mod team_alert;
 pub mod team_passkey;
 
-/// Every entity, in one schema: what the migrations must create.
+/// Every entity, in one schema: what the database must have.
 pub fn schema() -> sea_orm::SchemaBuilder {
     sea_orm::Schema::new(sea_orm::DbBackend::Postgres)
         .builder()
