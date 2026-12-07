@@ -438,6 +438,14 @@ their address. It is tried again while no mail at all could be sent.
 | `GET /v1/metrics/daily?days=14` | One object per day, newest first: sessions (started, never started, under a minute, median length, seconds to start), how the talk was shared, exercises (posed, not checkable, correct, failed, first-try rate, hints, and how many had their answer said by the tutor while still open), turns stopped by each safety gate, sessions warned and closed for not working, what the agent measured, what reached the family, and `cost_usd`: what the day's sessions cost by service (the tutor's model, speech to text, the voice, the platform's own model calls), in total and per hour of session, from the measured usage and the dated list prices in `metrics.rs`. Speech to text is the seconds the agent reports (`stt_seconds`: the audio sent to Deepgram, and for a session [heard through AssemblyAI](#which-provider-hears-a-family) the time its connection was open, which is what each bills), at Deepgram's list price a minute; AssemblyAI's is 2.7% less. Counts, rates, durations and dollars only |
 | `POST /v1/mcp` | The [MCP server for the team's agents](#mcp-for-the-teams-agents): one JSON-RPC 2.0 message per request; a request gets one JSON answer, a notification `202` with no body. Tools give the numbers above, the families by id and figures only, tiers, grants and the closed beta. Never a name, an address or anything said |
 
+In the daily report, `exercises.practice_resolved` counts practice exercises that
+ended with a correct answer or exhausted the available hints. Diagnostic questions
+and unfinished exercises fall outside that count. `practice_first_try_right`
+counts those the checker marked right on the first try. Dividing it by
+`practice_resolved` gives `first_try_rate`, rounded to two decimals. A day with
+zero resolved practice exercises has zero for both counts and `null` for the rate
+and `hints_per_exercise`. The tutor's answer disclosures are counted separately.
+
 ### MCP for the team's agents
 
 `POST /v1/mcp` lets the team's AI agents (Claude Code and the like) read the

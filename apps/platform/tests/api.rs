@@ -7421,6 +7421,22 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
         ]
     );
     assert_eq!(view["exercises"][0]["misconception"], "added_across");
+
+    let (status, daily) = app.admin(Method::GET, "/v1/metrics/daily?days=3", None).await;
+    assert_eq!(status, StatusCode::OK, "{daily}");
+    let days = daily["days"].as_array().unwrap();
+    let practice = &days.iter().find(|day| day["exercises"]["posed"] == 7).unwrap()["exercises"];
+    // The three diagnostic questions and the abandoned exercise have no part in the practice rates.
+    assert_eq!(practice["practice_resolved"], 3);
+    assert_eq!(practice["practice_first_try_right"], 1);
+    assert_eq!(practice["first_try_rate"], json!(0.33));
+    assert_eq!(practice["hints_per_exercise"], json!(2.0));
+    let empty = &days.iter().find(|day| day["exercises"]["posed"] == 0).unwrap()["exercises"];
+    assert_eq!(empty["practice_resolved"], 0);
+    assert_eq!(empty["practice_first_try_right"], 0);
+    assert_eq!(empty["first_try_rate"], Value::Null);
+    assert_eq!(empty["hints_per_exercise"], Value::Null);
+
     assert_eq!(
         app.count("select count(*) from attempts where source = 'tutor'").await,
         5,
