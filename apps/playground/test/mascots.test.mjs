@@ -97,7 +97,7 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
   const pokes = [];
   const $ = (id) => {
     if (!elements.has(id)) {
-      const element = { id, textContent: "", lang: "" };
+      const element = { id, textContent: "", lang: "", addEventListener: () => {} };
       if (id === "pets") {
         element.addEventListener = (type, handler) => (listeners[type] = handler);
         element.querySelectorAll = (selector) => (selector === 'input[name="pet"]' ? radios : []);
@@ -137,9 +137,11 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
     ({ showPets, wear, keepMascot, worn: () => worn })`,
     page,
   );
+  // What the page sent, as plain data of this realm.
+  const sent = () => JSON.parse(JSON.stringify(page.sent));
   const checked = () => radios.filter((radio) => radio.checked).map((radio) => radio.value);
   const wearing = () => ["check-face", "mascot", "ended-face"].map((id) => $(id).spec?.id ?? null);
-  return { ...run, page, $, listeners, pokes, checked, wearing };
+  return { ...run, page, $, listeners, pokes, checked, wearing, sent };
 }
 
 test("A05 chooses the student's latest mascot already, names them in the student's language, and the session's faces wear it", () => {
@@ -150,7 +152,7 @@ test("A05 chooses the student's latest mascot already, names them in the student
   assert.equal(page.$("entry-face").spec.id, "cuy", "the entry's face is Aule's own, chosen by no one");
   assert.equal(page.$("pets-title").textContent, "pets_title@en");
   for (const id of MASCOTS) assert.equal(page.$(`pet-name-${id}`).textContent, `pet_${id}@en`);
-  assert.deepEqual(page.page.sent, [], "showing A05 keeps nothing");
+  assert.deepEqual(page.sent(), [], "showing A05 keeps nothing");
 });
 
 test("a choice dresses the session's faces at once and hops the face once; the session's start asks the platform to keep it", async () => {
@@ -158,13 +160,13 @@ test("a choice dresses the session's faces at once and hops the face once; the s
   page.showPets();
   // Starting with the mascot the platform keeps already asks nothing.
   page.keepMascot();
-  assert.deepEqual(page.page.sent, []);
+  assert.deepEqual(page.sent(), []);
   // With the arrows, or by its name: the face hops as a tap on it makes it.
   page.page.now = 5000;
   page.listeners.change({ target: { value: "miso" } });
   assert.deepEqual(page.wearing(), ["miso", "miso", "miso"]);
   assert.deepEqual(page.pokes, ["miso"]);
-  assert.deepEqual(page.page.sent, [], "a tap keeps nothing: the session's start does");
+  assert.deepEqual(page.sent(), [], "a tap keeps nothing: the session's start does");
   // A tap on the face itself: the engine hopped it already, so the choice does not again.
   page.page.now = 6000;
   page.listeners.poke();
@@ -177,12 +179,12 @@ test("a choice dresses the session's faces at once and hops the face once; the s
   assert.deepEqual(page.checked(), ["hop"]);
   // The session starts: the platform is asked to keep it for the student's next one.
   page.keepMascot();
-  assert.deepEqual(page.page.sent, [["api/student/mascot", "POST", { student_id: "s1", mascot: "hop" }]]);
+  assert.deepEqual(page.sent(), [["api/student/mascot", "POST", { student_id: "s1", mascot: "hop" }]]);
   // Something the page cannot draw is the cuy, and is kept as the cuy.
   page.page.now = 9000;
   page.listeners.change({ target: { value: "dragon" } });
   page.keepMascot();
-  assert.deepEqual(page.page.sent.at(-1), ["api/student/mascot", "POST", { student_id: "s1", mascot: "cuy" }]);
+  assert.deepEqual(page.sent().at(-1), ["api/student/mascot", "POST", { student_id: "s1", mascot: "cuy" }]);
   // Signing out forgets what was chosen here: the account's own is offered.
   for (const watcher of page.page.watchers) watcher({ signed_in: false });
   page.showPets();
@@ -195,7 +197,7 @@ test("a session that is no student's keeps its choice for this visit and sends n
   assert.deepEqual(none.checked(), ["cuy"]);
   none.listeners.change({ target: { value: "bao" } });
   none.keepMascot();
-  assert.deepEqual(none.page.sent, []);
+  assert.deepEqual(none.sent(), []);
   none.showPets();
   assert.deepEqual(none.checked(), ["bao"]);
 
@@ -205,7 +207,7 @@ test("a session that is no student's keeps its choice for this visit and sends n
   offline.listeners.change({ target: { value: "hop" } });
   offline.keepMascot();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(offline.page.sent.length, 1);
+  assert.equal(offline.sent().length, 1);
   assert.deepEqual(offline.wearing(), ["hop", "hop", "hop"]);
 });
 
@@ -217,14 +219,12 @@ test("before the engine can draw, a choice is remembered and worn once it can; w
   assert.deepEqual(page.wearing(), [null, null, null], "no face to dress");
   assert.deepEqual(page.pokes, []);
   page.keepMascot();
-  assert.deepEqual(page.page.sent.at(-1)[2], { student_id: "s1", mascot: "bao" });
+  assert.deepEqual(page.sent().at(-1)[2], { student_id: "s1", mascot: "bao" });
 });
 
 test("what a child chose is kept by the platform as the session starts, never in the browser", () => {
-  // Every way a session starts from A05 goes through runLobbyAction, which keeps the mascot first.
-  const run = app.match(/\nasync function runLobbyAction\([^]*?\n\}/)?.[0] ?? "";
-  assert.match(run, /keepMascot\(\);/);
-  for (const button of ["join", "restart", "resume"]) assert.match(app, new RegExp(`\\$\\("${button}"\\)\\.addEventListener\\("click", \\(\\) => runLobbyAction\\(`), button);
+  // Every way a session starts from A05 keeps the mascot first.
+  assert.match(app, /for \(const id of \["join", "restart", "resume"\]\) \$\(id\)\.addEventListener\("click", keepMascot\);/);
   // Source check kept, as page.test.mjs's: storage could be reached from any branch.
   const part = app.slice(app.indexOf("// --- A05's mascots"), app.indexOf("/**\n * Aule's face and the one line under it"));
   for (const text of [part, own]) assert.doesNotMatch(text, /localStorage|sessionStorage|document\.cookie|indexedDB/);

@@ -724,9 +724,12 @@ function keepMascot() {
 }
 
 // Signed out, nothing chosen here is offered to whoever signs in next.
-onAccount((account) => {
-  if (!account.signed_in) petsChosen.clear();
+onAccount((next) => {
+  if (!next.signed_in) petsChosen.clear();
 });
+
+// Every way a session starts from A05 keeps its mascot first; a tap A05 ignores (screens.js) keeps nothing.
+for (const id of ["join", "restart", "resume"]) $(id).addEventListener("click", keepMascot);
 
 /**
  * Aule's face and the one line under it, for the tutor's state; with no state,
@@ -3137,7 +3140,6 @@ async function runLobbyAction(action) {
   if (joiningLobby || current() !== "a05") return;
   const shown = lobbyShown;
   readySounds();
-  keepMascot();
   joiningLobby = true;
   ++lobbyAsked;
   if (!mediaReady) wanted.mic = false;
