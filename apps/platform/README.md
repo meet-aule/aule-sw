@@ -516,6 +516,10 @@ claude mcp add --transport http aule <PLATFORM_URL>/v1/mcp --header "Authorizati
 | `POST /v1/agent/session/homework/verify` | Checks the final numeric answer to a student's own arithmetic word problem. Send `expression`, `cross_check` and `proposed` as strings. The result is `{"correct": true}`, `false` in the same field for a mismatch, or `null` for an unsupported calculation, inconsistent cross-check or open diagnostic probe. This read-only call belongs to the session's agent and gives no skill credit. |
 | `POST /v1/agent/session/end` | Closes the session and queues its review. `metrics` (optional) is what the agent measured: an object of short names and numbers, such as `first_word_ms`, and under `stt` the speech recognition provider that heard the session, kept when it is one of the [contract's](../../contracts/speech/hearings.json) `providers`; anything else in it is dropped |
 
+For `POST /v1/agent/session/turns`, a batch with an invalid turn stores none
+of its turns. The agent can correct the batch and reuse its sequence numbers.
+An accepted sequence number counts once, including any detected answer disclosure.
+
 Errors are `{"error": {"code": "...", "message": "..."}}`.
 
 ## Events
