@@ -38,3 +38,24 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   await buy.click();
   expect((await checkout).postDataJSON()).toEqual({ accept_recurring: true, tier_id: "prueba-pago", language: "es" });
 });
+
+test("one month is paid with no renewal consent", async ({ page }) => {
+  await page.route("**/api/account", (route) => route.fulfill({
+    json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] },
+  }));
+  await page.route("**/api/billing", (route) => route.fulfill({ json: {
+    available: true,
+    tiers: [{ id: "paid", name: "Plan mensual", price_cents: 5900, sessions_per_week: 3 }],
+  } }));
+  await page.route("**/api/billing/month", (route) => route.fulfill({ json: {} }));
+  await page.goto("./");
+  await page.locator("#home-menu-toggle").click();
+  await page.getByText("Mi plan y mis pagos", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: /Plan mensual.*S\/59/ })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Continuar a Mercado Pago" })).toBeDisabled();
+  const month = page.getByRole("button", { name: "Pagar un mes (Yape o tarjeta, sin renovación automática)" });
+  await expect(month).toBeEnabled();
+  const checkout = page.waitForRequest("**/api/billing/month");
+  await month.click();
+  expect((await checkout).postDataJSON()).toEqual({ tier_id: "paid", language: "es" });
+});

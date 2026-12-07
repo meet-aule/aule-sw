@@ -1762,7 +1762,7 @@ html[data-screen="p03"] .entry-picture.ready {
 .billing-price small, .billing-includes { color: var(--muted); font: 400 14px/1.4 var(--sans); }
 #billing-renewal { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font: 400 14px/1.5 var(--sans); }
 #billing-renewal input { flex: none; margin: 2px 0 0; }
-#billing-refresh, #billing-cancel { min-height: 44px; font-size: 14px; }
+#billing-refresh, #billing-cancel, #billing-month { min-height: 44px; font-size: 14px; }
 @media (min-width: 640px) {
   #billing-options { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
 }

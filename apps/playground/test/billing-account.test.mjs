@@ -26,7 +26,7 @@ function page(plan) {
     if (!fields.has(id)) fields.set(id, element());
     return fields.get(id);
   };
-  const buttons = ["billing-subscribe", "billing-refresh", "billing-cancel"].map($);
+  const buttons = ["billing-subscribe", "billing-month", "billing-refresh", "billing-cancel"].map($);
   $("home-menu").classList = { toggle() {} };
   $("billing-card").content = { firstElementChild: { cloneNode() {
     const parts = new Map();
@@ -289,4 +289,42 @@ test("included access, unavailable billing and active agreements do not offer an
     assert.equal($("billing-subscribe").disabled, true);
     assert.equal($("billing-cancel").hidden, !fields.subscription);
   }
+});
+
+test("one month is paid without renewal consent, for the plan chosen, and goes to its checkout", async () => {
+  const { $, calls, redirects, openPanel } = page();
+  openPanel();
+  calls[0].resolve({ available: true, tiers: [PAID, HOURS] });
+  await settle();
+  const month = $("billing-month");
+  assert.equal(month.disabled, true, "a plan is chosen first");
+  $("billing-options").children[1].querySelector("input").fire("change");
+  assert.equal($("billing-consent").checked, false);
+  assert.equal($("billing-subscribe").disabled, true);
+  assert.equal(month.disabled, false);
+  month.fire("click");
+  const checkout = calls.at(-1);
+  assert.equal(checkout.path, "api/billing/month");
+  assert.deepEqual(JSON.parse(JSON.stringify(checkout.body)), { tier_id: "hours", language: "es" });
+  const url = "https://sandbox.mercadopago.com.pe/month-fixture";
+  checkout.resolve({ kind: "month", status: "pending", checkout_url: url });
+  await settle();
+  assert.deepEqual(redirects, [url]);
+});
+
+test("a month waiting for payment, and a month paid, are said without a subscription", async () => {
+  const waiting = page();
+  waiting.openPanel();
+  waiting.calls[0].resolve({ available: true, tiers: [PAID], month: { status: "pending", checkout_url: "https://sandbox.mercadopago.com.pe/month-fixture" } });
+  await settle();
+  assert.equal(waiting.$("billing-state").textContent, wordsIn("es", "billing.month_pending"));
+  assert.equal(waiting.$("billing-offer").hidden, false, "asking again resumes the same month");
+
+  const paid = page({ plan: "paid", tier: PAID });
+  paid.openPanel();
+  paid.calls[0].resolve({ available: true, tiers: [PAID], month: { status: "approved" } });
+  await settle();
+  assert.equal(paid.$("billing-state").textContent, wordsIn("es", "billing.month_paid"));
+  assert.equal(paid.$("billing-offer").hidden, false, "another month or a subscription can follow");
+  assert.equal(paid.$("billing-cancel").hidden, true, "there is no renewal to cancel");
 });

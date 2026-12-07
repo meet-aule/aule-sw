@@ -33,6 +33,8 @@ function drawCheckout() {
   $("billing-plans").disabled = busy;
   consent.disabled = busy || !selectedTier;
   $("billing-subscribe").disabled = busy || !selectedTier || !consent.checked;
+  // One month paid once asks for no renewal consent, only a plan.
+  $("billing-month").disabled = busy || !selectedTier;
 }
 
 function planCard(tier) {
@@ -78,7 +80,9 @@ function draw() {
   else if (status === "authorized" && Number.isSafeInteger(state.subscription.amount_cents)) {
     const price = new Intl.NumberFormat(locale()).format(state.subscription.amount_cents / 100);
     $("billing-state").textContent = t("billing.active_price", { price });
-  } else message(status);
+  } else if (status === "none" && state.month?.status === "pending") message("month_pending");
+  else if (status === "none" && plan?.plan === "paid") message("month_paid");
+  else message(status);
 
   const canOffer = state.available && !state.waitlist && !state.free_access && !included && !freeGrant
     && !["authorized", "paused", "creating"].includes(status);
@@ -126,7 +130,7 @@ async function act(action, body = {}) {
   try {
     const result = await call(`api/billing/${action}`, { ...body, language: language() });
     if (version !== accountVersion || getAccount().signed_in !== true) return;
-    if (action === "subscribe" && typeof result.checkout_url === "string") {
+    if (["subscribe", "month"].includes(action) && typeof result.checkout_url === "string") {
       const url = new URL(result.checkout_url);
       if (url.protocol !== "https:" || !["www.mercadopago.com.pe", "sandbox.mercadopago.com.pe"].includes(url.hostname) || url.username || url.password) throw new Error("invalid checkout");
       window.location.assign(url.href); return;
@@ -159,6 +163,10 @@ $("billing-subscribe").addEventListener("click", () => {
   const body = { accept_recurring: true };
   if (selectedTier.id) body.tier_id = selectedTier.id;
   act("subscribe", body);
+});
+$("billing-month").addEventListener("click", () => {
+  if (!selectedTier) return;
+  act("month", selectedTier.id ? { tier_id: selectedTier.id } : {});
 });
 consent.addEventListener("change", drawCheckout);
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
