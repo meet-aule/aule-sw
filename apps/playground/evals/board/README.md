@@ -89,3 +89,13 @@ lines, no coach above the talk button), `--team` turns «Modo tinta» on,
 another copy of `public/`, for a before and after. Look at the pictures before saying a size
 works: the numbers do not see a control that is ugly, only one that is out of
 reach.
+
+## The board's words, drawing and voice, judged from a picture
+
+`node run.mjs --board-image --live` asks for boards of named things and, after
+each turn, sends a picture of `#board`, its visible lines and the tutor's reply
+to the executable in `AULE_EVAL_BOARD_JUDGE`, which asks TypeSafe's Jev whether
+they name the same things (AUL-7). A turn passes only on `consistent`. The
+judge, its questions and what it costs are in
+[agent/evals/images](../../../agent/evals/images/README.md), as is
+`homework-photos.mjs`, which draws the synthetic homework pages read there.
