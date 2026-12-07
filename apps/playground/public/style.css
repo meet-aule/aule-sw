@@ -2645,11 +2645,12 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 
 /* One column on a phone held upright, and on any screen under 560 px. From 560 px on
    a short screen (a phone on its side, the device's 800 × 480) and from 901 px, two:
-   the stage and what is done under it on the left, the talk on the right. The page's
-   order puts the clock and «Terminar» last, so a Tab never reaches «Terminar» before
-   the talk button; the grid draws them in the top bar, on the title's row.
-   The session is the screen's height: the bar, the lines under it and the talk button
-   stay where they are, and the conversation scrolls in its own box. What does not fit
+   the stage, the talk and camera buttons under it and the exercise on the left, the
+   conversation on the right (AUL-9). The page's order puts the clock and «Terminar» last,
+   so a Tab never reaches «Terminar» before the talk button; the grid draws them in the
+   top bar, on the title's row.
+   The session is the screen's height: the bar and the lines under it stay where they
+   are, and the conversation scrolls in its own box. What does not fit
    scrolls as one page between them, the whole of it on one column and the stage's
    column on two; an exercise card is never cut inside a box of its own (D30). */
 .screen[data-screen="session"] {
@@ -3393,37 +3394,128 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   font: 400 14px/1.4 var(--sans);
 }
 
-/* Hold to talk: white until held, black while it listens. */
+/* Hold to talk (AUL-9): a large red round microphone under the board, its words under the
+   disc, and the whole tile the target. Beside it the camera's button is as large. The tile
+   clips what it draws, so a burst never widens the page. */
 .talk {
+  --talk-disc: 88px;
+  --talk-red: #c62828;
   position: relative;
-  display: block;
-  width: 100%;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 132px;
+  max-width: 280px;
   overflow: hidden;
-  padding: 22px 12px;
+  padding: 18px 10px 14px;
   border: 2px solid var(--device-ink);
-  border-radius: var(--device-radius);
+  border-radius: var(--device-card-radius);
   background: var(--device-paper);
   color: var(--device-ink);
-  font: 600 18px/1.3 var(--sans);
+  font: 600 17px/1.25 var(--sans);
+  text-align: center;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.talk[aria-pressed="true"] {
-  background: var(--device-ink);
-  color: var(--device-paper);
+.talk-disc {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--talk-disc);
+  height: var(--talk-disc);
+  border-radius: 50%;
+  background: var(--talk-red);
+  box-shadow: 0 4px 0 #8e1b1b;
+  color: #fff;
 }
 
-/* A web-only state of the talk button: while it is held, a 4 px white bar along its bottom
+.talk-disc .icon {
+  width: 55%;
+  height: 55%;
+}
+
+.talk[aria-pressed="true"] .talk-disc {
+  background: #a51f1f;
+  box-shadow: 0 1px 0 #6f1414;
+}
+
+.talk:disabled .talk-disc {
+  background: #9b8f86;
+  box-shadow: none;
+}
+
+/* While it is held, a short burst: a rainbow ring and sparks leave the disc, once a hold.
+   Drawn by the style sheet alone, over nothing that takes a pointer, as aria-pressed
+   follows the hold (showTalk); none with less motion asked for (below). */
+.talk-disc::before,
+.talk-disc::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.talk[aria-pressed="true"] .talk-disc::before {
+  background: conic-gradient(#e53935, #fb8c00, #fdd835, #43a047, #1e88e5, #8e24aa, #e53935);
+  -webkit-mask: radial-gradient(closest-side, transparent 80%, #000 82% 98%, transparent);
+  mask: radial-gradient(closest-side, transparent 80%, #000 82% 98%, transparent);
+  animation: talk-rainbow 900ms ease-out;
+}
+
+.talk[aria-pressed="true"] .talk-disc::after {
+  background:
+    radial-gradient(circle at 50% 4%, #fdd835 0 3px, transparent 4px),
+    radial-gradient(circle at 84% 16%, #fb8c00 0 3px, transparent 4px),
+    radial-gradient(circle at 96% 50%, #43a047 0 3px, transparent 4px),
+    radial-gradient(circle at 84% 84%, #1e88e5 0 3px, transparent 4px),
+    radial-gradient(circle at 50% 96%, #8e24aa 0 3px, transparent 4px),
+    radial-gradient(circle at 16% 84%, #e53935 0 3px, transparent 4px),
+    radial-gradient(circle at 4% 50%, #fdd835 0 3px, transparent 4px),
+    radial-gradient(circle at 16% 16%, #43a047 0 3px, transparent 4px);
+  animation: talk-sparks 900ms ease-out;
+}
+
+@keyframes talk-rainbow {
+  from {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes talk-sparks {
+  from {
+    opacity: 1;
+    transform: scale(0.9) rotate(0deg);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35) rotate(25deg);
+  }
+}
+
+/* A web-only state of the talk button: while it is held, a 4 px bar along its bottom
    follows the microphone's level, measured in this browser. */
 .talk-level {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  right: 14px;
+  bottom: 5px;
+  left: 14px;
   display: none;
   height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
 }
 
 .talk[aria-pressed="true"] .talk-level {
@@ -3434,13 +3526,36 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   display: block;
   width: 0;
   height: 100%;
-  background: var(--device-paper);
+  background: var(--talk-red);
   transition: width 80ms linear;
+}
+
+/* With held turns the camera's button is the talk button's twin under the board: as tall,
+   its icon over its words. */
+main.push-to-talk .session-actions #cam {
+  flex: 1 1 0;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 10px;
+  min-width: 132px;
+  max-width: 280px;
+  min-height: 0;
+  padding: 14px 10px;
+  border-radius: var(--device-card-radius);
+  font-size: 17px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+main.push-to-talk .session-actions #cam .icon {
+  width: 44px;
+  height: 44px;
 }
 
 /* A web-only state of the talk button: the coach right above it, on a first run, and a hint
    after a tap. A status that is never hidden, only empty; empty, it takes no room. */
 .talk-coach {
+  flex: 1 1 100%;
   padding: 10px 14px;
   border: 2px solid var(--device-ink);
   border-radius: var(--device-radius);
@@ -3465,6 +3580,12 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 
 .talk:disabled {
   border-style: dashed;
+}
+
+@media (forced-colors: active) {
+  .talk-disc {
+    border: 2px solid ButtonText;
+  }
 }
 
 .type {
@@ -3508,7 +3629,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
 
 /* Two columns: each takes the body's whole height, the conversation its column's rest.
    When the stage at its smallest, what is under it and a whole card are taller than the
-   screen leaves, their column scrolls as one, beside a talk that stays; its edges leave
+   screen leaves, their column scrolls as one, beside a conversation that stays; its edges leave
    room for a focus ring, which a box that scrolls would cut. */
 @media (min-width: 901px), (min-width: 560px) and (max-width: 900px) and (max-height: 639px) {
   .session-main {
@@ -3541,15 +3662,18 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   }
 }
 
+/* From 901 px the board is most of the screen (AUL-9): two thirds of its width, and of its
+   height what the bar and the two large buttons under it leave. The conversation is the
+   column on the right, with the box to type in at its foot. */
 @media (min-width: 901px) {
   .screen[data-screen="session"] {
     --face: 240px;
-    --stage: clamp(300px, calc(100vh - 300px), 520px);
+    --stage: clamp(300px, calc(100vh - 340px), 760px);
     padding-top: 16px;
   }
 
   .session-main {
-    grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
   }
 
   .session-title {
@@ -3610,14 +3734,34 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
     flex-shrink: 20;
     min-height: min(var(--stage), 180px);
   }
+
+  /* The two large buttons lie down: the disc or the icon beside the words, one row about
+     as tall as the camera's button alone was, so the stage keeps its height. */
+  .talk,
+  main.push-to-talk .session-actions #cam {
+    flex-direction: row;
+    gap: 8px;
+    padding: 4px 10px;
+    font-size: 15px;
+    text-align: left;
+  }
+
+  .talk {
+    --talk-disc: 48px;
+  }
+
+  main.push-to-talk .session-actions #cam .icon {
+    width: 28px;
+    height: 28px;
+  }
 }
 
 /* One column: under the bar and its lines, the stage, what is under it, the exercise and
-   the conversation are one page, which scrolls between them and the talk button when the
-   screen is shorter than they are. Where it is not, the conversation takes what is left,
-   and Aule's face what the conversation leaves; neither goes under what it needs to be
-   read, and nothing is shrunk further for a card to fit. With held turns the talk button
-   stays at the bottom of the screen, under the thumb, and the page ends above it. */
+   the conversation are one page, which scrolls under the bar when the screen is shorter
+   than they are. Where it is not, the conversation takes what is left, and Aule's face
+   what the conversation leaves; neither goes under what it needs to be read, and nothing
+   is shrunk further for a card to fit. With held turns the talk button and the camera's
+   are side by side under the stage, before the conversation. */
 @media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
   .screen[data-screen="session"]:has(.session-intro:not(:empty)) {
     --face: clamp(64px, min(calc(42vh - 140px), calc(100vh - 560px)), 180px);
@@ -3627,8 +3771,8 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
     --stage: clamp(200px, calc(42vh - 64px), 400px);
   }
 
-  /* Both of A16's lines (D35): the stage's most is what they, the bar, «Mostrar mi tarea»
-     and the coach's shelf leave on a tall phone. */
+  /* Both of A16's lines (D35): the stage's most is what they, the bar and the two large
+     buttons under the stage leave on a tall phone. */
   .screen[data-screen="session"]:has(#session-parent:not(:empty)) {
     --face: clamp(64px, calc(100vh - 600px), 170px);
   }
@@ -3701,51 +3845,17 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
     overscroll-behavior: auto;
   }
 
-  main.push-to-talk .screen[data-screen="session"] {
-    padding-bottom: 128px;
-  }
-
+  /* With held turns the two large buttons come right under the board, before the
+     conversation (AUL-9): a growing conversation never pushes the talk button off the first
+     screen (#152), and the two halves of the row are a thumb's size. */
   main.push-to-talk .talk {
-    position: fixed;
-    right: 16px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    left: 16px;
-    z-index: 10;
-    width: auto;
-    margin: 0;
+    --talk-disc: 72px;
+    padding-top: 14px;
+    font-size: 16px;
   }
 
-  /* A web-only shelf under the fixed talk button (and the coach, when it shows): the session
-     ends above it, and nothing of it shows between the coach and the button. */
-  main.push-to-talk .screen[data-screen="session"]::after {
-    content: "";
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 9;
-    height: calc(max(12px, env(safe-area-inset-bottom)) + 100px);
-    background: linear-gradient(to bottom, transparent, var(--device-paper) 16px);
-    pointer-events: none;
-  }
-
-  /* The coach sits right above the fixed button, wherever the button is fixed: on a small
-     phone too, where in the page it went behind the button. It is one short line, so the
-     shelf grows by about its height, and the session leaves it room. */
-  main.push-to-talk .talk-coach:not(:empty) {
-    position: fixed;
-    right: 16px;
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px);
-    left: 16px;
-    z-index: 10;
-  }
-
-  main.push-to-talk.coached .screen[data-screen="session"] {
-    padding-bottom: 176px;
-  }
-
-  main.push-to-talk.coached .screen[data-screen="session"]::after {
-    height: calc(max(12px, env(safe-area-inset-bottom)) + 148px);
+  main.push-to-talk .session-actions #cam {
+    font-size: 16px;
   }
 }
 
@@ -3832,7 +3942,8 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   }
 }
 
-/* With less motion asked for, the bars jump to each level and the coach appears at once. */
+/* With less motion asked for, the bars jump to each level, the coach appears at once and a
+   hold of the talk button bursts into nothing: the disc only darkens. */
 @media (prefers-reduced-motion: reduce) {
   .level span,
   .talk-level span {
@@ -3840,6 +3951,11 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   }
 
   .talk-coach {
+    animation: none;
+  }
+
+  .talk[aria-pressed="true"] .talk-disc::before,
+  .talk[aria-pressed="true"] .talk-disc::after {
     animation: none;
   }
 }
@@ -4173,6 +4289,7 @@ html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"
   background: var(--surface);
 }
 .session-actions #mic[aria-pressed="true"] { color: #fff; background: #71442e; }
+.session-actions .talk { border: 1px solid var(--copper); background: var(--surface); }
 @media (max-width: 900px) {
   .session-actions { gap: 6px; }
   .session-actions .compact { min-height: 44px; gap: 6px; padding: 0 10px; font-size: 14px; }
@@ -4470,28 +4587,22 @@ html[data-screen="session-end"] .site-footer a:first-child {
   .work > .stage[data-shows="camera"] {
     height: clamp(180px, min(calc(100vw + 32px), calc(100vh - 240px - var(--route-room, 0px) - var(--controls-room, 0px))), 560px);
   }
-  main.push-to-talk .screen[data-screen="session"] { padding-bottom: 84px; }
-  main.push-to-talk .screen[data-screen="session"]::after {
-    height: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
+  /* The two large buttons lie down, the disc beside the words, and keep a finger's height. */
+  main.push-to-talk .talk,
+  main.push-to-talk .session-actions #cam {
+    flex-direction: row;
+    gap: 8px;
+    padding: 4px 10px;
+    font-size: 15px;
+    text-align: left;
   }
   main.push-to-talk .talk {
-    right: 10px;
-    left: 10px;
+    --talk-disc: 52px;
     min-height: 48px;
-    padding: 4px 10px;
-    font-size: 16px;
   }
-  main.push-to-talk .talk-coach:not(:empty) {
-    right: 10px;
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 54px);
-    left: 10px;
-    padding: 3px 8px;
-    font-size: 14px;
-  }
-  main.push-to-talk.coached .screen[data-screen="session"] { padding-bottom: 118px; }
-  main.push-to-talk.coached .screen[data-screen="session"]::after {
-    height: calc(max(12px, env(safe-area-inset-bottom)) + 102px);
-  }
+  main.push-to-talk .session-actions #cam { min-height: 48px; }
+  main.push-to-talk .session-actions #cam .icon { width: 28px; height: 28px; }
+  .talk-coach:not(:empty) { padding: 3px 8px; font-size: 14px; }
 }
 
 /* The pre-session check uses a shared rail for controls and a column for all instructions. */

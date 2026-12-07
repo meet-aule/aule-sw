@@ -39,7 +39,7 @@ export default {
     board: "Pizarra y cuaderno",
     draw: "Cuando Aule dibuje una figura, toca la parte que te interesa y pregunta por ella. Si estás comparando dos rectángulos, mueve el ancho para ver cómo cambia la forma con el mismo perímetro.",
     board_review: "Usa las flechas bajo la pizarra para volver a un paso. Puedes ampliarlo, reproducir la explicación o preguntarle a Aule por ese dibujo. Para guardar los pasos y sus explicaciones, elige el botón de imprimir antes de terminar la sesión.",
-    photo: "Para consultar un ejercicio en papel, elige «Mostrar mi tarea». Encuadra la página en la vista previa y pulsa «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.",
+    photo: "Para consultar un ejercicio en papel, elige «Tómale foto a tu cuaderno o libro». Encuadra la página en la vista previa y pulsa «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.",
     practice: "Abrir una actividad de fracciones",
     progress: "Resúmenes del estudiante",
     read_summary: "Al terminar, vuelve a la pantalla familiar y elige «Ver resúmenes» junto al nombre del estudiante. Allí puedes revisar lo que practicó y el siguiente paso sugerido antes de empezar otra sesión.",
@@ -557,7 +557,7 @@ export default {
   },
 
   // A child's first steps and the session's own words (first-steps.js), in the
-  // student's language. «apretado» is the live button's word. What only an
+  // student's language. «presionado» is the live button's word. What only an
   // adult can fix has a line of its own, for them (*_help).
   first: {
     // a02: the question, with the student's name, its two tiles and the way back.
@@ -642,13 +642,13 @@ export default {
     // A16's second line, true now that the home shows each session's summary (D35).
     intro_parent: "Tu papá o mamá recibe un resumen de lo que hacemos.",
     // The talk button, as the coach speaks of it.
-    talk_hold: "Mantén apretado para hablar",
-    talk_hold_key: "Mantén apretado para hablar (o la barra espaciadora)",
+    talk_hold: "Mantén presionado para hablar",
+    talk_hold_key: "Mantén presionado para hablar (o la barra espaciadora)",
     talk_listening: "Te escucho… suelta para enviar",
     talk_off: "El micrófono está apagado",
     // The talk button's coach: what the button's own words do not say.
-    coach: "Mantenlo apretado y luego suelta.",
-    coach_tap: "Déjalo apretado mientras hablas.",
+    coach: "Mantenlo presionado y luego suelta.",
+    coach_tap: "Déjalo presionado mientras hablas.",
     coach_done: "Eso es.",
     // The line under Aule's face in the session, by the tutor's state; with held
     // turns, «Tu turno» until the button is held.
@@ -661,10 +661,11 @@ export default {
     state_speaking: "Hablando",
     state_left: "Aule salió de la sesión.",
     state_reconnecting: "Reconectando…",
-    // «Mostrar mi tarea», its two steps (the camera on the stage, then «Listo» or
-    // «Cancelar»), the line it adds to the conversation (the tutor hears the same
-    // one, SHOWN_WORK in apps/agent), and what went wrong, by cameraProblem.
-    show_work: "Mostrar mi tarea",
+    // The camera's button («Mostrar mi tarea» in the Figma, renamed in AUL-9), its
+    // two steps (the camera on the stage, then «Listo» or «Cancelar»), the line it
+    // adds to the conversation (the tutor hears the same one, SHOWN_WORK in
+    // apps/agent), and what went wrong, by cameraProblem.
+    show_work: "Tómale foto a tu cuaderno o libro",
     camera_aim: "Muestra tu tarea a la cámara y toca «Listo».",
     camera_send: "Listo",
     camera_cancel: "Cancelar",
@@ -677,7 +678,7 @@ export default {
     camera_blocked_help: "Un adulto puede permitir la cámara junto a la dirección de la página (en iPhone, «aA»).",
     camera_missing: "No hay cámara, pero puedes seguir con tu voz.",
     camera_busy: "Otra app está usando la cámara.",
-    camera_busy_help: "Un adulto puede cerrarla y volver a tocar «Mostrar mi tarea».",
+    camera_busy_help: "Un adulto puede cerrarla y volver a tocar «Tómale foto a tu cuaderno o libro».",
     camera_unseen: "Acerca tu tarea a la cámara e inténtalo otra vez.",
     // «Subir una foto»: a photo the child already has, and what is said when it was not seen.
     upload_photo: "Subir una foto",
@@ -716,7 +717,7 @@ export default {
     board_bottom: "Lado inferior",
     board_left: "Lado izquierdo",
     talk_not_started: "No pudimos avisarle a Aule que estás hablando; inténtalo otra vez.",
-    turn_unheard: "Aule no lo escuchó; mantén apretado el botón y dilo otra vez.",
+    turn_unheard: "Aule no lo escuchó; mantén presionado el botón y dilo otra vez.",
     message_failed: "No se pudo enviar el mensaje.",
     // The answers to tap under Aule's question (choices.js, D44): the name of their
     // group, the line where several may be marked, and the button that sends them.

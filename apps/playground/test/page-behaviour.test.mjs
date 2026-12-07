@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { functionSource, functionsSource, numberConstant, pageScript } from "./support/page-code.mjs";
 import { VOICE, WINDOW_MS, heard, words } from "../public/first-steps.js";
 import { endedMessage, languageOf, recoveryMessage } from "../public/session-messages.js";
-import { t } from "../public/i18n.js";
+import { t, wordsIn } from "../public/i18n.js";
 import es from "../public/words/es.js";
 
 const app = await pageScript("app.js");
@@ -441,21 +441,18 @@ test("a session Aule never came to ends saying so, and «Intentar otra vez» clo
 });
 
 test("the coach above the talk button speaks only with held turns, a tutor ready, a microphone on and the camera's line quiet", () => {
-  const main = { coached: null };
   const state = {
     $: elements(), manualTurns: true, tutorReady: true, wanted: { mic: true }, aiming: false,
     coachHint: null, coaching: true, words, sessionLanguage: () => "es",
     write: (element, text) => {
       element.textContent = text;
     },
-    document: { querySelector: () => ({ classList: { toggle: (name, on) => (main.coached = on) } }) },
   };
   const { showCoach } = runInNewContext(`${functionSource(app, "showCoach")}\n({ showCoach })`, state);
   const coach = words("coach", "es");
   assert.notEqual(coach, "");
   showCoach();
   assert.equal(state.$("talk-coach").textContent, coach);
-  assert.equal(main.coached, true);
   for (const [name, quiet] of [["manualTurns", false], ["tutorReady", false], ["aiming", true]]) {
     state[name] = quiet;
     showCoach();
@@ -470,7 +467,27 @@ test("the coach above the talk button speaks only with held turns, a tutor ready
   state.$("camera-aim").textContent = "La cámara se apagó.";
   showCoach();
   assert.equal(state.$("talk-coach").textContent, "");
-  assert.equal(main.coached, false);
+});
+
+// A family can read the app in English and have sessions in Spanish: the exercise card's own
+// labels showed «Your answer» and «How did you work it out?» in a Spanish session (AUL-9).
+test("the answer form's labels follow the session's language, whatever the interface's", () => {
+  const form = html.slice(html.indexOf('<form id="answer"'), html.indexOf("</form>", html.indexOf('<form id="answer"')));
+  const keys = [...form.matchAll(/data-i18n="([^"]+)"/g)].map(([, key]) => key);
+  assert.deepEqual(keys, ["session.answer", "session.explanation", "session.answer_send", "session.answer_also"]);
+  for (const language of ["es", "en"]) {
+    const $ = elements();
+    // As language.js left them for an interface in the other language.
+    const labels = keys.map((key) => ({ dataset: { i18n: key }, textContent: wordsIn(language === "es" ? "en" : "es", key), lang: "" }));
+    $("answer").querySelectorAll = (selector) => (selector === "[data-i18n]" ? labels : []);
+    const state = { $, words, wordsIn, languageOf, following: true, sessionLanguage: () => language };
+    const { sessionWords } = runInNewContext(`${functionsSource(app, ["write", "writeWords", "sessionWords"])}\n({ sessionWords })`, state);
+    sessionWords();
+    assert.deepEqual(labels.map((label) => label.textContent), keys.map((key) => wordsIn(language, key)), language);
+    assert.ok(labels.every((label) => label.lang === language), language);
+  }
+  assert.equal(wordsIn("es", "session.answer"), "Tu respuesta");
+  assert.equal(wordsIn("es", "session.explanation"), "¿Cómo lo pensaste?");
 });
 
 test("Space holds to talk on the talk button and on the camera's buttons, and never presses them", () => {
