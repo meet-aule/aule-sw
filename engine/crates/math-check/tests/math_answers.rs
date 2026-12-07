@@ -21,7 +21,11 @@ fn answer(value: &str, form: &str) -> Answer {
         "simplified" => strict(&[Form::Proper, Form::Improper, Form::Mixed, Form::Integer]),
         // Below one there is nothing to mix, and a whole number has no part.
         "mixed" => strict(&[Form::Mixed, Form::Proper, Form::Integer]),
-        "improper" => strict(&[Form::Improper]),
+        // A fraction with no whole part; whether it is simplified is not asked.
+        "improper" => Answer {
+            simplify: Simplify::Optional,
+            ..strict(&[Form::Improper])
+        },
         "integer" => strict(&[Form::Integer]),
         other => panic!("unknown form {other}"),
     }
