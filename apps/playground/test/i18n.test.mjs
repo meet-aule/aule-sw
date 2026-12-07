@@ -198,7 +198,7 @@ const PAPER = ["p01", "p03", "p04", "p05", "p06-grade", "p06", "p07", "p10-name"
 const INK = ["a02", "a04", "a04-details", "a05", "session", "session-end"];
 // What the page says the same in every language: its name, an arrow, a full stop, the team's address,
 // the build's line, and a language's own name.
-const SAME = ["Aule", "←", ".", "admin@meetaule.com", "{{build}}", "Español", "English"];
+const SAME = ["Aule", "←", ".", "support@meetaule.com", "{{build}}", "Español", "English"];
 
 test("on the family's screens, the notice and the footer, every word is one the page names", () => {
   for (const id of PAPER) {

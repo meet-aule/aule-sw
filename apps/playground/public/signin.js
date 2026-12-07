@@ -570,11 +570,12 @@ $("other-email").addEventListener("click", () => {
   go("p01");
 });
 
-// Help by email, with the address that was tried already written in.
+// Help by email, with the address that was tried already written in. The help address is the markup's.
+const helpMailto = $("write-us").getAttribute("href");
 onShow("p15", () => {
   const subject = encodeURIComponent(entryText("mail_subject"));
   const body = emailAddress ? `&body=${encodeURIComponent(`${entryText("mail_body")} ${emailAddress}.`)}` : "";
-  $("write-us").href = `mailto:admin@meetaule.com?subject=${subject}${body}`;
+  $("write-us").href = `${helpMailto}?subject=${subject}${body}`;
 });
 
 // --- Signing out and erasing --------------------------------------------------

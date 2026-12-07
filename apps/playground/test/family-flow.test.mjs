@@ -588,7 +588,7 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
     .replace(/(<\w+\b[^>]*\bdata-i18n="[\w.-]+"[^>]*>)[^<]*/g, "$1")
     .replace(/<[^>]+>/g, "\n")
     .split("\n").map((text) => text.trim()).filter(Boolean);
-  assert.deepEqual([...new Set(left)].sort(), [".", "admin@meetaule.com", "←"].sort());
+  assert.deepEqual([...new Set(left)].sort(), [".", "support@meetaule.com", "←"].sort());
   // The eyebrow is written by the script over the markup's own: a line of its pool, or "welcome" or "back".
   assert.match(screens, /<p class="question-step" id="entry-greeting" data-i18n="lines\.welcome">Te damos la bienvenida<\/p>/);
 
