@@ -10,6 +10,12 @@ export type Grade = (typeof GRADES)[number];
 /** How the tutor talks. Its name is never the family's to change. */
 export const TONES = ["calido", "jugueton", "aventurero", "tranquilo"] as const;
 export type Tone = (typeof TONES)[number];
+/**
+ * The animals the tutor can look like in a session, the cuy first and by
+ * default (public/mascots.js draws them; the platform's TUTOR_MASCOTS).
+ */
+export const MASCOTS = ["cuy", "rex", "miso", "hop", "bao"] as const;
+export type Mascot = (typeof MASCOTS)[number];
 export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"] as const;
 export type Subject = (typeof SUBJECTS)[number];
 export const OBJECTIVE_KINDS = ["homework", "exam_prep", "exam_review", "explore"] as const;
@@ -53,7 +59,8 @@ export type Profile = {
   relationship: Relationship | null;
 };
 
-export type Student = Profile & { id: string };
+/** A student as the page shows them: the profile, and the mascot their latest session had. */
+export type Student = Profile & { id: string; mascot: Mascot };
 
 /** What the family says a session is for, before it starts. */
 export type Objective = {
@@ -171,6 +178,7 @@ type Child = {
   notes?: unknown;
   tutor_persona?: unknown;
   tutor_persona_note?: unknown;
+  tutor_mascot?: unknown;
   subjects?: unknown;
 };
 type Consent = { memory?: unknown; transcripts?: unknown };
@@ -196,6 +204,7 @@ function studentOf(child: Child, consent: Consent, relationship: unknown): Stude
     remembers: consent.memory === true,
     keepsTranscripts: consent.transcripts === true,
     relationship: oneOf(RELATIONSHIPS, relationship),
+    mascot: oneOf(MASCOTS, child.tutor_mascot) ?? "cuy",
   };
 }
 
@@ -300,6 +309,15 @@ export async function saveStudent(settings: Settings, token: string, id: string,
     await consent(settings, token, id, "transcripts", profile.keepsTranscripts);
   }
   return readStudent(settings, token, id);
+}
+
+/**
+ * Keeps the mascot the student chose as a session starts, so the next one
+ * offers it first. Nothing else of the student changes.
+ */
+export async function chooseMascot(settings: Settings, token: string, id: string, mascot: Mascot): Promise<{ mascot: Mascot }> {
+  await platform(settings, `${pathOf(id)}/tutor_mascot`, { mascot }, token, "PUT");
+  return { mascot };
 }
 
 /** Removes one student of the signed-in guardian's family, and everything kept about them. */
