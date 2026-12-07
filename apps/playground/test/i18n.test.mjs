@@ -196,7 +196,7 @@ function unnamed(markup) {
 const section = (id) => body.match(new RegExp(`<section class="screen[^"]*" data-screen="${id}"[\\s\\S]*?\\n      </section>`))?.[0];
 const PAPER = ["p01", "p03", "p04", "p05", "p06-grade", "p06", "p07", "p10-name", "p14", "p15", "home", "summaries", "editor"];
 const INK = ["a02", "a04", "a04-details", "a05", "session", "session-end"];
-// What the page says the same in every language: its name, an arrow, a full stop, the team's address,
+// What the page says the same in every language: its name, an arrow, a full stop, the support address,
 // the build's line, and a language's own name.
 const SAME = ["Aule", "←", ".", "support@meetaule.com", "{{build}}", "Español", "English"];
 

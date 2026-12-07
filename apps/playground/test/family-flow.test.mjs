@@ -581,7 +581,7 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
   for (const text of drawn) assert.ok(!spanish.has(text), text);
 
   // And nothing a person reads on these screens is written outside the page's words: with the named
-  // elements taken out, what is left is an arrow, a full stop and the team's address (the name is the logo's, above).
+  // elements taken out, what is left is an arrow, a full stop and the support address (the name is the logo's, above).
   const left = screens
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<svg[\s\S]*?<\/svg>/g, "")
