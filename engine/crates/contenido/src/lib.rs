@@ -211,6 +211,18 @@ fn val_ejercicio(
             ));
         }
     }
+    // Un contexto cambia los objetos que se cuentan; un ícono fijo dibujaría
+    // otro objeto que el que dice la voz (AUL-7).
+    if !e.contextos.is_empty() {
+        let pista = e.pista_grafica.as_ref().map(|p| &p.grafico);
+        for g in e.grafico.iter().chain(pista) {
+            if let Grafico::Conjunto { icono: Some(i), .. } = g {
+                err.push(format!(
+                    "{d}: tiene contextos pero su dibujo usa siempre el ícono '{i}'"
+                ));
+            }
+        }
+    }
     let nums = numeros_en(&e.enunciado);
     for (k, txt) in &e.contextos {
         if !intereses.contains(k) {
@@ -511,5 +523,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn un_ejercicio_con_contextos_no_dibuja_un_icono_fijo() {
+        let mut b = cargar(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../.test-content/fractions"
+        )))
+        .unwrap();
+        let e = b
+            .niveles
+            .iter_mut()
+            .flat_map(|n| &mut n.ejercicios)
+            .find(|e| e.id == "n5-e05")
+            .unwrap();
+        assert!(!e.contextos.is_empty());
+        e.pista_grafica.as_mut().unwrap().grafico = Grafico::Conjunto {
+            total: 24,
+            marcados: 9,
+            icono: Some("🃏".into()),
+        };
+        let errores = validar(&b);
+        assert!(
+            errores.iter().any(|m| m.starts_with("n5-e05: tiene contextos")),
+            "{errores:?}"
+        );
     }
 }
