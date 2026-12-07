@@ -323,7 +323,7 @@ test("the family guide is a page of its own, in Spanish and in English, with the
     assert.doesNotMatch(page, /\sstyle="|\son[a-z]+="/, lang);
     assert.match(page, /href="https:\/\/meetaule\.com\/legal\/privacy"/, `${lang} links the privacy policy`);
     const afterTrial = page.match(/<section id="(?:seguir|continue)"[\s\S]*?<\/section>/)?.[0] ?? "";
-    assert.match(afterTrial, /href="mailto:admin@meetaule\.com"/, lang);
+    assert.match(afterTrial, /href="mailto:support@meetaule\.com"/, lang);
     assert.match(page, /class="primary" href="\.\/"/, `${lang} leads into Aule`);
   }
   assert.match(guides.es, /href="guide" hreflang="en"/);
@@ -820,6 +820,18 @@ test("the small print says that continuing is with Aule's privacy policy known, 
   assert.match(html, /<a class="link" href="https:\/\/meetaule\.com\/legal\/privacy" target="_blank" rel="noopener" data-i18n="consent\.privacy">Política de privacidad<\/a>/);
 });
 
+test("the code step says the code comes every time and is not a password (AUL-10, D51)", () => {
+  const code = html.slice(html.indexOf('data-screen="p03"'), html.indexOf('data-screen="p04"'));
+  const line = /<p class="small-help entry-legal" id="code-every-time" data-i18n="entry\.code_every_time">([^<]*)<\/p>/;
+  assert.equal(code.match(line)?.[1], "Te enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.");
+  assert.equal(es.entry.code_every_time, code.match(line)?.[1]);
+  assert.equal(en.entry.code_every_time, "We send you a code every time you sign in. It is not a password: you do not need to remember it or create one.");
+  // In the card, right under the six digits, before the name a new account is asked, and always shown.
+  assert.ok(code.indexOf('id="code-every-time"') > code.indexOf('class="digit-boxes"'));
+  assert.ok(code.indexOf('id="code-every-time"') < code.indexOf('id="email-name-field"'));
+  assert.doesNotMatch(scripts["signin.js"], /code-every-time|code_every_time/);
+});
+
 test("family and student greetings use the landing's handwriting and the footer contains only navigation", () => {
   assert.match(html, /class="question-step greeting" id="hello"/);
   assert.match(html, /class="ink-text greeting" id="a04-hello"/);
@@ -827,7 +839,7 @@ test("family and student greetings use the landing's handwriting and the footer 
   for (const page of [html, ...Object.values(guides)]) {
     const footer = page.match(/<footer class="site-footer">([\s\S]*?)<\/footer>/)?.[1];
     assert.ok(footer);
-    assert.doesNotMatch(footer, /mailto:|admin@meetaule\.com/);
+    assert.doesNotMatch(footer, /mailto:|@meetaule\.com/);
     assert.match(footer, /libro-de-reclamaciones/);
   }
 });
@@ -1265,7 +1277,7 @@ test("the team's link goes to the team's console, and the page names no other wa
   assert.ok(!files.includes("admin.html") && !files.includes("admin.js") && !files.includes("pilot.js"), "the panel's files are gone");
   const link = html.match(/<a [^>]*id="team-panel"[^>]*>[^<]*<\/a>/)?.[0] ?? "";
   assert.equal(link, '<a class="link" id="team-panel" href="https://admin.meetaule.com/" hidden data-i18n="account.team">Panel del equipo</a>');
-  // Every other «admin» on the page is the team's mail address.
-  assert.deepEqual([...new Set(html.match(/[\w.:/-]*admin[\w.:/@-]*/g))].sort(), ["admin@meetaule.com", "https://admin.meetaule.com/", "mailto:admin@meetaule.com"]);
+  // No other «admin» is on the page: families who need help write to support@.
+  assert.deepEqual([...new Set(html.match(/[\w.:/-]*admin[\w.:/@-]*/g))].sort(), ["https://admin.meetaule.com/"]);
   for (const [name, text] of Object.entries(scripts)) assert.doesNotMatch(text, /api\/admin|["'`]admin["'`]/, name);
 });

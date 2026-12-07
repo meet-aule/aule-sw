@@ -581,14 +581,14 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
   for (const text of drawn) assert.ok(!spanish.has(text), text);
 
   // And nothing a person reads on these screens is written outside the page's words: with the named
-  // elements taken out, what is left is an arrow, a full stop and the team's address (the name is the logo's, above).
+  // elements taken out, what is left is an arrow, a full stop and the support address (the name is the logo's, above).
   const left = screens
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<svg[\s\S]*?<\/svg>/g, "")
     .replace(/(<\w+\b[^>]*\bdata-i18n="[\w.-]+"[^>]*>)[^<]*/g, "$1")
     .replace(/<[^>]+>/g, "\n")
     .split("\n").map((text) => text.trim()).filter(Boolean);
-  assert.deepEqual([...new Set(left)].sort(), [".", "admin@meetaule.com", "←"].sort());
+  assert.deepEqual([...new Set(left)].sort(), [".", "support@meetaule.com", "←"].sort());
   // The eyebrow is written by the script over the markup's own: a line of its pool, or "welcome" or "back".
   assert.match(screens, /<p class="question-step" id="entry-greeting" data-i18n="lines\.welcome">Te damos la bienvenida<\/p>/);
 
