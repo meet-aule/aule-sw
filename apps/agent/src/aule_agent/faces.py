@@ -21,6 +21,8 @@ face seen from behind, or mostly out of the frame, can still go unfound.
 """
 
 import logging
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +50,19 @@ FILL = (128, 128, 128, 255)
 Box = tuple[int, int, int, int]
 
 _detector: Any = None
+# One detector, which keeps the size it was last given: a camera frame and a
+# photo covered at once, each in its own thread, take turns with it.
+_detector_lock = threading.Lock()
+# A cover that takes longer than this is logged with how long it took. It runs
+# in a thread (``camera``, ``photos``), so it no longer holds the event loop,
+# but it still delays the reply that waits for it.
+SLOW_SECONDS = 0.1
+
+
+def prewarm() -> None:
+    """Loads the detector while the process waits for a session, not on the
+    first image a student shows."""
+    _faces_detector()
 
 
 def _faces_detector() -> Any:
@@ -69,9 +84,10 @@ def find(rgba: npt.NDArray[np.uint8]) -> list[Box]:
         small = cv2.resize(
             small, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA
         )
-    detector = _faces_detector()
-    detector.setInputSize((small.shape[1], small.shape[0]))
-    _, found = detector.detect(small)
+    with _detector_lock:
+        detector = _faces_detector()
+        detector.setInputSize((small.shape[1], small.shape[0]))
+        _, found = detector.detect(small)
     boxes: list[Box] = []
     for face in found if found is not None else []:
         x, y, w, h = (float(v) / scale for v in face[:4])
@@ -94,7 +110,9 @@ def filled(rgba: npt.NDArray[np.uint8], boxes: list[Box]) -> npt.NDArray[np.uint
 
 def cover(frame: rtc.VideoFrame) -> rtc.VideoFrame | None:
     """The frame with every face found in it covered, or None when it could
-    not be read. Never raises."""
+    not be read. Never raises. It reads every pixel: call it in a thread
+    (``asyncio.to_thread``), not on the event loop."""
+    started = time.monotonic()
     try:
         rgba = (
             frame
@@ -112,3 +130,9 @@ def cover(frame: rtc.VideoFrame) -> rtc.VideoFrame | None:
         # The type only, and never how many faces: nothing about who was seen.
         logger.warning("faces not covered", extra={"error": type(error).__name__})
         return None
+    finally:
+        took = time.monotonic() - started
+        if took >= SLOW_SECONDS:
+            # How long, and the image's longest side: nothing about what it showed.
+            side = max(getattr(frame, "width", 0), getattr(frame, "height", 0))
+            logger.info("faces covered slowly", extra={"ms": round(took * 1000), "side": side})

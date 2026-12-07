@@ -5,7 +5,12 @@ import pytest
 from livekit.agents.cli.log import ColoredFormatter, JsonFormatter
 
 from aule_agent import worker
-from aule_agent.logs import WithoutPersonalFields, keep_personal_fields_out
+from aule_agent.logs import (
+    HEARING_LOGGER,
+    WithoutPersonalFields,
+    keep_personal_fields_out,
+    quiet_idle_hearing,
+)
 
 
 class Kept(logging.Handler):
@@ -120,3 +125,89 @@ async def test_the_worker_process_filters_its_records_once_it_starts(root, monke
     )
 
     assert "zanahoria" not in written.lines[-1]
+
+
+@pytest.fixture
+def hearing_log():
+    """What AssemblyAI's plugin logger lets through, with the filter on it."""
+    hearing = logging.getLogger(HEARING_LOGGER)
+    handler = Kept(logging.Formatter("%(levelname)s %(message)s"))
+    hearing.addHandler(handler)
+    quiet = quiet_idle_hearing()
+    yield hearing, handler, quiet
+    hearing.removeHandler(handler)
+    hearing.removeFilter(quiet)
+    quiet._holding.clear()
+
+
+def warn_idle(hearing: logging.Logger) -> None:
+    # As livekit.plugins.assemblyai.stt.SpeechStream logs them, 1.9.0.
+    hearing.warning("AssemblyAI no messages received for %ds session=%s", 15, "abc")
+    hearing.warning("AssemblyAI no audio frames sent for %.0fs session=%s", 15.0, "abc")
+
+
+def test_the_hearings_idle_warnings_are_dropped_only_while_the_button_is_up(hearing_log):
+    # Regression: AUL-8. Between push-to-talk turns no audio goes to
+    # AssemblyAI, and its plugin warned every 15 s that nothing came back.
+    hearing, handler, quiet = hearing_log
+    assert quiet_idle_hearing() is quiet
+    assert hearing.filters.count(quiet) == 1
+
+    warn_idle(hearing)
+    hearing.warning("AssemblyAI WebSocket closed unexpectedly session=%s", "abc")
+    assert handler.lines == ["WARNING AssemblyAI WebSocket closed unexpectedly session=abc"]
+
+    # The button held: the same warning is a stall and is logged.
+    handler.lines.clear()
+    session = object()
+    quiet.held(session, True)
+    warn_idle(hearing)
+    assert len(handler.lines) == 2
+
+    # Another session letting go does not release this one's hold.
+    handler.lines.clear()
+    quiet.held(object(), False)
+    warn_idle(hearing)
+    assert len(handler.lines) == 2
+
+    handler.lines.clear()
+    quiet.held(session, False)
+    warn_idle(hearing)
+    assert handler.lines == []
+
+
+async def test_the_talk_button_holds_and_releases_the_hearings_warnings(hearing_log):
+    _, _, quiet = hearing_log
+
+    class Session:
+        user_state = "listening"
+
+        def interrupt(self):
+            pass
+
+        def clear_user_turn(self):
+            assert quiet._holding, "a press holds before anything else"
+
+        async def commit_user_turn(self, *, transcript_timeout):
+            assert not quiet._holding, "the release lets go before the commit waits"
+            return "tres"
+
+    class Room:
+        def __init__(self):
+            self.local_participant = self
+            self.rpcs = {}
+
+        def register_rpc_method(self, name, handler):
+            self.rpcs[name] = handler
+
+        async def set_attributes(self, attributes):
+            pass
+
+    room = Room()
+    await worker.enable_push_to_talk(SimpleNamespace(room=room), Session(), None)
+    await room.rpcs["start_turn"](None)
+    await room.rpcs["end_turn"](None)
+    assert not quiet._holding
+    await room.rpcs["start_turn"](None)
+    await room.rpcs["cancel_turn"](None)
+    assert not quiet._holding

@@ -18,7 +18,9 @@ use crate::jobs::STALE_SESSION_HOURS;
 use crate::plans::SHORT_MINUTES;
 use crate::state::AppState;
 
-const MAX_METRICS: usize = 40;
+/// The agent reports some 45 numbers (usage, timing per stage, the family's
+/// audio link); past this many, the ones last in alphabetical order are dropped.
+const MAX_METRICS: usize = 64;
 /// A family's first week, from its first session: the pilot's window for
 /// coming back, and after which a plan the team grants counts as paid. It was
 /// the trial's length until the trial became four sessions in 30 days; the
@@ -49,6 +51,11 @@ const HEARD_BY: &str = "stt";
 /// The name under which the agent says which model was the tutor.
 const TUTOR_MODEL: &str = "llm_model";
 const MAX_MODEL_CHARS: usize = 64;
+/// The name under which the agent says which browser family the session ran
+/// in, as the page measured its audio link (AUL-8).
+const CLIENT_BROWSER: &str = "client_browser";
+/// The families the page names, by engine; nothing else of the browser is kept.
+const BROWSER_FAMILIES: [&str; 4] = ["chrome", "safari", "firefox", "other"];
 
 /// A model's name as providers write it: lower-case letters, digits, dashes
 /// and dots, such as `claude-haiku-5-5`.
@@ -62,8 +69,9 @@ fn model_name(text: &str) -> Option<&str> {
 
 /// What the agent reports of a session, as it is kept: its numbers
 /// (`numbers_only`) and, with them, the provider that heard the session when
-/// the agent names one of ours (`hearing::PROVIDERS`), and the tutor's model
-/// when it has the shape of a model's name. Those two are the only text kept.
+/// the agent names one of ours (`hearing::PROVIDERS`), the tutor's model when
+/// it has the shape of a model's name, and the browser's family when it is one
+/// of `BROWSER_FAMILIES`. Those three are the only text kept.
 pub fn kept(metrics: &Value) -> Option<Value> {
     let mut kept = numbers_only(metrics)?;
     let heard_by = metrics.get(HEARD_BY).and_then(Value::as_str).and_then(crate::hearing::provider);
@@ -72,6 +80,10 @@ pub fn kept(metrics: &Value) -> Option<Value> {
     }
     if let Some(model) = metrics.get(TUTOR_MODEL).and_then(Value::as_str).and_then(model_name) {
         kept[TUTOR_MODEL] = json!(model);
+    }
+    let family = metrics.get(CLIENT_BROWSER).and_then(Value::as_str);
+    if let Some(family) = family.filter(|family| BROWSER_FAMILIES.contains(family)) {
+        kept[CLIENT_BROWSER] = json!(family);
     }
     Some(kept)
 }
@@ -677,6 +689,37 @@ mod tests {
         // The name comes with the session's numbers, never alone.
         assert!(kept(&json!({ "stt": "deepgram" })).is_none());
         assert!(kept(&json!([1, 2, 3])).is_none());
+    }
+
+    #[test]
+    fn the_browser_is_kept_only_as_one_of_four_families() {
+        // Regression: AUL-8. The page measures the family's audio link and names its browser.
+        let reported = |browser: Value| {
+            kept(&json!({ "client_voice_loss_share": 0.07, "client_browser": browser })).unwrap()
+        };
+        assert_eq!(
+            reported(json!("safari")),
+            json!({ "client_voice_loss_share": 0.07, "client_browser": "safari" })
+        );
+        for other in [
+            json!("Mozilla/5.0 (iPad; CPU OS 15_8 like Mac OS X)"),
+            json!("Safari"),
+            json!(""),
+            json!(["chrome"]),
+        ] {
+            assert_eq!(reported(other).get("client_browser"), None);
+        }
+    }
+
+    #[test]
+    fn a_sessions_reported_numbers_are_all_kept_up_to_the_limit() {
+        // The agent's usage, timing and the family's link come to some 45 names:
+        // past the limit the last ones in alphabetical order would go unseen.
+        let numbered = |count: usize| {
+            Value::Object((0..count).map(|i| (format!("m{i:02}"), json!(i))).collect::<Map<String, Value>>())
+        };
+        assert_eq!(numbers_only(&numbered(50)).unwrap().as_object().unwrap().len(), 50);
+        assert_eq!(numbers_only(&numbered(80)).unwrap().as_object().unwrap().len(), MAX_METRICS);
     }
 
     #[test]

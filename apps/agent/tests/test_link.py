@@ -1,8 +1,9 @@
+import json
 from types import SimpleNamespace
 
 from livekit.rtc._proto import stats_pb2
 
-from aule_agent.link import Link
+from aule_agent.link import ClientLink, Link, client_measures
 
 
 def child_microphone(ssrc, received, lost, jitter, samples, concealed, kind="audio"):
@@ -43,33 +44,44 @@ def test_each_stream_counts_its_latest_reading_and_a_new_stream_adds_to_it():
     link.take([], [child_microphone(2, 70, 0, 0.12, 48_000, 0)])
 
     summary = link.summary()
-    assert summary["child_audio_packets_lost"] == 30
-    assert summary["child_audio_loss_share"] == round(30 / 1000, 4)
-    assert summary["child_audio_concealed_share"] == round(4_800 / 240_000, 4)
-    assert summary["child_audio_jitter_ms_max"] == 120
+    assert summary["sfu_in_packets_lost"] == 30
+    assert summary["sfu_in_loss_share"] == round(30 / 1000, 4)
+    assert summary["sfu_in_concealed_share"] == round(4_800 / 240_000, 4)
+    assert summary["sfu_in_jitter_ms_max"] == 120
 
 
-def test_what_the_child_lost_of_the_tutors_voice_is_reported_from_its_rtcp():
+def test_with_one_peer_connection_the_childs_microphone_is_read_from_the_publishers_list():
+    # Regression: AUL-8. LiveKit rtc 1.x joins with one peer connection: the
+    # child's microphone is in publisher_stats beside the tutor's voice, and
+    # subscriber_stats is empty, so the inbound keys were never reported.
+    link = Link()
+    publisher = [tutor_voice(7, 2, 0.01, 0.0, 0.013), child_microphone(1, 500, 5, 0.012, 1000, 10)]
+    link.take(publisher, [])
+
+    summary = link.summary()
+    assert summary["sfu_in_packets_lost"] == 5
+    assert summary["sfu_in_jitter_ms_max"] == 12
+    assert summary["sfu_out_packets_lost"] == 2
+    assert summary["sfu_rtt_ms_max"] == 13
+
+
+def test_what_the_sfu_lost_of_the_tutors_voice_is_reported_from_its_rtcp():
     link = Link()
     link.take([tutor_voice(7, 3, 0.01, 0.02, 0.08)], [])
     link.take([tutor_voice(7, 25, 0.05, 0.25, 0.31)], [])
     link.take([tutor_voice(7, 26, 0.02, 0.0, 0.09)], [])
 
     summary = link.summary()
-    assert summary["tutor_audio_packets_lost"] == 26
-    assert summary["tutor_audio_loss_max"] == 0.25
-    assert summary["tutor_audio_jitter_ms_max"] == 50
-    assert summary["round_trip_ms_max"] == 310
-    assert "child_audio_packets_lost" not in summary
+    assert summary["sfu_out_packets_lost"] == 26
+    assert summary["sfu_out_loss_max"] == 0.25
+    assert summary["sfu_out_jitter_ms_max"] == 50
+    assert summary["sfu_rtt_ms_max"] == 310
+    assert "sfu_in_packets_lost" not in summary
 
 
-def test_video_and_other_statistics_are_not_counted():
+def test_video_is_not_counted():
     link = Link()
-    # An inbound reading among the tutor's own, and the child's camera.
-    link.take(
-        [child_microphone(3, 100, 50, 0.5, 0, 0)],
-        [child_microphone(4, 100, 50, 0.5, 0, 0, "video")],
-    )
+    link.take([], [child_microphone(4, 100, 50, 0.5, 0, 0, "video")])
     assert link.summary() == {}
 
 
@@ -101,4 +113,52 @@ async def test_a_reading_that_fails_or_a_closed_room_never_raises():
     await link.read(Failing())
     await link.read(Closed())
     await link.read(Read())
-    assert link.summary()["child_audio_packets_lost"] == 1
+    assert link.summary()["sfu_in_packets_lost"] == 1
+
+
+# What the page sends (apps/playground/public/link-stats.js linkSummary).
+FAMILY = {
+    "client_mic_loss_share": 0.031,
+    "client_mic_jitter_ms_max": 48,
+    "client_rtt_ms_max": 420,
+    "client_voice_loss_share": 0.0712,
+    "client_voice_concealed_share": 0.09,
+    "client_voice_jitter_ms_max": 85,
+    "client_voice_buffer_ms": 120,
+    "client_browser": "safari",
+}
+
+
+def test_the_familys_link_is_kept_as_the_page_last_reported_it():
+    # Regression: AUL-8. What the child heard is measured in their browser.
+    client = ClientLink()
+    assert client.summary() == {}
+    assert client.take(json.dumps({**FAMILY, "client_rtt_ms_max": 90})) == "ok"
+    assert client.take(json.dumps(FAMILY)) == "ok"
+    assert client.summary() == FAMILY
+    # Something that is not a report leaves the last one.
+    assert client.take("not json") == "ignored"
+    assert client.summary() == FAMILY
+
+
+def test_only_known_numbers_in_range_and_a_browser_family_are_kept():
+    kept = client_measures(
+        json.dumps(
+            {
+                "client_mic_loss_share": 1.5,
+                "client_voice_loss_share": -0.1,
+                "client_voice_concealed_share": 0.123456,
+                "client_rtt_ms_max": 60_001,
+                "client_voice_jitter_ms_max": 12.6,
+                "client_mic_jitter_ms_max": True,
+                "client_voice_buffer_ms": "80",
+                "client_user_agent": "Mozilla/5.0 (iPad; CPU OS 15_8 like Mac OS X)",
+                "client_ip": 3232235777,
+                "client_browser": "Mobile Safari 15.8",
+            }
+        )
+    )
+    assert kept == {"client_voice_concealed_share": 0.1235, "client_voice_jitter_ms_max": 13}
+    assert client_measures(json.dumps({"client_browser": "chrome"})) is None
+    assert client_measures("[1, 2]") is None
+    assert client_measures(json.dumps({"client_rtt_ms_max": 1, "pad": "x" * 1_000})) is None

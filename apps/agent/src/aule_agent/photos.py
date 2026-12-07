@@ -86,6 +86,7 @@ class Photos:
             if self._latest is not None and self._latest[0] == stream_id:
                 frame = self._latest[1]
                 self._latest = None
-                return self._cover(frame)
+                # Off the event loop: a photo is up to 1024 pixels a side.
+                return await asyncio.to_thread(self._cover, frame)
             await asyncio.sleep(TAKE_POLL_SECONDS)
         return None
