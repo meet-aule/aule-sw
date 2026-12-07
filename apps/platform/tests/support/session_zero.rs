@@ -43,8 +43,9 @@ async fn finish(app: &App, token: &str) {
     while jobs::work_once(&app.state).await.unwrap() {}
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_first_session_is_led_and_later_plans_build_on_what_it_learned(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -109,8 +110,9 @@ async fn a_first_session_is_led_and_later_plans_build_on_what_it_learned(pool: P
     assert!(instructions.contains("About this student: Likes football."), "{instructions}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn without_consent_to_remember_session_zero_keeps_nothing_for_later(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -127,8 +129,9 @@ async fn without_consent_to_remember_session_zero_keeps_nothing_for_later(pool: 
     assert_eq!(read["memories"], json!([]), "{read}");
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_first_session_asked_for_something_or_an_operators_is_no_session_zero(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
