@@ -19,10 +19,12 @@ fn main() {
 /// own, is not an answer and does not count as a try.
 fn read(v: &Value) -> Option<Value> {
     let expression = v["expression"].as_str()?;
-    let ex = exercise::Exercise::parse(expression)?;
+    // The evaluation's sessions are in Spanish unless a case says otherwise.
+    let language = v["language"].as_str().unwrap_or("es");
+    let ex = exercise::Exercise::parse_in(expression, exercise::notation(language))?;
     let said = v["said"].as_str().unwrap_or("");
     let form = serde_json::from_value(v["form"].clone()).unwrap_or_default();
-    let mut reading = exercise::check(&ex, form, said);
+    let mut reading = exercise::check(&ex, form, said, language);
     if reading.verdict == exercise::Verdict::Incorrect && exercise::is_about_something_else(expression, said) {
         reading = exercise::Reading { read: None, verdict: exercise::Verdict::NotAnAnswer, misconception: None };
     }

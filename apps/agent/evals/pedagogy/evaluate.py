@@ -97,6 +97,7 @@ def source_hash():
         HERE / "meaning.py",
         HERE / "checker/src/main.rs",
     ]
+    files += sorted((ROOT / "engine/crates/math-check/src").glob("*.rs"))
     hasher = hashlib.sha256()
     for path in files:
         hasher.update(str(path.relative_to(ROOT)).encode())

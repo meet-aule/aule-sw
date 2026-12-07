@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use aule_core::banco::{Banco, Ejercicio};
+use aule_core::banco::{Banco, Ejercicio, Forma};
 use aule_core::conversacion::{self, Intencion};
 use aule_core::correccion::{self, Clave, Veredicto};
 use aule_core::modelo::{EstadoObjetivo, Objetivo, Perfil, TamizajeParcial, TipoObjetivo};
@@ -1168,7 +1168,7 @@ impl Engine {
             && answer.split_whitespace().count() <= MAX_ANSWER_WORDS
             && readable(answer)
             && matches!(
-                correccion::corregir(&key, answer).veredicto,
+                grade(&key, answer).veredicto,
                 Veredicto::Correcta | Veredicto::FormaIncorrecta { .. }
             )
     }
@@ -1345,7 +1345,7 @@ impl Engine {
                 return self.chat(at_ms, said, intent, out);
             }
         };
-        let reading = correccion::corregir(key, &answer);
+        let reading = grade(key, &answer);
         // By voice «dos» is written «doce» often, and the other way round. A
         // wrong answer that is the number the hearing writes for the right
         // one is asked for once more before it is marked: once for an
@@ -1540,6 +1540,48 @@ fn heard_for(expected: &str, answer: &str) -> bool {
     match (texto::leer_respuesta(answer), texto::leer_fraccion(expected)) {
         (Some(heard), Some(expected)) => texto::se_oye_como(&heard, &expected),
         _ => false,
+    }
+}
+
+/// Grades an answer to the engine's exercise. A choice among options is read
+/// by the engine's own reader. A number is judged by `math_check`, read as
+/// the hearing writes it in the bank's language; what it cannot judge, or a
+/// number with two readings, is asked for again and never marked wrong.
+fn grade(key: &Clave, answer: &str) -> correccion::Lectura {
+    let value = if key.opciones.is_empty() { math_check::parse_rational(key.respuesta) } else { None };
+    let Some(value) = value else { return correccion::corregir(key, answer) };
+    let notation = crate::exercise::notation(BANK_LANGUAGE);
+    let judgement = math_check::judge(&[asked(value, key.forma)], answer, notation);
+    let veredicto = match judgement.verdict {
+        math_check::Verdict::Correct => Veredicto::Correcta,
+        math_check::Verdict::WrongForm => Veredicto::FormaIncorrecta { pedida: key.forma },
+        math_check::Verdict::Incorrect => Veredicto::Incorrecta,
+        math_check::Verdict::Unreadable | math_check::Verdict::DontKnow | math_check::Verdict::Ambiguous => {
+            Veredicto::Ilegible
+        }
+    };
+    correccion::Lectura { leida: judgement.read, veredicto }
+}
+
+/// A bank exercise's answer as `math_check` scores it, in the form it asks for.
+fn asked(value: math_check::Rational, forma: Forma) -> math_check::Answer {
+    use math_check::Form::{Improper, Integer, Mixed, Proper};
+    use math_check::Simplify::{Optional, Required};
+    let strict = |value: math_check::Rational, forms: &[math_check::Form], simplify| math_check::Answer {
+        forms: forms.to_vec(),
+        strict: true,
+        simplify,
+        ..math_check::Answer::any(value)
+    };
+    match forma {
+        Forma::Cualquiera => math_check::Answer::any(value),
+        // A fraction in lowest terms, a mixed number or a whole number: not a decimal.
+        Forma::Simplificada => strict(value, &[Proper, Improper, Mixed, Integer], Required),
+        // Below one there is nothing to mix, and a whole number has no part.
+        Forma::Mixto => strict(value, &[Mixed, Proper, Integer], Required),
+        // A fraction with no whole part; whether it is simplified is not asked.
+        Forma::Impropia => strict(value, &[Improper], Optional),
+        Forma::Entero => strict(value, &[Integer], Required),
     }
 }
 

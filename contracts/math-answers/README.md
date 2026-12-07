@@ -56,9 +56,14 @@ the cases document current behaviour and a change in it fails a test:
 
 | Checker | Test |
 | --- | --- |
-| `aule-core` (`correccion::corregir`) | `engine/crates/aule-core/tests/math_answers.rs` |
-| `platform` (`exercise::check`) | `apps/platform/tests/math_answers.rs` |
-| `math-check` (`judge`), which is to replace both | `engine/crates/math-check/tests/math_answers.rs` |
+| `aule-core` (`correccion::corregir`), which the platform no longer calls for a number | `engine/crates/aule-core/tests/math_answers.rs` |
+| `math-check` (`judge`) | `engine/crates/math-check/tests/math_answers.rs` |
+| `platform-es` and `platform-en` (`exercise::check`: `math-check` in the notation of a session in Spanish or in English) | `apps/platform/tests/math_answers.rs` |
+
+The platform judges a case in the language whose hearing writes numbers in its
+notation: `spanish-speech` and `comma` in Spanish, `point` in English, and a
+case with no notation in both. Spanish reads a point as either mark, so where
+`comma` says a point groups thousands the platform asks which was meant.
 
 `unsupported` means the checker cannot take the exercise's answer or form. When
 a test fails it prints the line to write in `known`, or `remove` when the checker

@@ -20,6 +20,8 @@ path = "src/main.rs"
 # The session engine and its bank of exercises, from this repository.
 aule-core = { path = "../../engine/crates/aule-core" }
 contenido = { path = "../../engine/crates/contenido" }
+# Judges a student's number answer, as the hearing writes it in each language.
+math-check = { path = "../../engine/crates/math-check" }
 async-trait = "0.1"
 axum = { version = "0.8", features = ["json", "macros"] }
 time = { version = "0.3.47", default-features = false, features = ["std", "macros", "formatting", "parsing"] }

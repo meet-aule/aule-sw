@@ -897,7 +897,7 @@ const MAX_VERIFIED_SAID_CHARS: usize = 40;
 /// The verified facts of a turn as they are stored, or none. Each is worked
 /// out again here, and one this arithmetic does not confirm is left out: a
 /// fact the review is told to believe over the tutor has to be true.
-fn verified_facts(session_id: Uuid, turn: &TurnInput) -> ApiResult<Option<Value>> {
+fn verified_facts(session_id: Uuid, language: &str, turn: &TurnInput) -> ApiResult<Option<Value>> {
     if turn.verified.is_empty() {
         return Ok(None);
     }
@@ -914,10 +914,11 @@ fn verified_facts(session_id: Uuid, turn: &TurnInput) -> ApiResult<Option<Value>
              what they said for it in up to 40, and right",
         ));
     }
+    let notation = crate::exercise::notation(language);
     let confirmed: Vec<Value> = turn
         .verified
         .iter()
-        .filter(|fact| crate::exercise::verify_result(&fact.expression, &fact.said) == Some(fact.right))
+        .filter(|fact| crate::exercise::verify_result(&fact.expression, &fact.said, notation) == Some(fact.right))
         .map(|fact| json!({ "expression": fact.expression.trim(), "said": fact.said.trim(), "right": fact.right }))
         .collect();
     let left_out = turn.verified.len() - confirmed.len();
@@ -1015,7 +1016,7 @@ pub async fn agent_turns(
         if !["child", "tutor"].contains(&turn.role.as_str()) || turn.seq < 0 {
             return Err(ApiError::bad_request("a turn needs seq >= 0 and role child or tutor"));
         }
-        let verified = verified_facts(session.id, turn)?;
+        let verified = verified_facts(session.id, &session.language, turn)?;
         let content: String = turn.content.trim().chars().take(MAX_TURN_CHARS).collect();
         if content.is_empty() {
             continue;
@@ -1042,7 +1043,7 @@ pub async fn agent_turns(
             tutor_said.push(content);
         }
     }
-    crate::practice::note_answer_said(&state.db, session.id, &tutor_said).await?;
+    crate::practice::note_answer_said(&state.db, session.id, &session.language, &tutor_said).await?;
 
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and
