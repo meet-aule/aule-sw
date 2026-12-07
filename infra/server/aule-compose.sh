@@ -5,6 +5,11 @@ export AULE_DB_PORT=5434
 export AULE_AGENT_MEMORY=6g
 export AULE_UID=1001 AULE_GID=1001
 export AULE_FCM_KEY_FILE=/etc/aule/firebase.json
+# Resolve the selected content revision before Compose compares the mount.
+# A new revision then recreates the API and worker on a content-only release.
+content_package="${AULE_CONTENT_PACKAGE:-/opt/aule-content/current}"
+AULE_CONTENT_PACKAGE="$(realpath -e -- "$content_package" 2>/dev/null || printf '%s\n' "$content_package")"
+export AULE_CONTENT_PACKAGE
 if [ -r /etc/aule/billing.env ]; then
   export AULE_BILLING_ENV_FILE=/etc/aule/billing.env
 fi

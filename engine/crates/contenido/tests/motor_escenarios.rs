@@ -42,7 +42,13 @@ struct Prueba {
 
 impl Prueba {
     fn new(nivel: Option<u8>, objetivos: Vec<Objetivo>) -> Self {
-        let banco = Arc::new(contenido::cargar_validado().expect("banco válido"));
+        let banco = Arc::new(
+            contenido::cargar_validado(std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../.test-content/fractions"
+            )))
+            .expect("banco válido"),
+        );
         let reloj = RelojManual::new();
         let mut perfil = Perfil::nuevo("Liam", "fútbol y dinosaurios", "Ana", hoy());
         if let Some(n) = nivel {
@@ -63,7 +69,13 @@ impl Prueba {
     }
 
     fn con_perfil(perfil: Perfil, objetivos: Vec<Objetivo>) -> Self {
-        let banco = Arc::new(contenido::cargar_validado().unwrap());
+        let banco = Arc::new(
+            contenido::cargar_validado(std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../.test-content/fractions"
+            )))
+            .unwrap(),
+        );
         let reloj = RelojManual::new();
         let m = Motor::new(
             Config::default(),
@@ -593,7 +605,11 @@ const RESPUESTAS_A_SEGUIMOS: [&str; 2] = ["Entendido, sigue", "No entendí"];
 /// Alumno no sabe que le toca decir que siga (sesiones de voz del 2026-11-26).
 #[test]
 fn e1_cada_explicacion_y_cada_ejemplo_resuelto_preguntan_si_seguimos() {
-    let banco = contenido::cargar_validado().unwrap();
+    let banco = contenido::cargar_validado(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../.test-content/fractions"
+    )))
+    .unwrap();
     let e1 = &banco.nivel(2).etapa1;
     let (mut p, mut r) = en_la_teoria();
     let mut vistos = 0;

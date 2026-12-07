@@ -14,7 +14,8 @@ to the rules of the demo are marked `[PROPUESTA]` in the code.
 | Path | What |
 |---|---|
 | `crates/aule-core` | The engine (`motor.rs`), the model of a session, checking of answers, the report for the family. No IO |
-| `crates/contenido` | The bank of exercises for fractions (5th grade, five levels) as TOML in `data/`, and the checks each exercise and drawing must pass |
+| `crates/math-check` | Judges what a student said against an exercise's answers: picks the number given for an answer out of the whole turn, in digits or words, Spanish or English, and scores it with exact rationals. Scoring ported from Khan Academy's Perseus (MIT); cardinal words read with `text2num`. Written in English, as the platform that will call it. Nothing uses it yet |
+| `crates/contenido` | Reads the Fractions TOML from a package in [aule-content](https://github.com/meet-aule/aule-content) and validates each exercise and drawing |
 | [`docs/spec-demo-web.md`](https://github.com/meet-aule/aule-docs/blob/main/engine/docs/spec-demo-web.md), in aule-docs | The rules, each with an id (`TAM-02`, `E2-03`, `PIS-01`...). The code cites the id of the rule it implements |
 
 ## The course of a session
@@ -56,6 +57,7 @@ original language; the voice tutor applies its final output-language instruction
 ## Running the tests
 
 ```bash
+bash scripts/prepare-test-content.sh
 cd engine
 cargo test --locked
 ```
@@ -72,9 +74,9 @@ WhatsApp, a date nobody gave), or that repeat.
 
 ```bash
 cd engine
-cargo run --release -p contenido --example medir             # the table
-cargo run --release -p contenido --example medir -- --lineas # and the lines it flags
-VER="falla todo" cargo run --release -p contenido --example medir  # one student's session
+cargo run --release -p contenido --example medir -- "$AULE_CONTENT_DIR/fractions"
+cargo run --release -p contenido --example medir -- "$AULE_CONTENT_DIR/fractions" --lineas
+VER="falla todo" cargo run --release -p contenido --example medir -- "$AULE_CONTENT_DIR/fractions"
 ```
 
 The names in the bank and the tests are made up.

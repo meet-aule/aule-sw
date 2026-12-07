@@ -3,8 +3,9 @@
 use super::*;
 
 // Regression: #107, the engine does not ask the student for a date the family left empty
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn an_engine_session_without_a_due_date_does_not_ask_the_student_for_one(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;

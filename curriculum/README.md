@@ -1,11 +1,12 @@
 # Curriculum
 
-Skill catalogs for the platform's learner model: what a child can be taught, in units small enough to practise in one voice session and to be judged right or wrong on, and which skills must be mastered before another is offered.
+Skill catalog format and checks for the platform's learner model. The authored
+catalogs live under `packages/pe-mathematics/catalogs` in
+[aule-content](https://github.com/meet-aule/aule-content).
 
 ```text
 math-primaria.json             mathematics for Peruvian primary school (188 skills: 181 in grades 1 to 6, 7 that the official program puts in secondary)
-math-secundaria-algebra.json   algebra for the first three years of secondary school (17 skills)
-test/                checks every *.json catalog in this folder
+math-secundaria-algebra.json   algebra for the first four years of secondary school (17 skills)
 ```
 
 Design notes, measurements and history that are not needed to build, run, test or configure this are in [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/curriculum/README.md), including how both catalogs were checked against MINEDU's programs. No teacher has reviewed either catalog.
@@ -44,25 +45,37 @@ The strand says which of the four competencies the skill was written under:
 | Resuelve problemas de forma, movimiento y localización | `geometria`, `ubicacion`, `longitud`, `capacidad` | 41 |
 | Resuelve problemas de gestión de datos e incertidumbre | `datos`, `azar` | 21 |
 
-Skills per grade in `math-primaria.json`: P1 29, P2 24, P3 29, P4 37, P5 31, P6 31, and S1 6, S2 1. In `math-secundaria-algebra.json`: S1 6, S2 5, S3 6.
+Skills per grade in `math-primaria.json`: P1 30, P2 23, P3 28, P4 36, P5 33, P6 31, and S1 6, S2 1.
 
 ## Load it
 
-The platform's image carries every catalog in this folder and `aule-platform serve` loads them when it starts, so a deploy is enough: new skills are added and changed ones updated. To load one by hand, from the repository root, with the platform running (see `apps/platform/README.md`):
+Set `AULE_CONTENT_DIR` to the installed package directory. On startup
+`aule-platform serve` imports the catalogs from that package, adding new skills
+and updating existing ones by ID. To load a catalog by hand with the platform
+running (see [Platform](../apps/platform/README.md)):
 
 ```sh
 curl -X PUT "$AULE_PLATFORM_URL/v1/skills" \
   -H "Authorization: Bearer $AULE_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
-  --data @curriculum/math-primaria.json
+  --data @"$AULE_CONTENT_DIR/catalogs/math-primaria.json"
 ```
 
 The request inserts new skills and updates existing ones by id (at most 2000 per request). It does not delete: a skill removed from the file stays in the database.
 
+When the package's manifest names `minedu.path` (`sources/minedu-primaria.json`), the
+platform also reads, for each primary skill, what MINEDU's teacher guides say of its
+likely doubts and how to explain them. The tutor gets that text under each skill of
+its plan ([PROMPTS.md](../apps/agent/PROMPTS.md), block 3). A package without the
+file loads as before; one that names a missing file, or explains an unknown skill,
+does not load.
+
 ## Check
 
 ```sh
-pnpm --filter @aule/curriculum test
+AULE_CONTENT_DIR=/absolute/path/to/packages/pe-mathematics pnpm --filter @aule/curriculum test
 ```
 
-The tests check, for every `*.json` catalog here: the `{"skills": [...]}` shape; unique ids matching the platform's slug rule; required fields and length limits; `subject` is `math` and `grade` is `P1`..`P6` or `S1`..`S5`; every prerequisite exists in some catalog here, is not the skill itself and is not from a later grade; the graph has no cycles; a primary catalog has at least 15 skills in every grade and P1 at least 5 with no prerequisites, and any other catalog at least 4 in each grade it uses.
+The tests check the catalog shape, IDs and field lengths, coverage per grade and
+the prerequisite graph. Run `bash scripts/prepare-test-content.sh` to use the
+public test snapshot with `AULE_CONTENT_DIR` unset.

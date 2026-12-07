@@ -26,7 +26,7 @@ from livekit.agents import (
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 from livekit.agents.voice.generation import mark_instructions_cache_boundary, update_instructions
 
-from aule_agent.greetings import GREETINGS, greeting
+from aule_agent.greetings import GREETINGS, SESSION_ZERO_GREETINGS, greeting
 from aule_agent.homework import TIMEOUT_SECONDS as READ_SECONDS
 from aule_agent.homework import Reading
 from aule_agent.moderation import Action, Decision
@@ -1010,6 +1010,46 @@ def test_the_first_session_says_the_tutor_is_an_ai_and_the_family_gets_a_summary
     assert all("Luna" in text and "Liam" in text and "{" not in text for text in first.values())
     # Only the first: later sessions open with the usual greetings.
     assert greeting("es", "Luna", "Liam", 1) != first["es"]
+
+
+async def test_a_session_zero_opens_saying_what_it_is_for_and_asking_what_they_like():
+    # AUL-11: nobody chose an activity, so the tutor says what today is and asks the first question.
+    for language, likes in (
+        ("es", "¿qué es lo que más te gusta hacer?"),
+        ("en", "what do you like doing most?"),
+    ):
+        tutor = Tutor(
+            language=language,
+            gates=ScriptedGates(ALLOW),
+            student_name="Liam",
+            session_number=0,
+            session_zero=True,
+        )
+        session = Session()
+
+        await enter(tutor, session)
+
+        [(said, *_)] = session.said
+        assert said == SESSION_ZERO_GREETINGS[language].format(
+            hello="¡Hola, Liam!" if language == "es" else "Hi, Liam!", tutor="Aule"
+        )
+        assert said.endswith(likes)
+        # Like every first session: an AI, and the family gets a summary.
+        assert said.startswith(greeting(language, "Aule", "Liam", 0).rsplit(". ", 1)[0])
+        assert not hasattr(session, "replies_to")
+
+
+async def test_a_name_the_gate_stops_is_left_out_of_a_session_zeros_greeting_too():
+    stopped = ScriptedGates(Decision(Action.REDIRECT, "redirect"))
+    tutor = Tutor(
+        language="es", gates=stopped, student_name="x", session_number=0, session_zero=True
+    )
+    session = Session()
+
+    await enter(tutor, session)
+
+    assert session.said[0][0] == greeting("es", "Aule", None, 0, session_zero=True)
+    assert session.said[0][0].startswith("¡Hola! Soy Aule")
 
 
 def test_every_session_opens_saying_the_tutor_is_an_ai():

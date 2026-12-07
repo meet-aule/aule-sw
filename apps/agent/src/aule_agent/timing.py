@@ -12,7 +12,9 @@ tail and the trip after the release) to the tutor's first audio. A stage that
 reports after that first audio, or for an older turn, is not counted, and
 neither is a turn whose commit took no words or that waited longer than a
 reply can. A final transcript that comes after its turn was committed, before
-the next press, is counted: it came too late for that turn.
+the next press, is counted: it came too late for that turn. So is a release
+whose commit took no words (``turns_unheard``): the button was held and the
+tutor heard nothing.
 
 Each staged turn that is counted is also told, as it closes, to ``on_staged``
 with the random trace id its model calls share (``traced``), for AI
@@ -86,6 +88,9 @@ class Timing:
         # committed, before the next press: too late for their turn.
         self._committed = False
         self._finals_after_commit = 0
+        # Releases whose commit took no words: the button was held and the
+        # tutor heard nothing.
+        self._unheard = 0
         # The trace id of the staged turn's model calls, and who is told what
         # each counted staged turn took when it closes.
         self._trace: str | None = None
@@ -166,6 +171,7 @@ class Timing:
         does not answer, so the staged turn closes untimed."""
         self._committed = True
         self._open = False
+        self._unheard += 1
 
     def traced(self, trace: str) -> None:
         """The model calls of the staged turn open now share ``trace``, a
@@ -196,6 +202,7 @@ class Timing:
             )
         if self._turn:
             out["stt_finals_after_commit"] = self._finals_after_commit
+            out["turns_unheard"] = self._unheard
         if self._staged:
             out["turns_staged"] = self._staged
             for stage, values in self._stages.items():

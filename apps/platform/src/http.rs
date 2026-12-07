@@ -27,6 +27,7 @@ pub fn router(state: AppState) -> Router {
             get(families::get_child).put(families::update_child).delete(families::delete_child),
         )
         .route("/v1/children/{child_id}/consents", post(families::record_consent))
+        .route("/v1/children/{child_id}/tutor_mascot", put(families::set_tutor_mascot))
         .route("/v1/children/{child_id}/skills", get(child_skills))
         .route("/v1/children/{child_id}/attempts", post(record_attempts))
         .route("/v1/children/{child_id}/corrections", post(record_correction))
@@ -69,6 +70,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/plan", get(crate::plans::mine))
         .route("/v1/me/billing", get(crate::billing::mine))
         .route("/v1/me/billing/subscribe", post(crate::billing::subscribe))
+        .route("/v1/me/billing/month", post(crate::billing::month))
         .route("/v1/me/billing/cancel", post(crate::billing::cancel))
         .route("/v1/me/billing/refresh", post(crate::billing::refresh))
         .route("/v1/me/billing/redeem", post(crate::billing::redeem))
@@ -459,7 +461,7 @@ async fn child_session_facts(
                 limit.into(),
                 crate::jobs::STALE_SESSION_HOURS.into(),
                 // No id of the bank has a comma.
-                engine::screening_questions().join(",").into(),
+                engine::screening_questions(state.bank.as_deref()).join(",").into(),
             ],
         ))
         .await?;

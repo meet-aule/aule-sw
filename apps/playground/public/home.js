@@ -8,11 +8,12 @@
 import { showBilling } from "./billing.js";
 import { bindHomeMenu } from "./home-menu.js";
 import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.js";
-import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, planLine } from "./steps.js";
+import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, planLine, sessionZero } from "./steps.js";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
 import { languageOf, words } from "./first-steps.js";
 import { homeWords, sessionLine } from "./summaries.js";
 import { openSummaries } from "./reviews.js";
+import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
 import { language, onLanguage, t } from "./i18n.js";
 
@@ -24,7 +25,7 @@ let kind;
 let request = null;
 // Whose details the details screen holds, so coming back to it keeps them.
 let detailsOf = "";
-const takePractice = linkedPractice(window);
+const takePractice = linkedPractice(window, teachingContent);
 let offeredSheet = null;
 let usingSheet = false;
 let hadAccount = false;
@@ -284,11 +285,27 @@ async function findResumable() {
 for (const id of ["add-student", "add-first"]) $(id).addEventListener("click", () => go("p04"));
 
 /**
+ * A student's latest sessions: as the home read them when it has seen one,
+ * else asked now; null when they cannot be read.
+ */
+async function latestOf(id) {
+  const seen = sessionsOf.get(id);
+  if (seen?.length) return seen;
+  try {
+    return (await call("api/student/sessions", { student_id: id })).sessions ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A session for one of the family's students: what for first, unless the
  * platform keeps no subjects or the student's last session is still open
- * (then A05 offers to carry it on, and asks SE00 only to start another).
+ * (then A05 offers to carry it on, and asks SE00 only to start another), or
+ * it is their session zero: led by Aule, it asks for nothing (AUL-11). A
+ * sheet the family came with is still offered on SE00.
  */
-function study(id) {
+async function study(id) {
   const student = (getAccount().students ?? []).find((one) => one.id === id);
   if (!student) return;
   chosen = student;
@@ -298,7 +315,15 @@ function study(id) {
   detailsOf = "";
   kind = undefined;
   request = asked(null);
-  go(subjectsKept() && id !== resumable ? "a04" : "a05");
+  if (!subjectsKept() || id === resumable) return go("a05");
+  const zero = !offeredSheet && sessionZero(await latestOf(id));
+  // Another student, or another screen, while the sessions were read.
+  if (chosen !== student) return;
+  if (zero) {
+    kind = "";
+    return go("a05");
+  }
+  go("a04");
 }
 
 // --- a02 ¿Eres tú? (after A02, deleted from the Figma): the hand-off ---------------------------
@@ -494,7 +519,7 @@ $("details-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const objective = objectiveFor(kind, { subject: $("subject").value, topic: $("topic").value, due: $("due").value });
   request = asked(objective);
-  if (usingSheet && matchesPractice(offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
+  if (usingSheet && matchesPractice(teachingContent, offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
   go("a05");
 });
 

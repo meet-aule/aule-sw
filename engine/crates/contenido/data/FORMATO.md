@@ -1,8 +1,9 @@
 # Formato del banco de contenido (Fracciones, 5to de primaria)
 
-Todo el contenido es **[PROPUESTA]**: lo escribió Claude para la demo y el equipo debe refinarlo.
-Los tipos están en `crates/aule-core/src/banco.rs`. La validación (`cargo test -p contenido`)
-comprueba cada respuesta con el tipo `Fraccion`.
+El banco se edita en `packages/pe-mathematics/fractions` de
+[aule-content](https://github.com/meet-aule/aule-content). Los tipos están en
+`crates/aule-core/src/banco.rs`. La comprobación `aule-platform check-content`
+valida cada respuesta con el tipo `Fraccion`.
 
 Archivos: `nivel1.toml` … `nivel5.toml` (un nivel cada uno) y `extras.toml` (tareas, evaluación, intereses).
 

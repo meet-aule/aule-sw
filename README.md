@@ -114,6 +114,7 @@ compose.yaml  everything above with its database, next to your LiveKit server
 ```
 
 ```bash
+bash scripts/prepare-test-content.sh --guides
 pnpm install --frozen-lockfile && pnpm test  # contracts, curriculum, playground and console
 (cd apps/agent && uv sync --locked && uv run pytest)
 (cd engine && cargo test --locked)

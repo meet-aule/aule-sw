@@ -12,5 +12,8 @@ export interface TeachingResource {
   practiceTopic: string;
 }
 
-export function teachingResource(id: unknown, language: string): TeachingResource | null;
-export function listTeachingResources(language: string): Pick<TeachingResource, "id" | "title">[];
+type Guide = Omit<TeachingResource, "id" | "skillId" | "practiceTopic"> & { skillName: string };
+export type TeachingSource = Pick<TeachingResource, "id" | "skillId"> & { es: Guide; en: Guide };
+
+export function teachingResource(resources: readonly TeachingSource[], id: unknown, language: string): TeachingResource | null;
+export function listTeachingResources(resources: readonly TeachingSource[], language: string): Pick<TeachingResource, "id" | "title">[];
