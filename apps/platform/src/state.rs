@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::config::Config;
+use crate::config::{Config, Supervisor};
 use crate::google::{Google, IdentityProvider};
 use crate::livekit::{LiveKitRooms, Rooms};
 use crate::llm::{Anthropic, Llm};
 use crate::mail::{Mailer, SmtpMailer};
 use crate::memory::{Embedder, HttpEmbedder};
+use crate::names::{Both, JevNames, NameCheck, OwnNames};
 use crate::oauth::{Apple, CodeProvider, Github, Meta};
 use crate::push::{Fcm, Pusher, ServiceAccount};
 
@@ -53,6 +54,9 @@ pub struct AppState {
     pub engines: crate::engine::Engines,
     /// The validated, immutable exercise bank for this deployment.
     pub bank: Option<Arc<aule_core::banco::Banco>>,
+    /// What MINEDU's teacher guides say of each skill's likely doubts, from
+    /// the content package; empty without one or when it has none.
+    pub explanations: Arc<crate::learning::explanations::Explanations>,
     /// The team console's relying party, for its passkeys. None only if the
     /// library refused the settings config.rs accepted (logged): passkeys
     /// then answer 503, and the emailed code still works.
@@ -79,10 +83,18 @@ impl AppState {
             .embeddings
             .clone()
             .map(|settings| Arc::new(HttpEmbedder::new(settings)) as Arc<dyn Embedder>);
-        let names = config
-            .moderation_key
-            .clone()
-            .map(|key| Arc::new(crate::names::OpenAiNames::new(key)) as Arc<dyn crate::names::NameCheck>);
+        // A child's name is read by Jev and, with the key of the platform's model, by that model
+        // too, set to the one that knows the words (`names::MODEL`).
+        let names = config.names_key.clone().map(|key| {
+            let jev = Arc::new(JevNames::new(key)) as Arc<dyn NameCheck>;
+            let Some(settings) = config.supervisor.clone() else {
+                tracing::warn!("a child's name is read by Jev alone: ANTHROPIC_API_KEY is not set");
+                return jev;
+            };
+            let settings = Supervisor { live_model: crate::names::MODEL.to_string(), ..settings };
+            let own = OwnNames::new(Arc::new(Anthropic::new(settings, db.clone())));
+            Arc::new(Both::new(jev, Arc::new(own))) as Arc<dyn NameCheck>
+        });
         let mailer = config.mail.clone().and_then(|settings| match SmtpMailer::new(&settings) {
             Ok(mailer) => Some(Arc::new(mailer) as Arc<dyn Mailer>),
             Err(error) => {
@@ -150,6 +162,7 @@ impl AppState {
             code_clients: Arc::default(),
             engines: Arc::default(),
             bank: None,
+            explanations: Arc::default(),
             webauthn,
             passkey_ceremonies: Arc::default(),
         }

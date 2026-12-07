@@ -27,8 +27,9 @@ async fn planned_session(app: &App, child: &str, objective: Value) -> (Value, St
 }
 
 // Regression: #237, a session for a subject the catalog lacks is planned for its objective
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_subject_the_catalog_lacks_is_planned_without_the_learner_models_skills(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -51,8 +52,9 @@ async fn a_subject_the_catalog_lacks_is_planned_without_the_learner_models_skill
 }
 
 // Regression: #399, the plan's topics are offered when the student asked for help choosing
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn with_no_topic_chosen_the_tutor_is_told_to_offer_the_plans_topics(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
@@ -71,8 +73,9 @@ async fn with_no_topic_chosen_the_tutor_is_told_to_offer_the_plans_topics(pool: 
 }
 
 // Regression: #392, the device receipt says pre-order with no delivery date, not delivery within 30 days
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_device_receipt_says_pre_order_and_promises_no_delivery_date(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     for (payment, language) in [("9001", "es"), ("9002", "en")] {
         let order: uuid::Uuid = sqlx::query_scalar(

@@ -122,13 +122,13 @@ fn texts(language: &str, code: &str) -> (String, String) {
         "en" => (
             format!("{code} is your Aule code"),
             format!(
-                "Your code to sign in to Aule is {code}.\n\nIt works for {CODE_MINUTES} minutes. If you did not ask for it, you can ignore this message."
+                "Your code to sign in to Aule is {code}.\n\nWe send you a code every time you sign in. It is not a password: you do not need to remember it or create one.\n\nIt works for {CODE_MINUTES} minutes. If you did not ask for it, you can ignore this message."
             ),
         ),
         _ => (
             format!("{code} es tu código de Aule"),
             format!(
-                "Tu código para entrar a Aule es {code}.\n\nVale por {CODE_MINUTES} minutos. Si no lo pediste, puedes ignorar este mensaje."
+                "Tu código para entrar a Aule es {code}.\n\nTe enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.\n\nVale por {CODE_MINUTES} minutos. Si no lo pediste, puedes ignorar este mensaje."
             ),
         ),
     }
@@ -874,11 +874,11 @@ pub async fn erase_family(
         .exec(&txn)
         .await?;
     // Accounting/delivery records survive account erasure, but recurring billing
-    // has stopped and no learner data or guardian contact stays on plan receipts.
+    // has stopped and no learner data or guardian contact stays on plan or month receipts.
     crate::entity::billing_checkout::Entity::update_many()
         .col_expr(crate::entity::billing_checkout::Column::Buyer, Expr::value(serde_json::json!({})))
         .filter(crate::entity::billing_checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(crate::entity::billing_checkout::Column::Kind.eq("plan"))
+        .filter(crate::entity::billing_checkout::Column::Kind.is_in(["plan", "month"]))
         .exec(&txn)
         .await?;
     // While the family's rows still say which events and codes are its own.
@@ -1058,5 +1058,16 @@ mod tests {
         assert!(texts("en", "123456").0.starts_with("123456 is your"));
         assert!(texts("es", "123456").1.contains("123456"));
         assert!(texts("fr", "1").0.contains("código"));
+    }
+
+    #[test]
+    fn the_message_says_the_code_comes_every_time_and_is_not_a_password() {
+        // AUL-10: a family took the code for a password to keep.
+        assert!(texts("es", "123456").1.contains(
+            "\n\nTe enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.\n\n"
+        ));
+        assert!(texts("en", "123456").1.contains(
+            "\n\nWe send you a code every time you sign in. It is not a password: you do not need to remember it or create one.\n\n"
+        ));
     }
 }

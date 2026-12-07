@@ -87,8 +87,9 @@ async fn named_family(app: &App, family: &str, guardian: &str, email: &str, chil
     id
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn an_agent_starts_with_the_handshake_and_gets_the_version_it_speaks(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let init = |version: &'static str| {
         rpc(
@@ -150,8 +151,9 @@ fn assert_never_nullable(tool: &str, schema: &Value) {
 
 /// The tools' list, and that each tool works when called with arguments
 /// made from nothing but its own schema: what an agent does.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn every_tool_listed_has_a_strict_schema_and_answers_to_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let family = named_family(&app, "Quispe", "Rosa", "rosa@example.org", "Mateo").await;
     let tools = rpc(&app, ADMIN, "tools/list", json!({})).await["result"]["tools"].clone();
@@ -214,8 +216,9 @@ async fn every_tool_listed_has_a_strict_schema_and_answers_to_it(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn only_the_team_reaches_the_tools(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let family = app.sign_in("familia@example.org", "Rosa").await;
     let team = app.sign_in("team@example.org", "Team").await;
@@ -251,8 +254,9 @@ async fn only_the_team_reaches_the_tools(pool: PgPool) {
     assert_eq!(app.call(Method::GET, "/v1/mcp", Some(ADMIN), None).await.0, StatusCode::METHOD_NOT_ALLOWED);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn metrics_daily_gives_the_cost_block_the_route_gives(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     let session = app.past_session(&child, "1 hour", 10).await;
@@ -295,8 +299,9 @@ async fn metrics_daily_gives_the_cost_block_the_route_gives(pool: PgPool) {
     assert_eq!(weekly, app.admin(Method::GET, "/v1/metrics/weekly", None).await.1);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn families_list_and_service_status_carry_no_name_and_no_address(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let quispe = named_family(&app, "Quispe Huamán", "Rosa Mamani", "rosa.mamani@example.org", "Mateo").await;
     let child = app.child_of(&quispe).await;
@@ -383,8 +388,9 @@ async fn families_list_and_service_status_carry_no_name_and_no_address(pool: PgP
     assert_eq!(status["sessions"]["open"], 0);
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn a_grant_through_the_tools_changes_the_plan_and_names_who_gave_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let family = named_family(&app, "Quispe", "Rosa", "rosa@example.org", "Mateo").await;
     let team = app.sign_in("team@example.org", "Team").await;
@@ -466,8 +472,9 @@ async fn a_grant_through_the_tools_changes_the_plan_and_names_who_gave_it(pool: 
     assert_eq!((tier["id"].as_str(), tier["price_cents"].as_i64()), (Some("beta"), Some(0)));
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn what_is_not_a_proper_message_gets_a_json_rpc_error(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let error_of = |body: &[u8]| serde_json::from_slice::<Value>(body).unwrap();
     for (body, code) in [
@@ -532,8 +539,9 @@ async fn what_is_not_a_proper_message_gets_a_json_rpc_error(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_team_sets_tiers_grants_one_and_lets_families_into_the_beta(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).closed_beta = true;
     app.router = http::router(app.state.clone());
