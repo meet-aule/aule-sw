@@ -1,12 +1,15 @@
 //! `aule-platform serve` runs the API, `worker` runs the jobs, `migrate`
 //! only brings the database up to date, and `import-skills <file>` loads a
 //! skill catalog. `check-content <directory>` checks an external content
-//! package without a database. `serve` imports the installed package's skills
+//! package without a database, and `check-names <a name to keep> [<a name to
+//! refuse>]` reads them as a child's name is read, without one either, for the
+//! moment after a deploy. `serve` imports the installed package's skills
 //! and both `serve` and `worker` migrate and load the package's exercise bank.
 //! `version` (or `--version`) prints which build this is.
 
 use aule_platform::config::{self, Config};
 use aule_platform::learning::explanations::Explanations;
+use aule_platform::names::{self, Verdict};
 use aule_platform::state::AppState;
 use aule_platform::{families, http, jobs, learning};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -108,9 +111,10 @@ async fn main() {
         );
         return;
     }
-    if !["serve", "worker", "migrate", "import-skills"].contains(&command.as_str()) {
+    if !["serve", "worker", "migrate", "import-skills", "check-names"].contains(&command.as_str()) {
         eprintln!(
-            "usage: aule-platform [serve|worker|migrate|import-skills <file>|check-content <directory>|version]"
+            "usage: aule-platform [serve|worker|migrate|import-skills <file>|check-content <directory>|\
+             check-names <a name to keep> [<a name to refuse>]|version]"
         );
         std::process::exit(2);
     }
@@ -118,6 +122,9 @@ async fn main() {
         eprintln!("aule-platform: {error}");
         std::process::exit(1);
     });
+    if command == "check-names" {
+        std::process::exit(check_names(&config).await);
+    }
     let content = if matches!(command.as_str(), "serve" | "worker") {
         config
             .content_dir
@@ -189,6 +196,37 @@ async fn main() {
                 .unwrap_or_else(|error| fail("the server stopped", error));
         }
     }
+}
+
+/// Reads a name that must be kept and, when one is given, a name that must be
+/// refused, with the readers the server builds from the same settings and
+/// nothing else of it: no database and no profile. For the moment after a
+/// deploy (`infra/server/aule-smoke.sh`). It says what was read, never the names,
+/// and returns 0 only when both readers are set and each name was read as it must be.
+async fn check_names(config: &Config) -> i32 {
+    let mut given = std::env::args().skip(2);
+    let kept = given.next().unwrap_or_else(|| fail("check-names", "a name to keep is needed"));
+    let readers = names::readers(config.names_key.clone(), config.supervisor.clone(), Default::default())
+        .unwrap_or_else(|| fail("check-names", "no reader of names is set (TYPESAFE_API_KEY)"));
+    let mut wrong = config.supervisor.is_none();
+    println!("readers: {}", if wrong { "Jev alone" } else { "Jev and the platform's model" });
+    for (what, name, wanted) in [
+        ("the name to keep", Some(kept), Verdict::Fine),
+        ("the name to refuse", given.next(), Verdict::Unsafe),
+    ] {
+        let Some(name) = name else { continue };
+        let read = readers.read(&name).await;
+        println!(
+            "{what}: {}",
+            match read {
+                Ok(Verdict::Fine) => "kept",
+                Ok(Verdict::Unsafe) => "refused",
+                Err(_) => "not read",
+            }
+        );
+        wrong |= read.ok() != Some(wanted);
+    }
+    i32::from(wrong)
 }
 
 fn fail(what: &str, error: impl std::fmt::Display) -> ! {

@@ -1,0 +1,116 @@
+#!/bin/bash
+# What to run right after a deploy: every service up and answering, the worker
+# on the platform's image, and a name read as a child's name is, by both
+# readers, through the platform's own code (`aule-platform check-names`).
+#
+# It only reads. It starts nothing, changes nothing, makes no profile and mails
+# nobody: aule-watch.sh goes on watching afterwards. It holds no secret and
+# prints none, nor the names it is given. As aule-admin, on the server:
+#
+#   bash /opt/aule-sw/infra/server/aule-smoke.sh [a name that must be refused]
+#
+# A service that has just started gets a minute to answer (AULE_SMOKE_WAIT, in
+# seconds). One line for each check; the exit code is 0 only when none failed.
+set -u
+
+KEPT=${AULE_SMOKE_NAME:-Mati}
+REFUSED=${1:-}
+failed=0
+deadline=$((SECONDS + ${AULE_SMOKE_WAIT:-60}))
+
+# check <what> <command...>: runs the command until it succeeds or the time is
+# up, and says what it printed.
+check() {
+  local what=$1 detail
+  shift
+  until detail=$("$@" 2>&1); do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      printf 'FAIL  %s%s\n' "$what" "${detail:+: $detail}"
+      failed=1
+      return
+    fi
+    sleep 3
+  done
+  printf 'ok    %s%s\n' "$what" "${detail:+: $detail}"
+}
+
+running() {
+  [ "$(docker inspect -f '{{.State.Running}} {{.State.Restarting}}' "$1" 2>/dev/null)" = 'true false' ] && return
+  echo "not running"
+  return 1
+}
+
+healthy() {
+  local status
+  status=$(docker inspect -f '{{.State.Health.Status}}' "$1" 2>/dev/null)
+  [ "$status" = healthy ] && return
+  echo "${status:-no answer from its health check}"
+  return 1
+}
+
+# An HTTP 2xx or 3xx, as aule-watch.sh counts an answer.
+answers() {
+  local code
+  code=$(curl -sS -o /dev/null --max-time 10 --connect-timeout 5 -w '%{http_code}' "$1" 2>/dev/null)
+  case "$code" in
+    2?? | 3??) return ;;
+  esac
+  echo "HTTP ${code:-none}"
+  return 1
+}
+
+# The platform's own answer: up, with its model, LiveKit and embeddings, and
+# the commit it was built from.
+platform() {
+  local body part
+  body=$(curl -sS --max-time 10 --connect-timeout 5 http://127.0.0.1:8091/healthz 2>/dev/null) || {
+    echo "no answer"
+    return 1
+  }
+  for part in ok supervisor livekit embeddings; do
+    case "$body" in
+      *"\"$part\":true"*) ;;
+      *)
+        echo "$part is not true"
+        return 1
+        ;;
+    esac
+  done
+  echo "commit $(printf '%s' "$body" | grep -o '"commit":"[0-9a-f]\{7,40\}"' | cut -d'"' -f4)"
+}
+
+# The worker runs the platform's image: deployed alone, one of them keeps the
+# build before (docs/lessons.md).
+same_image() {
+  [ "$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)" = \
+    "$(docker inspect -f '{{.Image}}' aule-sw-platform-1 2>/dev/null)" ] && return
+  echo "the worker runs another image than the platform"
+  return 1
+}
+
+# The readers of a child's name, asked in the platform's container with its own
+# settings. Its lines say which readers there are and what each name was read
+# as; other lines, which could be a log, are left out.
+names() {
+  local out code
+  out=$(docker exec aule-sw-platform-1 aule-platform check-names "$KEPT" ${REFUSED:+"$REFUSED"} 2>&1)
+  code=$?
+  printf '%s\n' "$out" | grep -E '^(readers|the name to (keep|refuse)): ' | paste -sd ';' - | sed 's/;/; /g'
+  return "$code"
+}
+
+check "platform (API, its model, LiveKit, embeddings)" platform
+check "worker" running aule-sw-worker-1
+check "worker on the platform's image" same_image
+check "session page" answers http://127.0.0.1:8090/session/healthz
+check "team console" answers http://127.0.0.1:8092/healthz
+check "tutor (voice agent)" answers http://127.0.0.1:8081/
+check "LiveKit" answers http://127.0.0.1:7880/
+check "device bridge" healthy aule-sw-device-bridge-1
+check "database" healthy aule-sw-postgres-1
+check "public session page" answers https://playground.meetaule.com/session/
+check "a child's name, read by the platform" names
+if [ -z "$REFUSED" ]; then
+  echo "note  no name that must be refused was given: only the one to keep was read"
+fi
+exit "$failed"
