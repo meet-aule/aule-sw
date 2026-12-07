@@ -6,6 +6,7 @@
 //! `version` (or `--version`) prints which build this is.
 
 use aule_platform::config::{self, Config};
+use aule_platform::learning::explanations::Explanations;
 use aule_platform::state::AppState;
 use aule_platform::{families, http, jobs, learning};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -22,12 +23,22 @@ struct SkillFile {
 struct ContentManifest {
     format: u32,
     version: String,
+    /// What MINEDU's teacher guides say of each primary skill (AUL-15).
+    /// Optional: a package without it loads as before.
+    #[serde(default)]
+    minedu: Option<ContentFile>,
+}
+
+#[derive(serde::Deserialize)]
+struct ContentFile {
+    path: String,
 }
 
 struct ContentPackage {
     manifest: ContentManifest,
     bank: aule_core::banco::Banco,
     skills: Vec<learning::Skill>,
+    explanations: Explanations,
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
@@ -67,7 +78,12 @@ fn load_content(directory: &Path) -> Result<ContentPackage, String> {
             }
         }
     }
-    Ok(ContentPackage { manifest, bank, skills })
+    let explanations =
+        Explanations::from_package(directory, manifest.minedu.as_ref().map(|file| file.path.as_str()))?;
+    if let Some(id) = explanations.skill_ids().find(|id| !ids.contains(id)) {
+        return Err(format!("the teacher guides explain an unknown skill {id}"));
+    }
+    Ok(ContentPackage { manifest, bank, skills, explanations })
 }
 
 #[tokio::main]
@@ -84,7 +100,12 @@ async fn main() {
     if command == "check-content" {
         let path = std::env::args().nth(2).unwrap_or_else(|| fail("check-content", "a directory is needed"));
         let content = load_content(Path::new(&path)).unwrap_or_else(|error| fail("content package", error));
-        println!("Content {} is valid ({} skills)", content.manifest.version, content.skills.len());
+        println!(
+            "Content {} is valid ({} skills, {} with a teacher-guide explanation)",
+            content.manifest.version,
+            content.skills.len(),
+            content.explanations.len()
+        );
         return;
     }
     if !["serve", "worker", "migrate", "import-skills"].contains(&command.as_str()) {
@@ -126,8 +147,15 @@ async fn main() {
                 .await
                 .unwrap_or_else(|error| fail("content skills could not be stored", error));
         }
-        tracing::info!(version = %content.manifest.version, skills = content.skills.len(), "content package loaded");
+        tracing::info!(
+            version = %content.manifest.version,
+            skills = content.skills.len(),
+            explained = content.explanations.len(),
+            explanations = content.explanations.texts(),
+            "content package loaded"
+        );
         state.bank = Some(Arc::new(content.bank));
+        state.explanations = Arc::new(content.explanations);
     }
     match command.as_str() {
         "migrate" => {}

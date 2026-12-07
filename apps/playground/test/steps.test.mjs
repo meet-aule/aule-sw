@@ -20,6 +20,7 @@ import {
   objectiveFor,
   planLine,
   progressAt,
+  sessionZero,
   tierWords,
 } from "../public/steps.js";
 import { objectiveFrom } from "../src/students.ts";
@@ -102,6 +103,14 @@ test("each tile of A04 asks for its kind, a review for a past exam and an undeci
     assert.ok(words(kindKey(kind), "es") && words(kindKey(kind), "en"), `${kind} has words for its details`);
   }
   assert.deepEqual(objectiveFrom(objectiveFor("explore")), { kind: "explore", subject: "other", topic: "", due: null });
+});
+
+test("a student's next session is their session zero only when they are known to have none", () => {
+  assert.equal(sessionZero([]), true);
+  assert.equal(sessionZero([{ seconds: 600 }]), false);
+  // Sessions that could not be read are not none: SE00 asks, as before.
+  assert.equal(sessionZero(null), false);
+  assert.equal(sessionZero(undefined), false);
 });
 
 test("a day goes only with homework and evaluations", () => {

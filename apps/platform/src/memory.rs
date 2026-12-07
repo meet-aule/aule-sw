@@ -320,6 +320,51 @@ pub async fn latest(
     Ok(rows.into_iter().map(Memory::from).collect())
 }
 
+/// The kinds that say who the child is rather than how a session went: what
+/// they like (`preference`) and their school, what they learn in class and
+/// find hard (`fact`). Session zero asks for them (`supervisor::SESSION_ZERO`).
+const ABOUT_THE_CHILD: [&str; 2] = ["preference", "fact"];
+/// How many of those a plan reads however old they are.
+const LASTING: u64 = 6;
+
+/// What a session's plan reads: the latest memories, and with them the latest
+/// of what the child said they like and of their school, however long ago, so
+/// later sessions keep setting their examples in them (AUL-14) after newer
+/// memories would have pushed them out.
+pub async fn for_planning(db: &DatabaseConnection, child_id: Uuid) -> Result<Vec<Memory>, sea_orm::DbErr> {
+    let mut memories = latest(db, child_id, 8).await?;
+    let lasting = memory::Entity::find()
+        .filter(memory::Column::ChildId.eq(child_id))
+        .filter(memory::Column::RelatedTo.is_null())
+        .filter(memory::Column::Kind.is_in(ABOUT_THE_CHILD))
+        .order_by_desc(memory::Column::CreatedAt)
+        .limit(LASTING)
+        .all(db)
+        .await?;
+    for row in lasting {
+        if memories.iter().all(|memory| memory.id != row.id) {
+            memories.push(Memory::from(row));
+        }
+    }
+    Ok(memories)
+}
+
+/// What the child said they like, as remembered, newest first: the session
+/// engine reads its interests from them as from the family's own list.
+pub async fn liked(db: &DatabaseConnection, child_id: Uuid) -> Result<Vec<String>, sea_orm::DbErr> {
+    memory::Entity::find()
+        .filter(memory::Column::ChildId.eq(child_id))
+        .filter(memory::Column::RelatedTo.is_null())
+        .filter(memory::Column::Kind.eq("preference"))
+        .order_by_desc(memory::Column::CreatedAt)
+        .limit(LASTING)
+        .select_only()
+        .column(memory::Column::Content)
+        .into_tuple::<String>()
+        .all(db)
+        .await
+}
+
 pub async fn forget(
     db: &DatabaseConnection,
     child_id: Uuid,
