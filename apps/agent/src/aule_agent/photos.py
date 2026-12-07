@@ -2,16 +2,19 @@
 
 The screen decodes the picture and sends its RGBA rows, so nothing here reads
 an image format. One photo is held at a time, in memory, until the tutor looks
-at it or a newer one arrives; nothing is stored.
+at it or a newer one arrives; nothing is stored. A photo is handed out only
+with the faces in it covered (``faces.cover``), as a camera frame is.
 """
 
 import asyncio
 import contextlib
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from livekit import rtc
+
+from aule_agent import faces
 
 TOPIC = "aule.photo"
 MAX_SIDE = 1024
@@ -33,8 +36,13 @@ def size_of(attributes: Mapping[str, str]) -> tuple[int, int] | None:
 
 
 class Photos:
-    def __init__(self, room: rtc.Room) -> None:
+    def __init__(
+        self,
+        room: rtc.Room,
+        cover: Callable[[rtc.VideoFrame], rtc.VideoFrame | None] = faces.cover,
+    ) -> None:
         self._room = room
+        self._cover = cover
         self._latest: tuple[str, rtc.VideoFrame] | None = None
         self._reading: set[asyncio.Task[None]] = set()
 
@@ -78,6 +86,6 @@ class Photos:
             if self._latest is not None and self._latest[0] == stream_id:
                 frame = self._latest[1]
                 self._latest = None
-                return frame
+                return self._cover(frame)
             await asyncio.sleep(TAKE_POLL_SECONDS)
         return None
