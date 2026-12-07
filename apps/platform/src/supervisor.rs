@@ -660,7 +660,7 @@ pub async fn review(
 feeds a learner model, a memory for future sessions and a note to the parent, so be accurate and do not \
 guess: an answer counts as evidence only if the student gave it. {CHECKED_OUTRANKS} Raise a flag only when \
 the conversation clearly shows it. {UNTRUSTED}\n\n\
-Output language: guardian_summary in the student's profile language; memories in the language the \
+Output language: guardian_summary, did_well and to_improve in the student's profile language; memories in the language the \
 student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, \
 enums and skill IDs unchanged."
     );
@@ -1154,7 +1154,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         );
         // A turn with nothing verified is as it was.
         assert_eq!(user["conversation"][1], json!({ "who": "child", "said": "turn 1" }));
-        assert!(asked[0].3.ends_with("Output language: guardian_summary in the student's profile language; memories in the language the student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, enums and skill IDs unchanged."));
+        assert!(asked[0].3.ends_with("Output language: guardian_summary, did_well and to_improve in the student's profile language; memories in the language the student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, enums and skill IDs unchanged."));
         assert_eq!(review.guardian_summary, "Trabajó fracciones.");
         assert_eq!(
             review.for_the_family("es", "Mati"),

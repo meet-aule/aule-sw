@@ -83,11 +83,10 @@ pub fn html(subject: &str, body: &str, links: Option<&NoticeLinks>) -> String {
         .collect::<String>();
     let (language, actions) = links.map_or(("und", String::new()), |links| {
         let label = if links.language == "en" { "Open Aule" } else { "Abrir Aule" };
-        let note = if links.language == "en" { "Email notices are optional. Your account and sign-in codes stay active." } else { "Los avisos por correo son opcionales. Tu cuenta y los códigos de acceso siguen activos." };
-        (if links.language == "en" { "en" } else { "es" }, format!(r#"<p style="margin:28px 0"><a href="{}" style="display:inline-block;background:#242521;color:#f5f4ed;padding:15px 24px;border-radius:10px;text-decoration:none;font:16px Arial,sans-serif">{label}</a></p><hr style="border:0;border-top:1px solid #deddd5;margin:32px 0"><p style="font:13px/1.6 Arial,sans-serif;color:#5d6058">{note}</p><p><a href="{}" style="display:inline-block;border:1px solid #77796e;border-radius:8px;padding:12px 16px;color:#33352f;font:14px Arial,sans-serif;text-decoration:underline">{}</a></p>"#, escape(&links.app), escape(&links.unsubscribe), links.unsubscribe_label()))
+        (if links.language == "en" { "en" } else { "es" }, format!(r#"<p style="margin:28px 0"><a href="{}" style="display:inline-block;background:#242521;color:#f5f4ed;padding:15px 24px;border-radius:10px;text-decoration:none;font:16px Arial,sans-serif">{label}</a></p><hr style="border:0;border-top:1px solid #deddd5;margin:32px 0"><p style="margin:0"><a href="{}" style="color:#5d6058;font:13px/1.6 Arial,sans-serif;text-decoration:underline">{}</a></p>"#, escape(&links.app), escape(&links.unsubscribe), links.unsubscribe_label()))
     });
     format!(
-        r#"<!doctype html><html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{subject}</title></head><body style="margin:0;background:#f5f4ed"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f4ed"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px"><tr><td style="padding:24px 20px;font:bold 34px Georgia,serif;color:#242521">Aule</td></tr><tr><td style="background:#fffef9;border-radius:16px;padding:32px 24px"><h1 style="margin:0 0 24px;font:30px/1.2 Georgia,serif;color:#242521">{subject}</h1>{paragraphs}{actions}</td></tr><tr><td style="padding:24px;font:12px Arial,sans-serif;color:#606258">Aule</td></tr></table></td></tr></table></body></html>"#
+        r#"<!doctype html><html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{subject}</title></head><body style="margin:0;background:#f5f4ed"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f4ed"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px"><tr><td style="padding:24px 20px;font:bold 34px Georgia,serif;color:#242521">Aule</td></tr><tr><td style="background:#fffef9;border-radius:16px;padding:32px 24px"><h1 style="margin:0 0 24px;font:30px/1.2 Georgia,serif;color:#242521">{subject}</h1>{paragraphs}{actions}</td></tr></table></td></tr></table></body></html>"#
     )
 }
 
@@ -183,5 +182,10 @@ mod tests {
         assert!(raw.contains("List-Unsubscribe: <https://example.org/session/unsubscribe?token=test>"));
         assert!(raw.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
         assert!(html("Session", text, Some(&links)).contains("<html lang=\"en\">"));
+        let page = html("Session", text, Some(&links));
+        assert!(page.contains(">Unsubscribe from email notices</a>"));
+        assert!(!page.contains("border:1px solid #77796e"));
+        assert!(!page.contains("stay active"));
+        assert_eq!(page.matches(">Aule<").count(), 1, "the brand once, above the card");
     }
 }
