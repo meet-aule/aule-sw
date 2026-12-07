@@ -809,7 +809,8 @@
                The stops still to come are not shown (D39). -->
           <p id="route" class="route" hidden></p>
           <div class="session-main">
-            <!-- Left: Aule on its stage, what can be done under it, and the exercise in hand. -->
+            <!-- Left: Aule on its stage, the board most of the screen, what can be done under it, and the
+                 exercise in hand. -->
             <div class="work">
               <!-- Figma: web-only state of the session: the stage, Aule's face or what Aule draws with the face in a corner,
                    or the camera while the child shows their work (D30, D31). -->
@@ -876,9 +877,15 @@
               <dialog id="board-focus" aria-label="Pizarra ampliada" data-i18n-attr="aria-label:session.board_expanded"></dialog>
               <div class="session-actions">
                 <button type="button" class="compact" id="enable-playback" hidden></button>
+                <!-- Under the board, the two large buttons side by side (AUL-9): talk, then the camera. The device
+                     does not listen all the time: a turn lasts while the red button is held. Figma: web-only state
+                     of the talk button: the coach line above it on a first run, and a hint after a tap; inside it,
+                     while it is held, a bar with the level of the microphone, measured in this browser. -->
+                <p id="talk-coach" class="talk-coach" role="status"></p>
+                <button type="button" id="talk" class="talk" hidden aria-pressed="false"><span class="talk-disc" aria-hidden="true"><span class="icon" data-icon="mic"></span></span><span id="talk-label">Mantén presionado para hablar</span><span class="talk-level" aria-hidden="true"><span id="talk-bar"></span></span></button>
                 <!-- Figma: Botón/Compacto 191:1396 with Ícono/videocam 410:1468, once the tutor is ready (SE03 · Mostrar mi tarea y Subir una foto 1183:1831); with a tutor
                      that takes no pictures it is the camera's toggle, crossed when off (videocam_off 410:1471). -->
-                <button type="button" class="compact" id="cam" hidden><span class="icon" data-icon="videocam" aria-hidden="true"></span>Mostrar mi tarea</button>
+                <button type="button" class="compact" id="cam" hidden><span class="icon" data-icon="videocam" aria-hidden="true"></span>Tómale foto a tu cuaderno o libro</button>
                 <!-- A photo the child already has (contracts/photo), with a tutor that takes them: Botón/Compacto · Con ícono 1183:161
                      with Ícono/image 1183:160, beside «Mostrar mi tarea» on SE03 1183:1831. -->
                 <button type="button" class="compact" id="upload" hidden><span class="icon" data-icon="image" aria-hidden="true"></span><span id="upload-words">Subir una foto</span></button>
@@ -918,13 +925,8 @@
               </section>
             </div>
 
-            <!-- Right: the talk. The device does not listen all the time: a turn lasts while its button is held. -->
+            <!-- Right: the conversation, with the box to type to Aule at its foot. -->
             <div class="talking">
-              <!-- Figma: web-only state of the talk button: the coach line above it on a first run, and a hint
-                   after a tap; inside it, while it is held, a bar with the level of the microphone, measured in
-                   this browser. -->
-              <p id="talk-coach" class="talk-coach" role="status"></p>
-              <button type="button" id="talk" class="talk" hidden aria-pressed="false"><span id="talk-label">Mantén apretado para hablar</span><span class="talk-level" aria-hidden="true"><span id="talk-bar"></span></span></button>
               <section class="session-chat" aria-labelledby="chat-title">
                 <header class="chat-heading">
                   <h3 id="chat-title">Conversación</h3>

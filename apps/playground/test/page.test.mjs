@@ -87,6 +87,7 @@ test("motion stops for those who ask for less: the screens change without moving
     [/\.level span/, "transition: none"],
     [/\.talk-level span/, "transition: none"],
     [/\.talk-coach/, "animation: none"],
+    [/\.talk-disc::before/, "animation: none"],
   ]) {
     const rule = [...reduced.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, found]) => selector.test(found));
     assert.ok(rule, String(selector));
@@ -543,27 +544,33 @@ test("a microphone A05 cannot use is said in a status line, and its button drawn
 
 test("the talk button keeps its label in a span of its own, next to its bar, and its coach is a status above it", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
-  assert.match(talk, /<span id="talk-label">Mantén apretado para hablar<\/span>/);
+  // A red disc with the microphone, then the words (AUL-9).
+  assert.match(talk, /<span class="talk-disc" aria-hidden="true"><span class="icon" data-icon="mic"><\/span><\/span><span id="talk-label">Mantén presionado para hablar<\/span>/);
   assert.match(talk, /<span class="talk-level" aria-hidden="true"><span id="talk-bar"><\/span><\/span>/);
   const coach = html.match(/<p[^>]*\bid="talk-coach"[^>]*>/)?.[0] ?? "";
   assert.match(coach, /role="status"/);
   assert.doesNotMatch(coach, /\bhidden\b/, "never hidden, only empty");
   assert.ok(html.indexOf('id="talk-coach"') < html.indexOf('id="talk"'), "right above the button");
-  // Over the page, right above the fixed button, wherever the button is fixed: in the page, a
-  // small phone's coach went behind the button (375 × 548, the review of 24 Nov). Never on a
-  // short screen from 560 px (a phone on its side, 800 × 480), where nothing is fixed.
+  // Under the board, the talk button and then the camera's, in the stage's row of actions and
+  // before the conversation, at every width (AUL-9): a growing conversation never pushes the
+  // talk button down (#152), so nothing needs to be fixed over the page.
+  const actions = html.slice(html.indexOf('<div class="session-actions">'), html.indexOf('<section id="card"'));
+  assert.match(actions, /id="talk-coach"[\s\S]+id="talk"[\s\S]+id="cam"/);
+  assert.ok(html.indexOf('id="talk"') < html.indexOf('class="session-chat"'));
   const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
-  const fixedCoach = media.filter(([, body]) => /\.talk-coach/.test(body) && /position: fixed/.test(body)).map(([query]) => query);
-  assert.deepEqual(fixedCoach, ["(max-width: 900px) and (min-height: 640px), (max-width: 559px)"]);
-  // On a short screen from 560 px the session is two columns and nothing in it is fixed: the
-  // talk button sits in the right-hand column, and the stage's actions are on the first screen.
+  assert.deepEqual(media.filter(([, body]) => /\.talk(-coach)?\b[^{]*\{[^}]*position: fixed/.test(body)).map(([query]) => query), []);
+  // On a short screen from 560 px the session is two columns and the two buttons lie down, so the
+  // stage's actions stay on the first screen.
   const short = media.filter(([query]) => query === "(min-width: 560px) and (max-width: 900px) and (max-height: 639px)");
   assert.equal(short.length, 1);
   assert.match(short[0][1], /grid-template-columns: minmax\(0, 1fr\) minmax\(250px, 300px\);/);
-  assert.doesNotMatch(short[0][1], /position: fixed/);
-  // The talk button is fixed at the bottom only with one column.
-  const fixedTalk = media.filter(([, body]) => /main\.push-to-talk \.talk \{[^}]*position: fixed/.test(body)).map(([query]) => query);
-  assert.deepEqual(fixedTalk, ["(max-width: 900px) and (min-height: 640px), (max-width: 559px)"]);
+  assert.match(short[0][1], /\.talk,\s*main\.push-to-talk \.session-actions #cam \{\s*flex-direction: row;/);
+  // From 901 px the board takes two thirds of the width, the conversation the rest.
+  assert.match(media.filter(([query]) => query === "(min-width: 901px)").map(([, body]) => body).join("\n"),
+    /\.session-main \{\s*grid-template-columns: minmax\(0, 2fr\) minmax\(300px, 1fr\);/);
+  // A hold bursts once, drawn by the style sheet over nothing that takes a pointer.
+  assert.match(css, /\.talk-disc::before,\n\.talk-disc::after \{[^}]*pointer-events: none;/);
+  assert.match(css, /\.talk\[aria-pressed="true"\] \.talk-disc::after \{[^}]*animation: talk-sparks/);
   // When the coach speaks is run in page-behaviour.test.mjs (showCoach).
 });
 
@@ -1091,7 +1098,7 @@ test("«Terminar» comes last in the page, after the talk button and the typed m
 
 test("«Mostrar mi tarea» shows what the camera sees on this device first; «Listo» sends one picture, «Cancelar» and the wait turn it off (D31)", () => {
   const session = sessionHtml();
-  assert.match(session, /<button type="button" class="compact" id="cam" hidden><span class="icon" data-icon="videocam" aria-hidden="true"><\/span>Mostrar mi tarea<\/button>/);
+  assert.match(session, /<button type="button" class="compact" id="cam" hidden><span class="icon" data-icon="videocam" aria-hidden="true"><\/span>Tómale foto a tu cuaderno o libro<\/button>/);
   // A status, never hidden, only empty; it takes the keyboard's place as the camera opens.
   assert.match(session, /<p class="camera-aim" id="camera-aim" role="status" tabindex="-1"><\/p>/);
   assert.match(session, /<button type="button" class="ink-button send" id="cam-send" hidden>Listo<\/button>/);
@@ -1214,13 +1221,14 @@ test("the session is the screen's height: what does not fit scrolls as one page 
   assert.match(one, /\.session-chat \{\s*flex: 1 0 240px;\s*min-height: 0;/);
   assert.match(one, /\.work > \.stage \{\s*flex: 20 0 136px;\s*height: auto;\s*min-height: 0;\s*max-height: var\(--stage\);/);
   assert.doesNotMatch(one, /#transcript \{[^}]*min-height/, "nothing holds the conversation's list taller than its box");
-  // With held turns the talk button is fixed under the page, which ends above it.
-  assert.match(one, /main\.push-to-talk \.talk \{\s*position: fixed;/);
-  assert.match(one, /main\.push-to-talk \.screen\[data-screen="session"\] \{\s*padding-bottom: 128px;/);
-  // On a short phone it is fixed too, only smaller: it is never at the end of what scrolls.
+  // With held turns the talk button is in the page, right under the stage, with a thumb's disc
+  // (AUL-9); the page ends at the conversation, with no room kept for a fixed button.
+  assert.match(one, /main\.push-to-talk \.talk \{\s*--talk-disc: 72px;/);
+  assert.doesNotMatch(one, /padding-bottom/);
+  // On a short phone the two buttons lie down, and keep a finger's height.
   const shortPhone = block("(max-width: 559px) and (max-height: 700px)");
   assert.match(shortPhone, /main\.push-to-talk \.talk \{[^}]*min-height: 48px;/);
-  assert.doesNotMatch(shortPhone, /position: (static|relative)|overflow/);
+  assert.doesNotMatch(shortPhone, /position: fixed|overflow/);
   // Two columns: the stage's column scrolls as one when it must, beside a talk that stays. Short of
   // room the stage gives up its own first, down to a small face or a drawing with its band.
   const two = block("(min-width: 901px), (min-width: 560px) and (max-width: 900px) and (max-height: 639px)");

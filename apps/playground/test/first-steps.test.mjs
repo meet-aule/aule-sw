@@ -389,6 +389,12 @@ test("the talk button's words are the page's own, and the line «Mostrar mi tare
   assert.ok(html.includes(`<span id="talk-label">${words("talk_hold", "es")}</span>`));
   assert.ok(words("talk_hold_key", "es").startsWith(words("talk_hold", "es")));
   assert.ok(words("talk_hold_key", "en").startsWith(words("talk_hold", "en")));
+  // The two large buttons under the board, as the pilot's review named them (AUL-9).
+  assert.equal(words("talk_hold", "es"), "Mantén presionado para hablar");
+  assert.equal(words("talk_hold", "en"), "Hold to talk");
+  assert.equal(words("show_work", "es"), "Tómale foto a tu cuaderno o libro");
+  assert.equal(words("show_work", "en"), "Take a photo of your notebook or book");
+  assert.ok(html.includes(`</span>${words("show_work", "es")}</button>`), "the camera's label index.html starts with");
   // apps/agent tutor.py SHOWN_WORK.
   const tutor = await readFile(new URL("../../agent/src/aule_agent/tutor.py", import.meta.url), "utf8");
   const shown = JSON.parse(tutor.match(/^SHOWN_WORK = (\{.*\})$/m)?.[1] ?? "{}");
