@@ -49,6 +49,7 @@ test('every math answer case names a known form, verdict and checker, once', () 
     assert.ok(corpus.forms.includes(item.form), item.id);
     assert.equal(typeof item.said, 'string', item.id);
     assert.ok(corpus.verdicts.includes(item.verdict), item.id);
+    assert.ok(item.notation === undefined || corpus.notations.includes(item.notation), item.id);
     for (const [checker, verdict] of Object.entries(item.known ?? {})) {
       assert.ok(['aule-core', 'platform'].includes(checker), `${item.id}: ${checker}`);
       assert.ok(corpus.verdicts.includes(verdict) || verdict === 'unsupported', `${item.id}: ${verdict}`);
