@@ -128,6 +128,9 @@ pub trait Gateway: Send + Sync {
         unit_cents: i64,
         shipping_cents: i64,
     ) -> Result<Hosted>;
+    /// One month of a tier for `amount_cents`, paid once: nothing renews it.
+    async fn create_month(&self, id: Uuid, email: &str, amount_cents: i64) -> Result<Hosted>;
+    /// A device order or a month, both hosted by Checkout Pro.
     async fn find_order(&self, id: Uuid) -> Result<Option<Hosted>>;
     async fn order_payments(&self, id: Uuid) -> Result<Vec<Payment>>;
 }
@@ -169,6 +172,18 @@ impl MercadoPago {
             return Err(GatewayError::Rejected(response.status().as_u16()));
         }
         response.json().await.map_err(|_| GatewayError::Invalid)
+    }
+    /// A Checkout Pro preference. Unlike an agreement it offers every method
+    /// the account has, Yape among them, and the payer needs no Mercado Pago
+    /// account; it charges once.
+    async fn preference(&self, id: Uuid, email: &str, items: Vec<Value>, back: String) -> Result<Hosted> {
+        let body = json!({ "items": items, "payer": { "email": email }, "external_reference": reference(id), "back_urls": { "success": back, "pending": back, "failure": back }, "auto_return": "approved", "notification_url": format!("{}/api/payments/webhook", self.settings.public_url), "statement_descriptor": "AULE" });
+        let value = self.request(Method::POST, "/checkout/preferences", Some(body), Some(id), &[]).await?;
+        let key = if self.settings.live_mode { "init_point" } else { "sandbox_init_point" };
+        let id = value["id"].as_str().filter(|id| valid_id(id)).ok_or(GatewayError::Invalid)?.to_string();
+        let url =
+            value[key].as_str().filter(|url| safe_checkout(url)).ok_or(GatewayError::Invalid)?.to_string();
+        Ok(Hosted { id, url })
     }
     async fn resource<T: serde::de::DeserializeOwned>(&self, base: &str, id: &str) -> Result<T> {
         if !valid_id(id) {
@@ -276,13 +291,14 @@ impl Gateway for MercadoPago {
             items.push(json!({ "id": "delivery", "title": "Envío", "quantity": 1, "currency_id": CURRENCY, "unit_price": shipping_cents as f64 / 100.0 }));
         }
         let back = format!("{}/order/pending?order={id}", self.settings.store_url);
-        let body = json!({ "items": items, "payer": { "email": email }, "external_reference": reference(id), "back_urls": { "success": back, "pending": back, "failure": back }, "auto_return": "approved", "notification_url": format!("{}/api/payments/webhook", self.settings.public_url), "statement_descriptor": "AULE" });
-        let value = self.request(Method::POST, "/checkout/preferences", Some(body), Some(id), &[]).await?;
-        let key = if self.settings.live_mode { "init_point" } else { "sandbox_init_point" };
-        let id = value["id"].as_str().filter(|id| valid_id(id)).ok_or(GatewayError::Invalid)?.to_string();
-        let url =
-            value[key].as_str().filter(|url| safe_checkout(url)).ok_or(GatewayError::Invalid)?.to_string();
-        Ok(Hosted { id, url })
+        self.preference(id, email, items, back).await
+    }
+    async fn create_month(&self, id: Uuid, email: &str, amount_cents: i64) -> Result<Hosted> {
+        let items = vec![
+            json!({ "id": "aule-month", "title": "Aule — un mes de tutoría", "quantity": 1, "currency_id": CURRENCY, "unit_price": amount_cents as f64 / 100.0 }),
+        ];
+        // Back to the playground, as a subscription comes back.
+        self.preference(id, email, items, format!("{}/?billing=return", self.settings.public_url)).await
     }
     async fn find_order(&self, id: Uuid) -> Result<Option<Hosted>> {
         let value = self
