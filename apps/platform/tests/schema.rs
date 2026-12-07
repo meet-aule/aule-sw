@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use aule_platform::memory::DIMENSIONS;
 use aule_platform::{LAST_MIGRATION, MigrateError, migrate, sync_entities};
 use sqlx::PgPool;
 use tracing::instrument::WithSubscriber;
@@ -48,16 +49,9 @@ async fn the_entities_only_add_to_what_the_migrations_made(pool: PgPool) {
     );
 }
 
-// Regression: #490, 79 columns warned at every start.
-/// SeaORM's sync warns at every start about each column whose type in the
-/// database is not the one its entity declares, and changes nothing. The
-/// migrations made the strings `text` (and the lists `text[]`), so the
-/// entities say so: a `String` alone would be `varchar`. The one warning left
-/// is pgvector's: sea-schema cannot read a vector's dimension back from the
-/// database, so `memories.embedding` (`vector(1024)`, as its entity says) is
-/// read as `vector`. It also shows this test hears SeaORM's warnings.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
-async fn the_entities_declare_the_column_types_the_migrations_made(pool: PgPool) {
+/// What SeaORM's sync warns about column types as it runs on `pool`: a line
+/// for each column whose type in the database is not its entity's.
+async fn type_warnings(pool: &PgPool) -> Vec<String> {
     let written = Written::default();
     let writer = written.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -65,22 +59,47 @@ async fn the_entities_declare_the_column_types_the_migrations_made(pool: PgPool)
         .with_max_level(tracing::Level::WARN)
         .with_ansi(false)
         .finish();
-    sync_entities(&pool).with_subscriber(subscriber).await.expect("the entities only add to the migrations");
-
+    sync_entities(pool).with_subscriber(subscriber).await.expect("the entities only add to the migrations");
     let log = String::from_utf8(written.0.lock().expect("the log").clone()).expect("text");
-    let embedding =
-        "`memories`.`embedding` is `vector` in the database but the entity defines `vector(1024)`";
-    let (vector, differing): (Vec<&str>, Vec<&str>) = log
-        .lines()
-        .filter(|line| line.contains("schema sync: column"))
-        .partition(|line| line.contains(embedding));
+    log.lines().filter(|line| line.contains("schema sync: column")).map(str::to_owned).collect()
+}
+
+// Regression: #490, 80 columns warned at every start.
+/// SeaORM's sync warns at every start about each column whose type in the
+/// database is not the one its entity declares, and changes nothing. The
+/// migrations made the strings `text` (and the lists `text[]`), so the
+/// entities say so: a `String` alone would be `varchar`. And SeaORM cannot
+/// read a vector's dimension back, so `memories.embedding` is declared without
+/// the one the database has.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn the_entities_declare_the_column_types_the_migrations_made(pool: PgPool) {
+    let differing = type_warnings(&pool).await;
     assert!(
         differing.is_empty(),
         "{} columns differ in type between the database and their entities:\n{}",
         differing.len(),
         differing.join("\n")
     );
-    assert_eq!(vector.len(), 1, "SeaORM's warnings were not heard:\n{log}");
+
+    // The dimension the entity does not say is the database's, and the code's.
+    let embedding: String = sqlx::query_scalar(
+        "select format_type(atttypid, atttypmod) from pg_attribute
+         where attrelid = 'memories'::regclass and attname = 'embedding'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(embedding.ends_with(&format!("vector({DIMENSIONS})")), "{embedding}");
+
+    // A type that does differ is heard, so the silence above is the entities'.
+    sqlx::raw_sql("alter table jobs alter column last_error type varchar").execute(&pool).await.unwrap();
+    let differing = type_warnings(&pool).await;
+    assert_eq!(differing.len(), 1, "{differing:?}");
+    assert!(
+        differing[0]
+            .contains("`jobs`.`last_error` is `varchar` in the database but the entity defines `text`"),
+        "{differing:?}"
+    );
 }
 
 /// A unique key no entity declares would be dropped by SeaORM's sync: the start
