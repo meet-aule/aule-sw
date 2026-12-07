@@ -50,10 +50,9 @@ def test_each_stream_counts_its_latest_reading_and_a_new_stream_adds_to_it():
     assert summary["sfu_in_jitter_ms_max"] == 120
 
 
+# Regression: #492, with one peer connection (LiveKit rtc 1.x) the child's microphone is in
+# publisher_stats beside the tutor's voice and subscriber_stats is empty: no inbound keys came.
 def test_with_one_peer_connection_the_childs_microphone_is_read_from_the_publishers_list():
-    # Regression: #492 (AUL-8). LiveKit rtc 1.x joins with one peer connection: the
-    # child's microphone is in publisher_stats beside the tutor's voice, and
-    # subscriber_stats is empty, so the inbound keys were never reported.
     link = Link()
     publisher = [tutor_voice(7, 2, 0.01, 0.0, 0.013), child_microphone(1, 500, 5, 0.012, 1000, 10)]
     link.take(publisher, [])
@@ -129,8 +128,8 @@ FAMILY = {
 }
 
 
+# Regression: #492, what the child heard is measured in their browser (AUL-8).
 def test_the_familys_link_is_kept_as_the_page_last_reported_it():
-    # Regression: #492 (AUL-8). What the child heard is measured in their browser.
     client = ClientLink()
     assert client.summary() == {}
     assert client.take(json.dumps({**FAMILY, "client_rtt_ms_max": 90})) == "ok"

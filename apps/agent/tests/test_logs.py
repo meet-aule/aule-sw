@@ -146,9 +146,9 @@ def warn_idle(hearing: logging.Logger) -> None:
     hearing.warning("AssemblyAI no audio frames sent for %.0fs session=%s", 15.0, "abc")
 
 
+# Regression: #492, between push-to-talk turns no audio goes to AssemblyAI, and its plugin
+# warned every 15 s that nothing came back.
 def test_the_hearings_idle_warnings_are_dropped_only_while_the_button_is_up(hearing_log):
-    # Regression: #492 (AUL-8). Between push-to-talk turns no audio goes to
-    # AssemblyAI, and its plugin warned every 15 s that nothing came back.
     hearing, handler, quiet = hearing_log
     assert quiet_idle_hearing() is quiet
     assert hearing.filters.count(quiet) == 1
@@ -178,6 +178,7 @@ def test_the_hearings_idle_warnings_are_dropped_only_while_the_button_is_up(hear
 
 async def test_the_talk_button_holds_and_releases_the_hearings_warnings(hearing_log):
     _, _, quiet = hearing_log
+    seen = []
 
     class Session:
         user_state = "listening"
@@ -186,10 +187,10 @@ async def test_the_talk_button_holds_and_releases_the_hearings_warnings(hearing_
             pass
 
         def clear_user_turn(self):
-            assert quiet._holding, "a press holds before anything else"
+            seen.append(("clear", bool(quiet._holding)))
 
         async def commit_user_turn(self, *, transcript_timeout):
-            assert not quiet._holding, "the release lets go before the commit waits"
+            seen.append(("commit", bool(quiet._holding)))
             return "tres"
 
     class Room:
@@ -207,7 +208,10 @@ async def test_the_talk_button_holds_and_releases_the_hearings_warnings(hearing_
     await worker.enable_push_to_talk(SimpleNamespace(room=room), Session(), None)
     await room.rpcs["start_turn"](None)
     await room.rpcs["end_turn"](None)
-    assert not quiet._holding
+    # Held before the press clears the turn, which starts the hearing's new
+    # stream, and let go before the commit waits for its last words.
+    assert seen == [("clear", True), ("commit", False)]
     await room.rpcs["start_turn"](None)
+    assert quiet._holding
     await room.rpcs["cancel_turn"](None)
     assert not quiet._holding

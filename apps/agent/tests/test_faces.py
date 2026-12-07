@@ -95,3 +95,15 @@ def test_a_camera_frame_that_cannot_be_covered_is_no_frame():
     camera._frame, camera._frame_at = "the notebook", time.monotonic()
 
     assert camera.latest() is None
+
+
+def test_the_detector_is_loaded_before_a_session_and_a_failure_stops_nothing(monkeypatch):
+    monkeypatch.setattr(faces, "_detector", None)
+    faces.prewarm()
+    assert faces._detector is not None
+
+    def missing():
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr(faces, "_faces_detector", missing)
+    faces.prewarm()

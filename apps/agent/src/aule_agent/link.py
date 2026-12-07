@@ -24,10 +24,11 @@ The counters are each stream's own totals since it started, so the latest
 reading of each stream is kept; a child who joins again sends a new stream,
 and the session sums them. Readings are taken while the room is connected:
 once it closes, its statistics are gone. With one peer connection for both
-directions (LiveKit's default since rtc 1.x) the streams the agent receives
-are in ``publisher_stats`` with the ones it sends, and ``subscriber_stats``
-is empty, so both lists are read: each kind of statistic is only ever one
-direction's.
+directions (livekit 1.2.1's default, ``RoomOptions.single_peer_connection``,
+where the server takes it) the Rust SDK's ``get_stats`` returns every stream
+in ``publisher_stats`` and an empty ``subscriber_stats``: reading the streams
+the agent receives from the latter found none (2026-12-07). Both lists are
+read: each kind of statistic is only ever one direction's.
 """
 
 import asyncio

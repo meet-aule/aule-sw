@@ -61,8 +61,12 @@ SLOW_SECONDS = 0.1
 
 def prewarm() -> None:
     """Loads the detector while the process waits for a session, not on the
-    first image a student shows."""
-    _faces_detector()
+    first image a student shows. Never raises: a detector that cannot be
+    loaded is said again by ``cover``, which then hands out no image."""
+    try:
+        _faces_detector()
+    except Exception as error:
+        logger.warning("face detector not loaded", extra={"error": type(error).__name__})
 
 
 def _faces_detector() -> Any:

@@ -35,10 +35,11 @@ def keep_personal_fields_out() -> None:
 
 # AssemblyAI's plugin warns every 15 s that its connection got no messages,
 # and that no audio was sent to it. With the talk button that is the hearing
-# at rest: no audio goes while the button is up, so nothing comes back, and
-# the warnings filled the log between turns (2026-12-07). While the button is
-# held, audio goes and words should come, so the same warning is a real stall
-# and stays.
+# at rest: the page closes the microphone while the button is up, so no audio
+# goes and nothing comes back, and the warnings filled the log between turns
+# (2026-12-07). A press starts a new stream (LiveKit resets the hearing when
+# the turn is cleared, livekit-agents 1.9.0), so a warning while the button is
+# held counts that hold's own silence: a stall, and it stays.
 HEARING_LOGGER = "livekit.plugins.assemblyai"
 _IDLE_WARNINGS = ("AssemblyAI no messages received", "AssemblyAI no audio frames sent")
 
