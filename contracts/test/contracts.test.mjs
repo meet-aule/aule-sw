@@ -38,6 +38,25 @@ const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
 const validateEnvelope = ajv.compile(read('envelope.schema.json'));
 
+test('every math answer case names a known form, verdict and checker, once', () => {
+  const corpus = read('math-answers/cases.json');
+  const ids = new Set();
+  for (const item of corpus.cases) {
+    assert.match(item.id, /^[a-z0-9-]+$/);
+    assert.ok(!ids.has(item.id), `duplicate case ${item.id}`);
+    ids.add(item.id);
+    assert.match(item.answer, /^-?\d+(?:\/\d+)?$/, item.id);
+    assert.ok(corpus.forms.includes(item.form), item.id);
+    assert.equal(typeof item.said, 'string', item.id);
+    assert.ok(corpus.verdicts.includes(item.verdict), item.id);
+    for (const [checker, verdict] of Object.entries(item.known ?? {})) {
+      assert.ok(['aule-core', 'platform'].includes(checker), `${item.id}: ${checker}`);
+      assert.ok(corpus.verdicts.includes(verdict) || verdict === 'unsupported', `${item.id}: ${verdict}`);
+      assert.notEqual(verdict, item.verdict, `${item.id}: ${checker} already agrees`);
+    }
+  }
+});
+
 test('progressive steps and acknowledged views match the shared lesson examples', () => {
   ajv.addSchema(read('board/diagram-item.v1.schema.json'));
   const step = ajv.compile(read('board/step.v1.schema.json'));
