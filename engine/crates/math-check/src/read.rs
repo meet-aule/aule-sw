@@ -351,9 +351,11 @@ impl Reader<'_> {
 
     /// The value of cardinal words, in either language: "treinta y uno" is 31.
     fn cardinal(&self, words: &[&str]) -> Option<String> {
-        // "unos" is some, not one; "a" and "an" are articles.
-        let not_a_number =
-            |word: &&str| word.is_empty() || matches!(*word, "unos" | "unas" | "a" | "an");
+        // "unos" is some, not one; "a" and "an" are articles; and "o" is "or"
+        // in Spanish, which `text2num` reads as the zero of "five o five".
+        let not_a_number = |word: &&str| {
+            word.is_empty() || matches!(*word, "unos" | "unas" | "a" | "an" | "o" | "oh")
+        };
         if words.is_empty() || words.iter().any(not_a_number) {
             return None;
         }
