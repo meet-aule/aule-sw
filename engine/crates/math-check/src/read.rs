@@ -371,11 +371,15 @@ impl Reader<'_> {
         // plural. "Veintiún" is how twenty-one is said before "mil".
         let spelled: Vec<&str> = words
             .iter()
-            .map(|word| match *word {
-                "veintidos" => "veintidós",
-                "veintitres" => "veintitrés",
-                "veintiun" => "veintiuno",
-                word => word,
+            .flat_map(|word| match *word {
+                "veintidos" => vec!["veintidós"],
+                "veintitres" => vec!["veintitrés"],
+                "veintiun" => vec!["veintiuno"],
+                // "veintemil", "dosmil": the thousands written as one word.
+                word => match word.strip_suffix("mil") {
+                    Some(count) if !count.is_empty() && read(count).is_some() => vec![count, "mil"],
+                    _ => vec![word],
+                },
             })
             .collect();
         read(&spelled.join(" ")).or_else(|| match words {
@@ -1054,6 +1058,8 @@ mod tests {
             ("mil quinientos", "1500"),
             ("veintiún mil", "21000"),
             ("un millón", "1000000"),
+            ("ciento veintemil quinientos", "120500"),
+            ("dosmil", "2000"),
             ("un millón doscientos cincuenta mil", "1250000"),
             ("dos millones quinientos mil", "2500000"),
             ("tres enteros, un medio", "3 1/2"),
