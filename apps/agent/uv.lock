@@ -215,7 +215,7 @@ requires-dist = [
     { name = "jsonschema", extras = ["format"], specifier = ">=4.23" },
     { name = "livekit-agents", extras = ["anthropic", "assemblyai", "cartesia", "deepgram", "elevenlabs", "inworld", "openai", "silero"], specifier = "~=1.9.0" },
     { name = "opencv-python-headless", specifier = ">=4.12" },
-    { name = "posthog", specifier = "==8.4.0" },
+    { name = "posthog", specifier = "==8.5.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -1434,16 +1434,16 @@ wheels = [
 
 [[package]]
 name = "posthog"
-version = "8.4.0"
+version = "8.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "distro" },
     { name = "requests" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/96/db/fead2ee6a3b6038a81bce4d1390ce0e06705ce56859ddab272969eea5cf0/posthog-8.4.0.tar.gz", hash = "sha256:9e92f721796e28aa0f5048e35acb4934b3f27ae1f343960675668fcd84992938", size = 1060156, upload-time = "2026-11-27T07:35:30.393Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/58/92/093ec6587087588473634747be46a5f372f5581a6660d74587e7f943b335/posthog-8.5.0.tar.gz", hash = "sha256:d586a5bdd73986b7be86b54dbf6b4604fc3837adc5f7f4384d9351c0a4751e02", size = 540060, upload-time = "2026-11-30T17:18:53.924Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6b/6c/21d9039c273e962996d7a29abc9cb29006bcd19047165ef60628f1265fad/posthog-8.4.0-py3-none-any.whl", hash = "sha256:49ef27ecdb05fead3a5ab99ee05a3d69954704574c59df10417db19d5a51d904", size = 1213945, upload-time = "2026-11-27T07:35:28.479Z" },
+    { url = "https://files.pythonhosted.org/packages/29/24/5ad7303e66ddedaf9607d0db465466c653475add80ac351396fee3db12f7/posthog-8.5.0-py3-none-any.whl", hash = "sha256:ec00282f29049d66da0d1589e65c09a4041bf4bb709bfb6b770e42361cde6850", size = 620038, upload-time = "2026-11-30T17:18:52.213Z" },
 ]
 
 [[package]]
