@@ -95,7 +95,9 @@ def test_what_either_reader_refuses_is_refused() -> None:
 
 
 def test_only_the_pinned_table_of_names_is_read(tmp_path: Path) -> None:
-    chosen = argparse.Namespace(names=table(tmp_path, 3), words=[], most=1, sample=0, seed=1)
+    chosen = argparse.Namespace(
+        names=table(tmp_path, 3), nicknames=[], words=[], most=1, sample=0, seed=1
+    )
     with pytest.raises(ValueError, match="pinned"):
         evaluate.cases(chosen)
 
@@ -104,19 +106,14 @@ def test_without_live_it_says_what_it_would_run_and_calls_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     names = table(tmp_path, 12)
-    words = tmp_path / "words.txt"
+    nicknames, words = tmp_path / "nicknames.txt", tmp_path / "words.txt"
+    nicknames.write_text("Mati\nToto\n", encoding="utf-8")
     words.write_text("uno\nUno\n\ndos\n", encoding="utf-8")
     monkeypatch.setattr(evaluate, "NAMES_SHA", hashlib.sha256(names.read_bytes()).hexdigest())
     monkeypatch.setattr(evaluate, "live", None)
-    chosen = ["--names", str(names), "--words", str(words), "--most", "5", "--sample", "3"]
-    monkeypatch.setattr(sys, "argv", ["evaluate.py", *chosen])
+    chosen = ["--names", str(names), "--nicknames", str(nicknames), "--words", str(words)]
+    monkeypatch.setattr(sys, "argv", ["evaluate.py", *chosen, "--most", "5", "--sample", "3"])
     assert evaluate.main() == 0
     manifest = json.loads(capsys.readouterr().out)
-    nicknames = len(json.loads((NAMES / "nicknames.json").read_text(encoding="utf-8")))
-    assert manifest["cases"] == {
-        "first name": 8,
-        "nickname": nicknames,
-        "listed word": 2,
-        "incident": 1,
-    }
+    assert manifest["cases"] == {"first name": 8, "nickname": 2, "listed word": 2}
     assert manifest["model"] == ASKS["model"]
