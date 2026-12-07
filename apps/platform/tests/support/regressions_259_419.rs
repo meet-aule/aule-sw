@@ -5,8 +5,9 @@ use super::*;
 // Regression: #285, an exercise's answer that is something else lets the student change topic.
 // Regression: #403, a skill found already known asks before it moves to the next topic, and waits.
 // Regression: #419, each next question of the diagnosis is posed with pose_exercise first.
-#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+#[sqlx::test(migrations = false)]
 async fn the_diagnosis_poses_each_question_and_asks_before_the_next_topic(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
