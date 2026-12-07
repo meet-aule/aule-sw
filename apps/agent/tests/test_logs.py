@@ -147,7 +147,7 @@ def warn_idle(hearing: logging.Logger) -> None:
 
 
 def test_the_hearings_idle_warnings_are_dropped_only_while_the_button_is_up(hearing_log):
-    # Regression: AUL-8. Between push-to-talk turns no audio goes to
+    # Regression: #492 (AUL-8). Between push-to-talk turns no audio goes to
     # AssemblyAI, and its plugin warned every 15 s that nothing came back.
     hearing, handler, quiet = hearing_log
     assert quiet_idle_hearing() is quiet

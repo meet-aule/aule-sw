@@ -693,7 +693,7 @@ mod tests {
 
     #[test]
     fn the_browser_is_kept_only_as_one_of_four_families() {
-        // Regression: AUL-8. The page measures the family's audio link and names its browser.
+        // Regression: #492 (AUL-8). The page measures the family's audio link and names its browser.
         let reported = |browser: Value| {
             kept(&json!({ "client_voice_loss_share": 0.07, "client_browser": browser })).unwrap()
         };

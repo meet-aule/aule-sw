@@ -19,7 +19,7 @@ const voice = (ssrc, { received, lost, jitter, samples, concealed, buffered = 0,
   totalSamplesReceived: samples, concealedSamples: concealed, jitterBufferDelay: buffered, jitterBufferEmittedCount: emitted,
 });
 
-// Regression: AUL-8, the tutor's voice broke up at home and the agent's own statistics showed a clean link
+// Regression: #492 (AUL-8), the tutor's voice broke up at home and the agent's own statistics showed a clean link
 test("each stream keeps its latest totals, a new stream adds to them, and the summary is numbers and a browser family", () => {
   const stats = new LinkStats();
   assert.deepEqual(stats.summary("chrome"), {}, "no readings, no report");

@@ -51,7 +51,7 @@ def test_each_stream_counts_its_latest_reading_and_a_new_stream_adds_to_it():
 
 
 def test_with_one_peer_connection_the_childs_microphone_is_read_from_the_publishers_list():
-    # Regression: AUL-8. LiveKit rtc 1.x joins with one peer connection: the
+    # Regression: #492 (AUL-8). LiveKit rtc 1.x joins with one peer connection: the
     # child's microphone is in publisher_stats beside the tutor's voice, and
     # subscriber_stats is empty, so the inbound keys were never reported.
     link = Link()
@@ -130,7 +130,7 @@ FAMILY = {
 
 
 def test_the_familys_link_is_kept_as_the_page_last_reported_it():
-    # Regression: AUL-8. What the child heard is measured in their browser.
+    # Regression: #492 (AUL-8). What the child heard is measured in their browser.
     client = ClientLink()
     assert client.summary() == {}
     assert client.take(json.dumps({**FAMILY, "client_rtt_ms_max": 90})) == "ok"
