@@ -37,7 +37,8 @@ pub struct Config {
     pub supervisor: Option<Supervisor>,
     pub embeddings: Option<Embeddings>,
     /// The physical-safety gate's key (`TYPESAFE_API_KEY`): with it, a
-    /// child's name is read by Jev before it is kept (`names`).
+    /// child's name is read before it is kept, by Jev and, when the
+    /// supervisor's key is set too, by the platform's model (`names`).
     pub names_key: Option<String>,
     pub mail: Option<Mail>,
     pub events_webhook: Option<EventsWebhook>,
