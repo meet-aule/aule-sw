@@ -6,7 +6,8 @@
   "description": "The team's console at admin.meetaule.com: the families, the numbers and the plans, behind its own sign-in",
   "scripts": {
     "start": "node src/server.ts",
-    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "test": "node --test \"test/*.test.ts\" \"test/*.test.mjs\""
   },
   "dependencies": {
@@ -15,6 +16,13 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
-    "typescript": "^5.9.0"
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "happy-dom": "21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "^5.9.0",
+    "vite": "8.4.0"
   }
 }

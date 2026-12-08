@@ -1,0 +1,19 @@
+// The console's pages. The server answers each of the console's addresses
+// with this same page (src/server.ts), and this draws the screen the address
+// names: one of a fixed list, never anything the address could ask for.
+
+import { type ComponentType, StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+
+const SCREENS: ReadonlyMap<string, ComponentType> = new Map([]);
+
+// Doubled slashes are folded, as the server folds them.
+const Screen = SCREENS.get(location.pathname.replace(/\/{2,}/g, "/"));
+const root = document.getElementById("root");
+if (Screen && root) {
+  createRoot(root).render(
+    <StrictMode>
+      <Screen />
+    </StrictMode>,
+  );
+}
