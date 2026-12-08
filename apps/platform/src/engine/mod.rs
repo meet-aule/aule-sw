@@ -674,6 +674,18 @@ fn has_long_number(text: &str) -> bool {
     text.split(|c: char| !c.is_ascii_digit()).any(|digits| digits.len() > MAX_DIGITS)
 }
 
+/// Whether the engine's reader finds an answer to `key` in what was said: a
+/// number where one is asked for, one of the options where there are some.
+/// Only then is it graded (`grade`); anything else is talk, or asked again.
+fn reads_as_answer(key: &Clave, text: &str) -> bool {
+    !has_long_number(text)
+        && if key.opciones.is_empty() {
+            texto::leer_respuesta(text).is_some()
+        } else {
+            texto::leer_opcion(text, key.opciones).is_some()
+        }
+}
+
 fn is_question(said: &str) -> bool {
     let words = texto::normalizar(said);
     said.contains(['?', '¿'])
@@ -1157,14 +1169,7 @@ impl Engine {
             return false;
         };
         let key = Clave { respuesta: &respuesta, opciones: &opciones, forma };
-        let readable = |text: &str| {
-            !has_long_number(text)
-                && if key.opciones.is_empty() {
-                    texto::leer_respuesta(text).is_some()
-                } else {
-                    texto::leer_opcion(text, key.opciones).is_some()
-                }
-        };
+        let readable = |text: &str| reads_as_answer(&key, text);
         let answer = answer_part(said, readable);
         !is_question(said)
             && answer.split_whitespace().count() <= MAX_ANSWER_WORDS
@@ -1296,14 +1301,7 @@ impl Engine {
         needs: Option<(&[Vec<String>], usize)>,
         out: &mut Vec<Line>,
     ) -> Reply {
-        let readable = |text: &str| {
-            !has_long_number(text)
-                && if key.opciones.is_empty() {
-                    texto::leer_respuesta(text).is_some()
-                } else {
-                    texto::leer_opcion(text, key.opciones).is_some()
-                }
-        };
+        let readable = |text: &str| reads_as_answer(key, text);
         let card = self.card().as_ref().map(card_key);
         let held =
             self.held.as_ref().filter(|held| Some(&held.card) == card.as_ref()).map(|h| h.said.clone());
@@ -2179,5 +2177,7 @@ pub async fn typed(
     Ok(Json(step))
 }
 
+#[cfg(test)]
+mod bank_answers;
 #[cfg(test)]
 mod tests;
