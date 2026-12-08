@@ -10,6 +10,7 @@ import { functionSource, functionsSource, numberConstant, pageScript } from "./s
 import { VOICE, WINDOW_MS, heard, words } from "../public/first-steps.js";
 import { endedMessage, languageOf, recoveryMessage } from "../public/session-messages.js";
 import { t, wordsIn } from "../public/i18n.js";
+import { limitKey } from "../public/steps.js";
 import es from "../public/words/es.js";
 
 const app = await pageScript("app.js");
@@ -173,14 +174,24 @@ test("a full service is said on the lobby, which stays as it is: the preview is 
   assert.deepEqual(events, ["closed", "fetch api/session", `message error: ${recoveryMessage("service_full", "es")}`]);
 });
 
+// Regression: #539. The words' key comes from limitKey (steps.js): the web's, or
+// inside the family app (in-app.js) the app's own where it has them (#527).
 test("a plan's limit is said in the plan's own words, and a reason the page does not know says nothing of its own", () => {
-  const { startError } = runInNewContext(
+  const startErrorIn = (opened) => runInNewContext(
     `${declaration(app, "PLAN_LIMITS")}\n${declaration(app, "ERRORS")}\n${functionSource(app, "startError")}\n({ startError })`,
-    { t },
-  );
-  const reasons = Object.keys(es.plan).filter((key) => key.startsWith("limit_")).map((key) => key.slice("limit_".length));
+    { t, limitKey: (reason) => limitKey(reason, opened) },
+  ).startError;
+  const startError = startErrorIn(null);
+  const inApp = startErrorIn("android");
+  // A limit's words are named by the platform's reason; `_app` marks the same reason's words inside the app.
+  const limits = Object.keys(es.plan).filter((key) => key.startsWith("limit_"));
+  const reasons = limits.filter((key) => !key.endsWith("_app")).map((key) => key.slice("limit_".length));
   assert.ok(reasons.includes("free_day_used") && reasons.includes("trial_over"));
-  for (const reason of reasons) assert.equal(startError({ error: "plan_limit", reason }), es.plan[`limit_${reason}`], reason);
+  for (const reason of reasons) {
+    assert.equal(startError({ error: "plan_limit", reason }), es.plan[`limit_${reason}`], reason);
+    assert.equal(inApp({ error: "plan_limit", reason }), es.plan[`limit_${reason}_app`] ?? es.plan[`limit_${reason}`], reason);
+  }
+  for (const key of limits.filter((key) => key.endsWith("_app"))) assert.ok(reasons.includes(key.slice("limit_".length, -"_app".length)), key);
   assert.equal(startError({ error: "plan_limit", reason: "something_new" }), undefined);
   assert.equal(startError({ error: "not_signed_in" }), es.common.session_closed);
   assert.equal(startError({ error: "something_new" }), undefined);

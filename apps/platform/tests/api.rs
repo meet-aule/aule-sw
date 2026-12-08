@@ -3132,8 +3132,10 @@ async fn a_new_familys_name_is_one_line(pool: PgPool) {
     ] {
         assert_eq!(verify(email, name).await.0, StatusCode::OK, "{name:?}");
     }
-    let names: Vec<String> =
-        sqlx::query_scalar("select name from families order by name").fetch_all(&app.state.pool).await.unwrap();
+    let names: Vec<String> = sqlx::query_scalar("select name from families order by name")
+        .fetch_all(&app.state.pool)
+        .await
+        .unwrap();
     assert_eq!(names, ["Ana? Escribe 366 para confirmar", "Bea", "Cris", "Dora Rojas", "Eva Rojas"]);
 }
 
