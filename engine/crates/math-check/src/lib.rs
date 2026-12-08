@@ -13,6 +13,7 @@ mod help;
 mod number;
 mod perseus;
 mod read;
+pub mod say;
 
 pub use number::{Mark, Notation};
 pub use perseus::{Answer, Form, Simplify, Status};
