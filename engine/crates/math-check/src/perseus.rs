@@ -19,7 +19,7 @@
 
 use num_bigint::BigInt;
 use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
+use num_traits::{One, Zero};
 
 use crate::number::{self, decimal};
 use crate::{Rational, Reason, Verdict};

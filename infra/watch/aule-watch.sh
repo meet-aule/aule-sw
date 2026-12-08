@@ -176,11 +176,15 @@ REPO=/opt/aule-sw
 # installed by hand changes nothing a deploy would.
 DEPLOYED=(apps engine contracts curriculum compose.yaml)
 deploy_ok() {
-  local running behind first now
+  local running behind first now worker platform
   local git=(git -c safe.directory="$REPO" -C "$REPO")
+  worker=$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)
+  platform=$(docker inspect -f '{{.Image}}' aule-sw-platform-1 2>/dev/null)
+  # Two reads that both failed are equal too: one that could not be read is no match.
+  CHECK_DETAIL="no se pudo leer la imagen del worker o la de la plataforma"
+  [ -n "$worker" ] && [ -n "$platform" ] || return 1
   CHECK_DETAIL="el worker no corre la misma imagen que la plataforma"
-  [ "$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)" = \
-    "$(docker inspect -f '{{.Image}}' aule-sw-platform-1 2>/dev/null)" ] || return 1
+  [ "$worker" = "$platform" ] || return 1
   running=$(curl -sS --max-time 5 http://127.0.0.1:8091/healthz 2>/dev/null |
     grep -o '"commit":"[0-9a-f]\{7,40\}"' | cut -d'"' -f4)
   [ -n "$running" ] || return 0

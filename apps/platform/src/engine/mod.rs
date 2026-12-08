@@ -674,6 +674,20 @@ fn has_long_number(text: &str) -> bool {
     text.split(|c: char| !c.is_ascii_digit()).any(|digits| digits.len() > MAX_DIGITS)
 }
 
+/// Whether what was said holds an answer to `key`: one of the options where
+/// there are some, else a number, found by the engine's reader or by the one
+/// `grade` reads with. Only then is it graded; anything else is talk, or asked
+/// again. A number only `grade` reads («la mitad») was asked for again.
+fn reads_as_answer(key: &Clave, text: &str) -> bool {
+    !has_long_number(text)
+        && if key.opciones.is_empty() {
+            texto::leer_respuesta(text).is_some()
+                || matches!(math_check::hear(text, Notation::UNKNOWN), math_check::Heard::Number { .. })
+        } else {
+            texto::leer_opcion(text, key.opciones).is_some()
+        }
+}
+
 fn is_question(said: &str) -> bool {
     let words = texto::normalizar(said);
     said.contains(['?', '¿'])
@@ -1157,14 +1171,7 @@ impl Engine {
             return false;
         };
         let key = Clave { respuesta: &respuesta, opciones: &opciones, forma };
-        let readable = |text: &str| {
-            !has_long_number(text)
-                && if key.opciones.is_empty() {
-                    texto::leer_respuesta(text).is_some()
-                } else {
-                    texto::leer_opcion(text, key.opciones).is_some()
-                }
-        };
+        let readable = |text: &str| reads_as_answer(&key, text);
         let answer = answer_part(said, readable);
         !is_question(said)
             && answer.split_whitespace().count() <= MAX_ANSWER_WORDS
@@ -1296,14 +1303,7 @@ impl Engine {
         needs: Option<(&[Vec<String>], usize)>,
         out: &mut Vec<Line>,
     ) -> Reply {
-        let readable = |text: &str| {
-            !has_long_number(text)
-                && if key.opciones.is_empty() {
-                    texto::leer_respuesta(text).is_some()
-                } else {
-                    texto::leer_opcion(text, key.opciones).is_some()
-                }
-        };
+        let readable = |text: &str| reads_as_answer(key, text);
         let card = self.card().as_ref().map(card_key);
         let held =
             self.held.as_ref().filter(|held| Some(&held.card) == card.as_ref()).map(|h| h.said.clone());
@@ -2179,5 +2179,7 @@ pub async fn typed(
     Ok(Json(step))
 }
 
+#[cfg(test)]
+mod bank_answers;
 #[cfg(test)]
 mod tests;
