@@ -12,7 +12,7 @@ Model names below are source defaults; environment overrides can change routing.
 
 | Function | Source | Default model | Output contract |
 |---|---|---|---|
-| Spoken tutor | [prompts.py](src/aule_agent/prompts.py), assembled by [tutor.py](src/aule_agent/tutor.py) | Sonnet 5.5 | Final language rule: Peruvian Spanish (`es`) or English (`en`), including screen text; language-practice examples may use the language being learned |
+| Spoken tutor | [prompts.py](src/aule_agent/prompts.py), assembled by [tutor.py](src/aule_agent/tutor.py) | Haiku 5.5, thinking disabled (Sonnet 5.5 is also set up) | Final language rule: Peruvian Spanish (`es`) or English (`en`), including screen text; language-practice examples may use the language being learned |
 | Session plan | [supervisor::plan](../platform/src/supervisor.rs) | Haiku 5.5, low effort | Structured JSON; internal prose in English |
 | Live guidance | [supervisor::watch](../platform/src/supervisor.rs) | Haiku 5.5 | Structured JSON; internal prose in English |
 | Session review | [supervisor::review](../platform/src/supervisor.rs) | Haiku 5.5, high effort | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |

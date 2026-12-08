@@ -534,6 +534,18 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.run().returncode, 0)
             self.assertNotIn("despliegue", harness.state.read_text())
 
+    # Regression: #513. Where Docker did not answer, the worker passed for being on the
+    # platform's image: neither image could be read, and two empty answers are equal.
+    def test_images_the_watch_cannot_read_are_not_taken_for_the_same_image(self) -> None:
+        name = "despliegue (main sin desplegar 24 h, o worker con otra imagen)"
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            harness.settings["deploy"] = {"images": {"aule-sw-worker-1": "", "aule-sw-platform-1": ""}}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), name)
+            [alert] = harness.deliveries()
+            self.assertIn(f"- {name}: no se pudo leer la imagen del worker o la de la plataforma", alert["body"])
+
     def test_a_job_that_ends_while_the_watch_runs_is_not_taken_for_a_time_to_come(self) -> None:
         now = 1_800_000_000
         # The weekly restore test and the nightly fetch each start on the same minute as
