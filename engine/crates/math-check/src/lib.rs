@@ -12,14 +12,13 @@
 mod help;
 mod number;
 mod perseus;
+mod rational;
 mod read;
 
 pub use number::{Mark, Notation};
 pub use perseus::{Answer, Form, Simplify, Status};
+pub use rational::Rational;
 pub use read::{hear, Heard};
-
-/// An exact number of any size: no floating point, and nothing to overflow.
-pub type Rational = num_rational::BigRational;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
