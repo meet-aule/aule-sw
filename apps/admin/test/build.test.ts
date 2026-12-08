@@ -48,12 +48,12 @@ test("every page carries the build in two meta tags, and nothing is left unstamp
   }
 });
 
-test("only pages are stamped: the scripts and the stylesheet keep their fingerprints whatever the build", async () => {
-  const versions = (page: string) => [...page.matchAll(/"([\w./-]+)\?v=([0-9a-f]{12})"/g)].map(([, name, hash]) => `${name}=${hash}`);
+test("only pages are stamped: the script and the stylesheet keep their fingerprints whatever the build", async () => {
+  const versions = (page: string) => [...page.matchAll(/"(?:\.\/)?([\w./-]+)\?v=([0-9a-f]{12})"/g)].map(([, name, hash]) => `${name}=${hash}`);
   const withCommit = versions(await (await fetch(`${base}/`)).text());
-  assert.ok(withCommit.some((entry) => entry.startsWith("style.css=")) && withCommit.some((entry) => entry.startsWith("admin.js=")));
+  assert.ok(withCommit.some((entry) => entry.startsWith("style.css=")) && withCommit.some((entry) => entry.startsWith("main.js=")));
   assert.deepEqual(withCommit, versions(await (await fetch(`${plainBase}/`)).text()));
-  for (const name of ["admin.js", "common.js", "credential.js", "labels.js", "live.js", "families.js", "family.js", "passkeys.js", "pilot.js", "signin.js", "tutoring.js", "style.css"]) {
+  for (const name of ["main.js", "style.css"]) {
     const file = await (await fetch(`${base}/${name}`)).text();
     assert.ok(!file.includes(COMMIT), `${name} is never stamped`);
   }
@@ -88,10 +88,7 @@ test("the panel is told the console's build and the platform's; a platform that 
     assert.deepEqual((await (await asked()).json()).platform, { version: null, commit: null }, JSON.stringify(health));
   }
   platform.health = { status: 200, body: { ok: true, version: "0.0.7", commit: "fedcba987654" } };
-
-  const panel = await readFile(new URL("../public/admin.js", import.meta.url), "utf8");
-  assert.match(panel, /get\("\/api\/build"\)\.then\(showBuild, \(\) => \{\}\)/, "the panel works without the line");
-  assert.match(panel, /\$\("build"\)\.textContent = `\$\{named\("aule-admin", build\.admin\)\} · \$\{named\("aule-platform", build\.platform\)\}`/);
+  // How the overview draws the line, and that it works without it: test/overview.test.mjs.
 });
 
 const freePort = () =>

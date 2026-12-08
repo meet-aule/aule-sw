@@ -1,0 +1,17 @@
+/* «Tutorías»: the primary school's timing, on the console's paper, type and form controls. */
+
+.settings { max-width: 42rem; }
+.settings form { margin-top: 1.25rem; }
+.fields { display: flex; flex-wrap: wrap; gap: 1.25rem 2.5rem; }
+.fields label { display: grid; gap: .35rem; font-weight: 600; }
+.minutes { display: flex; align-items: center; gap: .5rem; font-weight: 400; }
+.minutes input {
+  width: 5.5rem;
+  padding: .45rem .65rem;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.settings button:disabled { opacity: .55; }
+.settings .lead { margin: .75rem 0; }
+.settings [role="status"] { margin-top: .75rem; }

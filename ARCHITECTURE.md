@@ -29,7 +29,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `apps/platform` | Rust | The API, the database, the learner model, memory, the supervisor, and the worker process that runs jobs |
 | `apps/agent` | Python | The conversation: speech, the tutor, the safety gates |
 | `apps/playground` | Node, TypeScript | A page for the people running a server to talk to the tutor |
-| `apps/admin` | Node, TypeScript | The team's console at admin.meetaule.com: its own sign-in for the team's addresses, and the families, the numbers, the plans and who is in a session now, read through the platform's Staff routes |
+| `apps/admin` | Node, TypeScript, React | The team's console at admin.meetaule.com: its own sign-in for the team's addresses, and the families, the numbers, the plans and who is in a session now, read through the platform's Staff routes |
 | `contracts/` | JSON Schema | The events they exchange |
 
 The platform is one crate that runs as two processes, `serve` (the API) and `worker` (jobs). It is a modular monolith, not a set of microservices: a module reads and writes only its own tables and talks to the others through their public functions.

@@ -1,0 +1,67 @@
+/* The sign-in: narrower than the panel, a form of one column per step, and
+   «Entrar con passkey» above the address, as the sign-in's own button. */
+
+.signin {
+  max-width: 480px;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-6) 0 var(--space-3);
+}
+
+.form label {
+  font-weight: 600;
+}
+
+.form input {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.form button[type="submit"] {
+  justify-self: start;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-5);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+/* «Usar otro correo», a button that reads as a link. */
+.form .again {
+  justify-self: start;
+}
+
+/* What the code looks like, said above its box. */
+.form .sent {
+  margin: 0 0 var(--space-2);
+}
+
+.passkey {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-6) 0 0;
+}
+
+.passkey button {
+  justify-self: start;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-5);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+.passkey .hint,
+.passkey .or {
+  color: var(--muted);
+}

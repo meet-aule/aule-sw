@@ -235,7 +235,7 @@ test("behind the Worker, only what it forwards is answered: anyone else gets the
       { "X-Edge-Secret": EDGE_SECRET.slice(1) },
     ];
     for (const headers of others) {
-      for (const path of ["/", "/signin", "/families", "/style.css", "/admin.js", "/robots.txt", "/api/families", "/api/build", "/nothing"]) {
+      for (const path of ["/", "/signin", "/families", "/style.css", "/main.js", "/robots.txt", "/api/families", "/api/build", "/nothing"]) {
         const response = await fetch(`${gated.base}${path}`, { headers, redirect: "manual" });
         answers.push(response);
         assert.deepEqual([response.status, await response.json()], [404, { error: "not_found" }], `${path} ${JSON.stringify(headers)}`);

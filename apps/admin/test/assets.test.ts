@@ -29,16 +29,23 @@ const versionOf = (text: string, name: string) =>
 test("the pages point at fingerprinted files, and those are kept for a year", async () => {
   for (const path of ["/", "/live", "/tutoring", "/families", "/family", "/orders", "/passkeys", "/signin"]) {
     const html = await (await fetch(`${base}${path}`)).text();
-    for (const name of ["style.css", "icon.svg", "aule-logo.svg"]) assert.ok(versionOf(html, name), `${path} names ${name} by its fingerprint`);
+    for (const name of ["style.css", "icon.svg", "main.js"]) assert.ok(versionOf(html, name), `${path} names ${name} by its fingerprint`);
   }
   const html = await (await fetch(`${base}/`)).text();
+  // The logo is drawn by the pages' script, which names it by its fingerprint as the page names its files.
+  const script = await (await fetch(`${base}/main.js?v=${versionOf(html, "main.js")}`)).text();
+  const logo = versionOf(script, "aule-logo.svg");
+  assert.ok(logo, "main.js names aule-logo.svg by its fingerprint");
+  const drawn = await fetch(`${base}/aule-logo.svg?v=${logo}`);
+  assert.equal(drawn.headers.get("cache-control"), YEAR);
+  assert.equal(fingerprint(Buffer.from(await drawn.arrayBuffer())), logo, "the logo's version is its hash");
   const style = await fetch(`${base}/style.css?v=${versionOf(html, "style.css")}`);
   assert.equal(style.status, 200);
   assert.equal(style.headers.get("cache-control"), YEAR);
   const text = await style.text();
 
-  // The console's own two fonts are the only files its stylesheet names.
-  const named = [...text.matchAll(/url\("([^"?]+)/g)].map(([, name]) => name);
+  // The console's own two fonts are the only files its stylesheet names (minified, with or without quotes).
+  const named = [...text.matchAll(/url\("?([^"?)]+)/g)].map(([, name]) => name);
   assert.deepEqual(named, ["fonts/serif.woff2", "fonts/sans.woff2"]);
   for (const name of named) {
     const version = versionOf(text, name!);
@@ -50,24 +57,18 @@ test("the pages point at fingerprinted files, and those are kept for a year", as
   }
 });
 
-test("a module has one address wherever it is named, so it runs once", async () => {
-  const html = await (await fetch(`${base}/`)).text();
-  const panel = versionOf(html, "admin.js");
-  assert.ok(panel, "admin.js is fingerprinted in the page");
-  const text = await (await fetch(`${base}/admin.js?v=${panel}`)).text();
-  const pilot = versionOf(text, "pilot.js");
-  assert.ok(pilot, "admin.js imports pilot.js at its fingerprint");
-  assert.match(text, new RegExp(`from "\\./pilot\\.js\\?v=${pilot}"`));
-  const file = await fetch(`${base}/pilot.js?v=${pilot}`);
+test("the pages' one script has one address wherever it is named, so it runs once", async () => {
+  const named = new Set<string | undefined>();
+  for (const path of ["/", "/live", "/families", "/family", "/signin"]) named.add(versionOf(await (await fetch(`${base}${path}`)).text(), "main.js"));
+  assert.equal(named.size, 1, "every page names the same main.js");
+  const [main] = named;
+  assert.ok(main, "main.js is fingerprinted in the pages");
+  const file = await fetch(`${base}/main.js?v=${main}`);
   assert.equal(file.headers.get("cache-control"), YEAR);
-  assert.equal(fingerprint(Buffer.from(await file.arrayBuffer())), pilot);
-  const signin = await (await fetch(`${base}/signin`)).text();
-  assert.ok(versionOf(signin, "signin.js"), "the sign-in page's script is fingerprinted too");
-  // What the pages share is one module wherever it is named: the panel's copy of common.js is live.js's.
-  const liveHtml = await (await fetch(`${base}/live`)).text();
-  const live = await (await fetch(`${base}/live.js?v=${versionOf(liveHtml, "live.js")}`)).text();
-  for (const shared of ["common.js", "labels.js"]) assert.ok(versionOf(live, shared), `live.js imports ${shared} at its fingerprint`);
-  assert.equal(versionOf(live, "common.js"), versionOf(text, "common.js"));
+  const body = Buffer.from(await file.arrayBuffer());
+  assert.equal(fingerprint(body), main);
+  // React and every screen are in it: it imports no other module of the console's, which could load twice.
+  assert.doesNotMatch(body.toString("utf8"), /(?:\bfrom|\bimport)\s*\(?\s*["'`]\.\.?\//);
 });
 
 test("without the right version a file is checked every time, and a match is a 304", async () => {
@@ -105,40 +106,15 @@ test("a page is never kept, not even asked for at its own hash", async () => {
 });
 
 test("only the console's own files are served: no italic, no other package, nothing missing", async () => {
-  for (const path of ["/fonts/sans-italic.woff2", "/fonts/serif-italic.woff2", "/livekit-client.js", "/manifest.webmanifest", "/nothing.png"]) {
+  // The old pages' scripts are gone with them: every page is one page, with one script.
+  for (const path of ["/fonts/sans-italic.woff2", "/fonts/serif-italic.woff2", "/livekit-client.js", "/manifest.webmanifest", "/nothing.png", "/admin.js", "/common.js", "/families.js"]) {
     const missing = await fetch(`${base}${path}`);
     assert.equal(missing.status, 404, path);
     await missing.arrayBuffer();
   }
   const dir = new URL("../public/", import.meta.url);
-  for (const name of [
-    "index.html",
-    "live.html",
-    "families.html",
-    "family.html",
-    "plans.html",
-    "plans.js",
-    "grant.js",
-    "passkeys.html",
-    "orders.html",
-    "orders.js",
-    "tutoring.js",
-    "tutoring.html",
-    "signin.html",
-    "admin.js",
-    "common.js",
-    "credential.js",
-    "labels.js",
-    "live.js",
-    "families.js",
-    "family.js",
-    "passkeys.js",
-    "pilot.js",
-    "signin.js",
-    "style.css",
-    "aule-logo.svg",
-    "icon.svg",
-  ]) {
+  // What Vite built from web/ (the package's build).
+  for (const name of ["index.html", "main.js", "style.css", "aule-logo.svg", "icon.svg"]) {
     assert.ok((await readFile(new URL(name, dir))).length > 0, name);
   }
 });
@@ -155,7 +131,9 @@ test("rewrite versions whole names in quotes and url(), and nothing else", () =>
     rewrite(`url(paper.png) url(./paper.png) url('paper.png')`, versions),
     `url(paper.png?v=bbb) url(./paper.png?v=bbb) url('paper.png?v=bbb')`,
   );
-  assert.equal(rewrite(`"myapp.js" 'app.json' "app.jsx"`, versions), `"myapp.js" 'app.json' "app.jsx"`);
+  // A minifier writes a string as a template, in backticks.
+  assert.equal(rewrite("src:`paper.png`,alt:`x`", versions), "src:`paper.png?v=bbb`,alt:`x`");
+  assert.equal(rewrite(`"myapp.js" 'app.json' "app.jsx" \`\${base}app.js\``, versions), `"myapp.js" 'app.json' "app.jsx" \`\${base}app.js\``);
   assert.equal(rewrite(`// It stays at the bottom (app.js).`, versions), `// It stays at the bottom (app.js).`);
 });
 
