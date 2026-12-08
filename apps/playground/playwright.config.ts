@@ -19,7 +19,8 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    // Measurement only, taken out before this is merged: Chromium's traces are kept when a test passes too.
+    { name: "chromium", use: { ...devices["Desktop Chrome"], trace: "on" } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
     { name: "iphone", use: { ...devices["iPhone 13"] } },

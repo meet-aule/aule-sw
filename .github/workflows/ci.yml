@@ -74,8 +74,9 @@ jobs:
       - run: bash ../../scripts/prepare-test-content.sh --guides
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: pnpm test:browser
+      # Measurement only, taken out before this is merged: the traces are kept when the tests pass too.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() }}
+        if: ${{ !cancelled() }}
         with:
           name: playwright-traces
           path: apps/playground/test-results/
