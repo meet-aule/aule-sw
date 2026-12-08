@@ -171,6 +171,37 @@ test("a screen that gives way before it has painted has none of its faces drawn,
   assert.deepEqual(moving(), []);
 });
 
+test("the selected mascot gets its first picture before the other tiles compile their shaders", () => {
+  const { faces, face, go, frame, state } = page();
+  faces.move("pet-cuy");
+  state.unmade.add("pet-cuy");
+  go("a05");
+  for (const id of TILES) faces.still(id);
+  for (let n = 0; n < 6; n++) frame();
+  assert.equal(face("pet-rex").mascot.frames, 0);
+  // Selecting another mascot releases the wait, even if the original shader never finishes.
+  faces.move("pet-hop");
+  for (let n = 0; n < 14; n++) frame();
+  assert.ok(face("pet-hop").mascot.ready);
+  state.unmade.clear();
+  for (let n = 0; n < 14; n++) frame();
+  assert.ok(face("pet-rex").mascot.ready);
+});
+
+test("a selected shader that never becomes ready eventually releases the other tiles", () => {
+  const { faces, face, go, frame, wait, state } = page();
+  faces.move("pet-cuy");
+  state.unmade.add("pet-cuy");
+  go("a05");
+  for (const id of TILES) faces.still(id);
+  for (let n = 0; n < 6; n++) frame();
+  assert.equal(face("pet-rex").mascot.ready, false);
+  wait(STILL_WAIT_MS);
+  for (let n = 0; n < 14; n++) frame();
+  assert.equal(face("pet-cuy").mascot.ready, false);
+  for (const id of TILES.slice(1)) assert.ok(face(id).mascot.ready, id);
+});
+
 test("of A05's tiles the chosen one moves; the others are stills, each drawn once, at rest, one at a time", () => {
   const { faces, face, go, frame, moving } = page();
   faces.draw();
