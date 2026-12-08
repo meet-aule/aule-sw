@@ -12,6 +12,7 @@ import { Families } from "./screens/Families/Families.tsx";
 import { Family } from "./screens/Family/Family.tsx";
 import { Live } from "./screens/Live/Live.tsx";
 import { Overview } from "./screens/Overview/Overview.tsx";
+import { Plans } from "./screens/Plans/Plans.tsx";
 import { SignIn } from "./screens/SignIn/SignIn.tsx";
 import { Tutoring } from "./screens/Tutoring/Tutoring.tsx";
 
@@ -22,6 +23,7 @@ const SCREENS: ReadonlyMap<string, ComponentType> = new Map([
   ["/tutoring", Tutoring],
   ["/families", Families],
   ["/family", Family],
+  ["/plans", Plans],
 ]);
 
 // Doubled slashes are folded, as the server folds them.
