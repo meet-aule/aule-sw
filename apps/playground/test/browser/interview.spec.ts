@@ -19,3 +19,14 @@ test("the family can postpone the interview and start it again from home", async
   await page.locator("#interview-start").click();
   await expect(page.locator("#p06-grade-title")).toBeVisible();
 });
+
+test("the current grade is selected and the family can skip it or choose a new one", async ({ page }) => {
+  await openInterview(page);
+  await page.locator("#interview-start").click();
+  await expect(page.locator('[data-grade="P5"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#grade-skip").click();
+  await page.locator('[data-screen="p06"] [data-back]').click();
+  await expect(page.locator('[data-grade="P5"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator('[data-grade="P6"]').click();
+  await expect(page.locator("#p06-title")).toBeVisible();
+});
