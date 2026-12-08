@@ -157,6 +157,7 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
     const words = (key, language) => key + "@" + language;
     function writeWords(element, key) { element.textContent = words(key, request?.language ?? "es"); }
     const sessionLanguage = () => request?.language ?? "es";
+    const drawPets = mountMascotChoices($("pets"), selectPet);
     ${app.slice(start, end)}
     ({ showPets, wear, keepMascot, worn: () => worn })`,
     page,
