@@ -881,7 +881,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert!(memories.contains("their school's name"), "{memories}");
     }
 
-    // Regression: #NNN, in a pilot session on 7 Dec 2026 the plan set a topic no
+    // Regression: #505, in a pilot session on 7 Dec 2026 the plan set a topic no
     // candidate skill covered aside for other skills, set in the student's
     // interests, and asked to describe a picture that was not on the board.
     // Invented data of the same shape.
@@ -935,7 +935,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert!(!PlanInputs { objective: None, ..inputs }.system().contains(TOPIC_BEYOND_THE_CANDIDATES));
     }
 
-    // Regression: #NNN, the review of that pilot session made next session's
+    // Regression: #505, the review of that pilot session made next session's
     // plan of its detour.
     #[tokio::test]
     async fn the_review_keeps_the_next_step_on_the_familys_objective() {
