@@ -87,6 +87,7 @@ const prerender: UserConfig["build"] = {
 // they load: there is no page in Node, so none is shown and nothing is heard.
 const STAND_INS: Record<string, string> = {
   [at("web/src/screens/ChildName/save.ts")]: at("web/src/ssr/child-name.ts"),
+  [at("web/src/students.js")]: at("web/src/ssr/students.ts"),
   [at("web/src/home.js")]: at("web/src/ssr/home.ts"),
   [at("web/src/screens.js")]: at("web/src/ssr/screens.ts"),
   [at("web/src/language.js")]: at("web/src/ssr/language.ts"),
