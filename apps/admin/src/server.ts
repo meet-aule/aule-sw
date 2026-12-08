@@ -29,18 +29,20 @@ const publicDir = new URL("../public/", import.meta.url);
 const font = (pkg: string, file: string) =>
   join(dirname(createRequire(import.meta.url).resolve(`${pkg}/package.json`)), "files", file);
 
-const HTML = "text/html; charset=utf-8";
-const SCRIPT = "text/javascript; charset=utf-8";
+// Every page of the console is the one Vite builds into public/ from
+// web/index.html: its script draws the screen its address names
+// (web/src/main.tsx), so the pages keep their addresses.
+const PAGE: AssetSource = { file: new URL("index.html", publicDir), type: "text/html; charset=utf-8" };
 const STATIC: Record<string, AssetSource> = {
-  "/": { file: new URL("index.html", publicDir), type: HTML },
-  "/signin": { file: new URL("signin.html", publicDir), type: HTML },
-  "/tutoring": { file: new URL("tutoring.html", publicDir), type: HTML },
-  "/live": { file: new URL("live.html", publicDir), type: HTML },
-  "/orders": { file: new URL("orders.html", publicDir), type: HTML },
-  "/families": { file: new URL("families.html", publicDir), type: HTML },
-  "/family": { file: new URL("family.html", publicDir), type: HTML },
-  "/plans": { file: new URL("plans.html", publicDir), type: HTML },
-  "/passkeys": { file: new URL("passkeys.html", publicDir), type: HTML },
+  "/": PAGE,
+  "/signin": PAGE,
+  "/tutoring": PAGE,
+  "/live": PAGE,
+  "/orders": PAGE,
+  "/families": PAGE,
+  "/family": PAGE,
+  "/plans": PAGE,
+  "/passkeys": PAGE,
   "/style.css": { file: new URL("style.css", publicDir), type: "text/css; charset=utf-8" },
   // Aule's logo in every page's header, and its cuy alone for the tab: the playground's files, copied.
   "/aule-logo.svg": { file: new URL("aule-logo.svg", publicDir), type: "image/svg+xml" },
@@ -48,28 +50,10 @@ const STATIC: Record<string, AssetSource> = {
   "/fonts/serif.woff2": { file: font("@fontsource-variable/source-serif-4", "source-serif-4-latin-wght-normal.woff2"), type: "font/woff2" },
   "/fonts/sans.woff2": { file: font("@fontsource-variable/inter", "inter-latin-wght-normal.woff2"), type: "font/woff2" },
 };
-// The pages' own scripts: their imports of each other get the fingerprinted addresses.
-const OWN_SCRIPTS = new Set([
-  "/admin.js",
-  "/tutoring.js",
-  "/live.js",
-  "/families.js",
-  "/orders.js",
-  "/family.js",
-  "/plans.js",
-  // «Regalar plan» and the beta's buttons, shared by «Familias» and a family's page.
-  "/grant.js",
-  "/passkeys.js",
-  // A passkey's JSON, written by hand where a password manager's credential cannot write it.
-  "/credential.js",
-  // What the pages share: the API, the header's «Salir», and the words for the platform's codes.
-  "/common.js",
-  "/labels.js",
-  // The panel's arithmetic for the pilot's numbers, kept apart so it is tested.
-  "/pilot.js",
-  "/signin.js",
-]);
-for (const path of OWN_SCRIPTS) STATIC[path] = { file: new URL(path.slice(1), publicDir), type: SCRIPT };
+// The pages' one script, React and every screen in it: the console's files it
+// names (the logo) get their fingerprinted addresses.
+const OWN_SCRIPTS = new Set(["/main.js"]);
+for (const path of OWN_SCRIPTS) STATIC[path] = { file: new URL(path.slice(1), publicDir), type: "text/javascript; charset=utf-8" };
 
 const SIGN_IN = new Set(["/api/signin/start", "/api/signin/verify", "/api/signin/passkey/start", "/api/signin/passkey/finish", "/api/signout"]);
 // A write is a small JSON object: an address and a code, or a grant's days and note.
