@@ -53,6 +53,60 @@ impl Fraccion {
     pub fn a_f64(&self) -> f64 {
         self.num as f64 / self.den as f64
     }
+
+    /// `num/den` en su mínima expresión, o None si `den` es cero o si no cabe:
+    /// el numerador y el denominador quedan entre -(2^63 - 1) y 2^63 - 1, para
+    /// que el opuesto de cada uno también quepa.
+    fn reducida(num: i128, den: i128) -> Option<Self> {
+        if den == 0 {
+            return None;
+        }
+        let (mut a, mut b) = (num.unsigned_abs(), den.unsigned_abs());
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        let g = i128::try_from(a).ok()?;
+        let s = den.signum();
+        let num = i64::try_from(num / g * s).ok().filter(|n| *n != i64::MIN)?;
+        let den = i64::try_from(den / g * s).ok()?;
+        Some(Fraccion { num, den })
+    }
+
+    // Las operaciones que no dan la vuelta: calculan en 128 bits, donde el
+    // producto de dos de 64 siempre cabe, y dan None si el resultado ya
+    // simplificado no cabe en 64. Los operadores (`+`, `-`...) siguen como
+    // estaban para el motor, que solo los usa con datos validados.
+
+    pub fn checked_add(self, o: Fraccion) -> Option<Fraccion> {
+        let num =
+            (self.num as i128 * o.den as i128).checked_add(o.num as i128 * self.den as i128)?;
+        Self::reducida(num, self.den as i128 * o.den as i128)
+    }
+
+    pub fn checked_sub(self, o: Fraccion) -> Option<Fraccion> {
+        let num =
+            (self.num as i128 * o.den as i128).checked_sub(o.num as i128 * self.den as i128)?;
+        Self::reducida(num, self.den as i128 * o.den as i128)
+    }
+
+    pub fn checked_mul(self, o: Fraccion) -> Option<Fraccion> {
+        Self::reducida(
+            self.num as i128 * o.num as i128,
+            self.den as i128 * o.den as i128,
+        )
+    }
+
+    /// None también si `o` es cero.
+    pub fn checked_div(self, o: Fraccion) -> Option<Fraccion> {
+        Self::reducida(
+            self.num as i128 * o.den as i128,
+            self.den as i128 * o.num as i128,
+        )
+    }
+
+    pub fn checked_neg(self) -> Option<Fraccion> {
+        Self::reducida(-(self.num as i128), self.den as i128)
+    }
 }
 
 impl fmt::Display for Fraccion {
