@@ -735,6 +735,8 @@ impl Cuenta {
     }
 }
 
+// Regression: #523. A number beyond 64 bits wrapped around in a release build
+// (18446744073709551619 read as 3) and panicked in a debug one.
 #[test]
 fn cada_expresion_generada_da_su_valor_exacto_o_se_rechaza() {
     let mut azar = Azar(0x5eed_e4a1);
@@ -831,6 +833,7 @@ fn cada_expresion_generada_da_su_valor_exacto_o_se_rechaza() {
     );
 }
 
+// Regression: #523, the 64-bit edges at the end of the list.
 /// Casos escritos a mano: lo que un autor escribe, cada forma de rechazo y los
 /// bordes de 64 bits. "error" es un rechazo; "true" y "false", una comparación.
 #[test]
@@ -956,6 +959,7 @@ fn lo_que_escribe_un_autor_se_lee_como_quiso_decir() {
     );
 }
 
+// Regression: #523. 100,000 nested parentheses overflowed the stack.
 /// El evaluador lee los paréntesis y los menos anidados recursivamente: un
 /// anidamiento más hondo del que permite se rechaza en vez de agotar la pila.
 #[test]
