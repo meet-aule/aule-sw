@@ -11,6 +11,8 @@ import { Consent } from "./screens/Consent/Consent.tsx";
 import { Entry } from "./screens/Entry/Entry.tsx";
 import { WriteUs } from "./screens/WriteUs/WriteUs.tsx";
 
+import { InterviewIntro } from "./screens/InterviewIntro/InterviewIntro.tsx";
+
 export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p01: Entry,
   p03: Code,
@@ -18,4 +20,5 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "p10-name": ChildName,
   p14: CheckMail,
   p15: WriteUs,
+  "p05": InterviewIntro,
 };

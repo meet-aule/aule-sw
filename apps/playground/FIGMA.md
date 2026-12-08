@@ -42,7 +42,7 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 | L03 Escribe el código · Espera (+ · Reenviar, · Incorrecto, · Demasiados intentos) | 454:531 / 454:565; 605:210 / 606:257, 605:231 / 606:279, 605:252 / 606:301 | `p03` | paper | build (S12 and L03 are one screen on the web) | `screens/Code/Code.tsx` |
 | L04 Revisa tu correo (P14) | 160:1688 / 160:1948 | `p14` | paper | adapt | `screens/CheckMail/CheckMail.tsx` |
 | — (after P15 Escríbenos; no Vigente counterpart) | — | `p15` | paper | web-only (D10) | `screens/WriteUs/WriteUs.tsx` |
-| — (after P05 Conozcamos a tu hijo; no Vigente counterpart) | — | `p05` | paper | web-only (D34: from the home, after the first session) | `onboarding.js` |
+| — (after P05 Conozcamos a tu hijo; no Vigente counterpart) | — | `p05` | paper | web-only (D34: from the home, after the first session) | `screens/InterviewIntro/InterviewIntro.tsx` |
 | — (interview question 1: the grade) | — | `p06-grade` | paper | web-only (D34: from the home, first) | `onboarding.js` |
 | — (after P06 Entrevista · expectativas; no Vigente counterpart) | — | `p06` | paper | web-only (D34) | `onboarding.js` |
 | O02 Queremos conocer un poco más a tu hijo (P07 Entrevista · gustos until 30 Nov; + · Límite) | 974:1259 / 974:1531; 974:1333 / 974:1610 | `p07` | paper | adapt (D6, D34: from the home, after the first session; P07's six options and 40 characters an interest, where O02 has four and 20) | `onboarding.js` |

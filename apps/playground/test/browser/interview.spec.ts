@@ -1,0 +1,21 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const student = { id: "synthetic", name: "Demo", grade: "P5", language: "es", tone: "calido", remembers: true, keepsTranscripts: false, relationship: "madre" };
+
+async function openInterview(page: Page) {
+  await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students: [student] } }));
+  await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
+  await page.goto("./");
+  await page.locator("[data-interview]").click();
+  await expect(page.locator("#p05-title")).toBeVisible();
+}
+
+test("the family can postpone the interview and start it again from home", async ({ page }) => {
+  await openInterview(page);
+  await page.locator("#interview-later").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await page.locator("[data-interview]").click();
+  await page.locator("#interview-start").click();
+  await expect(page.locator("#p06-grade-title")).toBeVisible();
+});
