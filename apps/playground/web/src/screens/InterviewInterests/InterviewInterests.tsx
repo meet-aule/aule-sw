@@ -4,7 +4,7 @@ import { say } from "../../api.ts";
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { interview } from "../../interview.ts";
 import { LIKES, interestsFrom } from "../../steps.js";
-import { useInterviewReset } from "../InterviewExpectation/useInterviewReset.ts";
+import { useFamilyReset } from "../../useFamilyReset.ts";
 import { saveInterview } from "./save.ts";
 import { useOnShow, useT } from "../../hooks.ts";
 
@@ -22,7 +22,7 @@ export function InterviewInterests() {
     typed.reset();
   }
   useOnShow("p07", () => fill(interview.current?.picked ?? [], interview.current?.typed ?? ""));
-  useInterviewReset(() => {
+  useFamilyReset(() => {
     attempt.current = null;
     setSaving(false);
     fill([], "");

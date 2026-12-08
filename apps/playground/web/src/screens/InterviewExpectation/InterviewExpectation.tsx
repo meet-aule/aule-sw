@@ -1,7 +1,7 @@
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useRef } from "preact/hooks";
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
-import { useInterviewReset } from "./useInterviewReset.ts";
+import { useFamilyReset } from "../../useFamilyReset.ts";
 import { interview } from "../../interview.ts";
 import { go } from "../../screens.js";
 import { useOnShow, useT } from "../../hooks.ts";
@@ -15,7 +15,7 @@ export function InterviewExpectation() {
     typed.reset();
   };
   useOnShow("p06", reset);
-  useInterviewReset(() => {
+  useFamilyReset(() => {
     if (field.current) field.current.value = "";
     typed.reset();
   });
