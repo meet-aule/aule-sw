@@ -13,14 +13,17 @@ from aule_agent.prompts import INSTRUCTIONS, response_language
 from aule_agent.tutor import Tutor
 
 # Characters of static policy in the most complete session, the final language
-# rule included: es 4,438 and en 4,429, with the analogy rule, the checking rule
-# for answers checked in code, the reply-length rule (#225) and the three rules
-# of the 2026-11-25 test session: every exercise and example is shown, each new
-# one has other numbers and a new setting, and the student explains an interest
-# the tutor does not know well. Raised on purpose: from 4,000 when the analogy
-# and checking rules, approved together on 2026-11-25, did not fit beside the
-# length rule; from 4,100 for the three rules of that test session.
-INSTRUCTIONS_BUDGET = 4_450
+# rule included: es 4,850 and en 4,841, with the analogy rule, the checking rule
+# for answers checked in code, the reply-length rule (#225), the three rules of
+# the 2026-11-25 test session (every exercise and example is shown, each new one
+# has other numbers and a new setting, and the student explains an interest the
+# tutor does not know well) and the three of the pilot session of 2026-12-07:
+# what they are asked to look at is drawn first, an interest never replaces the
+# topic's own object, and only the student or the clock ends a session. Raised
+# on purpose: from 4,000 when the analogy and checking rules, approved together
+# on 2026-11-25, did not fit beside the length rule; from 4,100 for the three
+# rules of that test session; from 4,450 for the three of that pilot session.
+INSTRUCTIONS_BUDGET = 4_875
 # Characters of the tools' JSON: 10,631. Raised on purpose from 9,000
 # (8,971 then) for offer_choices, the answers a student can tap under a
 # question, whose description the owner approved; and from 9,600 for the
@@ -119,4 +122,26 @@ def test_the_student_explains_an_interest_the_tutor_does_not_know_well(language)
         < instructions.index(rule)
         < instructions.index("How you speak:")
     )
+    assert instructions.endswith(response_language(language))
+
+
+# Regression: #NNN, three rules of a pilot session on 7 Dec 2026, where the tutor
+# asked to look at a clock nobody drew, set the clock's hands aside for an
+# interest's objects, and said goodbye minutes into a long session.
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_what_they_look_at_is_drawn_interests_stay_in_the_topic_and_the_clock_ends_it(language):
+    instructions = complete(language).instructions
+    for rule in (
+        "Draw what you ask them to look at, with the values discussed (a clock at the time "
+        "being read).",
+        "An interest may name an example's objects, never replace the topic's own (a clock's "
+        "hands), unless they are stuck and it keeps that picture.",
+        "Never say goodbye or end the session: only the student or the clock does.",
+        "Name what they mastered; sum up the work only once told time is nearly up.",
+    ):
+        assert instructions.count(rule) == 1, rule
+    # Without a screen, nothing is drawn; the other two rules stay.
+    plain = Tutor(language=language, gates=Gates()).instructions
+    assert "Draw what you ask them to look at" not in plain
+    assert "only the student or the clock does" in plain and "never replace the topic" in plain
     assert instructions.endswith(response_language(language))
