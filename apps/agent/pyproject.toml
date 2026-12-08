@@ -9,7 +9,7 @@ dependencies = [
     "jsonschema[format]>=4.23",
     "livekit-agents[anthropic,assemblyai,cartesia,deepgram,elevenlabs,inworld,openai,silero]~=1.9.0",
     "opencv-python-headless>=4.12",
-    "posthog==8.5.0",
+    "posthog==8.6.0",
 ]
 
 [dependency-groups]
