@@ -228,7 +228,7 @@ async fn main() {
 async fn check_names(config: &Config) -> i32 {
     let mut given = std::env::args().skip(2);
     let kept = given.next().unwrap_or_else(|| fail("check-names", "a name to keep is needed"));
-    let readers = names::readers(config.names_key.clone(), config.supervisor.clone(), Default::default())
+    let readers = names::readers(config.jev_key.clone(), config.supervisor.clone(), Default::default())
         .unwrap_or_else(|| fail("check-names", "no reader of names is set (TYPESAFE_API_KEY)"));
     let mut wrong = config.supervisor.is_none();
     println!("readers: {}", if wrong { "Jev alone" } else { "Jev and the platform's model" });

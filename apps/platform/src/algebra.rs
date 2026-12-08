@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::exercise::{
-    Misconception, Rational, Reading, Verdict, cardinal, gcd, parts, plain, says_dont_know,
+    Misconception, Rational, Reading, Verdict, cardinal, gcd, parts, passes_over, plain, says_dont_know,
 };
 
 const ZERO: Rational = Rational::whole(0);
@@ -1058,6 +1058,10 @@ impl Problem {
     /// it is already expanded) or "3x^2 - 1 para x = 2". None when it is not
     /// algebra this can work out exactly.
     pub fn parse(text: &str) -> Option<Self> {
+        // `lex` reads the caret, ² and ³ and passes over other signs: √x + 1 = 3 is not x + 1 = 3.
+        if passes_over(text, &['^', '²', '³']) {
+            return None;
+        }
         let tokens = resolve(lex(text), None);
         let mut alone = Vec::new();
         let mut equations = Vec::new();
@@ -1524,5 +1528,30 @@ mod tests {
         }
         assert_eq!(exact_root(r(9, 4)), Some(r(3, 2)));
         assert_eq!(exact_root(r(2, 1)), None);
+    }
+
+    // Regression: #528. The lexer passed over a sign it did not know, and read
+    // another exercise: √x + 1 = 3 as x + 1 = 3, .5x = 2 as 5x = 2.
+    #[test]
+    fn a_sign_the_reader_would_pass_over_leaves_the_exercise_unchecked() {
+        for text in [".5x = 2", "x + .5 = 1", "√x + 1 = 3", "x⁴ - 5x² + 4", "x² + ½x", "x! = 6", "(x + 1)¹⁰"]
+        {
+            assert!(Problem::parse(text).is_none(), "{text}");
+        }
+        // The caret, ² and ³ are read, and so is a decimal mark between digits.
+        for (text, answer) in [
+            ("x² - 5x + 6", "(x - 2)(x - 3)"),
+            ("(x + 1)²", "x^2 + 2x + 1"),
+            ("x^2 - 5x + 6 = 0", "x = 2, x = 3"),
+            ("3x² - 1 para x = 2", "11"),
+            ("0.5x = 2", "x = 4"),
+            ("x + 0,5 = 1", "x = 1/2"),
+        ] {
+            assert_eq!(
+                Problem::parse(text).map(|problem| problem.answer()).as_deref(),
+                Some(answer),
+                "{text}"
+            );
+        }
     }
 }
