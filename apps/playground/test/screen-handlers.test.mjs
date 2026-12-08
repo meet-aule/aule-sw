@@ -246,10 +246,11 @@ test("a02 answered for a student the account no longer has does nothing", async 
 
 // --- onboarding.js, run whole -------------------------------------------------------------------
 
-const GRADES = ["P5", "P6"];
+import { beginInterview, interview } from "../web/src/interview.ts";
 
 /** Runs the interview with each platform route returning its entry in `answers`. */
 function family({ answers = {} } = {}) {
+  interview.current = null;
   const $ = page();
   const document = element("document");
   document.querySelectorAll = () => [];
@@ -263,7 +264,7 @@ function family({ answers = {} } = {}) {
   const needs = {};
   const state = {
     consent: store(consent.initial),
-    $, document, GRADES, LIKES, interestsFrom, went: [], said: [], calls: [], account,
+    $, document, beginInterview, interview, LIKES, interestsFrom, went: [], said: [], calls: [], account,
     call: async (path, body) => {
       state.calls.push([path, body]);
       const answer = answers[path];
@@ -297,14 +298,6 @@ test("the interview goes from the home's link through the grade, the note and th
   page.document.fire("click", { target: { closest: (selector) => (selector === "[data-interview]" ? link : null) } });
   assert.equal(page.screen(), "p05");
   assert.equal(page.needs.interview(), true);
-  // The grade: skipping keeps it; a tap chooses one and goes on.
-  await page.$("grade-skip").click();
-  assert.equal(page.screen(), "p06");
-  page.show("p06-grade");
-  const [p5, p6] = page.$("grade-options").children;
-  assert.deepEqual([p5.getAttribute("aria-pressed"), p6.getAttribute("aria-pressed")], ["true", "false"], "the grade the family gave shows chosen");
-  await p6.click();
-  assert.equal(page.screen(), "p06");
   // P06: skipping goes on; the note is kept as written.
   await page.$("expect-skip").click();
   assert.equal(page.screen(), "p07");
@@ -316,7 +309,7 @@ test("the interview goes from the home's link through the grade, the note and th
   assert.deepEqual(page.state.calls.map(([path]) => path), ["api/student/read", "api/student/save", "api/account"]);
   const [, saved] = page.asked("api/student/save")[0];
   assert.equal(saved.student_id, "s1");
-  assert.equal(saved.grade, "P6");
+  assert.equal(saved.grade, "P5");
   assert.equal(saved.note, "más lectura");
   assert.equal(saved.remembers, true);
   assert.equal(saved.keeps_transcripts, false);

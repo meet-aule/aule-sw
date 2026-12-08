@@ -13,6 +13,8 @@ import { WriteUs } from "./screens/WriteUs/WriteUs.tsx";
 
 import { InterviewIntro } from "./screens/InterviewIntro/InterviewIntro.tsx";
 
+import { InterviewGrade } from "./screens/InterviewGrade/InterviewGrade.tsx";
+
 export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p01: Entry,
   p03: Code,
@@ -21,4 +23,5 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p14: CheckMail,
   p15: WriteUs,
   "p05": InterviewIntro,
+  "p06-grade": InterviewGrade,
 };
