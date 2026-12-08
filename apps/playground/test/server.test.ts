@@ -59,6 +59,7 @@ test("serves the page and its scripts with a strict policy", async () => {
     "/choices.js",
     "/right-answer.js",
     "/tutor-gone.js",
+    "/link-stats.js",
     "/cuy.js",
     "/mascots.js",
     "/pixels.js",

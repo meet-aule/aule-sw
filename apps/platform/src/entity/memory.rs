@@ -11,10 +11,16 @@ pub struct Model {
     pub id: Uuid,
     pub child_id: Uuid,
     pub session_id: Option<Uuid>,
+    #[sea_orm(column_type = "Text")]
     pub kind: String,
+    #[sea_orm(column_type = "Text")]
     pub content: String,
     pub related_to: Option<Uuid>,
-    #[sea_orm(column_type = "Vector(Some(1024))")]
+    /// `vector(1024)` in the database, as the baseline migration made it
+    /// (`memory::DIMENSIONS`, checked before a write). Declared without the
+    /// dimension: SeaORM's sync cannot read one back from the database, and
+    /// would warn at every start that the two differ.
+    #[sea_orm(column_type = "Vector(None)")]
     pub embedding: Option<PgVector>,
     pub created_at: TimeDateTimeWithTimeZone,
     #[sea_orm(belongs_to, from = "child_id", to = "id", on_delete = "Cascade")]

@@ -9,6 +9,7 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
     pub child_id: Uuid,
+    #[sea_orm(column_type = "Text")]
     pub skill_id: String,
     pub level: f64,
     pub at: TimeDateTimeWithTimeZone,

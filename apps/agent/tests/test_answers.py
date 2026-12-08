@@ -3,6 +3,8 @@ reader (apps/platform/src/exercise.rs) reads right as sent, or one that stays
 with the model: it would be misread, or it is not an answer or a request for
 help with the exercise."""
 
+import time
+
 import pytest
 
 from aule_agent.answers import (
@@ -454,3 +456,13 @@ def test_the_computation_a_reply_asks_is_read_as_on_a_board(reply, language, exp
 def test_any_reply_is_read_for_a_computation_without_raising(said):
     for language in ("es", "en", "fr"):
         assert asked_computation(said, language) is None
+
+
+# Regression: #492, a reply is read for its question on the event loop: with a backtracking
+# pattern this text took over a minute, and a sentence of 600 characters 0.3 s.
+def test_a_long_sentence_that_is_no_question_is_read_at_once():
+    long = "y luego sumas las decenas con las decenas, " * 70
+    started = time.monotonic()
+    assert asked_computation(long, "es") is None
+    assert asked_computation(f"{long}. ¿Cuánto es siete por seis?", "es") == "7 × 6"
+    assert time.monotonic() - started < 2.0

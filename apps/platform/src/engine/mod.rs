@@ -23,9 +23,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use aule_core::banco::{Banco, Ejercicio};
+use aule_core::banco::{Banco, Ejercicio, Forma};
 use aule_core::conversacion::{self, Intencion};
 use aule_core::correccion::{self, Clave, Veredicto};
+use aule_core::fraccion::FraccionEscrita;
 use aule_core::modelo::{EstadoObjetivo, Objetivo, Perfil, TamizajeParcial, TipoObjetivo};
 use aule_core::motor::{
     Adjunto, Calificacion, Clase, Entrada, Esperando, LecturaTarea, Mensaje, Modo, Motor, Redaccion, Tarjeta,
@@ -34,6 +35,7 @@ use aule_core::reloj::Reloj;
 use aule_core::texto;
 use axum::Json;
 use axum::extract::{Path, State};
+use math_check::Notation;
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -1168,7 +1170,7 @@ impl Engine {
             && answer.split_whitespace().count() <= MAX_ANSWER_WORDS
             && readable(answer)
             && matches!(
-                correccion::corregir(&key, answer).veredicto,
+                grade(&key, answer, false).veredicto,
                 Veredicto::Correcta | Veredicto::FormaIncorrecta { .. }
             )
     }
@@ -1351,7 +1353,7 @@ impl Engine {
                 return self.chat(at_ms, said, intent, out);
             }
         };
-        let reading = correccion::corregir(key, &answer);
+        let reading = grade(key, &answer, typed);
         // By voice «dos» is written «doce» often, and the other way round. A
         // wrong answer that is the number the hearing writes for the right
         // one is asked for once more before it is marked: once for an
@@ -1547,6 +1549,49 @@ fn heard_for(expected: &str, answer: &str) -> bool {
         (Some(heard), Some(expected)) => texto::se_oye_como(&heard, &expected),
         _ => false,
     }
+}
+
+/// Grades an answer to the engine's exercise. A choice among options is read
+/// by the engine's own reader. A number is read and compared by `math_check`:
+/// as the hearing writes it in the bank's language when it was said, and with
+/// nothing known of its comma or point when it was typed. Whether it is
+/// written the way the exercise asks stays the bank's own rule
+/// (`cumple_forma`), the one its answers are validated against. What cannot be
+/// judged, or a number with two readings, is asked for again and never marked
+/// wrong.
+fn grade(key: &Clave, answer: &str, typed: bool) -> correccion::Lectura {
+    let value = if key.opciones.is_empty() { math_check::parse_rational(key.respuesta) } else { None };
+    let Some(value) = value else { return correccion::corregir(key, answer) };
+    let notation = if typed { Notation::UNKNOWN } else { crate::exercise::notation(BANK_LANGUAGE) };
+    let judgement = math_check::judge(&[math_check::Answer::any(value)], answer, notation);
+    let veredicto = match judgement.verdict {
+        math_check::Verdict::Correct => {
+            let as_asked = key.forma == Forma::Cualquiera
+                || judgement
+                    .read
+                    .as_deref()
+                    .and_then(written)
+                    .is_some_and(|written| correccion::cumple_forma(&written, key.forma));
+            if as_asked { Veredicto::Correcta } else { Veredicto::FormaIncorrecta { pedida: key.forma } }
+        }
+        // A decimal that cuts short a fraction with no end: 0,33 for 1/3.
+        math_check::Verdict::WrongForm => Veredicto::FormaIncorrecta { pedida: key.forma },
+        math_check::Verdict::Incorrect => Veredicto::Incorrecta,
+        math_check::Verdict::Unreadable | math_check::Verdict::DontKnow | math_check::Verdict::Ambiguous => {
+            Veredicto::Ilegible
+        }
+    };
+    correccion::Lectura { leida: judgement.read, veredicto }
+}
+
+/// What `math_check` read, as the engine writes a fraction: "3/8", "1 2/4",
+/// "6", and "6.0" as the whole number it is. None for any other decimal and
+/// for a percentage: neither is a form an exercise of the bank asks for.
+fn written(read: &str) -> Option<FraccionEscrita> {
+    read.parse().ok().or_else(|| {
+        let whole = math_check::parse_rational(read).filter(|value| value.is_integer())?;
+        if read.ends_with('%') { None } else { whole.to_integer().to_string().parse().ok() }
+    })
 }
 
 fn asks(intent: Intencion, said: &str) -> bool {

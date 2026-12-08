@@ -642,7 +642,13 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypat
         assert options["room_options"].text_input.text_input_cb is not None
         assert options["room_options"].video_input is False
         assert options["room_options"].close_on_disconnect is (audience == "operator")
-        assert set(room.local_participant.rpcs) == {"show_work", "show_photo", "answered"}
+        # And the page's report of the family's audio link (link.ClientLink).
+        assert set(room.local_participant.rpcs) == {
+            "show_work",
+            "show_photo",
+            "answered",
+            "client_link",
+        }
     finally:
         for cleanup in shutdown:
             await cleanup()

@@ -9,8 +9,9 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub device_id: Uuid,
-    #[sea_orm(unique)]
+    #[sea_orm(unique, column_type = "Text")]
     pub code: String,
+    #[sea_orm(column_type = "Text")]
     pub challenge: String,
     pub proved_at: Option<TimeDateTimeWithTimeZone>,
     pub guardian_id: Option<Uuid>,

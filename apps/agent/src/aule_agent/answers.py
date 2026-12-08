@@ -757,7 +757,11 @@ _ASKED_SYMBOLS = {"+": "+", "-": "-", "*": "×", "x": "×", ":": "÷"}
 # "La mitad de 12", "three quarters of 8": a part of a number multiplies it.
 _OF = frozenset({"de", "of"})
 _ASKED_PIECE = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*:]|[^\W\d_]+")
-_ASKED_QUESTION = re.compile(r"[^.!?¿¡]*¿?[^.!?¿]*\?")
+# Possessive (``*+``): neither run ever gives a character back, which finds
+# the same questions, since the second run takes all the first one could give
+# up. Backtracking, a sentence of 600 characters that is no question took
+# 0.3 s of the event loop, growing with the cube of its length.
+_ASKED_QUESTION = re.compile(r"[^.!?¿¡]*+¿?[^.!?¿]*+\?")
 _SENTENCES_BEFORE = re.compile(r"[^.!?¡¿:]+")
 # The words of a question that asks for an amount.
 _ASKS_AN_AMOUNT = frozenset("cuanto cuanta cuantos cuantas cual da what whats how makes".split())

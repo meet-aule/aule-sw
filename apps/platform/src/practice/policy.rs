@@ -17,6 +17,7 @@
 //! The tutor is told what to do next in a sentence; it is never told the
 //! answer of an exercise that is still open.
 
+use math_check::Notation;
 use serde::Serialize;
 
 use crate::algebra::{Problem, Shape};
@@ -202,6 +203,17 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             now,
         );
     }
+    if reading.verdict == Verdict::Ambiguous {
+        // Said again, the number is heard the same way: the tutor asks for a
+        // yes or a no, and writes the number they meant so that it has one reading.
+        return keep(
+            Next::AskAgain,
+            "Their number can be read two ways: its point may group thousands or mark decimals. It was not \
+             counted. Ask a yes-or-no question that says the number in words; once they confirm, call \
+             check_answer with it in digits: no point for thousands (12500), a comma for decimals (12,5).",
+            now,
+        );
+    }
     if reading.verdict == Verdict::NotAnAnswer {
         return keep(
             Next::AskAgain,
@@ -372,8 +384,9 @@ pub(super) enum Posed {
 }
 
 impl Posed {
-    pub(super) fn parse(expression: &str) -> Option<Self> {
-        Exercise::parse(expression)
+    /// Reads what the tutor stated, its numbers written in the session's `notation`.
+    pub(super) fn parse(expression: &str, notation: Notation) -> Option<Self> {
+        Exercise::parse_in(expression, notation)
             .map(Self::Arithmetic)
             .or_else(|| Problem::parse(expression).map(Self::Algebra))
     }
@@ -399,10 +412,11 @@ impl Posed {
         }
     }
 
-    pub(super) fn check(&self, expression: &str, form: Form, said: &str) -> Reading {
+    /// Judges an answer, a number read as it is meant in the session's `language`.
+    pub(super) fn check(&self, expression: &str, form: Form, said: &str, language: &str) -> Reading {
         match self {
             Self::Arithmetic(exercise) => {
-                let reading = check(exercise, form, said);
+                let reading = check(exercise, form, said, language);
                 // A wrong number counts only if the learner was answering this exercise.
                 if reading.verdict == Verdict::Incorrect && is_about_something_else(expression, said) {
                     Reading { read: None, verdict: Verdict::NotAnAnswer, misconception: None }
@@ -445,15 +459,15 @@ mod tests {
     #[test]
     fn arithmetic_uses_the_requested_form_in_practice_and_grades_the_current_question() {
         let expression = "3 x 4";
-        let exercise = Posed::parse(expression).unwrap();
+        let exercise = Posed::parse(expression, Notation::SPANISH_SPEECH).unwrap();
         assert_eq!(exercise.form(Stage::Diagnose, Form::Simplified), Form::Any);
         assert_eq!(exercise.form(Stage::Practice, Form::Simplified), Form::Simplified);
         assert_eq!(
-            exercise.check(expression, Form::Any, "siete por ocho es 54").verdict,
+            exercise.check(expression, Form::Any, "siete por ocho es 54", "es").verdict,
             Verdict::NotAnAnswer
         );
         assert_eq!(
-            exercise.check(expression, Form::Any, "tres por cuatro es 11").verdict,
+            exercise.check(expression, Form::Any, "tres por cuatro es 11", "es").verdict,
             Verdict::Incorrect
         );
     }
@@ -502,6 +516,11 @@ mod tests {
         assert_eq!((form.status, form.directive.next), (Status::Correct, Next::MoveOn));
         // What nobody could read is asked again and does not count.
         let unread = judge(PROBE, &[], &reading(Verdict::Unreadable, None));
+        let two_ways = judge(PROBE, &[], &reading(Verdict::Ambiguous, None));
+        assert_eq!(
+            (two_ways.status, two_ways.attempts, two_ways.directive.next),
+            (Status::Open, 0, Next::AskAgain)
+        );
         assert_eq!(
             (unread.status, unread.attempts, unread.directive.next),
             (Status::Open, 0, Next::AskAgain)

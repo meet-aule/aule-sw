@@ -10,15 +10,24 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
     pub family_id: Uuid,
+    #[sea_orm(column_type = "Text")]
     pub nickname: String,
     pub birth_year: Option<i32>,
+    #[sea_orm(column_type = "Text")]
     pub grade: Option<String>,
+    #[sea_orm(column_type = "Text")]
     pub language: String,
+    #[sea_orm(column_type = "Array(RcOrArc::new(ColumnType::Text))")]
     pub interests: Vec<String>,
+    #[sea_orm(column_type = "Array(RcOrArc::new(ColumnType::Text))")]
     pub subjects: Vec<String>,
+    #[sea_orm(column_type = "Text")]
     pub notes: Option<String>,
+    #[sea_orm(column_type = "Text")]
     pub tutor_name: String,
+    #[sea_orm(column_type = "Text")]
     pub tutor_persona: String,
+    #[sea_orm(column_type = "Text")]
     pub tutor_persona_note: Option<String>,
     /// The tutor's mascot the child chose at the start of their latest session,
     /// one of `families::TUTOR_MASCOTS`; none chosen yet is the cuy.

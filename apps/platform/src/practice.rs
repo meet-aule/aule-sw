@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::auth::{Agent, Input, Session};
 use crate::entity::{session, session_exercise as exercise_row, skill};
 use crate::error::{ApiError, ApiResult};
-use crate::exercise::Form;
+use crate::exercise::{Form, notation};
 use crate::learning::{self, NewAttempt};
 use crate::state::AppState;
 
@@ -150,7 +150,7 @@ pub async fn pose(
             "expression is only a number: give the calculation the child does, like 1 : 0.01, or carry on without checking",
         ));
     }
-    let Some(exercise) = Posed::parse(expression) else {
+    let Some(exercise) = Posed::parse(expression, notation(&session.language)) else {
         // Counted, never quoted: how often the tutor asks for something this cannot check.
         tracing::info!(session_id = %session.id, "exercise not checked: not arithmetic or algebra it can work out");
         session::Entity::update_many()
@@ -177,7 +177,7 @@ pub async fn pose(
     // nothing: its tries and hints stay.
     if let Some(exercise_row::Model { id, expression: open_expression, probe, .. }) =
         open_query(session.id).one(&state.db).await?
-        && Posed::parse(&open_expression).is_some_and(|open| open == exercise)
+        && Posed::parse(&open_expression, notation(&session.language)).is_some_and(|open| open == exercise)
     {
         let stage = Stage::for_open_exercise(probe);
         let say = "Same exercise as before: carry on with it.";
@@ -273,10 +273,10 @@ pub async fn answer(
         .one(&txn)
         .await?
         .ok_or(ApiError::Conflict("no exercise is open; state one first"))?;
-    let exercise =
-        Posed::parse(&row.expression).ok_or(ApiError::Conflict("the open exercise cannot be checked"))?;
+    let exercise = Posed::parse(&row.expression, notation(&session.language))
+        .ok_or(ApiError::Conflict("the open exercise cannot be checked"))?;
     let form = form_of(&row.form);
-    let reading = exercise.check(&row.expression, form, &body.said);
+    let reading = exercise.check(&row.expression, form, &body.said, &session.language);
     let history = past(&txn, session.id, row.skill_id.as_deref(), row.id).await?;
     let current = Current {
         probe: row.probe,
@@ -370,6 +370,7 @@ pub async fn answer(
 pub async fn note_answer_said(
     db: &impl ConnectionTrait,
     session_id: Uuid,
+    language: &str,
     tutor_said: &[String],
 ) -> Result<(), DbErr> {
     if tutor_said.is_empty() {
@@ -379,7 +380,7 @@ pub async fn note_answer_said(
     if row.answer_said {
         return Ok(());
     }
-    let Some(exercise) = Posed::parse(&row.expression) else { return Ok(()) };
+    let Some(exercise) = Posed::parse(&row.expression, notation(language)) else { return Ok(()) };
     if tutor_said.iter().any(|said| exercise.is_given_away_by(&row.expression, said)) {
         exercise_row::Entity::update_many()
             .col_expr(exercise_row::Column::AnswerSaid, Expr::value(true))

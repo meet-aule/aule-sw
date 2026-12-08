@@ -17,6 +17,7 @@ import { BOARD_RPC, registerBoard } from "./board-rpc.js";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.js";
 import { hearRightAnswers } from "./right-answer.js";
 import { TutorGone } from "./tutor-gone.js";
+import { browserFamily, followLink } from "./link-stats.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
@@ -161,6 +162,8 @@ let ending = Promise.resolve();
 const closing = () => Promise.race([ending, new Promise((resolve) => setTimeout(resolve, ENDING_WAIT_MS))]);
 
 let room = null;
+// The session's audio link as this browser measures it, sent to the tutor (link-stats.js).
+let link = null;
 let clock = null;
 let tutorTimer = null;
 let stepTimer = null;
@@ -472,6 +475,29 @@ function report(note) {
 }
 
 /**
+ * Reads how the audio travels in this browser while `connected` is the
+ * session's room, and sends it to the tutor (link-stats.js, AUL-8).
+ */
+function followSessionLink(connected) {
+  return followLink(connected, {
+    tutor: () => (room === connected ? tutorIdentity : null),
+    audioTracks: sessionAudio,
+    browser: browserFamily(navigator.userAgent),
+  });
+}
+
+/** The microphone's track and the tutor's voices in `connected`, for link-stats.js. */
+function sessionAudio(connected) {
+  const mic = connected.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
+  const voices = [...connected.remoteParticipants.values()]
+    .filter((p) => p.kind === ParticipantKind.AGENT)
+    .flatMap((p) => [...p.audioTrackPublications.values()])
+    .map((publication) => publication.track)
+    .filter(Boolean);
+  return { mic, voices };
+}
+
+/**
  * How a session the tutor's voice never reached stood when it ended, for the
  * log (2026-12-02: the iPad on iOS 15.8 joined, its tutor said a greeting, and
  * the child ended after 11 s with no line between): whether the tutor came,
@@ -663,7 +689,7 @@ if (canDrawFaces()) {
 // session. The one the student's latest session had is chosen already, so
 // starting keeps it; a tap on another dresses the session's faces at once. The
 // session's start, not the tap, has the platform keep it for the student's next
-// one (api/student/mascot), never this browser.
+// one (api/student/mascot), never this browser: every start, the cuy too.
 
 // The faces that are the session's mascot: A05's check, the session's and the farewell's.
 // The entry's stays the cuy: it is Aule's, before anyone chose.
@@ -712,12 +738,15 @@ $("pets").addEventListener("change", (event) => {
 
 /**
  * As a session starts from A05: has the platform keep the mascot it starts
- * with for the student's next session, when it is not the one kept already.
+ * with for the student's next session, every time, the cuy included. The
+ * platform answers a student who never chose with the cuy (families.rs), so
+ * the page cannot tell «kept the cuy» from «never chose»: skipping the cuy
+ * left children.tutor_mascot NULL after a session started with it (AUL-11).
  * If that fails, this session still has it, and the next offers the last one kept.
  */
 function keepMascot() {
   const student = lobbyStudent();
-  if (!student || mascotOr(student.mascot) === worn) return;
+  if (!student) return;
   fetch("api/student/mascot", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student_id: student.id, mascot: worn }),
   }).catch(() => undefined);
@@ -2315,6 +2344,7 @@ async function join(session, signal, { resumed = false } = {}) {
   if (signal.aborted || room !== connectedRoom) return;
   if (playback === "needs-gesture") $("enable-playback").hidden = false;
   report(`joined; playback ${playback ?? "ok"}; ${connection.name}`);
+  link = followSessionLink(connectedRoom);
   // The tutor came and its voice never reached this page: said once, for the log.
   setTimeout(() => {
     if (room === connectedRoom && tutorCame && !tutorVoiceCame) report("no tutor voice 20 s after joining");
@@ -2803,6 +2833,9 @@ function soundRight(light = false) {
 function teardown({ quiet = false } = {}) {
   if (!room) return false;
   const leaving = room;
+  // The last report while the tutor is still named, then no more readings.
+  link?.stop();
+  link = null;
   if (!tutorVoiceCame) report(silentEnd(leaving));
   $("enable-playback").hidden = true;
   progressiveBoard = null;
