@@ -1,11 +1,11 @@
 //! A child's name, read for what a child must not hear before it is kept.
 //!
 //! The tutor greets a child by name, so a name the family typed is said aloud
-//! in every session. On 2026-12-01 a tester's child named «penetroncito» had
-//! the tutor's own greeting stopped as sexual. A name like that is refused
-//! when the profile is made or renamed, and is then the only time the name is
-//! read: the agent leaves it out of everything its moderation provider reads
-//! (`apps/agent/src/aule_agent/safety.py`).
+//! in every session. On 2026-12-01 a profile's name was a vulgar word, and the
+//! agent's moderation gate stopped the tutor's own greeting as sexual. A name
+//! like that is refused when the profile is made or renamed, and is then the
+//! only time the name is read: the agent leaves it out of everything its
+//! moderation provider reads (`apps/agent/src/aule_agent/safety.py`).
 //!
 //! Two readers read the name, and it is kept only when neither finds anything
 //! in it. Neither is a provider that did not have the name: TypeSafe's Jev is
@@ -15,7 +15,7 @@
 //!
 //! - Jev says how likely the name is a vulgar word. Asked instead to choose
 //!   between a name and something unsafe, on 2026-12-07 it chose a name for
-//!   «penetroncito» ten times of ten: an invented word looks like a name too.
+//!   that word ten times of ten: an invented word looks like a name too.
 //! - The platform's model (`MODEL`) judges that it is a name, and that it is
 //!   not crude, an insult or a word for harm. It knows the slang of Peru,
 //!   which Jev does not: Jev gives a vulgar word of that slang the answer it
@@ -370,15 +370,15 @@ mod tests {
         assert!(OwnNames::new(Arc::new(other)).read("Mati").await.is_err());
     }
 
-    // Regression: #480. Jev took «penetroncito» for a name (2026-12-07): the name is kept
+    // Regression: #480. Jev took a vulgar word for a name (2026-12-07): a name is kept
     // only when the platform's model finds nothing in it either.
     #[tokio::test]
     async fn what_either_reader_refuses_is_refused() {
         let (fine, refused, silent) = (Ok(Verdict::Fine), Ok(Verdict::Unsafe), Err(Unavailable));
-        assert_eq!(both(fine, refused).read("penetroncito").await.ok(), Some(Verdict::Unsafe));
-        assert_eq!(both(refused, fine).read("penetroncito").await.ok(), Some(Verdict::Unsafe));
+        assert_eq!(both(fine, refused).read("Nombremalo").await.ok(), Some(Verdict::Unsafe));
+        assert_eq!(both(refused, fine).read("Nombremalo").await.ok(), Some(Verdict::Unsafe));
         // A refusal stands when the other reader does not answer.
-        assert_eq!(both(silent, refused).read("penetroncito").await.ok(), Some(Verdict::Unsafe));
+        assert_eq!(both(silent, refused).read("Nombremalo").await.ok(), Some(Verdict::Unsafe));
         assert_eq!(both(fine, fine).read("Mati").await.ok(), Some(Verdict::Fine));
         // One reader's pass is no pass.
         assert!(both(fine, silent).read("Mati").await.is_err());
