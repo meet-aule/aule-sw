@@ -1200,7 +1200,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert!(memories.contains("their school's name"), "{memories}");
     }
 
-    // Regression: #PR_Z, in a first session tried by the team the tutor asked
+    // Regression: #533, in a first session tried by the team the tutor asked
     // about maths right after the child told of a favourite game, and later
     // checked their level with the plan's shapes and lengths, away from the
     // clock their class was learning.
