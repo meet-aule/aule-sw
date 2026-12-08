@@ -140,7 +140,7 @@ class SmokeTests(unittest.TestCase):
         self.assertIn("FAIL  worker: not running", lines)
         self.assertIn("ok    database", lines)
 
-    # Regression: #NNN. Where Docker did not answer, the worker passed for being on the
+    # Regression: #495. Where Docker did not answer, the worker passed for being on the
     # platform's image: neither image could be read, and two empty answers are equal.
     def test_docker_that_does_not_answer_fails_every_check_that_needs_it(self) -> None:
         code, lines, _ = self.smoke({"docker": "silent"}, "Nombremalo")
