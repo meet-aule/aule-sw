@@ -44,6 +44,14 @@ pub enum ApiError {
     /// have, or is too short or too long (`typed::name`).
     #[error("{}", unfit_name(.0, .1))]
     NameInvalid(Spoken, Unfit),
+    /// A family whose names were refused often in a short while waits this
+    /// many seconds before another is read (`name_readings`).
+    #[error("names were refused too often: wait before trying another")]
+    NameWait(u64),
+    /// A family's names were read as often as a day allows: another can be
+    /// read in this many seconds (`name_readings`).
+    #[error("this family's names were read as often as a day allows: try again later")]
+    NameDayUsed(u64),
     /// One client asked for more than it may in the time it has.
     #[error("{0}")]
     TooMany(&'static str),
@@ -71,6 +79,8 @@ impl ApiError {
             Self::NameRefused => (StatusCode::UNPROCESSABLE_ENTITY, "name_refused"),
             Self::NameInvalid(Spoken::Child, _) => (StatusCode::UNPROCESSABLE_ENTITY, "name_invalid"),
             Self::NameInvalid(Spoken::Tutor, _) => (StatusCode::UNPROCESSABLE_ENTITY, "tutor_name_invalid"),
+            Self::NameWait(_) => (StatusCode::TOO_MANY_REQUESTS, "name_wait"),
+            Self::NameDayUsed(_) => (StatusCode::TOO_MANY_REQUESTS, "name_day_used"),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
@@ -88,6 +98,9 @@ impl IntoResponse for ApiError {
         match self {
             // A session lasts minutes, so a place is not free in seconds.
             Self::Full => (status, [(RETRY_AFTER, FULL_RETRY_SECONDS)], body).into_response(),
+            Self::NameWait(seconds) | Self::NameDayUsed(seconds) => {
+                (status, [(RETRY_AFTER, seconds.to_string())], body).into_response()
+            }
             _ => (status, body).into_response(),
         }
     }

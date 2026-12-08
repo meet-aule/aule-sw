@@ -2408,6 +2408,131 @@ async fn what_a_family_types_is_kept_cleaned_and_a_name_with_a_digit_or_a_symbol
     );
 }
 
+/// Asks to add a child named `nickname` to the family: what came back, the
+/// error's code, and how many seconds Retry-After says to wait.
+async fn add_named(app: &App, token: &str, family: &str, nickname: &str) -> (StatusCode, Option<String>, Option<u64>) {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/v1/families/{family}/children"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", "application/json")
+        .body(Body::from(json!({ "nickname": nickname }).to_string()))
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let wait = response.headers().get("retry-after").map(|wait| wait.to_str().unwrap().parse().unwrap());
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, body["error"]["code"].as_str().map(str::to_string), wait)
+}
+
+/// Moves every name reading back by `by`, as if that much time had gone by.
+async fn names_read_earlier(app: &App, by: &str) {
+    sqlx::query("update name_readings set at = at - $1::interval").bind(by).execute(&app.state.pool).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_family_whose_names_keep_being_refused_waits_longer_each_time(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let add = |nickname: &'static str| add_named(&app, &ana, &family, nickname);
+    let refused = (StatusCode::UNPROCESSABLE_ENTITY, Some("name_refused".to_string()), None);
+
+    // A reader that does not answer refuses nothing; three names refused cost nothing.
+    assert_eq!(add("Silencio").await.0, StatusCode::SERVICE_UNAVAILABLE);
+    for _ in 0..3 {
+        assert_eq!(add("Nombremalo").await, refused);
+    }
+    // The next try waits a minute from the latest refusal, whatever the name,
+    // and nothing reads it.
+    let (status, code, wait) = add("Mati").await;
+    assert_eq!((status, code.as_deref()), (StatusCode::TOO_MANY_REQUESTS, Some("name_wait")));
+    assert!((1..=60).contains(&wait.unwrap()), "{wait:?}");
+    assert_eq!(app.count("select count(*) from children").await, 0);
+    assert_eq!(app.count("select count(*) from name_readings where outcome <> 'misspelt'").await, 4);
+
+    // A minute later another is read; refused, the next waits two.
+    names_read_earlier(&app, "61 seconds").await;
+    assert_eq!(add("Nombremalón").await, refused);
+    let (status, code, wait) = add("Mati").await;
+    assert_eq!((status, code.as_deref()), (StatusCode::TOO_MANY_REQUESTS, Some("name_wait")));
+    assert!((61..=120).contains(&wait.unwrap()), "{wait:?}");
+
+    // Refusals of more than an hour ago count for nothing. A name with what a
+    // name does not have is read by nothing, and counts half a refusal.
+    names_read_earlier(&app, "2 hours").await;
+    for _ in 0..5 {
+        assert_eq!(add("Mati2").await.1.as_deref(), Some("name_invalid"));
+    }
+    assert_eq!(add("Mati").await.0, StatusCode::CREATED);
+    assert_eq!(add("Mati3").await.1.as_deref(), Some("name_invalid"));
+    assert_eq!(add("Lucía").await.1.as_deref(), Some("name_wait"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_familys_names_are_read_twenty_times_a_day_at_most(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    // Twenty readings in the last day, the oldest 23 hours ago.
+    sqlx::query(
+        "insert into name_readings (id, family_id, at, outcome)
+         select gen_random_uuid(), $1::uuid, now() - interval '23 hours', 'kept' from generate_series(1, 20)",
+    )
+    .bind(&family)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    let (status, code, wait) = add_named(&app, &ana, &family, "Mati").await;
+    assert_eq!((status, code.as_deref()), (StatusCode::TOO_MANY_REQUESTS, Some("name_day_used")));
+    // A reading is free again when the oldest is a day old: in an hour.
+    assert!((3_500..=3_600).contains(&wait.unwrap()), "{wait:?}");
+    // A name refused for its characters is read by nothing, so the family is told what is wrong with it.
+    assert_eq!(add_named(&app, &ana, &family, "Mati2").await.1.as_deref(), Some("name_invalid"));
+    names_read_earlier(&app, "1 hour").await;
+    assert_eq!(add_named(&app, &ana, &family, "Mati").await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_name_saved_as_it_was_is_not_read_again(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let (status, mati) = app
+        .call(Method::POST, &format!("/v1/families/{family}/children"), Some(&ana), Some(json!({ "nickname": "Mati" })))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{mati}");
+    let child = format!("/v1/children/{}", mati["id"].as_str().unwrap());
+    let readings = "select count(*) from name_readings";
+    assert_eq!(app.count(readings).await, 1);
+
+    // Saving the profile with the name it has reads nothing.
+    let save = |body: Value| app.call(Method::PUT, &child, Some(&ana), Some(body));
+    assert_eq!(save(json!({ "nickname": "Mati", "interests": ["fútbol"] })).await.0, StatusCode::OK);
+    assert_eq!(app.count(readings).await, 1);
+    // A new name is read.
+    assert_eq!(save(json!({ "nickname": "Matías" })).await.0, StatusCode::OK);
+    assert_eq!(app.count(readings).await, 2);
+
+    // A name kept before this rule that it does not fit is refused when the
+    // profile is saved, so the family is told; it is no try at a new name.
+    sqlx::query("update children set nickname = 'Mati 2' where id = $1::uuid")
+        .bind(mati["id"].as_str().unwrap())
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let (status, body) = save(json!({ "nickname": "Mati 2", "interests": ["fútbol"] })).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("name_invalid")));
+    assert_eq!(app.count("select count(*) from name_readings where outcome = 'misspelt'").await, 0);
+}
+
 /// A consent record as it is kept: purpose, answer, policy, locale, source and guardian.
 type Answered = (String, bool, String, String, String, Option<String>);
 

@@ -20,6 +20,8 @@ use crate::auth::{Caller, Input, Operator};
 use crate::entity::{child, consent_record, family, guardian, guardian_child, memory, session};
 use crate::error::{ApiError, ApiResult};
 use crate::learning::methods::Methods;
+use crate::name_readings::{self, Outcome};
+use crate::names::Verdict;
 use crate::state::AppState;
 use crate::supervisor::ChildContext;
 use crate::typed::Spoken;
@@ -491,21 +493,50 @@ async fn relationship_of(
     Ok(row.map(|row| row.relationship))
 }
 
+/// Refuses a name the tutor would not say to a child (`names`), read only as
+/// often as the family may have one read (`name_readings`). Without a check
+/// nothing is read; with one that does not answer, the name waits.
+async fn sayable(state: &AppState, family_id: Uuid, name: &str) -> ApiResult<()> {
+    let Some(names) = &state.names else { return Ok(()) };
+    let reading = name_readings::begin(&state.db, family_id, crate::when::now()).await?;
+    let read = names.read(name).await;
+    let outcome = match read {
+        Ok(Verdict::Fine) => Outcome::Kept,
+        Ok(Verdict::Unsafe) => Outcome::Refused,
+        Err(_) => Outcome::Unread,
+    };
+    name_readings::finish(&state.db, reading, outcome).await?;
+    match read {
+        Ok(Verdict::Fine) => Ok(()),
+        Ok(Verdict::Unsafe) => Err(ApiError::NameRefused),
+        Err(_) => Err(ApiError::Unavailable("the name could not be checked; try again")),
+    }
+}
+
+/// The child as it is checked, where a name the family typed and that does
+/// not fit counts against how often its names may be read (`name_readings`).
+/// A name the family left as it was (`typed_anew` says no) is not a try at a
+/// new one.
+async fn checked_child(
+    state: &AppState,
+    family_id: Uuid,
+    body: ChildInput,
+    typed_anew: impl Fn(Spoken) -> bool,
+) -> ApiResult<CheckedChild> {
+    match body.checked(crate::when::now(), &state.methods) {
+        Err(ApiError::NameInvalid(spoken, unfit)) => {
+            if typed_anew(spoken) {
+                name_readings::misspelt(&state.db, family_id, crate::when::now()).await?;
+            }
+            Err(ApiError::NameInvalid(spoken, unfit))
+        }
+        checked => checked,
+    }
+}
+
 /// A child of the family, and, from a guardian, the consents they give with it
 /// (`NewConsents`): all in one transaction, so a child is never there without
 /// the consents it was added with.
-/// Refuses a name the tutor would not say to a child (`names`). Without a
-/// check nothing is read; with one that does not answer, the name waits.
-async fn sayable(state: &AppState, name: &str) -> ApiResult<()> {
-    let Some(names) = &state.names else { return Ok(()) };
-    match names.read(name).await {
-        Ok(crate::names::Verdict::Fine) => Ok(()),
-        Ok(crate::names::Verdict::Unsafe) => Err(ApiError::NameRefused),
-        Err(crate::names::Unavailable) => {
-            Err(ApiError::Unavailable("the name could not be checked; try again"))
-        }
-    }
-}
 
 pub async fn create_child(
     caller: Caller,
@@ -517,9 +548,9 @@ pub async fn create_child(
         return Err(ApiError::NotFound("family"));
     }
     let consents = body.consents.take().map(|consents| consents.checked(&caller)).transpose()?;
-    let child = body.checked(crate::when::now(), &state.methods)?;
-    sayable(&state, &child.nickname).await?;
     family::Entity::find_by_id(family_id).one(&state.db).await?.ok_or(ApiError::NotFound("family"))?;
+    let child = checked_child(&state, family_id, body, |_| true).await?;
+    sayable(&state, family_id, &child.nickname).await?;
     let txn = state.db.begin().await?;
     let created = child::ActiveModel {
         id: Set(Uuid::now_v7()),
@@ -565,13 +596,19 @@ pub async fn update_child(
     Path(child_id): Path<Uuid>,
     Input(body): Input<ChildInput>,
 ) -> ApiResult<Json<Child>> {
-    child_for(&state.db, &caller, child_id).await?;
+    let current = child_for(&state.db, &caller, child_id).await?;
     // Said here, they would be dropped without a word: an answer has its own route.
     if body.consents.is_some() {
         return Err(ApiError::bad_request("consents are recorded with POST /v1/children/{id}/consents"));
     }
-    let child = body.checked(crate::when::now(), &state.methods)?;
-    sayable(&state, &child.nickname).await?;
+    let new_nickname = body.nickname != current.nickname;
+    let new_tutor_name = body.tutor_name.as_ref().is_some_and(|name| *name != current.tutor_name);
+    let typed_anew = |spoken| if spoken == Spoken::Child { new_nickname } else { new_tutor_name };
+    let child = checked_child(&state, current.family_id, body, typed_anew).await?;
+    // A name read before is not read again when the profile is saved with it.
+    if child.nickname != current.nickname {
+        sayable(&state, current.family_id, &child.nickname).await?;
+    }
     let mut row = child::ActiveModel {
         id: Unchanged(child_id),
         nickname: Set(child.nickname),

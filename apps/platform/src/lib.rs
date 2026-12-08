@@ -26,6 +26,7 @@ pub mod mail;
 pub mod mcp;
 pub mod memory;
 pub mod metrics;
+pub mod name_readings;
 pub mod names;
 pub mod notices;
 pub mod oauth;

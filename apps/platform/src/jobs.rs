@@ -189,6 +189,8 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
         "delete from jobs where done_at < now() - interval '7 days'",
         "delete from outbox where delivered_at < now() - interval '30 days'",
         "delete from login_codes where expires_at < now() - interval '1 hour'",
+        // A name reading counts for a day (`name_readings`).
+        "delete from name_readings where at < now() - interval '1 day'",
         "delete from guardian_sessions where expires_at < now()",
         "delete from device_claims where expires_at < now()",
     ] {

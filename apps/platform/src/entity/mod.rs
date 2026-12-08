@@ -23,6 +23,7 @@ pub mod job;
 pub mod login_code;
 pub mod memory;
 pub mod method_gap;
+pub mod name_reading;
 pub mod notice;
 pub mod outbox;
 pub mod plan_tier;
@@ -84,4 +85,5 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(team_passkey::Entity)
         .register(team_alert::Entity)
         .register(method_gap::Entity)
+        .register(name_reading::Entity)
 }
