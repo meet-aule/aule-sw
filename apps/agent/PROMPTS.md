@@ -45,6 +45,19 @@ in order, are:
    guides say of its likely doubts and how to explain them (`supervisor::EXPLANATION_LABEL`),
    quoted in Spanish as guidance to teach with, not to read out (AUL-15). It is per-session
    text, so it travels with the plan and leaves blocks 1–2 unchanged.
+   The school's way (AUL-19) is told in the same places. Block 1 has one rule, the same for
+   every student: what they told or showed of how their class does a thing comes first, then
+   the plan's "How their school teaches" lines; with neither, the tutor asks how their teacher
+   does it, or to see their notebook, before it shows how to do something, and follows that;
+   it uses the class's words and offers another way only as a check after theirs. What is one
+   student's comes from the platform with this block: their profile names the method their
+   guardian chose from a list, with its summary and the words of its classes, and under each
+   planned skill comes that method's guide for it (`supervisor::SCHOOL_LABEL`: how to teach
+   it, what to draw on the board, what to avoid), before the teacher guides' explanation. For
+   the catalog skill the family's topic is, when the plan works on other skills, the same
+   comes first (`supervisor::TOPIC_LABEL`). Where nothing is curated the plan says nothing,
+   and the rule has the tutor ask. A session the engine runs has no plan to follow, and its
+   tutor is still told the method with the profile.
 4. Tutor name and family tone preferences, quoted as data; preset tone in English.
 5. The latest supervisor guidance, replacing the previous guidance.
 6. Current [session engine rules](../../engine/crates/aule-core/src/conversacion.rs),
@@ -149,6 +162,13 @@ covers the complete static tutor policy, every optional block and the language r
 included; profile, plan, persona, guidance, engine rules, the note after a caring line
 and conversation are additional dynamic context, not covered by that limit. Provider context limits and actual
 token usage are distinct from this local size guard.
+
+The school's-way rule (AUL-19) has a number of its own on top of that limit,
+`SCHOOL_WAY_BUDGET`: 360 characters, for a rule of 357 and its line break.
+[test_school_way.py](tests/test_school_way.py) checks that every session carries the rule
+once, among the teaching rules and with the language rule still last, that the rules are
+byte for byte the same for two students, and that a student's method and plan are in the
+student's part, after them.
 
 Supervisor tests inspect each request's system text, tier and final language
 contract; engine tests cover screening, simulation, hints, breaks and closure.

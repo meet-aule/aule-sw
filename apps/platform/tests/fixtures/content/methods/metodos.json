@@ -1,0 +1,78 @@
+{
+  "formato": 1,
+  "descripcion": "Synthetic fixture for the platform tests. It has the format of a content package's methods/metodos.json and none of its content: every method, text, word and source here is invented, and no text says how anything is taught. fractions.add is the skill the tests' supervisor plans; the other ids are the public test catalog's (scripts/prepare-test-content.sh).",
+  "metodos": {
+    "minedu": {
+      "nombre": "Currículo nacional (ejemplo)",
+      "para_familias": "Texto inventado para las familias, número uno.",
+      "base": null,
+      "resumen": "Resumen inventado número uno: el paso alfa y después el paso beta.",
+      "vocabulario": {},
+      "estado": "borrador",
+      "fuentes": []
+    },
+    "fichas": {
+      "nombre": "Método de las fichas (ejemplo)",
+      "para_familias": "Texto inventado para las familias, número dos.",
+      "base": "minedu",
+      "resumen": "Resumen inventado número dos: el paso gamma, el paso delta y el paso épsilon.",
+      "vocabulario": {
+        "palabra uno": "vocablo uno",
+        "palabra dos": "vocablo dos"
+      },
+      "estado": "curado",
+      "fuentes": [
+        { "fuente": "Fuente inventada para las pruebas", "url": "https://example.org/metodo-de-las-fichas", "paginas": "12-14" }
+      ]
+    }
+  },
+  "guias": [
+    {
+      "metodo": "fichas",
+      "tema": "fichas-suma",
+      "habilidades": ["fractions.add"],
+      "ramas": [],
+      "texto": "Guía inventada A: el paso gamma y después el paso delta.",
+      "pizarra": "fraction_bars inventado para la guía A.",
+      "evitar": "Aviso inventado A: el paso omega.",
+      "estado": "curado",
+      "fuentes": [
+        { "fuente": "Fuente inventada para las pruebas", "url": "https://example.org/metodo-de-las-fichas", "paginas": "20, 22-23" }
+      ]
+    },
+    {
+      "metodo": "fichas",
+      "tema": "fichas-tiempo",
+      "habilidades": [],
+      "ramas": ["tiempo"],
+      "desde_grado": "P1",
+      "texto": "Guía inventada B: el paso delta y después el paso épsilon.",
+      "pizarra": "clock inventado para la guía B.",
+      "evitar": "Aviso inventado B: el paso sigma.",
+      "estado": "borrador",
+      "fuentes": []
+    },
+    {
+      "metodo": "minedu",
+      "tema": "nacional-fracciones",
+      "habilidades": [],
+      "ramas": ["fracciones"],
+      "texto": "Guía inventada C: el paso alfa.",
+      "pizarra": "fraction_circle inventado para la guía C.",
+      "evitar": "Aviso inventado C: el paso tau.",
+      "estado": "borrador",
+      "fuentes": []
+    },
+    {
+      "metodo": "minedu",
+      "tema": "nacional-reloj",
+      "habilidades": ["tiempo.leer-horas-y-minutos"],
+      "ramas": [],
+      "texto": "Guía inventada D: el paso beta.",
+      "pizarra": "clock inventado para la guía D.",
+      "evitar": "Aviso inventado D: el paso ípsilon.",
+      "estado": "borrador",
+      "fuentes": []
+    }
+  ]
+}

@@ -418,6 +418,10 @@ export default {
     relationship: "¿Qué eres de {name}?",
     prefer_not: "Prefiero no decirlo",
     subjects: "Asignaturas que quieres reforzar",
+    // How the student's school teaches a subject: a list of the platform's methods, never the school's name.
+    school_method: "¿Cómo enseñan {subject} en su colegio?",
+    school_method_unknown: "No lo sé",
+    school_method_help: "Si no lo sabes, Aule le preguntará cómo lo hace su profesor. No necesitamos saber qué colegio es.",
     likes: "Lo que le gusta",
     interest_placeholder: "Otra cosa que le guste",
     interest_label: "Otro interés",

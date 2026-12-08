@@ -46,6 +46,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/sessions/{session_id}/answers", post(engine::typed))
         .route("/v1/metrics/daily", get(crate::metrics::daily))
         .route("/v1/metrics/weekly", get(crate::metrics::weekly))
+        // What the school methods lack for the skills plans ask for
+        .route("/v1/metrics/method-gaps", get(learning::method_gaps::report))
         // The same numbers and the team's actions, for the team's AI agents
         .route("/v1/mcp", post(crate::mcp::handle).layer(DefaultBodyLimit::max(crate::mcp::BODY_BYTES)))
         // Guardians: sign-in, their account, their notices

@@ -3,6 +3,8 @@
 //! the difficulty of questions calibrated, and picks what to work on next.
 
 pub mod explanations;
+pub mod method_gaps;
+pub mod methods;
 pub mod skill_model;
 pub use skill_model::replay;
 

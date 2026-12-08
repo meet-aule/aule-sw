@@ -70,6 +70,15 @@ its plan ([PROMPTS.md](../apps/agent/PROMPTS.md), block 3). A package without th
 file loads as before; one that names a missing file, or explains an unknown skill,
 does not load.
 
+When the manifest names `metodos.path` (`methods/metodos.json`) and its `subject`, the
+platform also reads how each school method teaches the package's skills: a guide for a
+skill, or for a whole strand, of a method that may build on another. A guardian chooses
+their child's method from that list, and the tutor gets the guide under each skill of
+its plan; what a method has no guide for is counted. See
+[The school's method](../apps/platform/README.md#the-schools-method). A package without
+the file loads as before; one whose guides name a skill or a strand the catalogs do not
+have does not load.
+
 ## Check
 
 ```sh
