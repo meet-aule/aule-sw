@@ -36,6 +36,7 @@ export class Faces {
   #drawn = null;
   // Of the tiles: the one that moves, those to draw as stills in turn, and those being drawn, not stopped yet.
   #moving = null;
+  #firstTile = null;
   #stills = [];
   #drawing = new Set();
   // The turn the next still waits for (0 for none) of the turns so far, and whether a frame is asked for.
@@ -94,6 +95,7 @@ export class Faces {
   move(id) {
     const before = this.#moving;
     this.#moving = id;
+    if (before !== id && this.#firstTile?.turn === this.#waits) this.#pass(this.#waits);
     if (before && before !== id) this.#want(before, true);
     this.draw();
   }
@@ -144,6 +146,18 @@ export class Faces {
    */
   #step() {
     if (!this.#tilesShow() || this.#waits) return;
+    // Compiling another character's shader can hold up the first picture of
+    // the chosen mascot on a slow GPU. Give it the first turn, with the same
+    // timeout as a still when the driver never produces a frame.
+    const selected = this.#find(this.#moving)?.mascot;
+    if (this.#stills.length && selected?.ready === false && this.#firstTile?.mascot !== selected) {
+      const turn = ++this.#turns;
+      this.#firstTile = { mascot: selected, turn };
+      this.#waits = turn;
+      selected.on("ready", () => this.#pass(turn));
+      this.#later(() => this.#pass(turn), STILL_WAIT_MS);
+      return;
+    }
     let id = this.#stills.shift();
     while (id !== undefined && id === this.#moving) id = this.#stills.shift();
     if (id === undefined) return;
