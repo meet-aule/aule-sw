@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { LINK_RPC, LinkStats, browserFamily, followLink } from "../public/link-stats.js";
+import { LINK_RPC, LinkStats, browserFamily, followLink } from "../web/src/link-stats.js";
 
 /** An RTCStatsReport as browsers give it: a map of stats by id. */
 const report = (...stats) => new Map(stats.map((stat, i) => [`s${i}`, stat]));

@@ -12,6 +12,7 @@ import { runInNewContext } from "node:vm";
 
 import ts from "typescript";
 
+// The page's scripts as the browser receives them: what Vite builds into public/ from web/src/.
 const pub = new URL("../public/", import.meta.url);
 const require = createRequire(import.meta.url);
 const own = (await readdir(pub, { recursive: true }))
@@ -117,10 +118,10 @@ test("every script the page loads runs on Safari 15.0: no newer syntax, no ungua
   assert.deepEqual(found, []);
 });
 
-test("where the browser has no crypto.randomUUID, app.js gives it one that makes version 4 UUIDs", () => {
+test("where the browser has no crypto.randomUUID, app.js gives it one that makes version 4 UUIDs", async () => {
   for (const name of COVERED) {
-    // The fallback as app.js writes it at its top, run against a crypto that lacks the call.
-    const app = sources["app.js"];
+    // The fallback as app.js writes it at its top (web/src/app.js), run against a crypto that lacks the call.
+    const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
     const start = app.indexOf(`\nif (typeof crypto.${name} !== "function") {`);
     assert.notEqual(start, -1, `app.js gives ${name} its fallback`);
     const fallback = app.slice(start, app.indexOf("\n}\n", start) + 3);

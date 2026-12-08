@@ -16,14 +16,13 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="preload" as="font" type="font/woff2" href="fonts/sans.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="fonts/serif.woff2" crossorigin />
-    <!-- Signing in comes first: its scripts are fetched at once. Google's is
-         not: signin.js fetches it only on the screens where a guardian signs in
-         (S10), never on a student's screens. -->
+    <!-- The family's screens come first: their scripts are fetched at once, and the session's and
+         its face's engine beside them. Google's is not: signin.js fetches it only on the screens
+         where a guardian signs in (S10), never on a student's screens. -->
     <link rel="modulepreload" href="language.js" />
-    <link rel="modulepreload" href="students.js" />
-    <link rel="modulepreload" href="steps.js" />
-    <link rel="modulepreload" href="screens.js" />
-    <link rel="modulepreload" href="signin.js" />
+    <link rel="modulepreload" href="family.js" />
+    <link rel="modulepreload" href="app.js" />
+    <link rel="modulepreload" href="wobnimo.js" />
   </head>
   <body>
     <!--
@@ -1093,15 +1092,11 @@
       </filter>
     </svg>
 
-    <!-- In this order: the language is settled before any script draws a word, signing in runs
-         before the call library has arrived, and the face's engine comes last, after the session's
-         script has asked whether this browser can draw a face (app.js). -->
-    <script type="module" src="language.js"></script>
-    <script type="module" src="signin.js"></script>
-    <script type="module" src="onboarding.js"></script>
-    <script type="module" src="home.js"></script>
+    <!-- The page's own script (built from web/src/main.tsx) settles the language before any
+         script draws a word, and signs in before the call library has arrived. The session's
+         script runs after LiveKit's client, and the face's engine after the session's script has
+         asked whether this browser can draw a face (main.tsx). -->
+    <script type="module" src="main.js"></script>
     <script src="livekit-client.js" defer></script>
-    <script type="module" src="app.js"></script>
-    <script type="module" src="wobnimo.js"></script>
   </body>
 </html>

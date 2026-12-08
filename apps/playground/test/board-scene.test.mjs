@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Board } from "../public/board.js";
-import { sceneOf, validPerimeter } from "../public/board-scene.js";
+import { Board } from "../web/src/board.js";
+import { sceneOf, validPerimeter } from "../web/src/board-scene.js";
 
 function board(paint = () => {}) {
   return new Board({ visible: () => true, canApply: () => true, language: () => "es", paint });

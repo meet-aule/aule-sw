@@ -8,7 +8,7 @@ import { createPlayground } from "../src/server.ts";
 import { objectiveFrom, profileFrom } from "../src/students.ts";
 import { readTeachingContent } from "../src/teaching-content.ts";
 import { COMPLETE } from "./fixtures.ts";
-import { teachingResource } from "../public/teaching-resources.js";
+import { teachingResource } from "../web/src/teaching-resources.js";
 
 const teachingContent = readTeachingContent(COMPLETE.AULE_CONTENT_DIR);
 const TOKEN = "cd".repeat(32);

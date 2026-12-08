@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
 // Run the actual page handlers with controllable microphone/RPC promises. This
 // exercises races without a browser, a real microphone or an outside service.
 const handlers = ["turn", "startTalking", "stopTalking", "showConnection", "syncMicrophone", "showTalk"]

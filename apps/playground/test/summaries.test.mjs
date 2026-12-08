@@ -1,17 +1,17 @@
 // The lines the family's home says about a student's latest sessions
-// (public/summaries.js, FIGMA.md D35): facts only, in Spanish and in English.
+// (web/src/summaries.js, FIGMA.md D35): facts only, in Spanish and in English.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { KEYS, SUBJECTS, homeWords, sessionLine, subjectName } from "../public/summaries.js";
-import { words } from "../public/first-steps.js";
+import { KEYS, SUBJECTS, homeWords, sessionLine, subjectName } from "../web/src/summaries.js";
+import { words } from "../web/src/first-steps.js";
 
-import es from "../public/words/es.js";
+import es from "../web/src/words/es.js";
 
 // The editor's subjects (students.js touches the page as it loads, so it is read as text): their
 // codes, which it names with the page's words for a subject.
-const editor = await readFile(new URL("../public/students.js", import.meta.url), "utf8");
+const editor = await readFile(new URL("../web/src/students.js", import.meta.url), "utf8");
 const EDITOR_SUBJECTS = Object.fromEntries(
   [...(editor.match(/export const SUBJECTS = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"(\w+)"/g)].map(([, code]) => [code, es.subject[code]]),
 );

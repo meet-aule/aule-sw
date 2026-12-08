@@ -1,5 +1,5 @@
-// The page's words (public/words/, public/i18n.js) and the language they show
-// in (public/language.js): every language says the same things under the same
+// The page's words (web/src/words/, web/src/i18n.js) and the language they show
+// in (web/src/language.js): every language says the same things under the same
 // keys, the markup's Spanish is the words' Spanish, a visit's language is
 // settled in one order, and drawn in English no screen keeps a Spanish word.
 import assert from "node:assert/strict";
@@ -7,10 +7,12 @@ import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { LANGUAGES, SOURCE, count, countIn, keysOf, language, languageFor, languageNamed, languageOf, localeOf, onLanguage, setLanguage, t, wordsIn } from "../public/i18n.js";
+import { LANGUAGES, SOURCE, count, countIn, keysOf, language, languageFor, languageNamed, languageOf, localeOf, onLanguage, setLanguage, t, wordsIn } from "../web/src/i18n.js";
 
 const pub = new URL("../public/", import.meta.url);
-const read = (name) => readFile(new URL(name, pub), "utf8");
+const src = new URL("../web/src/", import.meta.url);
+// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
+const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
 const html = await read("index.html");
 const picker = await read("language.js");
 const es = LANGUAGES[SOURCE];
@@ -20,7 +22,7 @@ const KEYS = Object.entries(es).flatMap(([group, words]) => Object.keys(words).m
 const places = (text) => [...text.matchAll(/\{(\w+)\}/g)].map(([, place]) => place).sort();
 
 test("every language is a file of words/ and is registered in i18n.js", async () => {
-  const files = (await readdir(new URL("words/", pub))).sort();
+  const files = (await readdir(new URL("words/", src))).sort();
   assert.deepEqual(files, Object.keys(LANGUAGES).map((code) => `${code}.js`).sort());
   assert.equal(SOURCE, "es");
   assert.equal(Object.keys(LANGUAGES)[0], SOURCE, "Spanish, the page's own, comes first");
@@ -313,10 +315,13 @@ test("the scripts say their words by key: each key they name is one of the words
 
 // --- Which language shows (language.js) -------------------------------------------------
 
-test("the language is settled by the page's first script, from the address, the kept choice and the browser's own, before any screen shows", () => {
+test("the language is settled by the page's first script, from the address, the kept choice and the browser's own, before any screen shows", async () => {
+  // The page's first script is its entry (web/src/main.tsx), and language.js is the first module it runs.
   const scripts = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
-  assert.equal(scripts[0], "language.js");
-  assert.match(html, /<script type="module" src="language\.js"><\/script>/);
+  assert.equal(scripts[0], "main.js");
+  assert.match(html, /<script type="module" src="main\.js"><\/script>/);
+  const main = await readFile(new URL("../web/src/main.tsx", import.meta.url), "utf8");
+  assert.equal(main.match(/^import "\.\/([\w.-]+)";$/m)?.[1], "language.js");
   // Every screen is hidden as written, so nothing shows before the scripts run.
   for (const [tag] of body.matchAll(/<section class="screen[^"]*"[^>]*>/g)) assert.match(tag, /\shidden\s/, tag);
   // Which language that is, and that the markup and the page's lang are written as the script

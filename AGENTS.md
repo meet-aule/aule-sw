@@ -29,7 +29,7 @@ than a change that breaks a feature.
 | `apps/platform` | API, database, learner model, memory, supervisor, exercise checker | Rust | `apps/platform/README.md` |
 | `apps/agent` | The voice tutor on LiveKit Agents, and the two safety gates | Python 3.13+, `uv` | `apps/agent/README.md` |
 | `apps/device-bridge` | Joins an Aule device (the firmware's WebSocket) to its session's LiveKit room | Python 3.13+, `uv` | `apps/device-bridge/README.md` |
-| `apps/playground` | Web page to talk to the tutor | Node 24, TypeScript, no build step | `apps/playground/README.md` |
+| `apps/playground` | Web page to talk to the tutor | Node 24 and TypeScript; the page in React, built by Vite | `apps/playground/README.md` |
 | `apps/admin` | The team's console at admin.meetaule.com | Node 24, TypeScript, no build step | `apps/admin/README.md` |
 | `engine/` | The session engine: stages, exercises, hints, the report. No model, no IO | Rust, in Spanish | `engine/README.md` |
 | `contracts/` | Events and visuals as JSON Schema; the source of truth between apps | JSON Schema | `contracts/README.md` |
@@ -198,7 +198,7 @@ browser results and visual review in the PR.
 | What the tutor says and how it teaches | `apps/agent/src/aule_agent/prompts.py`, assembled in `tutor.py` |
 | Speech, model and voice providers | `apps/agent/src/aule_agent/providers.py`, `config.py` |
 | What a child may hear or say | `moderation.py`, `physical_safety.py`, `safety.py`, `replies.py` |
-| What the screen can draw | `contracts/visuals/visual.v1.schema.json`, `apps/playground/public/visuals.js` |
+| What the screen can draw | `contracts/visuals/visual.v1.schema.json`, `apps/playground/web/src/visuals.js` |
 | Checking a child's answer | `apps/platform/src/exercise.rs`, called through the agent's `pose_exercise` and `check_answer` tools |
 | The plan, guidance and review of a session | `apps/platform/src/supervisor.rs` |
 | What is known about a child | `apps/platform/src/learning/`, `apps/platform/src/memory.rs` |

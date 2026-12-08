@@ -7,11 +7,11 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { functionSource, functionsSource, numberConstant, pageScript } from "./support/page-code.mjs";
-import { VOICE, WINDOW_MS, heard, words } from "../public/first-steps.js";
-import { endedMessage, languageOf, recoveryMessage } from "../public/session-messages.js";
-import { t, wordsIn } from "../public/i18n.js";
-import { limitKey } from "../public/steps.js";
-import es from "../public/words/es.js";
+import { VOICE, WINDOW_MS, heard, words } from "../web/src/first-steps.js";
+import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.js";
+import { t, wordsIn } from "../web/src/i18n.js";
+import { limitKey } from "../web/src/steps.js";
+import es from "../web/src/words/es.js";
 
 const app = await pageScript("app.js");
 const home = await pageScript("home.js");

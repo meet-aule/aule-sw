@@ -9,12 +9,14 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { words } from "../public/first-steps.js";
-import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "../public/mascots.js";
-import { dress } from "../public/pixels.js";
+import { words } from "../web/src/first-steps.js";
+import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "../web/src/mascots.js";
+import { dress } from "../web/src/pixels.js";
 
 const pub = new URL("../public/", import.meta.url);
-const read = (name) => readFile(new URL(name, pub), "utf8");
+const src = new URL("../web/src/", import.meta.url);
+// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
+const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
 const [html, app, css, own] = await Promise.all(["index.html", "app.js", "style.css", "mascots.js"].map(read));
 const engine = await readFile(join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "wobnimo.js"), "utf8");
 

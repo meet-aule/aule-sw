@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { FIGMA_FILE, SCREENS } from "../public/steps.js";
+import { FIGMA_FILE, SCREENS } from "../web/src/steps.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const html = await read("../public/index.html");

@@ -12,7 +12,7 @@ export const TONES = ["calido", "jugueton", "aventurero", "tranquilo"] as const;
 export type Tone = (typeof TONES)[number];
 /**
  * The animals the tutor can look like in a session, the cuy first and by
- * default (public/mascots.js draws them; the platform's TUTOR_MASCOTS).
+ * default (web/src/mascots.js draws them; the platform's TUTOR_MASCOTS).
  */
 export const MASCOTS = ["cuy", "rex", "miso", "hop", "bao"] as const;
 export type Mascot = (typeof MASCOTS)[number];

@@ -169,12 +169,14 @@ test("held turns show the talk button alone, marked for its place under the boar
 });
 
 // Regression: #154, the sign-in waited for the call library before it showed
-test("signing in is fetched at once and runs before the call library, which waits for the page", () => {
+test("signing in is fetched at once and runs before the call library, which waits for the page", async () => {
+  // Signing in is in the page's family chunk (vite.config.ts), which its entry, main.js, imports: preloaded, and run first.
   const tags = (name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map(([tag]) => tag);
-  assert.ok(tags("link").some((tag) => /rel="modulepreload"/.test(tag) && /href="signin\.js"/.test(tag)));
+  assert.ok(tags("link").some((tag) => /rel="modulepreload"/.test(tag) && /href="family\.js"/.test(tag)));
+  assert.match(await pageScript("main.tsx"), /^import "\.\/signin\.js";$/m);
   const scripts = tags("script");
   const at = (src) => scripts.findIndex((tag) => tag.includes(`src="${src}"`));
-  assert.ok(at("signin.js") !== -1 && at("signin.js") < at("livekit-client.js"));
+  assert.ok(at("main.js") !== -1 && at("main.js") < at("livekit-client.js"));
   assert.match(scripts[at("livekit-client.js")], /\sdefer\b/, "the call library does not hold the page up");
 });
 

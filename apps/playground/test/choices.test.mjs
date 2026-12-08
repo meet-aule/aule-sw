@@ -1,4 +1,4 @@
-// The answers a student can tap under Aule's question (public/choices.js,
+// The answers a student can tap under Aule's question (web/src/choices.js,
 // FIGMA.md D44): what is drawn from what the tutor sent, what a tap sends, and
 // how the session's page puts them in the conversation and closes them. The
 // page's own functions run against a stand-in for the few elements they touch.
@@ -8,11 +8,11 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../public/choices.js";
-import { renderVisual } from "../public/visuals.js";
-import { words } from "../public/first-steps.js";
+import { TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../web/src/choices.js";
+import { renderVisual } from "../web/src/visuals.js";
+import { words } from "../web/src/first-steps.js";
 
-const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 const examples = new URL("../../../contracts/choices/examples/", import.meta.url);
 

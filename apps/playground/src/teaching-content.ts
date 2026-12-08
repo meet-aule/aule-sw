@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { TeachingSource } from "../public/teaching-resources.js";
+import type { TeachingSource } from "../web/src/teaching-resources.js";
 import { LANGUAGES } from "./config.ts";
 
 function record(value: unknown): Record<string, unknown> | null {

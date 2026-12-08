@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { LobbyEntry, connectFromLobby } from "../public/lobby-entry.js";
-import { words, micProblem } from "../public/first-steps.js";
-import { recoveryMessage } from "../public/session-messages.js";
+import { LobbyEntry, connectFromLobby } from "../web/src/lobby-entry.js";
+import { words, micProblem } from "../web/src/first-steps.js";
+import { recoveryMessage } from "../web/src/session-messages.js";
 
-const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
 const handlers = ["askMicrophone", "showLobbyActions", "runLobbyAction", "watchTutor", "startSession", "resumeSession", "offerRecovery"].map(name => {
   const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`));
   assert.ok(source, name);

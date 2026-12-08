@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linkedPractice, matchesPractice } from "../public/practice-intent.js";
-import { teachingResource } from "../public/teaching-resources.js";
+import { linkedPractice, matchesPractice } from "../web/src/practice-intent.js";
+import { teachingResource } from "../web/src/teaching-resources.js";
 import teachingContent from "../../../.test-content/public/teaching-resources.json" with { type: "json" };
 
 function tab(search = "") {

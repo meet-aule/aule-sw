@@ -4,15 +4,16 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../public/steps.js";
-import { SUBJECTS, homeWords } from "../public/summaries.js";
-import { words } from "../public/first-steps.js";
-import { wordsIn } from "../public/i18n.js";
-import { clean, watchField } from "../public/typed.js";
-import es from "../public/words/es.js";
-import en from "../public/words/en.js";
+import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../web/src/steps.js";
+import { SUBJECTS, homeWords } from "../web/src/summaries.js";
+import { words } from "../web/src/first-steps.js";
+import { wordsIn } from "../web/src/i18n.js";
+import { clean, watchField } from "../web/src/typed.js";
+import es from "../web/src/words/es.js";
+import en from "../web/src/words/en.js";
 
-const read = (name) => readFile(new URL(`../public/${name}`, import.meta.url), "utf8");
+// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
+const read = (name) => readFile(new URL(`../${name.endsWith(".js") ? "web/src" : "public"}/${name}`, import.meta.url), "utf8");
 const signin = await read("signin.js");
 const css = await read("style.css");
 const language = await read("language.js");

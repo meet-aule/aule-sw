@@ -41,7 +41,7 @@ test("a page opened by the app is kept as the app's for a day, and an asset or a
     const cookie = response.headers.getSetCookie().find((line) => line.startsWith("aule_app="));
     assert.equal(cookie, `aule_app=${app}; Max-Age=86400; Path=/playground/; Secure; SameSite=Lax`);
   }
-  for (const address of [`${base}/?app=desktop`, `${base}/`, `${base}/in-app.js?app=android`]) {
+  for (const address of [`${base}/?app=desktop`, `${base}/`, `${base}/main.js?app=android`]) {
     const response = await fetch(address);
     assert.equal(response.status, 200, address);
     await response.text();

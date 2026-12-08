@@ -7,7 +7,7 @@
 // The address is not enough: the page's own steps, a new tab and the family
 // guides lose it. So the page keeps which app opened it in this cookie, for a
 // day; the app sets it again each time it opens a page. It holds the app's
-// name and nothing else, and the page reads it (public/in-app.js), so it is
+// name and nothing else, and the page reads it (web/src/in-app.js), so it is
 // not HttpOnly. The app opens the system's browser, whose user agent it cannot
 // mark, which is why it is a query and not a user-agent token.
 

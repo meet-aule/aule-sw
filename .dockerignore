@@ -7,3 +7,7 @@
 **/.ruff_cache
 .env
 .env.*
+apps/playground/public/*.js
+apps/playground/public/index.html
+apps/playground/public/docs.html
+apps/playground/public/resources.html
