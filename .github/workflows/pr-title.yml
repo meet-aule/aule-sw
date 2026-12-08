@@ -4,7 +4,9 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
 
-# This workflow only reads event metadata: no checkout, secrets, or write token.
+# This workflow reads the event's title and description. It has no secrets and no
+# write token; its one checkout is of scripts/, to run the check of what a public
+# repository may hold.
 permissions: {}
 
 concurrency:
@@ -16,6 +18,8 @@ jobs:
     name: PR title
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      contents: read
     steps:
       - name: Check the title
         run: |
@@ -57,3 +61,14 @@ jobs:
               print(f"::error::{error}")
           raise SystemExit(1 if errors else 0)
           PY
+      # Squashed, the title and the description are a commit message on main, in public and
+      # for good (AGENTS.md, «What stays out of this repository»). The script reads them from
+      # the event's file, never through the shell, and an edit of either runs it again.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: No real session in the title or the description
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-public.py text

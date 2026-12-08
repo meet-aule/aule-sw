@@ -228,12 +228,30 @@ jobs:
           persist-credentials: false
       - name: Every copy of the version and the changelog agree
         run: python3 scripts/version.py check
-      - name: The version tool's tests
+      - name: The tests of the version tool and of the public-repository check
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+  public:
+    name: Public boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every commit: the check reads what this change adds and each of its commit messages.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No real session in the tree (AGENTS.md, «What stays out of this repository»)
+        run: python3 scripts/check-public.py tree
+      # A pull request's commits, or a push's. Its title and description are read by
+      # pr-title.yml, which runs again when they are edited.
+      - name: Nor in what this change adds, or in its commit messages
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-public.py changes
 
   required:
     name: Software CI
-    needs: [contracts, browsers, agent, device-bridge, platform, engine, images, version]
+    needs: [contracts, browsers, agent, device-bridge, platform, engine, images, version, public]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -248,8 +266,9 @@ jobs:
           ENGINE_RESULT: ${{ needs.engine.result }}
           IMAGES_RESULT: ${{ needs.images.result }}
           VERSION_RESULT: ${{ needs.version.result }}
+          PUBLIC_RESULT: ${{ needs.public.result }}
         run: |
-          printf 'Node=%s Browsers=%s Python=%s Bridge=%s Rust=%s Engine=%s Images=%s Version=%s\n' "$NODE_RESULT" "$BROWSERS_RESULT" "$PYTHON_RESULT" "$BRIDGE_RESULT" "$RUST_RESULT" "$ENGINE_RESULT" "$IMAGES_RESULT" "$VERSION_RESULT"
+          printf 'Node=%s Browsers=%s Python=%s Bridge=%s Rust=%s Engine=%s Images=%s Version=%s Public=%s\n' "$NODE_RESULT" "$BROWSERS_RESULT" "$PYTHON_RESULT" "$BRIDGE_RESULT" "$RUST_RESULT" "$ENGINE_RESULT" "$IMAGES_RESULT" "$VERSION_RESULT" "$PUBLIC_RESULT"
           test "$NODE_RESULT" = success
           test "$BROWSERS_RESULT" = success
           test "$PYTHON_RESULT" = success
@@ -258,3 +277,4 @@ jobs:
           test "$ENGINE_RESULT" = success
           test "$IMAGES_RESULT" = success
           test "$VERSION_RESULT" = success
+          test "$PUBLIC_RESULT" = success
