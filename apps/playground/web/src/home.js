@@ -8,16 +8,15 @@
 import { showBilling } from "./billing.js";
 import { bindHomeMenu } from "./home-menu.js";
 import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.js";
-import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, sessionZero } from "./steps.js";
+import { OWN_SUBJECT, objectiveFor, sessionZero } from "./steps.js";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
-import { languageOf, words } from "./first-steps.js";
+import { languageOf } from "./first-steps.js";
 import { familyHome } from "./screens/FamilyHome/state.ts";
 export { describe, edit, handoffStudent, openSummaries, study };
 import { openSummaries } from "./reviews.js";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
 import { language, onLanguage, t } from "./i18n.js";
-import { watchField } from "./typed.js";
 
 // The student a session is for, and what for: undefined until a tile is
 // chosen, "" when it is left to Aule, else the kind.
@@ -25,8 +24,6 @@ let chosen = null;
 let kind;
 // What the next session is asked with; null until it is known.
 let request = null;
-// Whose details the details screen holds, so coming back to it keeps them.
-let detailsOf = "";
 const takePractice = linkedPractice(window, teachingContent);
 let offeredSheet = null;
 let usingSheet = false;
@@ -227,7 +224,6 @@ async function study(id) {
   const sheet = takePractice(student.language);
   offeredSheet = subjectsKept()?.includes(OWN_SUBJECT) ? sheet : null;
   usingSheet = false;
-  detailsOf = "";
   kind = undefined;
   request = asked(null);
   if (!subjectsKept() || id === resumable) return go("a05");
@@ -257,12 +253,6 @@ export function handOff(id) {
   if (!handoffStudent()) return false;
   go("a02", { replace: true, fresh: true });
   return true;
-}
-
-/** first-steps.js's words for a student, marked with the language they are in (WCAG 3.1.2). */
-function writeWords(element, key, language, values) {
-  element.textContent = words(key, language, values);
-  element.lang = language;
 }
 
 export function confirmHandoff() {
@@ -328,67 +318,13 @@ export function choose(next, sheet = false) {
 
 // --- SE00 · Detalles (web-only): subject, topic and, for homework and evaluations, the day --
 
-function showSubjectDetails() {
-  const subject = $("subject").value;
-  $("subject-note").hidden = subject === OWN_SUBJECT;
-  $("topic").placeholder = words(`topic_example_${SUBJECTS.includes(subject) ? subject : "other"}`, chosenLanguage());
-}
-
-/** A field's label on SE00 · Detalles, with «(opcional)» after it for an optional one. */
-function fieldLabel(label, key, language, optional = false) {
-  const parts = [words(key, language)];
-  if (optional) {
-    const note = document.createElement("span");
-    note.className = "optional";
-    note.textContent = words("optional", language);
-    parts.push(" ", note);
-  }
-  label.replaceChildren(...parts);
-  label.lang = language;
-}
-
-onShow("a04-details", () => {
-  const language = chosenLanguage();
-  writeWords($("a04-details-title"), kindKey(kind), language);
-  writeWords($("a04-details-back"), "back", language);
-  writeWords($("a04-details-line"), usingSheet ? "practice_edit" : "details_line", language);
-  fieldLabel($("subject-label"), "details_subject", language);
-  fieldLabel($("due-label"), "details_due", language, true);
-  fieldLabel($("topic-label"), "details_topic", language, true);
-  $("topic").lang = language;
-  $("topic").rows = usingSheet ? 8 : 2;
-  writeWords($("subject-note"), "details_note", language);
-  writeWords($("details-next"), "details_next", language);
-  $("due-line").hidden = !DATED.includes(kind);
-  const whose = `${chosen.id}|${kind}|${usingSheet ? offeredSheet.id : ""}`;
-  if (whose !== detailsOf) {
-    detailsOf = whose;
-    const kept = subjectsKept() ?? [];
-    $("subject").replaceChildren(
-      ...[...kept, "other"].map((subject) => new Option(words(`subject_${subject}`, language), subject)),
-    );
-    $("subject").lang = language;
-    $("subject").value = usingSheet ? OWN_SUBJECT : defaultSubject(chosen.subjects, kept);
-    $("topic").value = usingSheet ? offeredSheet.practiceTopic : "";
-    Object.assign($("topic-typed"), { hidden: true, textContent: "" });
-    $("due").value = "";
-  }
-  showSubjectDetails();
-});
-
-$("subject").addEventListener("change", showSubjectDetails);
-
-// Under the topic, as it is typed, what Aule will read of it, in the student's language (typed.js).
-const topicTyped = watchField($("topic"), $("topic-typed"), (says, values) => words(`typed_${says}`, chosenLanguage(), values));
-
-// «Seguir»: one tap is enough; everything here is optional.
-$("details-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const objective = objectiveFor(kind, { subject: $("subject").value, topic: topicTyped(), due: $("due").value });
+export function submitActivity(subject, topic, due) {
+  if (!chosen || !kind) return;
+  const objective = objectiveFor(kind, { subject, topic, due });
   request = asked(objective);
   if (usingSheet && matchesPractice(teachingContent, offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
   go("a05");
-});
+}
 
 // --- Signing out --------------------------------------------------------------------------
 
@@ -410,14 +346,8 @@ onAccount((account) => {
   handoff = null;
   confirmed = false;
   opened = null;
-  detailsOf = "";
   sessionsOf.clear();
   homeVisit++;
   familyHome.set(familyHome.initial);
-  // SE00 · Detalles' subject is the child's default one; it is drawn again for the next family.
-  $("subject").replaceChildren();
-  $("topic").value = "";
-  Object.assign($("topic-typed"), { hidden: true, textContent: "" });
-  $("due").value = "";
   clearEditor();
 });
