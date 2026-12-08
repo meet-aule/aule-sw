@@ -1127,8 +1127,8 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_tutor_gets_what_the_teacher_guides_say_of_each_planned_skill(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
-    // The content package's teacher-guide explanations (AUL-15), from a few
-    // entries of aule-content's file: the public test snapshot has none.
+    // The content package's teacher-guide explanations (AUL-15), from a synthetic
+    // file in the package's format: the public test snapshot has none.
     let mut app = app(pool);
     let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/content"));
     let explanations = aule_platform::learning::explanations::Explanations::from_package(
@@ -1157,7 +1157,7 @@ async fn the_tutor_gets_what_the_teacher_guides_say_of_each_planned_skill(pool: 
     );
     assert!(instructions.contains(&expected), "{instructions}");
     // Its sources are for the team, not the tutor; the stored plan keeps none of it.
-    assert!(!instructions.contains("rutas4"), "{instructions}");
+    assert!(!instructions.contains("guia-c"), "{instructions}");
     let stored: Value =
         sqlx::query_scalar("select brief from session_briefs").fetch_one(&app.state.pool).await.unwrap();
     assert!(!stored.to_string().contains(&text), "{stored}");

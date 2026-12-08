@@ -1007,8 +1007,8 @@ language. Keep schema keys, enums and skill IDs unchanged."
             json!({
                 "formato": 1,
                 "explicaciones": {
-                    "conteo": { "texto": "Que toque cada objeto al contarlo.", "fuentes": [] },
-                    "fracciones": { "texto": "Los pedazos siguen siendo octavos.", "fuentes": [] }
+                    "conteo": { "texto": "Un texto inventado para el conteo.", "fuentes": [] },
+                    "fracciones": { "texto": "Un texto inventado con fracciones.", "fuentes": [] }
                 },
                 "habilidades": [
                     { "id": "numeros.contar-hasta-10", "explicacion": "conteo" },
@@ -1040,12 +1040,12 @@ language. Keep schema keys, enums and skill IDs unchanged."
             lines.iter().position(|line| line.starts_with("- Work on numeros.contar-hasta-10:")).unwrap();
         assert_eq!(
             lines[counting + 1],
-            format!("  {EXPLANATION_LABEL} «Que toque cada objeto al contarlo.»")
+            format!("  {EXPLANATION_LABEL} «Un texto inventado para el conteo.»")
         );
         let adding = lines.iter().position(|line| line.starts_with("- Work on fracciones.sumar")).unwrap();
-        assert_eq!(lines[adding + 1], format!("  {EXPLANATION_LABEL} «Los pedazos siguen siendo octavos.»"));
+        assert_eq!(lines[adding + 1], format!("  {EXPLANATION_LABEL} «Un texto inventado con fracciones.»"));
         // A text two skills share is given once; a skill without one gets none.
-        assert_eq!(plan.matches("Que toque cada objeto").count(), 1, "{plan}");
+        assert_eq!(plan.matches("Un texto inventado para el conteo").count(), 1, "{plan}");
         assert_eq!(plan.matches(EXPLANATION_LABEL).count(), 2, "{plan}");
         assert!(lines.last().unwrap().starts_with("Follow the plan only while"), "{plan}");
         // Without explanations the plan reads as it always did.
