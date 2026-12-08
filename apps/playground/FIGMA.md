@@ -57,7 +57,7 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 | Figma | Aparato | `data-screen` | Surface | Status | Logic in |
 |---|---|---|---|---|---|
 | — (after A02 ¿Eres tú?; no Vigente counterpart) | — | `a02` | ink | web-only (D25) | `screens/Handoff/Handoff.tsx` |
-| SE00 ¿Qué hacemos hoy? (A04 until 30 Nov), with its fifth option «No lo sé, ayúdame a elegir» | 974:818; 1183:1825 | `a04` | ink | build (D11, D33: «Hola, {nombre}.» over the title, in the student's language) | `home.js`, `first-steps.js` |
+| SE00 ¿Qué hacemos hoy? (A04 until 30 Nov), with its fifth option «No lo sé, ayúdame a elegir» | 974:818; 1183:1825 | `a04` | ink | build (D11, D33: «Hola, {nombre}.» over the title, in the student's language) | `screens/ActivityChoices/ActivityChoices.tsx` |
 | — (after SE00: subject, topic, day) | — | `a04-details` | ink | web-only | `home.js`, `first-steps.js` |
 | A05 Antes de empezar · Móvil, · Micrófono bloqueado (Pendiente · Sesión del alumno · v1; the device's A05 and A05 · Silenciado were deleted on 1 Dec); + a web-only state, «¿Seguimos donde nos quedamos?», D22; + the check, a web-only state with the bar, D26. The device's microphone is a physical button since 26 Nov (Botón/Micrófono is «retirado 26 nov, decisión 124»), practised on O17 | 260:654, 260:716; O17 974:1082 | `a05` | ink | restyle | `app.js`, `first-steps.js`, `session-messages.js` |
 | SE01 Empezamos (A15 La sesión empieza until 30 Nov; + the talk button's coach and bar, D27; + a web-only state when Aule does not arrive, D29; + the stage, D30, with «Mostrar mi tarea» in two steps, D31) | 974:834 | `session` | ink | adapt (D30–D32) | `app.js`, `first-steps.js` |

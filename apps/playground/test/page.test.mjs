@@ -942,7 +942,7 @@ test("a02 hands the browser to the child: first-steps.js's words in the child's 
   // What a first run is runs in page-behaviour.test.mjs (firstRun).
   // Source check kept: the child's name does not stay on the page once the family signs out. Signing out is
   // handled by a listener of home.js that no Node test can load, so its emptying of the name is read.
-  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a02-title"\)\.textContent = ""/);
+  assert.ok(scripts["screens/Handoff/Handoff.tsx"].includes("useFamilyReset(() => setStudent(null))"));
 });
 
 test("a child's screen says one short sentence an element, and what only an adult can fix has a line of its own (D33)", () => {
@@ -972,7 +972,7 @@ test("signed out, A04's greeting, which names the child, goes", () => {
   // Source check kept: the child's name does not stay on the page once the family signs out (home.js's
   // sign-out listener cannot be loaded in Node). Which words A04 and A05 write in the student's language
   // is the code's own business: page-behaviour.test.mjs runs write() and showMessage() marking the language.
-  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a04-hello"\)\.textContent = ""/);
+  assert.ok(scripts["screens/ActivityChoices/ActivityChoices.tsx"].includes("useFamilyReset(() => setChosen(null))"));
 });
 
 test("the home says what each child did in their latest sessions, facts only, and links a separate reading screen (D35, D43)", () => {

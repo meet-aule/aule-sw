@@ -309,31 +309,15 @@ function edit(student, handingOver = false) {
 /** The language of the chosen student's screens: theirs when the page has words in it, else Spanish. */
 const chosenLanguage = () => languageOf(chosen?.language);
 
-$("kinds").replaceChildren(
-  ...KINDS.map((tile) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "choice";
-    button.dataset.kind = tile.kind;
-    if (tile.kind === REVIEW.kind) button.id = "kind-review";
-    button.setAttribute("aria-pressed", "false");
-    const icon = document.createElement("span");
-    icon.className = "icon";
-    icon.dataset.icon = tile.icon;
-    icon.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.className = "choice-words";
-    label.textContent = words(tile.key, "es");
-    button.append(icon, label);
-    button.addEventListener("click", () => choose(tile.kind));
-    return button;
-  }),
-);
+export function activity() {
+  if (!chosen) return null;
+  return { id: chosen.id, name: chosen.name, language: chosenLanguage(), kind, sheet: offeredSheet, usingSheet,
+    subjects: subjectsKept() ?? [], preferred: chosen.subjects };
+}
 
-function choose(next, sheet = false) {
+export function choose(next, sheet = false) {
   usingSheet = sheet;
   kind = next;
-  for (const button of $("kinds").children) button.setAttribute("aria-pressed", String(button.dataset.kind === next));
   // «No lo sé»: Aule decides, and the session carries no objective.
   if (!next) {
     request = asked(null);
@@ -341,25 +325,6 @@ function choose(next, sheet = false) {
   }
   go("a04-details");
 }
-
-$("kind-practice").addEventListener("click", () => {
-  if (offeredSheet) choose("explore", true);
-});
-
-onShow("a04", () => {
-  const language = chosenLanguage();
-  // The name as the parent wrote it, then César's question: one sentence each.
-  writeWords($("a04-hello"), "a04_hello", language, { name: chosen.name });
-  writeWords($("a04-title"), "a04_title", language);
-  $("kind-practice").hidden = !offeredSheet;
-  writeWords($("kind-practice"), offeredSheet ? "practice_sheet" : "", language, { title: offeredSheet?.title });
-  for (const button of $("kinds").children) {
-    writeWords(button.querySelector(".choice-words"), kindKey(button.dataset.kind), language);
-    // Coming back from its details, the chosen tile shows Seleccionada.
-    button.setAttribute("aria-pressed", String(kind !== undefined && button.dataset.kind === kind));
-  }
-  writeWords($("a04-back"), "back", language);
-});
 
 // --- SE00 · Detalles (web-only): subject, topic and, for homework and evaluations, the day --
 
@@ -447,8 +412,6 @@ onAccount((account) => {
   opened = null;
   detailsOf = "";
   sessionsOf.clear();
-  // a02 and SE00 named the child.
-  $("a04-hello").textContent = "";
   homeVisit++;
   familyHome.set(familyHome.initial);
   // SE00 · Detalles' subject is the child's default one; it is drawn again for the next family.
