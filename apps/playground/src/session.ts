@@ -200,13 +200,44 @@ export function signOut(settings: Settings, token: string): Promise<unknown> {
   return platform(settings, "/v1/auth/signout", {}, token);
 }
 
+/**
+ * The methods a guardian can say a student's school teaches one subject with,
+ * as the platform offers them: the subject as the choice is kept under and as
+ * a family asks for it, and each method's id, name and line for families.
+ */
+export type MethodChoices = {
+  subject: string;
+  family_subject: string;
+  methods: { id: string; name: string; for_families: string }[];
+};
+
 export type Account = {
   name: string;
   familyId: string;
   students: { id: string; name: string }[];
   /** The subjects the platform keeps for a student; null when it keeps none. */
   subjects: string[] | null;
+  /** How a student's school may teach, by subject; none when the platform has no methods. */
+  schoolMethods: MethodChoices[];
 };
+
+/** An id as the platform writes a subject's and a method's: short, lower case. */
+const METHOD_ID = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+
+/** The methods in what the platform sent, each with an id and a name; anything else is left out. */
+function methodChoices(sent: unknown): MethodChoices[] {
+  if (!Array.isArray(sent)) return [];
+  return sent.flatMap((one: { subject?: unknown; family_subject?: unknown; methods?: unknown }) => {
+    if (typeof one?.subject !== "string" || !METHOD_ID.test(one.subject) || !Array.isArray(one.methods)) return [];
+    const methods = one.methods.flatMap((method: { id?: unknown; name?: unknown; for_families?: unknown }) =>
+      typeof method?.id === "string" && METHOD_ID.test(method.id) && typeof method.name === "string" && method.name
+        ? [{ id: method.id, name: method.name, for_families: typeof method.for_families === "string" ? method.for_families : "" }]
+        : [],
+    );
+    const named = typeof one.family_subject === "string" ? one.family_subject : one.subject;
+    return methods.length ? [{ subject: one.subject, family_subject: named, methods }] : [];
+  });
+}
 
 /** Who is signed in and the students of their family. */
 export async function account(settings: Settings, token: string): Promise<Account> {
@@ -215,6 +246,7 @@ export async function account(settings: Settings, token: string): Promise<Accoun
     family_id?: unknown;
     children?: { id?: unknown; nickname?: unknown }[];
     subjects?: unknown;
+    school_methods?: unknown;
   };
   if (typeof answer.family_id !== "string") throw new PlatformError("the platform sent no family");
   return {
@@ -228,6 +260,7 @@ export async function account(settings: Settings, token: string): Promise<Accoun
     subjects: Array.isArray(answer.subjects)
       ? answer.subjects.filter((subject): subject is string => typeof subject === "string")
       : null,
+    schoolMethods: methodChoices(answer.school_methods),
   };
 }
 

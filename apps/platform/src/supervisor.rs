@@ -337,26 +337,6 @@ const FIRST_SESSION_PLAN: &str = "This is the student's first session: the tutor
 and how school goes, then checks their level, so choose one or two skills at their grade, easiest first, \
 and make each start_with a plain question with no hints. ";
 
-/// What the planner is asked on top of the rest when the student's guardian
-/// said which method their school teaches with (AUL-19), in the fields it is
-/// about (`PlanInputs::schema`). Said only then, like the above, and the
-/// method is in what the planner reads of the student.
-const SCHOOL_METHOD_PLAN: &str = " The student's school teaches with the method in `student.school_method`: \
-set this in how that method teaches, and use its words.";
-
-/// What the planner is asked for in `topic_skill_id`, when the family named a
-/// topic and its subject has a catalog (`PlanInputs::schema`).
-const TOPIC_SKILL: &str = "The id from `family_objective.catalog`, unchanged, of the one skill that is the \
-topic of the family's objective, whatever its grade and whether or not it is a candidate; an empty string \
-when none is.";
-
-/// Says more in a field's description, after what it says.
-fn describe_more(field: &mut Value, more: &str) {
-    if let Some(Value::String(description)) = field.get_mut("description") {
-        description.push_str(more);
-    }
-}
-
 pub struct PlanInputs<'a> {
     pub child: &'a ChildContext,
     pub candidates: &'a [Candidate],
@@ -486,6 +466,26 @@ pub fn fallback_brief(candidates: &[Candidate]) -> Brief {
         approach: Vec::new(),
         remember: Vec::new(),
         topic_skill_id: None,
+    }
+}
+
+/// What the planner is asked on top of the rest when the student's guardian
+/// said which method their school teaches with (AUL-19), in the fields it is
+/// about (`PlanInputs::schema`). Said only then, like what a first session's
+/// plan is told, and the method is in what the planner reads of the student.
+const SCHOOL_METHOD_PLAN: &str = " The student's school teaches with the method in `student.school_method`: \
+set this in how that method teaches, and use its words.";
+
+/// What the planner is asked for in `topic_skill_id`, when the family named a
+/// topic and its subject has a catalog (`PlanInputs::schema`).
+const TOPIC_SKILL: &str = "The id from `family_objective.catalog`, unchanged, of the one skill that is the \
+topic of the family's objective, whatever its grade and whether or not it is a candidate; an empty string \
+when none is.";
+
+/// Says more in a field's description, after what it says.
+fn describe_more(field: &mut Value, more: &str) {
+    if let Some(Value::String(description)) = field.get_mut("description") {
+        description.push_str(more);
     }
 }
 

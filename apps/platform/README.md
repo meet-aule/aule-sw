@@ -28,7 +28,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 
 | Module | What it does |
 |---|---|
-| `learning` | The skill model (`skill_model`, pure), the history it is replayed from, calibrated question difficulty, the candidates for the next session |
+| `learning` | The skill model (`skill_model`, pure), the history it is replayed from, calibrated question difficulty, the candidates for the next session; what MINEDU's teacher guides say of a skill's doubts (`explanations`), how each school method teaches it (`methods`) and what the methods lack (`method_gaps`): see [The school's method](#the-schools-method) |
 | `memory` | Statements about a child with pgvector embeddings; recall by meaning, or by date without an embedding model |
 | `supervisor` | The brief before a session, guidance during it, the review after it |
 | `ahead` | The plan for a child's next session, written right after a review and kept until a session asks the same question ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#the-plan-written-ahead)) |
@@ -166,7 +166,7 @@ which takes a guardian's bearer only.
 | `GET /v1/auth/google` | The Google client an app must ask credentials for. 503 when Google sign-in is not set up |
 | `POST /v1/auth/google` | Trades a Google ID token (`credential`) for a token. Same account as the emailed code for that address; a new address becomes a new family, named from the Google account unless `name` is sent |
 | `POST /v1/auth/signout` | Ends this session |
-| `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed |
+| `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed. `GET` also lists what a family's page offers: the `subjects` to reinforce, and `school_methods`, the [methods a child's school may teach with](#the-schools-method) by subject (`[{subject, family_subject, methods: [{id, name, for_families}]}]`, the national curriculum first; empty when the content package has none) |
 | `DELETE /v1/me` | Erases the family and everything derived from it, the events written about it and its pending sign-in codes included. Needs the email typed again. Two things stay, on purpose: the consent records, as proof of what was agreed (below), and the accounting records of what was paid ([BILLING.md](BILLING.md)) |
 | `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`), when it ends, the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, and `team`: whether the signed-in person is on Aule's team |
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
@@ -235,8 +235,8 @@ family that already exists keeps the one it came with.
 
 | Route | What it does |
 |---|---|
-| `POST /v1/families/{id}/children` | A child's profile. `grade` is `P1` to `P6` or `S1` to `S5`. A signed-in guardian may send what they consent to with it, `consents: {voice, memory, transcripts, policy_version, locale?}`, written in the same transaction as the child and recorded as `POST /v1/children/{id}/consents` records each answer: `voice` must be `true` and `memory` and `transcripts` answered, or the answer is 400 and no child is made. The operator's token gets 400 for it: the operator records answers one at a time, saying how |
-| `GET`, `PUT`, `DELETE /v1/children/{id}` | Read, replace or erase a child and everything derived from them. `tutor_name` (1 to 20 letters, default `Aule`), `tutor_persona` (`calido`, `jugueton`, `aventurero` or `tranquilo`) and `tutor_persona_note` (one line, up to 200 characters; empty removes it) say how the tutor presents itself, and keep their value when left out. `subjects` are the school subjects the family wants reinforced, from the list `GET /v1/me` returns; left out of a `PUT`, they keep their value. `relationship` is what the signed-in guardian is to the child (see [People, as FHIR R4](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#people-as-fhir-r4)); it keeps its value when left out, an empty text removes it, and `GET` returns the caller's own (`null` when not stated, or for the operator). A `PUT` with `consents` is refused (400): an answer has its own route |
+| `POST /v1/families/{id}/children` | A child's profile. `grade` is `P1` to `P6` or `S1` to `S5`. A signed-in guardian may send what they consent to with it, `consents: {voice, memory, transcripts, policy_version, locale?}`, written in the same transaction as the child and recorded as `POST /v1/children/{id}/consents` records each answer: `voice` must be `true` and `memory` and `transcripts` answered, or the answer is 400 and no child is made. The operator's token gets 400 for it: the operator records answers one at a time, saying how. `school_methods` may come with it, as in a `PUT` (below) |
+| `GET`, `PUT`, `DELETE /v1/children/{id}` | Read, replace or erase a child and everything derived from them. `tutor_name` (1 to 20 letters, default `Aule`), `tutor_persona` (`calido`, `jugueton`, `aventurero` or `tranquilo`) and `tutor_persona_note` (one line, up to 200 characters; empty removes it) say how the tutor presents itself, and keep their value when left out. `subjects` are the school subjects the family wants reinforced, from the list `GET /v1/me` returns; left out of a `PUT`, they keep their value. `relationship` is what the signed-in guardian is to the child (see [People, as FHIR R4](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#people-as-fhir-r4)); it keeps its value when left out, an empty text removes it, and `GET` returns the caller's own (`null` when not stated, or for the operator). A `PUT` with `consents` is refused (400): an answer has its own route. `school_methods` says [how the child's school teaches](#the-schools-method): a method's id by subject, both from the list `GET /v1/me` offers (`{"math": "singapur"}`). Left out of a `PUT` it keeps its value; `null`, `{}` or a subject left `null` is «No lo sé»; a subject without methods, a method that is not on the list or anything else is 400. Only an id of the list is kept: never a school's name or a text a person wrote |
 | `POST /v1/children/{id}/consents` | Grant or take back `voice`, `transcripts` or `memory` |
 | `PUT /v1/children/{id}/tutor_mascot` | `{mascot}`: the animal the child chose for the tutor as a session starts (`cuy`, `rex`, `miso`, `hop` or `bao`; anything else is 400). The child's `tutor_mascot`, `cuy` until one is chosen, is what the next session offers first. Only the picture on the family's screen changes |
 | `GET /v1/children/{id}/skills` | What the child knows now, and what the model would work on next |
@@ -436,6 +436,7 @@ their address. It is tried again while no mail at all could be sent.
 | `DELETE /v1/admin/families/{id}/hearing` | No choice: the agent's own setting again, from the next session. The same answer |
 | `GET /v1/metrics/weekly?weeks=12` | The pilot's four numbers, for the families that signed up each week (Monday to Sunday, in the configured local time) and by the link they came from: how many there are and how many `started` (a session of 10 minutes or more; one the housekeeping closed has no known length). A number that takes time counts only the families whose time for it is over, so a week still running does not read low: `repeated` (3 sessions in the 7 days from their first) out of `week1_over`, those whose 7 days are over; `week4` (a session on days 21 to 27 from their first) out of `week4_over`, those whose fourth week is over; and `paying`, out of `week1_over` too. Nobody can pay in the app yet, so a plan the team granted once a family's first 7 days were over counts as paid, even one given as a gift, unless the team ended it within a day. Sessions count as they do for the plan, and the team's own families (`AULE_ADMIN_EMAILS`) are left out. Next to the cohorts, two numbers about children rather than families, in the same weeks and from child sessions only, counted as for the plan: `children.back_in_week1`, those with a second session within 7 days of their first, out of `children.week1_over`, those whose 7 days are over, and `children.back_so_far` out of `children.with_a_session`, all whose first session falls in those weeks; and `talk.median_child_turns_per_minute`, the median of the child's turns per minute (from start to end, breaks included) over the sessions started in those weeks with a known length (one decimal, `null` when there is none), with how many `talk.sessions` that is. A turn is one the agent reported; in a session the engine runs it is anything the child sent to the engine (said, written in the chat, tapped, or typed in the answer box), counted by the platform as it comes, since the agent reports only the turns its model answered there. Counts and link codes only |
 | `GET /v1/metrics/daily?days=14` | One object per day, newest first: sessions (started, never started, under a minute, median length, seconds to start), how the talk was shared, exercises (posed, not checkable, correct, failed, first-try rate, hints, and how many had their answer said by the tutor while still open), turns stopped by each safety gate, sessions warned and closed for not working, what the agent measured, what reached the family, and `cost_usd`: what the day's sessions cost by service (the tutor's model, speech to text, the voice, the platform's own model calls), in total and per hour of session, from the measured usage and the dated list prices in `metrics.rs`. Speech to text is the seconds the agent reports (`stt_seconds`: the audio sent to Deepgram, and for a session [heard through AssemblyAI](#which-provider-hears-a-family) the time its connection was open, which is what each bills), at Deepgram's list price a minute; AssemblyAI's is 2.7% less. Counts, rates, durations and dollars only |
+| `GET /v1/metrics/method-gaps` | What to curate next: each school method and catalog skill that a plan found no guide for, the most asked for first (200 at most): `{gaps: [{method, skill_id, skill, plans, last_at}]}`, with `skill` the catalog's name and `method` `desconocido` for children whose guardian chose none. See [The school's method](#the-schools-method). Ids, counts and dates only |
 | `POST /v1/mcp` | The [MCP server for the team's agents](#mcp-for-the-teams-agents): one JSON-RPC 2.0 message per request; a request gets one JSON answer, a notification `202` with no body. Tools give the numbers above, the families by id and figures only, tiers, grants and the closed beta. Never a name, an address or anything said |
 
 In the daily report, `exercises.practice_resolved` counts practice exercises that
@@ -538,6 +539,108 @@ The platform consumes its own events to write notices: a summary after each revi
 Because of that rule somebody else has to be told, and it is the team. A flag with `harm_disclosure`, `self_harm`, `sexual/minors` or `sexual_image` among its categories is mailed to every address of `AULE_ADMIN_EMAILS`, through the platform's mail service ([`alerts.rs`](src/alerts.rs)): once for a session and kind of flag, however many flags there were and however often the event is delivered (`team_alerts`). The mail is fixed text in English: that a safeguarding flag was recorded and a person should look at it today, which of the four it was, when (in the deployment's time, `AULE_TIMEZONE_OFFSET_MINUTES`), the family's name and id as the team's console shows them, the session's id, and whether the family got a notice. Its subject is the same for every alert and names no family and no flag. It never has the child's name or what was said, which the platform is not told. A flag the family is not told of is not mailed to a team address that is a guardian of that family. A mail that could not be sent is not sent again, as with the notices: the alert stays in `team_alerts` with no `mailed_at`, and the log says so, once, as an error. Without mail settings or without team addresses that is every alert. The push carries fixed text and the notice's id, never the child's name or what happened, because a locked phone shows it to whoever holds it.
 
 With `AULE_EVENTS_WEBHOOK_URL` set, each event is also posted there as a CloudEvent with `X-Aule-Signature: sha256=<HMAC of the body>`.
+
+## The school's method
+
+Families want the tutor to teach a topic the way their child's school does
+(AUL-19). Schools teach with different methods, and no team will ever have
+every method, topic and grade written down, so the tutor uses the most
+specific thing that is known, in this order:
+
+1. **What the student told or showed** of how their class does it. Session
+   zero asks how their teacher shows what they are learning (the drawings,
+   the materials, the words the class uses), and the review keeps how the
+   class does a procedure or what it calls something as a `fact` memory, with
+   the guardian's consent for memory. Plans always read the latest `fact`
+   memories (`memory::for_planning`), and the tutor reads the ones a plan
+   keeps as `- About this student: …`.
+2. **The guide of the school's method** for the skill: the one that names the
+   skill, else the one that names its strand (the part of the id before the
+   dot), else the same in the method it builds on (`base`), down to the
+   national curriculum (`learning::methods::Methods::guide`).
+3. **The national base**: what MINEDU's teacher guides say of the skill
+   (`learning::explanations`), as before.
+4. **Nothing curated**: the plan says nothing, and the tutor's own rules have
+   it ask the student how their teacher does it, or to show their notebook,
+   before it shows how to do something ([PROMPTS.md](../agent/PROMPTS.md)).
+
+**The content.** A content package says how each method teaches in
+`methods/metodos.json`, named by `"metodos": { "path": … }` in its
+`manifest.json`, for the manifest's `subject` (`math`). A package without it
+loads as before, with no method to choose, nothing added to a plan and nothing
+counted. Each method has a name, a line for families, a summary, the words of
+its classes and the method it builds on; `minedu`, the national curriculum, is
+the root and must be there. Each guide is one method's for some skills
+(`habilidades`) or whole strands (`ramas`): how to teach it (`texto`), what to
+draw on the board (`pizarra`) and what to avoid (`evitar`). A guide may say
+from which grade the method teaches those skills (`desde_grado`): it is read,
+checked and kept, and nothing uses it yet. `aule-platform check-content`
+refuses a file that would mislead the tutor (`Methods::parse` and
+`check_catalog`: ids, bases without cycles, one guide for a skill or a strand
+in a method, lengths, no address in a text, skills and strands that the
+catalogs have) and prints how many methods and guides it found; the start's
+log says them too. The sources and the state of each entry (`fuentes`,
+`estado`) stay with the team, in aule-content: they are never sent to a model.
+
+**What is kept.** `children.school_methods`, a nullable JSON map from a
+subject to a method's id, both as the content names them:
+`{"math": "singapur"}`. A guardian chooses the method from the list
+`GET /v1/me` offers; none chosen is «No lo sé». It is an id from a list:
+a school's name is never asked or kept, here or by the tutor, which only asks
+how the teacher does things. It goes with the child when the child or the
+family is erased, and nothing else holds a copy.
+
+**What the tutor is told.** With the student's profile, in every session, the
+engine's too: `Their school teaches math with the method «…»: «its summary»
+Use the words of their class: …`. Under each skill of the plan, when the
+method's chain has a guide for it: `How their school teaches it, to follow in
+your own words (do not read it out): «texto» On the board: «pizarra» Avoid:
+«evitar»` (`supervisor::SCHOOL_LABEL`), once for the skills that share it,
+then the teacher guides' explanation as before, unless it only repeats the
+national method's own guide. The planner reads the method with the student
+(`student.school_method`: name, summary, vocabulary) and is asked to set its
+first questions and its approach in it; it is not given the guides.
+
+**The family's topic.** A family asks for what the school is teaching now,
+which need not be a skill of the student's grade in the catalog, and the
+learner model offers nothing past that grade. So when the family named a
+topic, the planner also reads the ids of its subject's whole catalog
+(`family_objective.catalog`) and names the skill the topic is
+(`topic_skill_id` of the plan), or none; the platform keeps it only if it is
+one of those ids. When the plan works on other skills, the tutor is told first
+`- The topic the family asked for is the skill …:` with how the school
+teaches it (`supervisor::TOPIC_LABEL`) and what the teacher guides say of it.
+What the family wrote is not kept anywhere new: the plan holds the catalog's
+id.
+
+**What is missing.** Each time a session's plan is written, every catalog
+skill it works on, and the skill its family's topic is, that the child's
+method has no guide for is counted in `method_gaps` (`method_id`, `skill_id`,
+`plans`, `last_at`; `learning::method_gaps::count`): a method's id and a
+skill's, never a child, a family or a session. A skill that only MINEDU's
+teacher guides explain is a gap for every method but `minedu`, whose way that
+explanation is. A child with no method counts every skill under `desconocido`,
+which says which skills are asked for most. A session the engine runs follows
+no plan and counts nothing, and its own explanations do not follow the method
+yet. The team reads the count at `GET /v1/metrics/method-gaps`, or in the
+database:
+
+```sql
+select g.method_id, g.skill_id, s.name, g.plans, g.last_at
+from method_gaps g left join skills s on s.id = g.skill_id
+order by g.plans desc, g.last_at desc
+limit 50;
+```
+
+A method's rows are the guides to write for it next; `desconocido`'s say which
+skills to write first for the national curriculum, and how many children have
+no method chosen yet. `desconocido` is not a method: no method of a package
+should take that id.
+
+Both `children.school_methods` and `method_gaps` come from their entities at
+start ([Changing the schema](#changing-the-schema)): no SQL migration was
+added. An image from before them starts on a database that has them and
+ignores both.
 
 ## Settings
 

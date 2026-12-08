@@ -25,6 +25,18 @@ const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "i
 // read, as when the platform is slow or the student was just removed.
 const seen: { method: string; path: string; auth: string | undefined; body: unknown }[] = [];
 let keepsSubjects = true;
+// Whether the platform has methods a student's school may teach with (AUL-19), and what it sends of them.
+let keepsMethods = false;
+const METHODS = [
+  {
+    subject: "math",
+    family_subject: "matematica",
+    methods: [
+      { id: "minedu", name: "Currículo nacional (ejemplo)", for_families: "Usan los cuadernos del Estado." },
+      { id: "fichas", name: "Método de las fichas (ejemplo)", for_families: "Cuentan con fichas." },
+    ],
+  },
+];
 // The platform's skills answer 500 while this is set.
 let failSkills = false;
 const liam = () => ({
@@ -41,6 +53,7 @@ const liam = () => ({
   tutor_persona_note: "Ve despacio.",
   tutor_mascot: "rex",
   ...(keepsSubjects ? { subjects: ["matematica", "latin"] } : {}),
+  ...(keepsMethods ? { school_methods: { math: "fichas" } } : {}),
 });
 const platform = createServer(async (request, response) => {
   const chunks: Buffer[] = [];
@@ -65,6 +78,9 @@ const platform = createServer(async (request, response) => {
         { id: SOFIA, nickname: "Sofía" },
       ],
       ...(keepsSubjects ? { subjects: SUBJECTS } : {}),
+      ...(keepsMethods
+        ? { school_methods: [...METHODS, { subject: "Not An Id", methods: METHODS[0]?.methods }, { subject: "ciencia", methods: [{ id: "sin-nombre" }] }, "texto"] }
+        : {}),
     });
   }
   // As the platform does (families.rs child_for): another family's student does not exist for this guardian.
@@ -163,6 +179,7 @@ after(() => {
 beforeEach(() => {
   seen.length = 0;
   keepsSubjects = true;
+  keepsMethods = false;
 });
 
 const COOKIE = `aule_guardian=${TOKEN}`;
@@ -415,6 +432,62 @@ test("subjects are not sent to a platform that does not keep them", async () => 
 
   const sent = seen.find((call) => call.method === "PUT")?.body as Record<string, unknown>;
   assert.equal("subjects" in sent, false);
+});
+
+test("the methods a school may teach with are the platform's, and a student's is what the family chose from them", async () => {
+  // A platform without methods offers none, and its students have no such choice.
+  const without = await (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json();
+  assert.equal("school_methods" in without, false);
+  assert.equal("schoolMethods" in without.students[0], false);
+
+  keepsMethods = true;
+  const body = await (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json();
+  // Each subject with its methods by id, name and line for families; what is not one is left out.
+  assert.deepEqual(body.school_methods, METHODS);
+  assert.deepEqual(body.students[0].schoolMethods, { math: "fichas" });
+});
+
+test("a student's school method is one of a list, by its id, and never a text someone typed", () => {
+  assert.deepEqual(profileFrom({ name: "Liam", school_methods: { math: "fichas" } })?.schoolMethods, { math: "fichas" });
+  // «No lo sé», said as null or as nothing chosen.
+  assert.equal(profileFrom({ name: "Liam", school_methods: null })?.schoolMethods, null);
+  assert.equal(profileFrom({ name: "Liam", school_methods: {} })?.schoolMethods, null);
+  // Not asked: the profile says nothing of it, so what was chosen stays.
+  assert.equal("schoolMethods" in (profileFrom({ name: "Liam" }) ?? {}), false);
+  for (const wrong of [
+    "fichas",
+    "Colegio de Ejemplo",
+    ["fichas"],
+    { math: "Colegio de Ejemplo" },
+    { math: 3 },
+    { math: null },
+    { "Mi colegio": "fichas" },
+    Object.fromEntries(Array.from({ length: 11 }, (_, index) => [`materia${index}`, "fichas"])),
+  ]) {
+    assert.equal(profileFrom({ name: "Liam", school_methods: wrong }), null, JSON.stringify(wrong).slice(0, 60));
+  }
+});
+
+test("the family's choice of method is sent as chosen, cleared with «No lo sé», and left alone when the page does not ask", async () => {
+  keepsMethods = true;
+  const sent = async (extra: Record<string, unknown>) => {
+    seen.length = 0;
+    const response = await post("student/save", { student_id: LIAM, ...PROFILE, ...extra });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).schoolMethods, { math: "fichas" }, "as the platform has it");
+    return seen.find((call) => call.method === "PUT")?.body as Record<string, unknown>;
+  };
+  assert.deepEqual((await sent({ school_methods: { math: "minedu" } })).school_methods, { math: "minedu" });
+  assert.equal((await sent({ school_methods: null })).school_methods, null);
+  // The onboarding's interview and an older page send nothing of it: the platform keeps what it has.
+  assert.equal("school_methods" in (await sent({})), false);
+  // A text is refused here, before the platform is asked anything.
+  seen.length = 0;
+  assert.equal((await post("student/save", { student_id: LIAM, ...PROFILE, school_methods: { math: "Colegio de Ejemplo" } })).status, 400);
+  assert.deepEqual(seen, []);
+  // A new student carries the choice too.
+  await post("student", { ...PROFILE, name: "Mateo", school_methods: { math: "fichas" }, consent: true });
+  assert.deepEqual((seen.find((call) => call.path.endsWith("/children"))?.body as Record<string, unknown>).school_methods, { math: "fichas" });
 });
 
 test("what is kept about a student is short enough to read, and one memory can be forgotten", async () => {
