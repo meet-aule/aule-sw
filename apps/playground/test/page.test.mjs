@@ -113,7 +113,7 @@ test("no inline script and no style attribute in the page, so the policy stays s
   // The page's own script (web/src/main.tsx), then LiveKit's client, which the session's script reads when
   // main.tsx loads it. The language comes first there, and the face's engine after the session's script
   // (face.test.mjs).
-  assert.deepEqual(loaded, ["main.js", "livekit-client.js"]);
+  assert.deepEqual(loaded, ["main.js", "session-client.js"]);
 });
 
 test("the page's own modules import each other without a cycle, and only i18n.js reads the words", () => {
@@ -1055,7 +1055,8 @@ test("each new state of the first steps names where it comes from in the Figma, 
   assert.match(session, /web-only state of the session: Aule did not arrive/);
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the stage/);
-  for (const component of ["Botón/Compacto 191:1396", "Cuadro/Opción 190:806"]) assert.ok((a05 + session).includes(component), component);
+  assert.match(session, /Botón\/Compacto 191:1396/);
+  assert.match(html, /Cuadro\/Opción 190:806/);
 });
 
 /** The session's section, from its opening tag to the end screen's. */
@@ -1067,21 +1068,21 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   assert.doesNotMatch(session.match(/<section[^>]*>/)[0], /id="stage"/);
   const { document } = new Window();
   document.body.innerHTML = session;
-  const stage = document.querySelector("#stage.stage[data-shows=face]")?.outerHTML ?? "";
-  const at = (id) => stage.indexOf(`id="${id}"`);
-  assert.ok(at("tutor") > 0 && at("tutor") < at("board") && at("board") < at("camera-view"), "face, board, camera");
-  assert.ok(at("camera") > at("camera-view"), "the video is in the camera's view");
-  const emptyBoard = stage.match(/<figure id="board" class="board" hidden aria-live="polite">([\s\S]*?)<\/figure>/)?.[1];
+  const stage = document.querySelector("#stage.stage[data-shows=face]");
+  assert.ok(stage);
+  assert.deepEqual(Array.from(stage.children, child => child.id), ["tutor", "board", "camera-view"]);
+  assert.ok(stage.querySelector("#camera-view[hidden] video#camera"));
+  const emptyBoard = stage.querySelector("figure#board.board[hidden][aria-live=polite]");
   assert.ok(emptyBoard, "the session board starts hidden");
-  assert.match(emptyBoard, /<div id="board-drawing"><\/div>/, "there is no initial drawing");
-  assert.match(emptyBoard, /id="board-adjust"[^>]*hidden/, "no exercise controls appear until a tutor requests them");
-  assert.match(emptyBoard, /<p id="board-narration" hidden><\/p>/);
+  assert.ok(emptyBoard.querySelector("#board-drawing:empty"), "there is no initial drawing");
+  assert.ok(emptyBoard.querySelector("#board-adjust[hidden]"), "no exercise controls appear until a tutor requests them");
+  assert.ok(emptyBoard.querySelector("p#board-narration[hidden]:empty"));
   // Source check kept: what the session drew of the child's work goes with it (teardown holds the whole
   // room and is read for this one call, as for forgetWords above).
   assert.match(bodyOf(scripts["app.js"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\)/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
-  assert.match(stage, /<div class="camera-view" id="camera-view" hidden>/);
-  assert.match(stage, /<p id="tutor-state" class="tile-state" role="status">/);
+  assert.ok(stage.querySelector("div.camera-view#camera-view[hidden]"));
+  assert.ok(stage.querySelector("p#tutor-state.tile-state[role=status]"));
   // The camera tile, its sentence, the empty board's sentence and the ink sentence are gone.
   for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre"]) {
     assert.ok(!html.includes(gone), `index.html: ${gone}`);

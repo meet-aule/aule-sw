@@ -677,6 +677,8 @@ for (const screen of new Set(Object.values(FACE_SCREENS).flat())) {
 // face is built or told a new state. So the page asks once, here, before the
 // engine's script runs (index.html loads it after this one): a browser with no
 // WebGL2 has its faces left out, the engine finds none, and the dot stays.
+// Hydrate while the server-rendered faces exist. The no-WebGL fallback removes them below.
+const drawPets = mountMascotChoices($("pets"), selectPet);
 if (canDrawFaces()) {
   customElements.whenDefined("wobnimo-mascot").then(() => {
     for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
@@ -744,7 +746,6 @@ function wear(mascot) {
 }
 
 /** A05's mascots, named in the student's language, with the one they would have chosen already. */
-const drawPets = mountMascotChoices($("pets"), selectPet);
 function showPets() {
   const mascot = offeredMascot(lobbyStudent(), petsChosen);
   drawPets(sessionLanguage(), mascot);
