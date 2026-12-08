@@ -81,7 +81,6 @@ export default {
     "checking": "Consultando el estado del pago…",
     "none": "Todavía no tienes una suscripción mensual.",
     "pending": "Completa el pago en Mercado Pago. El acceso se activa cuando el pago se aprueba.",
-    "pending_app": "Hay un pago pendiente de confirmación.",
     "creating": "Estamos confirmando el checkout. Actualiza en unos instantes.",
     "authorized": "Renovación mensual autorizada. El acceso depende de los pagos aprobados.",
     "paused": "La renovación está pausada.",
@@ -407,14 +406,11 @@ export default {
     left_other: "El plan Aule hasta el {date}: te quedan {n} sesiones de {allowed} en estos 7 días.",
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.",
-    over_app: "Tu prueba gratis terminó.",
     limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Mi plan y mis pagos».",
-    limit_trial_used_app: "Usaste tus 4 sesiones gratis.",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba venció. Mira «Mi plan y mis pagos».",
-    limit_trial_over_app: "Tu prueba venció.",
     // A plan whose tier caps the minutes in 30 days, or none at all.
     minutes_left_one: "El plan Aule hasta el {date}: te queda {n} minuto de {allowed} en estos 30 días.",
     minutes_left_other: "El plan Aule hasta el {date}: te quedan {n} minutos de {allowed} en estos 30 días.",

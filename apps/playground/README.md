@@ -184,36 +184,6 @@ the server reads as the family API's by the API's own way. The Worker returns 50
 is unavailable. Provision and verify that route before rolling out this server
 or distributing a native build to families. See the [mobile API rollout](../../infra/edge/README.md#family-mobile-api).
 
-### Pages opened from the family app
-
-Google Play and the App Store do not let an app lead people to pay for what
-it sells in any other way (Google Play's Payments policy; the App Review
-Guidelines, 3.1.1). So a page the family app opens shows no web checkout:
-
-- **How the page knows.** The app opens it as `?app=android` or `?app=ios`.
-  The server keeps which app in the `aule_app` cookie for a day
-  (`src/from-app.ts`), so the page's own steps, a new tab and the family guides
-  know it too; the app sets it again each time it opens a page. It holds the
-  app's name and nothing else, and the page reads it (`public/in-app.js`). The
-  app opens the system's browser, whose user agent it cannot mark: that is why
-  it is a query and not a user-agent token.
-- **What the page leaves out.** «Mi plan y mis pagos» shows the plan and its
-  payments but no plans to buy, no Mercado Pago and no «¿Ya pagaste?»; a payment
-  still pending says so without sending anyone to Mercado Pago. The plan's
-  words for an ended trial, and the refusals `trial_used` and `trial_over`, say
-  what happened without the web's price or «Mi plan y mis pagos» (`steps.js`
-  `planLine` and `limitKey`). What the markup marks `data-web-only` is hidden:
-  the footer's link to the landing. The family guides leave out what is
-  between `<!-- web-payments -->` and `<!-- /web-payments -->`: the plan's price
-  and how to pay on the web.
-- **What the server refuses.** `api/billing/subscribe` and `api/billing/month`
-  answer `403` with `in_app` to a request with the cookie, whatever the page
-  shows. Reading the plan, cancelling a renewal and activating a device's
-  months work as on the web.
-
-A plan bought on the web still works in the app: the stores allow using in an
-app what was bought elsewhere.
-
 ## Boundaries
 
 - The platform owns accounts, consent, transcripts, retention and learning records. The browser server has no database; its cookies carry sign-in, source attribution and encrypted recovery state.

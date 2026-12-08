@@ -10,7 +10,6 @@ import { RoomServiceClient } from "livekit-server-sdk";
 
 import { clientNamer, GuessLimiter, ownOrigin, sameCode } from "./access.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stamp, stillFresh } from "./assets.ts";
-import { appCookie, appNamed, appOf, withoutWebPayments } from "./from-app.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
 import {
@@ -104,7 +103,6 @@ const OWN_SCRIPTS = new Set([
   "/home.js",
   "/home-menu.js",
   "/billing.js",
-  "/in-app.js",
   "/session-messages.js",
   "/first-steps.js",
   "/lobby-entry.js",
@@ -944,27 +942,18 @@ export function createPlayground(
         // A family who has not signed in keeps the link it came from; a code
         // that is not a short lower-case one is ignored.
         const source = LINKED_PAGES.has(path) && !guardianToken(request) ? sourceCode(url.searchParams.get("src")) : null;
-        // A page the family app opened (?app=android or ios) is kept as one for a
-        // day, and shows nothing of paying on the web (from-app.ts).
-        const page = asset.type.startsWith("text/html");
-        const opened = page ? appNamed(url.searchParams.get("app")) : null;
-        const inApp = page && (opened ?? appOf(request)) !== null;
-        const cookies = [
-          ...(source ? [sourceCookie(source, settings.basePath)] : []),
-          ...(opened ? [appCookie(opened, settings.basePath)] : []),
-        ];
         const sent = {
           ...headers,
           "Cache-Control": cache,
           ...(etag ? { ETag: etag } : {}),
-          ...(cookies.length ? { "Set-Cookie": cookies } : {}),
+          ...(source ? { "Set-Cookie": sourceCookie(source, settings.basePath) } : {}),
         };
         if (etag && stillFresh(request.headers["if-none-match"], etag)) {
           response.writeHead(304, sent);
           return response.end();
         }
         response.writeHead(200, { ...sent, "Content-Type": asset.type });
-        return response.end(inApp ? withoutWebPayments(asset.body.toString("utf8")) : asset.body);
+        return response.end(asset.body);
       }
       return missing();
     };

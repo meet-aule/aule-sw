@@ -25,13 +25,8 @@ import { Faces } from "./faces.js";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.js";
 import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.js";
 import { count, t, wordsIn } from "./i18n.js";
-import { limitKey } from "./steps.js";
-import { hideWebOnly } from "./in-app.js";
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, ConnectionState, createLocalVideoTrack } = LivekitClient;
-
-// Opened from the family app: what only the web offers is not shown (in-app.js).
-hideWebOnly();
 
 // LiveKit names each RPC call and text stream with crypto.randomUUID, and the
 // board its revisions; Safari has it only from 15.4. Where it is missing, a
@@ -109,7 +104,7 @@ const ERRORS = {
 
 /** The words for a session the server did not start; undefined for an error with none of its own. */
 function startError(body) {
-  if (body.error === "plan_limit") return PLAN_LIMITS.includes(body.reason) ? t(limitKey(body.reason)) : undefined;
+  if (body.error === "plan_limit") return PLAN_LIMITS.includes(body.reason) ? t(`plan.limit_${body.reason}`) : undefined;
   return Object.prototype.hasOwnProperty.call(ERRORS, body.error) ? t(ERRORS[body.error]) : undefined;
 }
 

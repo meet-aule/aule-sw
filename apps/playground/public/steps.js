@@ -3,9 +3,6 @@
 // the page, so the tests import it as it is. FIGMA.md maps it all to the file.
 
 import { SOURCE, countIn, localeOf, wordsIn } from "./i18n.js";
-// Whether the family app opened the page: it reads the address and a cookie, and
-// says null where there is no page, as in the tests, which pass it themselves.
-import { openedFromApp } from "./in-app.js";
 
 /** The Figma file the page follows (read-only; Code Connect is not on the team's plan). */
 export const FIGMA_FILE = "yOAIYJNl5nZ7NgWtESN0Fo";
@@ -191,7 +188,7 @@ const MIN_SESSION_MINUTES = 5;
  * before it starts), and a plan the team grants at no cost says so by its
  * tier's name.
  */
-export function planLine(plan, lang = SOURCE, now = Date.now(), app = openedFromApp()) {
+export function planLine(plan, lang = SOURCE, now = Date.now()) {
   if (!plan) return { text: "", open: true };
   if (plan.plan === "team") return { text: wordsIn(lang, "plan.team"), open: true };
   if (plan.plan === "free") return { text: wordsIn(lang, "plan.free"), open: true };
@@ -230,19 +227,8 @@ export function planLine(plan, lang = SOURCE, now = Date.now(), app = openedFrom
     sessions_per_week: plan.price ? plan.price.sessions_per_week ?? null : 3,
     minutes_per_month: null,
   };
-  // Inside the family app the web's price and its «Mi plan y mis pagos» are not offered (in-app.js).
-  if (app) return { text: wordsIn(lang, "plan.over_app"), open: false };
   const { price, includes } = tierWords(tier, lang);
   return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
-}
-
-// The limits whose words send the family to «Mi plan y mis pagos» to buy:
-// inside the family app they say only what happened (in-app.js).
-const BOUGHT_ON_THE_WEB = ["trial_used", "trial_over"];
-
-/** The key of the words for a session refused by the plan's `reason`, as the family app or the web says them. */
-export function limitKey(reason, app = openedFromApp()) {
-  return app && BOUGHT_ON_THE_WEB.includes(reason) ? `plan.limit_${reason}_app` : `plan.limit_${reason}`;
 }
 
 /** The price, allowance and renewal consent for the same monthly tier. */

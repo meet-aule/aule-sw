@@ -2,7 +2,6 @@
 // forwards only its signature and resource id, never an operator credential.
 import type { IncomingMessage } from "node:http";
 import { ownOrigin } from "./access.ts";
-import { appOf } from "./from-app.ts";
 import type { Settings } from "./config.ts";
 import { LIMITS, readBody, type Answer } from "./passthrough.ts";
 import { guardianToken } from "./signin.ts";
@@ -24,9 +23,6 @@ export async function paymentRequest(request: IncomingMessage, settings: Setting
     const origin = request.headers.origin;
     if (!origin || !ownOrigin(origin, settings.publicUrl, request.headers.host)) return reply(403, { error: "wrong_origin" });
   }
-  // A page the family app opened makes no web checkout: the stores do not let
-  // an app lead people to pay another way (from-app.ts).
-  if ((action === "subscribe" || action === "month") && appOf(request)) return reply(403, { error: "in_app" });
   if (!read && request.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") return reply(415, { error: "json_required" });
   let body: Record<string, unknown> | undefined;
   if (!read) {
