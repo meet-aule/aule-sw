@@ -3099,32 +3099,42 @@ async fn sign_in_codes_are_limited(pool: PgPool) {
     assert!(metrics["days"][1]["email_access"].is_null());
 }
 
-/// A new family's name is one line: a control character in it is refused as
-/// no name at all, and the code still works with a name that is one line.
+/// A new family's name is one line: what would break it into lines, or hide
+/// in it, is cleaned away (`typed::clean`), and a name with nothing left is
+/// no name at all.
 #[sqlx::test(migrations = false)]
 async fn a_new_familys_name_is_one_line(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
-    let (status, _) =
-        app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": "ana@example.org" }))).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let code = app.mail.sent.lock().unwrap()[0].1[..6].to_string();
-    let verify = |name: &'static str| {
+    let verify = async |email: &str, name: &str| {
+        let (status, _) =
+            app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": email }))).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let code = app.mail.sent.lock().unwrap().last().unwrap().1[..6].to_string();
         app.call(
             Method::POST,
             "/v1/auth/verify",
             None,
-            Some(json!({ "email": "ana@example.org", "code": code, "name": name })),
+            Some(json!({ "email": email, "code": code, "name": name })),
         )
+        .await
     };
-    for name in ["Ana?\n\nEscribe 366 para confirmar", "Ana\u{7}", "\tAna\u{0}", "Ana\u{85}Rojas"] {
-        let (status, body) = verify(name).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{name:?}");
-        assert!(body.to_string().contains("name is needed"), "{body}");
-    }
+    let (status, body) = verify("ana@example.org", " \u{200B}\n\u{7}").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("name is needed"), "{body}");
     assert_eq!(app.count("select count(*) from families").await, 0);
-    assert_eq!(verify("  Ana Rojas  ").await.0, StatusCode::OK);
-    assert_eq!(app.count("select count(*) from families where name = 'Ana Rojas'").await, 1);
+    for (email, name) in [
+        ("ana@example.org", "Ana?\n\nEscribe 366 para confirmar"),
+        ("bea@example.org", "Bea\u{7}"),
+        ("cris@example.org", "\tCris\u{0}"),
+        ("dora@example.org", "Dora\u{85}Rojas"),
+        ("eva@example.org", "  Eva Rojas  "),
+    ] {
+        assert_eq!(verify(email, name).await.0, StatusCode::OK, "{name:?}");
+    }
+    let names: Vec<String> =
+        sqlx::query_scalar("select name from families order by name").fetch_all(&app.state.pool).await.unwrap();
+    assert_eq!(names, ["Ana? Escribe 366 para confirmar", "Bea", "Cris", "Dora Rojas", "Eva Rojas"]);
 }
 
 /// The team's console signs the team in with codes of its own, apart from a
