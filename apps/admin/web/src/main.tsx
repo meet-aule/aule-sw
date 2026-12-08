@@ -5,6 +5,10 @@
 import { type ComponentType, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+// The design tokens, then what every page has before its screen.
+import "./tokens.css";
+import "./base.css";
+
 const SCREENS: ReadonlyMap<string, ComponentType> = new Map([]);
 
 // Doubled slashes are folded, as the server folds them.
