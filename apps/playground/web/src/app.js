@@ -4,6 +4,7 @@
 // empezó.», or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
 // a drawing or the camera takes while it shows (D30, D31).
 
+import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.js";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
@@ -1016,9 +1017,13 @@ $("transcript").addEventListener("scroll", () => {
 // follows, its newest words stay in sight.
 new ResizeObserver(() => followTranscript()).observe($("transcript"));
 
-$("chat-latest").addEventListener("click", () => {
+mountConversation($("type").closest(".talking"), () => {
   $("transcript").focus({ preventScroll: true });
   followTranscript(true);
+}, text => {
+  if (!room) return false;
+  void sendTyped(text, "you_typed");
+  return true;
 });
 
 function followTranscript(always = false) {
@@ -3346,14 +3351,6 @@ $("cam").addEventListener("click", async () => {
     cameraTrouble(error?.name);
   }
   if (turning === room) showCamera();
-});
-
-$("type").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const text = $("typed").value.trim();
-  if (!text || !room) return;
-  $("typed").value = "";
-  await sendTyped(text, "you_typed");
 });
 
 // SE13 ¿Terminamos por hoy?: «Terminar» asks first, «Seguir» goes back to the session.
