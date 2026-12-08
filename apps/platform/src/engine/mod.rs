@@ -17,7 +17,10 @@
 //! they are deleted with the session's turns (see `sessions::review_session`,
 //! `jobs::housekeeping` and `families::record_consent`).
 
+mod intent;
 mod visuals;
+
+pub use intent::Intents;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1124,6 +1127,19 @@ impl Engine {
     ///
     /// Typed text skips 1 and 5: the answer box holds an answer.
     pub fn said(&mut self, at_ms: u64, said: &str, explanation: Option<&str>, typed: bool) -> Turn {
+        self.said_reading(at_ms, said, explanation, typed, None)
+    }
+
+    /// The same, with what Jev read the student to want (`intent`), when it
+    /// read the turn: the engine's own list reads it otherwise (`wanted`).
+    pub fn said_reading(
+        &mut self,
+        at_ms: u64,
+        said: &str,
+        explanation: Option<&str>,
+        typed: bool,
+        read: Option<Intencion>,
+    ) -> Turn {
         let mut before = self.card().as_ref().map(card_key);
         let stage = self.motor.actividad();
         // A break the student asked for stopped an exercise they already had
@@ -1137,7 +1153,7 @@ impl Engine {
         // said belongs to the moment before: it is not read as an answer to
         // an exercise the student has not heard yet.
         let reply = if self.motor.actividad() == stage {
-            self.hear(at_ms, said, explanation, typed, &mut lines)
+            self.hear(at_ms, said, explanation, typed, read, &mut lines)
         } else if interrupted && self.holds_the_answer(said) {
             // Unless it is the right answer to the exercise the break stopped,
             // which they heard before it: nobody ticks the engine while nobody
@@ -1147,7 +1163,7 @@ impl Engine {
             // break, and graded it would be a wrong answer nobody gave.
             let resumed = self.card().as_ref().map(card_key);
             let mut answered = Vec::new();
-            let reply = self.hear(at_ms, said, explanation, typed, &mut answered);
+            let reply = self.hear(at_ms, said, explanation, typed, read, &mut answered);
             if self.card().as_ref().map(card_key) == resumed {
                 // Still on it (how it was worked out, or its form, is asked
                 // for): its statement comes first.
@@ -1161,6 +1177,29 @@ impl Engine {
         };
         self.present(before, &mut lines);
         self.turn(lines, reply)
+    }
+
+    /// The exercise the student answers, as their screen has it, when what
+    /// Jev reads `said` to want can change what the engine does: while it
+    /// waits for an answer, about a turn none of its own rules read
+    /// (`read_by_rules`, `leaving`). None for any other turn, which the
+    /// engine's own list reads (`wanted`).
+    pub fn line_for_jev(&self, said: &str) -> Option<String> {
+        let said = said.trim();
+        match self.motor.esperando() {
+            Esperando::Respuesta { enunciado, respuesta, opciones, forma, .. } => {
+                let key = Clave { respuesta: &respuesta, opciones: &opciones, forma };
+                let asked = !said.is_empty() && !read_by_rules(&key, said) && !self.leaving(said);
+                asked.then_some(enunciado)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the student asks to stop the screening, which its own button
+    /// does, whatever else they are read to want.
+    fn leaving(&self, said: &str) -> bool {
+        self.motor.vista().boton_salir_tamizaje && wants_out(said)
     }
 
     /// Whether what was said holds the right amount for the exercise that is
@@ -1211,10 +1250,20 @@ impl Engine {
         said: &str,
         explanation: Option<&str>,
         typed: bool,
+        read: Option<Intencion>,
         out: &mut Vec<Line>,
     ) -> Reply {
         let awaited = self.motor.esperando();
-        let intent = conversacion::clasificar(said);
+        let leaving = !typed && self.leaving(said);
+        let intent = match &awaited {
+            Esperando::Respuesta { respuesta, opciones, forma, .. } if !leaving => {
+                wanted(&Clave { respuesta, opciones, forma: *forma }, said, read)
+            }
+            // Jev is asked only while an answer is awaited, and not about
+            // leaving (`line_for_jev`): a reading of a moment the engine has
+            // left is not taken.
+            _ => conversacion::clasificar(said),
+        };
         let text = || Input::Text { text: said.to_string() };
         if !typed {
             // In a break "tengo sueño" chooses an activity; it is not a request for another break.
@@ -1222,7 +1271,7 @@ impl Engine {
                 self.push(at_ms, Input::Tired, out);
                 return Reply::Scripted;
             }
-            if self.motor.vista().boton_salir_tamizaje && wants_out(said) {
+            if leaving {
                 self.push(at_ms, Input::LeaveScreening, out);
                 return Reply::Scripted;
             }
@@ -1307,50 +1356,33 @@ impl Engine {
         let card = self.card().as_ref().map(card_key);
         let held =
             self.held.as_ref().filter(|held| Some(&held.card) == card.as_ref()).map(|h| h.said.clone());
-        // After an answer that is held, what comes next is how it was worked
-        // out, and that names numbers too. It is a new answer only when it
-        // is said like one: a few words, a correction, or "... porque ...".
-        let restated = typed || held.is_none() || {
-            let words: Vec<String> = said.split_whitespace().map(texto::normalizar).collect();
-            let corrects = ["no", "perdon", "mejor"].contains(&words.first().map_or("", String::as_str));
-            words.len() <= 4 || corrects || answer_part(said, readable) != said
-        };
-        let fresh = restated && readable(said);
-        // "¿Qué significa 3/4?" has a number in it and is still a question;
-        // asking for help while giving an answer is an answer.
-        let question = matches!(intent, Intencion::AclararPalabra | Intencion::RepetirEnunciado);
-        if !typed && asks(intent, said) && (question || !fresh) {
-            return self.chat(at_ms, said, intent, out);
-        }
-        let answer = match (&held, fresh) {
-            (_, true) if typed => said.to_string(),
-            (_, true) => answer_part(said, readable).to_string(),
-            (Some(held), false) if typed => held.clone(),
-            (Some(held), false) => answer_part(held, readable).to_string(),
-            (None, false) => {
-                if texto::es_no_se(said) {
-                    let no_hints = self.motor.contexto_chat().sin_ayuda;
-                    if no_hints && !typed && texto::normalizar(said).contains("no entiend") {
-                        // Not giving up: asking. The rules allow explaining a word, not helping.
-                        return self.chat(at_ms, said, intent, out);
-                    }
-                    let input =
-                        if no_hints { graded(None, false, false, Some(false), false) } else { Input::Help };
-                    self.push(at_ms, input, out);
-                    return Reply::Scripted;
+        let answer = match &held {
+            None => match first_answer(key, said, typed, intent) {
+                First::Asks => return self.chat(at_ms, said, intent, out),
+                First::Answer(part) => part.to_string(),
+                First::NoAnswer => return self.no_answer(at_ms, said, typed, intent, out),
+            },
+            Some(held) => {
+                // After an answer that is held, what comes next is how it was
+                // worked out, and that names numbers too. It is a new answer
+                // only when it is said like one: a few words, a correction, or
+                // "... porque ...".
+                let restated = typed || {
+                    let words: Vec<String> = said.split_whitespace().map(texto::normalizar).collect();
+                    let corrects =
+                        ["no", "perdon", "mejor"].contains(&words.first().map_or("", String::as_str));
+                    words.len() <= 4 || corrects || answer_part(said, readable) != said
+                };
+                let fresh = restated && readable(said);
+                if !typed && asks(intent, said) && (requests_the_exercise(intent) || !fresh) {
+                    return self.chat(at_ms, said, intent, out);
                 }
-                if typed {
-                    self.push(at_ms, graded(None, false, false, None, true), out);
-                    return Reply::Scripted;
+                match (fresh, typed) {
+                    (true, true) => said.to_string(),
+                    (true, false) => answer_part(said, readable).to_string(),
+                    (false, true) => held.clone(),
+                    (false, false) => answer_part(held, readable).to_string(),
                 }
-                // It sounds like an answer and cannot be read as one here (a
-                // number where one of the options is asked for, say): the
-                // tutor asks for it again in its own words. Left to the model
-                // it was answered as talk, and judged.
-                if intent == Intencion::RespuestaAlEjercicio {
-                    return self.say_again(at_ms, said, intent, out);
-                }
-                return self.chat(at_ms, said, intent, out);
             }
         };
         let reading = grade(key, &answer, typed);
@@ -1401,6 +1433,40 @@ impl Engine {
         );
         self.push(at_ms, input, out);
         Reply::Scripted
+    }
+
+    /// What is done with a first turn that holds no answer the engine can read
+    /// and asks for nothing (`First::NoAnswer`).
+    fn no_answer(
+        &mut self,
+        at_ms: u64,
+        said: &str,
+        typed: bool,
+        intent: Intencion,
+        out: &mut Vec<Line>,
+    ) -> Reply {
+        if texto::es_no_se(said) {
+            let no_hints = self.motor.contexto_chat().sin_ayuda;
+            if no_hints && !typed && texto::normalizar(said).contains("no entiend") {
+                // Not giving up: asking. The rules allow explaining a word, not helping.
+                return self.chat(at_ms, said, intent, out);
+            }
+            let input = if no_hints { graded(None, false, false, Some(false), false) } else { Input::Help };
+            self.push(at_ms, input, out);
+            return Reply::Scripted;
+        }
+        if typed {
+            self.push(at_ms, graded(None, false, false, None, true), out);
+            return Reply::Scripted;
+        }
+        // It sounds like an answer and cannot be read as one here (a
+        // number where one of the options is asked for, say): the
+        // tutor asks for it again in its own words. Left to the model
+        // it was answered as talk, and judged.
+        if intent == Intencion::RespuestaAlEjercicio {
+            return self.say_again(at_ms, said, intent, out);
+        }
+        self.chat(at_ms, said, intent, out)
     }
 
     /// Asks for the answer once more, in the tutor's own fixed words. What was
@@ -1539,9 +1605,6 @@ impl Engine {
     }
 }
 
-/// Whether the student is asking for something instead of answering. The
-/// engine's classifier reads "creo que es..." and "así que son tres octavos"
-/// as asking what a word means, so that one also has to look like a question.
 /// Whether a spoken answer, read as a number, is one the hearing writes for
 /// the expected one: «doce» where «dos» is right, and the other way round.
 fn heard_for(expected: &str, answer: &str) -> bool {
@@ -1594,6 +1657,68 @@ fn written(read: &str) -> Option<FraccionEscrita> {
     })
 }
 
+/// Whether the engine's own rules read a turn said while the answer to `key`
+/// is awaited, whatever the student is read to want with it: an answer it
+/// can read, not said as a question («Creo que es tres cuartos.», «Me sale un
+/// medio.»); «no sé» and the like, which is giving up where no hints are
+/// given; a problem with the sound or the picture. Jev's reading of such a
+/// turn could only take it away from those rules.
+fn read_by_rules(key: &Clave, said: &str) -> bool {
+    (reads_as_answer(key, said) && !is_question(said))
+        || texto::es_no_se(said)
+        || texto::problema_de_audio_o_imagen(said)
+}
+
+/// What a turn said while the answer to `key` is awaited is taken to want:
+/// what Jev read (`read`) when it read the turn, else what the engine's own
+/// list reads (`conversacion::clasificar`). A turn the engine's rules read
+/// (`read_by_rules`) is read by the list whatever Jev made of it, as every
+/// turn was before Jev read any: no reading takes an answer away.
+/// `Engine::hear` and the test of the bank's answers (`bank_answers`) take a
+/// turn's intent this way.
+fn wanted(key: &Clave, said: &str, read: Option<Intencion>) -> Intencion {
+    match read {
+        Some(read) if !read_by_rules(key, said) => read,
+        _ => conversacion::clasificar(said),
+    }
+}
+
+/// What a first answer to the exercise awaited is, when no answer of the
+/// student's is held for it: `Engine::answer` takes it this way, and so does
+/// the test of the bank's answers (`bank_answers`).
+#[derive(Debug, PartialEq, Eq)]
+enum First<'a> {
+    /// The student asks for something instead of answering.
+    Asks,
+    /// No answer the engine can read, and no request.
+    NoAnswer,
+    /// An answer: the part of what was said that is graded.
+    Answer(&'a str),
+}
+
+/// A first answer to `key`, of a student who wants `intent` (`wanted`).
+/// «¿Qué significa 3/4?» has a number in it and still asks; asking for help
+/// while giving an answer is an answer.
+fn first_answer<'a>(key: &Clave, said: &'a str, typed: bool, intent: Intencion) -> First<'a> {
+    let readable = |text: &str| reads_as_answer(key, text);
+    let fresh = readable(said);
+    if !typed && asks(intent, said) && (requests_the_exercise(intent) || !fresh) {
+        return First::Asks;
+    }
+    if !fresh {
+        return First::NoAnswer;
+    }
+    First::Answer(if typed { said } else { answer_part(said, readable) })
+}
+
+/// A request about the exercise itself: what a word of it means, or to hear it again.
+fn requests_the_exercise(intent: Intencion) -> bool {
+    matches!(intent, Intencion::AclararPalabra | Intencion::RepetirEnunciado)
+}
+
+/// Whether the student is asking for something instead of answering. The
+/// engine's classifier reads "creo que es..." and "así que son tres octavos"
+/// as asking what a word means, so that one also has to look like a question.
 fn asks(intent: Intencion, said: &str) -> bool {
     match intent {
         Intencion::RepetirEnunciado | Intencion::PedirAyuda | Intencion::PedirRespuesta => true,
@@ -2022,6 +2147,22 @@ pub struct SaidInput {
     explanation: Option<String>,
 }
 
+/// The exercise a spoken turn answers, when Jev is on and its reading of the
+/// turn can change what the engine does (`Engine::line_for_jev`).
+async fn line_for_jev(
+    state: &AppState,
+    session: &Session,
+    said: &str,
+    silence: bool,
+) -> ApiResult<Option<String>> {
+    if silence || !state.intents.on() {
+        return Ok(None);
+    }
+    let live = live(state, session).await?;
+    let live = live.lock().await;
+    Ok(if live.engine.started() { live.engine.line_for_jev(said) } else { None })
+}
+
 /// The agent reports what the student said and gets what the tutor does next.
 pub async fn said(
     Agent(session): Agent,
@@ -2040,6 +2181,13 @@ pub async fn said(
     if let Some(explanation) = body.explanation.as_deref().filter(|text| !text.trim().is_empty()) {
         checked(explanation, "explanation")?;
     }
+    // What the student wants, read by Jev where it can change what the engine
+    // does (`Engine::line_for_jev`), before the engine is taken: nothing
+    // waits on it but this turn, for `intent::TIMEOUT` at most.
+    let read = match line_for_jev(&state, &session, &body.said, silence).await? {
+        Some(line) => state.intents.read(body.said.trim(), &line).await,
+        None => None,
+    };
     let turn = with_engine(&state, &session, |engine, at_ms| {
         if silence {
             return Ok((engine.pass(at_ms), None));
@@ -2050,7 +2198,7 @@ pub async fn said(
         if !engine.started() {
             return Ok((engine.open(at_ms, 0), None));
         }
-        Ok((engine.said(at_ms, &body.said, body.explanation.as_deref(), false), None))
+        Ok((engine.said_reading(at_ms, &body.said, body.explanation.as_deref(), false, read), None))
     })
     .await?;
     if !silence {

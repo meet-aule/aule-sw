@@ -38,8 +38,13 @@ pub struct Config {
     pub embeddings: Option<Embeddings>,
     /// The physical-safety gate's key (`TYPESAFE_API_KEY`): with it, a
     /// child's name is read before it is kept, by Jev and, when the
-    /// supervisor's key is set too, by the platform's model (`names`).
-    pub names_key: Option<String>,
+    /// supervisor's key is set too, by the platform's model (`names`); and Jev
+    /// reads what a student wants from the session engine (`jev_intent`).
+    pub jev_key: Option<String>,
+    /// Whether Jev reads what a student wants from the session engine, where
+    /// the engine's list of words read it before (`engine::intent`,
+    /// `AULE_JEV_INTENT`): on unless it is 0, and only with `jev_key`.
+    pub jev_intent: bool,
     pub mail: Option<Mail>,
     pub events_webhook: Option<EventsWebhook>,
     /// Path of the Firebase service account key, for push notifications.
@@ -289,6 +294,14 @@ impl Config {
             _ => {
                 problems.push("AULE_FREE_ACCESS must be 1, 0 or left out".into());
                 false
+            }
+        };
+        let jev_intent = match get("AULE_JEV_INTENT") {
+            None | Some("1") => true,
+            Some("0") => false,
+            _ => {
+                problems.push("AULE_JEV_INTENT must be 1, 0 or left out".into());
+                true
             }
         };
         let closed_beta = match get("AULE_CLOSED_BETA") {
@@ -623,7 +636,8 @@ impl Config {
                 .map(PathBuf::from),
             supervisor,
             embeddings,
-            names_key: get("TYPESAFE_API_KEY").map(str::to_string),
+            jev_key: get("TYPESAFE_API_KEY").map(str::to_string),
+            jev_intent,
             mail,
             events_webhook,
             fcm_service_account: get("AULE_FCM_SERVICE_ACCOUNT").map(str::to_string),
@@ -695,6 +709,15 @@ mod tests {
         env.insert("AULE_FREE_ACCESS".into(), "0".into());
         assert!(!Config::from_map(&env).unwrap().free_access);
         assert!(!config.closed_beta);
+        // Jev reads what a student wants unless told not to; a key is still needed.
+        assert!(config.jev_intent);
+        env.insert("AULE_JEV_INTENT".into(), "0".into());
+        assert!(!Config::from_map(&env).unwrap().jev_intent);
+        env.insert("AULE_JEV_INTENT".into(), "1".into());
+        assert!(Config::from_map(&env).unwrap().jev_intent);
+        env.insert("AULE_JEV_INTENT".into(), "off".into());
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_JEV_INTENT"));
+        env.remove("AULE_JEV_INTENT");
         env.insert("AULE_CLOSED_BETA".into(), "1".into());
         assert!(Config::from_map(&env).unwrap().closed_beta);
         env.insert("AULE_CLOSED_BETA".into(), "true".into());

@@ -18,6 +18,7 @@ pub mod families;
 pub mod google;
 pub mod hearing;
 pub mod http;
+pub mod jev;
 pub mod jobs;
 pub mod learning;
 pub mod livekit;
