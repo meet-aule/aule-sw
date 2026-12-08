@@ -364,23 +364,34 @@ fn known_way<'a>(
 /// the guardian's consent, for later examples (AUL-14). It also asks how their
 /// teacher shows what they are learning (AUL-19): later sessions teach it the
 /// way their class does. How the class works, never which school it is.
+///
+/// It follows the child. In a first session tried by the team, the tutor
+/// asked about maths right after the child told of a favourite game, and the
+/// child said they were being asked instead of listened to; later, after a
+/// while on the clock the child said their class was learning, it checked
+/// their level with the plan's shapes and lengths, and the child asked why
+/// they had left the clock.
 pub const SESSION_ZERO: &str = "This is the student's first session, session zero. Nobody chose an \
 activity: you lead it, and you offer no activities to choose from. First get to know them, for about three \
-minutes and one question at a time: what they like to do, and their school: what they are learning in class \
-now, how their teacher shows it (the drawings, the materials, the words the class uses) and what they find \
-hard (their grade only when it is not given above; never their school's name or \
-where they live). Show interest in each answer before the next question. Then see their level with the \
-plan's skills: plain questions without hints, a little harder after a right answer and easier after a wrong \
-one, each set in something they told you they like where the skill is about any objects, never in place of \
-the skill's own objects.";
+minutes and one question at a time: what they like to do, asking one or two questions about what they tell \
+you before anything else; then their school: what they are learning in class now, how their teacher shows it \
+(the drawings, the materials, the words the class uses) and what they find hard (their grade only when it is \
+not given above; never their school's name or where they live). Come to school through what they said, \
+never with a sudden question about a subject, and without offering the plan's topics as answers. Then see \
+their level first in what they are learning in class, that topic and the steps just before and after it, for \
+as long as they want; the plan's skills are for when they name none, finish it or ask for something else. \
+Use plain questions without hints, a little harder after a right answer and easier after a wrong one, each \
+set in something they told you they like where the skill is about any objects, never in place of the \
+skill's own objects.";
 
 /// What the planner of a session zero is told on top of the rest: the tutor
 /// spends its first minutes getting to know the student, so the plan is a
 /// short check of their level. Said only then, so every other plan's
 /// question, and its key, stays as it was.
 const FIRST_SESSION_PLAN: &str = "This is the student's first session: the tutor first asks what they like \
-and how school goes, then checks their level, so choose one or two skills at their grade, easiest first, \
-and make each start_with a plain question with no hints. ";
+and how school goes, then checks their level first in what they say they are learning in class. Your \
+skills are for when they name nothing or finish it: choose one or two at their grade, easiest first, make \
+each start_with a plain question with no hints, and say in the goal that their class topic comes first. ";
 
 /// What every plan's examples are made of, and what it asks to be looked at. In
 /// a pilot session on 7 Dec 2026 the plan set a topic no candidate skill covered
@@ -1187,6 +1198,40 @@ language. Keep schema keys, enums and skill IDs unchanged."
         let memories = review_schema()["properties"]["memories"]["description"].to_string();
         assert!(memories.contains("they like as `preference`"), "{memories}");
         assert!(memories.contains("their school's name"), "{memories}");
+    }
+
+    // Regression: #PR_Z, in a first session tried by the team the tutor asked
+    // about maths right after the child told of a favourite game, and later
+    // checked their level with the plan's shapes and lengths, away from the
+    // clock their class was learning.
+    #[test]
+    fn a_first_session_follows_the_child_from_what_they_like_to_what_their_class_is_learning() {
+        // The tutor answers what the student tells and comes to school through it.
+        for rule in [
+            "asking one or two questions about what they tell you before anything else",
+            "never with a sudden question about a subject",
+            "without offering the plan's topics as answers",
+            // Their level is seen first where their class is; the plan's skills wait.
+            "see their level first in what they are learning in class",
+            "the plan's skills are for when they name none, finish it or ask for something else",
+        ] {
+            assert!(SESSION_ZERO.contains(rule), "{rule}");
+        }
+        // The planner is told so too, and only for a first session.
+        let child = ChildContext { language: "es".into(), ..Default::default() };
+        let base = PlanInputs {
+            child: &child,
+            candidates: &[],
+            memories: &[],
+            last_next_step: None,
+            objective: None,
+            minutes: 30,
+            first_session: false,
+        };
+        let first = PlanInputs { first_session: true, ..base };
+        let class_first = "checks their level first in what they say they are learning in class";
+        assert!(first.system().contains(class_first), "{}", first.system());
+        assert!(!base.system().contains(class_first), "{}", base.system());
     }
 
     // Regression: #505, in a pilot session on 7 Dec 2026 the plan set a topic no
