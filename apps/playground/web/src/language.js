@@ -9,7 +9,7 @@
 // changes (onLanguage).
 
 import { LANGUAGES, language, languageFor, languageNamed, onLanguage, setLanguage, t } from "./i18n.js";
-import { drawnByReact } from "./react-roots.ts";
+import { drawnByPreact } from "./preact-roots.ts";
 
 // The language a person chose, kept in this browser so the next visit shows
 // it. It is a preference the page needs to do what was asked of it, like
@@ -39,18 +39,18 @@ function keep(code) {
 // landing does), until the person picks another.
 let linked = languageNamed(new URLSearchParams(location.search).get("lang"));
 
-/** Writes the markup's words in the interface's language, and says which it is to the browser. React says its own. */
+/** Writes the markup's words in the interface's language, and says which it is to the browser. Preact says its own. */
 function write() {
   document.documentElement.lang = language();
-  for (const element of document.querySelectorAll("[data-i18n]")) if (!drawnByReact(element)) element.textContent = t(element.dataset.i18n);
+  for (const element of document.querySelectorAll("[data-i18n]")) if (!drawnByPreact(element)) element.textContent = t(element.dataset.i18n);
   for (const element of document.querySelectorAll("[data-i18n-attr]")) {
-    if (drawnByReact(element)) continue;
+    if (drawnByPreact(element)) continue;
     for (const named of element.dataset.i18nAttr.split(" ")) {
       const [attribute, key] = named.split(":");
       element.setAttribute(attribute, t(key));
     }
   }
-  for (const picker of document.querySelectorAll("[data-language] details")) if (!drawnByReact(picker)) namePicker(picker);
+  for (const picker of document.querySelectorAll("[data-language] details")) if (!drawnByPreact(picker)) namePicker(picker);
 }
 
 // --- The picker --------------------------------------------------------------------
@@ -122,12 +122,12 @@ export function pick(code) {
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   for (const picker of document.querySelectorAll("[data-language] details")) {
-    if (!drawnByReact(picker)) close(picker, picker.contains(document.activeElement));
+    if (!drawnByPreact(picker)) close(picker, picker.contains(document.activeElement));
   }
 });
 document.addEventListener("pointerdown", (event) => {
   for (const picker of document.querySelectorAll("[data-language] details")) {
-    if (!drawnByReact(picker) && !picker.contains(event.target)) close(picker);
+    if (!drawnByPreact(picker) && !picker.contains(event.target)) close(picker);
   }
 });
 
@@ -140,7 +140,7 @@ document.addEventListener("click", (event) => {
 });
 
 setLanguage(languageFor({ asked: linked, kept: kept(), preferred: navigator.languages ?? [] }));
-for (const place of document.querySelectorAll("[data-language]")) if (!drawnByReact(place)) drawPicker(place);
+for (const place of document.querySelectorAll("[data-language]")) if (!drawnByPreact(place)) drawPicker(place);
 // Before any other module's: the markup is in the new language when each says its own words again.
 onLanguage(write);
 write();

@@ -118,3 +118,32 @@ test("after «Enviarme un código», the code step says the code comes every tim
   );
   expect(seen.errors).toEqual([]);
 });
+
+test("a formatted code is verified immediately and the new guardian can finish sign-in", async ({ page }) => {
+  await openEntry(page);
+  const email = "guardian@example.test";
+  await page.route("**/api/signin/email/start", (route) => route.fulfill({ json: {} }));
+  const attempts: unknown[] = [];
+  await page.route("**/api/signin/email/verify", (route) => {
+    const body = route.request().postDataJSON();
+    attempts.push(body);
+    return body.name
+      ? route.fulfill({ json: { signed_in: true, students: [] } })
+      : route.fulfill({ status: 409, json: { error: "name_needed" } });
+  });
+
+  await page.locator("#email-address").fill(email);
+  await page.locator("#email-address").press("Enter");
+  await page.locator("#email-code").fill("123-456");
+  const name = page.locator("#email-name");
+  await expect(name).toBeFocused();
+  await expect(page.locator("#email-code")).toHaveValue("123456");
+  await name.fill("Alex");
+  await name.press("Enter");
+  await expect(page.locator('section[data-screen="p04"]')).toBeVisible();
+  expect(attempts).toEqual([
+    { email, code: "123456", language: "es" },
+    { email, code: "123456", language: "es", name: "Alex" },
+  ]);
+  await expect(name).toHaveValue("");
+});

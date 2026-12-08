@@ -1,7 +1,8 @@
 // Figma: S10 Crea tu cuenta · Móvil 160:1636 / Escritorio 160:1455, with S11 Tu correo 160:1624 / 160:1755, and the
 // Login's L01 Entra a tu cuenta 160:1674 / 160:1920 and L02 Tu correo 454:520 / 454:553: one entry for both (D42).
 // The layout is web-only (D45): the title over one card of ways in, beside Aule's face.
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentChild } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { useAccount } from "../../account.ts";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
@@ -15,7 +16,7 @@ import { entryHelp } from "./help.ts";
 import { greeting } from "./lines.ts";
 
 // The rows of GitHub, Apple and Facebook, with their marks.
-const ROWS: { provider: CodeProvider; mark: ReactNode }[] = [
+const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
   {
     provider: "github",
     mark: (
@@ -82,7 +83,7 @@ export function Entry() {
     };
   }, []);
 
-  function send(event: FormEvent) {
+  function send(event: SubmitEvent) {
     event.preventDefault();
     void signIn.startEmail();
   }
@@ -160,7 +161,7 @@ export function Entry() {
                   aria-describedby="email-error"
                   aria-invalid={emailInvalid(state)}
                   value={state.typed}
-                  onChange={(event) => signIn.typeEmail(event.currentTarget.value)}
+                  onInput={(event) => signIn.typeEmail(event.currentTarget.value)}
                 />
                 <div
                   className="entry-help-control"
@@ -182,7 +183,7 @@ export function Entry() {
                     onClick={help.tap}
                   >
                     <span className="sr-only" data-i18n="entry.help_label">{t("entry.help_label")}</span>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                       <circle cx="12" cy="12" r="9"></circle>
                       <path d="M12 11v6"></path>
                       <circle cx="12" cy="7.5" r=".75" fill="currentColor" stroke="none"></circle>

@@ -1,5 +1,5 @@
 // Figma: L04 Revisa tu correo · Móvil 160:1688 / Escritorio 160:1948
-import { useState } from "react";
+import { useState } from "preact/hooks";
 
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useOnShow, useT } from "../../hooks.ts";

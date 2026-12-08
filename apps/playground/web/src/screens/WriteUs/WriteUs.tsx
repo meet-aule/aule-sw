@@ -1,6 +1,6 @@
 // Figma: web-only, after P15 Escríbenos (archived, and deleted on 1 Dec 2026; in the file's version history; no Vigente
 // counterpart); built from Pregunta/Base 161:2101, Botón/Principal 160:1392
-import { useState } from "react";
+import { useState } from "preact/hooks";
 
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useOnShow, useT } from "../../hooks.ts";

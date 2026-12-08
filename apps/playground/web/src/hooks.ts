@@ -1,11 +1,10 @@
-// What a screen drawn by React reads from the page's own stores: the interface's
-// language (i18n.js) and what the router says (screens.js). Each is read as React
-// reads a store, so a screen draws again when it changes; while the page
-// hydrates, each says what the markup was written with (prerender.tsx).
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+// The markup and its first browser render use the same language. Once mounted,
+// each screen follows the language and router shared with the rest of the page.
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { SOURCE, language, onLanguage, t, wordsIn } from "./i18n.js";
 import { onShow } from "./screens.js";
+import { useSnapshot } from "./store.ts";
 
 /** The words for a key in the interface's language, with each {place} filled. */
 export type Say = (key: string, values?: Record<string, unknown>) => string;
@@ -26,7 +25,7 @@ export function writtenIn<T>(language: string, draw: () => T): T {
 
 /** The interface's language; the markup's while the page hydrates. */
 export function useLanguage(): string {
-  return useSyncExternalStore(onLanguage, language, () => drawnIn);
+  return useSnapshot(onLanguage, language, drawnIn);
 }
 
 /** `t` in the interface's language: a screen that says its words with it says them again when the language changes. */
@@ -35,11 +34,11 @@ export function useT(): Say {
   return (key, values) => wordsIn(said, key, values);
 }
 
-const never = () => () => {};
-
 /** False while the page hydrates, and true once it is the browser's: what only a browser draws waits for it. */
 export function useHydrated(): boolean {
-  return useSyncExternalStore(never, () => true, () => false);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => setReady(true), []);
+  return ready;
 }
 
 /**
@@ -55,7 +54,7 @@ export function useOnShow(id: string, handler: () => void): void {
 /**
  * Runs `handler(t)` each time a person picks another language, after the page's scripts have written the
  * markup's words in it (language.js), with `t` in the new one. Not as the page starts: the language it settled
- * on before React drew was already the page's.
+ * on before Preact drew was already the page's.
  */
 export function useLanguageChange(handler: (said: Say) => void): void {
   const latest = useRef(handler);

@@ -2,7 +2,7 @@
 // the home's account links. Closed, it says the language showing; open, each
 // language by its own name, whatever the interface's. Drawn once the page is
 // the browser's, as it was drawn by script before: the markup has its place, hidden.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 import { useHydrated, useLanguage, useT } from "../../hooks.ts";
 import { LANGUAGES } from "../../i18n.js";

@@ -17,7 +17,7 @@ const read = (name) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const guides = { es: await read("guia.html"), en: await read("guide.html") };
-// The page's own scripts as written, in web/src/, its TypeScript and React among them: the build bundles them into public/.
+// The page's own scripts as written, in web/src/, its TypeScript and Preact among them: the build bundles them into public/.
 const src = new URL("../web/src/", import.meta.url);
 const ownScripts = (await readdir(src, { recursive: true }))
   .filter((name) => /\.(js|ts|tsx)$/.test(name) && !name.endsWith(".d.ts"))
@@ -135,9 +135,9 @@ test("the page's own modules import each other without a cycle, and only i18n.js
     if (name !== "i18n.js") assert.ok(!deps.some((dep) => dep.startsWith("words/")), `${name} asks i18n.js for its words`);
   }
   // Which language shows is settled by the page's first script, before any other loads: it leans on the words
-  // alone, and on the list of the screens React draws, whose words it leaves to React.
-  assert.deepEqual(graph["language.js"], ["i18n.js", "react-roots.ts"]);
-  assert.deepEqual(graph["react-roots.ts"], []);
+  // alone, and on the list of the screens Preact draws, whose words it leaves to Preact.
+  assert.deepEqual(graph["language.js"], ["i18n.js", "preact-roots.ts"]);
+  assert.deepEqual(graph["preact-roots.ts"], []);
   // And none, followed through, comes back to itself.
   const visiting = new Set();
   const done = new Set();

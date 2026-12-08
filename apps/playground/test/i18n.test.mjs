@@ -292,7 +292,7 @@ test("the scripts say their words by key: each key they name is one of the words
   const names = [
     "app.js", "students.js", "screens.js", "onboarding.js", "home.js", "reviews.js", "summaries.js", "first-steps.js",
     "session-messages.js", "choices.js", "language.js", "steps.js",
-    // The sign-in, in React (its screens, its steps, and its wiring on the page).
+    // The sign-in, in Preact (its screens, its steps, and its wiring on the page).
     "signin.ts", "signin-page.ts", "screens/Entry/Entry.tsx", "screens/Entry/google.ts", "screens/Code/Code.tsx",
     "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx", "components/LanguagePicker/LanguagePicker.tsx",
     "components/ScreenHead/ScreenHead.tsx", "components/TypedNote/TypedNote.tsx",
@@ -383,8 +383,8 @@ function load({ address = "https://aule.example/session/", kept = null, preferre
     },
   };
   setLanguage("es");
-  // As a script: its imports given above (the screens React draws are none here), and its one export a plain function.
-  runInNewContext(picker.replace(/^import .*;\n/gm, "").replace(/^export /gm, ""), { ...context, drawnByReact: () => false });
+  // As a script: its imports given above (the screens Preact draws are none here), and its one export a plain function.
+  runInNewContext(picker.replace(/^import .*;\n/gm, "").replace(/^export /gm, ""), { ...context, drawnByPreact: () => false });
   page.pick = (code, place = 0) => places[place].children[0].all("button").find((button) => button.dataset.code === code).listeners.click();
   page.click = (target) => listeners.click.forEach((listener) => listener({ target }));
   return page;

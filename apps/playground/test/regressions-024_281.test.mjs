@@ -171,7 +171,7 @@ test("held turns show the talk button alone, marked for its place under the boar
 // Regression: #154, the sign-in waited for the call library before it showed
 test("signing in is fetched at once and runs before the call library, which waits for the page", async () => {
   // Signing in is in the page's family chunk (vite.config.ts), which its entry, main.js, imports: preloaded, and
-  // run first. The sign-in's screens are among those React draws as the entry runs (hydrate.tsx, roots.tsx).
+  // run first. The sign-in's screens are among those Preact draws as the entry runs (hydrate.tsx, roots.tsx).
   const tags = (name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map(([tag]) => tag);
   assert.ok(tags("link").some((tag) => /rel="modulepreload"/.test(tag) && /href="family\.js"/.test(tag)));
   assert.match(await pageScript("main.tsx"), /^import "\.\/hydrate\.tsx";$/m);

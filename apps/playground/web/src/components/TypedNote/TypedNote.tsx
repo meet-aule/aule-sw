@@ -2,7 +2,8 @@
 // will be kept of it, or what a name cannot have; after a paste that brought
 // invisible characters, that they will not be kept. It is the field's
 // description (aria-describedby), not a live region of its own.
-import { type ClipboardEvent, type FormEvent, useRef, useState } from "react";
+import type { TargetedClipboardEvent, TargetedFocusEvent, TargetedInputEvent } from "preact";
+import { useRef, useState } from "preact/hooks";
 
 import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible } from "../../typed.js";
 
@@ -21,14 +22,14 @@ export function useTypedNote({ asName = false, max = NICKNAME_MAX }: { asName?: 
     note,
     max,
     asName,
-    onPaste: (event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    onPaste: (event: TargetedClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       pasted.current = bringsInvisible(event.clipboardData?.getData("text") ?? "") as boolean;
     },
-    onInput: (event: FormEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if ((event.nativeEvent as InputEvent).inputType !== "insertFromPaste") pasted.current = false;
+    onInput: (event: TargetedInputEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (event.inputType !== "insertFromPaste") pasted.current = false;
       show(event.currentTarget.value);
     },
-    onBlur: (event: FormEvent<HTMLInputElement | HTMLTextAreaElement>) => void show(event.currentTarget.value, true),
+    onBlur: (event: TargetedFocusEvent<HTMLInputElement | HTMLTextAreaElement>) => void show(event.currentTarget.value, true),
     /** The note as the field starts again. */
     reset: () => {
       pasted.current = false;

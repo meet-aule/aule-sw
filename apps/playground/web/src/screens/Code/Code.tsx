@@ -1,6 +1,6 @@
 // Figma: S12 Escribe el código · Móvil 160:1604 / Escritorio 160:1768, and the Login's L03 454:531 / 454:565.
 // Laid out as the entry is (D45).
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "preact/hooks";
 
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { useT } from "../../hooks.ts";
@@ -24,7 +24,7 @@ export function Code() {
   // The line under the title, for the address the code went to (signin.ts codeHelp).
   const help = codeHelp(state, (key, values) => t(`entry.${key}`, values));
 
-  function submit(event: FormEvent) {
+  function submit(event: SubmitEvent) {
     event.preventDefault();
     void signIn.verify();
   }
@@ -51,11 +51,11 @@ export function Code() {
               className="digits-input"
               inputMode="numeric"
               autoComplete="one-time-code"
-              enterKeyHint="go"
-              spellCheck={false}
+              enterkeyhint="go"
+              spellcheck={false}
               value={state.code}
               disabled={state.verifying}
-              onChange={(event) => signIn.typeCode(event.currentTarget.value)}
+              onInput={(event) => signIn.typeCode(event.currentTarget.value)}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
             />
@@ -82,7 +82,7 @@ export function Code() {
               aria-describedby="code-help email-name-error email-name-typed"
               aria-invalid={nameInvalid(state)}
               value={state.name}
-              onChange={(event) => {
+              onInput={(event) => {
                 signIn.typeName(event.currentTarget.value);
                 typed.onInput(event);
               }}

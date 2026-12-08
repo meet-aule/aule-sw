@@ -1,6 +1,6 @@
-// What screens.js offers the screens React draws, typed: the router and the
+// What screens.js offers the screens Preact draws, typed: the router and the
 // account it keeps. screens.js is the session's as well, and stays a script of
-// its own until the session moves to React.
+// its own until the session moves to Preact.
 export type Direction = "forward" | "back" | "none";
 export type Tone = "error" | "info";
 

@@ -1,8 +1,7 @@
 // The family's account as api/account says it (src/server.ts whoIsHere):
 // never the token, only what the page shows. screens.js keeps it.
-import { useSyncExternalStore } from "react";
-
 import { getAccount, onAccount } from "./screens.js";
+import { useSnapshot } from "./store.ts";
 
 export type Student = { id: string; name: string; language?: string; [field: string]: unknown };
 
@@ -23,5 +22,5 @@ export const account = () => getAccount() as Account;
 
 /** The account, drawn again when it changes; signed out while the page hydrates. */
 export function useAccount(): Account {
-  return useSyncExternalStore(onAccount, account, () => SIGNED_OUT);
+  return useSnapshot(onAccount, account, SIGNED_OUT);
 }

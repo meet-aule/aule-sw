@@ -229,7 +229,7 @@ test("the code screen says which address the code went to, as text, in the page'
   assert.equal(wordsIn("en", "entry.code_help_to", { email: "ana@example.test" }), "We sent it to ana@example.test and it should arrive within a minute. You can paste it.");
   // A "$" or a brace in an address is written as it is, not read as a place to fill.
   assert.ok(wordsIn("en", "entry.code_help_to", { email: "a$&{email}@example.test" }).includes("a$&{email}@example.test"));
-  // Source check kept: what a person typed is never written as markup anywhere in the sign-in; React
+  // Source check kept: what a person typed is never written as markup anywhere in the sign-in; Preact
   // writes what a screen says as text, and a stand-in cannot prove the absence of a markup write on
   // paths no test drives.
   for (const [name, text] of Object.entries(signIns)) {
@@ -504,7 +504,7 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
   assert.equal(names.filter((name) => name === "alt=Aule").length, 4);
   assert.equal(names.filter((name) => name !== "alt=Aule").length, fields.length, "no placeholder or label without its key");
 
-  // The four screens as React draws them with the page in English (the build's prerender, web/src/prerender.tsx).
+  // The four screens as Preact draws them with the page in English (the build's prerender, web/src/prerender.tsx).
   const { screens: drawIn } = await import("../.prerender/prerender.js");
   const drawnIn = drawIn("en");
   const english = ["p01", "p03", "p14", "p15"].map((id) => drawnIn[id]).join("\n");

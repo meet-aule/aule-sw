@@ -1,4 +1,4 @@
-// The page's frontend: React and TypeScript in web/, built by Vite into public/,
+// The page's frontend: Preact and TypeScript in web/, built by Vite into public/,
 // the folder src/server.ts serves. The server fingerprints each file itself and
 // serves the ones it lists (src/assets.ts, src/server.ts), so the names are fixed
 // here, one chunk for each part of the page:
@@ -7,8 +7,6 @@
 //   once LiveKit's client has run (web/src/main.tsx);
 // - family.js, the screens a family sees, and what the session's code shares with them;
 // - app.js, the session's code, which the entry loads;
-// - react.js, React itself, and rolldown-runtime.js, the helper the bundler gives
-//   it to load React's CommonJS modules;
 // - language.js and teaching-resources.js, which the docs and the activity library
 //   (docs.js, resources.js) share with the page.
 //
@@ -18,12 +16,11 @@
 // The files served as they are (fonts, images, the family guides) are in
 // web/public/, which the build copies into public/ beside what it writes. It
 // writes the pages last (web/pages.ts): each of web/ as it is written, with the
-// screens React draws rendered into it by a second build for Node, the
+// screens Preact draws rendered into it by a second build for Node, the
 // prerender (web/src/prerender.tsx), which the browser then hydrates.
 
 import { fileURLToPath } from "node:url";
 
-import react from "@vitejs/plugin-react";
 import { type Plugin, type UserConfig, build, defineConfig } from "vite";
 
 import { writePages } from "./web/pages.ts";
@@ -67,8 +64,7 @@ const page: UserConfig["build"] = {
       comments: { legal: true, annotation: false, jsdoc: false },
       codeSplitting: {
         groups: [
-          { name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 3 },
-          { name: "language", test: source("(i18n\\.js|language\\.js|react-roots\\.ts|words[\\\\/].*)$"), priority: 2 },
+          { name: "language", test: source("(i18n\\.js|language\\.js|preact-roots\\.ts|words[\\\\/].*)$"), priority: 2 },
           { name: "teaching-resources", test: source("teaching-resources\\.js$"), priority: 2 },
           // What the entry loads before the session: every module it reaches without waiting.
           { name: "family", test: (id) => source(".*\\.(js|ts|tsx)$").test(id) && !ENTRIES.test(id), tags: ["$initial"], priority: 1 },
@@ -78,7 +74,7 @@ const page: UserConfig["build"] = {
   },
 };
 
-// The screens React draws, for Node: beside public/, never in it.
+// The screens Preact draws, for Node: beside public/, never in it.
 const prerender: UserConfig["build"] = {
   outDir: at(".prerender"),
   emptyOutDir: true,
@@ -123,6 +119,6 @@ const pages: Plugin = {
 export default defineConfig(({ isSsrBuild }) => ({
   root: at("web"),
   base: "./",
-  plugins: [react(), standIns, pages],
+  plugins: [standIns, pages],
   build: isSsrBuild ? prerender : page,
 }));
