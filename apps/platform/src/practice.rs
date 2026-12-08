@@ -334,9 +334,10 @@ pub async fn answer(
             session_exercise_id: Some(row.id),
             checked_item: Some(learning::CheckedItem::new(
                 format!("{}\0{}", row.form, row.expression).as_bytes(),
+                // v2: a sign the reader would pass over (3², √9, .5, x!) is no longer read.
                 match exercise {
-                    Posed::Arithmetic(_) => "arithmetic-v1",
-                    Posed::Algebra(_) => "algebra-v1",
+                    Posed::Arithmetic(_) => "arithmetic-v2",
+                    Posed::Algebra(_) => "algebra-v2",
                 },
                 outcome.hints,
             )),
