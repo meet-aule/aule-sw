@@ -674,6 +674,33 @@ pub fn verify_homework(expression: &str, cross_check: &str, proposed: &str) -> O
     Some(numeric_literal(proposed)? == expected)
 }
 
+/// The result a student says for a problem of their own, read from their
+/// words by `math_check` as every answer of theirs is read, and written as
+/// `verify_homework` takes it: "me salen 165 libros" is 165 and "dos y
+/// medio" is 5/2. None when the words give no one number as the result
+/// (`math_check::hear_result`: "tengo 8 años" does not), when it has two
+/// readings ("1.250": homework is typed and said in more than one notation),
+/// and for a percentage, which the problem may ask for as a part or in percent.
+pub fn homework_result(said: &str) -> Option<String> {
+    let Heard::Number { text, other: None } = math_check::hear_result(said, Notation::UNKNOWN) else {
+        return None;
+    };
+    if text.ends_with('%') {
+        return None;
+    }
+    if numeric_literal(&text).is_some() {
+        return Some(text);
+    }
+    // "2 1/4", ".25": the same value in the form the comparison reads.
+    let value = math_check::parse_rational(&text)?;
+    let literal = if value.is_integer() {
+        value.numer().to_string()
+    } else {
+        format!("{}/{}", value.numer(), value.denom())
+    };
+    numeric_literal(&literal).map(|_| literal)
+}
+
 /// Whether the result a student gave for a calculation of their own is right.
 /// The agent verified it and reports both (`sessions::agent_turns`); this
 /// works it out again, so a fact kept as checked was checked here too. The
@@ -1054,6 +1081,49 @@ mod tests {
         for expression in ["2^3", "3/0", "-9223372036854775807 - 1", "25%%", "3*?4"] {
             assert_eq!(verify_homework(expression, "8", "8"), None);
         }
+    }
+
+    // Regression: #525, the homework campaign of 7 Dec 2026. «Me salen 165 libros»,
+    // «creo que es 165» and «165» never reached the comparison: the agent
+    // read only a few phrases with a bare number. The words are read here now,
+    // as every answer of a student's is, and only a result said as one counts.
+    #[test]
+    fn a_homework_result_is_read_from_the_words_as_the_comparison_takes_it() {
+        for (said, read) in [
+            ("Me salen 165 libros.", "165"),
+            ("Creo que es 165.", "165"),
+            ("La respuesta es 165.", "165"),
+            ("165", "165"),
+            ("Me sale 19,50.", "19.50"),
+            ("Me salen ciento sesenta y cinco.", "165"),
+            ("Me sale dos y medio.", "5/2"),
+            ("Creo que es 2 1/4.", "9/4"),
+            ("Me sale .25", "1/4"),
+            ("I got -7.", "-7"),
+            ("Son 12.000 soles.", "12000"),
+        ] {
+            assert_eq!(homework_result(said).as_deref(), Some(read), "{said}");
+        }
+        for said in [
+            "Tengo 8 años.",
+            "Está en la página 34.",
+            "Son 15 vagones de 11 cajas.",
+            "Me salió 56 o 31.",
+            "No me salió 165.",
+            // Two readings, or a percentage the problem may ask for as a part.
+            "Me sale 1.250",
+            "Me sale 1,250",
+            "Creo que es 25 %.",
+            "no sé",
+        ] {
+            assert_eq!(homework_result(said), None, "{said}");
+        }
+        // Read and compared as the session chains them.
+        let compared =
+            |said: &str| homework_result(said).and_then(|read| verify_homework("15*11", "165", &read));
+        assert_eq!(compared("Me salen 165 cajas."), Some(true));
+        assert_eq!(compared("creo que son 166"), Some(false));
+        assert_eq!(compared("Tengo 8 años."), None);
     }
 
     #[test]

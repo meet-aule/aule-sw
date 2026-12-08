@@ -120,6 +120,8 @@ class Checker(Protocol):
         self, expression: str, cross_check: str, proposed: str
     ) -> bool | None: ...
 
+    async def read_homework(self, said: str) -> str | None: ...
+
 
 class Reader(Protocol):
     """Reads what a photo of the homework shows, for the engine:
@@ -1716,12 +1718,18 @@ class Tutor(Agent):
                 for message in self.chat_ctx.items
                 if message.type == "message" and message.role == "user" and not turn.after_a_stop
             ][-4:]
-            turn.homework_proposal = homework_math.proposal(words, previous, self._language)
-            if turn.homework_proposal:
-                self._drop_early_reply()
+            proposed = homework_math.proposal(words, previous, self._language)
+            if proposed is None:
+                proposed = await self._result_said(words, previous)
+            if proposed is not None:
+                turn.homework_proposal = proposed
+                if not proposed.confirm_only:
+                    self._drop_early_reply()
                 # Worked out now, before the turn joins the conversation: what
                 # it finds goes to the platform with the turn (``facts_of``).
-                turn.homework_reply = await self._homework_feedback(turn.homework_proposal)
+                turn.homework_reply = await self._homework_feedback(proposed)
+            if turn.homework_reply:
+                self._drop_early_reply()
                 found = self._homework_verdict
                 unresolved = homework_math.feedback(None, "", self._language)
                 if found is not None and turn.homework_reply != unresolved:
@@ -1729,6 +1737,10 @@ class Tutor(Agent):
                     if found[2]:
                         await self._found_right(turn, "homework")
                 return []
+            # A number said later that is not the verified result may answer
+            # the tutor's last question, a step of the problem: the turn goes
+            # on as any other.
+            turn.homework_proposal = None
         answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
         if not answers_a_line:
             turn.words = words
@@ -1825,10 +1837,15 @@ class Tutor(Agent):
         # independently of any smaller calculation the tutor asked along the way.
         cached = self._homework_solution
         self._homework_verdict = None
+        # A number said later is told only when it is the result (``Proposal``):
+        # nothing is said otherwise, and the turn goes on as any other.
+        unresolved = (
+            "" if proposed.confirm_only else homework_math.feedback(None, "", self._language)
+        )
         try:
             checker = self._checker
             if checker is None:
-                return homework_math.feedback(None, "", self._language)
+                return unresolved
             model = self._homework_model or self.session.llm
             if cached and cached.problem == proposed.problem:
                 solution = cached.solution
@@ -1840,6 +1857,8 @@ class Tutor(Agent):
                 correct = await checker.verify_homework(
                     solution.expression, solution.cross_check, proposed.number
                 )
+                if proposed.confirm_only and correct is not True:
+                    return ""
                 if correct is not None:
                     # What was compared, for the platform: kept only when the
                     # verdict stands (the caller reads what this returns).
@@ -1867,7 +1886,36 @@ class Tutor(Agent):
             logger.warning(
                 "homework verification unavailable", extra={"error": type(error).__name__}
             )
-        return homework_math.feedback(None, "", self._language)
+        return unresolved
+
+    async def _result_said(self, words: str, previous: list[str]) -> homework_math.Proposal | None:
+        """The result of the student's problem said in words ``proposal`` does
+        not read ("me salen 165 libros", "creo que es 165", "165"), read by
+        the platform as it reads any of their answers. A number said in a
+        later turn may answer what the tutor asked since, not the problem: it
+        is not taken while an exercise is open, after a fixed line or after a
+        computation the tutor's last line asked, and otherwise is only told
+        when it is the result (``Proposal.confirm_only``). Never raises."""
+        said = homework_math.result_said(words, previous, self._language)
+        checker = self._checker
+        if said is None or checker is None:
+            return None
+        if said.later and (
+            checker.exercise is not None
+            or self._after_a_fixed_line()
+            or answers.asked_computation(self._said_since_the_student(), self._language)
+        ):
+            return None
+        try:
+            read = await checker.read_homework(said.said)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning("homework result not read", extra={"error": type(error).__name__})
+            return None
+        if not isinstance(read, str) or not read:
+            return None
+        return homework_math.Proposal(said.problem, read, confirm_only=said.later)
 
     async def _result_told(
         self,
