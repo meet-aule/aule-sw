@@ -92,7 +92,9 @@ export function bindHomeMenu(menu) {
     if (link.target === "_blank") toggle.focus();
   });
   menu.addEventListener("focusout", (event) => {
-    if (!mouseInside && !menu.contains(event.relatedTarget)) setOpen(false);
+    // WebKit can blur the disclosure without focusing a radio that was tapped.
+    // The outside pointer listener handles a tap that actually leaves the menu.
+    if (!mouseInside && event.relatedTarget && !menu.contains(event.relatedTarget)) setOpen(false);
   });
   function dismissOutside(event) {
     if (!menu.contains(event.target)) setOpen(false);
