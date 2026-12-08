@@ -14,34 +14,21 @@ import { LIKES, interestsFrom, planLine } from "./steps.js";
 import { getAccount, go, landing, need, onAccount, onShow, setAccount } from "./screens.js";
 import { handOff } from "./home.js";
 import { language, onLanguage, t } from "./i18n.js";
+import { consent } from "./consent.ts";
 import { watchField } from "./typed.js";
 
-// What the guardian chose on S13; null until S13 is accepted.
-let held = null;
 // The interview of a child the family has: { id, name, note, grade, picked, typed }; null otherwise.
 let interviewing = null;
 // Whether the plan has a session for the child just named, as p10-name last read it.
 let planOpen = true;
 
-need("consent", () => held !== null);
+need("consent", () => consent.get().permission === "accepted");
 need("interview", () => interviewing !== null);
-
-// What is kept about the child is the parent's to choose: «Qué guardamos» shows
-// both choices before «Autorizo», and both start off (D5). Remembering between
-// sessions is recorded only when the parent ticks it: under Peru's data
-// protection rules (Ley 29733, DS 016-2024-JUS) consent is an affirmative act,
-// and a box ticked for them is not one.
-const DEFAULTS = { remembers: false, keepsTranscripts: false };
 
 /** Forgets every answer and empties the fields, as on signing out or going back to the family's students. */
 function drop() {
-  held = null;
+  consent.set(consent.initial);
   interviewing = null;
-  $("consent").checked = false;
-  $("consent-ok").disabled = true;
-  $("keep").checked = DEFAULTS.remembers && DEFAULTS.keepsTranscripts;
-  $("keep-panel").hidden = false;
-  $("keep-toggle").setAttribute("aria-expanded", "true");
   $("expect").value = "";
   $("likes-more").value = "";
   for (const input of document.querySelectorAll('#likes input[type="checkbox"]')) input.checked = false;
@@ -58,42 +45,6 @@ onAccount((account) => {
 // Back at the family's students, adding a child or an interview is over: the
 // next one starts from empty fields, not from the last one's answers.
 onShow("home", drop);
-
-// --- S13 Tu autorización (and S13 · Marcada 160:1994) ------------------------------
-
-onShow("p04", () => {
-  // The box is never checked by default; coming back to it, it shows what was said.
-  $("consent").checked = held !== null;
-  $("consent-ok").disabled = held === null;
-  // One box for both: ticked only where both were kept.
-  $("keep").checked = (held?.remembers ?? DEFAULTS.remembers) && (held?.keepsTranscripts ?? DEFAULTS.keepsTranscripts);
-});
-
-$("consent").addEventListener("change", () => {
-  $("consent-ok").disabled = !$("consent").checked;
-  if (!$("consent").checked) held = null;
-});
-
-$("keep-toggle").addEventListener("click", () => {
-  const open = $("keep-panel").hidden;
-  $("keep-panel").hidden = !open;
-  $("keep-toggle").setAttribute("aria-expanded", String(open));
-});
-
-// «Autorizo» and Enter work only with the box checked (Nota · S13); the name comes next.
-$("consent-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!$("consent").checked) return;
-  held = { remembers: $("keep").checked, keepsTranscripts: $("keep").checked };
-  go("p10-name");
-});
-
-// The choice in «Qué guardamos» is part of the answer even after it was given.
-$("keep").addEventListener("change", () => {
-  if (!held) return;
-  held.remembers = $("keep").checked;
-  held.keepsTranscripts = $("keep").checked;
-});
 
 // --- In the place of P10 and S16 (web-only): the name, the grade, and the first session --
 
@@ -157,7 +108,8 @@ $("child-name-form").addEventListener("click", (event) => {
 
 $("child-name-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!held) return;
+  const { permission, keep } = consent.get();
+  if (permission !== "accepted") return;
   const starting = (event.submitter ?? pressed)?.id === "child-start";
   const name = childName();
   // A name that does not fit is said under it, and the field has the focus.
@@ -179,8 +131,8 @@ $("child-name-form").addEventListener("submit", async (event) => {
       interests: [],
       tone: "calido",
       note: "",
-      remembers: held.remembers,
-      keeps_transcripts: held.keepsTranscripts,
+      remembers: keep,
+      keeps_transcripts: keep,
     });
   } catch (error) {
     for (const id of ["child-start", "child-later"]) $(id).disabled = false;
@@ -191,7 +143,7 @@ $("child-name-form").addEventListener("submit", async (event) => {
     }
     return say(nameAnswer(error.message));
   }
-  held = null;
+  consent.set({ permission: "unchecked", keep: false });
   // The family's students as the server has them now, for the home and the session.
   const account = await call("api/account").catch(() => null);
   if (account?.signed_in) setAccount(account);

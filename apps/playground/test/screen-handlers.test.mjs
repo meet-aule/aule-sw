@@ -8,6 +8,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { consent } from "../web/src/consent.ts";
+import { store } from "../web/src/store.ts";
 import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.mjs";
 import { LIKES, interestsFrom } from "../web/src/steps.js";
 import { watchField } from "../web/src/typed.js";
@@ -263,6 +265,7 @@ function family({ answers = {}, open = true, t = (key) => key } = {}) {
   const shown = {};
   const needs = {};
   const state = {
+    consent: store(consent.initial),
     $, document, GRADES, LIKES, interestsFrom, went: [], said: [], calls: [], handedOff: [], account,
     Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
     call: async (path, body) => {
@@ -302,14 +305,23 @@ function family({ answers = {}, open = true, t = (key) => key } = {}) {
 
 /** Consent given on P04, then the name screen shown with a name typed. */
 function named(page) {
-  page.$("consent").checked = true;
-  page.$("consent-form").fire("submit");
-  assert.equal(page.screen(), "p10-name");
+  page.state.consent.set({ permission: "accepted" });
   page.show("p10-name");
   page.$("child-name").value = "Ana";
 }
 
 const submit = (page, button) => page.$("child-name-form").fire("submit", { submitter: page.$(button) });
+
+test("the name form sends nothing while the guardian's permission is still a draft", async () => {
+  const page = family();
+  page.$("child-name").value = "Luz";
+  for (const permission of ["unchecked", "checked"]) {
+    page.state.consent.set({ permission, keep: true });
+    assert.equal(page.needs.consent(), false);
+    await submit(page, "child-later");
+    assert.equal(page.asked("api/student").length, 0);
+  }
+});
 
 test("the name screen makes one child for one press: both buttons wait while it is made, and after", async () => {
   let made;

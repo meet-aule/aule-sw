@@ -222,13 +222,7 @@ test("what is kept about a child is the parent's to choose: one optional box sho
   // Two boxes on P04, not three: the required consent and one optional choice for both.
   const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
   assert.equal(p04.match(/type="checkbox"/g)?.length, 2);
-  // Source check kept: consent is never ticked for the parent (Ley 29733). The onboarding and the editor
-  // set these boxes from code no Node test drives, so their defaults are read from it.
-  // The onboarding sets them back to «not kept» each time it starts again; the editor shows a choice
-  // ticked only where the family made it.
-  const defaults = scripts["onboarding.js"].match(/\nconst DEFAULTS = ([^;]*);/)?.[1];
-  assert.ok(defaults, "the onboarding's defaults");
-  assert.deepEqual({ ...runInNewContext(`(${defaults})`) }, { remembers: false, keepsTranscripts: false });
+  // The editor shows the existing choice. The onboarding is exercised in browser/consent.spec.ts.
   assert.match(scripts["students.js"], /\$\("student-remembers"\)\.checked = student\.remembers === true/);
 });
 
@@ -1008,13 +1002,7 @@ test("A16's second line shows on a first run, now that the home says what each s
 });
 
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {
-  // Source check kept: what is kept about the child follows the parent's own tick on P04, and the name
-  // screen sends nothing of the interview but the grade (Ley 29733: only what was consented to). The
-  // onboarding's form handlers cannot be loaded in Node, so the consent and the fields sent are read.
   const onboarding = scripts["onboarding.js"];
-  const [consent] = blocks(onboarding, '$("consent-form").addEventListener("submit"');
-  assert.match(consent, /remembers: \$\("keep"\)\.checked/);
-  assert.match(consent, /keepsTranscripts: \$\("keep"\)\.checked/);
   assert.doesNotMatch(html, /data-screen="p12"|id="p12-/);
   const name = html.slice(html.indexOf('data-screen="p10-name"'), html.indexOf('data-screen="p14"'));
   assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Empezar su primera sesión<\/button>/);

@@ -6,12 +6,14 @@ import type { ComponentType } from "preact";
 
 import { Code } from "./screens/Code/Code.tsx";
 import { CheckMail } from "./screens/CheckMail/CheckMail.tsx";
+import { Consent } from "./screens/Consent/Consent.tsx";
 import { Entry } from "./screens/Entry/Entry.tsx";
 import { WriteUs } from "./screens/WriteUs/WriteUs.tsx";
 
 export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p01: Entry,
   p03: Code,
+  p04: Consent,
   p14: CheckMail,
   p15: WriteUs,
 };

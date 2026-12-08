@@ -34,7 +34,7 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 | S11 Tu correo (P02) | 160:1624 / 160:1755 | `p01` | paper | folded into the shared entry (D42) | `screens/Entry/Entry.tsx` |
 | S12 Escribe el código · Espera (P03; + · Reenviar, · Incorrecto, · Demasiados intentos) | 160:1604 / 160:1768; 611:574 / 612:681, 611:595 / 612:703, 611:616 / 612:725 | `p03` | paper | build | `screens/Code/Code.tsx` |
 | — (after S12: the parent's name, for a family coming back with a new address) | — | `p03` | paper | inline after proof of the address (D42) | `screens/Code/Code.tsx` |
-| S13 Tu autorización · Dos casillas (with Panel/Qué guardamos 1184:160); S13 (P04; + · Marcada, · Marcada · Sin QR), with one box | 1185:1107 / 1185:1140; 160:1592 / 160:1442; Marcada 160:1994 / 463:553; Sin QR 732:1030 / 732:1063 | `p04` | paper | build (· Dos casillas; D4, D5) | `onboarding.js` |
+| S13 Tu autorización · Dos casillas (with Panel/Qué guardamos 1184:160); S13 (P04; + · Marcada, · Marcada · Sin QR), with one box | 1185:1107 / 1185:1140; 160:1592 / 160:1442; Marcada 160:1994 / 463:553; Sin QR 732:1030 / 732:1063 | `p04` | paper | build (· Dos casillas; D4, D5) | `screens/Consent/Consent.tsx` |
 | S14 Enlaza tu Aule · Escribiendo (P09; + · Correcto, · Incorrecto, · Caducó) | 160:1509 / 160:1855; 611:941 / 612:833, 611:962 / 612:855, 611:983 / 612:877 | — | — | out (the device's code) | — |
 | S16 Tu Aule está enlazado (P12) | 160:1469 / 160:1909 | — | — | folded into `p10-name` (D34): on the web the name comes next, as on the device S18 does | — |
 | L01 Entra a tu cuenta (P13; + · De vuelta, where a browser that signed in before starts) | 160:1674 / 160:1920; 160:1711 / 160:1934 | `p01` | paper | shared entry (D42) | `screens/Entry/Entry.tsx` |

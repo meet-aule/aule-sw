@@ -294,7 +294,7 @@ test("the scripts say their words by key: each key they name is one of the words
     "session-messages.js", "choices.js", "language.js", "steps.js",
     // The sign-in, in Preact (its screens, its steps, and its wiring on the page).
     "signin.ts", "signin-page.ts", "screens/Entry/Entry.tsx", "screens/Entry/google.ts", "screens/Code/Code.tsx",
-    "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx", "components/LanguagePicker/LanguagePicker.tsx",
+    "screens/Consent/Consent.tsx", "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx", "components/LanguagePicker/LanguagePicker.tsx",
     "components/ScreenHead/ScreenHead.tsx", "components/TypedNote/TypedNote.tsx",
   ];
   const groups = Object.keys(es);
