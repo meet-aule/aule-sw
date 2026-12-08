@@ -38,6 +38,8 @@ export default defineConfig({
     outDir: at("public"),
     emptyOutDir: false,
     target: BROWSERS,
+    // The style sheet as written, comments and all: its Figma citations are its map (FIGMA.md).
+    cssMinify: false,
     // The entry loads the session's code itself (main.tsx), and index.html preloads it.
     modulePreload: false,
     rolldownOptions: {
@@ -52,7 +54,8 @@ export default defineConfig({
       output: {
         entryFileNames: "[name].js",
         chunkFileNames: "[name].js",
-        assetFileNames: "[name][extname]",
+        // The entry's styles are the page's style sheet, which the docs and the guides link too.
+        assetFileNames: (asset) => (asset.names.includes("main.css") ? "style.css" : "[name][extname]"),
         // A licence line marked as one (//!) goes with the code that carries it.
         comments: { legal: true, annotation: false, jsdoc: false },
         codeSplitting: {
@@ -61,7 +64,7 @@ export default defineConfig({
             { name: "language", test: source("(i18n\\.js|language\\.js|words[\\\\/].*)$"), priority: 2 },
             { name: "teaching-resources", test: source("teaching-resources\\.js$"), priority: 2 },
             // What the entry loads before the session: every module it reaches without waiting.
-            { name: "family", test: (id) => source(".*").test(id) && !ENTRIES.test(id), tags: ["$initial"], priority: 1 },
+            { name: "family", test: (id) => source(".*\\.(js|ts|tsx)$").test(id) && !ENTRIES.test(id), tags: ["$initial"], priority: 1 },
           ],
         },
       },

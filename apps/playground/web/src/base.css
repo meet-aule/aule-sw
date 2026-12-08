@@ -1,0 +1,161 @@
+/* ---- Base ---------------------------------------------------------------- */
+
+* {
+  box-sizing: border-box;
+}
+
+/* Elements with their own display value would otherwise ignore `hidden`. */
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--bg);
+  /* A control reached by Tab is scrolled clear of the cookie notice, not under it. */
+  scroll-padding-bottom: var(--notice-room);
+}
+
+body {
+  margin: 0;
+  /* While the cookie notice shows, the end of the page can still scroll above it. */
+  padding-bottom: var(--notice-room);
+  background: var(--bg);
+  /* Static paper fibres in CSS, with no image or filter to load (D38). */
+  background-image:
+    repeating-linear-gradient(0deg, rgb(var(--fibre) / 0.02) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgb(var(--fibre) / 0.015) 0 1px, transparent 1px 6px);
+  color: var(--ink);
+  font: 400 16px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* A student's screen is the device's: a white page. */
+html[data-surface="ink"],
+html[data-surface="ink"] body {
+  background: var(--device-paper);
+  color: var(--device-ink);
+}
+
+/* The cookie notice is not drawn there, so it needs no room. */
+html[data-surface="ink"] {
+  scroll-padding-bottom: 0;
+}
+
+html[data-surface="ink"] body {
+  padding-bottom: 0;
+}
+
+@media (forced-colors: active), (prefers-contrast: more), print {
+  body {
+    background-image: none;
+  }
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+p {
+  margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Focus on paper: Opción/Grande · Foco's ring (copper, 3 px). An outline, never
+   a shadow, so forced colours (Windows High Contrast) keep it. */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Focus on a student's screen: black, 3 px out. */
+html[data-surface="ink"] :focus-visible {
+  outline: 3px solid var(--device-ink);
+  outline-offset: 3px;
+}
+
+/* Safari before 15.4 drops every rule that names :focus-visible: there the
+   same rings show on :focus, so a keyboard still sees where it is. */
+@supports not selector(:focus-visible) {
+  :focus {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  html[data-surface="ink"] :focus {
+    outline: 3px solid var(--device-ink);
+    outline-offset: 3px;
+  }
+}
+
+/* Before Safari 15.4 a <dialog> is an unknown element and shows what it holds;
+   closed, it shows nothing, as where the browser knows it. */
+dialog:not([open]) {
+  display: none;
+}
+
+/* A screen's title takes the focus when the screen shows, the editor's
+   summaries when the home opens it there, and SE13's question when it asks;
+   none is a control. */
+h2[tabindex="-1"]:focus,
+h3[tabindex="-1"]:focus,
+p[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.filters {
+  position: absolute;
+}
+
+/* ---- Screens and their motion -------------------------------------------- */
+
+/* Paper screens come up from below as the Figma's phone prototype moves in
+   (Move In, bottom, ease-out); going back they come down. Student screens
+   change at once, as e-ink does. */
+.screen.arrive {
+  animation: arrive 240ms ease-out;
+}
+
+.screen.return {
+  animation: return 240ms ease-out;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@keyframes return {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen.arrive,
+  .screen.return {
+    animation: none;
+  }
+}
+

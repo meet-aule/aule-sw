@@ -316,12 +316,12 @@ test("the scripts say their words by key: each key they name is one of the words
 // --- Which language shows (language.js) -------------------------------------------------
 
 test("the language is settled by the page's first script, from the address, the kept choice and the browser's own, before any screen shows", async () => {
-  // The page's first script is its entry (web/src/main.tsx), and language.js is the first module it runs.
+  // The page's first script is its entry (web/src/main.tsx), and language.js is the first script it runs.
   const scripts = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   assert.equal(scripts[0], "main.js");
   assert.match(html, /<script type="module" src="main\.js"><\/script>/);
   const main = await readFile(new URL("../web/src/main.tsx", import.meta.url), "utf8");
-  assert.equal(main.match(/^import "\.\/([\w.-]+)";$/m)?.[1], "language.js");
+  assert.equal(main.match(/^import "\.\/([\w.-]+\.js)";$/m)?.[1], "language.js");
   // Every screen is hidden as written, so nothing shows before the scripts run.
   for (const [tag] of body.matchAll(/<section class="screen[^"]*"[^>]*>/g)) assert.match(tag, /\shidden\s/, tag);
   // Which language that is, and that the markup and the page's lang are written as the script
