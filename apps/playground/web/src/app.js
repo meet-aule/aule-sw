@@ -4,6 +4,7 @@
 // empezó.», or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
 // a drawing or the camera takes while it shows (D30, D31).
 
+import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.js";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.js";
@@ -741,11 +742,10 @@ function wear(mascot) {
 }
 
 /** A05's mascots, named in the student's language, with the one they would have chosen already. */
+const drawPets = mountMascotChoices($("pets"), selectPet);
 function showPets() {
-  writeWords($("pets-title"), "pets_title");
-  for (const id of MASCOTS) writeWords($(`pet-name-${id}`), `pet_${id}`);
   const mascot = offeredMascot(lobbyStudent(), petsChosen);
-  for (const input of $("pets").querySelectorAll('input[name="pet"]')) input.checked = input.value === mascot;
+  drawPets(sessionLanguage(), mascot);
   wear(mascot);
 }
 
@@ -753,13 +753,14 @@ $("pets").addEventListener("poke", () => {
   petPokedAt = performance.now();
 });
 
-$("pets").addEventListener("change", (event) => {
-  const mascot = mascotOr(event.target.value);
+function selectPet(id) {
+  const mascot = mascotOr(id);
+  drawPets(sessionLanguage(), mascot);
   wear(mascot);
   // Chosen with the keys, or by its name: the face hops as a tap on it makes it.
   if (performance.now() - petPokedAt > 300) $(`pet-${mascot}`)?.mascot?.poke();
   petsChosen.set(lobbyStudent()?.id ?? "", mascot);
-});
+}
 
 /**
  * As a session starts from A05: has the platform keep the mascot it starts
