@@ -199,7 +199,7 @@ def calls(chunks):
     return [call.name for delta in deltas if delta for call in delta.tool_calls or []]
 
 
-# Regression: #NNN, a pilot session asked a child to look at a clock their
+# Regression: #496, a pilot session asked a child to look at a clock their
 # screen did not show; the reply is asked again with show chosen, and said after.
 async def test_a_look_at_an_empty_screen_draws_first_and_is_said_after():
     screen = AsyncMock(return_value=None)
@@ -280,7 +280,7 @@ async def test_while_the_student_shows_their_own_work_a_look_is_at_it():
     assert words(said) == looked and len(model.asked) == 1
 
 
-# Regression: #NNN, a pilot session's tutor said goodbye minutes into a long
+# Regression: #496, a pilot session's tutor said goodbye minutes into a long
 # session, to a student who had only answered; the family left. Asked again, it
 # goes on.
 async def test_a_goodbye_nobody_asked_for_is_asked_again_and_the_tutor_goes_on():

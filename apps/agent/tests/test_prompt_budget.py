@@ -125,7 +125,7 @@ def test_the_student_explains_an_interest_the_tutor_does_not_know_well(language)
     assert instructions.endswith(response_language(language))
 
 
-# Regression: #NNN, three rules of a pilot session on 7 Dec 2026, where the tutor
+# Regression: #496, three rules of a pilot session on 7 Dec 2026, where the tutor
 # asked to look at a clock nobody drew, set the clock's hands aside for an
 # interest's objects, and said goodbye minutes into a long session.
 @pytest.mark.parametrize("language", ["es", "en"])
