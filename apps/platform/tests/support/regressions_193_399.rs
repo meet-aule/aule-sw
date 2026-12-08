@@ -72,6 +72,31 @@ async fn with_no_topic_chosen_the_tutor_is_told_to_offer_the_plans_topics(pool: 
     assert!(!instructions.contains(offer), "{instructions}");
 }
 
+// Regression: #518, with homework and no topic the plan's skills were offered as the student's homework
+#[sqlx::test(migrations = false)]
+async fn with_schoolwork_and_no_topic_the_tutor_asks_what_the_student_brought(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let (ask, offer) = ("ask what they brought", "No topic was chosen for today");
+
+    // Homework or an exam, its topic left empty: what they brought comes first.
+    for kind in ["homework", "exam_prep", "exam_review"] {
+        let unnamed = json!({ "kind": kind, "subject": "matematica", "topic": "", "due": null });
+        let (_, instructions) = planned_session(&app, &child, unnamed).await;
+        assert!(instructions.contains("Plan for this session"), "{kind}: {instructions}");
+        assert!(instructions.contains(ask) && !instructions.contains(offer), "{kind}: {instructions}");
+    }
+
+    // Something to explore with no topic is still offered, and a topic is started.
+    let open = json!({ "kind": "explore", "subject": "matematica" });
+    let (_, instructions) = planned_session(&app, &child, open).await;
+    assert!(instructions.contains(offer) && !instructions.contains(ask), "{instructions}");
+    let (_, instructions) = planned_session(&app, &child, fractions("homework")).await;
+    assert!(!instructions.contains(ask) && !instructions.contains(offer), "{instructions}");
+}
+
 // Regression: #392, the device receipt says pre-order with no delivery date, not delivery within 30 days
 #[sqlx::test(migrations = false)]
 async fn a_device_receipt_says_pre_order_and_promises_no_delivery_date(pool: PgPool) {

@@ -31,7 +31,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, child_for, current_consent, find_child};
 use crate::livekit::{NewRoom, RoomToken, room_token};
 use crate::state::AppState;
-use crate::supervisor::{self, Brief, ChildContext, PlanInputs, StoredBrief, Turn};
+use crate::supervisor::{self, Brief, ChildContext, Opening, PlanInputs, StoredBrief, Turn};
 use crate::{ahead, engine, events, jobs, learning, llm, memory, primary_pace};
 
 pub const AUDIENCES: [&str; 2] = ["child", "operator"];
@@ -600,11 +600,13 @@ async fn plan_from(state: &AppState, session_id: Uuid, planning: &Planning) -> (
     (StoredBrief::new(brief, &planning.candidates, &planning.verified), written)
 }
 
-/// Whether the family wrote the topic the session is for. A04's topic is
-/// optional: «Aprender algo nuevo» with a subject and no topic, like «No lo
-/// sé», leaves the plan's topics to be offered rather than started.
-async fn topic_chosen(db: &DatabaseConnection, session_id: Uuid) -> Result<bool, DbErr> {
-    Ok(objective_of(db, session_id).await?.is_some_and(|objective| objective["topic"].is_string()))
+/// How the tutor takes up the plan (`Opening`), from what the family said the
+/// session is for. A04's topic is optional: «Aprender algo nuevo» with a
+/// subject and no topic, like «No lo sé», leaves the plan's topics to be
+/// offered rather than started, and homework or an exam with no topic leaves
+/// the tutor to ask first what the student brought.
+async fn opening_of(db: &DatabaseConnection, session_id: Uuid) -> Result<Opening, DbErr> {
+    Ok(Opening::of(objective_of(db, session_id).await?.as_ref()))
 }
 
 /// Whether a session is the child's session zero (`supervisor::SESSION_ZERO`):
@@ -753,9 +755,10 @@ async fn late_brief(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
 }
 
 /// The plan in the words the tutor gets: whole in a session its model leads,
-/// offered as choices when the family named no topic, with what the teacher
-/// guides say of each skill's doubts and, when the student's guardian chose
-/// their school's method, how that method teaches each skill (AUL-19);
+/// offered as choices when the family named no topic, kept as practice when
+/// they named no topic for homework or an exam (`Opening`), with what the
+/// teacher guides say of each skill's doubts and, when the student's guardian
+/// chose their school's method, how that method teaches each skill (AUL-19);
 /// in one the engine runs, only what it says about the student, since the
 /// engine decides what is worked on and a plan to follow would work against it.
 fn plan_for_the_tutor(
@@ -763,13 +766,13 @@ fn plan_for_the_tutor(
     session: &Session,
     child: Option<&Child>,
     brief: &Brief,
-    chosen: bool,
+    opening: Opening,
 ) -> Option<String> {
     if engine::runs(session) {
         brief.as_notes()
     } else {
         let school = child.and_then(|child| state.methods.school(child.school_methods.as_ref()));
-        Some(brief.taught(chosen, &state.explanations, school))
+        Some(brief.taught(opening, &state.explanations, school))
     }
 }
 
@@ -876,8 +879,8 @@ pub async fn agent_start(
     let zero = session_zero(&state.db, session.id).await?;
     let plan = match &brief {
         Some(brief) => {
-            let chosen = zero || topic_chosen(&state.db, session.id).await?;
-            plan_for_the_tutor(&state, &session, Some(&child), brief, chosen)
+            let opening = if zero { Opening::Start } else { opening_of(&state.db, session.id).await? };
+            plan_for_the_tutor(&state, &session, Some(&child), brief, opening)
         }
         None => None,
     };
@@ -1153,8 +1156,11 @@ pub async fn agent_turns(
     // Repeated on every answer: the agent keeps the first one it sees.
     let plan = match late_brief(&state.db, session.id).await? {
         Some(brief) => {
-            let led =
-                topic_chosen(&state.db, session.id).await? || session_zero(&state.db, session.id).await?;
+            // A session zero has no objective, and is led: its plan is started.
+            let opening = match opening_of(&state.db, session.id).await? {
+                Opening::Offer if session_zero(&state.db, session.id).await? => Opening::Start,
+                opening => opening,
+            };
             // The student, for how their school teaches the plan's skills.
             let child = match session.child_id {
                 Some(child_id) => match find_child(&state.db, child_id).await {
@@ -1165,7 +1171,7 @@ pub async fn agent_turns(
                 },
                 None => None,
             };
-            plan_for_the_tutor(&state, &session, child.as_ref(), &brief, led)
+            plan_for_the_tutor(&state, &session, child.as_ref(), &brief, opening)
         }
         None => None,
     };
