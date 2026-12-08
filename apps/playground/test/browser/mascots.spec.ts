@@ -2,8 +2,9 @@
 // mascot of the student's latest session is chosen already; a tap or the arrow keys
 // choose another, which the session's faces wear at once and which the platform is
 // asked to keep as the session starts; each face is drawn and hops when it is tapped where WebGL2 draws faces, and the
-// names alone do the job where it does not. In Spanish and in English, as the student
-// reads them. The platform is stood in for by routes, as a signed-in family sees it.
+// names alone do the job where it does not. Of the five faces only the chosen one moves, the others
+// being stills, and no face of a screen that does not show is drawn (public/faces.js). In Spanish and
+// in English, as the student reads them. The platform is stood in for by routes, as a signed-in family sees it.
 import { expect, test, type Page } from "@playwright/test";
 
 const MASCOTS = ["cuy", "rex", "miso", "hop", "bao"];
@@ -69,6 +70,40 @@ async function openLobby(page: Page, language: "es" | "en", way: string | Way): 
 const sessionFace = (page: Page) =>
   page.evaluate(() => (document.getElementById("mascot") as HTMLElement & { spec?: { id?: string } }).spec?.id ?? null);
 
+/** Whether this browser draws faces: the page's own question (canDrawFaces in public/pixels.js), asked again here. */
+const drawsFaces = (page: Page) => page.evaluate(() => Boolean(document.createElement("canvas").getContext("webgl2")));
+
+/** Keeps the id of each face that hops on A05 from now on, and returns how to read them. */
+async function hearPokes(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const pokes: string[] = [];
+    (window as unknown as { pokes: string[] }).pokes = pokes;
+    document.getElementById("pets")?.addEventListener("poke", (event) => pokes.push((event.target as HTMLElement).id));
+  });
+  return () => page.evaluate(() => (window as unknown as { pokes: string[] }).pokes);
+}
+
+// A face as the engine has it: `ready` once its first frame is drawn, `active` while it is drawn every frame.
+type Face = HTMLElement & { mascot?: { ready: boolean; active: boolean } | null };
+
+/**
+ * How each of A05's tiles is drawn now, in their order: "moves" (it is drawn every frame), "still" (it was drawn,
+ * and is left at that frame) or "waits" (its frame is yet to be drawn).
+ */
+const tiles = (page: Page) =>
+  page.evaluate(
+    (ids) =>
+      ids.map((id) => {
+        const mascot = (document.getElementById(`pet-${id}`) as Face | null)?.mascot;
+        return !mascot?.ready ? "waits" : mascot.active ? "moves" : "still";
+      }),
+    MASCOTS,
+  );
+
+// Each still is drawn in its turn, the next when the last is drawn. Where WebGL is drawn without a graphics
+// chip, as in the tests' Chromium, a face's first frame takes a second or two: the five take this long at most.
+const ALL_DRAWN_MS = 20_000;
+
 for (const language of ["es", "en"] as const) {
   test(`in ${language}, the latest session's mascot is chosen already, and a tap or the arrows choose another, which is kept`, async ({ page }) => {
     const seen = await openLobby(page, language, "rex");
@@ -102,23 +137,20 @@ for (const language of ["es", "en"] as const) {
 
 test("each mascot is drawn on A05, hops when it is tapped, and the session's faces wear it", async ({ page }) => {
   const seen = await openLobby(page, "es", "cuy");
-  const webgl2 = await page.evaluate(() => Boolean(document.createElement("canvas").getContext("webgl2")));
-  test.skip(!webgl2, "no WebGL2 here: the names alone, tested below");
+  test.skip(!(await drawsFaces(page)), "no WebGL2 here: the names alone, tested below");
   await page.evaluate(() => customElements.whenDefined("wobnimo-mascot").then(() => true));
   await expect(page.locator("#pets")).toHaveClass(/has-mascot/);
-  await page.evaluate(() => {
-    const pokes: string[] = [];
-    (window as unknown as { pokes: string[] }).pokes = pokes;
-    document.getElementById("pets")?.addEventListener("poke", (event) => pokes.push((event.target as HTMLElement).id));
-  });
-  const pokes = () => page.evaluate(() => (window as unknown as { pokes: string[] }).pokes);
+  const pokes = await hearPokes(page);
   expect(await sessionFace(page)).toBe("cuy");
   for (const id of MASCOTS) {
     const face = page.locator(`#pet-${id}`);
     await expect(face).toBeVisible();
-    // The engine has built it, with the character of its name.
-    expect(await face.evaluate((element) => (element as HTMLElement & { spec?: { id?: string } }).spec?.id)).toBe(id);
-    expect(await face.evaluate((element) => Boolean((element as HTMLElement & { mascot?: unknown }).mascot))).toBe(true);
+    // The engine has built it, with the character of its name: asked at once, as each question waits its turn in the page.
+    const built = await face.evaluate((element) => {
+      const tile = element as HTMLElement & { spec?: { id?: string }; mascot?: unknown };
+      return { character: tile.spec?.id, mascot: Boolean(tile.mascot) };
+    });
+    expect(built).toEqual({ character: id, mascot: true });
     await face.click();
     await expect.poll(pokes).toContain(`pet-${id}`);
     await expect.poll(() => sessionFace(page)).toBe(id);
@@ -126,6 +158,48 @@ test("each mascot is drawn on A05, hops when it is tapped, and the session's fac
   }
   // A tap on a face hops it once: the choice that follows does not hop it again.
   expect((await pokes()).length).toBe(MASCOTS.length);
+  expect(seen.errors).toEqual([]);
+});
+
+test("on A05 only the chosen mascot's tile moves, the others are stills, and no other screen's face is drawn", async ({ page }) => {
+  const seen = await openLobby(page, "es", "hop");
+  test.skip(!(await drawsFaces(page)), "no WebGL2 here: no face is drawn");
+  // The latest session's mascot moves; each of the others was drawn once, and rests.
+  await expect.poll(() => tiles(page), { timeout: ALL_DRAWN_MS }).toEqual(["still", "still", "still", "moves", "still"]);
+  // A tap on another: that one moves, and the one that moved rests again.
+  await page.locator("#pet-miso").click();
+  await expect(page.locator('#pets input[value="miso"]')).toBeChecked();
+  await expect.poll(() => tiles(page)).toEqual(["still", "still", "moves", "still", "still"]);
+  // Chosen with the keys, the same.
+  await page.locator('#pets input[value="miso"]').focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator('#pets input[value="rex"]')).toBeChecked();
+  await expect.poll(() => tiles(page)).toEqual(["still", "moves", "still", "still", "still"]);
+  // The session's face and the farewell's were built again for each choice, and the entry's is the cuy's: none of
+  // them is on A05, and none was ever drawn.
+  const drawn = (ids: string[]) =>
+    page.evaluate((faces) => faces.map((id) => Boolean((document.getElementById(id) as Face | null)?.mascot?.ready)), ids);
+  expect(await sessionFace(page)).toBe("rex");
+  expect(await drawn(["mascot", "ended-face", "entry-face"])).toEqual([false, false, false]);
+  // A05's check wears the chosen mascot, and moves while A05 shows.
+  await page.locator("#check-face").scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(() => (document.getElementById("check-face") as Face | null)?.mascot?.active ?? false)).toBe(true);
+  expect(seen.errors).toEqual([]);
+});
+
+test("with less motion asked for, A05's tiles are drawn and none goes on moving; a tap still chooses and hops", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const seen = await openLobby(page, "es", "cuy");
+  test.skip(!(await drawsFaces(page)), "no WebGL2 here: no face is drawn");
+  // The engine holds a face still for someone who asked for less motion: the chosen one too rests once it is drawn.
+  const rest = MASCOTS.map(() => "still");
+  await expect.poll(() => tiles(page), { timeout: ALL_DRAWN_MS }).toEqual(rest);
+  const pokes = await hearPokes(page);
+  await page.locator("#pet-bao").click();
+  await expect(page.locator('#pets input[value="bao"]')).toBeChecked();
+  await expect.poll(pokes).toEqual(["pet-bao"]);
+  await expect.poll(() => sessionFace(page)).toBe("bao");
+  await expect.poll(() => tiles(page)).toEqual(rest);
   expect(seen.errors).toEqual([]);
 });
 

@@ -122,9 +122,12 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
     }
     return elements.get(id);
   };
+  // The tile the page has move, each time it says so (faces.js draws that one's animation, and the others as stills).
+  const moved = [];
   const page = {
     $, MASCOTS, DEFAULT_MASCOT, mascotOr, offeredMascot,
     dress: (face, spec) => { if (spec && face.spec !== spec) face.spec = spec; },
+    faces: { move: (id) => moved.push(id) },
     request: student ? { student_id: student.id, language } : null,
     account: { signed_in: true, students: student ? [student] : [] },
     sent: [],
@@ -148,7 +151,7 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
   const sent = () => JSON.parse(JSON.stringify(page.sent));
   const checked = () => radios.filter((radio) => radio.checked).map((radio) => radio.value);
   const wearing = () => ["check-face", "mascot", "ended-face"].map((id) => $(id).spec?.id ?? null);
-  return { ...run, page, $, listeners, pokes, checked, wearing, sent };
+  return { ...run, page, $, listeners, pokes, checked, wearing, sent, moved };
 }
 
 test("A05 chooses the student's latest mascot already, names them in the student's language, and the session's faces wear it", () => {
@@ -160,6 +163,8 @@ test("A05 chooses the student's latest mascot already, names them in the student
   assert.equal(page.$("pets-title").textContent, "pets_title@en");
   for (const id of MASCOTS) assert.equal(page.$(`pet-name-${id}`).textContent, `pet_${id}@en`);
   assert.deepEqual(page.sent(), [], "showing A05 keeps nothing");
+  // Its tile is the one that moves; the other four are stills.
+  assert.deepEqual(page.moved, ["pet-rex"]);
 });
 
 test("a choice dresses the session's faces at once and hops the face once; the session's start asks the platform to keep it", async () => {
@@ -174,6 +179,8 @@ test("a choice dresses the session's faces at once and hops the face once; the s
   page.listeners.change({ target: { value: "miso" } });
   assert.deepEqual(page.wearing(), ["miso", "miso", "miso"]);
   assert.deepEqual(page.pokes, ["miso"]);
+  // The chosen tile moves from the choice on, before its face is asked to hop: the hop is drawn.
+  assert.equal(page.moved.at(-1), "pet-miso");
   assert.deepEqual(page.sent(), [], "a tap keeps nothing: the session's start does");
   // A tap on the face itself: the engine hopped it already, so the choice does not again.
   page.page.now = 6000;
@@ -275,6 +282,7 @@ test("before the engine can draw, a choice is remembered and worn once it can; w
   assert.equal(page.worn(), "bao");
   assert.deepEqual(page.wearing(), [null, null, null], "no face to dress");
   assert.deepEqual(page.pokes, []);
+  assert.deepEqual(page.moved, [], "and no tile to move");
   page.keepMascot();
   assert.deepEqual(page.sent().at(-1)[2], { student_id: "s1", mascot: "bao" });
 });
