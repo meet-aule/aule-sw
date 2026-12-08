@@ -21,6 +21,8 @@ import { InterviewInterests } from "./screens/InterviewInterests/InterviewIntere
 
 import { FamilyHome } from "./screens/FamilyHome/FamilyHome.tsx";
 
+import { FamilySummaries } from "./screens/FamilySummaries/FamilySummaries.tsx";
+
 export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p01: Entry,
   p03: Code,
@@ -33,4 +35,5 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "p06": InterviewExpectation,
   "p07": InterviewInterests,
   "home": FamilyHome,
+  "summaries": FamilySummaries,
 };

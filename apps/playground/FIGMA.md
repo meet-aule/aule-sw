@@ -50,7 +50,7 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 | O01 Agenda nuestras sesiones de tutoría; O03 Al finalizar cada sesión queremos enviarte un resumen; O04 Tu número de WhatsApp (+ · Marcada, · Países, · Otro país, · Otro país · Marcada); O05 Escribe el código (+ · Reenviar); O06 Todo listo (+ · Sin agenda, · Panel, · Panel · Sin agenda) | 974:1160 / 974:1426; 974:1281 / 974:1554; 974:1182 / 974:1449 (974:1240 / 974:1511, 974:1355 / 974:1633, 974:1389 / 974:1668, 974:1407 / 974:1687); 974:1199 / 974:1467 (974:1292 / 974:1566); 974:1220 / 974:1489 (974:1315 / 974:1590, 974:1232 / 974:1502, 974:1323 / 974:1599) | — | — | out (§8) | — |
 | — (the family's students, with each one's latest sessions, D35; O06 · Panel's «Ir a mi panel» leads to a panel the Figma does not draw) | — | `home` | paper | restyle | `screens/FamilyHome/FamilyHome.tsx` |
 | — (a student's settings; no Figma screen) | — | `editor` | paper | restyle | `students.js`, `home.js` |
-| — (the family's session summaries, D43) | — | `summaries` | paper | web-only | `reviews.js` |
+| — (the family's session summaries, D43) | — | `summaries` | paper | web-only | `screens/FamilySummaries/FamilySummaries.tsx` |
 
 ### 3.2 The student («Vigente · Sesión · v3» 974:816; the device's setup and tutorial on Setup and Onboarding)
 
