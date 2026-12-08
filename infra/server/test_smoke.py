@@ -1,0 +1,187 @@
+"""Run the smoke test with fake commands: no Docker, no network, no provider."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SMOKE = Path(__file__).resolve().parent / "aule-smoke.sh"
+AGENT = "http://127.0.0.1:8081/"
+FINE = [
+    "readers: Jev and the platform's model",
+    "the name to keep: kept",
+    "the name to refuse: refused",
+]
+# What docker and curl answer, from settings.json; what was asked of the
+# platform's container is kept in asked.jsonl.
+FAKE_COMMAND = r"""
+import json
+import os
+from pathlib import Path
+import sys
+
+root = Path(os.environ["SMOKE_TEST_ROOT"])
+settings = json.loads((root / "settings.json").read_text())
+command, args = Path(sys.argv[0]).name, sys.argv[1:]
+if command == "curl":
+    url = args[-1]
+    if "-w" in args:
+        # A probe that reads the status alone: one value for each time it is
+        # asked, the last one again after that.
+        statuses = settings.get("status", {}).get(url, [200])
+        counts_file = root / "probes.json"
+        counts = json.loads(counts_file.read_text()) if counts_file.exists() else {}
+        counts[url] = counts.get(url, 0) + 1
+        counts_file.write_text(json.dumps(counts))
+        print(statuses[min(counts[url], len(statuses)) - 1], end="")
+        sys.exit(0)
+    healthz = {"ok": True, "supervisor": True, "livekit": True, "embeddings": True}
+    healthz.update(settings.get("healthz", {}), commit="d214578bfd4a")
+    print(json.dumps(healthz, separators=(",", ":")))
+    sys.exit(0)
+if command == "docker" and settings.get("docker") == "silent":
+    # Docker does not answer: no daemon, no such container, or no right to ask.
+    sys.exit(1)
+if command == "docker" and args[0] == "inspect":
+    form, name = args[2], args[3]
+    if "Health" in form:
+        print(settings.get("health", {}).get(name, "healthy"))
+    elif "Image" in form:
+        print(settings.get("image", {}).get(name, "sha256:one"))
+    else:
+        print(settings.get("state", {}).get(name, "true false"))
+    sys.exit(0)
+if command == "docker" and args[0] == "exec":
+    with (root / "asked.jsonl").open("a") as asked:
+        asked.write(json.dumps(args) + "\n")
+    read = settings.get("names", {})
+    # A log line of the platform's, which is not one of the smoke test's.
+    print('{"level":"INFO","fields":{"message":"model call"}}')
+    print("\n".join(read.get("lines", [])))
+    sys.exit(read.get("code", 0))
+sys.exit(64)
+"""
+
+
+class SmokeTests(unittest.TestCase):
+    def smoke(self, settings: dict | None = None, *names: str, wait: int = 0):
+        """The exit code, the lines printed and what the platform's container was asked."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            read = {"names": {"lines": FINE[: 2 + len(names)], "code": 0}}
+            (root / "settings.json").write_text(json.dumps({**read, **(settings or {})}))
+            fakes = root / "bin"
+            fakes.mkdir()
+            for command in ("docker", "curl"):
+                fake = fakes / command
+                fake.write_text(f"#!{sys.executable}\n{FAKE_COMMAND}")
+                fake.chmod(0o755)
+            done = subprocess.run(
+                ["bash", str(SMOKE), *names],
+                env={
+                    "PATH": f"{fakes}:{os.environ['PATH']}",
+                    "SMOKE_TEST_ROOT": folder,
+                    "AULE_SMOKE_WAIT": str(wait),
+                },
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            asked_file = root / "asked.jsonl"
+            asked = [json.loads(line) for line in asked_file.read_text().splitlines()] if asked_file.exists() else []
+            return done.returncode, done.stdout.splitlines(), asked
+
+    def test_a_deploy_that_is_fine_passes_and_reads_both_names(self) -> None:
+        code, lines, asked = self.smoke(None, "Nombremalo")
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(len(lines), 11)
+        self.assertTrue(all(line.startswith("ok    ") for line in lines), lines)
+        self.assertEqual(lines[0], "ok    platform (API, its model, LiveKit, embeddings): commit d214578bfd4a")
+        self.assertEqual(lines[-1], "ok    a child's name, read by the platform: " + "; ".join(FINE))
+        self.assertEqual(asked, [["exec", "aule-sw-platform-1", "aule-platform", "check-names", "Mati", "Nombremalo"]])
+
+    def test_without_a_name_to_refuse_it_reads_one_and_says_so(self) -> None:
+        code, lines, asked = self.smoke()
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(asked, [["exec", "aule-sw-platform-1", "aule-platform", "check-names", "Mati"]])
+        self.assertEqual(lines[-2], "ok    a child's name, read by the platform: " + "; ".join(FINE[:2]))
+        self.assertTrue(lines[-1].startswith("note  no name that must be refused was given"), lines)
+
+    def test_it_never_prints_the_names_it_is_given(self) -> None:
+        _, lines, _ = self.smoke(None, "Nombremalo")
+        self.assertNotIn("Nombremalo", "\n".join(lines))
+        self.assertNotIn("Mati", "\n".join(lines))
+
+    def test_a_platform_without_its_model_fails(self) -> None:
+        code, lines, _ = self.smoke({"healthz": {"supervisor": False}}, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], "FAIL  platform (API, its model, LiveKit, embeddings): supervisor is not true")
+        self.assertTrue(all(line.startswith("ok    ") for line in lines[1:]), lines)
+
+    def test_a_worker_on_another_image_fails(self) -> None:
+        code, lines, _ = self.smoke({"image": {"aule-sw-worker-1": "sha256:two"}}, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  worker on the platform's image: the worker runs another image than the platform", lines)
+
+    def test_a_service_that_is_down_fails_with_what_it_answered(self) -> None:
+        down = {
+            "status": {AGENT: [503]},
+            "health": {"aule-sw-device-bridge-1": "unhealthy"},
+            "state": {"aule-sw-worker-1": "true true"},
+        }
+        code, lines, _ = self.smoke(down, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  tutor (voice agent): HTTP 503", lines)
+        self.assertIn("FAIL  device bridge: unhealthy", lines)
+        self.assertIn("FAIL  worker: not running", lines)
+        self.assertIn("ok    database", lines)
+
+    # Regression: #495. Where Docker did not answer, the worker passed for being on the
+    # platform's image: neither image could be read, and two empty answers are equal.
+    def test_docker_that_does_not_answer_fails_every_check_that_needs_it(self) -> None:
+        code, lines, _ = self.smoke({"docker": "silent"}, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            [line for line in lines if line.startswith("FAIL  ")],
+            [
+                "FAIL  worker: not running",
+                "FAIL  worker on the platform's image: their images could not be read",
+                "FAIL  device bridge: no answer from its health check",
+                "FAIL  database: no answer from its health check",
+                "FAIL  a child's name, read by the platform: nothing was read in the platform's container",
+            ],
+        )
+
+    def test_a_service_that_cannot_be_reached_says_so(self) -> None:
+        code, lines, _ = self.smoke({"status": {AGENT: ["000"]}}, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  tutor (voice agent): no answer", lines)
+
+    def test_a_name_read_the_wrong_way_fails_and_says_how_it_was_read(self) -> None:
+        wrong = {"names": {"lines": [FINE[0], FINE[1], "the name to refuse: kept"], "code": 1}}
+        code, lines, _ = self.smoke(wrong, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            lines[-1],
+            "FAIL  a child's name, read by the platform: readers: Jev and the platform's model; "
+            "the name to keep: kept; the name to refuse: kept",
+        )
+
+    def test_a_reader_that_does_not_answer_fails(self) -> None:
+        silent = {"names": {"lines": [FINE[0], "the name to keep: not read"], "code": 1}}
+        code, lines, _ = self.smoke(silent)
+        self.assertEqual(code, 1)
+        self.assertIn("the name to keep: not read", lines[-2])
+
+    def test_a_service_that_has_just_started_is_given_time(self) -> None:
+        code, lines, _ = self.smoke({"status": {AGENT: [503, 200]}}, "Nombremalo", wait=30)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("ok    tutor (voice agent)", lines)
+
+
+if __name__ == "__main__":
+    unittest.main()

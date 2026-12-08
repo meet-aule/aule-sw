@@ -6,13 +6,12 @@ use std::sync::{Arc, Mutex};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::config::{Config, Supervisor};
+use crate::config::Config;
 use crate::google::{Google, IdentityProvider};
 use crate::livekit::{LiveKitRooms, Rooms};
 use crate::llm::{Anthropic, Llm};
 use crate::mail::{Mailer, SmtpMailer};
 use crate::memory::{Embedder, HttpEmbedder};
-use crate::names::{Both, JevNames, NameCheck, OwnNames};
 use crate::oauth::{Apple, CodeProvider, Github, Meta};
 use crate::push::{Fcm, Pusher, ServiceAccount};
 
@@ -83,18 +82,7 @@ impl AppState {
             .embeddings
             .clone()
             .map(|settings| Arc::new(HttpEmbedder::new(settings)) as Arc<dyn Embedder>);
-        // A child's name is read by Jev and, with the key of the platform's model, by that model
-        // too, set to the one that knows the words (`names::MODEL`).
-        let names = config.names_key.clone().map(|key| {
-            let jev = Arc::new(JevNames::new(key)) as Arc<dyn NameCheck>;
-            let Some(settings) = config.supervisor.clone() else {
-                tracing::warn!("a child's name is read by Jev alone: ANTHROPIC_API_KEY is not set");
-                return jev;
-            };
-            let settings = Supervisor { live_model: crate::names::MODEL.to_string(), ..settings };
-            let own = OwnNames::new(Arc::new(Anthropic::new(settings, db.clone())));
-            Arc::new(Both::new(jev, Arc::new(own))) as Arc<dyn NameCheck>
-        });
+        let names = crate::names::readers(config.names_key.clone(), config.supervisor.clone(), db.clone());
         let mailer = config.mail.clone().and_then(|settings| match SmtpMailer::new(&settings) {
             Ok(mailer) => Some(Arc::new(mailer) as Arc<dyn Mailer>),
             Err(error) => {

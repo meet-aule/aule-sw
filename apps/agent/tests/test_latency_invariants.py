@@ -1455,8 +1455,10 @@ EVALS = {
     # judge_failed; a turn an input gate stopped is gate_stopped.
     # Changed on purpose a third time: the examples judge's client follows its
     # model, and the manifest holds its settings.
+    # The checker now uses the engine's Spanish reader. Resuming an evaluation
+    # requires the same reader source and checker dependencies.
     "evals/pedagogy/evaluate.py": (
-        "d12c15657a06e8be431e6fd34b0ed35f496f391b80329d29b349d55f8766d3e1"
+        "d73ab7bd501fd99f552521d40f22611e4cf6f79a8667d8de18f5a6cd19112cd9"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
@@ -1488,10 +1490,10 @@ EVALS = {
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"
     ),
     "evals/pedagogy/checker/Cargo.lock": (
-        "263ef5b3ba84037f925653385731c91764864daad268a0a1b778f91a41addeea"
+        "ef80d103484ccae4ba13105d66d4c249a77e0822bc5d6ed24353e74b136f08e5"
     ),
     "evals/pedagogy/checker/Cargo.toml": (
-        "9e15c50158309e5359d26f7ec7c4452e888ca7ebc6356abae61a9a564c460a3d"
+        "4ff6659bd6f7b1ce6709b52ceafca06d97e67689e4706895a079bf4355b84455"
     ),
     "evals/pedagogy/checker/src/main.rs": (
         "12a4856d8d8245281c5326f3418d35b12152437131a567ab052778852abbc97c"
