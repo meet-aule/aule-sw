@@ -171,45 +171,7 @@
 
       <!-- Figma: web-only, in the place of S18 Elige tu nombre de usuario (Aparato 617:988, device-only) and of S16 Tu Aule está enlazado (Móvil 160:1469 / Escritorio 160:1909), whose next step is the name; built from Pregunta/Base 161:2101, Campo/Línea 160:1355, Botón/Principal 160:1392 -->
       <section class="screen" data-screen="p10-name" data-surface="paper" hidden aria-labelledby="p10-name-title">
-        <form class="frame" id="child-name-form" novalidate autocomplete="off">
-          <header class="screen-head">
-            <div class="head-row">
-              <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
-              <button type="button" class="link back" data-back><span aria-hidden="true">←</span> <span data-i18n="common.back">Atrás</span></button>
-            </div>
-            <ol class="progress" aria-label="Avance" data-i18n-attr="aria-label:progress.label"></ol>
-          </header>
-          <div class="screen-body">
-            <div class="question">
-              <h2 class="question-title" id="p10-name-title" tabindex="-1" data-i18n="child.title">¿Cómo quieres que lo llamemos?</h2>
-              <p class="question-help" data-i18n="child.help">Aule lo llamará así en sus sesiones. Basta un nombre corto o un apodo.</p>
-            </div>
-            <div class="controls">
-              <div class="field">
-                <label class="sr-only" for="child-name" data-i18n="child.name_label">Su nombre o apodo</label>
-                <input id="child-name" type="text" maxlength="40" placeholder="Ej.: Mati" aria-describedby="child-name-error child-name-typed" data-i18n-attr="placeholder:child.name_placeholder" />
-                <p class="field-error" id="child-name-error" role="alert" hidden data-i18n="child.name_error">Escribe cómo quieres que lo llamemos.</p>
-                <!-- web-only state of p10-name: what a name may have, or what will be kept of it, as it is typed (typed.js). -->
-                <p class="small-help typed-note" id="child-name-typed" hidden></p>
-              </div>
-              <!-- Optional, after S13 like everything about the child: the interview's grades and «Prefiero decirlo
-                   después», with none chosen at first. Saved as the interview saves it, which then shows it chosen. -->
-              <div class="field">
-                <label for="child-grade"><span data-i18n="child.grade_label">¿En qué grado está?</span> <span class="optional" data-i18n="common.optional">opcional</span></label>
-                <select id="child-grade">
-                  <option value="" disabled selected data-i18n="child.grade_choose">Elige su grado</option>
-                </select>
-              </div>
-              <!-- With no session left in the plan, the plan's line, as the home says it (D9). -->
-              <p class="question-help" id="child-plan" hidden></p>
-            </div>
-          </div>
-          <div class="screen-foot">
-            <!-- P12's «Empezar su primera sesión», folded in here (D34); «Empezar más tarde» saves and goes home. -->
-            <button type="submit" class="link" id="child-later" data-i18n="child.later">Empezar más tarde</button>
-            <button type="submit" class="primary" id="child-start" data-i18n="child.start">Empezar su primera sesión</button>
-          </div>
-        </form>
+        <!--app:p10-name-->
       </section>
 
       <!-- Figma: L04 Revisa tu correo · Móvil 160:1688 / Escritorio 160:1948 -->

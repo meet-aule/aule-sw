@@ -20,6 +20,7 @@ export function useTypedNote({ asName = false, max = NICKNAME_MAX }: { asName?: 
   };
   return {
     note,
+    check: (value: string) => show(value, true),
     max,
     asName,
     onPaste: (event: TargetedClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {

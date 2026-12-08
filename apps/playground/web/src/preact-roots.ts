@@ -2,7 +2,7 @@
 // scripts: each is a root of its own, in the section index.html has for it
 // (hydrate.tsx, roots.tsx). language.js writes the words of the markup it
 // draws, and leaves these to Preact.
-export const PREACT_SCREENS: ReadonlySet<string> = new Set(["p01", "p03", "p04", "p14", "p15"]);
+export const PREACT_SCREENS: ReadonlySet<string> = new Set(["p01", "p03", "p04", "p10-name", "p14", "p15"]);
 
 /** Whether Preact draws `element`: it is in the section of one of PREACT_SCREENS. */
 export function drawnByPreact(element: Element): boolean {
