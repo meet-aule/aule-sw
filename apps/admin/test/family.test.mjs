@@ -1,4 +1,4 @@
-// A family's page (public/family.html, family.js) run in a fake document: the
+// A family's page (web/src/screens/Family) as it is built: the
 // id in the address checked before anything is asked, every section drawn as
 // text, its sessions and notices a page at a time, its plan granted or ended
 // from the page, its place in the closed beta and its month's hours, and the
@@ -80,7 +80,7 @@ function platform(overrides = {}) {
 
 test("an address that names no family's id is told so, and nothing is asked", async () => {
   for (const search of ["", "?id=", "?id=x", `?id=${ID.toUpperCase()}`, `?id=${ID}/sessions`, "?id=../../api/sessions/open", `?family=${ID}`]) {
-    const opened = await open("family.html", "family.js", { search, answer: platform() });
+    const opened = await open("/family", { search, answer: platform() });
     assert.deepEqual(opened.asked, [], search);
     assert.equal(opened.$("message").textContent, "Esa familia no existe.", search);
     assert.equal(opened.$("family").hidden, true, search);
@@ -88,14 +88,14 @@ test("an address that names no family's id is told so, and nothing is asked", as
 });
 
 test("a family that is no longer there is told so", async () => {
-  const opened = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform({ [`/api/families/${ID}`]: { status: 404, body: { error: "not_found" } } }) });
+  const opened = await open("/family", { search: `?id=${ID}`, answer: platform({ [`/api/families/${ID}`]: { status: 404, body: { error: "not_found" } } }) });
   assert.deepEqual(opened.asked.map(({ path }) => path), [`/api/families/${ID}`]);
   assert.equal(opened.$("message").textContent, "Esa familia ya no existe.");
   assert.equal(opened.$("family").hidden, true);
 });
 
 test("the page shows the family's adults, children and consents, plan and trial, sessions and notices", async () => {
-  const opened = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform() });
+  const opened = await open("/family", { search: `?id=${ID}`, answer: platform() });
   const { $ } = opened;
   assert.deepEqual(opened.asked.map(({ path }) => path), [`/api/families/${ID}`, `/api/families/${ID}/sessions?limit=20`, `/api/families/${ID}/notices?limit=20`]);
   assert.equal($("family").hidden, false);
@@ -150,7 +150,7 @@ test("what the platform answers is drawn as text, never as HTML", async () => {
     plans: [{ ...FAMILY.plans[0], note: "</td><td>nota", granted_by: "<b>team</b>@example.org" }],
     hearing: { choice: "<b>c</b>", default: "<i>d</i>", choices: ["<u>a</u>", "<b>c</b>"] },
   };
-  const opened = await open("family.html", "family.js", {
+  const opened = await open("/family", {
     search: `?id=${ID}`,
     answer: platform({
       [`/api/families/${ID}`]: { status: 200, body: family },
@@ -180,7 +180,7 @@ test("what the platform answers is drawn as text, never as HTML", async () => {
 });
 
 test("«Más sesiones» and «Más avisos» bring the next pages under the first", async () => {
-  const opened = await open("family.html", "family.js", {
+  const opened = await open("/family", {
     search: `?id=${ID}`,
     answer: platform({
       [`/api/families/${ID}/sessions?limit=20`]: { status: 200, body: { sessions: SESSIONS.slice(0, 2), next: CURSOR } },
@@ -201,7 +201,7 @@ test("«Más sesiones» and «Más avisos» bring the next pages under the first
 });
 
 test("a plan granted or ended from the page goes to this family, and the page shows it again", async () => {
-  const opened = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform(), confirms: [false, true] });
+  const opened = await open("/family", { search: `?id=${ID}`, answer: platform(), confirms: [false, true] });
   const { $ } = opened;
   await $("grant").fire("click");
   assert.equal($("grant-dialog").open, true);
@@ -225,7 +225,7 @@ test("a plan granted or ended from the page goes to this family, and the page sh
 
 test("the provider that recognizes a family's speech is chosen and saved from the page, and the page shows what was kept", async () => {
   const path = `/api/families/${ID}/hearing`;
-  const opened = await open("family.html", "family.js", {
+  const opened = await open("/family", {
     search: `?id=${ID}`,
     answer: platform({ [path]: (init) => ({ status: 200, body: hearing(JSON.parse(init.body).hearing) }) }),
   });
@@ -250,7 +250,7 @@ test("the provider that recognizes a family's speech is chosen and saved from th
 });
 
 test("a family that already has a provider chosen shows it marked", async () => {
-  const opened = await open("family.html", "family.js", {
+  const opened = await open("/family", {
     search: `?id=${ID}`,
     answer: platform({ [`/api/families/${ID}`]: { status: 200, body: { ...FAMILY, hearing: hearing("deepgram") } } }),
   });
@@ -264,7 +264,7 @@ test("a family that already has a provider chosen shows it marked", async () => 
 test("a provider the platform refuses, or a save that fails, is told and the mark stays", async () => {
   const path = `/api/families/${ID}/hearing`;
   let status = 400;
-  const opened = await open("family.html", "family.js", {
+  const opened = await open("/family", {
     search: `?id=${ID}`,
     answer: platform({ [path]: () => ({ status, body: { error: "bad_request" } }) }),
   });
@@ -290,14 +290,14 @@ test("a provider the platform refuses, or a save that fails, is told and the mar
 
 test("a platform that says nothing of the provider, or does not name the server's, leaves no choice that is a guess", async () => {
   const { hearing: _, ...older } = FAMILY;
-  const without = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform({ [`/api/families/${ID}`]: { status: 200, body: older } }) });
+  const without = await open("/family", { search: `?id=${ID}`, answer: platform({ [`/api/families/${ID}`]: { status: 200, body: older } }) });
   assert.equal(without.$("family").hidden, false);
   assert.equal(without.$("hearing-block").hidden, true);
   assert.deepEqual(choices(without.$), []);
   await without.$("hearing-form").fire("submit");
   assert.deepEqual(without.asked.filter(({ method }) => method === "POST"), []);
 
-  const unnamed = await open("family.html", "family.js", {
+  const unnamed = await open("/family", {
     search: `?id=${ID}`,
     answer: platform({ [`/api/families/${ID}`]: { status: 200, body: { ...FAMILY, hearing: { choice: null, default: null, choices: ["deepgram", 7, ""] } } } }),
   });
@@ -314,7 +314,7 @@ test("a family's place in the beta and its month's hours are shown, and it is le
     beta_accepted_at: accepted,
     standing: { ...FAMILY.standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600 },
   });
-  const opened = await open("family.html", "family.js", {
+  const opened = await open("/family", {
     search: `?id=${ID}`,
     confirms: [true, true],
     answer: platform({
@@ -351,7 +351,7 @@ test("a family's place in the beta and its month's hours are shown, and it is le
 });
 
 test("a platform that says nothing of the beta or the hours shows neither, and offers no button for them", async () => {
-  const opened = await open("family.html", "family.js", { search: `?id=${ID}`, answer: platform() });
+  const opened = await open("/family", { search: `?id=${ID}`, answer: platform() });
   const { $ } = opened;
   assert.equal($("beta-block").hidden, true);
   assert.equal($("hours").hidden, true);

@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./base.css";
 import { Families } from "./screens/Families/Families.tsx";
+import { Family } from "./screens/Family/Family.tsx";
 import { Live } from "./screens/Live/Live.tsx";
 import { Overview } from "./screens/Overview/Overview.tsx";
 import { SignIn } from "./screens/SignIn/SignIn.tsx";
@@ -20,6 +21,7 @@ const SCREENS: ReadonlyMap<string, ComponentType> = new Map([
   ["/live", Live],
   ["/tutoring", Tutoring],
   ["/families", Families],
+  ["/family", Family],
 ]);
 
 // Doubled slashes are folded, as the server folds them.
