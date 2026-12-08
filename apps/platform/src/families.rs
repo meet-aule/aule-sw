@@ -221,6 +221,8 @@ impl Child {
             interests: self.interests.clone(),
             subjects: self.subjects.clone(),
             notes: self.notes.clone(),
+            // Said for a plan, by who knows the methods (`sessions::planning_for`).
+            school_method: None,
         }
     }
 }

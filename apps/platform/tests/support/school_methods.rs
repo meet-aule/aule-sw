@@ -16,14 +16,14 @@ const CLOCK: &str = "tiempo.leer-horas-y-minutos";
 const TOLD_THE_METHOD: &str = "Their school teaches math with the method «Método de las fichas (ejemplo)»: \
 «Ejemplo: primero con fichas, después con un dibujo de barras y al final con números.» Use the words of \
 their class: «reagrupar» for «llevar», «desagrupar» for «prestar».";
-const PLANNED_FOR_THE_METHOD: &str = "The student's school teaches with the method in `school_method`";
 
 /// Whether a plan is asked for a family whose topic is the clock, with the
 /// clock's skill among those it may name: the scripted planner then names it.
 pub fn asks_for_the_clock(read: &str) -> bool {
     let read: Value = serde_json::from_str(read).unwrap_or_default();
     let topic = read["family_objective"]["topic"].as_str().unwrap_or_default();
-    let offered = read["topic_catalog"].as_array().is_some_and(|ids| ids.iter().any(|id| id == CLOCK));
+    let catalog = read["family_objective"]["catalog"].as_array();
+    let offered = catalog.is_some_and(|ids| ids.iter().any(|id| id == CLOCK));
     topic.contains("reloj") && offered
 }
 
@@ -221,12 +221,12 @@ async fn a_plan_for_a_child_with_a_method_carries_its_guide_and_the_words_of_the
     let child = child_taught_with(&app, "ana@example.org", "P4", Some("fichas")).await;
     let token = plain_session(&app, &child).await;
 
-    // The planner is told the method, with its summary and its words, and
-    // none of its guides: those go to the tutor, under the skills it chose.
-    let (system, read) = last_plan(&app);
-    assert!(system.contains(PLANNED_FOR_THE_METHOD), "{system}");
+    // The planner reads the method with the student, its summary and its
+    // words, and none of its guides: those go to the tutor, under the skills
+    // the plan chose.
+    let (_, read) = last_plan(&app);
     assert_eq!(
-        read["school_method"],
+        read["student"]["school_method"],
         json!({
             "name": "Método de las fichas (ejemplo)",
             "summary": "Ejemplo: primero con fichas, después con un dibujo de barras y al final con números.",
@@ -234,7 +234,7 @@ async fn a_plan_for_a_child_with_a_method_carries_its_guide_and_the_words_of_the
         })
     );
     assert!(!read.to_string().contains("cada fracción es un trozo"), "{read}");
-    assert!(read.get("topic_catalog").is_none(), "no topic was asked for: {read}");
+    assert!(read["family_objective"].is_null(), "nothing was asked for: {read}");
 
     // The tutor is told the method with the student's profile...
     let told = instructions(&app, &token).await;
@@ -289,9 +289,8 @@ async fn without_a_method_the_plan_has_no_guide_and_what_it_works_on_is_counted(
     let token = plain_session(&app, &child).await;
 
     // Nothing of a method reaches the planner or the tutor.
-    let (system, read) = last_plan(&app);
-    assert!(!system.contains(PLANNED_FOR_THE_METHOD), "{system}");
-    assert!(read.get("school_method").is_none(), "{read}");
+    let (_, read) = last_plan(&app);
+    assert!(read["student"].get("school_method").is_none(), "{read}");
     let told = instructions(&app, &token).await;
     assert!(told.contains("- Work on fractions.add: Started last week."), "{told}");
     for absent in ["Their school teaches", "How their school teaches", "On the board:"] {
@@ -358,11 +357,15 @@ async fn the_familys_topic_gets_its_schools_guide_whatever_the_plan_works_on(poo
     let offered: Vec<&str> =
         read["candidates"].as_array().unwrap().iter().map(|one| one["skill_id"].as_str().unwrap()).collect();
     assert_eq!(offered, ["longitud.comparar-largos", "numeros.contar-hasta-10", "fractions.add"], "{read}");
-    // The planner is given the subject's whole catalog to name the topic's skill from.
+    // With the objective, the planner is given the subject's whole catalog to
+    // name the topic's skill from; the session keeps what the family asked.
     assert_eq!(
-        read["topic_catalog"],
+        read["family_objective"]["catalog"],
         json!(["fractions.add", "longitud.comparar-largos", "numeros.contar-hasta-10", CLOCK])
     );
+    let asked: Value =
+        sqlx::query_scalar("select objective from sessions").fetch_one(&app.state.pool).await.unwrap();
+    assert_eq!(asked, clock);
     let told = instructions(&app, &token).await;
     let guide = format!(
         "{header}\n  {TOPIC_LABEL} «Ejemplo: la aguja corta dice la hora y la larga cuenta de cinco en cinco \
@@ -454,8 +457,8 @@ async fn a_package_without_methods_offers_none_and_changes_nothing(pool: PgPool)
 
     // Its plan is asked for and told as it always was, and nothing is counted.
     let token = plain_session(&app, child["id"].as_str().unwrap()).await;
-    let (system, read) = last_plan(&app);
-    assert!(!system.contains(PLANNED_FOR_THE_METHOD) && read.get("school_method").is_none(), "{read}");
+    let (_, read) = last_plan(&app);
+    assert!(read["student"].get("school_method").is_none(), "{read}");
     let told = instructions(&app, &token).await;
     assert!(
         told.starts_with("The student's name is Mateo. School grade: P4.\n\nPlan for this session"),

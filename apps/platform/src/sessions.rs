@@ -480,10 +480,6 @@ struct Planning {
     objective: Option<Value>,
     minutes: u32,
     first_session: bool,
-    /// The method the student's school teaches with, when their guardian chose one.
-    school: Option<learning::methods::Method>,
-    /// The catalog skills the family's topic may be one of (`topic_catalog`).
-    topic_catalog: Vec<String>,
 }
 
 impl Planning {
@@ -496,29 +492,33 @@ impl Planning {
             objective: self.objective.as_ref(),
             minutes: self.minutes,
             first_session: self.first_session,
-            school: self.school.as_ref(),
-            topic_catalog: &self.topic_catalog,
         }
     }
 }
 
-/// The catalog skills a family's topic may be one of (AUL-19): every skill of
-/// the objective's subject, whatever its grade. A family asks for what the
-/// school is teaching now, which need not be what the catalog puts in the
-/// student's grade, and the learner model offers nothing past that grade: so
-/// the planner is given the subject's whole catalog to name the skill the
-/// topic is. None when the objective names no topic, or a subject the catalog
-/// has no skills for; with no subject stated, the whole catalog.
-fn topic_catalog(objective: Option<&Value>, catalog: &[learning::Skill]) -> Vec<String> {
-    let Some(objective) = objective.filter(|objective| objective["topic"].is_string()) else {
-        return Vec::new();
-    };
-    let subject = objective["subject"].as_str().map(crate::families::catalog_subject);
-    catalog
-        .iter()
-        .filter(|skill| subject.is_none_or(|subject| skill.subject == subject))
-        .map(|skill| skill.id.clone())
-        .collect()
+/// The family's objective as the planner reads it (AUL-19): with a topic, it
+/// also carries as `catalog` the ids of every skill of its subject, whatever
+/// their grade. A family asks for what the school is teaching now, which need
+/// not be what the catalog puts in the student's grade, and the learner model
+/// offers nothing past that grade: so the planner is given the subject's whole
+/// catalog to name the skill the topic is (`Brief::topic_skill_id`). Nothing
+/// is added without a topic, or for a subject the catalog has no skills of;
+/// with no subject stated, the whole catalog is. Only what the planner reads:
+/// the session keeps the objective as the family gave it.
+fn with_topic_catalog(objective: Option<Value>, catalog: &[learning::Skill]) -> Option<Value> {
+    let mut objective = objective?;
+    if objective["topic"].is_string() {
+        let subject = objective["subject"].as_str().map(crate::families::catalog_subject);
+        let ids: Vec<&str> = catalog
+            .iter()
+            .filter(|skill| subject.is_none_or(|subject| skill.subject == subject))
+            .map(|skill| skill.id.as_str())
+            .collect();
+        if !ids.is_empty() {
+            objective["catalog"] = json!(ids);
+        }
+    }
+    Some(objective)
 }
 
 /// Reads what the plan of a session with this objective is made from.
@@ -550,8 +550,10 @@ async fn planning_for(
         }
     }
     let memories = if use_memory { memory::for_planning(&state.db, child.id).await? } else { Vec::new() };
-    let topic_catalog = topic_catalog(objective.as_ref(), &catalog);
-    let school = state.methods.school(child.school_methods.as_ref()).map(|school| school.method.clone());
+    // The method the student's school teaches with, when their guardian chose one.
+    let mut context = child.context(now);
+    context.school_method =
+        state.methods.school(child.school_methods.as_ref()).map(|school| school.method.into());
     let last_next_step: Option<String> = if beyond_catalog {
         None
     } else {
@@ -566,16 +568,14 @@ async fn planning_for(
             .flatten()
     };
     Ok(Planning {
-        child: child.context(now),
+        child: context,
         candidates,
         verified,
         memories,
         last_next_step,
-        objective,
+        objective: with_topic_catalog(objective, &catalog),
         minutes,
         first_session: false,
-        school,
-        topic_catalog,
     })
 }
 

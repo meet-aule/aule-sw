@@ -41,6 +41,29 @@ pub struct ChildContext {
     /// The subjects the family wants reinforced.
     pub subjects: Vec<String>,
     pub notes: Option<String>,
+    /// The method their school teaches with, for the plan of a student whose
+    /// guardian chose one from the list (AUL-19); left out for everyone else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub school_method: Option<SchoolMethod>,
+}
+
+/// A school's method as the planner reads it: its name, how it teaches and
+/// the words of its classes.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SchoolMethod {
+    pub name: String,
+    pub summary: String,
+    pub vocabulary: BTreeMap<String, String>,
+}
+
+impl From<&Method> for SchoolMethod {
+    fn from(method: &Method) -> Self {
+        Self {
+            name: method.name.clone(),
+            summary: method.summary.clone(),
+            vocabulary: method.vocabulary.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,7 +102,8 @@ explain them, as guidance for your teaching (use it in your own words; do not re
 pub const SCHOOL_LABEL: &str =
     "How their school teaches it, to follow in your own words (do not read it out):";
 /// The same for the skill the family's topic is, when the plan works on others.
-pub const TOPIC_LABEL: &str = "How their school teaches the topic the family asked for, to follow in your own words (do not read it out):";
+pub const TOPIC_LABEL: &str = "How their school teaches the topic the family asked for, to follow in your own \
+words (do not read it out):";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BriefSkill {
@@ -300,8 +324,8 @@ pub const SESSION_ZERO: &str = "This is the student's first session, session zer
 activity: you lead it, and you offer no activities to choose from. First get to know them, for about three \
 minutes and one question at a time: what they like to do, and their school: what they are learning in class \
 now, how their teacher shows it (the drawings, the materials, the words the class uses) and what they find \
-hard (their grade only when it is not given above; never their school's name or where they live). Show \
-interest in each answer before the next question. Then see their level with the \
+hard (their grade only when it is not given above; never their school's name or \
+where they live). Show interest in each answer before the next question. Then see their level with the \
 plan's skills: plain questions without hints, a little harder after a right answer and easier after a wrong \
 one, each set in something they told you they like.";
 
@@ -313,16 +337,25 @@ const FIRST_SESSION_PLAN: &str = "This is the student's first session: the tutor
 and how school goes, then checks their level, so choose one or two skills at their grade, easiest first, \
 and make each start_with a plain question with no hints. ";
 
-/// What the planner is told on top of the rest when the student's guardian
-/// said which method their school teaches with (AUL-19): the method is in
-/// what it reads, as `school_method`. Said only then, like the above.
-const SCHOOL_METHOD_PLAN: &str = "The student's school teaches with the method in `school_method`: set each \
-start_with and the approach in how that method teaches, and use its words. ";
+/// What the planner is asked on top of the rest when the student's guardian
+/// said which method their school teaches with (AUL-19), in the fields it is
+/// about (`PlanInputs::schema`). Said only then, like the above, and the
+/// method is in what the planner reads of the student.
+const SCHOOL_METHOD_PLAN: &str = " The student's school teaches with the method in `student.school_method`: \
+set this in how that method teaches, and use its words.";
 
 /// What the planner is asked for in `topic_skill_id`, when the family named a
-/// topic (`PlanInputs::schema`).
-const TOPIC_SKILL: &str = "The id from `topic_catalog`, unchanged, of the one skill that is the topic of the \
-family's objective, whatever its grade and whether or not it is a candidate; an empty string when none is.";
+/// topic and its subject has a catalog (`PlanInputs::schema`).
+const TOPIC_SKILL: &str = "The id from `family_objective.catalog`, unchanged, of the one skill that is the \
+topic of the family's objective, whatever its grade and whether or not it is a candidate; an empty string \
+when none is.";
+
+/// Says more in a field's description, after what it says.
+fn describe_more(field: &mut Value, more: &str) {
+    if let Some(Value::String(description)) = field.get_mut("description") {
+        description.push_str(more);
+    }
+}
 
 pub struct PlanInputs<'a> {
     pub child: &'a ChildContext,
@@ -334,13 +367,6 @@ pub struct PlanInputs<'a> {
     pub minutes: u32,
     /// Whether this is the child's session zero (`SESSION_ZERO`).
     pub first_session: bool,
-    /// The method the student's school teaches with, when their guardian
-    /// chose one from the list (AUL-19).
-    pub school: Option<&'a Method>,
-    /// The ids of every catalog skill the family's topic may be, in any
-    /// grade: the subject's whole catalog. Empty when the family named no
-    /// topic, or one in a subject the catalog does not have.
-    pub topic_catalog: &'a [String],
 }
 
 impl PlanInputs<'_> {
@@ -364,43 +390,43 @@ the student: they have no name here, so never give them one. {}{UNTRUSTED}\n\n\
 Output language: English, for the tutor, in every field, also when the student's data is in another \
 language. Keep schema keys, enums and skill IDs unchanged.",
             self.minutes,
-            self.only_then(),
+            if self.first_session { FIRST_SESSION_PLAN } else { "" },
         )
-    }
-
-    /// What only some plans are told: said only then, so every other plan's
-    /// question, and its key, stays as it was.
-    fn only_then(&self) -> String {
-        let first = if self.first_session { FIRST_SESSION_PLAN } else { "" };
-        let school = if self.school.is_some() { SCHOOL_METHOD_PLAN } else { "" };
-        format!("{first}{school}")
     }
 
     /// What the supervisor reads to plan.
     fn asked(&self) -> Value {
-        let mut asked = json!({
+        json!({
             "student": self.child,
             "candidates": self.candidates,
             "memories": self.memories.iter().map(|memory| json!({ "kind": memory.kind, "content": memory.content })).collect::<Vec<_>>(),
             "suggested_after_last_session": self.last_next_step,
             "family_objective": self.objective,
-        });
-        // Each only when there is any, as `only_then` is.
-        if let Some(school) = self.school {
-            asked["school_method"] =
-                json!({ "name": school.name, "summary": school.summary, "vocabulary": school.vocabulary });
-        }
-        if !self.topic_catalog.is_empty() {
-            asked["topic_catalog"] = json!(self.topic_catalog);
-        }
-        asked
+        })
     }
 
-    /// The plan's schema. With a topic of the family's to place in the
-    /// catalog, the plan also names the skill it is.
+    /// The catalog skills the family's topic may be one of (AUL-19): the ids
+    /// its objective carries as `catalog`, which are its subject's whole
+    /// catalog, in every grade (`sessions::planning_for`). None when the
+    /// family named no topic, or one in a subject the catalog does not have.
+    fn topic_catalog(&self) -> &[Value] {
+        let catalog = self.objective.and_then(|objective| objective["catalog"].as_array());
+        catalog.map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The plan's schema: `brief_schema` and what only some plans are asked,
+    /// so that every other plan is asked as it was. With a method of the
+    /// student's school, the first questions and the approach follow it;
+    /// with a topic of the family's to place in the catalog, the plan also
+    /// names the skill it is.
     fn schema(&self) -> Value {
         let mut schema = brief_schema();
-        if !self.topic_catalog.is_empty() {
+        if self.child.school_method.is_some() {
+            let first_question = &mut schema["properties"]["skills"]["items"]["properties"]["start_with"];
+            describe_more(first_question, SCHOOL_METHOD_PLAN);
+            describe_more(&mut schema["properties"]["approach"], SCHOOL_METHOD_PLAN);
+        }
+        if !self.topic_catalog().is_empty() {
             schema["properties"]["topic_skill_id"] = json!({ "type": "string", "description": TOPIC_SKILL });
             if let Some(required) = schema["required"].as_array_mut() {
                 required.push(json!("topic_skill_id"));
@@ -512,7 +538,8 @@ pub async fn plan(llm: &dyn Llm, inputs: &PlanInputs<'_>) -> Result<Brief, LlmEr
         brief.skills.retain(|skill| known.contains(&skill.skill_id.as_str()));
     }
     // The topic's skill is one of the catalog's that were offered, or none.
-    brief.topic_skill_id = brief.topic_skill_id.filter(|id| inputs.topic_catalog.contains(id));
+    let offered = inputs.topic_catalog();
+    brief.topic_skill_id = brief.topic_skill_id.filter(|id| offered.iter().any(|one| one == id));
     Ok(brief)
 }
 
@@ -761,7 +788,7 @@ fn review_schema() -> Value {
             },
             "memories": {
                 "type": "array",
-                "description": "At most six lasting things worth knowing next time, each one sentence in the language the student spoke in the session. Keep what the student says they like as `preference`, and what they are learning in class now and find hard as `fact`: later sessions set their examples in them. Keep as `fact` too how their class does a procedure or what it calls something («En su clase suman canjeando decenas», «Su profesora dibuja barras para los problemas»): later sessions teach it that way. Nothing about family, health, address, their school's name or other people; nothing that was only true today.",
+                "description": "At most six lasting things worth knowing next time, each one sentence in the language the student spoke in the session. Keep what the student says they like as `preference`, and what they are learning in class now and find hard as `fact`: later sessions set their examples in them. Nothing about family, health, address, their school's name or other people; nothing that was only true today.",
                 "items": {
                     "type": "object",
                     "additionalProperties": false,
@@ -775,6 +802,22 @@ fn review_schema() -> Value {
             "flags": { "type": "array", "items": { "enum": FLAGS } }
         }
     })
+}
+
+/// What the review is also asked to remember (AUL-19): how the student's
+/// class does things. Later plans read it as they read any `fact`
+/// (`memory::for_planning`), and the tutor follows it before any curated
+/// guide. How the class works, never which school it is.
+const CLASS_WAYS: &str = " Keep as `fact` too how their class does a procedure or what it calls something \
+(«En su clase suman canjeando decenas», «Su profesora dibuja barras para los problemas»), never which school \
+it is: later sessions teach it that way.";
+
+/// The schema a review is asked with: `review_schema`, and `CLASS_WAYS`
+/// among what it remembers.
+fn review_schema_asked() -> Value {
+    let mut schema = review_schema();
+    describe_more(&mut schema["properties"]["memories"], CLASS_WAYS);
+    schema
 }
 
 /// `checked_exercises` is what the exercise checker established in the session
@@ -815,7 +858,7 @@ enums and skill IDs unchanged."
             // high, none of 37 did (2026-12-01).
             effort: Effort::High,
             answer: "session_review",
-            schema: &review_schema(),
+            schema: &review_schema_asked(),
             max_tokens: 8000,
         })
         .await?;
@@ -930,8 +973,6 @@ pub mod tests {
                 objective: None,
                 minutes: 15,
                 first_session: false,
-                school: None,
-                topic_catalog: &[],
             },
         )
         .await
@@ -961,8 +1002,6 @@ language. Keep schema keys, enums and skill IDs unchanged."
             objective: None,
             minutes: 15,
             first_session: false,
-            school: None,
-            topic_catalog: &[],
         };
         let first = PlanInputs { first_session: true, ..base };
         // Every plan sets its examples in what the student likes or studies.
@@ -994,8 +1033,6 @@ language. Keep schema keys, enums and skill IDs unchanged."
             objective: None,
             minutes: 15,
             first_session: false,
-            school: None,
-            topic_catalog: &[],
         };
         let key = base.key();
         assert_eq!(key.len(), 64);
@@ -1382,6 +1419,10 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert_eq!(serde_json::to_value(Brief::default()).unwrap().get("topic_skill_id"), None);
         let old: Brief = serde_json::from_value(json!({ "goal": "Practise." })).unwrap();
         assert_eq!(old.topic_skill_id, None);
+        // The tutor's rules name both kinds of line by the words they start with.
+        for label in [SCHOOL_LABEL, TOPIC_LABEL] {
+            assert!(label.starts_with("How their school teaches"), "{label}");
+        }
     }
 
     #[test]
@@ -1395,47 +1436,59 @@ language. Keep schema keys, enums and skill IDs unchanged."
             objective: None,
             minutes: 15,
             first_session: false,
-            school: None,
-            topic_catalog: &[],
         };
-        // Neither: the question, its schema and so its key are what they always were.
-        assert!(!base.system().contains(SCHOOL_METHOD_PLAN));
+        let description = |field: &Value| field["description"].as_str().expect("a description").to_string();
+        let first_question = |schema: &Value| {
+            description(&schema["properties"]["skills"]["items"]["properties"]["start_with"])
+        };
+        let approach = |schema: &Value| description(&schema["properties"]["approach"]);
+        let plain = brief_schema();
+        // Neither: the question and its schema are what they always were.
         let asked = base.asked();
-        assert!(asked.get("school_method").is_none() && asked.get("topic_catalog").is_none(), "{asked}");
-        assert_eq!(base.schema(), brief_schema());
+        assert!(asked["student"].get("school_method").is_none(), "{asked}");
+        assert_eq!(base.schema(), plain);
 
-        // A method: its name, how it teaches and its words, and one sentence about them.
+        // A method: its name, how it teaches and its words, with what is read of the student.
         let methods = methods();
-        let with_method = PlanInputs { school: methods.get("fichas"), ..base };
-        let system = with_method.system();
-        assert!(system.contains(SCHOOL_METHOD_PLAN), "{system}");
-        assert!(system.ends_with("Keep schema keys, enums and skill IDs unchanged."), "{system}");
+        let taught =
+            ChildContext { school_method: methods.get("fichas").map(SchoolMethod::from), ..child.clone() };
+        let with_method = PlanInputs { child: &taught, ..base };
         assert_eq!(
-            with_method.asked()["school_method"],
+            with_method.asked()["student"]["school_method"],
             json!({ "name": "Fichas", "summary": "Así enseña Fichas.", "vocabulary": { "llevar": "reagrupar" } })
         );
-        assert_eq!(with_method.schema(), brief_schema());
-        // With the first session's own sentence, both are said.
-        let first = PlanInputs { first_session: true, ..with_method };
-        assert!(first.system().contains(&format!("{FIRST_SESSION_PLAN}{SCHOOL_METHOD_PLAN}{UNTRUSTED}")));
+        // The first questions and the approach are asked to follow it, and nothing else changes.
+        let schema = with_method.schema();
+        assert_eq!(first_question(&schema), format!("{}{SCHOOL_METHOD_PLAN}", first_question(&plain)));
+        assert_eq!(approach(&schema), format!("{}{SCHOOL_METHOD_PLAN}", approach(&plain)));
+        assert_eq!(schema["required"], plain["required"]);
+        assert_eq!(with_method.system(), base.system(), "the rules are every plan's");
 
-        // A topic to place: the catalog's ids to choose from, and the field to answer in.
-        let catalog = ["tiempo.leer-horas-y-minutos".to_string(), "tiempo.duracion-y-horarios".to_string()];
-        let with_topic = PlanInputs { topic_catalog: &catalog, ..base };
-        assert_eq!(with_topic.asked()["topic_catalog"], json!(catalog));
+        // A topic to place: the catalog's ids come with the objective, and the plan names the skill.
+        let objective = json!({
+            "kind": "explore", "subject": "matematica", "topic": "Leer la hora en el reloj", "due": null,
+            "catalog": ["tiempo.leer-horas-y-minutos", "tiempo.duracion-y-horarios"]
+        });
+        let with_topic = PlanInputs { objective: Some(&objective), ..base };
+        assert_eq!(with_topic.asked()["family_objective"]["catalog"], objective["catalog"]);
         let schema = with_topic.schema();
         assert_eq!(
             schema["properties"]["topic_skill_id"],
             json!({ "type": "string", "description": TOPIC_SKILL })
         );
         assert_eq!(schema["required"], json!(["goal", "skills", "approach", "remember", "topic_skill_id"]));
+        assert_eq!(first_question(&schema), first_question(&plain));
         let mut found = Vec::new();
         unsupported_in(&schema, "brief with a topic", &mut found);
         assert!(found.is_empty(), "{found:?}");
-        assert_eq!(with_topic.system(), base.system(), "what the field is for is said in the schema");
+        // An objective that carries no catalog, or an empty one, asks for no skill.
+        let other = json!({ "kind": "explore", "subject": "ciencia", "topic": "volcanes", "due": null });
+        assert_eq!(PlanInputs { objective: Some(&other), ..base }.schema(), plain);
+        let empty = json!({ "kind": "explore", "topic": "volcanes", "catalog": [] });
+        assert_eq!(PlanInputs { objective: Some(&empty), ..base }.schema(), plain);
 
         // Each is another question.
-        let keys = [base.key(), with_method.key(), with_topic.key(), first.key()];
+        let keys = [base.key(), with_method.key(), with_topic.key()];
         for (index, key) in keys.iter().enumerate() {
             assert!(!keys[..index].contains(key), "{keys:?}");
         }
@@ -1444,54 +1497,61 @@ language. Keep schema keys, enums and skill IDs unchanged."
     #[tokio::test]
     async fn the_topics_skill_is_one_of_the_catalog_that_was_offered_or_none() {
         /// What a plan keeps of the skill the model named, and what the model was given to read.
-        async fn answered(named: &str, offered: &[String]) -> (Option<String>, String) {
+        async fn answered(named: &str, offered: &[&str]) -> (Option<String>, String) {
             let llm = FakeLlm::replying(json!({
                 "goal": "Explore the clock.", "skills": [], "approach": [], "remember": [],
                 "topic_skill_id": named
             }));
             let child = ChildContext { language: "es".into(), ..Default::default() };
+            let objective = json!({
+                "kind": "explore", "subject": "matematica", "topic": "Leer la hora en el reloj", "due": null,
+                "catalog": offered
+            });
             let inputs = PlanInputs {
                 child: &child,
                 candidates: &[],
                 memories: &[],
                 last_next_step: None,
-                objective: None,
+                objective: Some(&objective),
                 minutes: 15,
                 first_session: false,
-                school: None,
-                topic_catalog: offered,
             };
             let brief = plan(&llm, &inputs).await.unwrap();
             let read = llm.asked.lock().unwrap()[0].2.clone();
             (brief.topic_skill_id, read)
         }
-        let offered = ["tiempo.leer-horas-y-minutos".to_string()];
+        let offered = ["tiempo.leer-horas-y-minutos"];
 
         let (named, read) = answered("tiempo.leer-horas-y-minutos", &offered).await;
         assert_eq!(named.as_deref(), Some("tiempo.leer-horas-y-minutos"));
-        assert!(read.contains("\"topic_catalog\":[\"tiempo.leer-horas-y-minutos\"]"), "{read}");
+        assert!(read.contains("\"catalog\":[\"tiempo.leer-horas-y-minutos\"]"), "{read}");
         // A skill that was not offered, the family's own words or nothing: no skill.
-        for refused in ["tiempo.otra", "La hora en el reloj", ""] {
+        for refused in ["tiempo.otra", "Leer la hora en el reloj", ""] {
             assert_eq!(answered(refused, &offered).await.0, None, "{refused}");
         }
-        // With no topic to place, a skill named anyway is dropped.
-        let (named, read) = answered("tiempo.leer-horas-y-minutos", &[]).await;
-        assert_eq!(named, None);
-        assert!(!read.contains("topic_catalog"), "{read}");
+        // With no catalog to place the topic in, a skill named anyway is dropped.
+        assert_eq!(answered("tiempo.leer-horas-y-minutos", &[]).await.0, None);
     }
 
     #[test]
     fn how_the_class_does_things_is_asked_and_kept_and_never_the_schools_name() {
         // Session zero asks how the teacher shows what they are learning.
         assert!(SESSION_ZERO.contains("how their teacher shows it (the drawings, the materials, the words"));
-        assert!(SESSION_ZERO.contains("never their school's name or where they live"));
+        assert!(SESSION_ZERO.contains("never their school's name or"));
         // The review keeps it as a fact, the kind later plans always read (`memory::for_planning`).
-        let memories = review_schema()["properties"]["memories"]["description"].to_string();
+        let (asked, plain) = (review_schema_asked(), review_schema());
+        let memories = asked["properties"]["memories"]["description"].as_str().unwrap();
+        let before = plain["properties"]["memories"]["description"].as_str().unwrap();
+        assert_eq!(memories, format!("{before}{CLASS_WAYS}"));
         assert!(memories.contains("Keep as `fact` too how their class does a procedure"), "{memories}");
-        assert!(memories.contains("their school's name"), "{memories}");
-        let schema = review_schema();
-        let kinds = &schema["properties"]["memories"]["items"]["properties"]["kind"]["enum"];
-        assert_eq!(kinds, &json!(crate::memory::KINDS), "no kind the table's check does not have");
+        assert!(memories.contains("their school's name") && memories.contains("never which school it is"));
+        // No kind is added: the table's check has these five, and it cannot be changed from here.
+        let kinds = &asked["properties"]["memories"]["items"]["properties"]["kind"]["enum"];
+        assert_eq!(kinds, &json!(crate::memory::KINDS));
+        // Nothing else of what a review is asked changes.
+        let mut same = asked.clone();
+        same["properties"]["memories"]["description"] = json!(before);
+        assert_eq!(same, plain);
     }
 
     #[tokio::test]
