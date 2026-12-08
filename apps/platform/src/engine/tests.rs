@@ -2108,3 +2108,104 @@ fn the_shared_cases_give_what_is_known_of_the_engines_grading() {
     }
     assert!(differences.is_empty(), "known for {CHECKER} does not match:\n{}", differences.join("\n"));
 }
+
+/// What is said a moment after the tutor's line, read by Jev as wanting `read`.
+fn read_by_jev(student: &mut Student, said: &str, read: Intencion) -> Turn {
+    student.now += 3_000;
+    let turn = student.engine.said_reading(student.now, said, None, false, Some(read));
+    student.keep(turn)
+}
+
+#[test]
+fn jev_is_asked_only_about_a_turn_whose_reading_can_change_what_the_engine_does() {
+    let student = at_an_answer_of_two();
+    let Esperando::Respuesta { enunciado, .. } = student.engine.motor.esperando() else { unreachable!() };
+    // A turn with no answer in it, or a question: the exercise goes with it.
+    assert_eq!(student.engine.line_for_jev("Me pesan los ojos."), Some(enunciado.clone()));
+    assert_eq!(student.engine.line_for_jev("¿Dos?"), Some(enunciado));
+    // A plain answer is read as before, and nothing is asked; nor is silence.
+    for said in ["Creo que es dos.", "Me sale dos.", "2", "  "] {
+        assert_eq!(student.engine.line_for_jev(said), None, "{said}");
+    }
+    // Nor while the engine waits for anything but an answer.
+    let opening = Student::new(Goal::Homework);
+    assert_eq!(opening.engine.line_for_jev("estoy cansado"), None);
+}
+
+#[test]
+fn whatever_jev_reads_an_answer_to_want_it_is_graded() {
+    for read in [
+        Intencion::AclararPalabra,
+        Intencion::RepetirEnunciado,
+        Intencion::Charla,
+        Intencion::EstoyCansado,
+        Intencion::NoEntiendoNada,
+        Intencion::RespuestaAlEjercicio,
+        Intencion::PedirAyuda,
+        Intencion::PedirRespuesta,
+    ] {
+        for said in ["Creo que es dos.", "Me sale dos."] {
+            let mut student = at_an_answer_of_two();
+            let marked = marks(&student);
+            read_by_jev(&mut student, said, read);
+            assert_eq!(marks(&student), [marked, vec![true]].concat(), "«{said}» read as {read:?}");
+        }
+    }
+}
+
+#[test]
+fn what_jev_reads_a_turn_with_no_answer_to_want_is_what_the_engine_does() {
+    // The list reads «me pesan los ojos» as talk; Jev reads a tired student, who gets a break.
+    let mut student = at_an_answer_of_two();
+    let stored = student.records.len();
+    read_by_jev(&mut student, "Me pesan los ojos.", Intencion::EstoyCansado);
+    assert!(student.records[stored..].iter().any(|record| record.input == Input::Tired));
+    // And a request for a hint the list does not know gets the engine's hint.
+    let mut student = at_an_answer_of_two();
+    let (stored, marked) = (student.records.len(), marks(&student));
+    read_by_jev(&mut student, "Guíame paso a paso, porfa.", Intencion::PedirAyuda);
+    assert!(student.records[stored..].iter().any(|record| record.input == Input::Help));
+    assert_eq!(marks(&student), marked);
+    // Without Jev's reading the list reads the turn, as before.
+    let mut student = at_an_answer_of_two();
+    let stored = student.records.len();
+    says_at_once(&mut student, "Me pesan los ojos.", false);
+    assert!(!student.records[stored..].iter().any(|record| record.input == Input::Tired));
+}
+
+#[test]
+fn a_reading_of_a_moment_the_engine_has_left_is_not_taken() {
+    // Jev is asked while an answer is awaited; a reading that comes when the
+    // engine waits for anything else is left, and the list reads the turn.
+    let mut opening = Student::new(Goal::Homework);
+    let stored = opening.records.len();
+    read_by_jev(&mut opening, "Me pesan los ojos.", Intencion::EstoyCansado);
+    assert!(!opening.records[stored..].iter().any(|record| record.input == Input::Tired));
+    let mut opening = Student::new(Goal::Homework);
+    let stored = opening.records.len();
+    read_by_jev(&mut opening, "estoy cansado", Intencion::Charla);
+    assert!(opening.records[stored..].iter().any(|record| record.input == Input::Tired));
+}
+
+#[test]
+fn a_turn_the_engines_own_rules_read_is_not_jevs() {
+    // «No sé» in the screening is giving up: graded, whatever Jev reads it to want.
+    let mut student = in_screening();
+    assert_eq!(student.engine.line_for_jev("No sé."), None);
+    let marked = marks(&student);
+    read_by_jev(&mut student, "No sé.", Intencion::PedirAyuda);
+    assert_eq!(marks(&student), [marked, vec![false]].concat());
+    // Leaving the screening is what its button does, not a break.
+    let mut student = in_screening();
+    assert_eq!(student.engine.line_for_jev("Ya no quiero seguir."), None);
+    let stored = student.records.len();
+    read_by_jev(&mut student, "Ya no quiero seguir.", Intencion::EstoyCansado);
+    let inputs: Vec<&Input> = student.records[stored..].iter().map(|record| &record.input).collect();
+    assert!(inputs.contains(&&Input::LeaveScreening) && !inputs.contains(&&Input::Tired), "{inputs:?}");
+    // A problem with the sound has the exercise said again, not a break.
+    let mut student = at_an_answer_of_two();
+    assert_eq!(student.engine.line_for_jev("No se escucha nada."), None);
+    let stored = student.records.len();
+    read_by_jev(&mut student, "No se escucha nada.", Intencion::EstoyCansado);
+    assert!(!student.records[stored..].iter().any(|record| record.input == Input::Tired));
+}
