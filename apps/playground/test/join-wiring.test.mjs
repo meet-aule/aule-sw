@@ -82,7 +82,7 @@ function page({ apple = false, team = false, old = false } = {}) {
     "heardTutor", "watchTutor", "showTutorBuild", "shortCommit", "tutorDeparted", "report", "followVoice", "reportVoice", "forgetVoice", "showCamera",
     "showConnection", "leave", "explainClose", "onTranscription", "onVisual", "onChoices", "setTutorState", "tutorMissing",
     "showIntro", "startClock", "followSteps", "go", "showFromTheTop", "showInk", "play", "hello", "nameRound", "setRound",
-    "showTalk",
+    "showTalk", "followSessionLink",
   ]) {
     state[name] = record(name);
   }

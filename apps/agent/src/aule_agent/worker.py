@@ -26,14 +26,14 @@ from livekit.agents import (
 )
 from livekit.plugins import silero
 
-from . import board, choices, observability, right_answer, visuals
+from . import board, choices, faces, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
 from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatched
 from .events import contracts_dir
 from .homework import HomeworkReader
-from .link import Link
-from .logs import keep_personal_fields_out
+from .link import ClientLink, Link
+from .logs import keep_personal_fields_out, quiet_idle_hearing
 from .observability import Observability
 from .pace import Pace, PrimaryPace, says_tired, session_minutes
 from .photos import Photos
@@ -145,8 +145,13 @@ async def enable_push_to_talk(
     """
     await ctx.room.local_participant.set_attributes({"aule.turns": "manual"})
     warming: set[asyncio.Task[None]] = set()
+    # The hearing's "no messages" warnings mean nothing while the button is
+    # up, and a stall while it is held (logs.QuietWhileUp). A session that
+    # ends with the button held leaves its hold: the warnings then pass.
+    quiet = quiet_idle_hearing()
 
     async def start_turn(_: rtc.RpcInvocationData) -> str:
+        quiet.held(ctx, True)
         if timing is not None:
             timing.pressed()
         if gates is not None:
@@ -168,6 +173,7 @@ async def enable_push_to_talk(
         return "ok"
 
     async def end_turn(_: rtc.RpcInvocationData) -> str:
+        quiet.held(ctx, False)
         if timing is not None:
             timing.released()
         # The microphone stays attached, so there is no flush to wait for. A
@@ -203,6 +209,7 @@ async def enable_push_to_talk(
         return "ok"
 
     async def cancel_turn(_: rtc.RpcInvocationData) -> str:
+        quiet.held(ctx, False)
         session.clear_user_turn()
         return "ok"
 
@@ -272,6 +279,8 @@ def prewarm(proc: JobProcess) -> None:
     # the process waits for a session, not while a student waits for hello.
     from livekit.plugins import anthropic  # noqa: F401
 
+    # And the face detector, read on the first image a student shows.
+    faces.prewarm()
     # So is AI observability's client, when it is on.
     with contextlib.suppress(ConfigError):
         observability.prewarm(Settings.from_env())
@@ -628,7 +637,15 @@ async def entrypoint(ctx: JobContext) -> None:
         taken=break_taken,
         primary=primary,
     )
+    # The agent's own hop to LiveKit's server, for the log; the family's link
+    # is what the page reports (``ClientLink``), and that goes with the session.
     link = Link()
+    client_link = ClientLink()
+
+    async def link_reported(data: rtc.RpcInvocationData) -> str:
+        return client_link.take(data.payload)
+
+    ctx.room.local_participant.register_rpc_method("client_link", link_reported)
     tasks = [
         asyncio.create_task(pace.run()),
         asyncio.create_task(pace.watch()),
@@ -754,7 +771,7 @@ async def entrypoint(ctx: JobContext) -> None:
         photos.stop()
         logger.info("session usage", extra=usage.summary())
         logger.info("session timing", extra=timing.summary())
-        logger.info("session audio link", extra=link.summary())
+        logger.info("session audio link", extra={**link.summary(), **client_link.summary()})
         if settings.early_reply:
             logger.info("session early replies", extra=dict(tutor.early_replies))
         logger.info("session voice ahead", extra=dict(tutor.voiced_ahead))
@@ -788,7 +805,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 "closed_after_goodbye": int(pace.closed_after_goodbye),
             }
             await platform.end(
-                {**usage.summary(), **timing.summary(), **link.summary(), **measures}
+                {**usage.summary(), **timing.summary(), **client_link.summary(), **measures}
             )
 
     async def cleanup_then_last_events() -> None:
