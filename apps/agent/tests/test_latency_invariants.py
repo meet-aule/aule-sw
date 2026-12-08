@@ -1496,8 +1496,10 @@ EVALS = {
     # Changed on purpose: the platform's checker, which this compiles, judges
     # a number with math-check, so the crate is a dependency and the request
     # says the session's language.
+    # Changed on purpose again: math-check has its own rational type, so
+    # num-rational is gone and num-bigint is 0.5.
     "evals/pedagogy/checker/Cargo.lock": (
-        "20f72473ce3e857f1dd39d40af12b3bd35b7e19950276f1284ceaa04024f9e7b"
+        "a34efae1a85d5fa7ee84ba5e2d057e8f5416738f2ef884672f94a3c7711f16ac"
     ),
     "evals/pedagogy/checker/Cargo.toml": (
         "8d3a0b69ce2cd932be615d596418f633767598f45b6114a30404f77801200060"
