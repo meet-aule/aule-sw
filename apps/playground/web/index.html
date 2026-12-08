@@ -50,47 +50,7 @@
       <!-- Figma: S13 Tu autorización · Dos casillas · Móvil 1185:1107 / Escritorio 1185:1140 (S13 160:1592 / 160:1442 without the
            optional box; · Marcada 160:1994 / 463:553) -->
       <section class="screen" data-screen="p04" data-surface="paper" hidden aria-labelledby="p04-title">
-        <form class="frame" id="consent-form" novalidate autocomplete="off">
-          <header class="screen-head">
-            <div class="head-row">
-              <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
-              <button type="button" class="link back" data-back><span aria-hidden="true">←</span> <span data-i18n="common.back">Atrás</span></button>
-            </div>
-            <ol class="progress" aria-label="Avance" data-i18n-attr="aria-label:progress.label"></ol>
-          </header>
-          <div class="screen-body">
-            <div class="question">
-              <h2 class="question-title" id="p04-title" tabindex="-1" data-i18n="consent.title">Antes de empezar, tu autorización</h2>
-              <p class="question-help" data-i18n="consent.help">Aule es un tutor por voz para tu hijo. Necesitamos tu permiso antes de crear su perfil.</p>
-            </div>
-            <div class="controls">
-              <!-- Figma: Casilla/Base 160:1397; S13 · Marcada · Móvil 160:1994 when the box is checked -->
-              <label class="check boxed">
-                <input type="checkbox" id="consent" />
-                <span class="box" aria-hidden="true"></span>
-                <span data-i18n="consent.agree">Soy su padre, madre o apoderado y autorizo que Aule procese su voz para conversar con él y, si usa la cámara, las imágenes de su cuaderno para revisar sus ejercicios.</span>
-              </label>
-              <button type="button" class="link" id="keep-toggle" aria-expanded="true" aria-controls="keep-panel" data-i18n="consent.keep_toggle">Qué guardamos</button>
-              <!-- Figma: Panel/Qué guardamos 1184:160, as S13 · Dos casillas draws it: one optional choice for what the editor
-                   keeps, here (D5). Two boxes, not three: one required, one optional (César, 2026-11-30: three
-                   boxes make a parent stop and untick one). It starts unticked: keeping anything is the parent's
-                   express choice, a tick of their own (Ley 29733, DS 016-2024-JUS), like the consent above. Open
-                   before «Autorizo», so it is seen. The editor still sets the two apart. -->
-              <div class="keep-panel" id="keep-panel">
-                <label class="check">
-                  <input type="checkbox" id="keep" />
-                  <span class="box" aria-hidden="true"></span>
-                  <span data-i18n="consent.keep">Opcional: recordar entre sesiones lo que aprende y lo que le gusta, y guardar por escrito la conversación de cada sesión</span>
-                </label>
-                <p class="small-help" data-i18n="consent.keep_note">El audio y el video nunca se guardan. Puedes cambiarlo cuando quieras en Configurar.</p>
-                <a class="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">Política de privacidad</a>
-              </div>
-            </div>
-          </div>
-          <div class="screen-foot">
-            <button type="submit" class="primary" id="consent-ok" disabled data-i18n="consent.ok">Autorizo</button>
-          </div>
-        </form>
+        <!--app:p04-->
       </section>
 
       <!-- Figma: web-only, after P05 Conozcamos a tu hijo (archived, and deleted on 1 Dec 2026; in the file's version history; no Vigente
