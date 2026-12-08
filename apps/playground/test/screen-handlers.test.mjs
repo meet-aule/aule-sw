@@ -9,8 +9,8 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.mjs";
-import { LIKES, interestsFrom } from "../public/steps.js";
-import { watchField } from "../public/typed.js";
+import { LIKES, interestsFrom } from "../web/src/steps.js";
+import { watchField } from "../web/src/typed.js";
 
 const app = await pageScript("app.js");
 const home = await pageScript("home.js");

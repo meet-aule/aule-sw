@@ -1,4 +1,4 @@
-// A child's first steps (public/first-steps.js): the words of the hand-off,
+// A child's first steps (web/src/first-steps.js): the words of the hand-off,
 // A05's check and the coached first turn, and of the talk button and the
 // camera they speak of, in Spanish and in English, and the arithmetic that
 // decides what they say.
@@ -20,7 +20,7 @@ import {
   levelOf,
   micProblem,
   words,
-} from "../public/first-steps.js";
+} from "../web/src/first-steps.js";
 
 // The spec's words (§7), in its order: César's own for the hand-off, the bar's line and A16.
 const SPEC_KEYS = [

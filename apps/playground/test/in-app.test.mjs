@@ -1,11 +1,11 @@
 // Inside the family app the page offers no web checkout and says nothing that
-// sends people to pay on the web (public/in-app.js). An .mjs test: the page's
+// sends people to pay on the web (web/src/in-app.js). An .mjs test: the page's
 // modules are untyped.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { appFrom, hideWebOnly, openedFromApp } from "../public/in-app.js";
-import { limitKey, planLine } from "../public/steps.js";
+import { appFrom, hideWebOnly, openedFromApp } from "../web/src/in-app.js";
+import { limitKey, planLine } from "../web/src/steps.js";
 
 test("the app is the address's, else the cookie's, and only android or ios", () => {
   assert.equal(appFrom("?app=android", ""), "android");

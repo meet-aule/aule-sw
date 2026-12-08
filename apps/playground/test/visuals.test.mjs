@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { renderVisual } from "../public/visuals.js";
+import { renderVisual } from "../web/src/visuals.js";
 
 const examples = new URL("../../../contracts/visuals/examples/", import.meta.url);
 const example = (name) => JSON.parse(readFileSync(new URL(`${name}.json`, examples), "utf8"));

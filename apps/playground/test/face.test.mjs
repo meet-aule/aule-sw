@@ -10,13 +10,16 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 
-import { cuy } from "../public/cuy.js";
-import { DEFAULT_MASCOT, MASCOTS } from "../public/mascots.js";
-import { levelOf } from "../public/first-steps.js";
-import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../public/pixels.js";
+import { cuy } from "../web/src/cuy.js";
+import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.js";
+import { levelOf } from "../web/src/first-steps.js";
+import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.js";
+import { functionSource } from "./support/page-code.mjs";
 
 const pub = new URL("../public/", import.meta.url);
-const read = (name) => readFile(new URL(name, pub), "utf8");
+const src = new URL("../web/src/", import.meta.url);
+// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
+const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const app = await read("app.js");
@@ -92,7 +95,7 @@ function voicePage({ apple = false } = {}) {
 test("the cuy passes the engine's own check, with no error and no warning", async () => {
   const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
   // With an error the check exits with 1 and still prints its report.
-  const report = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL("cuy.js", pub)), "--json"]).then(
+  const report = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL("cuy.js", src)), "--json"]).then(
     ({ stdout }) => JSON.parse(stdout),
     (failed) => JSON.parse(failed.stdout),
   );
@@ -339,9 +342,22 @@ test("a browser with no WebGL2 is asked once, before the engine loads, and keeps
   // In the page: asked once; with it the faces are drawn as before, without it every face is left out (run above).
   assert.equal(html.match(/<wobnimo-mascot /g).length, 4 + MASCOTS.length, "the four faces and A05's mascots, and no other for the engine to find");
   // The state of a face that was left out is still set, on what took its place: setTutorState finds it by its id (run above).
-  // The engine's script runs after the page's own, so the faces are gone before it looks for them.
+  // The engine's script runs after the session's, so the faces are gone before it looks for them: the page
+  // loads neither itself, and its entry (main.tsx) loads the engine once the session's script has run.
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
-  assert.ok(loaded.indexOf("app.js") !== -1 && loaded.indexOf("app.js") < loaded.indexOf("wobnimo.js"));
+  assert.ok(!loaded.includes("app.js") && !loaded.includes("wobnimo.js"));
+  const main = await readFile(new URL("../web/src/main.tsx", import.meta.url), "utf8");
+  const loads = [];
+  let session;
+  const startSession = runInNewContext(
+    `const ENGINE = ${main.match(/\nconst ENGINE = ("[^"]+");/)[1]};\n${functionSource(main, "startSession").replaceAll("import(", "load(")}\nstartSession`,
+    { load: (what) => (loads.push(what), what === "./app.js" ? new Promise((resolve) => { session = resolve; }) : Promise.resolve()) },
+  );
+  startSession();
+  assert.deepEqual(loads, ["./app.js"], "the session's script first");
+  session();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(loads, ["./app.js", "./wobnimo.js"], "then the engine");
   // Without a face its box is not shown, and the dot is: the same as where the engine cannot run.
   assert.match(css, /\.mascot \{\s*display: none;/);
   assert.match(css, /\.ended-face \{\s*display: none;/);

@@ -1,5 +1,5 @@
 // What a family types, cleaned and checked in the page as the platform does
-// (public/typed.js, apps/platform/src/typed.rs): the same examples as the
+// (web/src/typed.js, apps/platform/src/typed.rs): the same examples as the
 // platform's tests, the same properties over many generated strings, and the
 // line a field shows under it as the parent types and pastes. The names are
 // invented.
@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { wordsIn } from "../public/i18n.js";
-import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible, clean, cleaned, name, watchField } from "../public/typed.js";
+import { wordsIn } from "../web/src/i18n.js";
+import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible, clean, cleaned, name, watchField } from "../web/src/typed.js";
 import { functionSource, pageScript } from "./support/page-code.mjs";
 
 const kept = (typed) => {

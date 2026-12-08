@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { functionsSource, pageScript, statementSource } from "./support/page-code.mjs";
-import { words } from "../public/first-steps.js";
-import { t } from "../public/i18n.js";
+import { words } from "../web/src/first-steps.js";
+import { t } from "../web/src/i18n.js";
 
 const app = await pageScript("app.js");
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");

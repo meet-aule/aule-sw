@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
 const handlers = ["cameraTrouble", "aimCamera", "focusTalk", "stopAiming", "showWork"]
   .map((name) => {
     const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];

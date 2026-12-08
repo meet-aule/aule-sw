@@ -6,10 +6,11 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { SCREENS, progressAt } from "../public/steps.js";
-import { onLanguage, t } from "../public/i18n.js";
+import { SCREENS, progressAt } from "../web/src/steps.js";
+import { onLanguage, t } from "../web/src/i18n.js";
 
-const read = (name) => readFile(new URL(`../public/${name}`, import.meta.url), "utf8");
+// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
+const read = (name) => readFile(new URL(`../${name.endsWith(".js") ? "web/src" : "public"}/${name}`, import.meta.url), "utf8");
 // The router as a script: its imports are given, and what it exports stays in scope.
 const screens = (await read("screens.js")).replace(/^import .*$/gm, "").replace(/^export /gm, "");
 const app = await read("app.js");

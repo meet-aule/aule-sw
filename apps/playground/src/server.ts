@@ -69,7 +69,7 @@ import {
 } from "./signin.ts";
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
-import { matchesPractice } from "../public/practice-intent.js";
+import { matchesPractice } from "../web/src/practice-intent.js";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { appApi, LIMITS, type Limits } from "./passthrough.ts";
@@ -92,48 +92,17 @@ const serif = join(
 );
 const sans = join(dirname(createRequire(import.meta.url).resolve("@fontsource-variable/inter/package.json")), "files");
 
-// Register each browser module here to serve it and fingerprint its imports.
-// Third-party bundles have their own routes below and are served byte for byte.
+// The page's scripts, as Vite builds them into public/ (vite.config.ts names
+// each), served and fingerprinted with their imports. Third-party bundles have
+// their own routes below and are served byte for byte.
 const OWN_SCRIPTS = new Set([
+  "/main.js",
+  "/family.js",
   "/app.js",
-  "/students.js",
-  "/signin.js",
-  "/steps.js",
-  "/screens.js",
-  "/onboarding.js",
-  "/home.js",
-  "/home-menu.js",
-  "/billing.js",
-  "/in-app.js",
-  "/session-messages.js",
-  "/first-steps.js",
-  "/lobby-entry.js",
-  "/summaries.js",
-  "/reviews.js",
+  "/language.js",
+  "/teaching-resources.js",
   "/docs.js",
   "/resources.js",
-  "/teaching-resources.js",
-  "/practice-intent.js",
-  "/i18n.js",
-  "/language.js",
-  "/words/es.js",
-  "/words/en.js",
-  "/visuals.js",
-  "/board.js",
-  "/board-rpc.js",
-  "/board-scene.js",
-  "/board-history.js",
-  "/board-focus.js",
-  "/board-print.js",
-  "/choices.js",
-  "/right-answer.js",
-  "/tutor-gone.js",
-  "/link-stats.js",
-  "/cuy.js",
-  "/mascots.js",
-  "/pixels.js",
-  "/faces.js",
-  "/typed.js",
 ]);
 
 const STATIC: Record<string, AssetSource> = {
@@ -289,7 +258,7 @@ const FULL_RETRY_SECONDS = 120;
 const unknownHere = (error: unknown) => error instanceof PlatformError && error.status === 404;
 // A name the platform did not keep, passed on by its code for the page to say
 // why: one the tutor would not say to a child, or one with what a name does not
-// have once cleaned (public/typed.js). The family is asked for another.
+// have once cleaned (web/src/typed.js). The family is asked for another.
 const NAME_ANSWERS = ["name_refused", "name_invalid"] as const;
 const nameAnswer = (error: unknown) => {
   const code = error instanceof PlatformError ? error.code : null;

@@ -1,5 +1,5 @@
 // The sound of a right answer: the tutor's message that an answer was checked
-// and found right (contracts/right-answer, public/right-answer.js), and the
+// and found right (contracts/right-answer, web/src/right-answer.js), and the
 // page's own functions that play its sound, run against a stand-in for the
 // browser's audio that counts what sounds.
 import assert from "node:assert/strict";
@@ -8,9 +8,9 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { TOPIC, hearRightAnswers, rightAnswerOf } from "../public/right-answer.js";
+import { TOPIC, hearRightAnswers, rightAnswerOf } from "../web/src/right-answer.js";
 
-const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
 const contract = new URL("../../../contracts/right-answer/", import.meta.url);
 const schema = JSON.parse(readFileSync(new URL("right-answer.v1.schema.json", contract), "utf8"));
 const examples = readdirSync(new URL("examples/", contract)).map((file) =>

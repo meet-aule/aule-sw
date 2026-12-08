@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const pub = new URL("../../public/", import.meta.url);
+const src = new URL("../../web/src/", import.meta.url);
 
-/** A script of public/, as text. */
-export const pageScript = (name) => readFile(new URL(name, pub), "utf8");
+/** A script of web/src/, or the page or stylesheet the build writes into public/, as text. */
+export const pageScript = (name) => readFile(new URL(name, /\.(js|ts|tsx)$/.test(name) ? src : pub), "utf8");
 
 /** The top-level `function name(…) { … }` (async, exported or not) of a script, as written there, without `export`. */
 export function functionSource(text, name) {

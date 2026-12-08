@@ -7,8 +7,8 @@ import { posix, sep } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import es from "../public/words/es.js";
-import en from "../public/words/en.js";
+import es from "../web/src/words/es.js";
+import en from "../web/src/words/en.js";
 
 const pub = new URL("../public/", import.meta.url);
 const files = await readdir(pub);
@@ -16,10 +16,12 @@ const read = (name) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const guides = { es: await read("guia.html"), en: await read("guide.html") };
-const ownScripts = (await readdir(pub, { recursive: true }))
+// The page's own scripts as written, in web/src/: the build bundles them into public/.
+const src = new URL("../web/src/", import.meta.url);
+const ownScripts = (await readdir(src, { recursive: true }))
   .filter((name) => name.endsWith(".js"))
   .map((name) => name.split(sep).join("/"));
-const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await read(name)])));
+const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await readFile(new URL(name, src), "utf8")])));
 
 /** The body of every block that starts with `opening`, braces and all. */
 function blocks(text, opening) {
@@ -105,9 +107,10 @@ test("no inline script and no style attribute in the page, so the policy stays s
   assert.doesNotMatch(html, /\sstyle="/);
   assert.doesNotMatch(html, /\son[a-z]+="/, "no inline handlers");
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
-  // The language first: it is settled, and the markup written in it, before any other script draws a word.
-  // The face's engine last: the session's script asks first whether this browser can draw a face (face.test.mjs).
-  assert.deepEqual(loaded, ["language.js", "signin.js", "onboarding.js", "home.js", "livekit-client.js", "app.js", "wobnimo.js"]);
+  // The page's own script (web/src/main.tsx), then LiveKit's client, which the session's script reads when
+  // main.tsx loads it. The language comes first there, and the face's engine after the session's script
+  // (face.test.mjs).
+  assert.deepEqual(loaded, ["main.js", "livekit-client.js"]);
 });
 
 test("the page's own modules import each other without a cycle, and only i18n.js reads the words", () => {

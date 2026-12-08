@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,35 +86,29 @@ test("the page points at fingerprinted files, and those are kept for a year", as
 
 test("a module has one address wherever it is named, so it runs once", async () => {
   const html = await (await fetch(`${base}/`)).text();
+  // The page's chunks, as Vite builds them (vite.config.ts): the page names each one it loads or preloads.
   const version = Object.fromEntries(
-    ["signin.js", "onboarding.js", "home.js", "app.js", "students.js", "steps.js", "screens.js"].map((name) => [name, versionOf(html, name)]),
+    ["main.js", "language.js", "family.js", "app.js", "wobnimo.js"].map((name) => [name, versionOf(html, name)]),
   );
   for (const [name, hash] of Object.entries(version)) assert.ok(hash, `${name} is fingerprinted in the page`);
-  // Each module names the others at the same address the page does.
+  // Each chunk names the others at the same address the page does, statically or as a dynamic import.
   const imports = {
-    "app.js": ["home.js", "screens.js"],
-    "signin.js": ["students.js", "steps.js", "screens.js"],
-    "onboarding.js": ["students.js", "steps.js", "screens.js"],
-    "home.js": ["students.js", "steps.js", "screens.js"],
-    "screens.js": ["steps.js"],
+    "main.js": ["language.js", "family.js", "app.js", "wobnimo.js"],
+    "app.js": ["language.js", "family.js"],
+    "family.js": ["language.js"],
   };
   for (const [name, wanted] of Object.entries(imports)) {
     const text = await (await fetch(`${base}/${name}?v=${version[name]}`)).text();
     for (const other of wanted) {
-      assert.match(text, new RegExp(`from "\\./${other.replace(".", "\\.")}\\?v=${version[other]}"`), `${name} imports ${other}`);
+      assert.match(text, new RegExp(`["'\`]\\./${other.replace(".", "\\.")}\\?v=${version[other]}["'\`]`), `${name} imports ${other}`);
     }
   }
-  const appText = await (await fetch(`${base}/app.js?v=${version["app.js"]}`)).text();
-  const visuals = versionOf(appText, "visuals.js");
-  assert.ok(visuals, "app.js imports visuals.js at its fingerprint");
-  const visualsFile = await fetch(`${base}/visuals.js?v=${visuals}`);
-  assert.equal(visualsFile.headers.get("cache-control"), YEAR);
-  await visualsFile.arrayBuffer();
-  const messages = versionOf(appText, "session-messages.js");
-  assert.ok(messages, "app.js imports session-messages.js at its fingerprint");
-  const messagesFile = await fetch(`${base}/session-messages.js?v=${messages}`);
-  assert.equal(messagesFile.headers.get("cache-control"), YEAR);
-  await messagesFile.arrayBuffer();
+  const familyText = await (await fetch(`${base}/family.js?v=${version["family.js"]}`)).text();
+  const content = versionOf(familyText, "teaching-content.js");
+  assert.ok(content, "family.js imports the installation's activities at their fingerprint");
+  const contentFile = await fetch(`${base}/teaching-content.js?v=${content}`);
+  assert.equal(contentFile.headers.get("cache-control"), YEAR);
+  await contentFile.arrayBuffer();
 
   const manifest = await (await fetch(`${base}/manifest.webmanifest?v=${versionOf(html, "manifest.webmanifest")}`)).text();
   assert.ok(versionOf(manifest, "icon.svg"), "the manifest's icon is fingerprinted");
@@ -164,13 +158,15 @@ test("every first-party module dependency is served at one fingerprinted address
     assert.equal(response.headers.get("cache-control"), YEAR, url.pathname);
     const body = await response.text();
     assert.equal(fingerprint(Buffer.from(body)), hash, url.pathname);
-    for (const [, dependency] of body.matchAll(/\b(?:from|import)\s+["'](\.\.?\/[^"'\s]+\.js(?:\?[^"'\s]*)?)["']/g)) {
-      pending.push(new URL(dependency!, url));
+    // Imports as the build writes them: `from"./x.js"`, `import"./x.js"` and a dynamic `import(\`./x.js\`)`.
+    for (const [, dependency] of body.matchAll(/\b(?:from|import)\s*\(?\s*["'`](\.\.?\/[^"'`\s]+\.js(?:\?[^"'`\s]*)?)["'`]/g)) {
+      // The face's engine is the wobnimo package's bundle, served byte for byte (asserted above).
+      if (!dependency!.startsWith("./wobnimo.js")) pending.push(new URL(dependency!, url));
     }
   }
-  assert.ok(visited.has(new URL(`${base}/reviews.js`).pathname), "the summaries screen is reachable from the page");
-  for (const file of await readdir(new URL("../public/words/", import.meta.url))) {
-    assert.ok(visited.has(new URL(`${base}/words/${file}`).pathname), `${file} is reachable from the page`);
+  // Every chunk the build writes is reached from a page, the session's included.
+  for (const chunk of ["main.js", "family.js", "app.js", "language.js", "teaching-resources.js", "teaching-content.js", "docs.js", "resources.js"]) {
+    assert.ok(visited.has(new URL(`${base}/${chunk}`).pathname), `${chunk} is reachable from a page`);
   }
 });
 
@@ -207,6 +203,7 @@ test("rewrite versions whole names in quotes and url(), and nothing else", () =>
   ]);
   assert.equal(rewrite(`<script src="app.js"></script>`, versions), `<script src="app.js?v=aaa"></script>`);
   assert.equal(rewrite(`import { x } from "./app.js";`, versions), `import { x } from "./app.js?v=aaa";`);
+  assert.equal(rewrite("import(`./app.js`)", versions), "import(`./app.js?v=aaa`)");
   assert.equal(rewrite(`background: url("paper.png");`, versions), `background: url("paper.png?v=bbb");`);
   assert.equal(
     rewrite(`url(paper.png) url(./paper.png) url('paper.png')`, versions),

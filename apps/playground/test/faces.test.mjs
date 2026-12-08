@@ -1,4 +1,4 @@
-// Which faces are drawn, and when (public/faces.js): a face only while its
+// Which faces are drawn, and when (web/src/faces.js): a face only while its
 // screen shows and once that screen has painted, of A05's tiles only the chosen
 // one moving, the others stills drawn one at a time; and how pixels.js stops a
 // face, draws it again from rest, and says when its box has another size. The
@@ -8,12 +8,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { Faces, STILL_WAIT_MS } from "../public/faces.js";
-import { MASCOTS } from "../public/mascots.js";
-import { pixelate, redraw, run } from "../public/pixels.js";
+import { Faces, STILL_WAIT_MS } from "../web/src/faces.js";
+import { MASCOTS } from "../web/src/mascots.js";
+import { pixelate, redraw, run } from "../web/src/pixels.js";
 
 const pub = new URL("../public/", import.meta.url);
-const read = (name) => readFile(new URL(name, pub), "utf8");
+const src = new URL("../web/src/", import.meta.url);
+// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
+const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
 const [html, app, css, own] = await Promise.all(["index.html", "app.js", "style.css", "faces.js"].map(read));
 
 const SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"] };

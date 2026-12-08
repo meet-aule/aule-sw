@@ -7,8 +7,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { GONE_POLL_MS, TutorGone } from "../public/tutor-gone.js";
-import { endedMessage, recoveryMessage } from "../public/session-messages.js";
+import { GONE_POLL_MS, TutorGone } from "../web/src/tutor-gone.js";
+import { endedMessage, recoveryMessage } from "../web/src/session-messages.js";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -96,7 +96,7 @@ test("asked once (the engine's session is over), the page ends only if the platf
 
 // --- The page, as app.js wires it ------------------------------------------------------------
 
-const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
 const pieces = [
   app.match(/\nconst tutorGone = new TutorGone\(\{[^]*?\n\}\);/)?.[0],
   app.match(/\nconst RESTARTS = [^\n]*;/)?.[0],

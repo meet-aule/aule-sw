@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+//! SPDX-License-Identifier: Apache-2.0
 // Original activities for an adult to use with a fifth grader. Only practiceTopic
 // belongs in a tutor session. The worked examples and exit keys stay on this page.
 import { languageNamed, SOURCE } from "./i18n.js";

@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { wordsIn } from "../public/i18n.js";
-import { appFrom } from "../public/in-app.js";
-import { tierWords } from "../public/steps.js";
+import { wordsIn } from "../web/src/i18n.js";
+import { appFrom } from "../web/src/in-app.js";
+import { tierWords } from "../web/src/steps.js";
 
-const script = await readFile(new URL("../public/billing.js", import.meta.url), "utf8");
+const script = await readFile(new URL("../web/src/billing.js", import.meta.url), "utf8");
 const source = script.replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
 // What billing.js imports, which page() gives in its place. A name it lacks
 // throws inside draw(), and read() shows that as the panel's error, so every

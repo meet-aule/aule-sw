@@ -1,4 +1,4 @@
-// The rules the page follows between the Figma's screens (public/steps.js).
+// The rules the page follows between the Figma's screens (web/src/steps.js).
 // An .mjs test: tsc would refuse a typed import of the page's untyped module,
 // and Node runs the server's .ts module it checks the objectives against.
 import assert from "node:assert/strict";
@@ -22,9 +22,9 @@ import {
   progressAt,
   sessionZero,
   tierWords,
-} from "../public/steps.js";
+} from "../web/src/steps.js";
 import { objectiveFrom } from "../src/students.ts";
-import { words } from "../public/first-steps.js";
+import { words } from "../web/src/first-steps.js";
 
 const drawn = (id, flow) =>
   progressAt(id, flow)
