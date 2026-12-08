@@ -1455,11 +1455,13 @@ EVALS = {
     # judge_failed; a turn an input gate stopped is gate_stopped.
     # Changed on purpose a third time: the examples judge's client follows its
     # model, and the manifest holds its settings.
-    # Changed on purpose a fourth time: the platform judges a number with
-    # math-check, as the session's language writes it, so the checker is told
-    # the case's language and the source hash holds math-check's sources.
+    # The checker now uses the engine's Spanish reader. Resuming an evaluation
+    # requires the same reader source and checker dependencies.
+    # Changed on purpose again: the platform judges a number with math-check,
+    # as the session's language writes it, so the checker is told the case's
+    # language and the source hash holds math-check's sources.
     "evals/pedagogy/evaluate.py": (
-        "37ed82e5a11167979720400067c314d7f8bc0a0c2f4fa87132551cd496fbf1ed"
+        "a97dd102bf290da8fa4734e666b64349dc5fbe652a266f05ede097592b62a2fb"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
@@ -1494,10 +1496,10 @@ EVALS = {
     # a number with math-check, so the crate is a dependency and the request
     # says the session's language.
     "evals/pedagogy/checker/Cargo.lock": (
-        "ccb4c9605a5e07f8eaa50ddab11431b04d51dc4f178f0b0e7970794ec0cc1690"
+        "20f72473ce3e857f1dd39d40af12b3bd35b7e19950276f1284ceaa04024f9e7b"
     ),
     "evals/pedagogy/checker/Cargo.toml": (
-        "079d045da69f37283b9ee471527072516c7a099bce69b4b04a2b795838269456"
+        "8d3a0b69ce2cd932be615d596418f633767598f45b6114a30404f77801200060"
     ),
     "evals/pedagogy/checker/src/main.rs": (
         "f4f17288a7b51d3738344fe16443b8dbb54ce8522e18f06bb3d350faa3350225"

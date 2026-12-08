@@ -825,6 +825,9 @@ fn misconception(exercise: &Exercise, given: Rational) -> Option<Misconception> 
 
 /// "No sé", "ni idea", "I don't know": said instead of an answer.
 pub fn says_dont_know(said: &str) -> bool {
+    if aule_core::texto::problema_de_audio_o_imagen(said) {
+        return false;
+    }
     let said = plain(said);
     let words: Vec<&str> =
         said.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
@@ -1120,6 +1123,8 @@ mod tests {
         assert_eq!(verdict(Form::Any, "no sé"), Verdict::DontKnow);
         assert_eq!(verdict(Form::Any, "mmm, ni idea"), Verdict::DontKnow);
         assert_eq!(verdict(Form::Any, "I don't know"), Verdict::DontKnow);
+        assert_eq!(verdict(Form::Any, "no se escucha la pregunta"), Verdict::Unreadable);
+        assert_eq!(verdict(Form::Any, "no se oye bien, pero es 1/2"), Verdict::Correct);
         assert_eq!(verdict(Form::Any, "¿cómo?"), Verdict::Unreadable);
         // A number wins over the doubt around it.
         assert_eq!(verdict(Form::Any, "no sé, ¿un medio?"), Verdict::Correct);
