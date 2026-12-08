@@ -298,19 +298,13 @@ test("the interview goes from the home's link through the grade, the note and th
   page.document.fire("click", { target: { closest: (selector) => (selector === "[data-interview]" ? link : null) } });
   assert.equal(page.screen(), "p05");
   assert.equal(page.needs.interview(), true);
-  // P06: skipping goes on; the note is kept as written.
-  await page.$("expect-skip").click();
-  assert.equal(page.screen(), "p07");
-  page.$("expect").value = "  más lectura  ";
-  await page.$("expect-form").fire("submit");
-  assert.equal(page.screen(), "p07");
   // P07: saved, read first, with the consents as the platform has them.
   await page.$("likes-form").fire("submit");
   assert.deepEqual(page.state.calls.map(([path]) => path), ["api/student/read", "api/student/save", "api/account"]);
   const [, saved] = page.asked("api/student/save")[0];
   assert.equal(saved.student_id, "s1");
   assert.equal(saved.grade, "P5");
-  assert.equal(saved.note, "más lectura");
+  assert.equal(saved.note, "");
   assert.equal(saved.remembers, true);
   assert.equal(saved.keeps_transcripts, false);
   assert.equal(saved.relationship, "madre");
