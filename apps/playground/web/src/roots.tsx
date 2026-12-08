@@ -31,6 +31,8 @@ import { ActivityChoices } from "./screens/ActivityChoices/ActivityChoices.tsx";
 
 import { ActivityDetails } from "./screens/ActivityDetails/ActivityDetails.tsx";
 
+import { Farewell } from "./screens/Farewell/Farewell.tsx";
+
 export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p01: Entry,
   p03: Code,
@@ -48,4 +50,5 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "a02": Handoff,
   "a04": ActivityChoices,
   "a04-details": ActivityDetails,
+  "session-end": Farewell,
 };

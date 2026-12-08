@@ -66,7 +66,7 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 | SE07 Muéstrame tu cuaderno (foto) · Apuntar (+ · Revisar, · Enviando, · Hablando, · Revisar · Hablando) | 974:858 (974:867, 974:874, 974:964, 974:975) | `session`, «Mostrar mi tarea» | ink | adapt (D31: «Listo» sends at once, with no · Revisar step) | `app.js` |
 | SE10 Pausa · Activa, · Calmada | 974:879, 974:886 | `session`, a break's four activities (D44) | ink | adapt (the engine's break, offered as answers to tap) | `app.js`, `choices.js` |
 | SE11 ¿Sigues ahí? | 974:893 | — | — | out: an idle session ends (`idle`, D23) | — |
-| SE12 Terminamos por hoy | 974:898 | `session-end` | ink | adapt (D23: how it ended, in the session's words) | `app.js`, `session-messages.js` |
+| SE12 Terminamos por hoy | 974:898 | `session-end` | ink | adapt (D23: how it ended, in the session's words) | `screens/Farewell/Farewell.tsx` |
 | SE13 ¿Terminamos por hoy? (+ · Sin internet, · Batería baja) | 974:903 (974:982, 974:987) | `session`, the dialog of «Terminar» (PR #407) | ink | adapt (a dialog over the session, «Seguir» and «Terminar»; §3.4) | `app.js` |
 | SE20 Sin internet · Aviso en la sesión; SE20 Sin internet / Reconectando · Sin internet, · Reconectando | 1183:1847; 974:908, 974:913 | `session`, the offline line and «Reconectando…» on the stage | ink | build (· Aviso en la sesión, the page's line word for word); adapt (the others) | `app.js` |
 | SE21 Aule se enredó (+ · Segundo fallo) | 974:918 (974:923) | `session`, Aule not arriving (D29) is the nearest | ink | adapt (the session's own line; a second failure ends it as `agent_lost`, D23) | `app.js`, `session-messages.js` |

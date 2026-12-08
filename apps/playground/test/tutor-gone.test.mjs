@@ -111,6 +111,7 @@ function sessionPage(answers) {
   const tutor = (identity) => ({ kind: 4, identity, attributes: { state: "listening" } });
   const room = { remoteParticipants: new Map([["agent-1", tutor("agent-1")]]), disconnected: 0 };
   const state = {
+    farewell: { set: next => { state.end = next; } },
     TutorGone, endedMessage,
     recoveryText: (key, language = "es") => recoveryMessage(key, language),
     sessionRequest: () => ({ language: "es" }), sessionLanguage: () => "es",
@@ -170,12 +171,12 @@ test("the tutor killed mid-session: the page says so with «Empezar otra sesión
   assert.equal(page.room.disconnected, 1, "the page's own connection is closed");
   assert.equal(page.state.room, null);
   assert.deepEqual(page.state.screens, ["session-end"]);
-  assert.equal(page.el("ended-text").textContent, "Aule se desconectó y la sesión se cortó; ya puedes empezar otra.");
-  assert.equal(page.el("ended-title").textContent, "La sesión terminó.");
-  assert.equal(page.el("ended-resume").textContent, "Empezar otra sesión");
-  assert.equal(page.el("ended-resume").hidden, false);
-  assert.equal(page.el("ended-back").hidden, false);
-  assert.equal(page.el("ended-home").hidden, true);
+  assert.equal(page.state.end.line, "Aule se desconectó y la sesión se cortó; ya puedes empezar otra.");
+  assert.equal(page.state.end.title, "La sesión terminó.");
+  assert.equal(page.state.end.action, "Empezar otra sesión");
+  assert.equal(!page.state.end.onward, false);
+  assert.equal(!page.state.end.onward, false);
+  assert.equal(page.state.end.onward, true);
   t.mock.timers.tick(10 * GONE_POLL_MS);
   await flush();
   assert.equal(page.state.asked, 3, "nothing is asked after the end");
@@ -219,9 +220,9 @@ test("a session another reason ended is said with its own words and the usual «
   page.leaves("agent-1");
   await flush();
   assert.equal(page.room.disconnected, 1);
-  assert.equal(page.el("ended-text").textContent, endedMessage("budget_reached", "es"));
-  assert.equal(page.el("ended-resume").hidden, true);
-  assert.equal(page.el("ended-home").hidden, false);
+  assert.equal(page.state.end.line, endedMessage("budget_reached", "es"));
+  assert.equal(!page.state.end.onward, true);
+  assert.equal(page.state.end.onward, false);
 });
 
 test("an answer about another session is not this page's end", async () => {
