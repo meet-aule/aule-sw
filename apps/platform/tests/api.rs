@@ -1890,6 +1890,55 @@ async fn a_kept_transcript_expires_and_an_abandoned_session_is_closed(pool: PgPo
     );
 }
 
+// Regression: #515. Work queued again with the same payload (a payment's
+// reconcile, every 15 minutes) succeeded once its provider answered again, and
+// its jobs that had run out of attempts meanwhile stayed open: the server's
+// watch counted them as failing until they were closed by hand.
+#[sqlx::test(migrations = false)]
+async fn a_later_success_closes_earlier_exhausted_attempts_of_the_same_job(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool.clone());
+    const ERROR: &str = "the provider did not answer";
+    // A job as the queue leaves it after a failure: its error kept, and a wait
+    // before it is tried again, if it has attempts left.
+    let failed = async |kind: &str, payload: &Value, attempts: i32| -> i64 {
+        sqlx::query_scalar(
+            "insert into jobs (kind, payload, attempts, last_error, run_at)
+             values ($1, $2, $3, $4, now() + interval '1 hour') returning id",
+        )
+        .bind(kind)
+        .bind(payload)
+        .bind(attempts)
+        .bind(ERROR)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    // The review of a session that is gone succeeds and does nothing.
+    let session = json!({ "session_id": uuid::Uuid::now_v7() });
+    let ran_out = failed(jobs::REVIEW_SESSION, &session, 5).await;
+    let trying = failed(jobs::REVIEW_SESSION, &session, 2).await;
+    let other_payload = failed(jobs::REVIEW_SESSION, &json!({ "session_id": uuid::Uuid::now_v7() }), 5).await;
+    let other_kind = failed(jobs::PLAN_AHEAD, &session, 5).await;
+    jobs::enqueue(&app.state.db, jobs::REVIEW_SESSION, &session).await.unwrap();
+    assert!(jobs::work_once(&app.state).await.unwrap());
+    assert!(!jobs::work_once(&app.state).await.unwrap(), "the later one was the only one due");
+
+    // Whether each is closed, and the error it keeps.
+    let job = async |id: i64| -> (bool, Option<String>) {
+        sqlx::query_as("select done_at is not null, last_error from jobs where id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let kept = || Some(ERROR.to_string());
+    assert_eq!(job(ran_out).await, (true, kept()), "closed by the later success, its error kept");
+    assert_eq!(job(other_payload).await, (false, kept()), "another payload is other work");
+    assert_eq!(job(other_kind).await, (false, kept()), "another kind is other work");
+    assert_eq!(job(trying).await, (false, kept()), "with attempts left it is tried again");
+}
+
 #[sqlx::test(migrations = false)]
 async fn taking_consent_back_and_erasing_a_child_remove_their_data(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
