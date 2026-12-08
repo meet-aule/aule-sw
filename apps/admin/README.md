@@ -10,15 +10,16 @@ one line that says whether a deploy can go. It is its own app, apart from the ch
 member's passkeys for it. A child's conversation, text or audio, appears
 nowhere in it.
 
-A Node server with no framework and no build step, as the playground: Node runs
-the TypeScript in `src/` as it is, and `public/` holds the pages. It has no
+A Node server with no framework: Node runs the TypeScript in `src/` as it is.
+Its pages are React and TypeScript in `web/`, which Vite builds into `public/`
+for the server to serve ([Pages](#pages)). It has no
 database. Every piece of data comes from the [platform](../platform/README.md),
 asked with the signed-in team member's own token, and the platform's Staff check
 decides each call.
 
 Every page's header shows Aule's logo over «Panel del equipo», and the tab its
-cuy alone, a bolder drawing of it at a tab's size: `public/aule-logo.svg` and
-`public/icon.svg`, copies of the playground's (`apps/playground/FIGMA.md`,
+cuy alone, a bolder drawing of it at a tab's size: `web/public/aule-logo.svg` and
+`web/public/icon.svg`, copies of the playground's (`apps/playground/FIGMA.md`,
 D49). The console is on paper only, so it has no logo for a dark background.
 
 Design notes, measurements and history that are not needed to build, run, test or configure this are in [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/admin/README.md).
@@ -35,7 +36,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | GET, HEAD | `/plans` | nothing | «Planes»: the closed beta's plans, to make and change |
 | GET, HEAD | `/passkeys` | nothing | «Passkeys»: the team member's own, to create and delete |
 | GET, HEAD | `/signin` | nothing | The sign-in page |
-| GET, HEAD | `/style.css`, `/admin.js`, `/tutoring.js`, `/live.js`, `/families.js`, `/family.js`, `/plans.js`, `/grant.js`, `/passkeys.js`, `/credential.js`, `/common.js`, `/labels.js`, `/pilot.js`, `/signin.js`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's) |
+| GET, HEAD | `/main.js`, `/style.css`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's that also finds a file's name in backticks, as the script's minifier writes it) |
 | GET, HEAD | `/healthz` | nothing | `{"ok":true,"version":"0.0.1","commit":"abc123456789"}` |
 | GET, HEAD | `/robots.txt` | nothing | Disallows everything |
 | POST | `/api/signin/start` | the write rules | `{email}`: a code by mail, for a team address only. Always `202 {"sent":true}` |
@@ -64,8 +65,9 @@ Design notes, measurements and history that are not needed to build, run, test o
 | POST | `/api/passkeys/create` | a session, the write rules, 16 KB | `{label, credential}`: the platform's `POST /v1/admin/passkeys`, with the ceremony from its cookie. `201 {id, label, created_at, last_used_at}`, or `409 {"error":"sign_in_again"}` when the sign-in grew too old meanwhile; the cookie is cleared whatever the answer |
 | POST | `/api/passkeys/{id}/delete` | a session, the write rules | The platform's `DELETE /v1/admin/passkeys/{id}`: `200 {}`, or `404` for one that is not the member's |
 
-Pages hold no data and are served to anyone who comes through the console's
-Worker; their scripts ask the API. Any
+Every page is the same file, `public/index.html`, which holds no data and is
+served to anyone who comes through the console's Worker; its script draws the
+screen the address names and asks the API. Any
 other path is `404 {"error":"not_found"}`, and a known path asked with another
 method `405` (`OPTIONS` too, with no CORS headers). An `{id}` must be a family's
 UUID, `days` a whole number from 1 to 366, and a note is trimmed and cut to 500
@@ -169,7 +171,7 @@ image never hands it one (`test/image.test.ts`).
   `HttpOnly; Secure; SameSite=Strict`), the browser's own picker shows the
   passkeys the person has for the console, and its answer goes to the platform,
   built again (`src/passkeys.ts`; where a password manager's credential cannot
-  write its own JSON, `public/credential.js` writes it). The platform checks it
+  write its own JSON, `web/src/credential.ts` writes it). The platform checks it
   (`apps/platform`, «Aule's team»), opens the same 12-hour session a code does
   and names whose passkey it was; the console then checks that address against
   its own team list too. Every failure, the platform's refusal, someone off
@@ -222,8 +224,8 @@ Cache-Control: no-store
 
 A file asked for at its fingerprint is kept for a year, any other file is
 checked against its ETag, and pages, the API and errors are never kept. The
-pages have no inline code, load one module of their own each, and draw every
-value with `textContent`; nothing of another site is loaded, analytics
+page has no inline code and loads one module of its own, `main.js`, in which
+React draws every value as text; nothing of another site is loaded, analytics
 included (`test/page.test.mjs`).
 
 **Only through the Worker.** With `ADMIN_EDGE_SECRET` set, a request without
@@ -247,6 +249,30 @@ with `passkey=true`, and a passkey of someone off this console's list is
 provider chosen or cleared is `hearing_chosen` with `cleared`, never the family
 or the provider: the platform's log names who chose it.
 
+## Pages
+
+React and TypeScript, strict, built by Vite (`vite.config.ts`) from `web/` into
+`public/`, which git and Docker ignore: the image builds it in a stage of its
+own, and `npm test` before the tests.
+
+- `web/index.html` is the one page, and `web/src/main.tsx` draws the screen its
+  address names, one of a fixed list. Each screen is a folder,
+  `web/src/screens/<Screen>/`, with `<Screen>.tsx` and `<Screen>.module.css`.
+  What the screens share is in `web/src/components/` (the page's frame and
+  look, a family's link, «Regalar plan» and its buttons), and the API, the
+  words and arithmetic, a passkey's JSON and the platform's answers are
+  modules of `web/src/`.
+- The design tokens, colours, type, spacing and radii, are custom properties in
+  `web/src/tokens.css`; `web/src/base.css` has the two typefaces and the
+  document's plain rules. A screen's styles are a CSS module.
+- One script, `main.js`, and one stylesheet, `style.css`, under fixed names and
+  with nothing inlined as a `data:` address: the server fingerprints them. The
+  logo and the tab's icon are copied from `web/public/` as they are; the two
+  typefaces stay the server's, from their packages.
+- A form's boxes keep what is typed and are read when it is checked or sent. A
+  state the tests read, such as whether «En vivo»'s line says a deploy can go or
+  a session is overdue, is a `data-` attribute.
+
 ## Running it locally
 
 With a platform on `http://127.0.0.1:8091` that can send mail, and your address
@@ -256,6 +282,9 @@ and `AULE_ADMIN_PASSKEY_ORIGIN=http://localhost:8092` in its settings):
 ```sh
 pnpm install --frozen-lockfile
 cd apps/admin
+# The pages, into public/. With --watch it builds again as web/ changes, and
+# the server serves each build from the next reload.
+pnpm build
 AULE_PLATFORM_URL=http://127.0.0.1:8091 AULE_ADMIN_EMAILS=you@example.org \
   ADMIN_PUBLIC_URL=http://localhost:8092 npm start
 # http://localhost:8092/ (the browser keeps a Secure cookie for localhost)
@@ -264,7 +293,9 @@ AULE_PLATFORM_URL=http://127.0.0.1:8091 AULE_ADMIN_EMAILS=you@example.org \
 ## Tests
 
 ```sh
+# The server and its tests, and web/ with its own tsconfig
 pnpm --filter @aule/admin typecheck
+# Builds the pages, then runs the tests
 cd apps/admin && npm test
 # The image, from the repository root (CI builds it too):
 docker build -f apps/admin/Dockerfile --build-arg AULE_COMMIT=$(git rev-parse HEAD) -t aule-admin:local .
@@ -276,10 +307,14 @@ every route, the headers on every kind of answer, the Worker's secret, the
 sign-in's neutral answers and its limits per client (a burst sent together, a
 slow body, IPv6 by its /64), the sessions and their revocation (SIGTERM
 included), the logs, the
-pages' rules, `pilot.js`'s arithmetic (`test/pilot.test.mjs`, moved with it) and
-`labels.js`'s words (`test/labels.test.mjs`), and a passkey's JSON written by
-hand (`test/credential.test.mjs`). The pages' scripts also run in a
-fake document (`test/dom.mjs`) that cannot read HTML from a string: «En vivo»'s
+pages' rules on the built page, the sources and what each screen draws
+(`test/page.test.mjs`), `pilot.ts`'s arithmetic (`test/pilot.test.mjs`) and
+`labels.ts`'s words (`test/labels.test.mjs`), and a passkey's JSON written by
+hand (`test/credential.test.mjs`). The screens run as they are built: the page
+and its script in a happy-dom document (`test/dom.mjs`) that cannot read HTML
+from a string, with the API, the address, the dialogs, the timers and WebAuthn
+played by the test. «Resumen»'s numbers, the pilot's tables and the build line
+(`test/overview.test.mjs`); «En vivo»'s
 line, its table, what it draws as text, and how it asks again
 (`test/live.test.mjs`); «Familias»'s filters from the address, its rows and
 links, its pages, its grants in their dialog with a plan of the beta, the
@@ -291,5 +326,7 @@ list as text, a plan made and changed in cents and minutes, and each mistake
 said by its field (`test/plans.test.mjs`); and «Passkeys», with a stand-in for the browser's
 WebAuthn: its list as text, «Crear passkey» from the name to the passkey sent
 back, what each failure says, a browser that cannot, and «Borrar»
-(`test/passkeys.test.mjs`); and the sign-in page's «Entrar con passkey»
+(`test/passkeys.test.mjs`); «Pedidos», each order and its buyer as text
+(`test/orders.test.mjs`); «Tutorías», its minutes checked and saved
+(`test/tutoring.test.mjs`); and the sign-in page's «Entrar con passkey»
 (`test/signin-page.test.mjs`).
