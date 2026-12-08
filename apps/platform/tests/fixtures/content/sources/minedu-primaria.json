@@ -1,74 +1,53 @@
 {
   "formato": 1,
-  "descripcion": "Fixture for the platform tests: a few entries of aule-content packages/pe-mathematics/sources/minedu-primaria.json (2500b84be6), plus fractions.add, the skill the tests' supervisor plans.",
-  "revisado": "2026-12-07",
-  "criterio": "Una habilidad coincide si el libro de su grado la trabaja en alguna ficha. Se movió de grado solo cuando el libro del grado y el programa curricular coinciden contra el catálogo, o cuando el programa no la nombra y los libros son claros. Las páginas son las impresas. Ninguna explicación ha sido revisada por un docente.",
+  "descripcion": "Synthetic fixture for the platform tests. It has the format of a content package's sources/minedu-primaria.json and none of its content: every title, address, page, note and explanation here is invented. The skill ids are the public test catalog's (scripts/prepare-test-content.sh) and the tests' own fractions.add.",
+  "revisado": "2000-01-01",
+  "criterio": "Criterio inventado para las pruebas: dice en una frase cómo se decide el estado de una habilidad.",
   "estados": {
-    "coincide": "El libro del grado la trabaja.",
-    "movida": "Cambió de grado en esta revisión; grado_anterior dice dónde estaba.",
-    "ajustada": "Mismo grado; se ajustó la descripción al nivel del libro.",
-    "duda": "El libro y el catálogo o el programa no coinciden, o el libro solo la trabaja en parte.",
-    "sin-ficha": "Ninguna ficha del grado la trabaja; el grado sigue al programa."
+    "coincide": "Estado de ejemplo: el libro inventado trabaja la habilidad.",
+    "movida": "Estado de ejemplo: la habilidad pasó a otro grado.",
+    "ajustada": "Estado de ejemplo: cambió la descripción y no el grado.",
+    "duda": "Estado de ejemplo: los libros inventados no dicen lo mismo.",
+    "sin-ficha": "Estado de ejemplo: ningún libro inventado la trabaja."
   },
   "fuentes": {
-    "cuadernillo1": {
-      "titulo": "Cuadernillo de Matemática 1. Primer grado de Primaria",
-      "anio": 2024,
-      "edicion": "2.ª edición (2023), 1.ª reimpresión de julio de 2024, dotación 2025",
-      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/11289",
+    "libro-a": {
+      "titulo": "Libro inventado A para el estudiante",
+      "anio": 2001,
+      "edicion": "Edición de prueba",
+      "url": "https://example.org/libro-a",
       "tipo": "estudiante",
       "grados": [
         "P1"
       ]
     },
-    "cuaderno1": {
-      "titulo": "Cuaderno de trabajo Matemática 1: primer grado",
-      "anio": 2021,
-      "edicion": "Reedición de 2021 (1.ª edición 2015)",
-      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/7861",
-      "tipo": "estudiante",
-      "grados": [
-        "P1"
-      ]
-    },
-    "evid-cantidad3": {
-      "titulo": "Evaluación diagnóstica, análisis de evidencias: orientaciones para docentes. Competencia: resuelve problemas de cantidad. III Ciclo, 1.er y 2.° grado",
-      "anio": 2023,
-      "edicion": "2023",
-      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/9218",
+    "guia-b": {
+      "titulo": "Guía inventada B para el docente",
+      "anio": 2002,
+      "edicion": "Edición de prueba",
+      "url": "https://example.org/guia-b",
       "tipo": "docente",
       "grados": [
         "P1",
         "P2"
       ]
     },
-    "rutas3": {
-      "titulo": "Rutas del aprendizaje: ¿Qué y cómo aprenden nuestros estudiantes? III Ciclo, Área Curricular Matemática, 1.° y 2.° grados de Educación Primaria",
-      "anio": 2015,
-      "edicion": "Versión 2015",
-      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/7775",
-      "tipo": "docente",
-      "grados": [
-        "P1",
-        "P2"
-      ]
-    },
-    "rutas4": {
-      "titulo": "Rutas del aprendizaje versión 2015: ¿Qué y cómo aprenden nuestros niños? IV Ciclo, Área Curricular Matemática, 3.° y 4.° grados de Educación Primaria",
-      "anio": 2015,
-      "edicion": "Versión 2015",
-      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/5185",
+    "guia-c": {
+      "titulo": "Guía inventada C para el docente",
+      "anio": 2003,
+      "edicion": "Edición de prueba",
+      "url": "https://example.org/guia-c",
       "tipo": "docente",
       "grados": [
         "P3",
         "P4"
       ]
     },
-    "texto4": {
-      "titulo": "Texto de Matemática 4. Cuarto grado de Primaria",
-      "anio": 2024,
-      "edicion": "Agosto de 2024",
-      "url": "https://repositorio.minedu.gob.pe/handle/20.500.12799/11335",
+    "libro-d": {
+      "titulo": "Libro inventado D para el estudiante",
+      "anio": 2004,
+      "edicion": "Edición de prueba",
+      "url": "https://example.org/libro-d",
       "tipo": "estudiante",
       "grados": [
         "P4"
@@ -76,33 +55,33 @@
     }
   },
   "explicaciones": {
-    "conteo": {
-      "titulo": "Contar",
-      "texto": "Es común que el niño se salte un objeto o lo cuente dos veces, que recite los números sin contar de verdad o que no sepa que el último número dicho es cuántos hay. Pídele que toque o mueva cada objeto al contarlo y luego pregúntale: «entonces, ¿cuántos hay?». Practiquen contar desde otro número («guarda el 7 en tu cabeza y sigue»), hacia atrás y de 2 en 2, de 5 en 5 o de 10 en 10.",
+    "ejemplo-uno": {
+      "titulo": "Explicación de ejemplo uno",
+      "texto": "Explicación inventada número uno. Existe solo para las pruebas: dos habilidades la comparten y el tutor la recibe junto a la primera de ellas.",
       "duda_explicita": true,
       "fuentes": [
         {
-          "fuente": "rutas3",
-          "paginas": "92"
+          "fuente": "guia-b",
+          "paginas": "12"
         },
         {
-          "fuente": "evid-cantidad3",
-          "paginas": "8-9"
+          "fuente": "guia-c",
+          "paginas": "3-4"
         }
       ]
     },
-    "fracciones-igual-denominador": {
-      "titulo": "Sumar y restar fracciones de igual denominador",
-      "texto": "El niño puede sumar también los denominadores. Con tiras de fracciones, que cuente partes del mismo tamaño: dos octavos más tres octavos son cinco octavos, porque los pedazos siguen siendo octavos. Pregúntale de qué tamaño es cada pedazo y cuántos pedazos tiene ahora. Las guías piden apoyarse en material antes de aplicar una regla.",
+    "ejemplo-dos": {
+      "titulo": "Explicación de ejemplo dos",
+      "texto": "Explicación inventada número dos. Existe solo para las pruebas: acompaña a la habilidad que el plan de la sesión trabaja.",
       "duda_explicita": false,
       "fuentes": [
         {
-          "fuente": "rutas4",
-          "paginas": "105"
+          "fuente": "guia-c",
+          "paginas": "20"
         },
         {
-          "fuente": "texto4",
-          "paginas": "104-111"
+          "fuente": "libro-d",
+          "paginas": "30-31"
         }
       ]
     }
@@ -114,20 +93,14 @@
       "estado": "coincide",
       "minedu": [
         {
-          "fuente": "cuadernillo1",
-          "ficha": 16,
-          "titulo": "Contamos 9 y 10",
-          "paginas": "35-36"
-        },
-        {
-          "fuente": "cuaderno1",
-          "ficha": 15,
-          "titulo": "Contamos hasta 10",
-          "paginas": "41-42"
+          "fuente": "libro-a",
+          "ficha": 1,
+          "titulo": "Ficha inventada uno",
+          "paginas": "10-11"
         }
       ],
-      "nota": "Conteo uno a uno hasta 10 en las fichas 1 a 18 del cuadernillo.",
-      "explicacion": "conteo"
+      "nota": "Nota inventada para las pruebas.",
+      "explicacion": "ejemplo-uno"
     },
     {
       "id": "numeros.contar-hasta-20",
@@ -135,19 +108,13 @@
       "estado": "coincide",
       "minedu": [
         {
-          "fuente": "cuadernillo1",
-          "ficha": 35,
-          "titulo": "Contamos hasta 20",
-          "paginas": "79-80"
-        },
-        {
-          "fuente": "cuaderno1",
-          "ficha": 32,
-          "titulo": "Conocemos los números hasta el 20",
-          "paginas": "75-76"
+          "fuente": "libro-a",
+          "ficha": 2,
+          "titulo": "Ficha inventada dos",
+          "paginas": "12-13"
         }
       ],
-      "explicacion": "conteo"
+      "explicacion": "ejemplo-uno"
     },
     {
       "id": "fracciones.sumar-igual-denominador",
@@ -155,19 +122,13 @@
       "estado": "coincide",
       "minedu": [
         {
-          "fuente": "texto4",
-          "ficha": 40,
-          "titulo": "Juntamos las partes de un todo",
-          "paginas": "104-107"
-        },
-        {
-          "fuente": "texto4",
-          "ficha": 43,
-          "titulo": "Agregamos o quitamos para resolver",
-          "paginas": "114-115"
+          "fuente": "libro-d",
+          "ficha": 3,
+          "titulo": "Ficha inventada tres",
+          "paginas": "30-31"
         }
       ],
-      "explicacion": "fracciones-igual-denominador"
+      "explicacion": "ejemplo-dos"
     },
     {
       "id": "fractions.add",
@@ -175,19 +136,13 @@
       "estado": "coincide",
       "minedu": [
         {
-          "fuente": "texto4",
-          "ficha": 40,
-          "titulo": "Juntamos las partes de un todo",
-          "paginas": "104-107"
-        },
-        {
-          "fuente": "texto4",
-          "ficha": 43,
-          "titulo": "Agregamos o quitamos para resolver",
-          "paginas": "114-115"
+          "fuente": "libro-d",
+          "ficha": 3,
+          "titulo": "Ficha inventada tres",
+          "paginas": "30-31"
         }
       ],
-      "explicacion": "fracciones-igual-denominador"
+      "explicacion": "ejemplo-dos"
     }
   ]
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Do the board's words, its drawing and the tutor's voice name the same things?
 
-In a paid session on 2026-12-04 the board's text said the child was counting
-dinosaurs while the drawing showed balls and the tutor talked of balls; the
-child was confused (AUL-7). The browser evaluation
+In a session the board's text said dinosaurs were being counted while the
+drawing showed balls and the tutor talked of balls (AUL-7, docs/lessons.md).
+The browser evaluation
 (``apps/playground/evals/board``, ``--board-image``) sends this a picture of
 the board after the tutor's turn, the board's visible text and what the tutor
 said, all from a synthetic session, and prints one JSON object:
