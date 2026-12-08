@@ -12,11 +12,16 @@
 //
 // No chunk names another that names it back: the server's fingerprints are worked
 // out from the files they name, so a cycle would never settle.
+//
+// The files served as they are (fonts, images, the family guides) are in
+// web/public/, which the build copies into public/ beside what it writes; it
+// writes the pages last, from web/ (`pages` below).
 
+import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { type Plugin, defineConfig } from "vite";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -28,15 +33,26 @@ const source = (pattern: string) => new RegExp(`[\\\\/]web[\\\\/]src[\\\\/]${pat
 // The entries' own modules, and what only the docs and the activity library use.
 const ENTRIES = source("(main\\.tsx|docs-page\\.ts|resources-page\\.ts|docs\\.js|resources\\.js)$");
 
+// The pages, each of web/ as it is written, once the scripts they load are in public/.
+const pages: Plugin = {
+  name: "aule-pages",
+  apply: "build",
+  async closeBundle() {
+    for (const page of ["index.html", "docs.html", "resources.html"]) {
+      await writeFile(at(`public/${page}`), await readFile(at(`web/${page}`), "utf8"));
+    }
+  },
+};
+
 export default defineConfig({
   root: at("web"),
   base: "./",
-  // public/ is where the build goes, beside the files it serves as they are.
-  publicDir: false,
-  plugins: [react()],
+  plugins: [react(), pages],
   build: {
     outDir: at("public"),
-    emptyOutDir: false,
+    emptyOutDir: true,
+    // Nothing becomes a data: address: the page's policy loads only its own files.
+    assetsInlineLimit: 0,
     target: BROWSERS,
     // The style sheet as written, comments and all: its Figma citations are its map (FIGMA.md).
     cssMinify: false,
@@ -48,9 +64,10 @@ export default defineConfig({
         docs: at("web/src/docs-page.ts"),
         resources: at("web/src/resources-page.ts"),
       },
-      // Written by the server for each installation (src/server.ts), and the face's
-      // engine, which it serves from the wobnimo package.
-      external: [/(^|[\\/])teaching-content\.js$/, /(^|[\\/])wobnimo\.js$/],
+      // Written by the server for each installation (src/server.ts); the face's
+      // engine, which it serves from the wobnimo package; and the typefaces and
+      // the pictures the stylesheet names as they are, which public/ serves.
+      external: [/(^|[\\/])teaching-content\.js$/, /(^|[\\/])wobnimo\.js$/, /^fonts\//, /^[\w-]+\.(svg|png)$/],
       output: {
         entryFileNames: "[name].js",
         chunkFileNames: "[name].js",

@@ -1,8 +1,7 @@
 // The page's own script, built by Vite into public/main.js (vite.config.ts).
 // Its style sheet is built into public/style.css, the parts in the order the
-// cascade reads them: the page's fonts, the design tokens, the base rules and
+// cascade reads them: the design tokens, the page's fonts and base rules, and
 // then the rest of the page, which the screens take into their own as they move.
-import "./fonts.css";
 import "./tokens.css";
 import "./base.css";
 import "./page.css";

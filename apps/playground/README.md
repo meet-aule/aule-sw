@@ -224,9 +224,10 @@ app what was bought elsewhere.
 ## Develop
 
 Node 24 runs the server's TypeScript sources directly. The page's own code is in `web/`: React and
-TypeScript, built by Vite into `public/` (`vite.config.ts`), where the server serves it beside the files
-that are only served (fonts, images, the family guides). `pnpm build` writes the page's scripts and pages
-there (`web/prerender.ts`), and the tests build it first. After an edit to `web/`, build again.
+TypeScript in `web/src/`, and the files served as they are (fonts, images, the family guides) in
+`web/public/`. `pnpm build` (Vite, `vite.config.ts`) writes the page into `public/`, which the server
+serves and which is not kept in the repository; the tests build it first. After an edit to `web/`,
+build again.
 
 ```bash
 pnpm install --frozen-lockfile

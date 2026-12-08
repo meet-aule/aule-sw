@@ -13,11 +13,6 @@ target/
 infra/edge/.ota-assets/
 infra/edge/.wrangler/
 apps/playground/test-results/
-# What the playground's build writes beside its own files (apps/playground/vite.config.ts, web/prerender.ts).
-apps/playground/public/*.js
-apps/playground/public/index.html
-apps/playground/public/docs.html
-apps/playground/public/resources.html
-apps/playground/public/style.css
 apps/playground/playwright-report/
 apps/admin/public/
+apps/playground/public/

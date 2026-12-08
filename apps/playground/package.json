@@ -6,10 +6,10 @@
   "description": "A web page to talk to the Aule tutor with a microphone and a camera, for the people running a server",
   "scripts": {
     "start": "node src/server.ts",
-    "build": "vite build && node web/prerender.ts",
+    "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
-    "test": "pnpm run build && node --test \"test/*.test.ts\" \"test/*.test.mjs\"",
-    "test:browser": "pnpm run build && playwright test"
+    "test": "vite build --logLevel warn && node --test \"test/*.test.ts\" \"test/*.test.mjs\"",
+    "test:browser": "vite build --logLevel warn && playwright test"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",
@@ -24,6 +24,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "happy-dom": "21.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "^5.9.0",

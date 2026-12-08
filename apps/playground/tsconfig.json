@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "vite.config.ts", "web/prerender.ts"]
+  "include": ["src", "test", "vite.config.ts"]
 }

@@ -1,3 +1,12 @@
+/* The page follows the Figma «Login-Aule» (file yOAIYJNl5nZ7NgWtESN0Fo): its
+   screens on the Vigente pages (Setup 440:772, Login 440:773, Onboarding 974:1016,
+   Sesión 974:816), the parent's on paper and ink, the student's in the device's
+   pure black on white. The components are on «Componentes · Aule» 439:2876: the
+   parent's with their v8 ids, the device's on «Componentes · Aparato e-ink» and the
+   v8 ones kept in 1185:2247. The look is the page's own, ink and paper, and since
+   1 Dec 2026 the Figma's is the same (FIGMA.md D50). Each
+   component block names its Figma component and ids; FIGMA.md has the whole map. */
+
 /* ---- Tokens ------------------------------------------------------------- */
 
 :root {
@@ -27,6 +36,22 @@
   --k: 0.8;
   /* Room the cookie notice takes at the bottom while it shows (set by signin.js). */
   --notice-room: 0px;
+  /* Type sizes, and spacing in steps of 4 px, under the names the team's console
+     gives them (apps/admin): what a screen's module takes as it is restyled. */
+  --text-caption: 12px;
+  --text-small: 14px;
+  --text-body: 16px;
+  --text-subtitle: 22px;
+  --text-title: 28px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-12: 48px;
   color-scheme: light;
 }
 
