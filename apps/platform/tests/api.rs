@@ -7436,6 +7436,10 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     assert_eq!(verify(agent, "26").await.1, json!({ "correct": true }));
     assert_eq!(verify(agent, "27").await.1, json!({ "correct": false }));
     assert_eq!(verify(agent, "maybe").await.1, json!({ "correct": null }));
+    // A result the verifier's model makes whole: 250 pupils, 30 to a bus.
+    let buses = json!({ "expression": "250/30", "cross_check": "9", "proposed": "9", "rounding": "up" });
+    let (_, rounded) = app.call(Method::POST, "/v1/agent/session/homework/verify", agent, Some(buses)).await;
+    assert_eq!(rounded, json!({ "correct": true }));
     // The result a student says for their own problem, read from their words.
     let read_result = |credential, said: &'static str| {
         app.call(Method::POST, "/v1/agent/session/homework/read", credential, Some(json!({ "said": said })))

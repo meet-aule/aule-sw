@@ -99,6 +99,12 @@ class OpenExercise:
     brought: bool = False
 
 
+def _made_whole(solution: homework_math.Solution) -> dict[str, str]:
+    """How the platform makes the solution's result whole, when it must:
+    said only then, so a checker that knows no rounding is asked as before."""
+    return {} if solution.rounding == "none" else {"rounding": solution.rounding}
+
+
 class Checker(Protocol):
     """Checks the student's answers without the model: the platform."""
 
@@ -117,7 +123,7 @@ class Checker(Protocol):
     async def answer(self, said: str) -> str | None: ...
 
     async def verify_homework(
-        self, expression: str, cross_check: str, proposed: str
+        self, expression: str, cross_check: str, proposed: str, rounding: str = "none"
     ) -> bool | None: ...
 
     async def read_homework(self, said: str) -> str | None: ...
@@ -1855,7 +1861,10 @@ class Tutor(Agent):
                 self._homework_solution = cached
             if solution is not None:
                 correct = await checker.verify_homework(
-                    solution.expression, solution.cross_check, proposed.number
+                    solution.expression,
+                    solution.cross_check,
+                    proposed.number,
+                    **_made_whole(solution),
                 )
                 if proposed.confirm_only and correct is not True:
                     return ""
@@ -1863,21 +1872,27 @@ class Tutor(Agent):
                     # What was compared, for the platform: kept only when the
                     # verdict stands (the caller reads what this returns).
                     self._homework_verdict = (solution.expression, proposed.number, correct)
-                if correct is False and not cached.reviewed:
+                # A result made whole by the model's choice of up, down or nearest
+                # is not told right on one reading, as no result is told wrong.
+                rounded = correct is True and solution.rounding != "none"
+                if (correct is False or rounded) and not cached.reviewed:
                     # Two different results can both differ from the student's. Verify that the
                     # independent reading agrees on the actual value before rejecting the answer.
                     review = await homework_math.solve(
                         model, proposed.problem, self._language, review=True
                     )
                     agrees = review and await checker.verify_homework(
-                        review.expression, review.cross_check, solution.cross_check
+                        review.expression,
+                        review.cross_check,
+                        solution.cross_check,
+                        **_made_whole(review),
                     )
                     if agrees is not True:
                         if agrees is False or review is None:
                             self._homework_solution = homework_math.CheckedProblem(
                                 proposed.problem, None
                             )
-                        return homework_math.feedback(None, "", self._language)
+                        return unresolved
                     self._homework_solution = replace(cached, reviewed=True)
                 return homework_math.feedback(
                     correct, solution.hint, self._language, explains_answer=proposed.explains_answer

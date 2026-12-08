@@ -423,3 +423,60 @@ async def test_normal_turn_checks_the_fraction_in_an_explanation_before_giving_f
         "1/5",
         "4/20",
     ]
+
+
+# Regression: the homework campaign of 7 Dec 2026. A count that must be whole
+# (buses, boxes) stayed unverified: the calculation could not make it whole.
+BUSES = "Un colegio llevará 250 alumnos al museo en buses de 30 asientos. ¿Cuántos buses necesita?"
+
+
+async def test_the_solver_says_how_a_count_is_made_whole_and_nothing_else():
+    import json
+    from unittest.mock import AsyncMock
+
+    model = MagicMock()
+    model.chat.return_value.collect = AsyncMock()
+    answer = {
+        "work": "250 / 30 = 8.33",
+        "expression": "250/30",
+        "rounding": "up",
+        "cross_check": "9",
+        "hint": "¿Cuántos alumnos van en un bus?",
+    }
+    model.chat.return_value.collect.return_value.text = json.dumps(answer)
+    assert (await math.solve(model, BUSES, "es")).rounding == "up"
+    asked = model.chat.call_args.kwargs["extra_kwargs"]["output_config"]["format"]["schema"]
+    assert asked["properties"]["rounding"]["enum"] == ["none", "up", "down", "nearest"]
+    assert "rounding" in asked["required"]
+    model.chat.return_value.collect.return_value.text = json.dumps({**answer, "rounding": "up?"})
+    assert await math.solve(model, BUSES, "es") is None
+
+
+@pytest.mark.parametrize(
+    ("review", "said"),
+    [
+        # Made whole the same way by an independent reading: right.
+        (math.Solution("250/30", "9", "¿Cuántos caben?", "up"), "Correcto."),
+        # Made whole the other way: nothing is known.
+        (math.Solution("250/30", "8", "¿Cuántos caben?", "down"), "Necesito comprobar"),
+    ],
+)
+async def test_a_count_made_whole_is_told_right_only_when_the_review_makes_it_whole_alike(
+    review, said
+):
+    from unittest.mock import AsyncMock, call, patch
+
+    from aule_agent.tutor import Tutor
+
+    checker = MagicMock()
+    checker.verify_homework = AsyncMock(side_effect=[True, review.rounding == "up"])
+    tutor = Tutor(language="es", gates=MagicMock(), checker=checker, homework_model=MagicMock())
+    first = math.Solution("250/30", "9", "¿Cuántos alumnos van en un bus?", "up")
+    with patch.object(math, "solve", AsyncMock(side_effect=[first, review])):
+        reply = await tutor._homework_feedback(math.Proposal(BUSES, "9"))
+    assert reply.startswith(said)
+    # The platform is told how each reading makes its result whole.
+    assert checker.verify_homework.await_args_list == [
+        call("250/30", "9", "9", rounding="up"),
+        call("250/30", review.cross_check, "9", rounding=review.rounding),
+    ]

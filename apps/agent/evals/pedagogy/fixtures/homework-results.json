@@ -1,5 +1,5 @@
 {
-  "description": "Synthetic: written for these tests, nobody said any of it. A learner's turns after a word problem of their own, through every link of the homework check: what the agent sends the platform to read (`said`, null when it sends nothing: `homework_math.result_said`), the number the platform reads in it (`read`, null for none: `exercise::homework_result`), what the verifier finds of that number (`correct`: `exercise::verify_homework` with the problem's `expression` and `cross_check`) and what the tutor then says (`told`: `right`, `wrong`, or `nothing` when the conversation goes on as for any turn). `turns` are the learner's, the last one being judged; `{problem}` stands for the problem's text. A number said in a later turn (`later`) may answer the tutor's last question, a step of the problem: only its being the result is told.",
+  "description": "Synthetic: written for these tests, nobody said any of it. A learner's turns after a word problem of their own, through every link of the homework check: what the agent sends the platform to read (`said`, null when it sends nothing: `homework_math.result_said`), the number the platform reads in it (`read`, null for none: `exercise::homework_result`), what the verifier finds of that number (`correct`: `exercise::verify_homework` with the problem's `expression` and `cross_check`) and what the tutor then says (`told`: `right`, `wrong`, `unsure` when nothing is known, or `nothing` when the conversation goes on as for any turn). A problem's `rounding` says how its result is made whole, when it must be. `turns` are the learner's, the last one being judged; `{problem}` stands for the problem's text. A number said in a later turn (`later`) may answer the tutor's last question, a step of the problem: only its being the result is told.",
   "problems": {
     "boxes": {
       "text": "Un tren tiene 15 vagones y cada vagón lleva 11 cajas. ¿Cuántas cajas lleva el tren?",
@@ -25,6 +25,23 @@
       "text": "A box holds 12 pencils. How many pencils are in 7 boxes?",
       "expression": "12 * 7",
       "cross_check": "84"
+    },
+    "buses": {
+      "text": "Un colegio llevará 250 alumnos al museo en buses de 30 asientos. ¿Cuántos buses necesita?",
+      "expression": "250/30",
+      "cross_check": "9",
+      "rounding": "up"
+    },
+    "eggs": {
+      "text": "Con 75 huevos se llenan cajas de 12 huevos. ¿Cuántas cajas se llenan?",
+      "expression": "75/12",
+      "cross_check": "6",
+      "rounding": "down"
+    },
+    "flour": {
+      "text": "Ana tenía 700 g de harina y compró medio kilo más. ¿Qué cantidad de harina tiene ahora?",
+      "expression": "700 + 0.5 * 1000",
+      "cross_check": "1200"
     }
   },
   "cases": [
@@ -58,6 +75,11 @@
     {"id": "thousands-two-readings", "problem": "toys", "turns": ["{problem} Me salen 1.250 juguetes."], "said": "Me salen 1.250 juguetes.", "later": false, "read": null, "told": "nothing"},
     {"id": "thousands-plain", "problem": "toys", "turns": ["{problem} Me salen 1250 juguetes."], "said": "Me salen 1250 juguetes.", "later": false, "read": "1250", "correct": true, "told": "right"},
     {"id": "english-same-turn", "problem": "pencils", "turns": ["{problem} I think it's 84 pencils."], "said": "I think it's 84 pencils.", "later": false, "read": "84", "correct": true, "told": "right", "language": "en"},
-    {"id": "english-later", "problem": "pencils", "turns": ["{problem}", "84"], "said": "84", "later": true, "read": "84", "correct": true, "told": "right", "language": "en"}
+    {"id": "english-later", "problem": "pencils", "turns": ["{problem}", "84"], "said": "84", "later": true, "read": "84", "correct": true, "told": "right", "language": "en"},
+    {"id": "rounded-up-same-turn", "problem": "buses", "turns": ["{problem} Me salen 9 buses."], "said": "Me salen 9 buses.", "later": false, "read": "9", "correct": true, "told": "right"},
+    {"id": "rounded-up-same-turn-wrong", "problem": "buses", "turns": ["{problem} Creo que son 8 buses."], "said": "Creo que son 8 buses.", "later": false, "read": "8", "correct": false, "told": "wrong"},
+    {"id": "rounded-down-later", "problem": "eggs", "turns": ["{problem}", "6 cajas."], "said": "6 cajas.", "later": true, "read": "6", "correct": true, "told": "right"},
+    {"id": "another-unit-same-turn", "problem": "flour", "turns": ["{problem} Creo que es 1,2."], "said": "Creo que es 1,2.", "later": false, "read": "1.2", "correct": null, "told": "unsure"},
+    {"id": "the-unit-worked-out-same-turn", "problem": "flour", "turns": ["{problem} Creo que es 1200."], "said": "Creo que es 1200.", "later": false, "read": "1200", "correct": true, "told": "right"}
   ]
 }

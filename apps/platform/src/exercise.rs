@@ -640,15 +640,59 @@ impl Exercise {
     }
 }
 
+/// How a result that must be whole is made whole, as the verifier's model says
+/// for the problem: buses for 250 pupils, 30 to a bus, up; boxes of 12 filled
+/// from 75 eggs, down. The calculation stays exact and this rounds its value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rounding {
+    #[default]
+    None,
+    Up,
+    Down,
+    Nearest,
+}
+
+impl Rounding {
+    fn whole(self, value: Rational) -> Option<Rational> {
+        let (n, d) = (value.numerator(), value.denominator());
+        let floor = n.div_euclid(d);
+        let whole = match self {
+            Self::None => return Some(value),
+            Self::Down => floor,
+            Self::Up => floor.checked_add(i64::from(n.rem_euclid(d) != 0))?,
+            // Half up: the floor of the value and a half.
+            Self::Nearest => n.checked_mul(2)?.checked_add(d)?.div_euclid(d.checked_mul(2)?),
+        };
+        Some(Rational::whole(whole))
+    }
+}
+
 /// Compare a student's numeric literal to the arithmetic for their own homework.
 /// Unsupported notation stays unverified. The spoken-answer reader is deliberately
 /// more permissive and would, for example, skip punctuation around a number.
-pub fn verify_homework(expression: &str, cross_check: &str, proposed: &str) -> Option<bool> {
-    let expected = written_calculation(expression)?;
+pub fn verify_homework(
+    expression: &str,
+    cross_check: &str,
+    proposed: &str,
+    rounding: Rounding,
+) -> Option<bool> {
+    let expected = rounding.whole(written_calculation(expression)?)?;
     if numeric_literal(cross_check)? != expected {
         return None;
     }
-    Some(numeric_literal(proposed)? == expected)
+    let given = numeric_literal(proposed)?;
+    // The same digits with the point moved across the whole number («1,2» for
+    // 1200 g) may be the result in a unit a thousand times larger: the
+    // calculation knows no unit, so that is unknown, not wrong.
+    let unit_apart = given.is_whole() != expected.is_whole()
+        && exact(given)
+            .zip(exact(expected))
+            .is_some_and(|(given, expected)| math_check::misplaced(&given, &expected));
+    if unit_apart {
+        return None;
+    }
+    Some(given == expected)
 }
 
 /// The result a student says for a problem of their own, read from their
@@ -1046,18 +1090,42 @@ mod tests {
 
     #[test]
     fn homework_checks_the_whole_quantity_and_declines_malformed_numbers() {
-        assert_eq!(verify_homework("19.5 / (1 - 25%)", "26", "26"), Some(true));
-        assert_eq!(verify_homework("(2 - 5) * 3", "-9", "-9"), Some(true));
-        assert_eq!(verify_homework("5 * 8 - 14", "26", "27"), Some(false));
-        assert_eq!(verify_homework("3*2", "8", "7"), None);
+        assert_eq!(verify_homework("19.5 / (1 - 25%)", "26", "26", Rounding::None), Some(true));
+        assert_eq!(verify_homework("(2 - 5) * 3", "-9", "-9", Rounding::None), Some(true));
+        assert_eq!(verify_homework("5 * 8 - 14", "26", "27", Rounding::None), Some(false));
+        assert_eq!(verify_homework("3*2", "8", "7", Rounding::None), None);
         for proposed in ["2+4", "3 or 4", "7/0", "2.3.4", "three", "1/2/3"] {
-            assert_eq!(verify_homework("3*2", "6", proposed), None);
+            assert_eq!(verify_homework("3*2", "6", proposed, Rounding::None), None);
         }
-        assert_eq!(verify_homework(".5*4", "20", "20"), None);
-        assert_eq!(verify_homework("4./2", "2", "2"), None);
+        assert_eq!(verify_homework(".5*4", "20", "20", Rounding::None), None);
+        assert_eq!(verify_homework("4./2", "2", "2", Rounding::None), None);
         for expression in ["2^3", "3/0", "-9223372036854775807 - 1", "25%%", "3*?4"] {
-            assert_eq!(verify_homework(expression, "8", "8"), None);
+            assert_eq!(verify_homework(expression, "8", "8", Rounding::None), None);
         }
+    }
+
+    // Regression: the homework campaign of 7 Dec 2026. Buses, bags and trays
+    // stayed unverified: the calculation could not make its result whole. And a
+    // result in kilograms for one worked out in grams was called wrong.
+    #[test]
+    fn a_result_made_whole_is_compared_whole_and_another_unit_is_not_called_wrong() {
+        // 250 pupils, 30 to a bus; 75 eggs, 12 to a box; 33.3 % to the nearest whole.
+        assert_eq!(verify_homework("250/30", "9", "9", Rounding::Up), Some(true));
+        assert_eq!(verify_homework("250/30", "9", "8", Rounding::Up), Some(false));
+        assert_eq!(verify_homework("75/12", "6", "6", Rounding::Down), Some(true));
+        assert_eq!(verify_homework("75/12", "6", "7", Rounding::Down), Some(false));
+        assert_eq!(verify_homework("3200/96", "33", "33", Rounding::Nearest), Some(true));
+        assert_eq!(verify_homework("5/2", "3", "3", Rounding::Nearest), Some(true));
+        assert_eq!(verify_homework("240/30", "8", "8", Rounding::Up), Some(true));
+        // The model's own result is the value made whole the way it said, or nothing is known.
+        assert_eq!(verify_homework("250/30", "8", "8", Rounding::Up), None);
+        assert_eq!(verify_homework("250/30", "9", "9", Rounding::None), None);
+        // The point moved across the whole number may be another unit; a slip between
+        // whole numbers, or other digits, is wrong.
+        assert_eq!(verify_homework("700 + 0.5 * 1000", "1200", "1.2", Rounding::None), None);
+        assert_eq!(verify_homework("15 * 11", "165", "16.5", Rounding::None), None);
+        assert_eq!(verify_homework("700 + 0.5 * 1000", "1200", "1.7", Rounding::None), Some(false));
+        assert_eq!(verify_homework("15 * 11", "165", "1650", Rounding::None), Some(false));
     }
 
     // Regression: #525, the homework campaign of 7 Dec 2026. «Me salen 165 libros»,
@@ -1096,8 +1164,9 @@ mod tests {
             assert_eq!(homework_result(said), None, "{said}");
         }
         // Read and compared as the session chains them.
-        let compared =
-            |said: &str| homework_result(said).and_then(|read| verify_homework("15*11", "165", &read));
+        let compared = |said: &str| {
+            homework_result(said).and_then(|read| verify_homework("15*11", "165", &read, Rounding::None))
+        };
         assert_eq!(compared("Me salen 165 cajas."), Some(true));
         assert_eq!(compared("creo que son 166"), Some(false));
         assert_eq!(compared("Tengo 8 años."), None);

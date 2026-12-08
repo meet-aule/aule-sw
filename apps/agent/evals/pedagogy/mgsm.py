@@ -118,9 +118,14 @@ class HomeworkChecker(Checker):
     """Use the same read-only calculation as the platform's homework endpoint."""
 
     async def verify_homework(
-        self, expression: str, cross_check: str, proposed: str
+        self, expression: str, cross_check: str, proposed: str, rounding: str = "none"
     ) -> bool | None:
-        request = {"expression": expression, "cross_check": cross_check, "proposed": proposed}
+        request = {
+            "expression": expression,
+            "cross_check": cross_check,
+            "proposed": proposed,
+            "rounding": rounding,
+        }
         result = subprocess.run(
             [self.binary.with_name("aule-homework-check")],
             input=json.dumps(request),

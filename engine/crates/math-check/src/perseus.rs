@@ -255,7 +255,7 @@ fn approximates(text: &str, answer: &Rational) -> bool {
 /// The right digits with the decimal mark or the zeros in the wrong place:
 /// ten, a hundred or a thousand times the answer, or that much less. STACK's
 /// `NumDecPlacesWrong`.
-fn misplaced(guess: &Rational, answer: &Rational) -> bool {
+pub fn misplaced(guess: &Rational, answer: &Rational) -> bool {
     if guess.is_zero() || answer.is_zero() {
         return false;
     }

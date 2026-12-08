@@ -14,8 +14,16 @@ use std::io;
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Request {
-    Verify { expression: String, cross_check: String, proposed: String },
-    Read { said: String },
+    Verify {
+        expression: String,
+        cross_check: String,
+        proposed: String,
+        #[serde(default)]
+        rounding: exercise::Rounding,
+    },
+    Read {
+        said: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -27,8 +35,8 @@ enum Input {
 
 fn answer(request: &Request) -> Value {
     match request {
-        Request::Verify { expression, cross_check, proposed } => {
-            json!(exercise::verify_homework(expression, cross_check, proposed))
+        Request::Verify { expression, cross_check, proposed, rounding } => {
+            json!(exercise::verify_homework(expression, cross_check, proposed, *rounding))
         }
         Request::Read { said } => json!(exercise::homework_result(said)),
     }
@@ -70,8 +78,9 @@ mod tests {
             let problem = &cases["problems"][case["problem"].as_str().unwrap()];
             let (expression, cross_check) =
                 (problem["expression"].as_str().unwrap(), problem["cross_check"].as_str().unwrap());
+            let rounding = serde_json::from_value(problem["rounding"].clone()).unwrap_or_default();
             assert_eq!(
-                exercise::verify_homework(expression, cross_check, &read),
+                exercise::verify_homework(expression, cross_check, &read, rounding),
                 case["correct"].as_bool(),
                 "{id}"
             );
@@ -88,6 +97,7 @@ mod tests {
             expression: "15 * 11".into(),
             cross_check: "165".into(),
             proposed: "165".into(),
+            rounding: exercise::Rounding::None,
         };
         assert_eq!(answer(&verify), json!(true));
         let many: Input = serde_json::from_str(

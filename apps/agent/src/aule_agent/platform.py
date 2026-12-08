@@ -316,13 +316,14 @@ class Platform:
         return reply_from(answer) or Reply()
 
     async def verify_homework(
-        self, expression: str, cross_check: str, proposed: str
+        self, expression: str, cross_check: str, proposed: str, rounding: str = "none"
     ) -> bool | None:
+        body = {"expression": expression, "cross_check": cross_check, "proposed": proposed}
+        if rounding != "none":
+            # How the verifier's model makes a result that must be whole whole.
+            body["rounding"] = rounding
         result = await self._call(
-            "POST",
-            "/v1/agent/session/homework/verify",
-            {"expression": expression, "cross_check": cross_check, "proposed": proposed},
-            CHECK_TIMEOUT_SECONDS,
+            "POST", "/v1/agent/session/homework/verify", body, CHECK_TIMEOUT_SECONDS
         )
         verdict = (result or {}).get("correct")
         return verdict if type(verdict) is bool else None

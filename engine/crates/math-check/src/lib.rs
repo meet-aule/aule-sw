@@ -16,7 +16,7 @@ mod read;
 pub mod say;
 
 pub use number::{Mark, Notation};
-pub use perseus::{Answer, Form, Simplify, Status};
+pub use perseus::{misplaced, Answer, Form, Simplify, Status};
 pub use read::{hear, hear_result, Heard};
 
 mod rational;

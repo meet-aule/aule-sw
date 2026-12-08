@@ -223,6 +223,9 @@ pub struct HomeworkCheck {
     expression: String,
     cross_check: String,
     proposed: String,
+    /// How the verifier's model makes a result that must be whole whole.
+    #[serde(default)]
+    rounding: crate::exercise::Rounding,
 }
 
 /// A learner may ask about the final result while practice is on a smaller step.
@@ -245,7 +248,7 @@ pub async fn verify_homework(
     let verified = if probe == Some(true) {
         None
     } else {
-        crate::exercise::verify_homework(&body.expression, &body.cross_check, &body.proposed)
+        crate::exercise::verify_homework(&body.expression, &body.cross_check, &body.proposed, body.rounding)
     };
     Ok(Json(json!({ "correct": verified })))
 }

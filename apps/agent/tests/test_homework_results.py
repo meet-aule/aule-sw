@@ -15,7 +15,6 @@ words and what the verifier finds. They are synthetic, as the file says.
 """
 
 import json
-from fractions import Fraction
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -57,7 +56,12 @@ def test_what_the_agent_sends_the_platform_to_read(case):
 
 def tutor_for(monkeypatch, case: dict, checker: MagicMock) -> tuple[Tutor, AsyncMock, Model]:
     problem = PROBLEMS[case["problem"]]
-    solution = math.Solution(problem["expression"], problem["cross_check"], "¿Qué operación?")
+    solution = math.Solution(
+        problem["expression"],
+        problem["cross_check"],
+        "¿Qué operación?",
+        problem.get("rounding", "none"),
+    )
     solve = AsyncMock(return_value=solution)
     monkeypatch.setattr(math, "solve", solve)
     model = Model("Sigamos con tu problema.")
@@ -92,15 +96,15 @@ async def reply_to(tutor: Tutor, case: dict, between: str | None = None) -> str:
 
 def platform_for(case: dict) -> MagicMock:
     """The platform as the checker's tests find it on the same cases: what it
-    reads in the words, and the verifier's comparison of a consistent
-    calculation."""
+    reads in the words, and what the comparison says of that number. The
+    review's own result agrees with itself."""
+
+    def verify(expression, cross_check, proposed, rounding="none"):
+        return True if proposed == cross_check else case.get("correct")
+
     checker = MagicMock(exercise=None)
     checker.read_homework = AsyncMock(return_value=case.get("read"))
-    checker.verify_homework = AsyncMock(
-        side_effect=lambda expression, cross_check, proposed: (
-            Fraction(proposed) == Fraction(cross_check)
-        )
-    )
+    checker.verify_homework = AsyncMock(side_effect=verify)
     return checker
 
 
@@ -114,13 +118,16 @@ async def test_what_the_tutor_says_once_the_platform_read_and_compared_it(monkey
 
     right = math.feedback(True, "", language)
     wrong = math.feedback(False, "", language).strip()
+    unsure = math.feedback(None, "", language)
     if case["told"] == "right":
         assert said.startswith(right) and not model.requests
     elif case["told"] == "wrong":
         assert said.startswith(wrong) and not model.requests
+    elif case["told"] == "unsure":
+        assert said == unsure and not model.requests
     else:
         # The conversation goes on as for any turn: the model answers it.
-        assert model.requests and not said.startswith((right, wrong))
+        assert model.requests and not said.startswith((right, wrong, unsure))
     if case["said"] is None:
         checker.read_homework.assert_not_awaited()
     else:

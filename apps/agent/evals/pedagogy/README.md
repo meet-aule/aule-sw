@@ -402,3 +402,34 @@ USD 20 ledger covers both models and the judge.
 Pass `--ledger` to reuse an earlier pilot's journal and a fresh output directory.
 Live room costs are separate. Reports omit transcripts and contain one line per
 source row. [Source, paper and attribution](https://github.com/google-research/url-nlp/tree/452a21ad3dae5668c06ceeac21ff073e1e40f9be/mgsm).
+
+### The homework check, one way of saying a result at a time
+
+`homework_chain.py` runs each MGSM problem through the chain a session runs
+for a problem the student brought: what they say after it, whether the agent
+hears a result (`homework_math.proposal`, then the platform's reading of the
+words), the verifier's model working it out without that result, the
+platform's comparison (`aule-homework-check`) and what the tutor then says.
+The ways of saying a result, and what is no result (an age, a page, a question
+back, the step the tutor asked), are invented in the script; `--problems`
+adds a file of problems kept outside the repository. The model works each
+problem out once (`--solve`, through the ledger); `--judge` then judges every
+phrasing on those solutions with no model, so two builds compare on the same
+solutions, and `--heard` says, with no model at all, which phrasings reach the
+verifier.
+
+```sh
+# From apps/agent, after fetching the TSV and building the checker as above
+PYTHONPATH=evals/pedagogy uv run python evals/pedagogy/homework_chain.py /tmp/mgsm_es.tsv \
+  --checker evals/pedagogy/checker/target/debug/aule-homework-check --heard
+PYTHONPATH=evals/pedagogy uv run python evals/pedagogy/homework_chain.py /tmp/mgsm_es.tsv \
+  --output /private/homework-chain --solve --cap 0.5
+PYTHONPATH=evals/pedagogy uv run python evals/pedagogy/homework_chain.py /tmp/mgsm_es.tsv \
+  --checker evals/pedagogy/checker/target/debug/aule-homework-check \
+  --output /private/homework-chain --judge
+```
+
+Its report gives, for each way of saying a result, how many right and wrong
+results were heard and what the tutor said of them: right, wrong, unsure, or
+nothing (a number said in a later turn that is not the result). A wrong result
+told right is a failure, whatever the rest says.
