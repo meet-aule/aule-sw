@@ -12,11 +12,12 @@ import { OWN_SUBJECT, objectiveFor, sessionZero } from "./steps.js";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
 import { languageOf } from "./first-steps.js";
 import { familyHome } from "./screens/FamilyHome/state.ts";
-export { describe, edit, handoffStudent, openSummaries, study };
 import { openSummaries } from "./reviews.js";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
-import { language, onLanguage, t } from "./i18n.js";
+import { t } from "./i18n.js";
+
+export { describe, edit, handoffStudent, openSummaries, study };
 
 // The student a session is for, and what for: undefined until a tile is
 // chosen, "" when it is left to Aule, else the kind.
