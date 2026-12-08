@@ -8,9 +8,13 @@ import { createRoot } from "react-dom/client";
 // The design tokens, then what every page has before its screen.
 import "./tokens.css";
 import "./base.css";
+import { Overview } from "./screens/Overview/Overview.tsx";
 import { SignIn } from "./screens/SignIn/SignIn.tsx";
 
-const SCREENS: ReadonlyMap<string, ComponentType> = new Map([["/signin", SignIn]]);
+const SCREENS: ReadonlyMap<string, ComponentType> = new Map([
+  ["/", Overview],
+  ["/signin", SignIn],
+]);
 
 // Doubled slashes are folded, as the server folds them.
 const Screen = SCREENS.get(location.pathname.replace(/\/{2,}/g, "/"));

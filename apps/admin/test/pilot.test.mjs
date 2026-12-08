@@ -1,9 +1,9 @@
-// The pilot's four numbers as the team's panel adds them up (public/pilot.js),
+// The pilot's four numbers as the team's panel adds them up (web/src/screens/Overview/pilot.ts),
 // from lines shaped like the platform's GET /v1/metrics/weekly.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bySource, byWeek, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "../public/pilot.js";
+import { bySource, byWeek, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "../web/src/screens/Overview/pilot.ts";
 
 const line = (week, source, families, started, week1_over, repeated, week4_over, week4, paying) => ({
   week,
