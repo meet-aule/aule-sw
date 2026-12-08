@@ -198,6 +198,10 @@ class Rules(unittest.TestCase):
             ]
         )
 
+    def test_a_number_is_found_once(self):
+        self.assertEqual(len(tool.scan_line(f"call {A_PHONE}")), 1)
+        self.assertEqual(len(tool.scan_line(f"call {A_PHONE} or 987-123-456")), 2)
+
     def test_what_is_found_is_never_printed_whole(self):
         line = f"session {ANOTHER_VERSION}, {AN_ID}, {AN_ADDRESS}, {A_MAILBOX}, {A_PHONE}"
         said = " ".join(what for _, what in tool.scan_line(line))

@@ -216,12 +216,15 @@ def _tokens(line: str) -> list[tuple[str, str]]:
         for match in EMAIL.finditer(line):
             if _mailbox(match, line):
                 found.append(("contact", f"an e-mail address (…@{match['domain'].lower()})"))
-    for match in PHONE_INTERNATIONAL.finditer(line):
-        if not _placeholder(re.sub(r"\D", "", match[0])):
-            found.append(("contact", f"a phone number ({_hint(match[0])})"))
+    prefixed = [match.span() for match in PHONE_INTERNATIONAL.finditer(line)]
+    for start, end in prefixed:
+        if not _placeholder(re.sub(r"\D", "", line[start:end])):
+            found.append(("contact", f"a phone number ({_hint(line[start:end])})"))
     if PHONE_WORD.search(line):
         for match in PHONE_MOBILE.finditer(line):
-            if not _placeholder(re.sub(r"\D", "", match[0])):
+            # Not the same number again, without its prefix.
+            inside = any(start <= match.start() < end for start, end in prefixed)
+            if not inside and not _placeholder(re.sub(r"\D", "", match[0])):
                 found.append(("contact", f"a phone number ({_hint(match[0], 2)})"))
     return found
 
@@ -455,6 +458,11 @@ Take it out, or put invented data in its place, and say what happened in general
 If it was real, it is already public: tell a maintainer."""
 
 
+def _short(revision: str) -> str:
+    """A commit by its first characters; a branch by its name."""
+    return revision[:9] if re.fullmatch(r"[0-9a-f]{40}", revision) else revision
+
+
 def _annotation(finding: Finding) -> str:
     """One GitHub Actions error, on the file's line when there is one."""
 
@@ -518,7 +526,7 @@ def main(arguments: list[str] | None = None, out=None, root: Path = ROOT) -> int
             print(f"{error}\nThis needs the commits of both sides (in CI, fetch-depth: 0).", file=out)
             return 2
         findings = unexcused(found, allowed)
-        read = f"What {head[:12]} adds to {base[:12]} ({commits} commits, their lines and messages)"
+        read = f"What {_short(head)} adds to {_short(base)} (its lines, and the messages of {commits} commits)"
     elif options.files:
         findings = []
         for name in options.files:
