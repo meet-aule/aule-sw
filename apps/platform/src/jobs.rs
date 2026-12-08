@@ -107,12 +107,22 @@ pub async fn work_once(state: &AppState) -> Result<bool, DbErr> {
     let Some((id, kind, payload, attempts)) = claim(&state.db).await? else { return Ok(false) };
     match run(state, &kind, &payload).await {
         Ok(()) => {
+            // Some work is queued again with the same payload (a payment's
+            // reconcile, every 15 minutes). Once it is done, its earlier jobs
+            // that ran out of attempts are moot: they are closed with it and
+            // keep their error, instead of reading as failing for good.
             state
                 .db
                 .execute_raw(Statement::from_sql_and_values(
                     DbBackend::Postgres,
-                    "update jobs set done_at = now(), locked_until = null, last_error = null where id = $1",
-                    [id.into()],
+                    "with done as (
+                         update jobs set done_at = now(), locked_until = null, last_error = null
+                         where id = $1 returning id, kind, payload
+                     )
+                     update jobs set done_at = now() from done
+                     where jobs.kind = done.kind and jobs.payload = done.payload and jobs.id <> done.id
+                       and jobs.done_at is null and jobs.attempts >= $2",
+                    [id.into(), MAX_ATTEMPTS.into()],
                 ))
                 .await?;
         }
