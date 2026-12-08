@@ -1,0 +1,17 @@
+// The screens Preact draws, by the data-screen of the section index.html has for
+// each: hydrate.tsx draws them there in the browser, and prerender.tsx writes
+// their markup into the page as the build writes it. Their ids are in
+// preact-roots.ts, which the page's other scripts read.
+import type { ComponentType } from "preact";
+
+import { Code } from "./screens/Code/Code.tsx";
+import { CheckMail } from "./screens/CheckMail/CheckMail.tsx";
+import { Entry } from "./screens/Entry/Entry.tsx";
+import { WriteUs } from "./screens/WriteUs/WriteUs.tsx";
+
+export const ROOTS: Readonly<Record<string, ComponentType>> = {
+  p01: Entry,
+  p03: Code,
+  p14: CheckMail,
+  p15: WriteUs,
+};

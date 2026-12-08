@@ -16,3 +16,4 @@ apps/playground/test-results/
 apps/playground/playwright-report/
 apps/admin/public/
 apps/playground/public/
+apps/playground/.prerender/

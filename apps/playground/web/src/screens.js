@@ -287,15 +287,21 @@ export function current() {
   return showing;
 }
 
-/** Runs `handler` each time the screen shows; at once if it is showing already. */
+/** Runs `handler` each time the screen shows; at once if it is showing already. Returns how to stop. */
 export function onShow(id, handler) {
   shownHandlers.set(id, [...(shownHandlers.get(id) ?? []), handler]);
   if (showing === id) handler();
+  return () => {
+    shownHandlers.set(id, (shownHandlers.get(id) ?? []).filter((one) => one !== handler));
+  };
 }
 
-/** Runs `handler(next)` each time the screen gives way to another. */
+/** Runs `handler(next)` each time the screen gives way to another. Returns how to stop. */
 export function onHide(id, handler) {
   hiddenHandlers.set(id, [...(hiddenHandlers.get(id) ?? []), handler]);
+  return () => {
+    hiddenHandlers.set(id, (hiddenHandlers.get(id) ?? []).filter((one) => one !== handler));
+  };
 }
 
 /** Says how to tell whether something a screen needs (steps.js `needs`) is held. */
@@ -311,9 +317,14 @@ export function getAccount() {
 /** Keeps the account, and tells each module that watches it. */
 export function setAccount(next) {
   account = next ?? { signed_in: false };
-  for (const watcher of watchers) watcher(account);
+  for (const watcher of [...watchers]) watcher(account);
 }
 
+/** Runs `watcher(account)` each time the account changes. Returns how to stop. */
 export function onAccount(watcher) {
   watchers.push(watcher);
+  return () => {
+    const at = watchers.indexOf(watcher);
+    if (at !== -1) watchers.splice(at, 1);
+  };
 }

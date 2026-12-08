@@ -33,7 +33,7 @@ function pageModules(): Set<string> {
 type Seen = { errors: string[]; scripts: Map<string, number> };
 
 /** Opens the entry, keeping every page error, console error and script answer. */
-async function openEntry(page: Page): Promise<Seen> {
+async function openEntry(page: Page, address = "./"): Promise<Seen> {
   const seen: Seen = { errors: [], scripts: new Map() };
   page.on("pageerror", (error) => seen.errors.push(`page error: ${error.message}`));
   page.on("console", (message: ConsoleMessage) => {
@@ -49,7 +49,7 @@ async function openEntry(page: Page): Promise<Seen> {
   await page.route("**/api/account", (route) =>
     route.fulfill({ json: { google_client_id: null, providers: ["email"], signed_in: false } }),
   );
-  await page.goto("./");
+  await page.goto(address);
   // As long as the test may take, not the five seconds an expectation waits: the first page a
   // browser opens on the runner can take longer than that to draw (warm-up.ts).
   await page.locator('section[data-screen="p01"]').waitFor();
@@ -117,4 +117,34 @@ test("after «Enviarme un código», the code step says the code comes every tim
     "Te enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.",
   );
   expect(seen.errors).toEqual([]);
+});
+
+test("a formatted code is verified immediately and the new guardian can finish sign-in", async ({ page }) => {
+  await openEntry(page, "./?lang=en");
+  await expect(page.locator("#p01-title")).toHaveText("Sign in to Aule");
+  const email = "guardian@example.test";
+  await page.route("**/api/signin/email/start", (route) => route.fulfill({ json: {} }));
+  const attempts: unknown[] = [];
+  await page.route("**/api/signin/email/verify", (route) => {
+    const body = route.request().postDataJSON();
+    attempts.push(body);
+    return body.name
+      ? route.fulfill({ json: { signed_in: true, students: [] } })
+      : route.fulfill({ status: 400, json: { error: "name_needed" } });
+  });
+
+  await page.locator("#email-address").fill(email);
+  await page.locator("#email-address").press("Enter");
+  await page.locator("#email-code").fill("123-456");
+  const name = page.locator("#email-name");
+  await expect(name).toBeFocused();
+  await expect(page.locator("#email-code")).toHaveValue("123456");
+  await name.fill("Alex");
+  await name.press("Enter");
+  await expect(page.locator('section[data-screen="p04"]')).toBeVisible();
+  expect(attempts).toEqual([
+    { email, code: "123456", language: "en" },
+    { email, code: "123456", language: "en", name: "Alex" },
+  ]);
+  await expect(name).toHaveValue("");
 });

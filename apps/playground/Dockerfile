@@ -9,7 +9,7 @@ COPY apps/playground/package.json apps/playground/
 FROM pnpm AS deps
 RUN pnpm install --frozen-lockfile --prod --filter @aule/playground
 
-# The page: Vite builds web/ into public/ with the build's own packages, React among them, which the image leaves behind.
+# The page: Vite builds web/ into public/ with the build's own packages, Preact among them, which the image leaves behind.
 FROM pnpm AS web
 RUN pnpm install --frozen-lockfile --filter @aule/playground
 COPY apps/playground/vite.config.ts apps/playground/

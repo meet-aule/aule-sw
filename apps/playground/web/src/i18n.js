@@ -100,12 +100,19 @@ export function setLanguage(next) {
   const to = languageNamed(next);
   if (!to || to === current) return;
   current = to;
-  for (const watcher of watchers) watcher(current);
+  for (const watcher of [...watchers]) watcher(current);
 }
 
-/** Runs `watcher(language)` each time the interface's language changes, to say again what it drew. */
+/** Runs `watcher(language)` each time the interface's language changes, to say again what it drew; returns how to stop. */
 export function onLanguage(watcher) {
   watchers.push(watcher);
+  return () => forget(watchers, watcher);
+}
+
+/** Takes `item` out of `list`, if it is there. */
+function forget(list, item) {
+  const at = list.indexOf(item);
+  if (at !== -1) list.splice(at, 1);
 }
 
 /** The words for `key` in the interface's language. */

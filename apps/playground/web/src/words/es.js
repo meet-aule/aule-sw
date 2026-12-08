@@ -226,7 +226,7 @@ export default {
     mail_body: "Intenté entrar con",
   },
 
-  // The eyebrow over the entry's title (FIGMA.md D47): the pool signin.js picks a
+  // The eyebrow over the entry's title (FIGMA.md D47): the pool the entry picks a
   // line from (ENTRY_LINES says when each holds). None is longer than 40
   // characters, so the eyebrow keeps to one line on a phone. `welcome` and
   // `back` are also what it says when no line can be picked.

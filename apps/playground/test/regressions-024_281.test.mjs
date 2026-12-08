@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { entryHelp } from "../web/src/screens/Entry/help.ts";
 import { functionSource, functionsSource, pageScript, statementSource } from "./support/page-code.mjs";
 
 const app = await pageScript("app.js");
-const signin = await pageScript("signin.js");
 const html = await pageScript("index.html");
 const css = await pageScript("style.css");
 
@@ -170,10 +170,12 @@ test("held turns show the talk button alone, marked for its place under the boar
 
 // Regression: #154, the sign-in waited for the call library before it showed
 test("signing in is fetched at once and runs before the call library, which waits for the page", async () => {
-  // Signing in is in the page's family chunk (vite.config.ts), which its entry, main.js, imports: preloaded, and run first.
+  // Signing in is in the page's family chunk (vite.config.ts), which its entry, main.js, imports: preloaded, and
+  // run first. The sign-in's screens are among those Preact draws as the entry runs (hydrate.tsx, roots.tsx).
   const tags = (name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map(([tag]) => tag);
   assert.ok(tags("link").some((tag) => /rel="modulepreload"/.test(tag) && /href="family\.js"/.test(tag)));
-  assert.match(await pageScript("main.tsx"), /^import "\.\/signin\.js";$/m);
+  assert.match(await pageScript("main.tsx"), /^import "\.\/hydrate\.tsx";$/m);
+  assert.match(await pageScript("roots.tsx"), /^\s*p01: Entry,$/m);
   const scripts = tags("script");
   const at = (src) => scripts.findIndex((tag) => tag.includes(`src="${src}"`));
   assert.ok(at("main.js") !== -1 && at("main.js") < at("livekit-client.js"));
@@ -215,43 +217,32 @@ test("in ink mode the exercise in hand is drawn on an empty board and over the c
 
 // Regression: #272, the sign-in's explanation is help that opens on hover, focus or a tap, and closes again
 test("the entry's help opens on hover, focus or a tap, a tap keeps it open, and Escape or a tap elsewhere closes it", () => {
-  const $ = elements();
-  const document = { activeElement: null, listeners: {}, addEventListener(type, handler) { this.listeners[type] = handler; } };
-  const control = $("entry-help-control");
-  control.contains = (target) => target === control || target === $("entry-help-trigger");
-  const state = { $, document, onHide() {} };
-  runInNewContext(
-    [
-      statementSource(signin, "const helpControl = "),
-      statementSource(signin, "const helpTrigger = "),
-      "var helpPinned = false;",
-      functionSource(signin, "showEntryHelp"),
-      ...["pointerenter", "pointerleave"].map((type) => statementSource(signin, `helpControl.addEventListener("${type}"`)),
-      ...["focus", "blur", "click"].map((type) => statementSource(signin, `helpTrigger.addEventListener("${type}"`)),
-      ...["keydown", "pointerdown"].map((type) => statementSource(signin, `document.addEventListener("${type}"`)),
-    ].join("\n"),
-    state,
-  );
-  const help = $("entry-help");
-  const trigger = $("entry-help-trigger");
-  const open = (expected) => {
-    assert.equal(help.hidden, !expected);
-    assert.equal(trigger.getAttribute("aria-expanded"), String(expected));
-  };
-  control.listeners.pointerenter({ pointerType: "mouse" });
+  // The help's rules (screens/Entry/help.ts), as the entry's screen wires them to its control, its trigger
+  // and the page (Entry.tsx): pointer enter and leave, the trigger's focus, blur and click, and the page's
+  // keydown and pointerdown.
+  let shown = null;
+  const help = entryHelp((open) => { shown = open; });
+  const open = (expected) => assert.equal(shown, expected);
+  help.enter("mouse");
   open(true);
-  control.listeners.pointerleave();
+  help.leave(false);
   open(false);
   // A finger does not hover: only its tap opens it, and the tap keeps it open when the finger leaves.
-  control.listeners.pointerenter({ pointerType: "touch" });
-  open(false);
-  trigger.listeners.click();
-  control.listeners.pointerleave();
+  shown = null;
+  help.enter("touch");
+  assert.equal(shown, null, "nothing happens");
+  help.tap();
+  help.leave(false);
   open(true);
-  document.listeners.pointerdown({ target: {} });
+  help.press(false);
   open(false);
-  trigger.listeners.focus();
+  help.focus();
   open(true);
-  document.listeners.keydown({ key: "Escape" });
+  help.key("Escape");
   open(false);
+  // A press on the help itself leaves it as it is; the trigger with the focus keeps it open when the pointer leaves.
+  help.focus();
+  help.press(true);
+  help.leave(true);
+  open(true);
 });
