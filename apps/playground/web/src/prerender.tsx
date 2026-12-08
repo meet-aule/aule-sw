@@ -8,9 +8,10 @@ import { renderToString } from "preact-render-to-string";
 import { writtenIn } from "./hooks.ts";
 import { SOURCE } from "./i18n.js";
 import { DeviceLobby } from "./screens/DeviceLobby/DeviceLobby.tsx";
+import { LiveSession } from "./screens/LiveSession/LiveSession.tsx";
 import { ROOTS } from "./roots.tsx";
 
 /** The markup of each screen Preact draws, by its id: in Spanish for the page, in another language for a test. */
 export function screens(language: string = SOURCE): Record<string, string> {
-  return writtenIn(language, () => Object.fromEntries(Object.entries({ ...ROOTS, "a05": DeviceLobby }).map(([id, Screen]) => [id, renderToString(<Screen />)])));
+  return writtenIn(language, () => Object.fromEntries(Object.entries({ ...ROOTS, "session": LiveSession, "a05": DeviceLobby }).map(([id, Screen]) => [id, renderToString(<Screen />)])));
 }
