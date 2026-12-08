@@ -12,13 +12,14 @@
 mod help;
 mod number;
 mod perseus;
-mod rational;
 mod read;
 
 pub use number::{Mark, Notation};
 pub use perseus::{Answer, Form, Simplify, Status};
-pub use rational::Rational;
 pub use read::{hear, Heard};
+
+mod rational;
+pub use rational::Rational;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
