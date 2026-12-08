@@ -1530,7 +1530,7 @@ mod tests {
         assert_eq!(exact_root(r(2, 1)), None);
     }
 
-    // Regression: #PR. The lexer passed over a sign it did not know, and read
+    // Regression: #528. The lexer passed over a sign it did not know, and read
     // another exercise: √x + 1 = 3 as x + 1 = 3, .5x = 2 as 5x = 2.
     #[test]
     fn a_sign_the_reader_would_pass_over_leaves_the_exercise_unchecked() {

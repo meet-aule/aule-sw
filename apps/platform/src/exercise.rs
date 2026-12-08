@@ -1287,7 +1287,7 @@ mod tests {
         }
     }
 
-    // Regression: #PR. The reader passed over a sign it did not know, and read
+    // Regression: #528. The reader passed over a sign it did not know, and read
     // another exercise: 3² + 4² as 3 + 4, 3 + .5 as 3 + 5, √9 + 1 as 9 + 1.
     #[test]
     fn a_sign_the_reader_would_pass_over_leaves_the_exercise_unchecked() {
