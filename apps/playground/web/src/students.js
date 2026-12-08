@@ -5,7 +5,6 @@
 // students a family already has.
 
 import { count, locale, t } from "./i18n.js";
-import { GRADES } from "./steps.js";
 import { getAccount } from "./screens.js";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.js";
 
@@ -14,8 +13,6 @@ export const $ = (id) => document.getElementById(id);
 // What can be chosen, by the platform's codes. Their names are the page's
 // words, in its language (words/es.js `grade`, `subject`, `relationship`, `tone`).
 export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"];
-// What the guardian is to the student.
-const RELATIONSHIPS = ["MTH", "FTH", "STPMTH", "STPFTH", "GRMTH", "GRFTH", "AUNT", "UNCLE", "SIB", "GUARD", "FAMMEMB"];
 const TONES = ["calido", "jugueton", "aventurero", "tranquilo"];
 
 /** A grade's name in the page's language. */
@@ -268,16 +265,8 @@ function fill(student, subjects) {
   // The lines under the boxes speak of what is typed in them, from here on.
   for (const id of ["student-name-typed", "student-note-typed", "interest-new-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
   $("student-name").setAttribute("aria-invalid", "false");
-  $("student-grade").replaceChildren(
-    new Option(t("editor.prefer_not"), ""),
-    ...GRADES.map((grade) => new Option(gradeName(grade), grade)),
-  );
   $("student-grade").value = student.grade ?? "";
   $("relationship-label").textContent = t("editor.relationship", { name: student.name });
-  $("student-relationship").replaceChildren(
-    new Option(t("editor.prefer_not"), ""),
-    ...RELATIONSHIPS.map((relationship) => new Option(t(`relationship.${relationship}`), relationship)),
-  );
   $("student-relationship").value = student.relationship ?? "";
   $("subjects-field").hidden = !subjects;
   $("student-subjects").replaceChildren(
@@ -339,9 +328,11 @@ export function clearEditor() {
   $("relationship-label").textContent = "";
   for (const id of ["student-name", "student-note", "interest-new"]) $(id).value = "";
   for (const id of ["student-name-typed", "student-note-typed", "interest-new-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
-  for (const id of ["student-grade", "student-relationship", "student-subjects", "student-interests", "student-tone", "memories"]) {
+  for (const id of ["student-subjects", "student-interests", "student-tone", "memories"]) {
     $(id).replaceChildren();
   }
+  $("student-grade").value = "";
+  $("student-relationship").value = "";
   $("student-methods").replaceChildren();
   $("student-methods").hidden = true;
   $("student-language").value = "es";
@@ -391,9 +382,10 @@ $("interest-new").addEventListener("keydown", (event) => {
   $("interest-add").click();
 });
 
-$("student-editor").addEventListener("submit", async (event) => {
+export async function saveStudent(event) {
   event.preventDefault();
-  if (!editing) return;
+  const student = editing;
+  if (!student || $("save-student").disabled) return;
   say("");
   const interests = checked("interests");
   if (interests.length > MAX_INTERESTS) return say(t("common.too_many_likes"));
@@ -417,24 +409,24 @@ $("student-editor").addEventListener("submit", async (event) => {
   if (!profile.name) return say(t("editor.name_needed"));
   $("save-student").disabled = true;
   try {
-    const saved = await call("api/student/save", { student_id: editing.id, ...profile });
-    close(saved.id);
+    const saved = await call("api/student/save", { student_id: student.id, ...profile });
+    if (editing === student) close(saved.id);
   } catch (error) {
-    say(nameAnswer(error.message));
+    if (editing === student) say(nameAnswer(error.message));
   } finally {
     $("save-student").disabled = false;
   }
-});
+}
 
-$("remove-student").addEventListener("click", async () => {
+export async function removeStudent() {
   const student = editing;
   if (!student) return;
   const sure = window.confirm(t("editor.remove_confirm", { name: student.name }));
   if (!sure) return;
   try {
     await call("api/student/remove", { student_id: student.id });
-    close(null);
+    if (editing === student) close(null);
   } catch {
-    say(t("editor.remove_failed"));
+    if (editing === student) say(t("editor.remove_failed"));
   }
-});
+}
