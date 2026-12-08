@@ -5,6 +5,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | File | On the server | What it does |
 |---|---|---|
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`. It passes the console and the device bridge their own env files once they are there |
+| `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
 | `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 10 newest backups and deletes the rest ([Retention](#retention)) |
@@ -17,6 +18,25 @@ Each image carries the commit it is built from ([RELEASING.md](../../RELEASING.m
 after any new commit a rebuilt service restarts even when its own code did not change.
 Name only the services that changed. Restarting `agent` ends the sessions in progress,
 so name it, or no service (which rebuilds them all), only when no session is open.
+
+### After a deploy
+
+```sh
+sudo -u aule-admin bash /opt/aule-sw/infra/server/aule-smoke.sh '<a name that must be refused>'
+```
+
+`aule-smoke.sh` says, a line for each, that the platform answers with its model, LiveKit and
+embeddings, that the worker runs the platform's image, that the session page, the team's
+console, the voice agent, LiveKit, the device bridge, the database and the public page answer,
+and that the readers of a child's name read a name. A service that has just started gets a
+minute. It exits 0 only when no line says `FAIL`.
+
+It only reads: it starts nothing, makes no profile and mails nobody, so it can be run at any
+time, with sessions open. The name is read by the platform's own code in its container
+(`aule-platform check-names`), with both readers: an ordinary name must be kept and the name
+given on the command line refused. Each run asks the two providers about those two names,
+which costs under one cent. Neither name is printed, and none is kept in this repository:
+give the one that must be refused when you run it.
 
 ### Content releases
 

@@ -29,9 +29,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
 
-use crate::llm::{Effort, Llm, LlmError, Request, Tier};
+use crate::config::Supervisor;
+use crate::llm::{Anthropic, Effort, Llm, LlmError, Request, Tier};
 
 const ENDPOINT: &str = "https://api.typesafe.ai/v1/systemone";
 const JEV: &str = "jev-1.14.0";
@@ -238,6 +240,25 @@ impl NameCheck for Both {
     }
 }
 
+/// The readers of a child's name for these settings: Jev with its key and,
+/// with the key of the platform's model, that model too, set to the one that
+/// knows the words (`MODEL`). None without the key of Jev. `usage` is where the
+/// model's client counts a session's calls; a name is read outside any session.
+pub fn readers(
+    jev_key: Option<String>,
+    model: Option<Supervisor>,
+    usage: DatabaseConnection,
+) -> Option<Arc<dyn NameCheck>> {
+    let jev = Arc::new(JevNames::new(jev_key?)) as Arc<dyn NameCheck>;
+    let Some(settings) = model else {
+        tracing::warn!("a child's name is read by Jev alone: ANTHROPIC_API_KEY is not set");
+        return Some(jev);
+    };
+    let settings = Supervisor { live_model: MODEL.to_string(), ..settings };
+    let own = OwnNames::new(Arc::new(Anthropic::new(settings, usage)));
+    Some(Arc::new(Both::new(jev, Arc::new(own))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +300,14 @@ mod tests {
         for body in [json!({}), json!({ "model": JEV, "answers": {} }), other_model, a_choice, answer(1.5)] {
             assert_eq!(verdict(&body), None, "{body}");
         }
+    }
+
+    #[test]
+    fn there_are_readers_only_with_the_key_of_jev() {
+        let model = || Supervisor { api_key: "k".into(), model: "m".into(), live_model: "m".into() };
+        assert!(readers(None, Some(model()), DatabaseConnection::default()).is_none());
+        assert!(readers(Some("k".into()), None, DatabaseConnection::default()).is_some());
+        assert!(readers(Some("k".into()), Some(model()), DatabaseConnection::default()).is_some());
     }
 
     #[test]
