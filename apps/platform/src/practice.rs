@@ -251,6 +251,27 @@ pub async fn verify_homework(
 }
 
 #[derive(Deserialize)]
+pub struct HomeworkSaid {
+    /// What the student said after their problem, in their words.
+    said: String,
+}
+
+/// The result a student said for a problem of their own, read as every answer
+/// of theirs is read (`exercise::homework_result`), or null when the words give
+/// none: the agent asks before it works the problem out, and then compares
+/// what this read with `verify_homework`. Nothing is stored.
+pub async fn read_homework(
+    Agent(session): Agent,
+    Input(body): Input<HomeworkSaid>,
+) -> ApiResult<Json<Value>> {
+    running(&session)?;
+    if body.said.chars().count() > 500 {
+        return Err(ApiError::bad_request("said must have at most 500 characters"));
+    }
+    Ok(Json(json!({ "read": crate::exercise::homework_result(&body.said) })))
+}
+
+#[derive(Deserialize)]
 pub struct AnswerInput {
     /// What the student said or wrote, in their words.
     said: String,
@@ -334,9 +355,10 @@ pub async fn answer(
             session_exercise_id: Some(row.id),
             checked_item: Some(learning::CheckedItem::new(
                 format!("{}\0{}", row.form, row.expression).as_bytes(),
+                // v2: a sign the reader would pass over (3², √9, .5, x!) is no longer read.
                 match exercise {
-                    Posed::Arithmetic(_) => "arithmetic-v1",
-                    Posed::Algebra(_) => "algebra-v1",
+                    Posed::Arithmetic(_) => "arithmetic-v2",
+                    Posed::Algebra(_) => "algebra-v2",
                 },
                 outcome.hints,
             )),

@@ -623,6 +623,10 @@ impl Exercise {
     /// Reads an expression such as "3/4 + 1/8", "2 1/2 x 4", "3/4 de 20" or
     /// "(1/2 + 1/3) : 2". None when it is not arithmetic this can work out.
     pub fn parse(expression: &str) -> Option<Self> {
+        // `tokens` reads past what it does not know, and 3² + 4² is not 3 + 4.
+        if passes_over(expression, &[]) {
+            return None;
+        }
         let mut tokens = tokens(expression);
         // "6 x 4 = ?" is still 6 x 4: what follows the last number is not part of it.
         while tokens.last() == Some(&Token::Marker) {
@@ -640,6 +644,25 @@ impl Exercise {
     }
 }
 
+/// Whether an exercise as written has a sign its reader would pass over, and
+/// so would be read as another exercise: a root, a factorial or a per mille;
+/// a power, unless the reader takes it (`powers`); a digit the reader does not
+/// know, as in ½, ¹ or ٣; or a decimal mark with no digit before it, as ".5" is
+/// not 5. The reader skips punctuation, which says nothing of the value.
+pub(crate) fn passes_over(text: &str, powers: &[char]) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    chars.iter().enumerate().any(|(at, &c)| {
+        let digit_before =
+            at.checked_sub(1).and_then(|before| chars.get(before)).is_some_and(char::is_ascii_digit);
+        !powers.contains(&c)
+            && ((c.is_numeric() && !c.is_ascii_digit())
+                || matches!(c, '^' | '√' | '∛' | '∜' | '!' | '‰' | '‱')
+                || (matches!(c, '.' | ',')
+                    && !digit_before
+                    && chars.get(at + 1).is_some_and(char::is_ascii_digit)))
+    })
+}
+
 /// Compare a student's numeric literal to the arithmetic for their own homework.
 /// Unsupported notation stays unverified. The spoken-answer reader is deliberately
 /// more permissive and would, for example, skip punctuation around a number.
@@ -649,6 +672,33 @@ pub fn verify_homework(expression: &str, cross_check: &str, proposed: &str) -> O
         return None;
     }
     Some(numeric_literal(proposed)? == expected)
+}
+
+/// The result a student says for a problem of their own, read from their
+/// words by `math_check` as every answer of theirs is read, and written as
+/// `verify_homework` takes it: "me salen 165 libros" is 165 and "dos y
+/// medio" is 5/2. None when the words give no one number as the result
+/// (`math_check::hear_result`: "tengo 8 años" does not), when it has two
+/// readings ("1.250": homework is typed and said in more than one notation),
+/// and for a percentage, which the problem may ask for as a part or in percent.
+pub fn homework_result(said: &str) -> Option<String> {
+    let Heard::Number { text, other: None } = math_check::hear_result(said, Notation::UNKNOWN) else {
+        return None;
+    };
+    if text.ends_with('%') {
+        return None;
+    }
+    if numeric_literal(&text).is_some() {
+        return Some(text);
+    }
+    // "2 1/4", ".25": the same value in the form the comparison reads.
+    let value = math_check::parse_rational(&text)?;
+    let literal = if value.is_integer() {
+        value.numer().to_string()
+    } else {
+        format!("{}/{}", value.numer(), value.denom())
+    };
+    numeric_literal(&literal).map(|_| literal)
 }
 
 /// Whether the result a student gave for a calculation of their own is right.
@@ -1036,6 +1086,49 @@ mod tests {
         }
     }
 
+    // Regression: #525, the homework campaign of 7 Dec 2026. «Me salen 165 libros»,
+    // «creo que es 165» and «165» never reached the comparison: the agent
+    // read only a few phrases with a bare number. The words are read here now,
+    // as every answer of a student's is, and only a result said as one counts.
+    #[test]
+    fn a_homework_result_is_read_from_the_words_as_the_comparison_takes_it() {
+        for (said, read) in [
+            ("Me salen 165 libros.", "165"),
+            ("Creo que es 165.", "165"),
+            ("La respuesta es 165.", "165"),
+            ("165", "165"),
+            ("Me sale 19,50.", "19.50"),
+            ("Me salen ciento sesenta y cinco.", "165"),
+            ("Me sale dos y medio.", "5/2"),
+            ("Creo que es 2 1/4.", "9/4"),
+            ("Me sale .25", "1/4"),
+            ("I got -7.", "-7"),
+            ("Son 12.000 soles.", "12000"),
+        ] {
+            assert_eq!(homework_result(said).as_deref(), Some(read), "{said}");
+        }
+        for said in [
+            "Tengo 8 años.",
+            "Está en la página 34.",
+            "Son 15 vagones de 11 cajas.",
+            "Me salió 56 o 31.",
+            "No me salió 165.",
+            // Two readings, or a percentage the problem may ask for as a part.
+            "Me sale 1.250",
+            "Me sale 1,250",
+            "Creo que es 25 %.",
+            "no sé",
+        ] {
+            assert_eq!(homework_result(said), None, "{said}");
+        }
+        // Read and compared as the session chains them.
+        let compared =
+            |said: &str| homework_result(said).and_then(|read| verify_homework("15*11", "165", &read));
+        assert_eq!(compared("Me salen 165 cajas."), Some(true));
+        assert_eq!(compared("creo que son 166"), Some(false));
+        assert_eq!(compared("Tengo 8 años."), None);
+    }
+
     #[test]
     fn a_tutor_who_says_the_answer_is_noticed_and_one_who_states_the_exercise_is_not() {
         let expression = "3/4 + 1/8";
@@ -1279,5 +1372,268 @@ mod tests {
         for expression in ["3/4 + 1/8", "2 1/2 x 4", "(1/2 + 1/3) : 2", "tres cuartos más un octavo"] {
             assert_eq!(Exercise::parse_in(expression, es), Exercise::parse(expression), "{expression}");
         }
+    }
+
+    // Regression: #528. The reader passed over a sign it did not know, and read
+    // another exercise: 3² + 4² as 3 + 4, 3 + .5 as 3 + 5, √9 + 1 as 9 + 1.
+    #[test]
+    fn a_sign_the_reader_would_pass_over_leaves_the_exercise_unchecked() {
+        for language in ["es", "en"] {
+            let read =
+                |expression: &str| Exercise::parse_in(expression, notation(language)).map(|e| e.answer);
+            for expression in [
+                "3² + 4²",
+                "2²",
+                "5 × 10²",
+                "(3 + 4)²",
+                "2^-3",
+                "10^-2 + 1",
+                "3 + .5",
+                ".5 + .25",
+                "3 + ,5",
+                "-.5 × 2",
+                "√9 + 1",
+                "√(9) × 2",
+                "2½ + 1",
+                "1 ¼ + 2",
+                "3! + 1",
+                "10 ‰",
+                "１2 + 1",
+            ] {
+                assert_eq!(read(expression), None, "{expression} in {language}");
+            }
+            // Punctuation says nothing of the value, and a decimal mark between digits is read.
+            for (expression, expected) in [
+                ("3 + 4.", r(7, 1)),
+                ("6 × 4 = ?", r(24, 1)),
+                ("¿3 + 4?", r(7, 1)),
+                ("4 · 5", r(20, 1)),
+                ("0,5 + 0.25", r(3, 4)),
+                ("3 - - 2", r(5, 1)),
+                ("19.50 / (1 - 25%)", r(26, 1)),
+            ] {
+                assert_eq!(read(expression), Some(expected), "{expression} in {language}");
+            }
+        }
+    }
+
+    /// A small generator with a fixed seed: the same exercises on every run.
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, limit: u64) -> u64 {
+            self.next() % limit
+        }
+
+        fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+            items[self.below(items.len() as u64) as usize]
+        }
+    }
+
+    /// An exact value of the reference: lowest terms, positive denominator, 128 bits.
+    fn exact(n: i128, d: i128) -> (i128, i128) {
+        let (mut a, mut b) = (n.abs(), d.abs());
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        (n / a * d.signum(), d.abs() / a)
+    }
+
+    #[derive(Clone, Copy)]
+    enum Leaf {
+        Whole(i128),
+        /// Hundredths or tenths: the number and how many decimals it is written with.
+        Decimal(i128, u32),
+        Percent(i128),
+        Mixed(i128, i128, i128),
+    }
+
+    enum Tree {
+        Leaf(Leaf),
+        Negative(Box<Tree>),
+        Apply(char, Box<Tree>, Box<Tree>),
+    }
+
+    fn tree(random: &mut Random, leaves: u64) -> Tree {
+        let node = if leaves == 1 {
+            Tree::Leaf(match random.below(10) {
+                0 => Leaf::Decimal(i128::from(random.below(10_000)), 1 + random.below(2) as u32),
+                1 => Leaf::Percent(1 + i128::from(random.below(200))),
+                2 => {
+                    let d = 2 + i128::from(random.below(11));
+                    Leaf::Mixed(
+                        1 + i128::from(random.below(5)),
+                        1 + i128::from(random.below(d as u64 - 1)),
+                        d,
+                    )
+                }
+                3 => Leaf::Whole(i128::from(random.below(1_001))),
+                _ => Leaf::Whole(i128::from(random.below(21))),
+            })
+        } else {
+            let left = 1 + random.below(leaves - 1);
+            let op = random.pick(&['+', '-', '*', '/']);
+            Tree::Apply(op, Box::new(tree(random, left)), Box::new(tree(random, leaves - left)))
+        };
+        if random.below(12) == 0 { Tree::Negative(Box::new(node)) } else { node }
+    }
+
+    /// The tree's exact value and the largest numerator or denominator met on
+    /// the way to it, worked out from the tree. None when it divides by zero.
+    fn work_out(tree: &Tree) -> Option<((i128, i128), i128)> {
+        let found = match tree {
+            Tree::Leaf(Leaf::Whole(n)) => (*n, 1),
+            Tree::Leaf(Leaf::Decimal(n, places)) => exact(*n, 10_i128.pow(*places)),
+            Tree::Leaf(Leaf::Percent(p)) => exact(*p, 100),
+            Tree::Leaf(Leaf::Mixed(w, n, d)) => exact(w * d + n, *d),
+            Tree::Negative(inner) => {
+                let ((n, d), largest) = work_out(inner)?;
+                return Some(((-n, d), largest));
+            }
+            Tree::Apply(op, left, right) => {
+                let (left, right) = (work_out(left), work_out(right));
+                let (((a, b), l), ((c, d), r)) = (left?, right?);
+                let found = match op {
+                    '+' => exact(a * d + c * b, b * d),
+                    '-' => exact(a * d - c * b, b * d),
+                    '*' => exact(a * c, b * d),
+                    _ if c == 0 => return None,
+                    _ => exact(a * d, b * c),
+                };
+                return Some((found, l.max(r).max(found.0.abs()).max(found.1)));
+            }
+        };
+        Some((found, found.0.abs().max(found.1)))
+    }
+
+    fn level(tree: &Tree) -> u8 {
+        match tree {
+            Tree::Apply('+' | '-', ..) => 1,
+            Tree::Apply(..) => 2,
+            _ => 3,
+        }
+    }
+
+    /// The tree as a tutor might write it on a board: ×, x or ·, a minus or a
+    /// dash, the session's decimal mark, spaces or none, and parentheses that
+    /// change nothing. Where reading left to right with the usual precedence
+    /// would make another tree, the parentheses are always there.
+    fn write(tree: &Tree, mark: char, random: &mut Random, out: &mut String) {
+        match tree {
+            Tree::Leaf(Leaf::Whole(n)) => out.push_str(&n.to_string()),
+            Tree::Leaf(Leaf::Decimal(n, places)) => {
+                let scale = 10_i128.pow(*places);
+                out.push_str(&format!("{}{mark}{:0width$}", n / scale, n % scale, width = *places as usize));
+            }
+            Tree::Leaf(Leaf::Percent(p)) => out.push_str(&format!("{p}%")),
+            Tree::Leaf(Leaf::Mixed(w, n, d)) => out.push_str(&format!("{w} {n}/{d}")),
+            Tree::Negative(inner) => {
+                out.push(random.pick(&['-', '-', '−', '–']));
+                // One sign, before a number or a parenthesis.
+                operand(inner, !matches!(**inner, Tree::Leaf(_)), mark, random, out);
+            }
+            Tree::Apply(op, left, right) => {
+                let own = level(tree);
+                operand(left, level(left) < own, mark, random, out);
+                out.push_str(random.pick(&["", " ", " "]));
+                out.push(match op {
+                    '+' => '+',
+                    '-' => random.pick(&['-', '-', '−', '–']),
+                    '*' => random.pick(&['*', '×', 'x', '·']),
+                    _ => '/',
+                });
+                out.push_str(random.pick(&["", " ", " "]));
+                // After a slash a mixed number lends its whole part to the slash: 3 / 2 1/2.
+                let mixed = *op == '/' && matches!(**right, Tree::Leaf(Leaf::Mixed(..)));
+                operand(right, level(right) <= own || mixed, mark, random, out);
+            }
+        }
+    }
+
+    fn operand(tree: &Tree, needed: bool, mark: char, random: &mut Random, out: &mut String) {
+        if needed || random.below(15) == 0 {
+            out.push('(');
+            write(tree, mark, random, out);
+            out.push(')');
+        } else {
+            write(tree, mark, random, out);
+        }
+    }
+
+    // The arithmetic of every exercise the tutor poses, against a reference
+    // written here: 20,000 exercises from a fixed seed, generated as trees,
+    // written as on a board and worked out exactly from the tree, never from
+    // the text. A value must be the exact one, and a division by zero gives
+    // none. Beyond 31 bits along the way none is allowed and a wrong value is
+    // not. Each is written again with a sign the reader would pass over, and
+    // then it is no exercise.
+    #[test]
+    fn generated_exercises_are_worked_out_exactly_or_not_at_all() {
+        const PASSED_OVER: [&str; 12] = ["²", "³", "¹", "√", "∛", "½", "¼", "!", "^", "‰", "٣", "１"];
+        let mut random = Random(0x5eed_a817);
+        let (mut worked_out, mut by_zero, mut beyond, mut unread) = (0, 0, 0, 0);
+        let mut failures = Vec::new();
+        for case in 0..20_000 {
+            let (language, mark) =
+                if case % 2 == 0 { ("es", random.pick(&[',', ',', '.'])) } else { ("en", '.') };
+            let leaves = 1 + random.below(6);
+            let generated = tree(&mut random, leaves);
+            let mut text = String::new();
+            write(&generated, mark, &mut random, &mut text);
+            if random.below(10) == 0 {
+                text = random.pick(&["¿{}?", "{} = ?", "{} ="]).replace("{}", &text);
+            }
+            let read = |text: &str| {
+                Exercise::parse_in(text, notation(language))
+                    .map(|e| (i128::from(e.answer.numerator()), i128::from(e.answer.denominator())))
+            };
+            let given = read(&text);
+            match work_out(&generated) {
+                None if given.is_none() => by_zero += 1,
+                Some((expected, _)) if given == Some(expected) => worked_out += 1,
+                Some((_, largest)) if given.is_none() && largest > i128::from(i32::MAX) => beyond += 1,
+                expected => {
+                    failures.push(format!("{text:?} in {language}: read {given:?}, expected {expected:?}"))
+                }
+            }
+            // The same exercise with a sign the reader would pass over.
+            let at =
+                random.pick(&text.char_indices().map(|(at, _)| at).chain([text.len()]).collect::<Vec<_>>());
+            let mut with_sign = text.clone();
+            with_sign.insert_str(at, random.pick(&PASSED_OVER));
+            unread += 1;
+            if let Some(given) = read(&with_sign) {
+                failures.push(format!("{with_sign:?} in {language}: read {given:?}, expected nothing"));
+            }
+            // And with a decimal mark that has no digit before it: ".5" is not 5.
+            let digits: Vec<usize> = text
+                .char_indices()
+                .filter(|&(at, c)| c.is_ascii_digit() && !text[..at].ends_with(|c: char| c.is_ascii_digit()))
+                .map(|(at, _)| at)
+                .collect();
+            let mut with_mark = text.clone();
+            with_mark.insert(random.pick(&digits), random.pick(&['.', ',']));
+            unread += 1;
+            if let Some(given) = read(&with_mark) {
+                failures.push(format!("{with_mark:?} in {language}: read {given:?}, expected nothing"));
+            }
+        }
+        eprintln!(
+            "20000 exercises: {worked_out} worked out exactly, {beyond} refused beyond 31 bits, \
+             {by_zero} refused for a division by zero; {unread} written with a sign passed over, all refused"
+        );
+        assert!(
+            failures.is_empty(),
+            "{} failed, the first:\n{}",
+            failures.len(),
+            failures[..failures.len().min(20)].join("\n")
+        );
     }
 }

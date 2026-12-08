@@ -19,6 +19,24 @@ after any new commit a rebuilt service restarts even when its own code did not c
 Name only the services that changed. Restarting `agent` ends the sessions in progress,
 so name it, or no service (which rebuilds them all), only when no session is open.
 
+### Before a restart
+
+This repository's tests read a frozen public copy of the bank
+(`scripts/prepare-test-content.sh`). The package production loads is in
+`meet-aule/aule-content`, whose CI runs this repository's checks on it: `check-content`,
+the bank's speech test, and every answer the bank waits for graded as a session grades it
+(`apps/platform/src/engine/bank_answers.rs`). A change to `engine/` or `apps/platform` meets
+that package only there. So, right after merging to `main` and while the images build, from
+a machine that can reach aule-content:
+
+```sh
+gh workflow run Check -R meet-aule/aule-content --ref main
+gh run list -R meet-aule/aule-content --workflow Check --event workflow_dispatch --limit 1
+```
+
+Restart nothing until that run has passed. The same check also runs there every day, against
+this repository's `main` as it is then.
+
 ### After a deploy
 
 ```sh

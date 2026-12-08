@@ -307,7 +307,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         supervisor: None,
         embeddings: None,
         // The names are read by PretendNames, set on the state below.
-        names_key: None,
+        jev_key: None,
+        jev_intent: true,
         mail: None,
         events_webhook,
         fcm_service_account: None,
@@ -356,6 +357,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         claim_attempts: Arc::new(Mutex::new(HashMap::new())),
         code_clients: Default::default(),
         engines: Default::default(),
+        // No turn of the tests is sent to Jev: the engine's own list reads them.
+        intents: Default::default(),
         bank: Some(test_bank()),
         explanations: Default::default(),
         methods: Default::default(),
@@ -7436,6 +7439,13 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     assert_eq!(verify(agent, "26").await.1, json!({ "correct": true }));
     assert_eq!(verify(agent, "27").await.1, json!({ "correct": false }));
     assert_eq!(verify(agent, "maybe").await.1, json!({ "correct": null }));
+    // The result a student says for their own problem, read from their words.
+    let read_result = |credential, said: &'static str| {
+        app.call(Method::POST, "/v1/agent/session/homework/read", credential, Some(json!({ "said": said })))
+    };
+    assert_eq!(read_result(Some(ADMIN), "26").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(read_result(agent, "Me salen 26 soles.").await.1, json!({ "read": "26" }));
+    assert_eq!(read_result(agent, "Tengo 8 años.").await.1, json!({ "read": null }));
 
     // Only the session's own tutor may use these, and only on arithmetic.
     assert_eq!(
@@ -7613,7 +7623,7 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     assert_eq!(provenance[2].0, third["exercise"].as_i64().unwrap());
     assert_eq!(provenance[2].1, 2);
     assert!(
-        provenance.iter().all(|(_, _, revision, grader)| revision.len() == 64 && grader == "arithmetic-v1")
+        provenance.iter().all(|(_, _, revision, grader)| revision.len() == 64 && grader == "arithmetic-v2")
     );
     assert_ne!(provenance[0].2, provenance[1].2);
 
