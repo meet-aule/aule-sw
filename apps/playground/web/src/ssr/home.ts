@@ -6,3 +6,4 @@ export { nothing as confirmHandoff, nothing as correctHandoff };
 export const handoffStudent = () => null;
 export const activity = () => null;
 export { nothing as choose };
+export { nothing as submitActivity };
