@@ -327,6 +327,17 @@ class Platform:
         verdict = (result or {}).get("correct")
         return verdict if type(verdict) is bool else None
 
+    async def read_homework(self, said: str) -> str | None:
+        """The result the student said for a problem of their own, read from
+        their words as the platform reads their answers, written as
+        ``verify_homework`` takes it. None when they gave none, or when the
+        platform could not be asked."""
+        result = await self._call(
+            "POST", "/v1/agent/session/homework/read", {"said": said}, CHECK_TIMEOUT_SECONDS
+        )
+        read = (result or {}).get("read")
+        return read if isinstance(read, str) and read else None
+
     async def pose(
         self, expression: str, skill_id: str | None, form: str | None, *, brought: bool = False
     ) -> str | None:

@@ -658,6 +658,15 @@ def mentions_quantity(text: str, language: str) -> bool:
     return next(_said_in_words(_WORD.findall(_plain(text)), language), None) is not None
 
 
+def quantities(text: str, language: str) -> int:
+    """How many numbers ``text`` says, in digits or in words, as
+    ``mentions_quantity`` finds them: "tres cuartos" counts its two words."""
+    plain = _plain(text)
+    return len(_NUMBER.findall(plain)) + sum(
+        1 for _ in _said_in_words(_WORD.findall(plain), language)
+    )
+
+
 def spoken_integer(text: str, language: str) -> int | None:
     """A whole numeric phrase, consuming every word so a unit or equation stays ungraded."""
     words = _plain(text).replace("-", " ").split()

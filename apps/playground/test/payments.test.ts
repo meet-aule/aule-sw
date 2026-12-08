@@ -54,3 +54,15 @@ test("behind the edge a billing write takes the page's public origin, not the se
     assert.equal(seen[0]!.url,"/v1/me/billing/subscribe");
   }finally{edged.close();}
 });
+test("a page the family app opened makes no web checkout, and still reads and cancels",async()=>{
+  // The stores do not let an app lead people to pay another way (src/from-app.ts).
+  const inApp={Cookie:`aule_guardian=${TOKEN}; aule_app=android`,Origin:new URL(base).origin};
+  for(const action of ["subscribe","month"]){
+    const refused=await post(`/api/billing/${action}`,inApp,{accept_recurring:true,accept_month:true});
+    assert.equal(refused.status,403,action);assert.deepEqual(await refused.json(),{error:"in_app"});
+  }
+  assert.equal(seen.length,0);
+  assert.equal((await fetch(base+"/api/billing",{headers:{Cookie:inApp.Cookie}})).status,200);
+  assert.equal((await post("/api/billing/cancel",inApp)).status,200);
+  assert.deepEqual(seen.map(({url})=>url),["/v1/me/billing","/v1/me/billing/cancel"]);
+});
