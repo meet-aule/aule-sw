@@ -980,7 +980,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   // markup, never with a review's words or what was said, and forgotten on signing out. home.js cannot be
   // loaded in Node, and a stray innerHTML or field could be anywhere in it; summaries.test.mjs runs the lines.
   const home = scripts["home.js"];
-  const draw = bodyOf(home, "drawSessions") + bodyOf(home, "sayLines");
+  const draw = bodyOf(home, "drawSessions") + scripts["screens/FamilyHome/StudentRow.tsx"];
   assert.doesNotMatch(draw, /innerHTML/);
   assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
   // A whole 44 px target.
@@ -990,7 +990,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.ok(html.includes('data-screen="summaries"'));
   // The home itself never shows a review's words, a topic or what was said.
   for (const text of [home, scripts["summaries.js"]]) assert.doesNotMatch(text, /guardian_summary|next_step|\.summary\b|\.topic\b|transcript/);
-  assert.match(html, /web-only and built from it, ul\.student-sessions/);
+  assert.match(scripts["screens/FamilyHome/FamilyHome.tsx"], /web-only and built from it, ul\.student-sessions/);
 });
 
 test("A16's second line shows on a first run, now that the home says what each session was", () => {

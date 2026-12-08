@@ -8,10 +8,11 @@
 import { showBilling } from "./billing.js";
 import { bindHomeMenu } from "./home-menu.js";
 import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.js";
-import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, planLine, sessionZero } from "./steps.js";
+import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, sessionZero } from "./steps.js";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
 import { languageOf, words } from "./first-steps.js";
-import { homeWords, sessionLine } from "./summaries.js";
+import { familyHome } from "./screens/FamilyHome/state.ts";
+export { describe, edit, openSummaries, study };
 import { openSummaries } from "./reviews.js";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
@@ -98,54 +99,6 @@ const asked = (objective) => ({
 
 // --- The home: who studies today --------------------------------------------------------
 
-function row(student, open) {
-  const item = document.createElement("li");
-  item.className = "student-row";
-  const start = document.createElement("button");
-  start.type = "button";
-  start.className = "student-go";
-  const name = document.createElement("b");
-  name.textContent = homeWords("start_with", language(), { name: student.name });
-  const about = document.createElement("small");
-  about.textContent = describe(student) || t("home.unconfigured");
-  start.append(name, about);
-  // With no session left, the plan line says why; the settings still open.
-  if (!open) start.setAttribute("aria-disabled", "true");
-  start.addEventListener("click", () => {
-    if (open) study(student.id);
-  });
-  const configure = document.createElement("button");
-  configure.type = "button";
-  configure.className = "small";
-  configure.textContent = t("home.configure");
-  configure.setAttribute("aria-label", t("home.configure_of", { name: student.name }));
-  configure.addEventListener("click", () => edit(student));
-  // Facts on the home (D35); the review's words on their own screen (D43).
-  const sessions = document.createElement("ul");
-  sessions.className = "student-sessions";
-  sessions.setAttribute("aria-label", homeWords("list", language(), { name: student.name }));
-  sessions.hidden = true;
-  const summaries = document.createElement("button");
-  summaries.type = "button";
-  summaries.className = "link student-summaries";
-  summaries.textContent = homeWords("see_summaries", language());
-  summaries.setAttribute("aria-label", homeWords("see_summaries_of", language(), { name: student.name }));
-  summaries.addEventListener("click", () => openSummaries(student));
-  item.dataset.student = student.id;
-  item.append(start, configure, sessions, summaries);
-  // The interview the onboarding no longer asks (D34), while the family has told
-  // Aule nothing of what the child likes or needs; onboarding.js runs it.
-  if (!student.interests?.length && !student.note) {
-    const interview = document.createElement("button");
-    interview.type = "button";
-    interview.className = "link student-interview";
-    interview.dataset.interview = student.id;
-    interview.textContent = t("home.interview", { name: student.name });
-    item.append(interview);
-  }
-  return item;
-}
-
 // Each student's latest sessions as last read, by the student's id: the facts,
 // kept to say them again in a language just picked without asking again.
 const sessionsOf = new Map();
@@ -158,56 +111,26 @@ const sessionsOf = new Map();
  * drawn while the home still shows that row; a read that fails leaves the row
  * as it is.
  */
+let homeVisit = 0;
 function drawSessions() {
-  for (const item of $("student-list").children) {
-    call("api/student/sessions", { student_id: item.dataset.student }).then(
-      (answer) => {
-        if (current() !== "home" || !item.isConnected) return;
-        sessionsOf.set(item.dataset.student, answer.sessions ?? []);
-        sayLines(item);
-      },
-      () => undefined,
-    );
+  const visit = ++homeVisit;
+  for (const student of getAccount().students ?? []) {
+    call("api/student/sessions", { student_id: student.id }).then(answer => {
+      if (visit !== homeVisit || current() !== "home") return;
+      sessionsOf.set(student.id, answer.sessions ?? []);
+      familyHome.set({ sessions: new Map(sessionsOf) });
+    }).catch(() => {});
   }
 }
 
-/** Writes a row's lines from the facts last read for its student, in the page's language. */
-function sayLines(item) {
-  const lines = (sessionsOf.get(item.dataset.student) ?? []).map((facts) => {
-    const { when, what } = sessionLine(facts, { language: language() });
-    const line = document.createElement("li");
-    const day = document.createElement("b");
-    day.textContent = when;
-    const about = document.createElement("span");
-    about.textContent = what;
-    line.append(day, " ", about);
-    return line;
-  });
-  const list = item.querySelector(".student-sessions");
-  list.replaceChildren(...lines);
-  list.hidden = lines.length === 0;
-}
-
 const menu = bindHomeMenu($("home-menu"));
-onHide("home", menu.reset);
+onHide("home", () => { homeVisit++; menu.reset(); });
 
 function drawHome() {
   const account = getAccount();
   if (account.signed_in !== true) return;
-  // A name that already ends in a full stop ("Gonzalo G.") keeps just the one.
-  const name = (account.name ?? "").trim().replace(/\.+$/, "");
-  $("hello").textContent = name ? t("home.hello", { name }) : t("home.hello_plain");
-  const plan = planLine(account.plan, language());
-  $("plan-line").textContent = plan.text;
-  $("plan-line").hidden = !plan.text;
-  $("team-panel").hidden = account.team !== true;
-  $("home-docs").href = `docs?lang=${language()}`;
-  const students = account.students ?? [];
-  $("student-list").replaceChildren(...students.map((student) => row(student, plan.open)));
-  $("student-list").hidden = students.length === 0;
-  $("no-students").hidden = students.length > 0;
-  $("add-student").hidden = students.length === 0;
-  $("add-first").hidden = students.length > 0;
+  familyHome.set({ signedIn: true, name: account.name ?? "", team: account.team === true,
+    plan: account.plan, students: account.students ?? [], sessions: new Map(sessionsOf) });
 }
 
 onShow("home", () => {
@@ -226,13 +149,6 @@ onShow("home", () => {
   readAgain().then((home) => {
     if (home) drawSessions();
   });
-});
-
-// A language just picked on the home (language.js): its rows and lines are said again in it.
-onLanguage(() => {
-  if (current() !== "home") return;
-  drawHome();
-  for (const item of $("student-list").children) sayLines(item);
 });
 
 /**
@@ -282,8 +198,6 @@ async function findResumable() {
   opened = null;
   readdress();
 }
-
-for (const id of ["add-student", "add-first"]) $(id).addEventListener("click", () => go("p04"));
 
 /**
  * A student's latest sessions: as the home read them when it has seen one,
@@ -553,10 +467,8 @@ onAccount((account) => {
   // a02 and SE00 named the child.
   $("a02-title").textContent = "";
   $("a04-hello").textContent = "";
-  $("hello").textContent = "";
-  $("plan-line").textContent = "";
-  $("student-list").replaceChildren();
-  $("team-panel").hidden = true;
+  homeVisit++;
+  familyHome.set(familyHome.initial);
   // SE00 · Detalles' subject is the child's default one; it is drawn again for the next family.
   $("subject").replaceChildren();
   $("topic").value = "";

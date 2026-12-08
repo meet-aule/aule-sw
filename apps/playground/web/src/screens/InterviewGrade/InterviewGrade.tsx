@@ -22,7 +22,7 @@ export function InterviewGrade() {
         <div className="controls">
           <div className="options two" id="grade-options">
             {GRADES.map(grade => (
-              <button type="button" className="option" key={grade} data-grade={grade} aria-pressed={grade === selected}
+              <button type="button" className="option" key={grade} data-grade={grade} data-i18n={`grade.${grade}`} aria-pressed={grade === selected}
                 onClick={() => {
                   if (!interview.current) return;
                   interview.current.grade = grade;
