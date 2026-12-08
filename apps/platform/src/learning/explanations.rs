@@ -144,8 +144,9 @@ impl Explanations {
 mod tests {
     use super::*;
 
-    /// A few entries of aule-content's file. The public test snapshot of the
-    /// package (`scripts/prepare-test-content.sh`) predates it.
+    /// A synthetic file in the format aule-content writes: every text and source
+    /// in it is invented. The public test snapshot of the package
+    /// (`scripts/prepare-test-content.sh`) predates the format.
     fn fixture() -> &'static Path {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/content"))
     }
@@ -157,12 +158,12 @@ mod tests {
         assert_eq!(explanations.len(), 4);
         assert_eq!(explanations.texts(), 2);
         let counting = explanations.get("numeros.contar-hasta-10").unwrap();
-        assert_eq!(counting.key, "conteo");
-        assert!(counting.text.starts_with("Es común que el niño se salte un objeto"), "{}", counting.text);
-        assert_eq!(counting.sources, ["rutas3 p. 92", "evid-cantidad3 p. 8-9"]);
+        assert_eq!(counting.key, "ejemplo-uno");
+        assert!(counting.text.starts_with("Explicación inventada número uno."), "{}", counting.text);
+        assert_eq!(counting.sources, ["guia-b p. 12", "guia-c p. 3-4"]);
         // Skills of one group share its text.
         assert_eq!(explanations.get("numeros.contar-hasta-20"), Some(counting));
-        assert_eq!(explanations.get("fractions.add").unwrap().key, "fracciones-igual-denominador");
+        assert_eq!(explanations.get("fractions.add").unwrap().key, "ejemplo-dos");
         assert!(explanations.get("algebra.ecuaciones").is_none());
     }
 
@@ -189,8 +190,8 @@ mod tests {
             })
             .to_string()
         };
-        assert!(Explanations::parse(file("conteo", "Que toque cada objeto.").as_bytes()).is_ok());
-        assert!(Explanations::parse(file("otra", "Que toque cada objeto.").as_bytes()).is_err());
+        assert!(Explanations::parse(file("conteo", "Un texto inventado.").as_bytes()).is_ok());
+        assert!(Explanations::parse(file("otra", "Un texto inventado.").as_bytes()).is_err());
         assert!(Explanations::parse(file("conteo", "  ").as_bytes()).is_err());
         assert!(Explanations::parse(file("conteo", &"a".repeat(MAX_CHARS + 1)).as_bytes()).is_err());
         assert!(Explanations::parse(br#"{"formato": 2}"#).is_err());

@@ -102,6 +102,50 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 - **Nothing about a child, a family or a test user leaves the systems that hold
   it**: not to another model, not to an outside service, not even a file name.
 
+## What stays out of this repository
+
+This repository is public, and so is every commit of its history. The mechanism
+lives here: code, formats and schemas, invented fixtures, and what went wrong
+told in general terms. What the content team curates lives in the private
+`meet-aule/aule-content`, and what families say and do stays in production.
+Only shapes and invented cases cross over.
+
+- **Never a real family**, in a file, a test, a commit message, a pull request
+  or a comment on one: no id of a session, a child or a family (nor its first
+  characters), nothing a child said or is called, no exact time of a session,
+  nothing of a family's device or network, no customer's words. Say what the
+  product did; when it matters who saw it, «feedback from the pilot» is enough.
+- **Never text from aule-content**: its guides, tasks, explanations and methods.
+  A fixture needs their format, not their words: invent its texts, and say in
+  the file that it is synthetic. Work here never reads aule-content to write
+  code, a fixture or a test: what was read comes back in the wording. That the
+  real package still loads is checked from its side (aule-content's CI runs
+  this repository's `check-content` on it) and by `check-content` at deploy
+  (`infra/server/README.md`).
+- **A pull request's title and description are the commit on `main`** once it
+  is squashed, and editing them afterwards takes nothing out of the history.
+  Write them as you would a file here.
+
+Two notes on the same finding, both invented:
+
+- Bad: «In session 0a1b2c3d (3 Mar, 17:42) Ana said her dog is called Toby; she was on Chrome 120 over a phone's hotspot, at 192.168.43.17.»
+- Good: «Feedback from the pilot: on a weak connection the talk button missed words. The page now measures the link and reports numbers only.»
+
+`scripts/check-public.py` finds the shapes the first rule takes (an id, a
+transcript's line, a family's connection, an address or a phone number, a pilot
+family told with a date) in the tree, in what a pull request adds, in its commit
+messages and in its title and description, and CI fails on them. Run it before
+you push, and on a description before you post it:
+
+```bash
+python3 scripts/check-public.py changes       # what your branch adds to origin/main, and its commit messages
+python3 scripts/check-public.py text body.md  # a title and a description, before they are posted
+```
+
+aule-content's own check (`scripts/check-boundary.py`, there) reads this
+repository for its texts. Neither check reads meaning: a child's story told in
+other words passes both, and is still yours to keep out.
+
 ## How to work here
 
 - One pull request per logical change. Title: `type(scope): what it does`

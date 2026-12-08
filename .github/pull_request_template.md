@@ -7,6 +7,11 @@ Examples:
 
 Avoid placeholders such as "WIP", "misc changes", or "update code".
 Describe the final change, including all commits in this PR.
+
+Once squashed, this title and description are a commit message on main: public, and for good.
+Nothing of a real session (an id, what a child said, a time, a family's device or network) and
+no text from aule-content: AGENTS.md, «What stays out of this repository». Check a draft with
+`python3 scripts/check-public.py text <file>` before posting it.
 -->
 
 ## Change
