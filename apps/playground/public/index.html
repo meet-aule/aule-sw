@@ -592,6 +592,10 @@
                 <legend data-i18n="editor.subjects">Asignaturas que quieres reforzar</legend>
                 <div id="student-subjects" class="chips"></div>
               </fieldset>
+              <!-- Web-only (FIGMA.md D54): how the student's school teaches each subject the platform has methods
+                   for. students.js builds one Campo/Línea 160:1355 per subject, a list with «No lo sé» first and
+                   a line of help under it. A list, never a box to write in: the school's name is not asked. -->
+              <div id="student-methods" class="controls editor-fields" hidden></div>
               <fieldset class="group">
                 <legend data-i18n="editor.likes">Lo que le gusta</legend>
                 <div id="student-interests" class="chips"></div>

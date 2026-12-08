@@ -447,6 +447,8 @@ export function createPlayground(
         name: who.name,
         students,
         subjects: who.subjects,
+        // The methods a student's school may teach with, where the platform has any.
+        ...(who.schoolMethods.length ? { school_methods: who.schoolMethods } : {}),
         plan: plan.standing,
         team: plan.team,
       });
