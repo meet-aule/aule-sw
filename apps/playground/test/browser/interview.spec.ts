@@ -30,3 +30,17 @@ test("the current grade is selected and the family can skip it or choose a new o
   await page.locator('[data-grade="P6"]').click();
   await expect(page.locator("#p06-title")).toBeVisible();
 });
+
+test("skipping the expectation discards the edit and submitting normalizes the note", async ({ page }) => {
+  await openInterview(page);
+  await page.locator("#interview-start").click();
+  await page.locator("#grade-skip").click();
+  await page.locator("#expect").fill("discard");
+  await page.locator("#expect-skip").click();
+  await page.locator('[data-screen="p07"] [data-back]').click();
+  await expect(page.locator("#expect")).toHaveValue("");
+  await page.locator("#expect").fill("  más lectura  ");
+  await page.locator('#expect-form button[type="submit"]').click();
+  await page.locator('[data-screen="p07"] [data-back]').click();
+  await expect(page.locator("#expect")).toHaveValue("más lectura");
+});

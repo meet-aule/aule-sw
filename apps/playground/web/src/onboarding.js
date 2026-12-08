@@ -25,11 +25,10 @@ need("interview", () => interview.current !== null);
 function drop() {
   consent.set(consent.initial);
   interview.current = null;
-  $("expect").value = "";
   $("likes-more").value = "";
   for (const input of document.querySelectorAll('#likes input[type="checkbox"]')) input.checked = false;
   // What the lines under the fields said was about this child's answers.
-  for (const id of ["expect-typed", "likes-more-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
+  for (const id of ["likes-more-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
 }
 
 onAccount((account) => {
@@ -54,23 +53,6 @@ document.addEventListener("click", (event) => {
   go("p05");
 });
 
-
-// --- P06 · expectativas (2 de 3): the note the tutor reads ----------------------------
-
-onShow("p06", () => {
-  $("expect").value = interview.current?.note ?? "";
-});
-
-const expectNote = watchField($("expect"), $("expect-typed"), typedWords);
-
-$("expect-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  interview.current.note = expectNote().slice(0, 200);
-  go("p07");
-});
-
-// Skipping leaves the note as it was.
-$("expect-skip").addEventListener("click", () => go("p07"));
 
 // --- P07 · gustos (3 de 3): what the tutor builds its examples from ----------------------
 
