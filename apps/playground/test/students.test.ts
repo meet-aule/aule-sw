@@ -484,7 +484,7 @@ test("the family's choice of method is sent as chosen, cleared with «No lo sé�
   // A text is refused here, before the platform is asked anything.
   seen.length = 0;
   assert.equal((await post("student/save", { student_id: LIAM, ...PROFILE, school_methods: { math: "Colegio de Ejemplo" } })).status, 400);
-  assert.deepEqual(seen, []);
+  assert.equal(seen.length, 0);
   // A new student carries the choice too.
   await post("student", { ...PROFILE, name: "Mateo", school_methods: { math: "fichas" }, consent: true });
   assert.deepEqual((seen.find((call) => call.path.endsWith("/children"))?.body as Record<string, unknown>).school_methods, { math: "fichas" });
