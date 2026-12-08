@@ -375,7 +375,7 @@ TWO_BARS = "Aquí tienes dos barras, una de ocho cuadritos y otra de tres. ¿Cu�
 NEW_TIME = "¿Y si fueran las cuatro y media, dónde estaría la aguja larga?"
 
 
-# Regression: #NNN, a test session heard of two bars to compare while the board
+# Regression: #530, a test session heard of two bars to compare while the board
 # showed a number line, and of a new time on a clock still drawn at the old one.
 @pytest.mark.parametrize(
     ("said", "drawn", "unbacked"),
