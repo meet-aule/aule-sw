@@ -75,3 +75,13 @@ test("returning to billing cancels a pending dismissal and navigation clears nes
   assert.equal(menu.open, false);
   assert.equal(child.open, false);
 });
+
+test("a blur without a new focus target leaves the menu open for the tap in progress", () => {
+  const { menu, controls, panel } = fixture();
+  controls.open();
+  menu.dispatchEvent(Object.assign(new Event("focusout"), { relatedTarget: null }));
+  assert.equal(menu.open, true);
+  assert.equal(panel.inert, false);
+  menu.dispatchEvent(Object.assign(new Event("focusout"), { relatedTarget: new EventTarget() }));
+  assert.equal(panel.inert, true);
+});
