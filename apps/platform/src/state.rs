@@ -51,6 +51,10 @@ pub struct AppState {
     /// The engines of the sessions the session engine runs. Each can be
     /// rebuilt from the database, so losing this loses nothing.
     pub engines: crate::engine::Engines,
+    /// What a student wants from the session engine, read by Jev where it can
+    /// change what the engine does; the engine's own list reads every turn
+    /// without the key or with AULE_JEV_INTENT=0.
+    pub intents: crate::engine::Intents,
     /// The validated, immutable exercise bank for this deployment.
     pub bank: Option<Arc<aule_core::banco::Banco>>,
     /// What MINEDU's teacher guides say of each skill's likely doubts, from
@@ -85,7 +89,8 @@ impl AppState {
             .embeddings
             .clone()
             .map(|settings| Arc::new(HttpEmbedder::new(settings)) as Arc<dyn Embedder>);
-        let names = crate::names::readers(config.names_key.clone(), config.supervisor.clone(), db.clone());
+        let names = crate::names::readers(config.jev_key.clone(), config.supervisor.clone(), db.clone());
+        let intents = crate::engine::Intents::new(config.jev_key.clone(), config.jev_intent);
         let mailer = config.mail.clone().and_then(|settings| match SmtpMailer::new(&settings) {
             Ok(mailer) => Some(Arc::new(mailer) as Arc<dyn Mailer>),
             Err(error) => {
@@ -152,6 +157,7 @@ impl AppState {
             claim_attempts: Arc::default(),
             code_clients: Arc::default(),
             engines: Arc::default(),
+            intents,
             bank: None,
             explanations: Arc::default(),
             methods: Arc::default(),

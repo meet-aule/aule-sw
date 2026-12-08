@@ -50,21 +50,31 @@ fn awaited(bank: &Banco) -> Vec<(String, Clave<'_>)> {
 
 /// What a session makes of a first answer to `key`, as `Engine::hear` and
 /// `Engine::answer` take it when no answer was held before: None when it is
-/// not read as an answer (talk for the tutor, or asked again), else its grade.
-fn session_grade(key: &Clave, said: &str, typed: bool) -> Option<Veredicto> {
-    let intent = conversacion::clasificar(said);
+/// not read as an answer (a break, talk for the tutor, or asked again), else
+/// its grade. `read` is what Jev read the student to want, when it read the
+/// turn (`intent`); the engine's own list reads it otherwise.
+fn session_grade(key: &Clave, said: &str, typed: bool, read: Option<Intencion>) -> Option<Veredicto> {
+    let intent = wanted(key, said, read);
     if (!typed && intent == Intencion::EstoyCansado) || texto::problema_de_audio_o_imagen(said) {
         return None;
     }
-    let readable = |text: &str| reads_as_answer(key, text);
-    let fresh = readable(said);
-    let question = matches!(intent, Intencion::AclararPalabra | Intencion::RepetirEnunciado);
-    if !fresh || (!typed && asks(intent, said) && question) {
-        return None;
+    match first_answer(key, said, typed, intent) {
+        First::Answer(answer) => Some(grade(key, answer, typed).veredicto),
+        First::Asks | First::NoAnswer => None,
     }
-    let answer = if typed { said } else { answer_part(said, readable) };
-    Some(grade(key, answer, typed).veredicto)
 }
+
+/// Every intent Jev may read a turn to want, as a fake Jev gives them.
+const READINGS: [Intencion; 8] = [
+    Intencion::AclararPalabra,
+    Intencion::RepetirEnunciado,
+    Intencion::Charla,
+    Intencion::EstoyCansado,
+    Intencion::NoEntiendoNada,
+    Intencion::RespuestaAlEjercicio,
+    Intencion::PedirAyuda,
+    Intencion::PedirRespuesta,
+];
 
 /// As the hearing writes what was said: a capital and a full stop.
 fn sentence(words: &str) -> String {
@@ -305,12 +315,17 @@ fn every_answer_of_the_bank_is_graded_as_a_session_grades_it() {
     let bank = package_bank();
     let keys = awaited(&bank);
     let mut tally: BTreeMap<String, Tally> = BTreeMap::new();
+    // Each way is read by the engine's own list and by a fake Jev that reads
+    // it as each intent there is: an answer is graded whatever it is read to want.
     let mut check = |place: &str, key: &Clave, kind: &str, (how, said, typed): Way, expected: Veredicto| {
-        let got = session_grade(key, &said, typed);
         let row = tally.entry(format!("{kind}, {how}")).or_default();
         row.given += 1;
-        if got.as_ref() != Some(&expected) {
-            row.failed.push(format!("{place}: «{said}» was {got:?}, not {expected:?}"));
+        for read in std::iter::once(None).chain(READINGS.map(Some)) {
+            let got = session_grade(key, &said, typed, read);
+            if got.as_ref() != Some(&expected) {
+                row.failed.push(format!("{place}: «{said}» read as {read:?} was {got:?}, not {expected:?}"));
+                break;
+            }
         }
     };
     for (place, key) in &keys {
@@ -381,9 +396,51 @@ fn every_answer_of_the_bank_is_graded_as_a_session_grades_it() {
 #[test]
 fn a_number_only_the_grader_reads_is_still_an_answer() {
     let half = Clave { respuesta: "1/2", opciones: &[], forma: Forma::Cualquiera };
-    assert_eq!(session_grade(&half, "La mitad.", false), Some(Veredicto::Correcta));
+    assert_eq!(session_grade(&half, "La mitad.", false, None), Some(Veredicto::Correcta));
     let three_quarters = Clave { respuesta: "3/4", opciones: &[], forma: Forma::Cualquiera };
-    assert_eq!(session_grade(&three_quarters, "La mitad.", false), Some(Veredicto::Incorrecta));
+    assert_eq!(session_grade(&three_quarters, "La mitad.", false, None), Some(Veredicto::Incorrecta));
+}
+
+// An answer that starts like a request is graded whatever Jev reads it to want:
+// the list reads «creo que es…» as asking what a word means, and a question mark
+// is what makes a request of it, as before Jev read any turn.
+#[test]
+fn no_reading_takes_an_answer_away() {
+    let three_quarters = Clave { respuesta: "3/4", opciones: &[], forma: Forma::Cualquiera };
+    for said in [
+        "Creo que es tres cuartos.",
+        "Me sale tres cuartos.",
+        "Me salió 3/4.",
+        "Así que son tres cuartos.",
+        "Pienso que es tres cuartos.",
+        "Espera, espera… tres cuartos.",
+        "No sé si está bien, pero me sale tres cuartos.",
+        "Repito: tres cuartos.",
+        "Dime si está bien: tres cuartos.",
+        "La respuesta es tres cuartos.",
+    ] {
+        assert_eq!(wanted(&three_quarters, said, None), conversacion::clasificar(said), "{said}");
+        for read in std::iter::once(None).chain(READINGS.map(Some)) {
+            assert_eq!(
+                session_grade(&three_quarters, said, false, read),
+                Some(Veredicto::Correcta),
+                "«{said}» read as {read:?}"
+            );
+        }
+    }
+    // A question with a number in it is still read as it asks: by Jev, when it read it.
+    let asked = "¿Qué significa tres cuartos?";
+    assert_eq!(session_grade(&three_quarters, asked, false, Some(Intencion::AclararPalabra)), None);
+    assert_eq!(session_grade(&three_quarters, asked, false, None), None);
+    // A turn with no answer in it is what Jev reads it to want.
+    let tired = "Me pesan los ojos.";
+    assert_eq!(wanted(&three_quarters, tired, Some(Intencion::EstoyCansado)), Intencion::EstoyCansado);
+    assert_eq!(wanted(&three_quarters, tired, None), conversacion::clasificar(tired));
+    assert_eq!(session_grade(&three_quarters, tired, false, Some(Intencion::EstoyCansado)), None);
+    // «No sé» is the engine's own rule to read: giving up, where no hints are given.
+    let gives_up = "No sé.";
+    let read = Some(Intencion::PedirAyuda);
+    assert_eq!(wanted(&three_quarters, gives_up, read), conversacion::clasificar(gives_up));
 }
 
 /// The pieces the test builds its answers from.

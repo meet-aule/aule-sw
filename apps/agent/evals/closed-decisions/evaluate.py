@@ -1047,6 +1047,9 @@ def readers_of(decision: str, wanted: set[str]) -> list[str]:
     names = [today] if "today" in wanted else []
     if "jev" in wanted:
         names += ["jev" if variant == "one" else f"jev-{variant}" for variant in variants(decision)]
+    if "platform" in wanted and decision == "intent":
+        # The platform's own reader: Jev with the list where Jev does not settle a turn.
+        names.append("platform")
     return names
 
 
@@ -1057,7 +1060,8 @@ def estimate(plans: list[Plan], repetitions: int) -> dict[str, Any]:
     ceiling = expected = 0.0
     for plan in plans:
         for reader in plan.readers:
-            if reader == "code":
+            # A rule costs nothing, and the platform's reader was run by its intent_reading example.
+            if reader in ("code", "platform"):
                 continue
             for case in plan.cases:
                 size = len(json.dumps(case, ensure_ascii=False).encode()) + 1500
@@ -1125,6 +1129,11 @@ async def live(plans: list[Plan], args: argparse.Namespace) -> int:
         for line in args.intent_code.read_text(encoding="utf-8").splitlines():
             row = json.loads(line)
             intent_code[row["id"]] = row
+    platform = {}
+    if args.intent_platform is not None:
+        for line in args.intent_platform.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            platform[row["id"]] = row
     limits = {"haiku": asyncio.Semaphore(args.at_once), "jev": asyncio.Semaphore(args.at_once)}
     report = (args.output / "results.jsonl").open("a", encoding="utf-8")
     rows: list[dict[str, Any]] = []
@@ -1262,7 +1271,15 @@ async def live(plans: list[Plan], args: argparse.Namespace) -> int:
         return Reading(read, (time.perf_counter() - started) * 1000, 0.0)
 
     async def one(plan: Plan, case: dict[str, Any], who: str, repetition: int) -> None:
-        if who == "code":
+        if who == "platform":
+            # Read by the platform's reader (its intent_reading example), one turn after another.
+            row = platform.get(case["id"])
+            reading = (
+                Reading(row["intent"], row["ms"], None, {}, {"by": row["by"], "why": row["why"]})
+                if row is not None
+                else Reading(None, 0.0, error="no reading of this case in --intent-platform")
+            )
+        elif who == "code":
             reading = code(plan.decision, case)
         elif who == "haiku":
             async with limits["haiku"]:
@@ -1295,7 +1312,7 @@ async def live(plans: list[Plan], args: argparse.Namespace) -> int:
     jobs: list[Awaitable[None]] = []
     for plan in plans:
         for who in plan.readers:
-            times = 1 if who == "code" else args.repetitions
+            times = 1 if who in ("code", "platform") else args.repetitions
             for repetition in range(1, times + 1):
                 jobs += [one(plan, case, who, repetition) for case in plan.cases]
     try:
@@ -1351,7 +1368,11 @@ def manifest(plans: list[Plan], args: argparse.Namespace) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--decisions", default=",".join(DECISIONS))
-    parser.add_argument("--readers", default="today,jev", help="today, jev or both")
+    parser.add_argument(
+        "--readers",
+        default="today,jev",
+        help="today, jev, or both; platform for the intent read by the platform's own reader",
+    )
     parser.add_argument(
         "--case-file",
         action="append",
@@ -1361,6 +1382,11 @@ def main() -> int:
     parser.add_argument("--repetitions", type=int, default=2, help="readings of a model per case")
     parser.add_argument("--limit", type=int, help="read only the first cases of each decision")
     parser.add_argument("--intent-code", type=Path, help="the output of intent/ on intent.json")
+    parser.add_argument(
+        "--intent-platform",
+        type=Path,
+        help="the output of the platform's intent_reading example on intent.json",
+    )
     parser.add_argument("--at-once", type=int, default=4)
     parser.add_argument("--cap", type=float, default=4.0, help="USD this run may spend")
     parser.add_argument("--output", type=Path, default=Path("closed-decisions-run"))
@@ -1384,6 +1410,15 @@ def main() -> int:
         and args.intent_code is None
     ):
         parser.error("the engine's reader is Rust: run intent/ and pass --intent-code")
+    if (
+        args.live
+        and any(plan.decision == "intent" and "platform" in plan.readers for plan in plans)
+        and args.intent_platform is None
+    ):
+        parser.error(
+            "the platform's reader is Rust: "
+            "run its intent_reading example and pass --intent-platform"
+        )
     print(json.dumps(manifest(plans, args), ensure_ascii=False))
     if args.pages is not None:
         args.pages.mkdir(parents=True, exist_ok=True)

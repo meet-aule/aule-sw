@@ -38,6 +38,11 @@ def test_every_case_file_is_synthetic_labelled_and_balanced(decision: str) -> No
         for facet in evaluate.FACETS[decision]:
             yes = sum(case["expected"][facet] for case in cases)
             assert 0.15 <= yes / len(cases) <= 0.6, facet
+    elif decision == "intent":
+        # Fifteen of each intent, and fifteen more answers that start like a request.
+        labels = evaluate.LABELS[decision]
+        counts = {label: sum(case["expected"] == label for case in cases) for label in labels}
+        assert min(counts.values()) == 15 and counts["respuesta_al_ejercicio"] == 30
     else:
         labels = evaluate.LABELS[decision]
         counts = [sum(case["expected"] == label for case in cases) for label in labels]
@@ -212,3 +217,17 @@ def test_a_live_run_of_the_engines_reader_needs_its_output(monkeypatch) -> None:
     monkeypatch.setattr(sys, "argv", ["evaluate.py", "--decisions", "intent", "--live"])
     with pytest.raises(SystemExit):
         evaluate.main()
+    platform = ["evaluate.py", "--decisions", "intent", "--readers", "platform", "--live"]
+    monkeypatch.setattr(sys, "argv", platform)
+    with pytest.raises(SystemExit):
+        evaluate.main()
+
+
+def test_the_platforms_own_reader_is_read_only_for_the_intent() -> None:
+    assert evaluate.readers_of("intent", {"platform"}) == ["platform"]
+    assert evaluate.readers_of("intent", {"today", "jev", "platform"}) == [
+        "code",
+        "jev",
+        "platform",
+    ]
+    assert evaluate.readers_of("heard", {"platform"}) == []
