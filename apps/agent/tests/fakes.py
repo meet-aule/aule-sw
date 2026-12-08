@@ -1645,7 +1645,7 @@ def reply_for(rng: random.Random, turn: int) -> str:
     second = rng.choice(
         (
             "Después probamos con otra suma parecida.",
-            "Tómate tu tiempo y dime qué ves en la pantalla.",
+            "Tómate tu tiempo y dime qué opinas de ese paso.",
         )
     )
     return f"{first}. {second} Número {turn}."
