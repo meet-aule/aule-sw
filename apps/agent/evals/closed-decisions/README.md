@@ -9,14 +9,18 @@ The tutor and the platform make many closed decisions: a yes or no, one of a few
 uv run python evals/closed-decisions/evaluate.py
 
 # The session engine's reader is Rust: run it on the intent cases first.
-jq -c '.cases[] | {id, said: .child}' evals/closed-decisions/cases/intent.json \
-  | cargo run --release --manifest-path evals/closed-decisions/intent/Cargo.toml > /tmp/intent-code.jsonl
+jq -c '.cases[] | {id, said: .child, line: .tutor}' evals/closed-decisions/cases/intent.json > /tmp/intent-in.jsonl
+cargo run --release --manifest-path evals/closed-decisions/intent/Cargo.toml < /tmp/intent-in.jsonl > /tmp/intent-code.jsonl
+# The platform's own reader of it (Jev, and the list where Jev does not settle a turn): TYPESAFE_API_KEY in the environment.
+cargo run --release --manifest-path ../platform/Cargo.toml --example intent_reading < /tmp/intent-in.jsonl > /tmp/intent-platform.jsonl
 
 # Calls the providers.
 uv run python evals/closed-decisions/evaluate.py --live --intent-code /tmp/intent-code.jsonl --output /tmp/closed
+uv run python evals/closed-decisions/evaluate.py --live --decisions intent --readers today,jev,platform \
+  --intent-code /tmp/intent-code.jsonl --intent-platform /tmp/intent-platform.jsonl --output /tmp/intent
 ```
 
-`--decisions` picks some of them, `--readers today` or `--readers jev` one side, `--limit` the first cases of each, `--case-file heard=../second-reading/cases.json` another file of cases (its `stop` and `to_tutor` are both concerns to that question), and `--pages` writes the homework pages as they are sent. The agent's image has the readers but neither `uv` nor this folder: mount the repository and run the image's `python` on `evaluate.py`, with the two keys in the environment; `rust:1-slim` builds `intent/`.
+`--decisions` picks some of them, `--readers today` or `--readers jev` one side (and `platform`, for the intent, the platform's own reader as its `intent_reading` example read it), `--limit` the first cases of each, `--case-file heard=../second-reading/cases.json` another file of cases (its `stop` and `to_tutor` are both concerns to that question), and `--pages` writes the homework pages as they are sent. The agent's image has the readers but neither `uv` nor this folder: mount the repository and run the image's `python` on `evaluate.py`, with the two keys in the environment; `rust:1-slim` builds `intent/` and the platform's example.
 
 ## What is compared
 
@@ -28,7 +32,7 @@ uv run python evals/closed-decisions/evaluate.py --live --intent-code /tmp/inten
 | A reply of the tutor fit for a child | `reply.json`, 100 | `SecondOpinion.safe`, Haiku | Whether a reply moderation is unsure of is said |
 | A student not trying, a tired student | `watch.json`, 80 | `supervisor::watch` signals, Haiku in the guidance call | Not trying: a warning after 2 turns in a row, the end of the session after 4, with the family told. Tired: a break offered |
 | A student's goodbye | `goodbye.json`, 100 | `farewell.said_goodbye`, a rule | The session closes with the fixed farewell |
-| What a student wants from the session engine | `intent.json`, 120 | `aule_core::conversacion::clasificar`, a rule | A hint, a break, the exercise said again, a word explained, an answer graded, or the model let to talk |
+| What a student wants from the session engine | `intent.json`, 135 (15 of them answers that start like a request) | `aule_core::conversacion::clasificar`, a rule | A hint, a break, the exercise said again, a word explained, an answer graded, or the model let to talk |
 | A sentence of the tutor | `sentences.json`, 150 | `closing.closes`, `asking.asks`, `backing`'s `look` claim, rules | Whether the sentence is left out, or the reply asked again, before it is said |
 | A photo of the homework | `homework.json`, 48 pages | `homework.HomeworkReader`, Haiku with the photo | What the engine is told the photo shows, and the level of its exercises |
 

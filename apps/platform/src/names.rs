@@ -33,15 +33,14 @@ use sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
 
 use crate::config::Supervisor;
+use crate::jev::Jev;
 use crate::llm::{Anthropic, Effort, Llm, LlmError, Request, Tier};
 
-const ENDPOINT: &str = "https://api.typesafe.ai/v1/systemone";
 const JEV: &str = "jev-1.14.0";
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// From this probability Jev's answer is a yes, and the name is refused: a
 /// family can type it again, or a nickname.
 const VULGAR_MIN: f64 = 0.7;
-const MAX_RESPONSE_BYTES: usize = 16_000;
 
 /// The model that reads a name for the platform. It knew the slang that the
 /// supervisor's smaller model took for names (2026-12-07), and a name is read
@@ -126,37 +125,24 @@ pub fn verdict(body: &Value) -> Option<Verdict> {
 }
 
 pub struct JevNames {
-    client: reqwest::Client,
-    api_key: String,
+    jev: Jev,
 }
 
 impl JevNames {
     pub fn new(api_key: String) -> Self {
-        let client = reqwest::Client::builder().timeout(TIMEOUT).build().unwrap_or_default();
-        Self { client, api_key }
+        Self { jev: Jev::new(api_key, TIMEOUT) }
     }
 }
 
 #[async_trait]
 impl NameCheck for JevNames {
     async fn read(&self, name: &str) -> Result<Verdict, Unavailable> {
-        let response = self
-            .client
-            .post(ENDPOINT)
-            .bearer_auth(&self.api_key)
-            .json(&request(name))
-            .send()
-            .await
-            .map_err(|_| Unavailable)?;
-        if !response.status().is_success() {
-            tracing::warn!(status = response.status().as_u16(), "a child's name could not be read");
-            return Err(Unavailable);
-        }
-        let raw = response.bytes().await.map_err(|_| Unavailable)?;
-        if raw.len() > MAX_RESPONSE_BYTES {
-            return Err(Unavailable);
-        }
-        let body: Value = serde_json::from_slice(&raw).map_err(|_| Unavailable)?;
+        let body = self.jev.ask(&request(name)).await.map_err(|unanswered| {
+            if let Some(status) = unanswered.status {
+                tracing::warn!(status, "a child's name could not be read");
+            }
+            Unavailable
+        })?;
         verdict(&body).ok_or(Unavailable)
     }
 }

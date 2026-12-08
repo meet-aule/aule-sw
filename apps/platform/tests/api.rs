@@ -307,7 +307,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         supervisor: None,
         embeddings: None,
         // The names are read by PretendNames, set on the state below.
-        names_key: None,
+        jev_key: None,
+        jev_intent: true,
         mail: None,
         events_webhook,
         fcm_service_account: None,
@@ -356,6 +357,8 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         claim_attempts: Arc::new(Mutex::new(HashMap::new())),
         code_clients: Default::default(),
         engines: Default::default(),
+        // No turn of the tests is sent to Jev: the engine's own list reads them.
+        intents: Default::default(),
         bank: Some(test_bank()),
         explanations: Default::default(),
         methods: Default::default(),
