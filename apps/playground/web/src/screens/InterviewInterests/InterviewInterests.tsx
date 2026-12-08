@@ -67,7 +67,7 @@ export function InterviewInterests() {
                     const checked = e.currentTarget.checked;
                     setPicked(previous => LIKES.filter(one => one === like ? checked : previous.includes(one)));
                   }} />
-                <span className="option">{t(`like.${like.toLowerCase()}`)}</span>
+                <span className="option" data-i18n={`like.${like.toLowerCase()}`}>{t(`like.${like.toLowerCase()}`)}</span>
               </label>
             ))}
           </fieldset>

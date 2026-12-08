@@ -97,7 +97,7 @@ test("the family's account ends with a faint line: the name, the version and the
   const lastLine = async (origin: string) => {
     const page = await (await fetch(`${origin}/`)).text();
     const account = page.match(/<details class="account" id="account">([\s\S]*?)<\/details>/)?.[1] ?? "";
-    return account.trim().split("\n").at(-1)?.trim();
+    return account.trim().match(/<p class="build">[^<]*<\/p>$/)?.[0];
   };
   assert.equal(await lastLine(base), `<p class="build">Aule ${VERSION} · ${COMMIT.slice(0, 7)}</p>`);
   // Without a commit the line stops at the version: a family never reads "unknown".

@@ -1,0 +1,28 @@
+import { describe, edit, openSummaries, study } from "../../home.js";
+import { useLanguage, useT } from "../../hooks.ts";
+import { sessionLine } from "../../summaries.js";
+import type { HomeStudent } from "./state.ts";
+
+export function StudentRow({ student, open, sessions }: { student: HomeStudent; open: boolean; sessions: object[] }) {
+  const t = useT();
+  const language = useLanguage();
+  const named = { name: student.name };
+  return (
+    <li className="student-row" data-student={student.id}>
+      <button type="button" className="student-go" aria-disabled={!open || undefined} onClick={() => { if (open) study(student.id); }}>
+        <b>{t("summary.start_with", named)}</b><small>{describe(student) || t("home.unconfigured")}</small>
+      </button>
+      <button type="button" className="small" aria-label={t("home.configure_of", named)} onClick={() => edit(student)}>{t("home.configure")}</button>
+      <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length}>
+        {sessions.map((facts, index) => {
+          const { when, what } = sessionLine(facts, { language });
+          return <li key={index}><b>{when}</b>{" "}<span>{what}</span></li>;
+        })}
+      </ul>
+      <button type="button" className="link student-summaries" aria-label={t("summary.see_summaries_of", named)}
+        onClick={() => openSummaries(student)}>{t("summary.see_summaries")}</button>
+      {!student.interests?.length && !student.note &&
+        <button type="button" className="link student-interview" data-interview={student.id}>{t("home.interview", named)}</button>}
+    </li>
+  );
+}
