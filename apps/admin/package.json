@@ -8,7 +8,7 @@
     "start": "node src/server.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
-    "test": "node --test \"test/*.test.ts\" \"test/*.test.mjs\""
+    "test": "vite build --logLevel warn && node --test \"test/*.test.ts\" \"test/*.test.mjs\""
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",
