@@ -438,6 +438,14 @@ their address. It is tried again while no mail at all could be sent.
 | `GET /v1/metrics/daily?days=14` | One object per day, newest first: sessions (started, never started, under a minute, median length, seconds to start), how the talk was shared, exercises (posed, not checkable, correct, failed, first-try rate, hints, and how many had their answer said by the tutor while still open), turns stopped by each safety gate, sessions warned and closed for not working, what the agent measured, what reached the family, and `cost_usd`: what the day's sessions cost by service (the tutor's model, speech to text, the voice, the platform's own model calls), in total and per hour of session, from the measured usage and the dated list prices in `metrics.rs`. Speech to text is the seconds the agent reports (`stt_seconds`: the audio sent to Deepgram, and for a session [heard through AssemblyAI](#which-provider-hears-a-family) the time its connection was open, which is what each bills), at Deepgram's list price a minute; AssemblyAI's is 2.7% less. Counts, rates, durations and dollars only |
 | `POST /v1/mcp` | The [MCP server for the team's agents](#mcp-for-the-teams-agents): one JSON-RPC 2.0 message per request; a request gets one JSON answer, a notification `202` with no body. Tools give the numbers above, the families by id and figures only, tiers, grants and the closed beta. Never a name, an address or anything said |
 
+In the daily report, `exercises.practice_resolved` counts practice exercises that
+ended with a correct answer or exhausted the available hints. Diagnostic questions
+and unfinished exercises fall outside that count. `practice_first_try_right`
+counts those the checker marked right on the first try. Dividing it by
+`practice_resolved` gives `first_try_rate`, rounded to two decimals. A day with
+zero resolved practice exercises has zero for both counts and `null` for the rate
+and `hints_per_exercise`. The tutor's answer disclosures are counted separately.
+
 ### MCP for the team's agents
 
 `POST /v1/mcp` lets the team's AI agents (Claude Code and the like) read the
@@ -507,6 +515,10 @@ claude mcp add --transport http aule <PLATFORM_URL>/v1/mcp --header "Authorizati
 | `POST /v1/agent/session/answers` | What the student answered (`said`, their words). A number is judged by [`math-check`](../../engine/README.md), its comma and its point read as the hearing writes them in the session's language: in Spanish a comma marks the decimals and a point either the decimals or thousands (`12.000` is twelve thousand), in English `1,250` is a thousand two hundred and fifty and `2.375` has decimals. Returns `verdict` (`correct`, `wrong_form`, `incorrect`, `dont_know`, `unreadable` when no answer could be made out, `ambiguous` when the number has two readings and only one of them is right, as `12.500` in Spanish, or `not_an_answer` when the words are about another calculation or a question of the student's own; `unreadable`, `ambiguous` and `not_an_answer` count as no try: the tutor asks again, and for `ambiguous` it asks which number was meant and checks it written with one reading), the number that was `read` (in digits, with a point for the decimals), a named `misconception` when the mistake is a known one, and what to do next (`stage`, `next`, `say`). `reveal` carries the answer only once the exercise is closed and has to be worked out together. `probe` says whether the exercise was a question to find the level, whose result the student is never told: the agent marks a right answer on the screen ([`contracts/right-answer`](../../contracts/README.md#right-answers)) only for `verdict: "correct"` with `probe: false` |
 | `POST /v1/agent/session/homework/verify` | Checks the final numeric answer to a student's own arithmetic word problem. Send `expression`, `cross_check` and `proposed` as strings. The result is `{"correct": true}`, `false` in the same field for a mismatch, or `null` for an unsupported calculation, inconsistent cross-check or open diagnostic probe. This read-only call belongs to the session's agent and gives no skill credit. |
 | `POST /v1/agent/session/end` | Closes the session and queues its review. `metrics` (optional) is what the agent measured: an object of short names and numbers, such as `first_word_ms`, and under `stt` the speech recognition provider that heard the session, kept when it is one of the [contract's](../../contracts/speech/hearings.json) `providers`; anything else in it is dropped |
+
+For `POST /v1/agent/session/turns`, a batch with an invalid turn stores none
+of its turns. The agent can correct the batch and reuse its sequence numbers.
+An accepted sequence number counts once, including any detected answer disclosure.
 
 Errors are `{"error": {"code": "...", "message": "..."}}`.
 

@@ -368,7 +368,7 @@ pub async fn answer(
 /// answer. Only the fact is kept. An answer said in the same moment the
 /// exercise closes is missed; this undercounts rather than accuse.
 pub async fn note_answer_said(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     session_id: Uuid,
     language: &str,
     tutor_said: &[String],
@@ -385,6 +385,7 @@ pub async fn note_answer_said(
         exercise_row::Entity::update_many()
             .col_expr(exercise_row::Column::AnswerSaid, Expr::value(true))
             .filter(exercise_row::Column::Id.eq(row.id))
+            .filter(exercise_row::Column::Status.eq(Status::Open.as_str()))
             .exec(db)
             .await?;
     }
@@ -443,6 +444,7 @@ pub async fn checked(db: &DatabaseConnection, session_id: Uuid) -> Result<Vec<Va
         .into_iter()
         .map(|row| {
             let result = match (Status::stored(&row.status), row.first_try) {
+                (Status::Correct, _) if row.answer_said => "right after the tutor gave the answer",
                 (Status::Correct, Some(true)) => "right at the first try",
                 (Status::Correct, _) => "right after a wrong try or a hint",
                 // A question to find out what they can do is answered once.

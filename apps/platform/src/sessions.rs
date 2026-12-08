@@ -995,6 +995,56 @@ async fn pause(
     Ok(offered.map(|_| "offer"))
 }
 
+/// Store the reported turns and their evidence of a disclosed answer together.
+/// A rejected batch can then be retried without losing that evidence to deduplication.
+async fn store_turns(
+    db: &DatabaseConnection,
+    session_id: Uuid,
+    language: &str,
+    turns: &[TurnInput],
+) -> ApiResult<bool> {
+    if turns.is_empty() {
+        return Ok(false);
+    }
+    let txn = db.begin().await?;
+    let mut child_spoke = false;
+    let mut tutor_said = Vec::new();
+    for turn in turns {
+        if !["child", "tutor"].contains(&turn.role.as_str()) || turn.seq < 0 {
+            return Err(ApiError::bad_request("a turn needs seq >= 0 and role child or tutor"));
+        }
+        let verified = verified_facts(session_id, turn)?;
+        let content: String = turn.content.trim().chars().take(MAX_TURN_CHARS).collect();
+        if content.is_empty() {
+            continue;
+        }
+        // The same turn sent twice is stored once, and read by the supervisor once.
+        let stored = session_turn::Entity::insert(session_turn::ActiveModel {
+            session_id: Set(session_id),
+            seq: Set(turn.seq),
+            role: Set(turn.role.clone()),
+            content: Set(content.clone()),
+            verified: Set(verified),
+            ..Default::default()
+        })
+        .on_conflict(
+            OnConflict::columns([session_turn::Column::SessionId, session_turn::Column::Seq])
+                .do_nothing()
+                .to_owned(),
+        )
+        .exec_without_returning(&txn)
+        .await?
+            > 0;
+        child_spoke |= stored && turn.role == "child";
+        if stored && turn.role == "tutor" {
+            tutor_said.push(content);
+        }
+    }
+    crate::practice::note_answer_said(&txn, session_id, language, &tutor_said).await?;
+    txn.commit().await?;
+    Ok(child_spoke)
+}
+
 /// The agent reports what was just said and collects any guidance written
 /// since it last asked. It answers at once: the supervisor reads the new
 /// turns after this call returns.
@@ -1009,40 +1059,7 @@ pub async fn agent_turns(
     if body.turns.len() > MAX_TURNS_PER_REQUEST {
         return Err(ApiError::bad_request("too many turns in one request"));
     }
-    let mut child_spoke = false;
-    let mut tutor_said = Vec::new();
-    for turn in &body.turns {
-        if !["child", "tutor"].contains(&turn.role.as_str()) || turn.seq < 0 {
-            return Err(ApiError::bad_request("a turn needs seq >= 0 and role child or tutor"));
-        }
-        let verified = verified_facts(session.id, turn)?;
-        let content: String = turn.content.trim().chars().take(MAX_TURN_CHARS).collect();
-        if content.is_empty() {
-            continue;
-        }
-        // The same turn sent twice is stored once, and read by the supervisor once.
-        let stored = session_turn::Entity::insert(session_turn::ActiveModel {
-            session_id: Set(session.id),
-            seq: Set(turn.seq),
-            role: Set(turn.role.clone()),
-            content: Set(content.clone()),
-            verified: Set(verified),
-            ..Default::default()
-        })
-        .on_conflict(
-            OnConflict::columns([session_turn::Column::SessionId, session_turn::Column::Seq])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(&state.db)
-        .await?
-            > 0;
-        child_spoke |= stored && turn.role == "child";
-        if stored && turn.role == "tutor" {
-            tutor_said.push(content);
-        }
-    }
-    crate::practice::note_answer_said(&state.db, session.id, &session.language, &tutor_said).await?;
+    let child_spoke = store_turns(&state.db, session.id, &session.language, &body.turns).await?;
 
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and
