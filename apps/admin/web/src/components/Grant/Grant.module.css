@@ -1,0 +1,16 @@
+/* «Regalar plan»: a modal on the console's paper, its fields on the page's
+   (Page.module.css), and its page does not scroll under it (base.css). */
+
+.dialog {
+  width: min(32rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--space-6);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dialog h2 {
+  margin: 0 0 var(--space-1);
+}

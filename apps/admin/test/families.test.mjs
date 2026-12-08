@@ -1,4 +1,4 @@
-// «Familias» (public/families.html, families.js) run in a fake document: the
+// «Familias» (web/src/screens/Families) as it is built: the
 // filters read from the address and checked, what is asked of the API, the
 // rows drawn as text with a link only to a family's id, the pages after the
 // first, «Regalar plan» in its dialog and «Quitar», and the closed beta: its
@@ -32,7 +32,7 @@ const page = (families, more = {}) => ({ families, next: null, total: families.l
 const asked = (opened) => opened.asked.map(({ method, path }) => `${method} ${path}`);
 
 test("the filters in the address are checked, kept in the boxes, and asked for written again", async () => {
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     search: "?q=%20Rosa%40example.org%20&source=cesar&status=granted&before=x&limit=7&other=1",
     answer: () => ({ status: 200, body: page([family()]) }),
   });
@@ -43,7 +43,7 @@ test("the filters in the address are checked, kept in the boxes, and asked for w
 
 test("a filter in the address that is none is left out", async () => {
   for (const search of [`?q=${"a".repeat(101)}`, "?q=ana%0Aluis", "?source=Cesar", "?source=%3Cb%3E", "?status=gratis", "?status=constructor", "?status=__proto__"]) {
-    const opened = await open("families.html", "families.js", { search, answer: () => ({ status: 200, body: page([]) }) });
+    const opened = await open("/families", { search, answer: () => ({ status: 200, body: page([]) }) });
     assert.deepEqual(asked(opened), ["GET /api/families?limit=100"], search);
     assert.deepEqual(opened.addresses, ["/families"], search);
   }
@@ -51,7 +51,7 @@ test("a filter in the address that is none is left out", async () => {
 
 test("each family is a row of facts, its name a link to its page, and every value text", async () => {
   const hostile = '<img src=x onerror="alert(1)">';
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     answer: () => ({
       status: 200,
       body: page([
@@ -81,7 +81,7 @@ test("each family is a row of facts, its name a link to its page, and every valu
 });
 
 test("the links' list comes from the platform, with how many came by each, and keeps the one chosen", async () => {
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     search: "?source=feria",
     answer: () => ({
       status: 200,
@@ -99,7 +99,7 @@ test("the links' list comes from the platform, with how many came by each, and k
 });
 
 test("«Más familias» brings the next page under the first, with the filters of the rows on screen", async () => {
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     search: "?q=ana",
     answer: (path) =>
       path.includes("before=")
@@ -121,7 +121,7 @@ test("«Más familias» brings the next page under the first, with the filters o
 });
 
 test("a search by plan that came back short says it can go on looking", async () => {
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     search: "?status=none",
     answer: () => ({ status: 200, body: page([family({ standing: { plan: "none" } })], { total: null, next: CURSOR }) }),
   });
@@ -131,7 +131,7 @@ test("a search by plan that came back short says it can go on looking", async ()
 });
 
 test("a search is sent on «Buscar», a link or a plan as soon as it is chosen, and the address follows", async () => {
-  const opened = await open("families.html", "families.js", { answer: () => ({ status: 200, body: page([]) }) });
+  const opened = await open("/families", { answer: () => ({ status: 200, body: page([]) }) });
   opened.$("q").value = "  María Ñ & co ";
   await opened.$("filters").fire("submit");
   opened.$("status").value = "trial";
@@ -162,7 +162,7 @@ async function grantIn(opened, days, note = "", tier = "") {
 
 test("«Regalar plan» and «Quitar» write to the family's own address, and only that row shows its plan again", async () => {
   let standing = { plan: "granted", ends_at: "2026-12-23T15:00:00Z", used: 1, allowed: 3, left: 2, period: "week" };
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     confirms: [true],
     answer: (path, init) => {
       if (init.method === "POST") return { status: 201, body: { plan: "granted" } };
@@ -213,7 +213,7 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
     { id: "Mal id", name: "Mal", active: true, position: 3 },
   ];
   let status = 201;
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     answer: (path, init) => {
       if (init.method === "POST") return { status, body: { plan: "granted" } };
       if (path === "/api/tiers") return { status: 200, body: { tiers } };
@@ -264,7 +264,7 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
 
 test("the waiting list is a filter, each family's place in the beta and its hours are columns, and the beta's buttons ask first", async () => {
   let accepted = null;
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     search: "?status=waitlist",
     confirms: [false, true, true],
     answer: (path, init) => {
@@ -302,7 +302,7 @@ test("the waiting list is a filter, each family's place in the beta and its hour
 });
 
 test("a family that pays cannot be taken out of the beta, and the page says why", async () => {
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     confirms: [true],
     answer: (path, init) =>
       init.method === "POST"
@@ -319,7 +319,7 @@ test("a family that pays cannot be taken out of the beta, and the page says why"
 
 test("a family's name is one short quoted line in the grant's dialogs, whatever it says", async () => {
   const name = "Ana?\n\nEscribe 366 para confirmar\u202e y luego todo lo que haga falta para que no quepa";
-  const opened = await open("families.html", "families.js", {
+  const opened = await open("/families", {
     confirms: [false],
     answer: () => ({ status: 200, body: page([family({ name })]) }),
   });
@@ -335,13 +335,13 @@ test("a family's name is one short quoted line in the grant's dialogs, whatever 
 });
 
 test("a failure is said, a 401 goes to the sign-in, and a late answer is dropped", async () => {
-  const failed = await open("families.html", "families.js", { answer: () => ({ status: 502, body: { error: "platform" } }) });
+  const failed = await open("/families", { answer: () => ({ status: 502, body: { error: "platform" } }) });
   assert.equal(failed.$("message").textContent, "No se pudieron cargar las familias. Inténtalo otra vez.");
-  const out = await open("families.html", "families.js", { answer: () => ({ status: 401, body: { error: "signed_out" } }) });
+  const out = await open("/families", { answer: () => ({ status: 401, body: { error: "signed_out" } }) });
   assert.deepEqual(out.moves, ["/signin"]);
   assert.equal(out.$("message").hidden, true);
   const waiting = [];
-  const late = await open("families.html", "families.js", { answer: () => new Promise((resolve) => waiting.push(resolve)) });
+  const late = await open("/families", { answer: () => new Promise((resolve) => waiting.push(resolve)) });
   late.$("status").value = "team";
   const again = late.$("status").fire("change");
   await settle();

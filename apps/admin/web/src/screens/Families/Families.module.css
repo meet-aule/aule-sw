@@ -1,0 +1,20 @@
+/* «Familias»: the search box and the link's and the plan's choices, on the
+   line of «Buscar» (Page.module.css, .filters). */
+
+.search {
+  width: 100%;
+  max-width: 320px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.choice {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
