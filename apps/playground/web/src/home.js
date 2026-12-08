@@ -12,7 +12,7 @@ import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFo
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
 import { languageOf, words } from "./first-steps.js";
 import { familyHome } from "./screens/FamilyHome/state.ts";
-export { describe, edit, openSummaries, study };
+export { describe, edit, handoffStudent, openSummaries, study };
 import { openSummaries } from "./reviews.js";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
@@ -265,34 +265,17 @@ function writeWords(element, key, language, values) {
   element.lang = language;
 }
 
-onShow("a02", () => {
-  const student = handoffStudent();
-  if (!student) return;
-  const language = languageOf(student.language);
-  // One question, to the child, with their name in it (2026-12-02: a line to the
-  // adult, a question and the name apart read as three things, not one).
-  writeWords($("a02-title"), "handoff_title", language, { name: student.name });
-  // The name as the parent wrote it, after Configurar too.
-
-  writeWords($("a02-yes"), "handoff_yes", language);
-  writeWords($("a02-no"), "handoff_no", language);
-  writeWords($("a02-back"), "back", language);
-});
-
-// «Sí, soy yo»: a first run, on as a row of the home goes.
-$("a02-yes").addEventListener("click", () => {
+export function confirmHandoff() {
   const student = handoffStudent();
   if (!student) return;
   confirmed = true;
   study(student.id);
-});
+}
 
-// «No soy yo»: in the place of A03 «Avísale a tu papá o mamá», since the parent
-// is right there. Configurar opens for the name; saving comes back here.
-$("a02-no").addEventListener("click", () => {
+export function correctHandoff() {
   const student = handoffStudent();
   if (student) edit(student, true);
-});
+}
 
 // --- A student's settings ---------------------------------------------------------------
 
@@ -465,7 +448,6 @@ onAccount((account) => {
   detailsOf = "";
   sessionsOf.clear();
   // a02 and SE00 named the child.
-  $("a02-title").textContent = "";
   $("a04-hello").textContent = "";
   homeVisit++;
   familyHome.set(familyHome.initial);

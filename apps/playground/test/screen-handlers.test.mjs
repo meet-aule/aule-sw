@@ -208,9 +208,9 @@ function handoff({ to = "s1", plan = { plan: "paid" } } = {}) {
   };
   const { firstRun } = runInNewContext(
     [
-      functionsSource(home, ["handoffStudent", "firstRun"]),
-      statementSource(home, '$("a02-yes").addEventListener("click"'),
-      statementSource(home, '$("a02-no").addEventListener("click"'),
+      functionsSource(home, ["handoffStudent", "firstRun", "confirmHandoff", "correctHandoff"]),
+      '$("a02-yes").addEventListener("click", confirmHandoff);',
+      '$("a02-no").addEventListener("click", correctHandoff);',
       "({ firstRun })",
     ].join("\n"),
     state,

@@ -25,6 +25,8 @@ import { FamilySummaries } from "./screens/FamilySummaries/FamilySummaries.tsx";
 
 import { StudentEditor } from "./screens/StudentEditor/StudentEditor.tsx";
 
+import { Handoff } from "./screens/Handoff/Handoff.tsx";
+
 export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p01: Entry,
   p03: Code,
@@ -39,4 +41,5 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "home": FamilyHome,
   "summaries": FamilySummaries,
   "editor": StudentEditor,
+  "a02": Handoff,
 };

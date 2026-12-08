@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { useOnShow } from "../../hooks.ts";
-import { onAccount } from "../../screens.js";
+import { useOnShow } from "./hooks.ts";
+import { onAccount } from "./screens.js";
 
-/** Private answers are forgotten when the interview ends or the family signs out. */
-export function useInterviewReset(reset: () => void) {
+/** Forget private form values when returning home or signing out. */
+export function useFamilyReset(reset: () => void) {
   const latest = useRef(reset);
   latest.current = reset;
   useOnShow("home", reset);
