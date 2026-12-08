@@ -1034,7 +1034,7 @@ test("the interview is offered on the home after the first session, and its save
   assert.match(css.match(/\n\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
   // Source check kept: saving the interview never changes what the parent consented to keep (Ley 29733).
   // It is read first and saved with the consents as read; saveInterview needs the whole onboarding to run.
-  const save = bodyOf(scripts["onboarding.js"], "saveInterview");
+  const save = bodyOf(scripts["screens/InterviewInterests/save.ts"], "saveInterview");
   assert.ok(save.indexOf('call("api/student/read"') < save.indexOf('call("api/student/save"'));
   for (const kept of ["remembers: student.remembers", "keeps_transcripts: student.keepsTranscripts"]) assert.ok(save.includes(kept), kept);
   assert.deepEqual([es.common.save_failed, es.interview.thanks], ["No se pudo guardar. Inténtalo otra vez.", "Gracias. Aule ya sabe más de {name}."]);
