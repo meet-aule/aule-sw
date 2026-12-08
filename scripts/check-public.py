@@ -526,7 +526,8 @@ def main(arguments: list[str] | None = None, out=None, root: Path = ROOT) -> int
             print(f"{error}\nThis needs the commits of both sides (in CI, fetch-depth: 0).", file=out)
             return 2
         findings = unexcused(found, allowed)
-        read = f"What {_short(head)} adds to {_short(base)} (its lines, and the messages of {commits} commits)"
+        messages = "the message of 1 commit" if commits == 1 else f"the messages of {commits} commits"
+        read = f"What {_short(head)} adds to {_short(base)} (its lines, and {messages})"
     elif options.files:
         findings = []
         for name in options.files:
