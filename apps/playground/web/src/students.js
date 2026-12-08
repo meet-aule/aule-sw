@@ -5,6 +5,7 @@
 // students a family already has.
 
 import { count, locale, t } from "./i18n.js";
+import { GRADES } from "./steps.js";
 import { getAccount } from "./screens.js";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.js";
 
@@ -12,7 +13,6 @@ export const $ = (id) => document.getElementById(id);
 
 // What can be chosen, by the platform's codes. Their names are the page's
 // words, in its language (words/es.js `grade`, `subject`, `relationship`, `tone`).
-export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"];
 export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"];
 // What the guardian is to the student.
 const RELATIONSHIPS = ["MTH", "FTH", "STPMTH", "STPFTH", "GRMTH", "GRFTH", "AUNT", "UNCLE", "SIB", "GUARD", "FAMMEMB"];

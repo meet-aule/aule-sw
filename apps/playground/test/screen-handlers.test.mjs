@@ -1,6 +1,6 @@
 // The screens' own handlers, run: A05 asking for the microphone again, a quiet
-// end, a02's hand-off, the name screen and the interview. app.js's and home.js's
-// handlers are taken by name; onboarding.js runs whole, as the page loads it,
+// end, a02's hand-off and the interview. The name form runs in browser/child-name.spec.ts.
+// The tests take app.js's and home.js's handlers by name and run onboarding.js whole,
 // with its imports as stand-ins. Each element remembers its listeners, so a test
 // presses, submits and types as a person would and looks at what came of it.
 import assert from "node:assert/strict";
@@ -248,11 +248,8 @@ test("a02 answered for a student the account no longer has does nothing", async 
 
 const GRADES = ["P5", "P6"];
 
-/**
- * onboarding.js as the page loads it; `answers` says what each platform route
- * answers, and `t` its words (by default, the key alone).
- */
-function family({ answers = {}, open = true, t = (key) => key } = {}) {
+/** Runs the interview with each platform route returning its entry in `answers`. */
+function family({ answers = {} } = {}) {
   const $ = page();
   const document = element("document");
   document.querySelectorAll = () => [];
@@ -266,8 +263,7 @@ function family({ answers = {}, open = true, t = (key) => key } = {}) {
   const needs = {};
   const state = {
     consent: store(consent.initial),
-    $, document, GRADES, LIKES, interestsFrom, went: [], said: [], calls: [], handedOff: [], account,
-    Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
+    $, document, GRADES, LIKES, interestsFrom, went: [], said: [], calls: [], account,
     call: async (path, body) => {
       state.calls.push([path, body]);
       const answer = answers[path];
@@ -275,25 +271,15 @@ function family({ answers = {}, open = true, t = (key) => key } = {}) {
       return typeof answer === "function" ? answer(body) : answer;
     },
     gradeName: (grade) => `grade ${grade}`,
-    // students.js's answer to a name the platform did not keep, by its code.
-    nameAnswer: (code) => `answer:${code}`,
     say: (text) => state.said.push(text),
-    sessionClosed: () => "closed",
-    planLine: () => ({ open, text: open ? "" : "no sessions left" }),
     getAccount: () => account,
     go: (screen, options) => state.went.push([screen, options]),
-    landing: () => "p01",
     need: (name, check) => (needs[name] = check),
     onAccount() {},
     onShow: (screen, handler) => (shown[screen] ??= []).push(handler),
     setAccount() {},
-    handOff: (id) => {
-      state.handedOff.push(id);
-      return true;
-    },
     language: () => "es",
-    onLanguage() {},
-    t,
+    t: (key) => key,
     watchField,
   };
   runInNewContext(withoutImports(onboarding), state);
@@ -302,138 +288,6 @@ function family({ answers = {}, open = true, t = (key) => key } = {}) {
   const asked = (path) => state.calls.filter(([found]) => found === path);
   return { state, $, document, show, screen, asked, needs };
 }
-
-/** Consent given on P04, then the name screen shown with a name typed. */
-function named(page) {
-  page.state.consent.set({ permission: "accepted" });
-  page.show("p10-name");
-  page.$("child-name").value = "Ana";
-}
-
-const submit = (page, button) => page.$("child-name-form").fire("submit", { submitter: page.$(button) });
-
-test("the name form sends nothing while the guardian's permission is still a draft", async () => {
-  const page = family();
-  page.$("child-name").value = "Luz";
-  for (const permission of ["unchecked", "checked"]) {
-    page.state.consent.set({ permission, keep: true });
-    assert.equal(page.needs.consent(), false);
-    await submit(page, "child-later");
-    assert.equal(page.asked("api/student").length, 0);
-  }
-});
-
-test("the name screen makes one child for one press: both buttons wait while it is made, and after", async () => {
-  let made;
-  const page = family({ answers: { "api/student": () => new Promise((resolve) => (made = resolve)) } });
-  named(page);
-  const pressed = submit(page, "child-start");
-  await tick();
-  assert.equal(page.$("child-start").disabled, true);
-  assert.equal(page.$("child-later").disabled, true);
-  made({ id: "s9", name: "Ana" });
-  await pressed;
-  assert.equal(page.asked("api/student").length, 1);
-  assert.deepEqual(page.state.handedOff, ["s9"], "«Empezar su primera sesión» hands the browser to the child");
-  assert.equal(page.$("child-start").disabled, true, "still waiting once the child is made");
-  // A second submit, however it came, makes no second child.
-  await submit(page, "child-start");
-  assert.equal(page.asked("api/student").length, 1);
-  // The screen showing again frees the buttons.
-  page.show("p10-name");
-  assert.equal(page.$("child-start").disabled, false);
-  assert.equal(page.$("child-later").disabled, false);
-});
-
-test("a press that fails frees the buttons to try again, and says why by the platform's code, never its words", async () => {
-  for (const code of ["unavailable", "name_refused", "name_invalid"]) {
-    const page = family({ answers: { "api/student": () => Promise.reject(new Error(code)) } });
-    named(page);
-    await submit(page, "child-start");
-    assert.equal(page.$("child-start").disabled, false);
-    assert.equal(page.$("child-later").disabled, false);
-    assert.deepEqual(page.state.said.at(-1), `answer:${code}`);
-    assert.deepEqual(page.state.handedOff, []);
-  }
-});
-
-/** The words as the page says them, with what fills their places, to see what a line under a field says. */
-const placed = (key, values) => (values ? `${key} ${JSON.stringify(values)}` : key);
-
-test("under the name, as it is typed, the screen says what a name may have, and sends nothing until it fits", async () => {
-  const page = family({ answers: { "api/student": { id: "s9", name: "Mati Luz" } }, t: placed });
-  named(page);
-  const input = page.$("child-name");
-  const note = page.$("child-name-typed");
-  input.value = "Mati2";
-  await input.fire("input", { inputType: "insertText" });
-  assert.equal(note.hidden, false);
-  assert.equal(note.dataset.tone, "error");
-  assert.equal(note.textContent, placed("typed.characters", { text: "Mati2", min: 2, max: 40 }));
-  assert.equal(input.getAttribute("aria-invalid"), "true");
-  await submit(page, "child-start");
-  assert.equal(page.asked("api/student").length, 0, "nothing is sent");
-  assert.ok(input.focused > 0, "the parent is taken back to the name");
-  // Too short is said once the parent is done, not at the first letter.
-  input.value = "M";
-  await input.fire("input", { inputType: "deleteContentBackward" });
-  assert.equal(note.hidden, true);
-  await submit(page, "child-start");
-  assert.equal(note.textContent, placed("typed.length", { text: "M", min: 2, max: 40 }));
-  assert.equal(page.asked("api/student").length, 0);
-  // What will be kept is said before it is saved, and is what is sent.
-  input.value = "Mati_Luz 🌸";
-  await input.fire("input", { inputType: "insertText" });
-  assert.equal(note.dataset.tone, "info");
-  assert.equal(note.textContent, placed("typed.kept", { text: "Mati Luz", min: 2, max: 40 }));
-  assert.equal(input.getAttribute("aria-invalid"), "false");
-  await submit(page, "child-start");
-  assert.equal(page.asked("api/student")[0][1].name, "Mati Luz");
-});
-
-test("a pasted name that brought invisible characters is said, and what is sent leaves them out", async () => {
-  const page = family({ answers: { "api/student": { id: "s9", name: "Mati" } } });
-  named(page);
-  const input = page.$("child-name");
-  await input.fire("paste", { clipboardData: { getData: () => "Ma\u200Bti\u202E" } });
-  input.value = "Ma\u200Bti\u202E";
-  await input.fire("input", { inputType: "insertFromPaste" });
-  assert.equal(page.$("child-name-typed").textContent, "typed.pasted");
-  assert.equal(page.$("child-name-typed").hidden, false);
-  await submit(page, "child-later");
-  assert.equal(page.asked("api/student")[0][1].name, "Mati");
-});
-
-test("«Empezar más tarde», or a plan with no session left, makes the child and goes home without handing over", async () => {
-  for (const [open, button] of [[true, "child-later"], [false, "child-start"]]) {
-    const page = family({ answers: { "api/student": { id: "s9", name: "Ana" } }, open });
-    named(page);
-    if (!open) {
-      assert.equal(page.$("child-start").textContent, "common.save");
-      assert.equal(page.$("child-later").hidden, true);
-    }
-    await submit(page, button);
-    assert.deepEqual(page.state.handedOff, [], button);
-    assert.equal(page.screen(), "home", button);
-  }
-});
-
-test("Enter in the name presses the main button, not the link that comes first in the form", async () => {
-  const page = family();
-  named(page);
-  const enter = page.$("child-name").fire("keydown", { key: "Enter", isComposing: false });
-  assert.equal(enter.prevented.done, true, "the browser does not send the form as the first button");
-  assert.equal(page.$("child-start").clicks, 1);
-  assert.equal(page.$("child-later").clicks, 0);
-  // Not while the main button waits, not while a word is being composed, and not for another key.
-  page.$("child-start").disabled = true;
-  page.$("child-name").fire("keydown", { key: "Enter", isComposing: false });
-  page.$("child-start").disabled = false;
-  page.$("child-name").fire("keydown", { key: "Enter", isComposing: true });
-  const letter = page.$("child-name").fire("keydown", { key: "a", isComposing: false });
-  assert.equal(page.$("child-start").clicks, 1);
-  assert.equal(letter.prevented.done, false);
-});
 
 test("the interview goes from the home's link through the grade, the note and the likes, and back home saved", async () => {
   const student = { name: "Ana", language: "es", tone: "calido", remembers: true, keepsTranscripts: false, relationship: "madre" };

@@ -9,18 +9,15 @@
 // The interview (P05 to P07) is offered on the home after the first session,
 // for a child the family already has, and saved to their profile.
 
-import { $, GRADES, call, gradeName, nameAnswer, say, sessionClosed } from "./students.js";
-import { LIKES, interestsFrom, planLine } from "./steps.js";
-import { getAccount, go, landing, need, onAccount, onShow, setAccount } from "./screens.js";
-import { handOff } from "./home.js";
-import { language, onLanguage, t } from "./i18n.js";
+import { $, call, gradeName, say } from "./students.js";
+import { GRADES, LIKES, interestsFrom } from "./steps.js";
+import { getAccount, go, need, onAccount, onShow, setAccount } from "./screens.js";
+import { t } from "./i18n.js";
 import { consent } from "./consent.ts";
 import { watchField } from "./typed.js";
 
 // The interview of a child the family has: { id, name, note, grade, picked, typed }; null otherwise.
 let interviewing = null;
-// Whether the plan has a session for the child just named, as p10-name last read it.
-let planOpen = true;
 
 need("consent", () => consent.get().permission === "accepted");
 need("interview", () => interviewing !== null);
@@ -32,11 +29,8 @@ function drop() {
   $("expect").value = "";
   $("likes-more").value = "";
   for (const input of document.querySelectorAll('#likes input[type="checkbox"]')) input.checked = false;
-  $("child-name").value = "";
   // What the lines under the fields said was about this child's answers.
-  for (const id of ["child-name-typed", "expect-typed", "likes-more-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
-  // No grade is chosen for the next child.
-  $("child-grade").selectedIndex = 0;
+  for (const id of ["expect-typed", "likes-more-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
 }
 
 onAccount((account) => {
@@ -46,112 +40,8 @@ onAccount((account) => {
 // next one starts from empty fields, not from the last one's answers.
 onShow("home", drop);
 
-// --- In the place of P10 and S16 (web-only): the name, the grade, and the first session --
-
-// The interview's grades, then «Prefiero decirlo después», after the first option, which only asks
-// (the markup's own). Drawn again in a language just picked, with none chosen: the fields are empty
-// whenever a language can be picked (drop).
-function drawGrades() {
-  $("child-grade").replaceChildren(
-    $("child-grade").options[0],
-    ...GRADES.map((grade) => new Option(gradeName(grade), grade)),
-    new Option(t("child.grade_later"), "later"),
-  );
-  $("child-grade").selectedIndex = 0;
-}
-drawGrades();
-onLanguage(drawGrades);
-
-// With a session left in the plan, «Empezar su primera sesión» and «Empezar más
-// tarde»; with none, «Guardar» alone and the plan's line, as P12 said it (D9; S16 now).
-onShow("p10-name", () => {
-  const plan = planLine(getAccount().plan, language());
-  planOpen = plan.open;
-  for (const id of ["child-start", "child-later"]) $(id).disabled = false;
-  $("child-start").textContent = t(planOpen ? "child.start" : "common.save");
-  $("child-later").hidden = !planOpen;
-  $("child-plan").textContent = planOpen ? "" : plan.text;
-  $("child-plan").hidden = planOpen;
-});
-
-function nameError(on) {
-  $("child-name").setAttribute("aria-invalid", String(on));
-  $("child-name-error").hidden = !on;
-  if (on) $("child-name").focus();
-}
-
-$("child-name").addEventListener("input", () => {
-  if ($("child-name").getAttribute("aria-invalid") === "true") nameError(false);
-});
-
-/** The words for what a line under a field says (typed.js `advice`), in the page's language. */
+/** The interview fields use the same typed guidance as the name screen. */
 const typedWords = (says, values) => t(`typed.${says}`, values);
-
-// As the parent types, the line under the name says what a name may have, or
-// what will be kept of it (typed.js); the form is not sent until it fits.
-const childName = watchField($("child-name"), $("child-name-typed"), typedWords, { asName: true });
-
-// Enter in the name does what the primary button does: «Empezar más tarde»
-// comes first in the form, and the browser would send the form as it.
-$("child-name").addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || event.isComposing) return;
-  event.preventDefault();
-  // A click on the button sends the form as requestSubmit would, which Safari has only from 16.
-  if (!$("child-start").disabled) $("child-start").click();
-});
-
-// Which button sent the form where the submit event does not say (Safari before 15.4).
-let pressed = null;
-$("child-name-form").addEventListener("click", (event) => {
-  pressed = event.target.closest("button[type=submit]");
-});
-
-$("child-name-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const { permission, keep } = consent.get();
-  if (permission !== "accepted") return;
-  const starting = (event.submitter ?? pressed)?.id === "child-start";
-  const name = childName();
-  // A name that does not fit is said under it, and the field has the focus.
-  if (name === null) return;
-  if (!name) return nameError(true);
-  nameError(false);
-  say("");
-  // One press, one child: the buttons wait until the screen shows again, or the press fails.
-  for (const id of ["child-start", "child-later"]) $(id).disabled = true;
-  const grade = $("child-grade").value;
-  let made;
-  try {
-    made = await call("api/student", {
-      consent: true,
-      name,
-      // The grade as the interview saves it; «Prefiero decirlo después», or none chosen, is none.
-      grade: GRADES.includes(grade) ? grade : null,
-      language: "es",
-      interests: [],
-      tone: "calido",
-      note: "",
-      remembers: keep,
-      keeps_transcripts: keep,
-    });
-  } catch (error) {
-    for (const id of ["child-start", "child-later"]) $(id).disabled = false;
-    if (error.message === "not_signed_in") {
-      const account = await call("api/account").catch(() => ({ signed_in: false }));
-      setAccount(account);
-      return go(landing(), { replace: true, fresh: true, message: sessionClosed() });
-    }
-    return say(nameAnswer(error.message));
-  }
-  consent.set({ permission: "unchecked", keep: false });
-  // The family's students as the server has them now, for the home and the session.
-  const account = await call("api/account").catch(() => null);
-  if (account?.signed_in) setAccount(account);
-  // The steps that made the child are over: Back does not make it again. With a
-  // session left, «Empezar su primera sesión» hands the browser to the child.
-  if (starting && planOpen && handOff(made.id)) return;
-  go("home", { replace: true, fresh: true, message: t("child.done", { name: made.name }), tone: "info" });
-});
 
 // --- The interview, from the home: P05, the grade, P06 and P07 (D34) ---------------------
 

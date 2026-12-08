@@ -1,0 +1,50 @@
+import { consent } from "../../consent.ts";
+import { handOff } from "../../home.js";
+import { t } from "../../i18n.js";
+import { current as currentScreen, go, landing, setAccount } from "../../screens.js";
+import { GRADES } from "../../steps.js";
+import { call, nameAnswer, say, sessionClosed } from "../../students.js";
+
+/** Saves the new profile after consent. A response from a form the family left cannot navigate a new visit. */
+export async function saveChild(name: string, grade: string, start: boolean, stillCurrent: () => boolean) {
+  const { permission, keep } = consent.get();
+  if (permission !== "accepted") return;
+  say("");
+  let made;
+  try {
+    made = await call("api/student", {
+      consent: true,
+      name,
+      // The grade as the interview saves it; «Prefiero decirlo después», or none chosen, is none.
+      grade: GRADES.includes(grade) ? grade : null,
+      language: "es",
+      interests: [],
+      tone: "calido",
+      note: "",
+      remembers: keep,
+      keeps_transcripts: keep,
+    });
+  } catch (error) {
+    if (!stillCurrent()) return;
+    const reason = error instanceof Error ? error.message : "";
+    if (reason === "not_signed_in") {
+      const account = await call("api/account").catch(() => ({ signed_in: false }));
+      if (!stillCurrent()) return;
+      setAccount(account);
+      return go(landing(), { replace: true, fresh: true, message: sessionClosed() });
+    }
+    if (currentScreen() === "p10-name") say(nameAnswer(reason));
+    return;
+  }
+  if (!stillCurrent()) return;
+  consent.set({ permission: "unchecked", keep: false });
+  // The family's students as the server has them now, for the home and the session.
+  const account = await call("api/account").catch(() => null);
+  if (!stillCurrent()) return;
+  if (account?.signed_in) setAccount(account);
+  if (currentScreen() !== "p10-name") return;
+  // The steps that made the child are over: Back does not make it again. With a
+  // session left, «Empezar su primera sesión» hands the browser to the child.
+  if (start && handOff(made.id)) return;
+  go("home", { replace: true, fresh: true, message: t("child.done", { name: made.name }), tone: "info" });
+}

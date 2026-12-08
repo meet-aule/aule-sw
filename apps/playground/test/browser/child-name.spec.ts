@@ -1,0 +1,159 @@
+// The synthetic family's profile form, including the native input, keyboard and two submit buttons.
+import { expect, test, type Page } from "@playwright/test";
+
+async function openName(page: Page, plan = "free", onSave?: (attempt: number) => Promise<string | void>) {
+  const writes: { name: string; grade: string | null }[] = [];
+  let student: { id: string; name: string; grade: string | null; interests: string[] } | undefined;
+  await page.route("**/api/account", (route) => route.fulfill({
+    json: { signed_in: true, students: student ? [student] : [], plan: { plan } },
+  }));
+  await page.route("**/api/session/recovery", (route) => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/student", async (route) => {
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    const error = await onSave?.(writes.length);
+    if (error) return route.fulfill({ status: error === "not_signed_in" ? 401 : 422, json: { error } });
+    student = { id: "demo", name: body.name, grade: body.grade, interests: [] };
+    return route.fulfill({ json: student });
+  });
+  await page.goto("./?lang=en");
+  await page.locator("#consent").press("Space");
+  await page.locator("#consent-ok").click();
+  await expect(page.locator("#child-name")).toBeVisible();
+  return writes;
+}
+
+test("name feedback, the optional grade and Enter start the same single profile", async ({ page }) => {
+  // Older Safari delivers a submit event without the button that sent it.
+  await page.addInitScript(() => {
+    Object.defineProperty(SubmitEvent.prototype, "submitter", { configurable: true, get: () => null });
+  });
+  const pending = Promise.withResolvers<void>();
+  const writes = await openName(page, "free", () => pending.promise);
+  const name = page.locator("#child-name");
+  const note = page.locator("#child-name-typed");
+  const grade = page.locator("#child-grade");
+  await expect(grade).toHaveValue("");
+  await expect(grade.locator("option")).toHaveCount(13);
+  await name.press("Enter");
+  await expect(page.locator("#child-name-error")).toBeVisible();
+  await expect(name).toBeFocused();
+  await name.fill("M");
+  await expect(note).toBeHidden();
+  await name.press("Enter");
+  await expect(note).toHaveText("Write a name of 2 to 40 characters.");
+  await name.fill("Mati2");
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(note).toContainText("Use only letters");
+  await page.locator("#child-start").click();
+  await expect(name).toBeFocused();
+  expect(writes).toEqual([]);
+  await name.fill("Mati_Luz");
+  await expect(note).toHaveText("Will be saved as: Mati Luz");
+  await grade.selectOption("P3");
+  await name.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  expect(writes).toEqual([]);
+  try {
+    await name.press("Enter");
+    await expect(page.locator("#child-start")).toBeDisabled();
+    await expect(page.locator("#child-later")).toBeDisabled();
+    await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toEqual({
+      consent: true, name: "Mati Luz", grade: "P3", language: "es", interests: [], tone: "calido", note: "",
+      remembers: false, keeps_transcripts: false,
+    });
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.locator('section[data-screen="a02"]')).toBeVisible();
+  expect(writes).toHaveLength(1);
+});
+
+test("a plan with no sessions saves a cleaned paste, and a failed save can be retried", async ({ page }) => {
+  const writes = await openName(page, "waitlist", async (attempt) => attempt === 1 ? "name_refused" : undefined);
+  const save = page.locator("#child-start");
+  await expect(save).toHaveText("Save");
+  await expect(page.locator("#child-plan")).toBeVisible();
+  await expect(page.locator("#child-later")).toBeHidden();
+  await page.locator("#child-name").evaluate((input: HTMLInputElement) => {
+    const value = "Ma\u200Bti\u202E";
+    const paste = new Event("paste", { bubbles: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: () => value } });
+    input.dispatchEvent(paste);
+    input.value = value;
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+  });
+  await expect(page.locator("#child-name-typed")).toContainText("invisible characters");
+  await page.locator("#child-grade").selectOption("later");
+  await save.click();
+  await expect(page.locator("#message")).toContainText("Aule can't use that name");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.locator('section[data-screen="home"]')).toBeVisible();
+  expect(writes).toHaveLength(2);
+  for (const body of writes) expect(body).toMatchObject({ name: "Mati", grade: null });
+});
+
+test("Back keeps an unfinished name and grade until the family returns home", async ({ page }) => {
+  const writes = await openName(page);
+  const name = page.locator("#child-name");
+  const grade = page.locator("#child-grade");
+  await name.fill("Mati_Luz");
+  await grade.selectOption("P3");
+  await page.goBack();
+  // Even a programmatic submit of the hidden name form requires submitted permission.
+  await page.locator("#consent").press("Space");
+  await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await page.locator("#consent").press("Space");
+  await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await page.locator("#consent-ok").click();
+  await expect(name).toHaveValue("Mati_Luz");
+  await expect(grade).toHaveValue("P3");
+  await page.goBack();
+  await page.locator("#consent-form [data-back]").click();
+  await page.locator("#add-first").click();
+  await page.locator("#consent").press("Space");
+  await page.locator("#consent-ok").click();
+  await expect(name).toHaveValue("");
+  await expect(grade).toHaveValue("");
+  await expect(page.locator("#child-name-typed")).toBeHidden();
+  expect(writes).toEqual([]);
+});
+
+test("a late save cannot clear a fresh draft or hand the new visit to the child", async ({ page }) => {
+  const first = Promise.withResolvers<void>();
+  const writes = await openName(page, "free", async (attempt) => { if (attempt === 1) await first.promise; });
+  const name = page.locator("#child-name");
+  try {
+    await name.fill("Luz");
+    await page.locator("#child-start").click();
+    await expect.poll(() => writes.length).toBe(1);
+    await page.goBack();
+    await page.locator("#consent-form [data-back]").click();
+    await page.locator("#add-first").click();
+    await page.locator("#consent").press("Space");
+    await page.locator("#consent-ok").click();
+    await name.fill("Ana");
+    const returned = page.waitForResponse((response) => response.url().endsWith("/api/student"));
+    first.resolve();
+    await returned;
+    await expect(name).toHaveValue("Ana");
+    await page.locator("#child-later").click();
+    await expect(page.locator('section[data-screen="home"]')).toBeVisible();
+    expect(writes.map((body) => body.name)).toEqual(["Luz", "Ana"]);
+  } finally {
+    first.resolve();
+  }
+});
+
+test("an expired sign-in clears the profile draft and returns the guardian to sign-in", async ({ page }) => {
+  const writes = await openName(page, "free", async () => "not_signed_in");
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: false, providers: ["email"] } }));
+  await page.locator("#child-name").fill("Luz");
+  await page.locator("#child-later").click();
+  await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
+  await expect(page.locator("#child-name")).toHaveValue("");
+  await expect(page.locator("#consent")).not.toBeChecked();
+  expect(writes).toHaveLength(1);
+});

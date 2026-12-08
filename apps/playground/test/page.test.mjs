@@ -1002,17 +1002,13 @@ test("A16's second line shows on a first run, now that the home says what each s
 });
 
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {
-  const onboarding = scripts["onboarding.js"];
   assert.doesNotMatch(html, /data-screen="p12"|id="p12-/);
   const name = html.slice(html.indexOf('data-screen="p10-name"'), html.indexOf('data-screen="p14"'));
   assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Empezar su primera sesión<\/button>/);
   assert.equal(es.child.done, "Listo. Aule ya conoce a {name}.");
   assert.deepEqual([es.child.start, es.common.save], ["Empezar su primera sesión", "Guardar"]);
-  const [submit] = blocks(onboarding, '$("child-name-form").addEventListener("submit"');
-  assert.match(submit, /interests: \[\]/);
-  assert.match(submit, /note: ""/);
   // The grade (A2): optional, none chosen at first.
-  assert.match(name, /<select id="child-grade">\s*<option value="" disabled selected data-i18n="child\.grade_choose">Elige su grado<\/option>\s*<\/select>/);
+  assert.match(name, /<select id="child-grade">\s*<option value(?:="")? disabled selected data-i18n="child\.grade_choose">Elige su grado<\/option>/);
   assert.match(name, /<span data-i18n="child\.grade_label">¿En qué grado está\?<\/span> <span class="optional" data-i18n="common\.optional">opcional<\/span>/);
   assert.equal(es.child.grade_later, "Prefiero decirlo después");
   // Asked only after consent: the name screen needs it.

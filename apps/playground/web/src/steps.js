@@ -7,6 +7,9 @@ import { SOURCE, countIn, localeOf, wordsIn } from "./i18n.js";
 // says null where there is no page, as in the tests, which pass it themselves.
 import { openedFromApp } from "./in-app.js";
 
+/** The platform's grade codes, in school order. */
+export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"];
+
 /** The Figma file the page follows (read-only; Code Connect is not on the team's plan). */
 export const FIGMA_FILE = "yOAIYJNl5nZ7NgWtESN0Fo";
 
