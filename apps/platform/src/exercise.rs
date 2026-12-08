@@ -846,8 +846,11 @@ fn misconception(exercise: &Exercise, given: Rational) -> Option<Misconception> 
     if let Some((left, operation, right)) = &exercise.simple {
         let (a, b) = (left.value()?, right.value()?);
         // The parts as written: 2/4 + 1/4 added across is 3/8, not from 1/2.
+        // Parts too large to add are no mistake anyone made by hand.
         let across = |sign: i64| match (left.part, right.part, left.whole, right.whole) {
-            (Some((an, ad)), Some((bn, bd)), None, None) => Some((an + sign * bn, ad + sign * bd, ad, bd)),
+            (Some((an, ad)), Some((bn, bd)), None, None) => {
+                Some((an.checked_add(sign * bn)?, ad.checked_add(sign * bd)?, ad, bd))
+            }
             _ => None,
         };
         match operation {
@@ -1262,6 +1265,20 @@ mod tests {
             check(&same, Form::Any, "1", "es"),
             Reading { read: Some("1".into()), verdict: Verdict::Correct, misconception: None }
         );
+    }
+
+    // Regression: #531. Naming a mistake added the written numerators and
+    // denominators unchecked, and an exercise with numbers near 64 bits panicked.
+    #[test]
+    fn a_mistake_is_named_without_overflowing() {
+        let big = "9223372036854775807/9223372036854775807 + 9223372036854775807/9223372036854775807";
+        let exercise = Exercise::parse(big).unwrap();
+        assert_eq!(exercise.answer, r(2, 1));
+        let reading = check(&exercise, Form::Any, "3", "es");
+        assert_eq!((reading.verdict, reading.misconception), (Verdict::Incorrect, None));
+        // Within reach, the mistake still has its name.
+        let reading = check(&Exercise::parse("1/2 + 1/3").unwrap(), Form::Any, "2/5", "es");
+        assert_eq!(reading.misconception, Some(Misconception::AddedAcross));
     }
 
     #[test]
