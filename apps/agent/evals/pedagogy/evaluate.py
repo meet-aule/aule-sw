@@ -101,6 +101,7 @@ def source_hash():
         HERE / "checker/Cargo.lock",
         HERE / "checker/src/main.rs",
     ]
+    files += sorted((ROOT / "engine/crates/math-check/src").glob("*.rs"))
     hasher = hashlib.sha256()
     for path in files:
         hasher.update(str(path.relative_to(ROOT)).encode())
@@ -116,8 +117,10 @@ class Checker:
     No correct answer is returned by a tool while the exercise is open.
     """
 
-    def __init__(self, binary):
+    def __init__(self, binary, language="es"):
         self.binary = binary
+        # The session's language: what a comma and a point mean in a number.
+        self.language = language
         self.expression = None
         self.form = "any"
         self.events = []
@@ -130,7 +133,10 @@ class Checker:
     def read(self, expression, said="", form="any"):
         out = subprocess.run(
             [str(self.binary)],
-            input=json.dumps(dict(expression=expression, said=said, form=form)) + "\n",
+            input=json.dumps(
+                dict(expression=expression, said=said, form=form, language=self.language)
+            )
+            + "\n",
             text=True,
             capture_output=True,
             check=True,
@@ -397,7 +403,7 @@ async def run_case(budget, case, arm, extra, repetition, output, max_tool_steps=
         # its stop reason and usage (``budget.MeteredTransport``).
         calls=[],
     )
-    checker = Checker(HERE / "checker/target/debug/aule-eval-checker")
+    checker = Checker(HERE / "checker/target/debug/aule-eval-checker", case["language"])
     gates = gate_set(budget, label, row["gate_events"], row["calls"])
     gates.for_student(case["age"], None)
     api = client(budget, label + ":tutor", row["calls"])

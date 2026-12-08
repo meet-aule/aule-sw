@@ -997,7 +997,12 @@ async fn pause(
 
 /// Store the reported turns and their evidence of a disclosed answer together.
 /// A rejected batch can then be retried without losing that evidence to deduplication.
-async fn store_turns(db: &DatabaseConnection, session_id: Uuid, turns: &[TurnInput]) -> ApiResult<bool> {
+async fn store_turns(
+    db: &DatabaseConnection,
+    session_id: Uuid,
+    language: &str,
+    turns: &[TurnInput],
+) -> ApiResult<bool> {
     if turns.is_empty() {
         return Ok(false);
     }
@@ -1035,7 +1040,7 @@ async fn store_turns(db: &DatabaseConnection, session_id: Uuid, turns: &[TurnInp
             tutor_said.push(content);
         }
     }
-    crate::practice::note_answer_said(&txn, session_id, &tutor_said).await?;
+    crate::practice::note_answer_said(&txn, session_id, language, &tutor_said).await?;
     txn.commit().await?;
     Ok(child_spoke)
 }
@@ -1054,7 +1059,7 @@ pub async fn agent_turns(
     if body.turns.len() > MAX_TURNS_PER_REQUEST {
         return Err(ApiError::bad_request("too many turns in one request"));
     }
-    let child_spoke = store_turns(&state.db, session.id, &body.turns).await?;
+    let child_spoke = store_turns(&state.db, session.id, &session.language, &body.turns).await?;
 
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and

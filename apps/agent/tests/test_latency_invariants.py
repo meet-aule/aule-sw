@@ -1457,8 +1457,11 @@ EVALS = {
     # model, and the manifest holds its settings.
     # The checker now uses the engine's Spanish reader. Resuming an evaluation
     # requires the same reader source and checker dependencies.
+    # Changed on purpose again: the platform judges a number with math-check,
+    # as the session's language writes it, so the checker is told the case's
+    # language and the source hash holds math-check's sources.
     "evals/pedagogy/evaluate.py": (
-        "d73ab7bd501fd99f552521d40f22611e4cf6f79a8667d8de18f5a6cd19112cd9"
+        "a97dd102bf290da8fa4734e666b64349dc5fbe652a266f05ede097592b62a2fb"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
@@ -1489,14 +1492,17 @@ EVALS = {
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"
     ),
+    # Changed on purpose: the platform's checker, which this compiles, judges
+    # a number with math-check, so the crate is a dependency and the request
+    # says the session's language.
     "evals/pedagogy/checker/Cargo.lock": (
-        "ef80d103484ccae4ba13105d66d4c249a77e0822bc5d6ed24353e74b136f08e5"
+        "20f72473ce3e857f1dd39d40af12b3bd35b7e19950276f1284ceaa04024f9e7b"
     ),
     "evals/pedagogy/checker/Cargo.toml": (
-        "4ff6659bd6f7b1ce6709b52ceafca06d97e67689e4706895a079bf4355b84455"
+        "8d3a0b69ce2cd932be615d596418f633767598f45b6114a30404f77801200060"
     ),
     "evals/pedagogy/checker/src/main.rs": (
-        "12a4856d8d8245281c5326f3418d35b12152437131a567ab052778852abbc97c"
+        "f4f17288a7b51d3738344fe16443b8dbb54ce8522e18f06bb3d350faa3350225"
     ),
 }
 
