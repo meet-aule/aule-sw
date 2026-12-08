@@ -7623,7 +7623,7 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     assert_eq!(provenance[2].0, third["exercise"].as_i64().unwrap());
     assert_eq!(provenance[2].1, 2);
     assert!(
-        provenance.iter().all(|(_, _, revision, grader)| revision.len() == 64 && grader == "arithmetic-v1")
+        provenance.iter().all(|(_, _, revision, grader)| revision.len() == 64 && grader == "arithmetic-v2")
     );
     assert_ne!(provenance[0].2, provenance[1].2);
 
