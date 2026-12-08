@@ -1386,7 +1386,7 @@ async fn the_review_is_given_what_code_checked_next_to_what_the_tutor_said(pool:
     assert_eq!(app.count("select count(*) from session_turns").await, 0);
 }
 
-// Regression: #PRNUM, the review reads what the family asked for, whose `due`
+// Regression: #521, the review reads what the family asked for, whose `due`
 // is the only date its summary may name.
 #[sqlx::test(migrations = false)]
 async fn the_review_reads_what_the_family_asked_for(pool: PgPool) {

@@ -1450,7 +1450,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         );
     }
 
-    // Regression: #PRNUM, a review read «hoy toca tarea» as homework due today
+    // Regression: #521, a review read «hoy toca tarea» as homework due today
     // and asked the family for another session today, though they had given no
     // date; and a review named a student it knew no name for. Invented data.
     #[tokio::test]
