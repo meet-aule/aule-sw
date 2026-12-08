@@ -50,7 +50,7 @@ mod tests {
 
     const CASES: &str = include_str!("../../../fixtures/homework-results.json");
 
-    // The platform's half of the chain the agent's tests run on the same
+    // Regression: #525. The platform's half of the chain the agent's tests run on the same
     // cases (`apps/agent/tests/test_homework_results.py`): what it reads in
     // the words the agent sends, and what the verifier finds of that number.
     #[test]

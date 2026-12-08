@@ -1226,6 +1226,7 @@ mod tests {
         }
     }
 
+    // Regression: #525. A homework result was heard only after a few phrases.
     #[test]
     fn a_result_nobody_asked_for_is_the_one_number_said_as_the_result() {
         for (said, text) in [

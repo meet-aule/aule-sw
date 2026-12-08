@@ -1060,7 +1060,7 @@ mod tests {
         }
     }
 
-    // Regression: the homework campaign of 7 Dec 2026. «Me salen 165 libros»,
+    // Regression: #525, the homework campaign of 7 Dec 2026. «Me salen 165 libros»,
     // «creo que es 165» and «165» never reached the comparison: the agent
     // read only a few phrases with a bare number. The words are read here now,
     // as every answer of a student's is, and only a result said as one counts.

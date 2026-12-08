@@ -1,6 +1,6 @@
 """A result said for a problem of the learner's own, any way the platform reads one.
 
-Regression: the homework campaign of 7 Dec 2026. «Me salen 165 libros», «creo
+Regression: #525, the homework campaign of 7 Dec 2026. «Me salen 165 libros», «creo
 que es 165», «la respuesta es 165» and «165» never reached the verifier: the
 agent heard only a few phrases followed by a bare number. Now the platform
 reads the words with math-check, as it reads every answer of the learner's,
