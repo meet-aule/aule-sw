@@ -4,6 +4,7 @@
 // empezó.», or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
 // a drawing or the camera takes while it shows (D30, D31).
 
+import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.js";
@@ -2983,14 +2984,7 @@ need("ended", () => ended !== null);
  */
 function tellEnded(title, line, { resumable = false, restart = false, language = sessionLanguage() } = {}) {
   ended = { resumable, restart };
-  const onward = resumable || restart;
-  write($("ended-title"), title, language);
-  write($("ended-text"), line, language);
-  write($("ended-resume"), recoveryText(resumable ? "resume" : "restart", language), language);
-  $("ended-resume").hidden = !onward;
-  $("ended-back").hidden = !onward;
-  $("ended-spacer").hidden = onward;
-  $("ended-home").hidden = onward;
+  farewell.set({ title, line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
 }
 
 // Reasons whose words say another session can start at once: the end screen
@@ -3002,18 +2996,16 @@ function endedOptions(reason, language) {
   return { language, restart: RESTARTS.has(reason) };
 }
 
-// The student is still chosen, so A05 asks again whether the session is open:
-// it offers to carry on with one cut but open, and to start one that ended.
-$("ended-resume").addEventListener("click", () => go("a05"));
-
 // Back at the family's students, or signed out, the end screen has nothing to
 // say; signed out, nothing a session held stays either (plan §4.6).
 onShow("home", () => {
   ended = null;
+  farewell.set(farewell.initial);
 });
 onAccount((account) => {
   if (account.signed_in === true) return;
   ended = null;
+  farewell.set(farewell.initial);
   recoverable = null;
   forgetWords();
 });

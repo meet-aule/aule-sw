@@ -7,6 +7,8 @@ import { posix, sep } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { Window } from "happy-dom";
+
 import es from "../web/src/words/es.js";
 import en from "../web/src/words/en.js";
 import { createSignIn } from "../web/src/signin.ts";
@@ -287,8 +289,8 @@ test("a session's words go with it when it ends and on signing out", () => {
   const app = scripts["app.js"];
   assert.match(bodyOf(app, "teardown"), /\bforgetWords\(\)/);
   // Signing out forgets what A04 · Detalles held too (its subject is the child's default one).
-  const signedOut = blocks(scripts["home.js"], "onAccount((account) =>").join("\n");
-  for (const field of ['$("subject").replaceChildren()', '$("topic").value = ""', '$("due").value = ""']) assert.ok(signedOut.includes(field), field);
+  const [reset] = blocks(scripts["screens/ActivityDetails/ActivityDetails.tsx"], "useFamilyReset(() =>");
+  for (const field of ['select("")', 'type("")', 'setDue("")', "setChosen(null)"]) assert.ok(reset.includes(field), field);
   // An answer or a message still on its way when the session ends is not written back after it.
   const [answer] = blocks(app, '$("answer").addEventListener("submit"');
   const answerGuard = answer.search(/if \(id !== sessionId\) return/);
@@ -1044,16 +1046,16 @@ test("the interview is offered on the home after the first session, and its save
 });
 
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {
-  const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('data-screen="session"'));
+  const a05 = scripts["screens/DeviceLobby/DeviceLobby.tsx"];
   assert.match(a05, /Pendiente · Sesión del alumno 260:654 \(the bar and its line\), 260:716 \(blocked\)/);
   assert.match(a05, /web-only state of A05 \(260:654\): the check/);
   assert.match(a05, /web-only state of A05: the sound test, a device link \(410:1375\)/);
-  const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
+  const session = scripts["screens/LiveSession/LiveSession.tsx"];
   assert.match(session, /A16 Hola, soy Aule \(no longer in the file, only in its version history; no Vigente counterpart\), first run/);
   assert.match(session, /web-only state of the session: Aule did not arrive/);
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the stage/);
-  for (const component of ["Botón/Compacto 191:1396", "Cuadro/Opción 190:806"]) assert.ok(html.includes(component), component);
+  for (const component of ["Botón/Compacto 191:1396", "Cuadro/Opción 190:806"]) assert.ok((a05 + session).includes(component), component);
 });
 
 /** The session's section, from its opening tag to the end screen's. */
@@ -1063,7 +1065,9 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   const session = sessionHtml();
   // The stage holds the face, the board and the camera, in that order; the section no longer is #stage.
   assert.doesNotMatch(session.match(/<section[^>]*>/)[0], /id="stage"/);
-  const stage = session.match(/\n( *)<div class="stage" id="stage" data-shows="face">[\s\S]*?\n\1<\/div>/)?.[0] ?? "";
+  const { document } = new Window();
+  document.body.innerHTML = session;
+  const stage = document.querySelector("#stage.stage[data-shows=face]")?.outerHTML ?? "";
   const at = (id) => stage.indexOf(`id="${id}"`);
   assert.ok(at("tutor") > 0 && at("tutor") < at("board") && at("board") < at("camera-view"), "face, board, camera");
   assert.ok(at("camera") > at("camera-view"), "the video is in the camera's view");
@@ -1097,7 +1101,7 @@ test("«Terminar» comes last in the page, after the talk button and the typed m
     assert.ok(session.indexOf(`id="${id}"`) !== -1 && session.indexOf(`id="${id}"`) < end, `#${id} comes before «Terminar»`);
   }
   assert.ok(session.indexOf('class="session-bar-end"') > session.indexOf('class="talking"'));
-  assert.match(session, /Last in the page's order, first in the bar: a Tab never reaches «Terminar» before the talk button/);
+  assert.match(scripts["screens/LiveSession/LiveSession.tsx"], /Last in the page's order, first in the bar: a Tab never reaches «Terminar» before the talk button/);
   // Every rule for exactly this selector, wherever it is in the sheet.
   const row = (selector) =>
     rules(css)
