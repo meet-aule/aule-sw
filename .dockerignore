@@ -9,3 +9,4 @@
 .env.*
 apps/admin/public
 apps/playground/public
+apps/playground/.prerender

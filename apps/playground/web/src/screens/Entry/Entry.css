@@ -1,0 +1,602 @@
+/* ---- The sign-in: S10 and its code step S12, in two columns (web-only, D45) -- */
+
+/* The entry's own tones, over the page's tokens: here on paper, the ones that
+   have no token of the Figma's. */
+html[data-screen="p01"],
+html[data-screen="p03"] {
+  --entry-edge: #dcd6c6; /* the card's and the picture's 1 px edge */
+  --entry-way: #ebe4d3; /* a provider's button, the pill under the card */
+  --entry-way-over: #e2dac6;
+  --entry-field: #f1ecdf; /* the email field and the digits, between the card and a button */
+  --entry-link: #2b5c8a;
+  --entry-sheet: #fbfaf6; /* the picture's sheet */
+  --entry-logo: url("aule-logo.svg"); /* Aule's logo, its letters in brown */
+}
+
+/* THE ENTRY'S PALETTE SWITCH. As written, the entry is near-dark where the
+   system asks for dark and on paper otherwise. For near-dark always, change
+   the next line to `@media all {`; for paper always, delete this block. Every
+   other screen keeps the paper tokens of :root in both modes. */
+@media (prefers-color-scheme: dark) {
+  html[data-screen="p01"],
+  html[data-screen="p03"] {
+    --bg: #141413;
+    --surface: #191918;
+    --ink: #f3f0e8;
+    --muted: #a6a299;
+    --line: #3a3835;
+    --copper: #d9a06c;
+    --picked: #2f2e2b;
+    --danger: #f0867b;
+    --focus: #d9a06c;
+    --fibre: 243 240 232;
+    --entry-edge: #2b2a27;
+    --entry-way: #262624;
+    --entry-way-over: #302f2c;
+    --entry-field: #1f1e1d;
+    --entry-link: #8ab4e8;
+    --entry-sheet: #1d1c1b;
+    --entry-logo: url("aule-logo-dark.svg"); /* its letters in cream; the cuy keeps its colours */
+    color-scheme: dark;
+  }
+}
+
+/* A visit starts on paper until the page knows who it is for: where the entry is
+   near-dark, the page fades to it instead of cutting. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-screen="p01"],
+  html[data-screen="p01"] body {
+    transition: background-color 200ms ease-out;
+  }
+}
+
+/* One column on a phone: the logo, the title, the card, and the picture after it. */
+html[data-screen="p01"] main,
+html[data-screen="p03"] main {
+  min-height: calc(100vh - var(--notice-room));
+  min-height: calc(100dvh - var(--notice-room));
+}
+
+/* 64 px above the eyebrow, clear of Aule's logo, and no more: with its four ways in the card
+   is tall, and on a 390 by 844 phone its small print has to end above the cookie notice. */
+.screen.entry:not([hidden]) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: 64px 24px 32px;
+}
+
+.entry .frame {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+/* The logo, top left, and the language picker across from it, top right; the plain
+   line of the other paper screens is not drawn. */
+.entry .screen-head {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  left: 24px;
+}
+
+/* 40 px on a phone, in a row that stays 28 px tall, so the picker is where it was. It
+   passes the row more above than below: it ends 8 px above the eyebrow, as it did at
+   36 px, and what it gained is over it. */
+.entry .wordmark {
+  margin-block: -8px -4px;
+  font: 600 22px/1 var(--serif);
+}
+
+/* Which logo is the palette's to say, as its tones are: the image is drawn from its token,
+   so the one switch above changes the letters with everything else. */
+.entry .wordmark img {
+  content: var(--entry-logo);
+  height: 40px;
+}
+
+.entry .progress {
+  display: none;
+}
+
+.entry .screen-body {
+  flex: none;
+  align-items: center;
+  gap: 0;
+  padding: 0;
+}
+
+/* Pregunta/Base 161:2101, centred, in the brand site's type (meetaule.com): the step
+   is its eyebrow, in handwriting (Caveat 600, 22 px, copper); the title its large
+   serif statement (Source Serif 4 400, tight). */
+.entry .question {
+  justify-items: center;
+  gap: 10px;
+  max-width: min(100%, 640px);
+  text-align: center;
+}
+
+.question .greeting,
+.purpose-heading .greeting,
+.entry .question-step {
+  font: 600 22px/1.3 var(--hand);
+  letter-spacing: 0;
+  color: var(--copper);
+  overflow-wrap: anywhere;
+}
+
+.entry .question-title {
+  font: 400 40px/1.08 var(--serif);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* The code step's title is a sentence: smaller, so it keeps to two lines on a phone,
+   and set as the brand site's section titles are (500, less tight). */
+.screen[data-screen="p03"] .question-title {
+  font: 500 30px/1.12 var(--serif);
+  letter-spacing: -0.01em;
+}
+
+/* S12's line carries the address the code went to, which has no spaces: a long one breaks
+   where the line ends instead of widening the page past a phone's edge. */
+.entry .question-help {
+  font: 400 19px/1.4 var(--serif);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* The help sits at the end of the email field, inside its box: a 44 px target
+   whose mark is 20. Its words open above the field, from its right edge and
+   4 px clear of it, so they cover neither the field nor its action; in
+   Spanish they take one line where the screen has 320 px for them. */
+.entry-email {
+  position: relative;
+  display: grid;
+}
+
+/* Over the field's own padding (below): what is written stops short of the mark. */
+.entry-card .field .entry-email input {
+  padding-right: 54px;
+}
+
+.entry-help-control {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
+
+.entry-help-trigger {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.entry-help-trigger svg {
+  width: 20px;
+  height: 20px;
+}
+
+.entry-help-trigger:hover,
+.entry-help-trigger[aria-expanded="true"] {
+  color: var(--ink);
+}
+
+.entry-tooltip {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: calc(100% + 9px);
+  width: max-content;
+  max-width: min(320px, calc(100vw - 48px));
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--entry-edge);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 14px/1.5 var(--sans);
+  text-align: center;
+}
+
+/* The card: the ways in, 54 px each and 16 apart. */
+.entry-card {
+  width: 100%;
+  max-width: 600px;
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid var(--entry-edge);
+  border-radius: 24px;
+  background: var(--surface);
+}
+
+/* A way in: Google, GitHub, Apple and Facebook, each a row as wide and as tall as the
+   email field and its button. The provider's mark and its words sit in the middle
+   column; the columns either side are equal, so they stay centred, and the last
+   one holds «Pronto» where there is one. */
+.provider {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--entry-way);
+  color: var(--ink);
+  /* The brand site's button: Inter 600, 16 px, no tracking; Botón/Principal's too. */
+  font: 600 16px/1.2 var(--sans);
+  letter-spacing: 0;
+  text-decoration: none;
+}
+
+.provider:hover {
+  background: var(--entry-way-over);
+}
+
+.provider-face {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.provider svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* Not set up yet (D46): the row keeps its place and its size, greyed, with «Pronto»
+   at its end. It is no link (signin.ts providerLink), so nothing answers the pointer. */
+.provider[aria-disabled="true"] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--entry-edge);
+  color: var(--muted);
+  cursor: default;
+}
+
+.provider[aria-disabled="true"] svg {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.provider-soon {
+  grid-column: 3;
+  justify-self: end;
+  padding: 3px 8px;
+  border-radius: 10px;
+  background: var(--entry-way);
+  color: var(--muted);
+  font: 500 11px/14px var(--sans);
+  letter-spacing: 0.02em;
+}
+
+/* A phone's row has no room at its end beside «Continuar con Facebook»: there «Pronto»
+   sits on the row's top edge, near its end, and the words stay centred as the others'. */
+@media (max-width: 479px) {
+  .provider-soon {
+    position: absolute;
+    top: -9px;
+    right: 12px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--entry-edge);
+  }
+}
+
+/* Figma: Botón/Google 168:991. Google draws its button in a frame of its own, at most
+   400 px by 40: the row is ours, and Google's button lies over all of it, unseen (an
+   opacity near 0), stretched from its top left corner by the entry (screens/Entry/fit.ts) and
+   cut to the row's corners. The frame takes the keyboard's focus, so the row draws
+   the ring for it. */
+.google-row {
+  overflow: hidden;
+}
+
+.google-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  opacity: 0.001;
+  transform-origin: 0 0;
+}
+
+.google-row:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* «o», between the providers and the email field: 20 px above and below with the card's gap. */
+.ways-or {
+  margin: 4px 0;
+  color: var(--muted);
+  font: 400 14px/1.3 var(--sans);
+  text-align: center;
+}
+
+/* The entry combines S10 and S11 (D42): the field, then its action 22 px under it. */
+.email-entry {
+  display: grid;
+  gap: 22px;
+  width: 100%;
+}
+
+/* Campo/Línea 160:1355 drawn as a box here: a fill, no rule, and a 1 px edge in the
+   error colour when the address is missing or is not one. */
+.entry-card .field {
+  gap: 0;
+}
+
+.entry-card .field > label:not(.sr-only) {
+  margin-bottom: 8px;
+}
+
+.entry-card .field input {
+  height: 54px;
+  min-height: 0;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--entry-field);
+  font: 400 16px/1.2 var(--sans);
+}
+
+.entry-card .field input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.entry-card .field [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* With the error showing the field has the focus: its ring is the error's colour
+   too, and fine, against the edge, so the field reads as one red box. */
+.entry-card .field [aria-invalid="true"]:focus-visible {
+  outline: 1px solid var(--danger);
+  outline-offset: 0;
+}
+
+/* The error, right under its field: a ringed «!» and the words, from the left.
+   A line of it takes 30 px, which the two-column layout counts on (below). */
+.entry-card .field-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font: 400 15px/20px var(--sans);
+  text-align: left;
+}
+
+.entry-card .field-error::before {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font: 700 11px/1 var(--sans);
+  content: "!";
+  /* Drawn, not read: the words after it say it. */
+  content: "!" / "";
+}
+
+/* Botón/Principal 160:1392 at the card's 54 px: ink on paper, off-white on the near-dark. */
+.entry-card .primary {
+  min-height: 54px;
+  border-radius: 12px;
+}
+
+/* The message line shows inside the card, where its slot is. */
+.entry-says {
+  display: contents;
+}
+
+.entry-card .message,
+.entry-card .wait {
+  text-align: center;
+}
+
+/* The small print (D46): that continuing is with the privacy policy known, the policy
+   linked in the entry's soft blue. */
+.entry-legal {
+  margin-top: 6px;
+  font: 400 13px/1.5 var(--sans);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.entry-legal a {
+  color: var(--entry-link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* Dígito/Base 160:1405 in the card: the field's fill inside a fine edge, so six empty
+   boxes can be counted, and the copper edge on the one to fill. */
+.entry-card .digit-boxes span {
+  height: 64px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--entry-field);
+}
+
+.entry-card .digit-boxes span.focus {
+  border: 2px solid var(--copper);
+}
+
+/* «Reenviar» and «No me llega el correo», side by side under «Continuar». */
+.entry-card .links {
+  flex-flow: row wrap;
+  justify-content: center;
+  gap: 0 28px;
+}
+
+.entry-card .link:not(:disabled) {
+  color: var(--entry-link);
+}
+
+/* The one action under the card: «← Atrás» on the code step. */
+.entry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 24px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--entry-way);
+  color: var(--ink);
+  font: 500 15px/1.2 var(--sans);
+}
+
+.entry-pill:hover {
+  background: var(--entry-way-over);
+}
+
+/* The picture: the session's pixel cuy on a sheet, shown once it can be drawn
+   (app.js). Its edge is --entry-edge: inside a face's box, --line is a pixel's width. */
+.entry-picture {
+  display: none;
+}
+
+html[data-screen="p01"] .entry-picture.ready,
+html[data-screen="p03"] .entry-picture.ready {
+  display: grid;
+  width: min(100% - 48px, 600px);
+  aspect-ratio: 4 / 3;
+  margin: 0 auto 32px;
+  overflow: hidden;
+  border: 1px solid var(--entry-edge);
+  border-radius: 24px;
+  background: var(--entry-sheet);
+}
+
+@media (max-width: 359px) {
+  .screen.entry:not([hidden]) {
+    padding-inline: 16px;
+  }
+
+  .entry .screen-head {
+    right: 16px;
+    left: 16px;
+  }
+
+  .entry-card {
+    padding: 16px;
+  }
+}
+
+/* From 960 px, two columns: the entry in the left 54 %, centred both ways, and the
+   picture upright in the right 46 %. */
+@media (min-width: 960px) {
+  html[data-screen="p01"] main,
+  html[data-screen="p03"] main {
+    display: grid;
+    grid-template-columns: 54fr 46fr;
+  }
+
+  .screen.entry:not([hidden]) {
+    justify-content: center;
+    padding: 96px 32px 48px;
+  }
+
+  /* Across both columns: the picker in the page's corner, over the picture's column (46 of the entry's 54). */
+  .entry .screen-head {
+    top: 44px;
+    right: calc(44px - 100% * 46 / 54);
+    left: 44px;
+  }
+
+  /* Larger here than anywhere: 52 px, still in the 28 px row. It still ends where the eyebrow
+     starts at its highest (80 px down), as it did at 44 px: all it gained is above the row. */
+  .entry .wordmark {
+    margin-block: -16px -8px;
+  }
+
+  .entry .wordmark img {
+    height: 52px;
+  }
+
+  .entry .question {
+    gap: 12px;
+  }
+
+  .entry .question-title {
+    font-size: 64px;
+    line-height: 1.08;
+  }
+
+  .screen[data-screen="p03"] .question-title {
+    font-size: 40px;
+  }
+
+  .entry .question-help {
+    font-size: 24px;
+    line-height: 1.35;
+  }
+
+  .entry-card {
+    margin-top: 60px;
+    padding: 38px;
+    border-radius: 28px;
+  }
+
+  /* The email's error moves down only what is under its field: the room its line
+     takes is given back under the card, so the centred column stays where it was. */
+  .screen[data-screen="p01"] .entry-card:has(#email-error:not([hidden])) {
+    margin-bottom: -30px;
+  }
+
+  .entry-pill {
+    margin-top: 34px;
+  }
+
+  html[data-screen="p01"] .entry-picture.ready,
+  html[data-screen="p03"] .entry-picture.ready {
+    align-self: center;
+    justify-self: end;
+    width: min(38.5vw - 24px, (100vh - var(--notice-room)) * 0.62);
+    aspect-ratio: 4 / 5;
+    margin: 0 7.5vw 0 0;
+  }
+}
+
+/* With its four ways in the card is tall. On a screen up to 960 px tall (a laptop's, or
+   a 900 px one with the cookie notice showing) there is less air above the title and the
+   card, so the card and its small print end above the notice, not under it. */
+@media (min-width: 960px) and (max-height: 960px) {
+  .screen.entry:not([hidden]) {
+    padding: 80px 32px 24px;
+  }
+
+  .entry-card {
+    margin-top: 24px;
+  }
+}
+
+/* From 1200 px wide the eyebrow passes beside Aule's logo, never under it: it can start higher. */
+@media (min-width: 1200px) and (max-height: 960px) {
+  .screen.entry:not([hidden]) {
+    padding-top: 56px;
+  }
+}
+

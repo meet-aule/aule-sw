@@ -98,6 +98,8 @@ const sans = join(dirname(createRequire(import.meta.url).resolve("@fontsource-va
 const OWN_SCRIPTS = new Set([
   "/main.js",
   "/family.js",
+  "/react.js",
+  "/rolldown-runtime.js",
   "/app.js",
   "/language.js",
   "/teaching-resources.js",

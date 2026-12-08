@@ -227,7 +227,10 @@ Node 24 runs the server's TypeScript sources directly. The page's own code is in
 TypeScript in `web/src/`, and the files served as they are (fonts, images, the family guides) in
 `web/public/`. `pnpm build` (Vite, `vite.config.ts`) writes the page into `public/`, which the server
 serves and which is not kept in the repository; the tests build it first. After an edit to `web/`,
-build again.
+build again. The screens already in React (`web/src/roots.tsx`) are rendered into the page by the build
+(`web/src/prerender.tsx`, with `web/src/ssr/` in place of the scripts that need a browser), as the page's
+HTML writes markup (`web/pages.ts`), and hydrated in the browser before the page's other scripts run
+(`web/src/hydrate.tsx`); the others are still the page's own scripts in `web/src/`.
 
 ```bash
 pnpm install --frozen-lockfile

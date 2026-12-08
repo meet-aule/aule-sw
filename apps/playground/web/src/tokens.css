@@ -34,7 +34,7 @@
   --hand: "Caveat", var(--sans); /* the brand site's handwriting, for the sign-in's eyebrow */
   /* The device's type is drawn for its 800 px screen; a phone gets four fifths of it. */
   --k: 0.8;
-  /* Room the cookie notice takes at the bottom while it shows (set by signin.js). */
+  /* Room the cookie notice takes at the bottom while it shows (set by signin-page.ts). */
   --notice-room: 0px;
   /* Type sizes, and spacing in steps of 4 px, under the names the team's console
      gives them (apps/admin): what a screen's module takes as it is restyled. */

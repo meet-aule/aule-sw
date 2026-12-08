@@ -165,7 +165,7 @@ test("every first-party module dependency is served at one fingerprinted address
     }
   }
   // Every chunk the build writes is reached from a page, the session's included.
-  for (const chunk of ["main.js", "family.js", "app.js", "language.js", "teaching-resources.js", "teaching-content.js", "docs.js", "resources.js"]) {
+  for (const chunk of ["main.js", "family.js", "react.js", "rolldown-runtime.js", "app.js", "language.js", "teaching-resources.js", "teaching-content.js", "docs.js", "resources.js"]) {
     assert.ok(visited.has(new URL(`${base}/${chunk}`).pathname), `${chunk} is reachable from a page`);
   }
 });

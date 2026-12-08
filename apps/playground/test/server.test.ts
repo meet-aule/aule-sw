@@ -48,6 +48,8 @@ test("serves the page and its scripts with a strict policy", async () => {
     // The page's scripts as Vite builds them (vite.config.ts).
     "/main.js",
     "/family.js",
+    "/react.js",
+    "/rolldown-runtime.js",
     "/app.js",
     "/language.js",
     "/teaching-resources.js",

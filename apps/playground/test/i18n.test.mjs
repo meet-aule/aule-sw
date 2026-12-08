@@ -12,7 +12,7 @@ import { LANGUAGES, SOURCE, count, countIn, keysOf, language, languageFor, langu
 const pub = new URL("../public/", import.meta.url);
 const src = new URL("../web/src/", import.meta.url);
 // The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
+const read = (name) => readFile(new URL(name, /\.(js|ts|tsx)$/.test(name) ? src : pub), "utf8");
 const html = await read("index.html");
 const picker = await read("language.js");
 const es = LANGUAGES[SOURCE];
@@ -289,7 +289,14 @@ test("drawn in each other language, no screen keeps a word that only the Spanish
 // Source check kept: an inventory of keys and of literal Spanish, not of wording; only a reading
 // of the scripts finds a key that is missing or a sentence written outside the page's words.
 test("the scripts say their words by key: each key they name is one of the words, and none holds a Spanish sentence of its own", async () => {
-  const names = ["app.js", "students.js", "signin.js", "screens.js", "onboarding.js", "home.js", "reviews.js", "summaries.js", "first-steps.js", "session-messages.js", "choices.js", "language.js", "steps.js"];
+  const names = [
+    "app.js", "students.js", "screens.js", "onboarding.js", "home.js", "reviews.js", "summaries.js", "first-steps.js",
+    "session-messages.js", "choices.js", "language.js", "steps.js",
+    // The sign-in, in React (its screens, its steps, and its wiring on the page).
+    "signin.ts", "signin-page.ts", "screens/Entry/Entry.tsx", "screens/Entry/google.ts", "screens/Code/Code.tsx",
+    "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx", "components/LanguagePicker/LanguagePicker.tsx",
+    "components/ScreenHead/ScreenHead.tsx", "components/TypedNote/TypedNote.tsx",
+  ];
   const groups = Object.keys(es);
   const own = said(LANGUAGES.en);
   const spanish = new Set([...said(es)].filter((word) => !own.has(word) && word.length > 3));
@@ -376,7 +383,8 @@ function load({ address = "https://aule.example/session/", kept = null, preferre
     },
   };
   setLanguage("es");
-  runInNewContext(picker.replace(/^import .*;\n/m, ""), context);
+  // As a script: its imports given above (the screens React draws are none here), and its one export a plain function.
+  runInNewContext(picker.replace(/^import .*;\n/gm, "").replace(/^export /gm, ""), { ...context, drawnByReact: () => false });
   page.pick = (code, place = 0) => places[place].children[0].all("button").find((button) => button.dataset.code === code).listeners.click();
   page.click = (target) => listeners.click.forEach((listener) => listener({ target }));
   return page;
@@ -481,8 +489,8 @@ test("leaving to sign in with a provider keeps the language the address asked fo
     setLanguage("es");
   }
   // And a failed sign-in's ?signin= is taken out of the address without taking a language with it.
-  // signin.js's own lines for it, run against a stand-in address and history.
-  const signin = await read("signin.js");
+  // The sign-in's own lines for it where the page starts (signin-page.ts), run against a stand-in address and history.
+  const signin = await read("signin-page.ts");
   const cleaning = signin.slice(signin.indexOf("\nconst address = new URL(location.href);"), signin.indexOf("\nfunction start("));
   assert.ok(cleaning.includes("history"), "the address is cleaned where the page starts");
   for (const [address, cleaned, said] of [

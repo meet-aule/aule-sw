@@ -15,7 +15,7 @@ import es from "../web/src/words/es.js";
 
 const app = await pageScript("app.js");
 const home = await pageScript("home.js");
-const signin = await pageScript("signin.js");
+const signin = await pageScript("signin-page.ts");
 const html = await pageScript("index.html");
 
 /** A top-level `const NAME = …;` of a script, as written there. */

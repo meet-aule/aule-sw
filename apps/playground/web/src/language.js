@@ -9,13 +9,14 @@
 // changes (onLanguage).
 
 import { LANGUAGES, language, languageFor, languageNamed, onLanguage, setLanguage, t } from "./i18n.js";
+import { drawnByReact } from "./react-roots.ts";
 
 // The language a person chose, kept in this browser so the next visit shows
 // it. It is a preference the page needs to do what was asked of it, like
-// «Entendido» on the cookie notice (signin.js): written only when the person
+// «Entendido» on the cookie notice (signin-page.ts): written only when the person
 // picks a language, or leaves to sign in with the one their link asked for,
 // and read by this page alone. What a sign-in sends is the language the page
-// shows, so the code's mail is written in it (signin.js).
+// shows, so the code's mail is written in it (signin.ts).
 const KEPT = "aule.language";
 
 function kept() {
@@ -38,17 +39,18 @@ function keep(code) {
 // landing does), until the person picks another.
 let linked = languageNamed(new URLSearchParams(location.search).get("lang"));
 
-/** Writes the markup's words in the interface's language, and says which it is to the browser. */
+/** Writes the markup's words in the interface's language, and says which it is to the browser. React says its own. */
 function write() {
   document.documentElement.lang = language();
-  for (const element of document.querySelectorAll("[data-i18n]")) element.textContent = t(element.dataset.i18n);
+  for (const element of document.querySelectorAll("[data-i18n]")) if (!drawnByReact(element)) element.textContent = t(element.dataset.i18n);
   for (const element of document.querySelectorAll("[data-i18n-attr]")) {
+    if (drawnByReact(element)) continue;
     for (const named of element.dataset.i18nAttr.split(" ")) {
       const [attribute, key] = named.split(":");
       element.setAttribute(attribute, t(key));
     }
   }
-  for (const picker of document.querySelectorAll("[data-language] details")) namePicker(picker);
+  for (const picker of document.querySelectorAll("[data-language] details")) if (!drawnByReact(picker)) namePicker(picker);
 }
 
 // --- The picker --------------------------------------------------------------------
@@ -100,6 +102,11 @@ function close(picker, focus = false) {
 
 function choose(code, picker) {
   close(picker, true);
+  pick(code);
+}
+
+/** Shows the page in `code` from now on, as a person chose it: kept, and in place of what the address asked for. */
+export function pick(code) {
   keep(code);
   // The address no longer asks for another language: a reload shows the one just chosen.
   const address = new URL(location.href);
@@ -114,11 +121,13 @@ function choose(code, picker) {
 // Escape, or a press anywhere else, closes an open picker, as it does the entry's help.
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  for (const picker of document.querySelectorAll("[data-language] details")) close(picker, picker.contains(document.activeElement));
+  for (const picker of document.querySelectorAll("[data-language] details")) {
+    if (!drawnByReact(picker)) close(picker, picker.contains(document.activeElement));
+  }
 });
 document.addEventListener("pointerdown", (event) => {
   for (const picker of document.querySelectorAll("[data-language] details")) {
-    if (!picker.contains(event.target)) close(picker);
+    if (!drawnByReact(picker) && !picker.contains(event.target)) close(picker);
   }
 });
 
@@ -131,7 +140,7 @@ document.addEventListener("click", (event) => {
 });
 
 setLanguage(languageFor({ asked: linked, kept: kept(), preferred: navigator.languages ?? [] }));
-for (const place of document.querySelectorAll("[data-language]")) drawPicker(place);
+for (const place of document.querySelectorAll("[data-language]")) if (!drawnByReact(place)) drawPicker(place);
 // Before any other module's: the markup is in the new language when each says its own words again.
 onLanguage(write);
 write();

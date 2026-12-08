@@ -9,6 +9,7 @@ import { runInNewContext } from "node:vm";
 
 import es from "../web/src/words/es.js";
 import en from "../web/src/words/en.js";
+import { createSignIn } from "../web/src/signin.ts";
 
 const pub = new URL("../public/", import.meta.url);
 const files = await readdir(pub);
@@ -16,10 +17,10 @@ const read = (name) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const guides = { es: await read("guia.html"), en: await read("guide.html") };
-// The page's own scripts as written, in web/src/: the build bundles them into public/.
+// The page's own scripts as written, in web/src/, its TypeScript and React among them: the build bundles them into public/.
 const src = new URL("../web/src/", import.meta.url);
 const ownScripts = (await readdir(src, { recursive: true }))
-  .filter((name) => name.endsWith(".js"))
+  .filter((name) => /\.(js|ts|tsx)$/.test(name) && !name.endsWith(".d.ts"))
   .map((name) => name.split(sep).join("/"));
 const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await readFile(new URL(name, src), "utf8")])));
 
@@ -119,7 +120,7 @@ test("the page's own modules import each other without a cycle, and only i18n.js
   // which otherwise is the code's own business.
   const graph = Object.fromEntries(
     Object.entries(scripts).map(([name, source]) => {
-      const imports = [...source.matchAll(/\b(?:from|import)\s+["'](\.\.?\/[^"'\s]+\.js)["']/g)];
+      const imports = [...source.matchAll(/\b(?:from|import)\s+["'](\.\.?\/[^"'\s]+\.(?:js|ts|tsx))["']/g)];
       return [name, imports.map(([, path]) => posix.join(posix.dirname(name), path))];
     }),
   );
@@ -133,8 +134,10 @@ test("the page's own modules import each other without a cycle, and only i18n.js
   for (const [name, deps] of Object.entries(graph)) {
     if (name !== "i18n.js") assert.ok(!deps.some((dep) => dep.startsWith("words/")), `${name} asks i18n.js for its words`);
   }
-  // Which language shows is settled by the page's first script, before any other loads: it leans on the words alone.
-  assert.deepEqual(graph["language.js"], ["i18n.js"]);
+  // Which language shows is settled by the page's first script, before any other loads: it leans on the words
+  // alone, and on the list of the screens React draws, whose words it leaves to React.
+  assert.deepEqual(graph["language.js"], ["i18n.js", "react-roots.ts"]);
+  assert.deepEqual(graph["react-roots.ts"], []);
   // And none, followed through, comes back to itself.
   const visiting = new Set();
   const done = new Set();
@@ -154,7 +157,7 @@ test("storage is limited to sign-in, the language choice and a public activity s
   // Source check kept: nothing about a child or a family is kept in the browser. Storage can be reached
   // from any script and any branch, so where it is reached, and how many writes there are, is bounded here.
   for (const [name, text] of Object.entries(scripts)) {
-    if (!["signin.js", "language.js", "practice-intent.js"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
+    if (!["signin-page.ts", "language.js", "practice-intent.js"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
   }
   // A public activity, for this tab only (practice-intent.test.mjs runs what it keeps).
   const practice = scripts["practice-intent.js"];
@@ -167,8 +170,9 @@ test("storage is limited to sign-in, the language choice and a public activity s
   assert.equal(picker.match(/\.setItem\(/g).length, 1);
   assert.ok(picker.includes('"aule.language"'));
   assert.doesNotMatch(picker, /sessionStorage|fetch\(|sendBeacon|document\.cookie|removeItem/);
-  // Sign-in keeps one thing through one helper of each kind; no identity is persisted.
-  const signin = scripts["signin.js"];
+  // Sign-in keeps one thing through one helper of each kind; no identity is persisted (signin-page.ts, where the
+  // sign-in meets the page).
+  const signin = scripts["signin-page.ts"];
   assert.doesNotMatch(signin, /sessionStorage|document\.cookie/);
   for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(signin.match(use).length, 1, String(use));
 });
@@ -179,20 +183,21 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
   // Not preloaded and not loaded by the page: a student's session never asks Google for anything.
   assert.doesNotMatch(html, /accounts\.google\.com|gsi\/client/);
   for (const [name, text] of Object.entries(scripts)) {
-    if (name !== "signin.js") assert.doesNotMatch(text, /accounts\.google\.com/, name);
+    if (name !== "screens/Entry/google.ts") assert.doesNotMatch(text, /accounts\.google\.com/, name);
   }
-  const signin = scripts["signin.js"];
+  const google = scripts["screens/Entry/google.ts"];
   // One function fetches it, and nothing at the top of the module does.
-  assert.equal(signin.match(/\bloadGoogleScript\(\)/g).length, 2, "its definition and one call");
-  assert.match(blocks(signin, "function needGoogle()")[0], /\bloadGoogleScript\(\)/);
-  // The shared entry is now the sign-in screen; the provider-cookie notice stays beside it (D42).
-  const asked = (text) => (text.match(/\bneedGoogle\b/g) ?? []).length;
-  const guardian = asked(blocks(signin, 'onShow("p01"')[0]);
-  assert.equal(guardian, 1);
-  assert.equal(asked(signin), guardian + 1, "the definition and the shared entry, nothing else");
-  assert.doesNotMatch(signin, /onShow\("c01"/);
+  assert.equal(google.match(/\bloadGoogleScript\(\)/g).length, 2, "its definition and one call");
+  assert.match(blocks(google, "export function needGoogle()")[0], /\bloadGoogleScript\(\)/);
+  // The shared entry is now the sign-in screen (Entry.tsx), which asks for it as it shows, and nothing else does (D42).
+  const asked = (text) => (text.match(/\bneedGoogle\(\)/g) ?? []).length;
+  const entry = scripts["screens/Entry/Entry.tsx"];
+  assert.equal(asked(blocks(entry, 'useOnShow("p01"')[0]), 1);
+  for (const [name, text] of Object.entries(scripts)) {
+    if (name !== "screens/Entry/google.ts") assert.equal(asked(text), name === "screens/Entry/Entry.tsx" ? 1 : 0, name);
+  }
   // And it does nothing for a family that is already signed in.
-  assert.match(blocks(signin, "function needGoogle()")[0], /account\.signed_in/);
+  assert.match(blocks(google, "export function needGoogle()")[0], /\.signed_in\b/);
 });
 
 /** Every innermost rule of a stylesheet: [what comes before its brace, its body]. */
@@ -813,11 +818,14 @@ test("the small print says that continuing is with Aule's privacy policy known, 
   const line = entry.match(/<p class="small-help entry-legal">([\s\S]*?)<\/p>/)?.[1] ?? "";
   assert.equal(line, '<span data-i18n="entry.privacy_lead">Al continuar, confirmas que conoces la</span> <a href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="entry.privacy_link">Política de privacidad de Aule</a>.');
   assert.equal(line.replace(/<[^>]+>/g, ""), "Al continuar, confirmas que conoces la Política de privacidad de Aule.");
-  const signin = scripts["signin.js"];
   assert.deepEqual([en.entry.privacy_lead, en.entry.privacy_link], ["By continuing, you confirm that you are familiar with", "Aule’s Privacy Policy"]);
-  // Source check kept: the privacy notice shows with any way in (legal); no script touches it, which only
-  // the script's text can show without a browser for every way in.
-  assert.doesNotMatch(signin, /entry-legal/);
+  // Source check kept: the privacy notice shows with any way in (legal); the entry draws it with nothing that
+  // could hide it, and no other script touches it, which only the code's text can show without a browser
+  // for every way in.
+  assert.match(scripts["screens/Entry/Entry.tsx"], /<p className="small-help entry-legal">/);
+  for (const [name, text] of Object.entries(scripts)) {
+    if (!name.endsWith(".tsx")) assert.doesNotMatch(text, /entry-legal/, name);
+  }
   assert.doesNotMatch(entry, /class="small-help entry-legal"[^>]*hidden/);
   // The policy is the one P04 links.
   assert.match(html, /<a class="link" href="https:\/\/meetaule\.com\/legal\/privacy" target="_blank" rel="noopener" data-i18n="consent\.privacy">Política de privacidad<\/a>/);
@@ -832,7 +840,11 @@ test("the code step says the code comes every time and is not a password (AUL-10
   // In the card, right under the six digits, before the name a new account is asked, and always shown.
   assert.ok(code.indexOf('id="code-every-time"') > code.indexOf('class="digit-boxes"'));
   assert.ok(code.indexOf('id="code-every-time"') < code.indexOf('id="email-name-field"'));
-  assert.doesNotMatch(scripts["signin.js"], /code-every-time|code_every_time/);
+  // Always shown: the code step draws it with nothing that could hide it, and the sign-in's code never names it.
+  assert.match(scripts["screens/Code/Code.tsx"], /<p className="small-help entry-legal" id="code-every-time" data-i18n="entry\.code_every_time">/);
+  for (const name of ["signin.ts", "signin-page.ts", "screens/Entry/google.ts"]) {
+    assert.doesNotMatch(scripts[name], /code-every-time|code_every_time/, name);
+  }
 });
 
 test("family and student greetings use the landing's handwriting and the footer contains only navigation", () => {
@@ -1023,8 +1035,13 @@ test("the name is inline on the code screen and never stored on the device (D42)
   const code = html.slice(html.indexOf('data-screen="p03"'), html.indexOf('data-screen="p04"'));
   assert.match(code, /id="email-name-field" hidden/);
   assert.match(code, /id="email-name" type="text" autocomplete="name" maxlength="120"/);
-  // Source check kept: the guardian's name is not kept on the device once the code step is left (privacy).
-  assert.ok(bodyOf(scripts["signin.js"], "forgetAddress").includes('$("email-name").value = ""'));
+  // The guardian's name is not kept on the device once the code step is left (privacy): the name field holds
+  // what the sign-in holds (Code.tsx), and forgetting the address forgets the name.
+  const signIn = createSignIn({ call: async () => ({}), say() {}, go() {}, setAccount() {}, focus() {}, language: () => "es", entryText: (key) => key, clean: (text) => text, returning() {}, later() {} });
+  signIn.typeName("Nombre de ejemplo");
+  signIn.forgetAddress();
+  assert.equal(signIn.state.get().name, "");
+  assert.match(scripts["screens/Code/Code.tsx"], /id="email-name"[\s\S]*?value=\{state\.name\}/);
 });
 
 test("the interview is offered on the home after the first session, and its save keeps the consents as they were", () => {

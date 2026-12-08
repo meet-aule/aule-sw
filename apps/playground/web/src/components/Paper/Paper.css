@@ -1,0 +1,672 @@
+/* ---- Paper: the parent's screens (Figma §3.2 Móvil, §3.3 Escritorio) ----- */
+
+/* Móvil 390×844: one column, padding 24; the body grows, so the button sits on the bottom edge. */
+.frame {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: calc(100vh - var(--notice-room));
+  min-height: calc(100dvh - var(--notice-room));
+  margin: 0;
+  padding: 24px;
+}
+
+@media (max-width: 359px) {
+  .frame {
+    padding: 16px;
+  }
+}
+
+/* Figma: Encabezado/Base 160:1348 (Atrás=Sí 160:1349, Atrás=No 160:1352) */
+.screen-head {
+  display: grid;
+  gap: 14px;
+}
+
+.head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 25px;
+}
+
+/* Aule's logo: the cuy reading its notebook, which stands for the «A», then «ule»
+   (aule-logo.svg, 1502 by 745; D49). The type is what its name is written in if it
+   cannot be drawn. */
+.wordmark {
+  font: 600 18px/1.35 var(--serif);
+  color: var(--ink);
+}
+
+.wordmark img {
+  display: block;
+  width: auto;
+  height: 40px;
+}
+
+/* 40 px tall, so the cuy's face and its notebook read: past the header's 25 px row
+   above and below it, within the height of «← Atrás», so the row is no taller than
+   it was with the name in type and the logo ends 7 px above the progress line. */
+.head-row .wordmark {
+  margin-block: -8px -7px;
+}
+
+/* Figma: Barra de progreso/Base 160:1415 (Sin avance 160:1416; 1–12 de 12 160:1417…160:1439).
+   Two named parts of equal width (steps.js SEGMENTS); the current name in ink. */
+.progress {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress .segment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.progress .segment:nth-child(1),
+.progress .segment:nth-child(2) {
+  flex: 4 1 0;
+}
+
+.progress .track {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.progress .fill {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+.progress .segment-name {
+  min-height: 30px;
+  font: 500 12px/15px var(--sans);
+  color: var(--muted);
+}
+
+.progress .segment[aria-current] .segment-name {
+  color: var(--ink);
+}
+
+/* Sin avance: a plain 2 px line outside the onboarding. */
+.progress.plain {
+  height: 2px;
+  background: var(--line);
+}
+
+.screen-body {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 28px;
+  padding-top: 40px;
+}
+
+/* Figma: Pregunta/Base 161:2101: the step, the title and the help under it. */
+.question {
+  display: grid;
+  gap: 10px;
+}
+
+.question-step {
+  font: 500 14px/1.3 var(--sans);
+  color: var(--copper);
+}
+
+.question-title {
+  margin: 0;
+  font: 500 28px/34px var(--serif);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.question-help {
+  font: 400 15px/22px var(--sans);
+  color: var(--muted);
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+
+/* A list of options followed by a field (P07). */
+.controls.spaced {
+  gap: 24px;
+}
+
+.controls > .link {
+  align-self: flex-start;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+/* Long lists use 52 px options, 8 apart (P07, the grades). */
+.options.wrap,
+.options.two {
+  gap: 8px;
+}
+
+.options.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.options.wrap .option,
+.options.two .option {
+  min-height: 52px;
+}
+
+.options.two .option {
+  padding: 8px 12px;
+}
+
+/* S12's two links: their 44 px targets touch, with no gap between them. */
+.links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.screen-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-height: 16px;
+  padding-top: 12px;
+}
+
+.small-help,
+.wait {
+  font: 400 14px/20px var(--sans);
+  color: var(--muted);
+}
+
+.wait {
+  font-size: 13px;
+}
+
+/* L04: where the code went. An address has no spaces: a long one breaks where the line ends. */
+.sent-to {
+  font: 500 15px/22px var(--sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* Escritorio 1280×800: the same screen in a 560 px column, centred both ways;
+   the button follows the content. */
+@media (min-width: 768px) {
+  .screen[data-surface="paper"]:not([hidden]) {
+    display: grid;
+    place-items: center;
+    min-height: calc(100vh - var(--notice-room));
+    min-height: calc(100dvh - var(--notice-room));
+    padding: 24px;
+  }
+
+  .frame {
+    width: 560px;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .screen-body {
+    flex: none;
+    padding: 40px 0 48px;
+  }
+
+  .screen-foot {
+    padding: 0 0 40px;
+    min-height: 56px;
+  }
+
+  .options.wrap {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---- Paper components ---------------------------------------------------- */
+
+/* Figma: Enlace/Base 161:2096: «← Atrás», «Reenviar», «Qué guardamos», «En otro momento»…
+   13 px above and below the line make a 44 px target for a finger. */
+.link {
+  display: inline-block;
+  padding: 13px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 500 15px/1.25 var(--sans);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* The small link of L04. */
+.link-small {
+  padding-block: 14px;
+  font-size: 13px;
+}
+
+/* Web-only: the language picker (language.js), in the entry's corner and among the home's account
+   links. Closed, Enlace/Base saying the language that shows; open, each language by its own name,
+   in a small card under it. Every row is a 44 px target. */
+.language {
+  position: relative;
+}
+
+.language summary {
+  white-space: nowrap;
+}
+
+.language summary::after {
+  content: "";
+  display: inline-block;
+  margin-left: 6px;
+  border: 4px solid transparent;
+  border-top-color: currentColor;
+  border-bottom-width: 0;
+  vertical-align: middle;
+}
+
+.language ul {
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  left: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 100%;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.language button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: 500 15px/1.25 var(--sans);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.language button:hover,
+.language button[aria-current="true"] {
+  background: var(--picked);
+}
+
+/* In a header it keeps its 44 px target without making the row taller, as «← Atrás» does, and its
+   card opens from the corner inwards. */
+.head-row .language summary {
+  margin-block: -10px;
+}
+
+.head-row .language ul {
+  right: 0;
+  left: auto;
+}
+
+/* A web addition: Enlace/Base in the error colour («Quitar a este alumno»). */
+.link.danger {
+  color: var(--danger);
+}
+
+.back {
+  white-space: nowrap;
+}
+
+/* «← Atrás» keeps its 44 px target without making the header's 25 px row taller. */
+.head-row .back {
+  margin-block: -10px;
+}
+
+/* Figma: Opción/Grande 160:1374 (Normal 160:1375, Seleccionada 160:1379, Foco 160:1384, Error 160:1388) */
+.option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: 400 16px/20px var(--sans);
+  text-align: left;
+}
+
+.option:hover {
+  background: var(--surface);
+}
+
+.option[aria-pressed="true"],
+.pick input:checked + .option {
+  background: var(--picked);
+}
+
+.option[aria-pressed="true"]::after,
+.pick input:checked + .option::after {
+  content: "✓";
+  margin-left: auto;
+  font: 600 16px/1 var(--sans);
+}
+
+.option:focus-visible,
+.pick input:focus-visible + .option {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  background: var(--surface);
+}
+
+/* A choice of several (P07, the editor's chips): the box is the browser's, out of sight. */
+.pick {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+/* Over the whole face, so focus scrolls all of it into view. */
+.pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Figma: Botón/Principal 160:1392 (Normal 160:1393, Deshabilitado 160:1395) */
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--surface);
+  font: 600 16px/1.2 var(--sans);
+  text-align: center;
+  text-decoration: none;
+}
+
+.primary:disabled {
+  background: var(--line);
+  color: var(--muted);
+}
+
+.primary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A web addition: Botón/Principal in the error colour («Borrar mi cuenta»). */
+.primary.danger {
+  background: var(--danger);
+}
+
+/* Figma: Acción/Pequeña 161:2104: «Configurar», «Olvidar», «Entendido». */
+.small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  /* The Figma's 40, made 44 for a finger. */
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: 500 14px/1.2 var(--sans);
+}
+
+.small:hover {
+  background: var(--surface);
+}
+
+/* Figma: Casilla/Base 160:1397 (Sin marcar 160:1398, Marcada 160:1401) */
+.check {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  /* A one-line choice is still a 44 px target. */
+  min-height: 44px;
+  color: var(--ink);
+  font: 400 15px/22px var(--sans);
+  cursor: pointer;
+}
+
+.check.boxed {
+  padding: 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+}
+
+/* The real box lies over the whole row, out of sight: focus scrolls the row
+   clear of the cookie notice, not only its first line. */
+.check input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.check .box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+}
+
+.check input:checked + .box {
+  background: var(--ink);
+}
+
+.check input:checked + .box::after {
+  content: "✓";
+  color: var(--surface);
+  font: 600 14px/1 var(--sans);
+}
+
+/* The real box is out of sight, so its face carries the ring. */
+.check input:focus-visible + .box {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Figma: Campo/Línea 160:1355 (Vacío 160:1356, Lleno 160:1362, Error 160:1368) */
+.field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field > label,
+.group > legend {
+  color: var(--muted);
+  font: 500 14px/1.3 var(--sans);
+}
+
+.field input,
+.field textarea,
+.field select,
+.add-row input {
+  width: 100%;
+  min-width: 0;
+  /* A 44 px target for a finger, the rule included. */
+  min-height: 44px;
+  padding: 0 0 10px;
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 400 22px/1.2 var(--sans);
+}
+
+/* A line with room for a few lines of writing, as P06 draws it. */
+.field textarea {
+  min-height: 96px;
+  resize: none;
+}
+
+.field select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 28px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23141414' stroke-width='1.6'/%3E%3C/svg%3E") right 4px top 40% / 12px 8px no-repeat;
+}
+
+.field input::placeholder,
+.field textarea::placeholder,
+.add-row input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* A line field keeps its rule and shows focus as a copper line under it. The
+   transparent outline is drawn by forced colours, which drop the shadow. */
+.field input:focus-visible,
+.field textarea:focus-visible,
+.field select:focus-visible,
+.add-row input:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: 0 3px 0 0 var(--focus);
+}
+
+.field [aria-invalid="true"] {
+  border-bottom-color: var(--danger);
+}
+
+.field-error {
+  color: var(--danger);
+  font: 400 14px/1.3 var(--sans);
+}
+
+/* The line under a field a family types in (typed.js): what will be kept of it,
+   and, under a name that does not fit, what a name may have. A kept text is
+   the family's own and may be long: it breaks where the line ends. */
+.typed-note {
+  overflow-wrap: anywhere;
+}
+
+.typed-note[data-tone="error"] {
+  color: var(--danger);
+}
+
+.optional {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Figma: Dígito/Base 160:1405 (Vacío 160:1406, Foco 160:1408, Lleno 160:1410).
+   One real field lies over the six boxes, which mirror it. */
+.digits {
+  position: relative;
+}
+
+.digit-boxes {
+  display: flex;
+  gap: 8px;
+}
+
+.digit-boxes span {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  height: 60px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  font: 600 24px/1 var(--sans);
+}
+
+.digit-boxes span.focus {
+  border: 2.5px solid var(--copper);
+}
+
+.digits-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  letter-spacing: 1em;
+  opacity: 0;
+  cursor: text;
+}
+
+.digits-input:disabled + .digit-boxes {
+  opacity: 0.55;
+}
+
+/* Figma: Panel/Qué guardamos 1184:160. S13's «Qué guardamos»: the two choices and what is never kept. Open from the
+   start, and tight enough that «Autorizo» stays on a 390×844 phone's screen. */
+.keep-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* Its 44 px target reaches into the space around it, as «← Atrás»'s does. */
+.keep-panel .link {
+  justify-self: start;
+  margin-block: -8px;
+}
+
