@@ -846,6 +846,17 @@ p[tabindex="-1"]:focus {
   font: 400 14px/1.3 var(--sans);
 }
 
+/* The line under a field a family types in (typed.js): what will be kept of it,
+   and, under a name that does not fit, what a name may have. A kept text is
+   the family's own and may be long: it breaks where the line ends. */
+.typed-note {
+  overflow-wrap: anywhere;
+}
+
+.typed-note[data-tone="error"] {
+  color: var(--danger);
+}
+
 .optional {
   color: var(--muted);
   font-weight: 400;

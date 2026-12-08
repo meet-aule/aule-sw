@@ -22,15 +22,23 @@ use crate::error::{ApiError, ApiResult};
 use crate::learning::methods::Methods;
 use crate::state::AppState;
 use crate::supervisor::ChildContext;
+use crate::typed::Spoken;
 
 pub const PURPOSES: [&str; 3] = ["voice", "transcripts", "memory"];
 
+/// What a family typed, cleaned (`typed::clean`), and of 1 to `max_chars`
+/// characters once it is.
 fn text(value: &str, field: &str, max_chars: usize) -> ApiResult<String> {
-    let value = value.trim();
+    let value = crate::typed::clean(value);
     if value.is_empty() || value.chars().count() > max_chars {
         return Err(ApiError::bad_request(format!("{field} must have 1 to {max_chars} characters")));
     }
-    Ok(value.to_string())
+    Ok(value)
+}
+
+/// A name the tutor says aloud, cleaned and checked (`typed::name`).
+fn spoken(value: &str, spoken: Spoken) -> ApiResult<String> {
+    crate::typed::name(value, spoken).map_err(|unfit| ApiError::NameInvalid(spoken, unfit))
 }
 
 #[derive(Deserialize)]
@@ -173,24 +181,6 @@ pub fn tutor(child: Option<&Child>) -> Value {
         }),
         None => json!({ "name": TUTOR_NAME, "persona": TUTOR_PERSONAS[0], "note": null }),
     }
-}
-
-/// A name a child can say: letters, spaces and hyphens, nothing that could
-/// be read as an instruction.
-fn tutor_name(value: &str) -> ApiResult<String> {
-    let name = text(value, "tutor_name", 20)?;
-    if !name.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-') {
-        return Err(ApiError::bad_request("tutor_name may only have letters, spaces and hyphens"));
-    }
-    Ok(name)
-}
-
-fn tutor_note(value: &str) -> ApiResult<String> {
-    let note = text(value, "tutor_persona_note", 200)?;
-    if note.chars().any(char::is_control) {
-        return Err(ApiError::bad_request("tutor_persona_note must be one line"));
-    }
-    Ok(note)
 }
 
 /// A child's age, from the year they were born: this year's birthday counts
@@ -369,8 +359,13 @@ struct CheckedChild {
 
 impl ChildInput {
     fn checked(self, now: OffsetDateTime, methods: &Methods) -> ApiResult<CheckedChild> {
+        // Nothing left once cleaned is no value.
         let optional = |value: Option<String>, field: &str, max: usize| {
-            value.filter(|value| !value.trim().is_empty()).map(|value| text(&value, field, max)).transpose()
+            value
+                .map(|value| crate::typed::clean(&value))
+                .filter(|value| !value.is_empty())
+                .map(|value| text(&value, field, max))
+                .transpose()
         };
         if self.birth_year.is_some_and(|year| !school_age(year, now)) {
             return Err(ApiError::bad_request("birth_year is not a school student's"));
@@ -414,10 +409,10 @@ impl ChildInput {
                 )));
             }
         };
+        // Cleaned, a note is one line: a line break is a space.
         let tutor_persona_note = match self.tutor_persona_note {
             None => None,
-            Some(note) if note.trim().is_empty() => Some(None),
-            Some(note) => Some(Some(tutor_note(&note)?)),
+            Some(note) => Some(optional(Some(note), "tutor_persona_note", 200)?),
         };
         // A method of the list for a subject that has methods, and nothing
         // else: no text of the guardian's is kept here.
@@ -429,7 +424,7 @@ impl ChildInput {
             }
         };
         Ok(CheckedChild {
-            nickname: text(&self.nickname, "nickname", 40)?,
+            nickname: spoken(&self.nickname, Spoken::Child)?,
             birth_year: self.birth_year,
             grade,
             language,
@@ -440,7 +435,7 @@ impl ChildInput {
                 .collect::<ApiResult<_>>()?,
             subjects,
             notes: optional(self.notes, "notes", 1000)?,
-            tutor_name: self.tutor_name.as_deref().map(tutor_name).transpose()?,
+            tutor_name: self.tutor_name.as_deref().map(|name| spoken(name, Spoken::Tutor)).transpose()?,
             tutor_persona: self.tutor_persona,
             tutor_persona_note,
             relationship,

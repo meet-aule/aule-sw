@@ -40,6 +40,8 @@ The exit code is 0 only when every reading was answered.
 
 ## Measured on 2026-12-07
 
+Since 2026-12-08 the platform's model is `claude-haiku-5-5`, by the owner's choice; this reading was made with the one before it.
+
 With `jev-1.14.0` (yes from 0.7) and `claude-sonnet-5-5`, on names that were not used to choose the questions:
 
 | | This reading | The reading before it |

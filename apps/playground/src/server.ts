@@ -131,6 +131,7 @@ const OWN_SCRIPTS = new Set([
   "/mascots.js",
   "/pixels.js",
   "/faces.js",
+  "/typed.js",
 ]);
 
 const STATIC: Record<string, AssetSource> = {
@@ -284,8 +285,14 @@ const FULL_RETRY_SECONDS = 120;
  * a platform that failed.
  */
 const unknownHere = (error: unknown) => error instanceof PlatformError && error.status === 404;
-// A name the tutor would not say to a child: the family is asked for another.
-const nameRefused = (error: unknown) => error instanceof PlatformError && error.code === "name_refused";
+// A name the platform did not keep, passed on by its code for the page to say
+// why: one the tutor would not say to a child, or one with what a name does not
+// have once cleaned (public/typed.js). The family is asked for another.
+const NAME_ANSWERS = ["name_refused", "name_invalid"] as const;
+const nameAnswer = (error: unknown) => {
+  const code = error instanceof PlatformError ? error.code : null;
+  return NAME_ANSWERS.find((answer) => answer === code);
+};
 
 export function createPlayground(
   settings: Settings,
@@ -552,7 +559,8 @@ export function createPlayground(
       try {
         return json(response, 201, await createStudent(settings, token, who.familyId, profile));
       } catch (error) {
-        if (nameRefused(error)) return json(response, 422, { error: "name_refused" });
+        const refused = nameAnswer(error);
+        if (refused) return json(response, 422, { error: refused });
         throw error;
       }
     }
@@ -614,7 +622,8 @@ export function createPlayground(
       }
     } catch (error) {
       if (unknownHere(error)) return json(response, 404, { error: "not_found" });
-      if (nameRefused(error)) return json(response, 422, { error: "name_refused" });
+      const refused = nameAnswer(error);
+      if (refused) return json(response, 422, { error: refused });
       throw error;
     }
     // "/api/session" for a signed-in guardian.

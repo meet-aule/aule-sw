@@ -39,6 +39,9 @@ const METHODS = [
 ];
 // The platform's skills answer 500 while this is set.
 let failSkills = false;
+// Names the platform does not keep, and the code it answers each with (families.rs): one the
+// tutor would not say to a child, and one with what a name does not have once cleaned. Invented.
+const REFUSED_NAMES: Record<string, string> = { Nombremalo: "name_refused", "Mati 2": "name_invalid" };
 const liam = () => ({
   id: LIAM,
   family_id: "fam-1",
@@ -88,6 +91,10 @@ const platform = createServer(async (request, response) => {
     return answer(404, { error: { code: "not_found", message: "child not found" } });
   }
   if (path === `/v1/children/${LIAM}/skills` && failSkills) return answer(500, { error: { message: "broken" } });
+  const refusedName = typeof body?.nickname === "string" ? REFUSED_NAMES[body.nickname] : undefined;
+  if (refusedName && (path === "/v1/families/fam-1/children" || (path === `/v1/children/${LIAM}` && method === "PUT"))) {
+    return answer(422, { error: { code: refusedName, message: "the platform's own words" } });
+  }
   if (path === `/v1/children/${LIAM}` && method === "GET") {
     return answer(200, { child: liam(), consent: { voice: true, memory: true, transcripts: false }, relationship: "GRMTH" });
   }
@@ -423,6 +430,17 @@ test("saving keeps what the page does not show and records only the consent that
     [{ purpose: "memory", granted: false, policy_version: "playground-2026-11-v8" }],
   );
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
+});
+
+test("a name the platform does not keep is passed on by its code, for the page to say why, never in its words", async () => {
+  for (const [name, code] of Object.entries(REFUSED_NAMES)) {
+    const made = await post("student", { ...PROFILE, name, consent: true });
+    assert.equal(made.status, 422, name);
+    assert.deepEqual(await made.json(), { error: code });
+    const saved = await post("student/save", { student_id: LIAM, ...PROFILE, name });
+    assert.equal(saved.status, 422, name);
+    assert.deepEqual(await saved.json(), { error: code });
+  }
 });
 
 test("subjects are not sent to a platform that does not keep them", async () => {

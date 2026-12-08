@@ -148,8 +148,9 @@
               <!-- Only a valid code for a new account reveals this field. The platform rechecks the code when it is sent (D42). -->
               <div class="field" id="email-name-field" hidden>
                 <label id="email-name-label" for="email-name" data-i18n="entry.name">Tu nombre</label>
-                <input id="email-name" type="text" autocomplete="name" maxlength="120" placeholder="Ej.: Ana" data-i18n-attr="placeholder:entry.name_placeholder" aria-describedby="code-help email-name-error" />
+                <input id="email-name" type="text" autocomplete="name" maxlength="120" placeholder="Ej.: Ana" data-i18n-attr="placeholder:entry.name_placeholder" aria-describedby="code-help email-name-error email-name-typed" />
                 <p class="field-error" id="email-name-error" role="alert" data-i18n="entry.name_error" hidden>Escribe tu nombre para crear tu cuenta.</p>
+                <p class="small-help typed-note" id="email-name-typed" hidden></p>
               </div>
               <p class="wait" id="code-wait" role="status" data-i18n="entry.code_wait" hidden>Revisando tu código. Suele tardar unos segundos; si no avanza, pide uno nuevo.</p>
               <div class="entry-says" data-message></div>
@@ -280,8 +281,9 @@
             <div class="controls">
               <div class="field">
                 <label class="sr-only" for="expect" data-i18n="interview.expect_label">Tu respuesta</label>
-                <textarea id="expect" rows="3" maxlength="200" placeholder="Escribe aquí tu respuesta" aria-describedby="expect-help" data-i18n-attr="placeholder:interview.expect_placeholder"></textarea>
+                <textarea id="expect" rows="3" maxlength="200" placeholder="Escribe aquí tu respuesta" aria-describedby="expect-help expect-typed" data-i18n-attr="placeholder:interview.expect_placeholder"></textarea>
                 <p class="small-help" id="expect-help" data-i18n="interview.expect_help">Hasta 200 caracteres.</p>
+                <p class="small-help typed-note" id="expect-typed" hidden></p>
               </div>
             </div>
           </div>
@@ -314,8 +316,9 @@
               </fieldset>
               <div class="field">
                 <label for="likes-more" data-i18n="interview.likes_more">¿Algo más que le guste?</label>
-                <input id="likes-more" type="text" maxlength="200" placeholder="Ej.: dinosaurios, cocinar, ajedrez" aria-describedby="likes-help" data-i18n-attr="placeholder:interview.likes_more_placeholder" />
+                <input id="likes-more" type="text" maxlength="200" placeholder="Ej.: dinosaurios, cocinar, ajedrez" aria-describedby="likes-help likes-more-typed" data-i18n-attr="placeholder:interview.likes_more_placeholder" />
                 <p class="small-help" id="likes-help" data-i18n="interview.likes_more_help">Opcional. Escríbelo como lo dirías tú.</p>
+                <p class="small-help typed-note" id="likes-more-typed" hidden></p>
               </div>
             </div>
           </div>
@@ -343,8 +346,10 @@
             <div class="controls">
               <div class="field">
                 <label class="sr-only" for="child-name" data-i18n="child.name_label">Su nombre o apodo</label>
-                <input id="child-name" type="text" maxlength="40" placeholder="Ej.: Mati" aria-describedby="child-name-error" data-i18n-attr="placeholder:child.name_placeholder" />
+                <input id="child-name" type="text" maxlength="40" placeholder="Ej.: Mati" aria-describedby="child-name-error child-name-typed" data-i18n-attr="placeholder:child.name_placeholder" />
                 <p class="field-error" id="child-name-error" role="alert" hidden data-i18n="child.name_error">Escribe cómo quieres que lo llamemos.</p>
+                <!-- web-only state of p10-name: what a name may have, or what will be kept of it, as it is typed (typed.js). -->
+                <p class="small-help typed-note" id="child-name-typed" hidden></p>
               </div>
               <!-- Optional, after S13 like everything about the child: the interview's grades and «Prefiero decirlo
                    después», with none chosen at first. Saved as the interview saves it, which then shows it chosen. -->
@@ -578,7 +583,8 @@
             <div class="controls editor-fields">
               <div class="field">
                 <label for="student-name" data-i18n="editor.name_label">¿Cómo quieres que lo llamemos?</label>
-                <input id="student-name" type="text" maxlength="40" required autocomplete="off" />
+                <input id="student-name" type="text" maxlength="40" required autocomplete="off" aria-describedby="student-name-typed" />
+                <p class="small-help typed-note" id="student-name-typed" hidden></p>
               </div>
               <div class="field">
                 <label for="student-grade"><span data-i18n="editor.grade">Grado</span> <span class="optional" data-i18n="common.optional">opcional</span></label>
@@ -600,9 +606,10 @@
                 <legend data-i18n="editor.likes">Lo que le gusta</legend>
                 <div id="student-interests" class="chips"></div>
                 <div class="add-row">
-                  <input id="interest-new" type="text" maxlength="40" placeholder="Otra cosa que le guste" aria-label="Otro interés" data-i18n-attr="placeholder:editor.interest_placeholder aria-label:editor.interest_label" />
+                  <input id="interest-new" type="text" maxlength="40" placeholder="Otra cosa que le guste" aria-label="Otro interés" aria-describedby="interest-new-typed" data-i18n-attr="placeholder:editor.interest_placeholder aria-label:editor.interest_label" />
                   <button type="button" class="small" id="interest-add" data-i18n="editor.add">Agregar</button>
                 </div>
+                <p class="small-help typed-note" id="interest-new-typed" hidden></p>
                 <p class="small-help" data-i18n="editor.interests_help">Aule usa hasta diez para ambientar los ejemplos y los ejercicios.</p>
               </fieldset>
               <fieldset class="group">
@@ -610,7 +617,8 @@
                 <div id="student-tone" class="tones" role="radiogroup" aria-label="Tono de Aule" data-i18n-attr="aria-label:editor.tone_label"></div>
                 <div class="field">
                   <label for="student-note"><span data-i18n="editor.note">Algo que Aule deba tener en cuenta</span> <span class="optional" data-i18n="common.optional">opcional</span></label>
-                  <input id="student-note" type="text" maxlength="200" placeholder="Ej.: se frustra rápido, ve despacio" data-i18n-attr="placeholder:editor.note_placeholder" />
+                  <input id="student-note" type="text" maxlength="200" placeholder="Ej.: se frustra rápido, ve despacio" aria-describedby="student-note-typed" data-i18n-attr="placeholder:editor.note_placeholder" />
+                  <p class="small-help typed-note" id="student-note-typed" hidden></p>
                 </div>
               </fieldset>
               <div class="field">
@@ -717,7 +725,8 @@
               </div>
               <div class="field">
                 <label for="topic" id="topic-label">Tema <span class="optional">(opcional)</span></label>
-                <textarea id="topic" rows="2" maxlength="200" placeholder="¿Qué te gustaría aprender?"></textarea>
+                <textarea id="topic" rows="2" maxlength="200" placeholder="¿Qué te gustaría aprender?" aria-describedby="topic-typed"></textarea>
+                <p class="small-help typed-note" id="topic-typed" hidden></p>
               </div>
             </div>
             <p id="subject-note" hidden>Aquí Aule te ayuda con lo que traigas.</p>
