@@ -360,3 +360,103 @@ async def test_when_time_is_up_the_fixed_goodbye_still_plays():
         REPLIES["goodbye"]["es"],
     ]
     assert made.closed_for_time and voice.closed_at == 45 * 60
+
+
+# --- what a reply tells of the drawing ---------------------------------------
+
+LINE = {"kind": "number_line", "from": 0, "to": 10, "step": 1}
+AT_THREE = {"kind": "clock", "hour": 3}
+HALF_AND_QUARTERS = {
+    "kind": "fraction_bars",
+    "fractions": [{"numerator": 1, "denominator": 2}, {"numerator": 2, "denominator": 4}],
+}
+# Invented: the tutor tells of two bars while the board shows a number line.
+TWO_BARS = "Aquí tienes dos barras, una de ocho cuadritos y otra de tres. ¿Cuál es más larga?"
+NEW_TIME = "¿Y si fueran las cuatro y media, dónde estaría la aguja larga?"
+
+
+# Regression: #NNN, a test session heard of two bars to compare while the board
+# showed a number line, and of a new time on a clock still drawn at the old one.
+@pytest.mark.parametrize(
+    ("said", "drawn", "unbacked"),
+    [
+        (TWO_BARS, LINE, True),
+        ("En la recta, el ocho está aquí. ¿Dónde está el once?", LINE, False),
+        (NEW_TIME, AT_THREE, True),
+        ("¡Bien! Son las tres en punto. ¿Qué hora será en una hora?", AT_THREE, False),
+        # The student's answer said back is no claim about the drawing.
+        ("No son las cuatro: fíjate en la aguja corta.", AT_THREE, False),
+        ("La barra de arriba tiene tres cuartos pintados. ¿Lo ves?", HALF_AND_QUARTERS, True),
+        (
+            "La barra de arriba tiene una mitad pintada y la de abajo dos cuartos. ¿Son iguales?",
+            HALF_AND_QUARTERS,
+            False,
+        ),
+        (
+            "Las barras muestran un tercio. ¿Cuántas partes hay?",
+            {"kind": "bars", "rows": [[1, 2]]},
+            True,
+        ),
+        ("Aquí tienes un reloj. ¿Qué hora marca?", None, True),
+        ("Practiquemos la tabla del siete. ¿Cuánto es siete por seis?", AT_THREE, False),
+        ("Here are two bars, one of eight squares and one of three. Which is longer?", LINE, True),
+        ("What if it were half past four? Where would the minute hand go?", AT_THREE, True),
+        ("Yes, it's three o'clock. What time will it be in an hour?", AT_THREE, False),
+        # The time before, compared with, and the student's reading confirmed
+        # before a new clock: no claim about the clock drawn now.
+        (
+            "What do you notice that is different from half past four?",
+            {"kind": "clock", "hour": 6},
+            False,
+        ),
+        (
+            "¡Sí, son las tres! Ahora mira este otro reloj: ¿qué hora marca?",
+            {"kind": "clock", "hour": 7},
+            False,
+        ),
+    ],
+)
+def test_what_a_reply_tells_of_the_drawing_is_what_it_shows_with_its_values(said, drawn, unbacked):
+    showing = drawn["kind"] if drawn else None
+    state = State(showing=showing, drawn=drawn, screen=True)
+
+    found = backing.unbacked(said, state)
+
+    assert [claim.name for claim, _ in found if claim.name == "drawing"] == (
+        ["drawing"] if unbacked else []
+    )
+    # Without a screen there is no drawing to hold the words to.
+    assert backing.unbacked(said, State(showing=showing, drawn=drawn)) == []
+
+
+def test_a_reply_about_a_new_time_draws_the_clock_at_it_first():
+    state = State(showing="clock", drawn=AT_THREE, screen=True, tools=frozenset({"show"}))
+
+    again = resolve(NEW_TIME, state, asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("drawing", "show")
+    assert "a clock at 4:30, while it shows 3:00" in again.note
+    assert "show(kind=clock)" in again.note
+    # A reply that told of what is not drawn, once asked again or with no
+    # drawing possible, is said without those sentences.
+    assert resolve(f"Muy bien. {NEW_TIME}", state, asked_again=True) == "Muy bien."
+
+
+async def test_bars_told_of_over_a_number_line_are_drawn_before_they_are_said():
+    screen = AsyncMock(return_value=None)
+    gates = ScriptedGates(ALLOW, ALLOW, ALLOW, ALLOW)
+    tutor = Tutor(language="es", gates=gates, show=screen)
+    asked = "¿Cómo comparo ocho y tres?"
+    assert await hear(tutor, Session(), asked)
+    assert await tool(tutor, "show")(LINE) == SHOWN
+    bars = {"kind": "bar_chart", "bars": [{"label": "A", "value": 8}, {"label": "B", "value": 3}]}
+    model = Model(TWO_BARS, bars)
+
+    first = await step(tutor, model, conversation(("user", asked)))
+
+    # Asked again with show chosen and the note on what to draw; nothing said.
+    assert calls(first) == ["show"] and TWO_BARS not in words(first)
+    (_, auto), (again, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+    assert "not what their screen shows" in again.notes
+    assert again.notes.endswith(response_language("es"))

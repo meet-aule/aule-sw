@@ -627,6 +627,31 @@ def brief_fraction(said: str, language: str) -> Fraction | None:
     return Fraction(top, bottom) if top is not None and bottom else None
 
 
+def fractions_named(text: str) -> set[Fraction]:
+    """The values of the fractions a text names, in digits ("3/4") or in words
+    in Spanish or English ("tres cuartos", "un medio", "la mitad", "two
+    thirds", "a half"). A part's name alone ("el cuarto", "y media") is none."""
+    plain = _plain(text)
+    found = {
+        Fraction(int(top), int(bottom))
+        for top, bottom in re.findall(r"\b(\d{1,3}) */ *(\d{1,3})\b", plain)
+        if int(bottom)
+    }
+    words = _WORD.findall(plain)
+    for at, word in enumerate(words[1:], start=1):
+        before = words[at - 1]
+        for language in ("es", "en"):
+            bottom = _part(word, language)
+            top = _UNITS[language].get(before) or _TEENS[language].get(before)
+            if bottom and (
+                (before in ("a", "an") and language == "en") or (word, before) == ("mitad", "la")
+            ):
+                top = 1
+            if bottom and bottom != 100 and top:
+                found.add(Fraction(top, bottom))
+    return found
+
+
 def mentions_quantity(text: str, language: str) -> bool:
     if re.search(r"\d", text):
         return True
