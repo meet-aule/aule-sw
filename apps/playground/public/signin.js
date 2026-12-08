@@ -6,6 +6,7 @@ import { $, call, say } from "./students.js";
 import { codeDigits, maskEmail } from "./steps.js";
 import { current, getAccount, go, landing, need, onHide, onShow, setAccount } from "./screens.js";
 import { language, onLanguage, t } from "./i18n.js";
+import { clean, watchField } from "./typed.js";
 
 const GOOGLE_SCRIPT = "https://accounts.google.com/gsi/client";
 // Sign-ins that leave the page for the provider's and come back with a code.
@@ -180,6 +181,7 @@ function forgetAddress() {
   emailAddress = "";
   $("email-address").value = "";
   $("email-name").value = "";
+  Object.assign($("email-name-typed"), { hidden: true, textContent: "" });
   $("email-name-field").hidden = true;
 }
 
@@ -404,6 +406,9 @@ $("email-name").addEventListener("input", () => {
   if ($("email-name").getAttribute("aria-invalid") === "true") nameError(false);
 });
 
+// Under the guardian's name, as it is typed, what will be kept of it (typed.js).
+watchField($("email-name"), $("email-name-typed"), (says, values) => t(`typed.${says}`, values));
+
 /** «Enviarme un código»: an address that is missing or is not one is said under the field and nothing is sent; else the code goes out and S12 shows. */
 async function startEmail(event) {
   event.preventDefault();
@@ -458,6 +463,7 @@ function codeHelp() {
 function clearCode() {
   codeInput.value = "";
   $("email-name").value = "";
+  Object.assign($("email-name-typed"), { hidden: true, textContent: "" });
   $("email-name-field").hidden = true;
   nameError(false);
   $("code-help").textContent = codeHelp();
@@ -493,7 +499,7 @@ async function verify() {
     return;
   }
   const asking = !$("email-name-field").hidden;
-  const name = $("email-name").value.trim();
+  const name = clean($("email-name").value);
   if (asking && !name) return nameError(true);
   nameError(false);
   verifying = true;

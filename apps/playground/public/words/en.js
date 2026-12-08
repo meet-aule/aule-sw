@@ -266,6 +266,14 @@ export default {
     done: "Done. Aule now knows {name}.",
   },
 
+  typed: {
+    characters: "Use only letters, with one space, hyphen or apostrophe between words: no digits or symbols.",
+    length: "Write a name of {min} to {max} characters.",
+    kept: "Will be saved as: {text}",
+    pasted: "What you pasted had invisible characters: they won't be saved.",
+    name_invalid: "Use only letters, with one space, hyphen or apostrophe between words, {min} to {max} characters: no digits or symbols.",
+  },
+
   interview: {
     title: "Let's get to know your child",
     intro: "To make the sessions truly personal, we would like to know your child a little better.",
@@ -657,6 +665,8 @@ export default {
     choices_label: "Tap your answer",
     choices_several: "You can tap more than one, then “Done”.",
     choices_done: "Done",
+    typed_kept: "Aule will read it as: {text}",
+    typed_pasted: "What you pasted had invisible characters: Aule won't read them.",
   },
 
   ending: {

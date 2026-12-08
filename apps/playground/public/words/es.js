@@ -287,6 +287,18 @@ export default {
     done: "Listo. Aule ya conoce a {name}.",
   },
 
+  // What a family types, cleaned and checked as the platform does (typed.js), said
+  // under the field as it is typed: a name that does not fit, what will be kept,
+  // and a paste that brought characters that show nothing. `name_invalid` is the
+  // platform's answer to a name that does not fit, said the same way.
+  typed: {
+    characters: "Usa solo letras, con un espacio, guion o apóstrofo entre palabras: sin números ni símbolos.",
+    length: "Escribe un nombre de {min} a {max} caracteres.",
+    kept: "Se guardará como: {text}",
+    pasted: "Lo que pegaste traía caracteres invisibles: no se guardarán.",
+    name_invalid: "Usa solo letras, con un espacio, guion o apóstrofo entre palabras, de {min} a {max} caracteres: sin números ni símbolos.",
+  },
+
   // The interview, from the home: P05, the grade, P06 and P07.
   interview: {
     title: "Conozcamos a tu hijo",
@@ -732,6 +744,10 @@ export default {
     choices_label: "Toca tu respuesta",
     choices_several: "Puedes tocar varias y luego «Listo».",
     choices_done: "Listo",
+    // Under SE00's topic, as it is typed (typed.js): what Aule will read, and a paste
+    // that brought characters that show nothing.
+    typed_kept: "Aule lo leerá así: {text}",
+    typed_pasted: "Lo que pegaste traía caracteres invisibles: Aule no los leerá.",
   },
 
   // Each ending under the end screen's «La sesión terminó.», by the platform's

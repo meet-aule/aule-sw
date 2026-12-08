@@ -459,12 +459,12 @@ async fn enter(
     let (guardian_id, family_id, new_account) = match existing {
         Some((guardian_id, family_id)) => (guardian_id, family_id, false),
         None => {
-            // One line: a control character could make the name read as something
-            // else where it is shown, such as a dialog of the team's console.
-            let name = name.map(str::trim).filter(|name| {
-                !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(char::is_control)
-            });
-            let Some(name) = name else {
+            // Cleaned, it is one line (`typed::clean`): a control character could
+            // make the name read as something else where it is shown, such as a
+            // dialog of the team's console.
+            let name =
+                name.map(crate::typed::clean).filter(|name| !name.is_empty() && name.chars().count() <= 120);
+            let Some(name) = name.as_deref() else {
                 return Err(ApiError::bad_request("name is needed to create the account"));
             };
             let language = language.filter(|language| ["es", "en"].contains(language)).unwrap_or("es");
