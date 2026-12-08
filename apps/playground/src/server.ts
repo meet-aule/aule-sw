@@ -135,6 +135,8 @@ const STATIC: Record<string, AssetSource> = {
   // The handwriting of the sign-in's eyebrow, as on the brand site: Caveat Semi Bold's Latin subset, with its licence.
   "/fonts/caveat-semibold-latin.woff2": { file: new URL("fonts/caveat-semibold-latin.woff2", publicDir), type: "font/woff2" },
   "/fonts/OFL-caveat.txt": { file: new URL("fonts/OFL-caveat.txt", publicDir), type: "text/plain; charset=utf-8" },
+  "/session-client.js": { file: new URL("session-client.js", publicDir), type: "text/javascript; charset=utf-8" },
+  "/session-client-licenses.txt": { file: new URL("session-client-licenses.txt", publicDir), type: "text/plain; charset=utf-8" },
   "/livekit-client.js": { file: livekitClient, type: "text/javascript; charset=utf-8" },
   "/wobnimo.js": { file: mascot, type: "text/javascript; charset=utf-8" },
 };

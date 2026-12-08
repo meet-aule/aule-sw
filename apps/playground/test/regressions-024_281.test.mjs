@@ -178,8 +178,8 @@ test("signing in is fetched at once and runs before the call library, which wait
   assert.match(await pageScript("roots.tsx"), /^\s*p01: Entry,$/m);
   const scripts = tags("script");
   const at = (src) => scripts.findIndex((tag) => tag.includes(`src="${src}"`));
-  assert.ok(at("main.js") !== -1 && at("main.js") < at("livekit-client.js"));
-  assert.match(scripts[at("livekit-client.js")], /\sdefer\b/, "the call library does not hold the page up");
+  assert.ok(at("main.js") !== -1 && at("main.js") < at("session-client.js"));
+  assert.match(scripts[at("session-client.js")], /\sdefer\b/, "the call library does not hold the page up");
 });
 
 // Regression: #160, ink mode shows what the device would: the drawing, else the exercise in hand
