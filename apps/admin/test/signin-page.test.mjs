@@ -1,4 +1,4 @@
-// The sign-in page (public/signin.html, signin.js) run in a fake document,
+// The sign-in page (web/src/screens/SignIn) as it is built, in a document,
 // for «Entrar con passkey»: shown only where the browser can, the console's
 // options through the browser's own picker, and what each outcome says.
 // test/signin.test.ts is the console's side of the same sign-in.
@@ -27,15 +27,15 @@ const answering =
 const asked = (page) => page.asked.map(({ method, path, body }) => `${method} ${path} ${body}`);
 
 test("a browser without the JSON methods is offered the code alone", async () => {
-  const page = await open("signin.html", "signin.js", { credentials: null, answer: answering() });
+  const page = await open("/signin", { credentials: null, answer: answering() });
   assert.equal(page.$("passkey-box").hidden, true);
   assert.equal(page.$("email-form").hidden, false);
-  assert.equal(page.$("lead").textContent, "", "the page's own lead, about the code, stays");
+  assert.equal(page.$("lead").textContent, "Entra con tu correo del equipo de Aule. Te enviamos un código.", "the page's own lead, about the code, stays");
   assert.deepEqual(page.asked, [], "nothing is asked before a click");
 });
 
 test("«Entrar con passkey» asks for the options, opens the browser's picker, sends its answer, and goes to the panel", async () => {
-  const page = await open("signin.html", "signin.js", { credentials: browser(), answer: answering() });
+  const page = await open("/signin", { credentials: browser(), answer: answering() });
   assert.equal(page.$("passkey-box").hidden, false);
   // Where a passkey can be used, the lead says both ways in.
   assert.equal(page.$("lead").textContent, "Entra con tu passkey o con un código que te enviamos a tu correo del equipo.");
@@ -54,7 +54,7 @@ test("«Entrar con passkey» asks for the options, opens the browser's picker, s
 test("the code from the mail is sent as the console keeps it, however it was typed, and what is not a team's code is not sent", async () => {
   const answer = (path) =>
     path === "/api/signin/start" ? { status: 202, body: { sent: true } } : path === "/api/signin/verify" ? { status: 200, body: { signed_in: true } } : { status: 404, body: { error: "not_found" } };
-  const page = await open("signin.html", "signin.js", { credentials: null, answer });
+  const page = await open("/signin", { credentials: null, answer });
   page.$("email").value = " ana@example.org ";
   await page.$("email-form").fire("submit");
   assert.equal(page.$("code-form").hidden, false);
@@ -90,7 +90,7 @@ test("a cancelled picker, a browser that will not, a passkey the console refuses
     ["a failing platform", null, undefined, { status: 502, body: { error: "platform" } }, "No se pudo. Inténtalo otra vez."],
     ["something else", new TypeError("odd"), undefined, undefined, "No se pudo. Inténtalo otra vez."],
   ]) {
-    const page = await open("signin.html", "signin.js", { credentials: browser(failure), answer: answering(finish, start) });
+    const page = await open("/signin", { credentials: browser(failure), answer: answering(finish, start) });
     await page.$("passkey").fire("click");
     assert.equal(page.$("message").textContent, said, what);
     assert.equal(page.$("message").hidden, false, what);
@@ -109,7 +109,7 @@ test("a password manager's answer whose toJSON() fails is sent all the same, wri
       throw new TypeError("Illegal invocation");
     },
   };
-  const page = await open("signin.html", "signin.js", { credentials: browser(null, broken), answer: answering() });
+  const page = await open("/signin", { credentials: browser(null, broken), answer: answering() });
   await page.$("passkey").fire("click");
   const credential = {
     id: "AQIDBA",
@@ -129,7 +129,7 @@ test("a password manager's answer whose toJSON() fails is sent all the same, wri
       throw new TypeError("Illegal invocation");
     },
   };
-  const stuck = await open("signin.html", "signin.js", { credentials: browser(null, sealed), answer: answering() });
+  const stuck = await open("/signin", { credentials: browser(null, sealed), answer: answering() });
   await stuck.$("passkey").fire("click");
   assert.equal(stuck.$("message").textContent, UNREADABLE);
   assert.deepEqual(asked(stuck), ["POST /api/signin/passkey/start {}"], "nothing is sent");
