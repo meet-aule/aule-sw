@@ -259,7 +259,7 @@ test("the engine's next exercise is not on the card until Aule poses it, and the
   assert.deepEqual(page.drawn, [], "the card's words are not written on the board as well");
 });
 
-// The pilot's first session (AUL-9): «Tamizaje · Pregunta 1 de 5» in a box under the stage
+// Feedback from the pilot (AUL-9): «Tamizaje · Pregunta 1 de 5» in a box under the stage
 // repeated the question Aule had just said in the conversation.
 test("a Tamizaje question is said in the conversation only: its card keeps just the boxes to answer it", async () => {
   const page = cardPage();
