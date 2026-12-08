@@ -31,3 +31,36 @@ for (const language of ["es", "en"]) {
     await expect(page.locator("#subject")).toHaveValue("other");
   });
 }
+
+for (const edit of [false, true]) {
+  test(`a linked practice sheet ${edit ? "loses its guided activity when edited" : "carries its guided activity into the session"}`, async ({ page }) => {
+    const student = { id: "synthetic", name: "Demo", language: "es" };
+    const sheet = "add-fractions";
+    await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, subjects: ["matematica"], students: [student] } }));
+    await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
+    await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
+    await page.route("**/api/student/mascot", route => route.fulfill({ json: {} }));
+    await page.route("**/api/session", route => route.fulfill({ status: 429, json: { error: "daily_limit" } }));
+    await page.goto(`./?practice=${sheet}`);
+    await page.locator(".student-go").click();
+    const practice = page.locator("#kind-practice");
+    await expect(practice).toBeVisible();
+    await page.waitForTimeout(350);
+    await practice.press("Enter");
+    await expect(page.locator("#subject")).toHaveValue("matematica");
+    const topic = page.locator("#topic");
+    await expect(topic).not.toHaveValue("");
+    if (edit) await topic.fill("An invented question");
+    const requestedTopic = await topic.inputValue();
+    await page.waitForTimeout(350);
+    await page.locator("#details-next").press("Enter");
+    await expect(page.locator("#join")).toBeVisible();
+    await page.waitForTimeout(350);
+    const posted = page.waitForRequest(request => request.url().endsWith("/api/session") && request.method() === "POST");
+    await page.locator("#join").press("Enter");
+    const body = (await posted).postDataJSON();
+    expect(body.objective).toMatchObject({ kind: "explore", subject: "matematica", topic: requestedTopic });
+    if (edit) expect(body).not.toHaveProperty("practice");
+    else expect(body.practice).toBe(sheet);
+  });
+}
