@@ -18,6 +18,7 @@ const sections = new Map(
   [...document.querySelectorAll("section[data-screen]")].map((section) => [section.dataset.screen, section]),
 );
 const message = document.getElementById("message");
+const firstVisits = new Map();
 const shownHandlers = new Map();
 const hiddenHandlers = new Map();
 const needs = new Map();
@@ -166,8 +167,16 @@ function animate(section, direction) {
 function show(id, direction) {
   const before = showing;
   if (before && before !== id) for (const handler of hiddenHandlers.get(before) ?? []) handler(id);
+  const prepare = firstVisits.get(id);
+  if (prepare) {
+    firstVisits.delete(id);
+    prepare();
+  }
   showing = id;
-  for (const [key, section] of sections) section.hidden = key !== id;
+  for (const [key, section] of sections) {
+    const hidden = key !== id;
+    if (section.hidden !== hidden) section.hidden = hidden;
+  }
   const root = document.documentElement;
   if (!id) {
     delete root.dataset.screen;
@@ -285,6 +294,12 @@ document.addEventListener(
 /** The screen showing now, or null. */
 export function current() {
   return showing;
+}
+
+/** Prepare prerendered controls before the router names, focuses or shows their screen. */
+export function onFirstShow(id, prepare) {
+  if (showing === id) prepare();
+  else firstVisits.set(id, prepare);
 }
 
 /** Runs `handler` each time the screen shows; at once if it is showing already. Returns how to stop. */
