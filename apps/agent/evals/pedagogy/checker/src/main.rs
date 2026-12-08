@@ -19,7 +19,7 @@ fn main() {
 /// own, is not an answer and does not count as a try.
 fn read(v: &Value) -> Option<Value> {
     let expression = v["expression"].as_str()?;
-    // The evaluation's sessions are in Spanish unless a case says otherwise.
+    // The language of the session being evaluated; Spanish when it is not said.
     let language = v["language"].as_str().unwrap_or("es");
     let ex = exercise::Exercise::parse_in(expression, exercise::notation(language))?;
     let said = v["said"].as_str().unwrap_or("");

@@ -58,12 +58,22 @@ the cases document current behaviour and a change in it fails a test:
 | --- | --- |
 | `aule-core` (`correccion::corregir`), which the platform no longer calls for a number | `engine/crates/aule-core/tests/math_answers.rs` |
 | `math-check` (`judge`) | `engine/crates/math-check/tests/math_answers.rs` |
-| `platform-es` and `platform-en` (`exercise::check`: `math-check` in the notation of a session in Spanish or in English) | `apps/platform/tests/math_answers.rs` |
+| `platform-es` and `platform-en` (`exercise::check`: the tutor's exercises, judged by `math-check` in the notation of a session in Spanish or in English) | `apps/platform/tests/math_answers.rs` |
+| `platform-engine` (`engine::grade`: the session engine's exercises, read by `math-check` and held to the form the bank asks for) | `apps/platform/src/engine/tests.rs` |
 
 The platform judges a case in the language whose hearing writes numbers in its
 notation: `spanish-speech` and `comma` in Spanish, `point` in English, and a
 case with no notation in both. Spanish reads a point as either mark, so where
-`comma` says a point groups thousands the platform asks which was meant.
+`comma` says a point groups thousands the platform asks which was meant. The
+tutor states no exercise in the `improper` or `integer` form, so those cases
+are `unsupported` there.
+
+The session engine runs in Spanish: it grades a `spanish-speech` case as said
+and a case with no notation as typed, and the other notations are not its
+own. It has no verdict for a request for help or for a number with two
+readings, so `dont_know` and `ambiguous` are `unreadable` to it: it asks
+again. A form is the bank's own rule, which takes a mixed number whose part is
+not simplified and a whole number where an improper fraction is asked.
 
 `unsupported` means the checker cannot take the exercise's answer or form. When
 a test fails it prints the line to write in `known`, or `remove` when the checker

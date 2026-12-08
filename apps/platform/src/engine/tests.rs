@@ -1938,3 +1938,148 @@ fn every_option_of_the_bank_can_be_offered() {
     assert_eq!(choices(&[" ".to_string()]), None);
     assert_eq!(choices(&[]), None);
 }
+
+fn graded_as(answer: &str, forma: Forma, said: &str, typed: bool) -> Veredicto {
+    grade(&Clave { respuesta: answer, opciones: &[], forma }, said, typed).veredicto
+}
+
+// Regression: #493. The engine's own reader took «doce mil», which the
+// hearing writes 12.000, for twelve.
+#[test]
+fn a_number_is_read_as_the_hearing_writes_it_and_as_it_is_typed() {
+    let any = Forma::Cualquiera;
+    // Said: in Spanish a comma is the «coma» of a decimal, and a point marks
+    // the decimals or groups thousands.
+    assert_eq!(graded_as("12000", any, "12.000", false), Veredicto::Correcta);
+    assert_eq!(graded_as("12000", any, "Doce mil.", false), Veredicto::Correcta);
+    assert_eq!(graded_as("5/4", any, "1,250", false), Veredicto::Correcta);
+    assert_eq!(graded_as("3/8", any, "tres octavos", false), Veredicto::Correcta);
+    assert_eq!(graded_as("3/8", any, "cinco octavos", false), Veredicto::Incorrecta);
+    // Two readings and only one of them right: asked again, never marked wrong.
+    assert_eq!(graded_as("12500", any, "12.500", false), Veredicto::Ilegible);
+    // Typed: nothing is known of what its comma or its point means.
+    assert_eq!(graded_as("12000", any, "12.000", true), Veredicto::Correcta);
+    assert_eq!(graded_as("1250", any, "1,250", true), Veredicto::Ilegible);
+    assert_eq!(graded_as("3/8", any, "3/8", true), Veredicto::Correcta);
+    // What is not an answer is not a wrong one.
+    for said in ["no es tres octavos", "Me da 3 o 5.", "espera un momento"] {
+        assert_eq!(graded_as("3/8", any, said, false), Veredicto::Ilegible, "{said}");
+    }
+    // One of the options is still read by the engine.
+    let options = ["Verdadero".to_string(), "Falso".to_string()];
+    let key = Clave { respuesta: "Falso", opciones: &options, forma: any };
+    assert_eq!(grade(&key, "falso", false).veredicto, Veredicto::Correcta);
+    assert_eq!(grade(&key, "verdadero", true).veredicto, Veredicto::Incorrecta);
+}
+
+#[test]
+fn the_form_an_exercise_asks_for_is_the_banks_own_rule() {
+    let wrong_form = |forma| Veredicto::FormaIncorrecta { pedida: forma };
+    // A mixed number: its part is below one, and whether it is simplified is not asked.
+    assert_eq!(graded_as("3/2", Forma::Mixto, "1 2/4", true), Veredicto::Correcta);
+    assert_eq!(graded_as("3/2", Forma::Mixto, "uno y medio", false), Veredicto::Correcta);
+    assert_eq!(graded_as("9/4", Forma::Mixto, "1 5/4", true), wrong_form(Forma::Mixto));
+    assert_eq!(graded_as("7/4", Forma::Mixto, "7/4", true), wrong_form(Forma::Mixto));
+    assert_eq!(graded_as("1/2", Forma::Simplificada, "un medio", false), Veredicto::Correcta);
+    assert_eq!(graded_as("1/2", Forma::Simplificada, "2/4", true), wrong_form(Forma::Simplificada));
+    // A decimal is not a fraction in lowest terms.
+    assert_eq!(graded_as("1/2", Forma::Simplificada, "0,5", true), wrong_form(Forma::Simplificada));
+    assert_eq!(graded_as("17/5", Forma::Impropia, "17/5", true), Veredicto::Correcta);
+    assert_eq!(graded_as("17/5", Forma::Impropia, "3 2/5", true), wrong_form(Forma::Impropia));
+    assert_eq!(graded_as("6", Forma::Entero, "seis", false), Veredicto::Correcta);
+    assert_eq!(graded_as("6", Forma::Entero, "6,0", true), Veredicto::Correcta);
+    assert_eq!(graded_as("6", Forma::Entero, "12/2", true), wrong_form(Forma::Entero));
+    // A decimal cut short is the right amount badly written, as the shared cases say.
+    assert_eq!(graded_as("1/3", Forma::Cualquiera, "0,33", true), wrong_form(Forma::Cualquiera));
+}
+
+/// Every answer the bank holds for a number exercise is right when it is
+/// given as the bank writes it, said or typed: the bank's answers are
+/// validated against the same rule for their form.
+#[test]
+fn every_number_answer_of_the_bank_is_graded_right() {
+    let bank = bank().unwrap();
+    let mut keys: Vec<Clave> = Vec::new();
+    for level in &bank.niveles {
+        let exercises = level.tamizaje.iter().chain(&level.ejercicios).chain(&level.simulacion);
+        keys.extend(exercises.map(Clave::from));
+        keys.extend(level.etapa1.asistidos.iter().flat_map(|example| &example.pasos).map(|step| Clave {
+            respuesta: &step.respuesta,
+            opciones: &step.opciones,
+            forma: Forma::Cualquiera,
+        }));
+    }
+    keys.extend(bank.tareas.iter().flat_map(|homework| &homework.ejercicios).map(Clave::from));
+    keys.extend(
+        bank.evaluaciones
+            .iter()
+            .flat_map(|evaluation| &evaluation.preguntas)
+            .map(|q| Clave::from(&q.ejercicio)),
+    );
+    let numbers: Vec<&Clave> = keys.iter().filter(|key| key.opciones.is_empty()).collect();
+    assert!(numbers.len() >= 100, "{}", numbers.len());
+    for key in numbers {
+        for typed in [false, true] {
+            let reading = grade(key, key.respuesta, typed);
+            assert_eq!(
+                reading.veredicto,
+                Veredicto::Correcta,
+                "{} ({:?}), typed {typed}",
+                key.respuesta,
+                key.forma
+            );
+        }
+    }
+}
+
+/// The verdict of the engine's grading by its name in `contracts/math-answers`.
+fn shared_name(veredicto: &Veredicto) -> &'static str {
+    match veredicto {
+        Veredicto::Correcta => "correct",
+        Veredicto::FormaIncorrecta { .. } => "wrong_form",
+        Veredicto::Incorrecta => "incorrect",
+        Veredicto::Ilegible => "unreadable",
+    }
+}
+
+/// Grades the shared cases in `contracts/math-answers` as the engine grades a
+/// number, and compares them with what is already known of it. A new
+/// difference, or one that got fixed, fails the test and says what to write
+/// in `known`. A case with no notation is graded as typed and one the hearing
+/// wrote in Spanish as said; the other notations are not the engine's.
+#[test]
+fn the_shared_cases_give_what_is_known_of_the_engines_grading() {
+    const CHECKER: &str = "platform-engine";
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contracts/math-answers/cases.json");
+    let corpus: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut differences = Vec::new();
+    for case in corpus["cases"].as_array().unwrap() {
+        let typed = match case["notation"].as_str() {
+            None => true,
+            Some("spanish-speech") => false,
+            Some(_) => continue,
+        };
+        let forma = match case["form"].as_str().unwrap() {
+            "any" => Forma::Cualquiera,
+            "simplified" => Forma::Simplificada,
+            "mixed" => Forma::Mixto,
+            "improper" => Forma::Impropia,
+            "integer" => Forma::Entero,
+            other => panic!("unknown form {other}"),
+        };
+        let key = Clave { respuesta: case["answer"].as_str().unwrap(), opciones: &[], forma };
+        let given = shared_name(&grade(&key, case["said"].as_str().unwrap(), typed).veredicto);
+        // The engine has no verdict of its own for a request for help or for a
+        // number with two readings: neither is taken for an answer.
+        let right = match case["verdict"].as_str().unwrap() {
+            "dont_know" | "ambiguous" => "unreadable",
+            verdict => verdict,
+        };
+        let expected = case["known"][CHECKER].as_str().unwrap_or(right);
+        if given != expected {
+            let known = if given == right { "remove".to_string() } else { format!("\"{given}\"") };
+            differences.push(format!("{}: {CHECKER} = {known}", case["id"].as_str().unwrap()));
+        }
+    }
+    assert!(differences.is_empty(), "known for {CHECKER} does not match:\n{}", differences.join("\n"));
+}

@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 use aule_core::banco::{Banco, Ejercicio, Forma};
 use aule_core::conversacion::{self, Intencion};
 use aule_core::correccion::{self, Clave, Veredicto};
+use aule_core::fraccion::FraccionEscrita;
 use aule_core::modelo::{EstadoObjetivo, Objetivo, Perfil, TamizajeParcial, TipoObjetivo};
 use aule_core::motor::{
     Adjunto, Calificacion, Clase, Entrada, Esperando, LecturaTarea, Mensaje, Modo, Motor, Redaccion, Tarjeta,
@@ -34,6 +35,7 @@ use aule_core::reloj::Reloj;
 use aule_core::texto;
 use axum::Json;
 use axum::extract::{Path, State};
+use math_check::Notation;
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -1168,7 +1170,7 @@ impl Engine {
             && answer.split_whitespace().count() <= MAX_ANSWER_WORDS
             && readable(answer)
             && matches!(
-                grade(&key, answer).veredicto,
+                grade(&key, answer, false).veredicto,
                 Veredicto::Correcta | Veredicto::FormaIncorrecta { .. }
             )
     }
@@ -1345,7 +1347,7 @@ impl Engine {
                 return self.chat(at_ms, said, intent, out);
             }
         };
-        let reading = grade(key, &answer);
+        let reading = grade(key, &answer, typed);
         // By voice «dos» is written «doce» often, and the other way round. A
         // wrong answer that is the number the hearing writes for the right
         // one is asked for once more before it is marked: once for an
@@ -1544,16 +1546,29 @@ fn heard_for(expected: &str, answer: &str) -> bool {
 }
 
 /// Grades an answer to the engine's exercise. A choice among options is read
-/// by the engine's own reader. A number is judged by `math_check`, read as
-/// the hearing writes it in the bank's language; what it cannot judge, or a
-/// number with two readings, is asked for again and never marked wrong.
-fn grade(key: &Clave, answer: &str) -> correccion::Lectura {
+/// by the engine's own reader. A number is read and compared by `math_check`:
+/// as the hearing writes it in the bank's language when it was said, and with
+/// nothing known of its comma or point when it was typed. Whether it is
+/// written the way the exercise asks stays the bank's own rule
+/// (`cumple_forma`), the one its answers are validated against. What cannot be
+/// judged, or a number with two readings, is asked for again and never marked
+/// wrong.
+fn grade(key: &Clave, answer: &str, typed: bool) -> correccion::Lectura {
     let value = if key.opciones.is_empty() { math_check::parse_rational(key.respuesta) } else { None };
     let Some(value) = value else { return correccion::corregir(key, answer) };
-    let notation = crate::exercise::notation(BANK_LANGUAGE);
-    let judgement = math_check::judge(&[asked(value, key.forma)], answer, notation);
+    let notation = if typed { Notation::UNKNOWN } else { crate::exercise::notation(BANK_LANGUAGE) };
+    let judgement = math_check::judge(&[math_check::Answer::any(value)], answer, notation);
     let veredicto = match judgement.verdict {
-        math_check::Verdict::Correct => Veredicto::Correcta,
+        math_check::Verdict::Correct => {
+            let as_asked = key.forma == Forma::Cualquiera
+                || judgement
+                    .read
+                    .as_deref()
+                    .and_then(written)
+                    .is_some_and(|written| correccion::cumple_forma(&written, key.forma));
+            if as_asked { Veredicto::Correcta } else { Veredicto::FormaIncorrecta { pedida: key.forma } }
+        }
+        // A decimal that cuts short a fraction with no end: 0,33 for 1/3.
         math_check::Verdict::WrongForm => Veredicto::FormaIncorrecta { pedida: key.forma },
         math_check::Verdict::Incorrect => Veredicto::Incorrecta,
         math_check::Verdict::Unreadable | math_check::Verdict::DontKnow | math_check::Verdict::Ambiguous => {
@@ -1563,26 +1578,16 @@ fn grade(key: &Clave, answer: &str) -> correccion::Lectura {
     correccion::Lectura { leida: judgement.read, veredicto }
 }
 
-/// A bank exercise's answer as `math_check` scores it, in the form it asks for.
-fn asked(value: math_check::Rational, forma: Forma) -> math_check::Answer {
-    use math_check::Form::{Improper, Integer, Mixed, Proper};
-    use math_check::Simplify::{Optional, Required};
-    let strict = |value: math_check::Rational, forms: &[math_check::Form], simplify| math_check::Answer {
-        forms: forms.to_vec(),
-        strict: true,
-        simplify,
-        ..math_check::Answer::any(value)
-    };
-    match forma {
-        Forma::Cualquiera => math_check::Answer::any(value),
-        // A fraction in lowest terms, a mixed number or a whole number: not a decimal.
-        Forma::Simplificada => strict(value, &[Proper, Improper, Mixed, Integer], Required),
-        // Below one there is nothing to mix, and a whole number has no part.
-        Forma::Mixto => strict(value, &[Mixed, Proper, Integer], Required),
-        // A fraction with no whole part; whether it is simplified is not asked.
-        Forma::Impropia => strict(value, &[Improper], Optional),
-        Forma::Entero => strict(value, &[Integer], Required),
+/// What `math_check` read, as the engine writes a fraction: "3/8", "1 2/4",
+/// "6", and "6.0" as the whole number it is. None for any other decimal and
+/// for a percentage: neither is a form an exercise of the bank asks for.
+fn written(read: &str) -> Option<FraccionEscrita> {
+    if let Ok(written) = read.parse() {
+        return Some(written);
     }
+    let value =
+        math_check::parse_rational(read).filter(|value| !read.ends_with('%') && value.is_integer())?;
+    value.to_integer().to_string().parse().ok()
 }
 
 fn asks(intent: Intencion, said: &str) -> bool {

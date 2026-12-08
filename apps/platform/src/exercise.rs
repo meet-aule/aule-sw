@@ -643,34 +643,27 @@ impl Exercise {
 /// Compare a student's numeric literal to the arithmetic for their own homework.
 /// Unsupported notation stays unverified. The spoken-answer reader is deliberately
 /// more permissive and would, for example, skip punctuation around a number.
-/// A comma or a point means what it does in the session's `notation`.
-pub fn verify_homework(
-    expression: &str,
-    cross_check: &str,
-    proposed: &str,
-    notation: Notation,
-) -> Option<bool> {
-    let expected = written_calculation(expression, notation)?;
-    if numeric_literal(cross_check, notation)? != expected {
+pub fn verify_homework(expression: &str, cross_check: &str, proposed: &str) -> Option<bool> {
+    let expected = written_calculation(expression)?;
+    if numeric_literal(cross_check)? != expected {
         return None;
     }
-    Some(numeric_literal(proposed, notation)? == expected)
+    Some(numeric_literal(proposed)? == expected)
 }
 
 /// Whether the result a student gave for a calculation of their own is right.
 /// The agent verified it and reports both (`sessions::agent_turns`); this
 /// works it out again, so a fact kept as checked was checked here too. The
 /// calculation comes as it is shown to a child, with × ÷ − for the signs, and
-/// the result as they wrote it, its comma or point meaning what it does in
-/// the session's `notation`. None when either is not something this reads
-/// exactly.
-pub fn verify_result(expression: &str, said: &str, notation: Notation) -> Option<bool> {
-    let expected = written_calculation(&plain(expression), notation)?;
-    Some(numeric_literal(said.trim(), notation)? == expected)
+/// the result as they wrote it, a decimal comma included. None when either is
+/// not something this reads exactly.
+pub fn verify_result(expression: &str, said: &str) -> Option<bool> {
+    let expected = written_calculation(&plain(expression))?;
+    Some(numeric_literal(&said.trim().replace(',', "."))? == expected)
 }
 
 /// The exact value of a calculation written in digits and signs, and of nothing else.
-fn written_calculation(expression: &str, notation: Notation) -> Option<Rational> {
+fn written_calculation(expression: &str) -> Option<Rational> {
     if expression.len() > 240
         || !expression.bytes().all(|c| c.is_ascii_digit() || b" .,+-*/():%".contains(&c))
     {
@@ -688,22 +681,21 @@ fn written_calculation(expression: &str, notation: Notation) -> Option<Rational>
             return None;
         }
     }
-    Some(Exercise::parse_in(expression, notation)?.answer)
+    Some(Exercise::parse(expression)?.answer)
 }
 
-/// One number in digits, with at most one mark: a comma, a point or a slash.
-fn numeric_literal(text: &str, notation: Notation) -> Option<Rational> {
+fn numeric_literal(text: &str) -> Option<Rational> {
     let literal = text.strip_prefix('-').unwrap_or(text);
     if text.len() > 40
         || literal.is_empty()
-        || !literal.bytes().all(|c| c.is_ascii_digit() || b".,/".contains(&c))
-        || literal.bytes().filter(|c| b".,/".contains(c)).count() > 1
+        || !literal.bytes().all(|c| c.is_ascii_digit() || b"./".contains(&c))
+        || literal.bytes().filter(|c| b"./".contains(c)).count() > 1
         || !literal.as_bytes().first()?.is_ascii_digit()
         || !literal.as_bytes().last()?.is_ascii_digit()
     {
         return None;
     }
-    Some(Exercise::parse_in(text, notation)?.answer)
+    Some(Exercise::parse(text)?.answer)
 }
 
 fn simple(tokens: &[Token]) -> Option<(Written, Operation, Written)> {
@@ -955,8 +947,6 @@ pub fn check(exercise: &Exercise, form: Form, said: &str, language: &str) -> Rea
 mod tests {
     use super::*;
 
-    const ES: Notation = Notation::SPANISH_SPEECH;
-
     fn r(n: i64, d: i64) -> Rational {
         Rational::new(n, d).unwrap()
     }
@@ -1009,7 +999,7 @@ mod tests {
             ("10 − 4", " 6 ", true),
             ("47*36", "1592", false),
         ] {
-            assert_eq!(verify_result(expression, said, notation("es")), Some(right), "{expression} = {said}");
+            assert_eq!(verify_result(expression, said), Some(right), "{expression} = {said}");
         }
         // What is not a calculation in digits and signs, or not a number, is nobody's verdict.
         for (expression, said) in [
@@ -1020,23 +1010,23 @@ mod tests {
             ("47 x 36", "1692"),
             ("3/0", "1"),
         ] {
-            assert_eq!(verify_result(expression, said, notation("es")), None, "{expression} = {said}");
+            assert_eq!(verify_result(expression, said), None, "{expression} = {said}");
         }
     }
 
     #[test]
     fn homework_checks_the_whole_quantity_and_declines_malformed_numbers() {
-        assert_eq!(verify_homework("19.5 / (1 - 25%)", "26", "26", ES), Some(true));
-        assert_eq!(verify_homework("(2 - 5) * 3", "-9", "-9", ES), Some(true));
-        assert_eq!(verify_homework("5 * 8 - 14", "26", "27", ES), Some(false));
-        assert_eq!(verify_homework("3*2", "8", "7", ES), None);
+        assert_eq!(verify_homework("19.5 / (1 - 25%)", "26", "26"), Some(true));
+        assert_eq!(verify_homework("(2 - 5) * 3", "-9", "-9"), Some(true));
+        assert_eq!(verify_homework("5 * 8 - 14", "26", "27"), Some(false));
+        assert_eq!(verify_homework("3*2", "8", "7"), None);
         for proposed in ["2+4", "3 or 4", "7/0", "2.3.4", "three", "1/2/3"] {
-            assert_eq!(verify_homework("3*2", "6", proposed, ES), None);
+            assert_eq!(verify_homework("3*2", "6", proposed), None);
         }
-        assert_eq!(verify_homework(".5*4", "20", "20", ES), None);
-        assert_eq!(verify_homework("4./2", "2", "2", ES), None);
+        assert_eq!(verify_homework(".5*4", "20", "20"), None);
+        assert_eq!(verify_homework("4./2", "2", "2"), None);
         for expression in ["2^3", "3/0", "-9223372036854775807 - 1", "25%%", "3*?4"] {
-            assert_eq!(verify_homework(expression, "8", "8", ES), None);
+            assert_eq!(verify_homework(expression, "8", "8"), None);
         }
     }
 
@@ -1130,8 +1120,6 @@ mod tests {
         assert_eq!(verdict(Form::Any, "no sé"), Verdict::DontKnow);
         assert_eq!(verdict(Form::Any, "mmm, ni idea"), Verdict::DontKnow);
         assert_eq!(verdict(Form::Any, "I don't know"), Verdict::DontKnow);
-        // Not hearing the question is not asking for help (#455).
-        assert_eq!(verdict(Form::Any, "no se escucha la pregunta"), Verdict::Unreadable);
         assert_eq!(verdict(Form::Any, "¿cómo?"), Verdict::Unreadable);
         // A number wins over the doubt around it.
         assert_eq!(verdict(Form::Any, "no sé, ¿un medio?"), Verdict::Correct);
@@ -1236,20 +1224,38 @@ mod tests {
         assert_eq!(check(&one_and_a_quarter, Form::Any, "1.250", "es").verdict, Verdict::Ambiguous);
     }
 
-    // Regression: #493.
     #[test]
-    fn a_result_or_an_exercise_in_digits_is_read_in_the_session_notation() {
+    fn what_cannot_be_read_is_never_a_wrong_answer() {
+        let exercise = Exercise::parse("1/4 + 1/4").unwrap();
+        let verdict = |said| check(&exercise, Form::Any, said, "es").verdict;
+        // Not hearing the question is not an answer, and not a request for help.
+        for said in ["no se escucha la pregunta", "no se ve bien la pantalla", "espera un momento", ""] {
+            assert_eq!(verdict(said), Verdict::Unreadable, "{said}");
+        }
+        // Two numbers and nothing to say which, or a claim denied.
+        for said in ["Me da 3 o 5.", "no es un tercio"] {
+            assert_eq!(verdict(said), Verdict::Unreadable, "{said}");
+        }
+        // A number said with it is still the answer.
+        assert_eq!(verdict("no se oye bien, pero es 1/2"), Verdict::Correct);
+    }
+
+    // Regression: #493. A tutor who writes thousands with the mark of its
+    // language states the exercise it means, and one whose number has two
+    // readings is not worked out on a guess.
+    #[test]
+    fn an_exercise_is_read_in_the_notation_of_the_session_language() {
         let (es, en) = (notation("es"), notation("en"));
-        assert_eq!(verify_result("6000 × 2", "12.000", es), Some(true));
-        assert_eq!(verify_result("1000 + 250", "1,250", en), Some(true));
-        assert_eq!(verify_result("1000 + 250", "1250", en), Some(true));
-        assert_eq!(verify_homework("12.000 + 500", "12500", "12500", es), Some(true));
-        assert_eq!(verify_homework("1,000 + 250", "1,250", "1,250", en), Some(true));
         assert_eq!(Exercise::parse_in("12.000 + 500", es).unwrap().answer, r(12500, 1));
         assert_eq!(Exercise::parse_in("2,5 + 0.25", es).unwrap().answer, r(11, 4));
+        assert_eq!(Exercise::parse_in("19.50 / (1 - 25%)", es).unwrap().answer, r(26, 1));
         assert_eq!(Exercise::parse_in("1,000 + 250", en).unwrap().answer, r(1250, 1));
-        // "3.500" in Spanish has two readings: it is not worked out on either.
+        assert_eq!(Exercise::parse_in("2.375 + 1", en).unwrap().answer, r(27, 8));
+        // "3.500" in Spanish is three and a half or three thousand five hundred.
         assert!(Exercise::parse_in("3.500 + 1", es).is_none());
-        assert_eq!(verify_result("3.500 + 1", "4500", es), None);
+        // Without a comma or a point there is nothing to tell apart.
+        for expression in ["3/4 + 1/8", "2 1/2 x 4", "(1/2 + 1/3) : 2", "tres cuartos más un octavo"] {
+            assert_eq!(Exercise::parse_in(expression, es), Exercise::parse(expression), "{expression}");
+        }
     }
 }

@@ -245,12 +245,7 @@ pub async fn verify_homework(
     let verified = if probe == Some(true) {
         None
     } else {
-        crate::exercise::verify_homework(
-            &body.expression,
-            &body.cross_check,
-            &body.proposed,
-            notation(&session.language),
-        )
+        crate::exercise::verify_homework(&body.expression, &body.cross_check, &body.proposed)
     };
     Ok(Json(json!({ "correct": verified })))
 }

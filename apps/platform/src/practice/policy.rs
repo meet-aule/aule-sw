@@ -204,10 +204,13 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         );
     }
     if reading.verdict == Verdict::Ambiguous {
+        // Said again, the number is heard the same way: the tutor asks for a
+        // yes or a no, and writes the number they meant so that it has one reading.
         return keep(
             Next::AskAgain,
-            "Their number can be read two ways: a point or a comma may group thousands or mark decimals. \
-             It was not counted. Ask which number they meant, without saying which one is right.",
+            "Their number can be read two ways: its point may group thousands or mark decimals. It was not \
+             counted. Ask a yes-or-no question that says the number in words; once they confirm, call \
+             check_answer with it in digits: no point for thousands (12500), a comma for decimals (12,5).",
             now,
         );
     }
