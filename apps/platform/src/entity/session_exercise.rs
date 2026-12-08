@@ -11,15 +11,21 @@ pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
     pub session_id: Uuid,
+    #[sea_orm(column_type = "Text")]
     pub skill_id: Option<String>,
+    #[sea_orm(column_type = "Text")]
     pub expression: String,
+    #[sea_orm(column_type = "Text")]
     pub answer: String,
+    #[sea_orm(column_type = "Text")]
     pub form: String,
     pub probe: bool,
     pub attempts: i32,
     pub hints: i32,
+    #[sea_orm(column_type = "Text")]
     pub status: String,
     pub first_try: Option<bool>,
+    #[sea_orm(column_type = "Text")]
     pub misconception: Option<String>,
     pub created_at: TimeDateTimeWithTimeZone,
     pub resolved_at: Option<TimeDateTimeWithTimeZone>,

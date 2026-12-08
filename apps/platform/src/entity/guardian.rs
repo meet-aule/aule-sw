@@ -12,8 +12,10 @@ pub struct Model {
     pub family_id: Uuid,
     #[sea_orm(column_type = "custom(\"citext\")", unique)]
     pub email: String,
+    #[sea_orm(column_type = "Text")]
     pub name: String,
     pub created_at: TimeDateTimeWithTimeZone,
+    #[sea_orm(column_type = "Text")]
     pub language: String,
     pub notices_by_email: bool,
     pub notices_by_push: bool,

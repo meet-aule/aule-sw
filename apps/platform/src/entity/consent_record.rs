@@ -13,10 +13,14 @@ pub struct Model {
     pub family_id: Uuid,
     pub child_id: Uuid,
     pub guardian_id: Option<Uuid>,
+    #[sea_orm(column_type = "Text")]
     pub purpose: String,
     pub granted: bool,
+    #[sea_orm(column_type = "Text")]
     pub policy_version: String,
+    #[sea_orm(column_type = "Text")]
     pub locale: String,
+    #[sea_orm(column_type = "Text")]
     pub source: String,
     pub created_at: TimeDateTimeWithTimeZone,
 }

@@ -663,7 +663,7 @@ if (canDrawFaces()) {
 // session. The one the student's latest session had is chosen already, so
 // starting keeps it; a tap on another dresses the session's faces at once. The
 // session's start, not the tap, has the platform keep it for the student's next
-// one (api/student/mascot), never this browser.
+// one (api/student/mascot), never this browser: every start, the cuy too.
 
 // The faces that are the session's mascot: A05's check, the session's and the farewell's.
 // The entry's stays the cuy: it is Aule's, before anyone chose.
@@ -712,12 +712,15 @@ $("pets").addEventListener("change", (event) => {
 
 /**
  * As a session starts from A05: has the platform keep the mascot it starts
- * with for the student's next session, when it is not the one kept already.
+ * with for the student's next session, every time, the cuy included. The
+ * platform answers a student who never chose with the cuy (families.rs), so
+ * the page cannot tell «kept the cuy» from «never chose»: skipping the cuy
+ * left children.tutor_mascot NULL after a session started with it (AUL-11).
  * If that fails, this session still has it, and the next offers the last one kept.
  */
 function keepMascot() {
   const student = lobbyStudent();
-  if (!student || mascotOr(student.mascot) === worn) return;
+  if (!student) return;
   fetch("api/student/mascot", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student_id: student.id, mascot: worn }),
   }).catch(() => undefined);

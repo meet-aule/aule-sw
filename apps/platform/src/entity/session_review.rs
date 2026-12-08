@@ -9,8 +9,11 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub session_id: Uuid,
     pub child_id: Option<Uuid>,
+    #[sea_orm(column_type = "Text")]
     pub guardian_summary: String,
+    #[sea_orm(column_type = "Text")]
     pub next_step: Option<String>,
+    #[sea_orm(column_type = "Array(RcOrArc::new(ColumnType::Text))")]
     pub flags: Vec<String>,
     /// The plan for the child's next session, written ahead; see `ahead`.
     #[sea_orm(column_type = "JsonBinary")]

@@ -10,6 +10,7 @@ pub struct Model {
     pub id: i64,
     pub session_id: Uuid,
     pub after_seq: i32,
+    #[sea_orm(column_type = "Text")]
     pub guidance: String,
     #[sea_orm(column_type = "JsonBinary")]
     pub signals: Json,

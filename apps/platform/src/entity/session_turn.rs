@@ -11,7 +11,9 @@ pub struct Model {
     pub session_id: Uuid,
     #[sea_orm(primary_key, auto_increment = false)]
     pub seq: i32,
+    #[sea_orm(column_type = "Text")]
     pub role: String,
+    #[sea_orm(column_type = "Text")]
     pub content: String,
     pub at: TimeDateTimeWithTimeZone,
     /// What a child's turn states that was verified with exact arithmetic:

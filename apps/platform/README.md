@@ -580,6 +580,13 @@ registered entities with the database and, in one transaction,
   differ from the entity (SeaORM logs a warning), and every table, column,
   check, function or index that no entity names.
 
+So an entity names the type its column has in the database, and a start logs no
+such warning: the strings the migrations made are `text`
+(`column_type = "Text"`, and `Array(RcOrArc::new(ColumnType::Text))` for a
+`text[]`), where a `String` alone says `varchar`; and `memories.embedding`,
+`vector(1024)` in the database, is `Vector(None)`, because the sync cannot read
+a vector's dimension back. `tests/schema.rs` fails on a warning.
+
 It can also take something away: it renames a column whose entity says
 `renamed_from`, and drops a unique key the table has when the entity does not
 declare one on the same columns. `sync_entities` reads every statement before

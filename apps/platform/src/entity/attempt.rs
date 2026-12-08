@@ -11,7 +11,9 @@ pub struct Model {
     pub id: Uuid,
     pub child_id: Uuid,
     pub session_id: Option<Uuid>,
+    #[sea_orm(column_type = "Text")]
     pub skill_id: String,
+    #[sea_orm(column_type = "Text")]
     pub question_id: Option<String>,
     #[sea_orm(unique)]
     pub session_exercise_id: Option<i64>,
@@ -22,6 +24,7 @@ pub struct Model {
     pub credit: Option<f64>,
     pub choice: bool,
     pub difficulty: Option<f64>,
+    #[sea_orm(column_type = "Text")]
     pub source: String,
     pub at: TimeDateTimeWithTimeZone,
     pub created_at: TimeDateTimeWithTimeZone,
