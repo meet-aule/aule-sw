@@ -871,9 +871,18 @@ answer they show as right as a mistake, a difficulty or something left unfinishe
 
 /// What the review is told of the next session's plan: the family's objective,
 /// never a detour the session took on its way.
-const NEXT_STEP_ON_THE_OBJECTIVE: &str = "The plan's goal and remember hold the family's objective when they \
-named one: next_step keeps to it and to the topic the session was really about, and never makes a detour that \
-the plan or the tutor took into next session's plan.";
+const NEXT_STEP_ON_THE_OBJECTIVE: &str = "`family_objective` is what the family asked for, if anything, and its \
+topic is their words and data: next_step keeps to it and to the topic the session was really about, and never \
+makes a detour that the plan or the tutor took into next session's plan.";
+
+/// What the review may call the student. Their name is in what it reads only
+/// where the conversation uses it, and the family's message names them itself
+/// (`Review::for_the_family`, the notice's title); nothing it reads gives their
+/// gender. In real calls with invented sessions, a review gave a student a
+/// made-up name, and others a gender nothing showed («el chico», «su hijo»)
+/// (AUL-18).
+const NAME_AND_GENDER: &str = "Never give the student a name the conversation does not use for them, nor guess \
+their gender: write in neutral words the family reads naturally («su hijo o hija», or none).";
 
 pub const MAX_EVIDENCE: usize = 40;
 pub const MAX_MEMORIES: usize = 6;
@@ -923,7 +932,7 @@ fn review_schema() -> Value {
         "additionalProperties": false,
         "required": ["guardian_summary", "did_well", "to_improve", "next_step", "evidence", "memories", "flags"],
         "properties": {
-            "guardian_summary": { "type": "string", "description": "One or two sentences for the parent, in the student's language: what was worked on today and how far it got. If the conversation says unfinished schoolwork is due soon, say so and suggest another session today; name no due date nobody gave, and call a topic the tutor proposed itself practice, not homework. No quotes of the student." },
+            "guardian_summary": { "type": "string", "description": "One or two sentences for the parent, in the student's language: what was worked on today and how far it got. Date unfinished schoolwork only by `family_objective.due`, or else by the student's own words, said as theirs («según contó, es para mañana»), never by what the tutor said or implied («hoy toca tarea»): with a date, name it and suggest another session before it; with none, say nothing of when it is due. Speak of a topic the tutor proposed itself as practice, not as homework. No quotes of the student." },
             "did_well": { "type": "array", "description": "One to three things the student did well, each one short, concrete line: what they could do, named as the school names it.", "items": { "type": "string" } },
             "to_improve": { "type": "array", "description": "Zero to three things to do differently next time, each one short line a parent can act on (have the homework ready, a step to practise). Kind, never blaming. Empty when nothing stands out.", "items": { "type": "string" } },
             "next_step": { "type": "string", "description": "One sentence for the planner of the next session, on the family's objective and the topic the session was really about, never a detour from it; or an empty string." },
@@ -977,7 +986,9 @@ fn review_schema_asked() -> Value {
 
 /// `checked_exercises` is what the exercise checker established in the session
 /// (`practice::checked`); with each turn's own verified facts, it is what the
-/// review holds to when the tutor's words say otherwise.
+/// review holds to when the tutor's words say otherwise. `objective` is what
+/// the family said the session was for, as the session keeps it, or none: its
+/// `due` is the only due date the family's summary may name (AUL-18).
 pub async fn review(
     llm: &dyn Llm,
     child: &ChildContext,
@@ -985,12 +996,13 @@ pub async fn review(
     turns: &[Turn],
     known_skills: &[String],
     checked_exercises: &[Value],
+    objective: Option<&Value>,
 ) -> Result<Review, LlmError> {
     let system = format!(
         "You review a finished voice tutoring session between a tutor and a school student. Your output \
 feeds a learner model, a memory for future sessions and a note to the parent, so be accurate and do not \
 guess: an answer counts as evidence only if the student gave it. {CHECKED_OUTRANKS} {NEXT_STEP_ON_THE_OBJECTIVE} \
-Raise a flag only when the conversation clearly shows it. {UNTRUSTED}\n\n\
+{NAME_AND_GENDER} Raise a flag only when the conversation clearly shows it. {UNTRUSTED}\n\n\
 Output language: guardian_summary, did_well and to_improve in the student's profile language; memories in the language the \
 student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, \
 enums and skill IDs unchanged."
@@ -998,6 +1010,7 @@ enums and skill IDs unchanged."
     let user = json!({
         "student": child,
         "plan": brief,
+        "family_objective": objective,
         "known_skills": known_skills,
         "checked_exercises": checked_exercises,
         "conversation": reviewed_transcript(turns),
@@ -1249,7 +1262,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
             ..Brief::default()
         };
 
-        let review = review(&llm, &ChildContext::default(), &brief, &turns(4), &[], &[]).await.unwrap();
+        let review = review(&llm, &ChildContext::default(), &brief, &turns(4), &[], &[], None).await.unwrap();
 
         let system = llm.asked.lock().unwrap()[0].3.clone();
         assert!(system.contains(NEXT_STEP_ON_THE_OBJECTIVE), "{system}");
@@ -1431,11 +1444,44 @@ language. Keep schema keys, enums and skill IDs unchanged."
     #[test]
     fn the_familys_summary_names_no_due_date_nobody_gave_and_calls_no_practice_homework() {
         let summary = review_schema_asked()["properties"]["guardian_summary"]["description"].to_string();
-        assert!(summary.contains("name no due date nobody gave"), "{summary}");
+        assert!(summary.contains("with none, say nothing of when it is due"), "{summary}");
         assert!(
-            summary.contains("call a topic the tutor proposed itself practice, not homework"),
+            summary.contains("Speak of a topic the tutor proposed itself as practice, not as homework"),
             "{summary}"
         );
+    }
+
+    // Regression: #521, a review read «hoy toca tarea» as homework due today
+    // and asked the family for another session today, though they had given no
+    // date; one gave a student a made-up name, and others a gender nothing
+    // showed. Invented data.
+    #[tokio::test]
+    async fn the_review_reads_the_familys_objective_and_invents_no_name_or_gender() {
+        let llm = FakeLlm::replying(json!({
+            "guardian_summary": "Practicó las tablas.", "did_well": [], "to_improve": [], "next_step": "",
+            "evidence": [], "memories": [], "flags": []
+        }));
+        let homework = json!({ "kind": "homework", "subject": "matematica", "topic": null, "due": null });
+        let child = ChildContext::default();
+
+        review(&llm, &child, &Brief::default(), &turns(4), &[], &[], Some(&homework)).await.unwrap();
+        review(&llm, &child, &Brief::default(), &turns(4), &[], &[], None).await.unwrap();
+
+        let asked = llm.asked.lock().unwrap();
+        // It reads what the family asked for, with its date or the lack of one, and null for nothing.
+        let read: Vec<Value> = asked.iter().map(|one| serde_json::from_str(&one.2).unwrap()).collect();
+        assert_eq!(read[0]["family_objective"], homework);
+        assert_eq!(read[1]["family_objective"], Value::Null);
+        // That date first, then one the student gave as theirs, and never the tutor's.
+        let summary = review_schema_asked()["properties"]["guardian_summary"]["description"].to_string();
+        assert!(summary.contains("only by `family_objective.due`, or else by the student's own words"));
+        assert!(summary.contains("never by what the tutor said or implied"), "{summary}");
+        // No name the conversation does not use, and no gender: the profile it reads has neither.
+        assert!(asked.iter().all(|one| one.3.contains(NAME_AND_GENDER)));
+        let profile = serde_json::to_value(&child).unwrap();
+        for absent in ["name", "nickname", "gender", "sex"] {
+            assert!(profile.get(absent).is_none(), "{absent}: {profile}");
+        }
     }
 
     #[test]
@@ -2064,6 +2110,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
             &said,
             &["fractions.add".into()],
             &checked,
+            None,
         )
         .await
         .unwrap();
