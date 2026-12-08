@@ -74,6 +74,18 @@ const page: UserConfig["build"] = {
   },
 };
 
+// The same LiveKit client as the full UMD served by the server, with unused exports
+// removed. Keep it standalone so the page can fetch it alongside the family code.
+const sessionClient: UserConfig = {
+  publicDir: false,
+  build: {
+    outDir: at("public"), emptyOutDir: false, target: BROWSERS,
+    lib: { entry: at("web/src/session-client.ts"), name: "LivekitClient", formats: ["iife"], fileName: () => "session-client.js" },
+    license: { fileName: "session-client-licenses.txt" },
+    rolldownOptions: { output: { banner: "/*! LiveKit JS client and dependencies. See session-client-licenses.txt. */" } },
+  },
+};
+
 // The screens Preact draws, for Node: beside public/, never in it.
 const prerender: UserConfig["build"] = {
   outDir: at(".prerender"),
@@ -113,6 +125,7 @@ const pages: Plugin = {
     logLevel = config.logLevel;
   },
   async closeBundle() {
+    await build({ ...sessionClient, configFile: false, logLevel });
     await build({ configFile: at("vite.config.ts"), logLevel, build: { ssr: true } });
     const drawn = (await import(new URL(".prerender/prerender.js", import.meta.url).href)) as { screens(): Record<string, string> };
     await writePages(new URL("web/", import.meta.url), new URL("public/", import.meta.url), ["index.html", "docs.html", "resources.html"], drawn.screens());
