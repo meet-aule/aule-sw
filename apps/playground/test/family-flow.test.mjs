@@ -8,6 +8,7 @@ import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } 
 import { SUBJECTS, homeWords } from "../public/summaries.js";
 import { words } from "../public/first-steps.js";
 import { wordsIn } from "../public/i18n.js";
+import { clean, watchField } from "../public/typed.js";
 import es from "../public/words/es.js";
 import en from "../public/words/en.js";
 
@@ -52,7 +53,7 @@ test("the topic hint follows the selected subject in the student's language and 
     };
     $("subject").addEventListener = (name, fn) => { handlers[name] = fn; };
     const page = {
-      $, words, SUBJECTS, DATED, OWN_SUBJECT, defaultSubject, kindKey,
+      $, words, SUBJECTS, DATED, OWN_SUBJECT, defaultSubject, kindKey, watchField,
       document: { createElement: element }, Option: class {},
       onShow: (name, fn) => { handlers[name] = fn; },
       chosen: { id: "one", subjects: ["ciencia"] }, chosenLanguage: () => language,
@@ -145,7 +146,7 @@ function login(respond, { address = "family@example.test", shown = "es", entryTe
     const drawDigits = () => {};
     ${["nameError", "codeHelp", "clearCode", "waiting", "verify"].map((name) => source(signin, name)).join("\n")}
     ({ verify, clearCode, forget: () => { emailAddress = ""; } })`, {
-    $, codeDigits, entryText,
+    $, codeDigits, entryText, clean,
     language: () => shown,
     say: (message) => messages.push(message),
     entered: (account) => accounts.push(account),

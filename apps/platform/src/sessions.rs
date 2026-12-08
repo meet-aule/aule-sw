@@ -155,7 +155,8 @@ impl ObjectiveInput {
         {
             return Err(ApiError::bad_request("objective.subject must be a known subject or \"other\""));
         }
-        let topic = self.topic.map(|topic| topic.trim().to_string()).filter(|topic| !topic.is_empty());
+        // What the family typed goes to the planner's prompt cleaned (`typed::clean`).
+        let topic = self.topic.map(|topic| crate::typed::clean(&topic)).filter(|topic| !topic.is_empty());
         if topic.as_deref().is_some_and(|topic| topic.chars().count() > 200) {
             return Err(ApiError::bad_request("objective.topic must have at most 200 characters"));
         }

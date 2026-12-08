@@ -7,6 +7,8 @@ use axum::http::header::RETRY_AFTER;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::typed::{NAME_MIN, Spoken, Unfit};
+
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("{0}")]
@@ -38,6 +40,10 @@ pub enum ApiError {
     /// A child's name the tutor would not say to a child (`names`).
     #[error("this name cannot be used: choose another")]
     NameRefused,
+    /// A name the tutor says that, once cleaned, has what a name does not
+    /// have, or is too short or too long (`typed::name`).
+    #[error("{}", unfit_name(.0, .1))]
+    NameInvalid(Spoken, Unfit),
     /// One client asked for more than it may in the time it has.
     #[error("{0}")]
     TooMany(&'static str),
@@ -63,6 +69,8 @@ impl ApiError {
             Self::Full => (StatusCode::SERVICE_UNAVAILABLE, "service_full"),
             Self::SessionOpen => (StatusCode::CONFLICT, "session_open"),
             Self::NameRefused => (StatusCode::UNPROCESSABLE_ENTITY, "name_refused"),
+            Self::NameInvalid(Spoken::Child, _) => (StatusCode::UNPROCESSABLE_ENTITY, "name_invalid"),
+            Self::NameInvalid(Spoken::Tutor, _) => (StatusCode::UNPROCESSABLE_ENTITY, "tutor_name_invalid"),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
@@ -82,6 +90,17 @@ impl IntoResponse for ApiError {
             Self::Full => (status, [(RETRY_AFTER, FULL_RETRY_SECONDS)], body).into_response(),
             _ => (status, body).into_response(),
         }
+    }
+}
+
+/// What a name that does not fit lacks, said for the field it came in.
+fn unfit_name(spoken: &Spoken, unfit: &Unfit) -> String {
+    match unfit {
+        Unfit::Characters => format!(
+            "{} may only have letters, with one space, hyphen or apostrophe between words: no digits or symbols",
+            spoken.field()
+        ),
+        Unfit::Length => format!("{} must have {NAME_MIN} to {} characters", spoken.field(), spoken.max()),
     }
 }
 

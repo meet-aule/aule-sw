@@ -1,0 +1,63 @@
+{
+  "description": "Synthetic: written for these tests, nobody said any of it. A learner's turns after a word problem of their own, through every link of the homework check: what the agent sends the platform to read (`said`, null when it sends nothing: `homework_math.result_said`), the number the platform reads in it (`read`, null for none: `exercise::homework_result`), what the verifier finds of that number (`correct`: `exercise::verify_homework` with the problem's `expression` and `cross_check`) and what the tutor then says (`told`: `right`, `wrong`, or `nothing` when the conversation goes on as for any turn). `turns` are the learner's, the last one being judged; `{problem}` stands for the problem's text. A number said in a later turn (`later`) may answer the tutor's last question, a step of the problem: only its being the result is told.",
+  "problems": {
+    "boxes": {
+      "text": "Un tren tiene 15 vagones y cada vagón lleva 11 cajas. ¿Cuántas cajas lleva el tren?",
+      "expression": "15 * 11",
+      "cross_check": "165"
+    },
+    "juice": {
+      "text": "Una botella tiene 3/4 de litro de jugo y otra tiene 1/2 litro. ¿Cuánto jugo hay en las dos botellas?",
+      "expression": "3/4 + 1/2",
+      "cross_check": "5/4"
+    },
+    "notebooks": {
+      "text": "Un cuaderno cuesta 2,50 soles. ¿Cuánto cuestan 4 cuadernos?",
+      "expression": "2.5 * 4",
+      "cross_check": "10"
+    },
+    "toys": {
+      "text": "Una fábrica hace 125 juguetes por día. ¿Cuántos juguetes hace en 10 días?",
+      "expression": "125 * 10",
+      "cross_check": "1250"
+    },
+    "pencils": {
+      "text": "A box holds 12 pencils. How many pencils are in 7 boxes?",
+      "expression": "12 * 7",
+      "cross_check": "84"
+    }
+  },
+  "cases": [
+    {"id": "unit-same-turn", "problem": "boxes", "turns": ["{problem} Me salen 165 cajas."], "said": "Me salen 165 cajas.", "later": false, "read": "165", "correct": true, "told": "right"},
+    {"id": "creo-que-es-same-turn-wrong", "problem": "boxes", "turns": ["{problem} Creo que es 166."], "said": "Creo que es 166.", "later": false, "read": "166", "correct": false, "told": "wrong"},
+    {"id": "la-respuesta-es-same-turn", "problem": "boxes", "turns": ["{problem} La respuesta es 165."], "said": "La respuesta es 165.", "later": false, "read": "165", "correct": true, "told": "right"},
+    {"id": "bare-same-turn", "problem": "boxes", "turns": ["{problem} 165."], "said": "165.", "later": false, "read": "165", "correct": true, "told": "right"},
+    {"id": "bare-same-turn-wrong", "problem": "boxes", "turns": ["{problem} 1650."], "said": "1650.", "later": false, "read": "1650", "correct": false, "told": "wrong"},
+    {"id": "words-same-turn", "problem": "boxes", "turns": ["{problem} Me salen ciento sesenta y cinco cajas."], "said": "Me salen ciento sesenta y cinco cajas.", "later": false, "read": "165", "correct": true, "told": "right"},
+    {"id": "check-in-same-turn", "problem": "boxes", "turns": ["{problem} Son 165 cajas. ¿Está bien?"], "said": "Son 165 cajas. ¿Está bien?", "later": false, "read": "165", "correct": true, "told": "right"},
+    {"id": "reason-same-turn", "problem": "boxes", "turns": ["{problem} Me salen 165 cajas porque 15 por 11 es 165."], "said": "Me salen 165 cajas porque 15 por 11 es 165.", "later": false, "read": "165", "correct": true, "told": "right"},
+    {"id": "unit-later", "problem": "boxes", "turns": ["{problem}", "Me salen 165 cajas."], "said": "Me salen 165 cajas.", "later": true, "read": "165", "correct": true, "told": "right"},
+    {"id": "creo-que-son-later-wrong", "problem": "boxes", "turns": ["{problem}", "Creo que son 160 cajas."], "said": "Creo que son 160 cajas.", "later": true, "read": "160", "correct": false, "told": "nothing"},
+    {"id": "bare-later", "problem": "boxes", "turns": ["{problem}", "165"], "said": "165", "later": true, "read": "165", "correct": true, "told": "right"},
+    {"id": "bare-later-wrong", "problem": "boxes", "turns": ["{problem}", "26"], "said": "26", "later": true, "read": "26", "correct": false, "told": "nothing"},
+    {"id": "retry-after-a-try", "problem": "boxes", "turns": ["{problem}", "160.", "165."], "said": "165.", "later": true, "read": "165", "correct": true, "told": "right"},
+    {"id": "age-later", "problem": "boxes", "turns": ["{problem}", "Tengo 8 años."], "said": "Tengo 8 años.", "later": true, "read": null, "told": "nothing"},
+    {"id": "page-same-turn", "problem": "boxes", "turns": ["{problem} Está en la página 34."], "said": "Está en la página 34.", "later": false, "read": null, "told": "nothing"},
+    {"id": "page-later", "problem": "boxes", "turns": ["{problem}", "Es de la página 34."], "said": "Es de la página 34.", "later": true, "read": null, "told": "nothing"},
+    {"id": "question-back-later", "problem": "boxes", "turns": ["{problem}", "¿Y si fueran 20 vagones?"], "said": null, "told": "nothing"},
+    {"id": "question-back-same-turn", "problem": "boxes", "turns": ["{problem} ¿Y si fueran 20 vagones?"], "said": null, "told": "nothing"},
+    {"id": "no-number-later", "problem": "boxes", "turns": ["{problem}", "No sé cómo empezar."], "said": null, "told": "nothing"},
+    {"id": "givens-later", "problem": "boxes", "turns": ["{problem}", "Son 15 vagones de 11 cajas."], "said": "Son 15 vagones de 11 cajas.", "later": true, "read": null, "told": "nothing"},
+    {"id": "a-step-later", "problem": "boxes", "turns": ["{problem}", "15 por 11."], "said": "15 por 11.", "later": true, "read": null, "told": "nothing"},
+    {"id": "alternatives-later", "problem": "boxes", "turns": ["{problem}", "Me salió 165 o 166."], "said": "Me salió 165 o 166.", "later": true, "read": null, "told": "nothing"},
+    {"id": "fraction-same-turn", "problem": "juice", "turns": ["{problem} Creo que son 5/4 de litro."], "said": "Creo que son 5/4 de litro.", "later": false, "read": "5/4", "correct": true, "told": "right"},
+    {"id": "mixed-in-words-same-turn", "problem": "juice", "turns": ["{problem} Me sale uno y un cuarto."], "said": "Me sale uno y un cuarto.", "later": false, "read": "5/4", "correct": true, "told": "right"},
+    {"id": "fraction-same-turn-wrong", "problem": "juice", "turns": ["{problem} Me sale 4/6 de litro."], "said": "Me sale 4/6 de litro.", "later": false, "read": "4/6", "correct": false, "told": "wrong"},
+    {"id": "decimal-comma-same-turn", "problem": "notebooks", "turns": ["{problem} Creo que son 10,0 soles."], "said": "Creo que son 10,0 soles.", "later": false, "read": "10.0", "correct": true, "told": "right"},
+    {"id": "soles-same-turn", "problem": "notebooks", "turns": ["{problem} Me salen 10 soles."], "said": "Me salen 10 soles.", "later": false, "read": "10", "correct": true, "told": "right"},
+    {"id": "thousands-two-readings", "problem": "toys", "turns": ["{problem} Me salen 1.250 juguetes."], "said": "Me salen 1.250 juguetes.", "later": false, "read": null, "told": "nothing"},
+    {"id": "thousands-plain", "problem": "toys", "turns": ["{problem} Me salen 1250 juguetes."], "said": "Me salen 1250 juguetes.", "later": false, "read": "1250", "correct": true, "told": "right"},
+    {"id": "english-same-turn", "problem": "pencils", "turns": ["{problem} I think it's 84 pencils."], "said": "I think it's 84 pencils.", "later": false, "read": "84", "correct": true, "told": "right", "language": "en"},
+    {"id": "english-later", "problem": "pencils", "turns": ["{problem}", "84"], "said": "84", "later": true, "read": "84", "correct": true, "told": "right", "language": "en"}
+  ]
+}

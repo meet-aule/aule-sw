@@ -6,6 +6,7 @@
 
 import { count, locale, t } from "./i18n.js";
 import { getAccount } from "./screens.js";
+import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.js";
 
 export const $ = (id) => document.getElementById(id);
 
@@ -56,6 +57,17 @@ export async function call(path, body) {
 /** What the entry says to a family whose session ended while a screen of theirs was open, in the page's language. */
 export function sessionClosed() {
   return t("common.session_closed");
+}
+
+/**
+ * What the page says when the platform did not keep a name it was sent, in the
+ * page's language: a name it would not say to a child, a name that does not
+ * fit (typed.js), or that saving failed. Never the platform's own words.
+ */
+export function nameAnswer(code) {
+  if (code === "name_refused") return t("child.name_refused");
+  if (code === "name_invalid") return t("typed.name_invalid", { min: NAME_MIN, max: NICKNAME_MAX });
+  return t("common.save_failed");
 }
 
 /** Writes the message line: an error unless `tone` is "info"; nothing hides it. */
@@ -269,6 +281,9 @@ function methodsChosen() {
 function fill(student, subjects) {
   $("editor-title").textContent = t("editor.title", { name: student.name });
   $("student-name").value = student.name ?? "";
+  // The lines under the boxes speak of what is typed in them, from here on.
+  for (const id of ["student-name-typed", "student-note-typed", "interest-new-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
+  $("student-name").setAttribute("aria-invalid", "false");
   $("student-grade").replaceChildren(
     new Option(t("editor.prefer_not"), ""),
     ...GRADES.map((grade) => new Option(gradeName(grade), grade)),
@@ -339,6 +354,7 @@ export function clearEditor() {
   // the student's grade and what the guardian is to them.
   $("relationship-label").textContent = "";
   for (const id of ["student-name", "student-note", "interest-new"]) $(id).value = "";
+  for (const id of ["student-name-typed", "student-note-typed", "interest-new-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
   for (const id of ["student-grade", "student-relationship", "student-subjects", "student-interests", "student-tone", "memories"]) {
     $(id).replaceChildren();
   }
@@ -362,8 +378,18 @@ function close(result) {
   finished(result);
 }
 
+/** The words for what a line under a field says (typed.js `advice`), in the page's language. */
+const typedWords = (says, values) => t(`typed.${says}`, values);
+
+// As the guardian types, the line under each box says what will be kept, and
+// under the name what a name may have; the form is not saved until it fits.
+const studentName = watchField($("student-name"), $("student-name-typed"), typedWords, { asName: true });
+const studentNote = watchField($("student-note"), $("student-note-typed"), typedWords);
+watchField($("interest-new"), $("interest-new-typed"), typedWords);
+
 $("interest-add").addEventListener("click", () => {
-  const interest = $("interest-new").value.trim().toLowerCase();
+  const interest = clean($("interest-new").value).toLowerCase();
+  Object.assign($("interest-new-typed"), { hidden: true, textContent: "" });
   if (!interest) return;
   // One the page already offers, by what is saved for it or by the name it shows in the page's language.
   const there = [...document.querySelectorAll('input[name="interests"]')].find(
@@ -387,13 +413,16 @@ $("student-editor").addEventListener("submit", async (event) => {
   say("");
   const interests = checked("interests");
   if (interests.length > MAX_INTERESTS) return say(t("common.too_many_likes"));
+  const name = studentName();
+  // A name that does not fit is said under it, and the field has the focus.
+  if (name === null) return;
   const profile = {
-    name: $("student-name").value.trim(),
+    name,
     grade: $("student-grade").value || null,
     language: $("student-language").value,
     interests,
     tone: checked("tone")[0] ?? "calido",
-    note: $("student-note").value.trim(),
+    note: studentNote(),
     ...($("subjects-field").hidden ? {} : { subjects: checked("subjects") }),
     // Sent only where the lists show: a page that offers none leaves the family's choice as it is.
     ...($("student-methods").hidden ? {} : { school_methods: methodsChosen() }),
@@ -407,7 +436,7 @@ $("student-editor").addEventListener("submit", async (event) => {
     const saved = await call("api/student/save", { student_id: editing.id, ...profile });
     close(saved.id);
   } catch (error) {
-    say(t(error.message === "name_refused" ? "child.name_refused" : "common.save_failed"));
+    say(nameAnswer(error.message));
   } finally {
     $("save-student").disabled = false;
   }

@@ -28,6 +28,10 @@ time = { version = "0.3.47", default-features = false, features = ["std", "macro
 base64 = "0.23"
 hex = "0.4"
 hmac = "0.13"
+# What a family types is cleaned and checked with Unicode's own data (`typed`):
+# the normalizer and the character properties the URL parser already builds.
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 rand = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls"] }
 serde = { version = "1", features = ["derive"] }

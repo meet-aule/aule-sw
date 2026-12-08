@@ -3,6 +3,7 @@ import { $, call } from "./students.js";
 import { current, getAccount, onAccount } from "./screens.js";
 import { language, locale, onLanguage, t } from "./i18n.js";
 import { tierWords } from "./steps.js";
+import { openedFromApp } from "./in-app.js";
 
 const panel = $("billing-panel");
 let state = null;
@@ -87,10 +88,15 @@ function draw() {
   else if (status === "authorized" && Number.isSafeInteger(state.subscription.amount_cents)) {
     const price = new Intl.NumberFormat(locale()).format(state.subscription.amount_cents / 100);
     $("billing-state").textContent = t("billing.active_price", { price });
-  } else message(status);
+  } else if (status === "pending" && openedFromApp()) message("pending_app");
+  else message(status);
 
+  // Inside the family app nothing here is bought on the web (in-app.js): no
+  // plans, no checkout and no «¿Ya pagaste?», which is about a web payment.
+  const inApp = Boolean(openedFromApp());
   const canOffer = state.available && !state.waitlist && !state.free_access && !included && !freeGrant
-    && !["authorized", "paused", "creating"].includes(status);
+    && !inApp && !["authorized", "paused", "creating"].includes(status);
+  $("billing-refresh").hidden = inApp;
   const tiers = canOffer ? saleTiers() : [];
   $("billing-offer").hidden = tiers.length === 0;
   drawTiers(tiers);

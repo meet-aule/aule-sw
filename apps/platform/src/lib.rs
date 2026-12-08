@@ -18,6 +18,7 @@ pub mod families;
 pub mod google;
 pub mod hearing;
 pub mod http;
+pub mod jev;
 pub mod jobs;
 pub mod learning;
 pub mod livekit;
@@ -40,6 +41,7 @@ pub mod signin;
 pub mod state;
 pub mod supervisor;
 pub mod team;
+pub mod typed;
 pub mod unsubscribe;
 pub mod when;
 

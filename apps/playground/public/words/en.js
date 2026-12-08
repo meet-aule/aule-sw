@@ -74,6 +74,7 @@ export default {
     "checking": "Checking the payment status…",
     "none": "You do not have a monthly subscription yet.",
     "pending": "Complete payment in Mercado Pago. Access starts when payment is approved.",
+    "pending_app": "A payment is waiting to be confirmed.",
     "creating": "We are confirming checkout. Refresh in a moment.",
     "authorized": "Monthly renewal authorized. Access depends on approved payments.",
     "paused": "Renewal is paused.",
@@ -265,6 +266,14 @@ export default {
     done: "Done. Aule now knows {name}.",
   },
 
+  typed: {
+    characters: "Use only letters, with one space, hyphen or apostrophe between words: no digits or symbols.",
+    length: "Write a name of {min} to {max} characters.",
+    kept: "Will be saved as: {text}",
+    pasted: "What you pasted had invisible characters: they won't be saved.",
+    name_invalid: "Use only letters, with one space, hyphen or apostrophe between words, {min} to {max} characters: no digits or symbols.",
+  },
+
   interview: {
     title: "Let's get to know your child",
     intro: "To make the sessions truly personal, we would like to know your child a little better.",
@@ -361,10 +370,13 @@ export default {
     left_other: "The Aule plan until {date}: you have {n} sessions left of {allowed} in these 7 days.",
     used: "The Aule plan until {date}: you have used the {allowed} sessions of these 7 days; each one comes back 7 days after you use it.",
     over: "Your free trial has ended. The Aule plan costs S/{price} a month and includes {includes}. Open “My plan and payments” in the menu to see your options.",
+    over_app: "Your free trial has ended.",
     limit_trial_used: "You've used your 4 free sessions. See “My plan and payments”.",
+    limit_trial_used_app: "You've used your 4 free sessions.",
     limit_free_day_used: "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.",
     limit_week_used: "You have used the Aule plan's sessions for these 7 days. Each one comes back 7 days after you use it.",
     limit_trial_over: "Your trial has ended. See “My plan and payments”.",
+    limit_trial_over_app: "Your trial has ended.",
     minutes_left_one: "The Aule plan until {date}: you have {n} minute left of {allowed} in these 30 days.",
     minutes_left_other: "The Aule plan until {date}: you have {n} minutes left of {allowed} in these 30 days.",
     month_used: "The Aule plan until {date}: you have used the {allowed} minutes of these 30 days; each minute comes back 30 days after you use it.",
@@ -653,6 +665,8 @@ export default {
     choices_label: "Tap your answer",
     choices_several: "You can tap more than one, then “Done”.",
     choices_done: "Done",
+    typed_kept: "Aule will read it as: {text}",
+    typed_pasted: "What you pasted had invisible characters: Aule won't read them.",
   },
 
   ending: {

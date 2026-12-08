@@ -47,6 +47,12 @@ The page is in Spanish or English. Every word it says is in `public/words/`, one
 - **Another language** is one more file in `public/words/`, named in `i18n.js` (`LANGUAGES`) and in the server's `OWN_SCRIPTS` list (`src/server.ts`). `test/i18n.test.mjs` then holds it to the Spanish: every key, every `{place}`, no word left empty, and no screen that keeps a word only the Spanish has. While developing, an edit to a file of `public/words/` shows once the server is started again: it watches `public/` itself, not the folders in it.
 - **Left as they are in every language:** Aule's name, a family's own words, what the tutor and the platform say (a session's skills and summaries, the engine's exercise card), the legal pages and «Libro de Reclamaciones», the family guide's two pages, and the web manifest.
 
+### What families type
+
+Every box where a family types something Aule keeps or says is cleaned as the platform cleans it, by the same steps (`public/typed.js`, after `apps/platform/src/typed.rs`): the child's name on the name screen and in Configurar, another interest, the note, the interview's answers, the guardian's name at sign-up and SE00's topic. Letters in another style become plain ones (NFKC), what shows nothing or steers the text's direction goes, typographic apostrophes and dashes become `'` and `-`, and white space becomes single spaces; in a name, `_`, `.`, `,` and middle dots also become spaces and emoji go. What is sent is the cleaned text.
+
+The line under the box says, as it is typed, what will be kept («Se guardará como: …», on SE00 «Aule lo leerá así: …», in the student's language) when it differs from what was typed in more than its spaces, and, after a paste that brought invisible characters, that they will not be kept. A name is letters of any script, with one space, hyphen or apostrophe between words, and 2 to 40 characters: a digit or a symbol is said under it at once, a name too short once the parent leaves the box or presses the button, and the form is not sent until it fits (the field is marked invalid and takes the focus). The platform cleans and checks again, and is the rule that holds: its `name_invalid` and `name_refused` reach the page as a 422 with that code (`src/server.ts`), and the page says them in its own words, never the platform's (`students.js` `nameAnswer`). Each line is the field's description (`aria-describedby`), not a live region of its own, as [Modern Web Guidance's form validation guide](https://github.com/GoogleChrome/modern-web-guidance/blob/v1.0.0/skills/modern-web-guidance/guides/forms/validate-input-after-interaction.md) asks; unlike it, a character a name cannot have is said as it is typed, because it is wrong however the name ends. `test/typed.test.mjs` holds the page to the platform's examples and to the same properties over generated strings.
+
 ## Browsers
 
 The page works in **Safari and iOS/iPadOS 15 and later, Chrome and Edge 100 and later, and Firefox 115 and later**. Families use the devices they have: an iPad or iPhone that stopped at iOS 15 still runs Safari 15, and that is the floor. There is no build step to translate newer code for older browsers, so the files themselves keep to what those browsers run:
@@ -177,6 +183,36 @@ takes it out of everything it forwards for a browser, and sends every address
 the server reads as the family API's by the API's own way. The Worker returns 503 when its protected origin
 is unavailable. Provision and verify that route before rolling out this server
 or distributing a native build to families. See the [mobile API rollout](../../infra/edge/README.md#family-mobile-api).
+
+### Pages opened from the family app
+
+Google Play and the App Store do not let an app lead people to pay for what
+it sells in any other way (Google Play's Payments policy; the App Review
+Guidelines, 3.1.1). So a page the family app opens shows no web checkout:
+
+- **How the page knows.** The app opens it as `?app=android` or `?app=ios`.
+  The server keeps which app in the `aule_app` cookie for a day
+  (`src/from-app.ts`), so the page's own steps, a new tab and the family guides
+  know it too; the app sets it again each time it opens a page. It holds the
+  app's name and nothing else, and the page reads it (`public/in-app.js`). The
+  app opens the system's browser, whose user agent it cannot mark: that is why
+  it is a query and not a user-agent token.
+- **What the page leaves out.** «Mi plan y mis pagos» shows the plan and its
+  payments but no plans to buy, no Mercado Pago and no «¿Ya pagaste?»; a payment
+  still pending says so without sending anyone to Mercado Pago. The plan's
+  words for an ended trial, and the refusals `trial_used` and `trial_over`, say
+  what happened without the web's price or «Mi plan y mis pagos» (`steps.js`
+  `planLine` and `limitKey`). What the markup marks `data-web-only` is hidden:
+  the footer's link to the landing. The family guides leave out what is
+  between `<!-- web-payments -->` and `<!-- /web-payments -->`: the plan's price
+  and how to pay on the web.
+- **What the server refuses.** `api/billing/subscribe` and `api/billing/month`
+  answer `403` with `in_app` to a request with the cookie, whatever the page
+  shows. Reading the plan, cancelling a renewal and activating a device's
+  months work as on the web.
+
+A plan bought on the web still works in the app: the stores allow using in an
+app what was bought elsewhere.
 
 ## Boundaries
 

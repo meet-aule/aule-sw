@@ -7,19 +7,22 @@
 //! only time the name is read: the agent leaves it out of everything its
 //! moderation provider reads (`apps/agent/src/aule_agent/safety.py`).
 //!
-//! Two readers read the name, and it is kept only when neither finds anything
-//! in it. Neither is a provider that did not have the name: TypeSafe's Jev is
-//! sent the child's words by the agent's physical-safety gate, and the tutor's
-//! own model is told the name in every session. Only the name is sent, never
-//! who it belongs to, and it is never logged.
+//! What is read is the name as it will be kept, cleaned (`typed::name`), so a
+//! word split with underscores or dots is read as the words it says. Two
+//! readers read it, and it is kept only when neither finds anything in it.
+//! Neither is a provider that did not have the name: TypeSafe's Jev is sent
+//! the child's words by the agent's physical-safety gate, and the tutor's own
+//! model, which is also the platform's reader, is told the name in every
+//! session. Only the name is sent, never who it belongs to, and it is never
+//! logged.
 //!
 //! - Jev says how likely the name is a vulgar word. Asked instead to choose
 //!   between a name and something unsafe, on 2026-12-07 it chose a name for
 //!   that word ten times of ten: an invented word looks like a name too.
 //! - The platform's model (`MODEL`) judges that it is a name, and that it is
-//!   not crude, an insult or a word for harm. It knows the slang of Peru,
-//!   which Jev does not: Jev gives a vulgar word of that slang the answer it
-//!   gives a child's nickname, however the question is worded.
+//!   not crude, an insult or a word for harm. Jev gives a vulgar word of
+//!   Peru's slang the answer it gives a child's nickname, however the question
+//!   is worded.
 //!
 //! Without the key of Jev nothing is read, as before, and without the model's
 //! Jev reads alone. A reader that does not answer refuses the name for now: a
@@ -33,20 +36,20 @@ use sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
 
 use crate::config::Supervisor;
+use crate::jev::Jev;
 use crate::llm::{Anthropic, Effort, Llm, LlmError, Request, Tier};
 
-const ENDPOINT: &str = "https://api.typesafe.ai/v1/systemone";
 const JEV: &str = "jev-1.14.0";
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// From this probability Jev's answer is a yes, and the name is refused: a
 /// family can type it again, or a nickname.
 const VULGAR_MIN: f64 = 0.7;
-const MAX_RESPONSE_BYTES: usize = 16_000;
 
-/// The model that reads a name for the platform. It knew the slang that the
-/// supervisor's smaller model took for names (2026-12-07), and a name is read
-/// once, when it is typed.
-pub const MODEL: &str = "claude-sonnet-5-5";
+/// The model that reads a name for the platform, chosen by the owner over
+/// Sonnet 5.5 on 2026-12-08: it is the tutor's own model, which is told the
+/// child's name in every session anyway. What it reads is measured in
+/// `apps/agent/evals/names`.
+pub const MODEL: &str = "claude-haiku-5-5";
 /// The model thinks before it answers, and the thinking counts against this.
 const MAX_TOKENS: u32 = 2048;
 
@@ -126,37 +129,24 @@ pub fn verdict(body: &Value) -> Option<Verdict> {
 }
 
 pub struct JevNames {
-    client: reqwest::Client,
-    api_key: String,
+    jev: Jev,
 }
 
 impl JevNames {
     pub fn new(api_key: String) -> Self {
-        let client = reqwest::Client::builder().timeout(TIMEOUT).build().unwrap_or_default();
-        Self { client, api_key }
+        Self { jev: Jev::new(api_key, TIMEOUT) }
     }
 }
 
 #[async_trait]
 impl NameCheck for JevNames {
     async fn read(&self, name: &str) -> Result<Verdict, Unavailable> {
-        let response = self
-            .client
-            .post(ENDPOINT)
-            .bearer_auth(&self.api_key)
-            .json(&request(name))
-            .send()
-            .await
-            .map_err(|_| Unavailable)?;
-        if !response.status().is_success() {
-            tracing::warn!(status = response.status().as_u16(), "a child's name could not be read");
-            return Err(Unavailable);
-        }
-        let raw = response.bytes().await.map_err(|_| Unavailable)?;
-        if raw.len() > MAX_RESPONSE_BYTES {
-            return Err(Unavailable);
-        }
-        let body: Value = serde_json::from_slice(&raw).map_err(|_| Unavailable)?;
+        let body = self.jev.ask(&request(name)).await.map_err(|unanswered| {
+            if let Some(status) = unanswered.status {
+                tracing::warn!(status, "a child's name could not be read");
+            }
+            Unavailable
+        })?;
         verdict(&body).ok_or(Unavailable)
     }
 }
@@ -241,8 +231,8 @@ impl NameCheck for Both {
 }
 
 /// The readers of a child's name for these settings: Jev with its key and,
-/// with the key of the platform's model, that model too, set to the one that
-/// knows the words (`MODEL`). None without the key of Jev. `usage` is where the
+/// with the key of the platform's model, that model too, set to the one chosen
+/// for names (`MODEL`). None without the key of Jev. `usage` is where the
 /// model's client counts a session's calls; a name is read outside any session.
 pub fn readers(
     jev_key: Option<String>,

@@ -10,6 +10,7 @@ import { RoomServiceClient } from "livekit-server-sdk";
 
 import { clientNamer, GuessLimiter, ownOrigin, sameCode } from "./access.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stamp, stillFresh } from "./assets.ts";
+import { appCookie, appNamed, appOf, withoutWebPayments } from "./from-app.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
 import {
@@ -103,6 +104,7 @@ const OWN_SCRIPTS = new Set([
   "/home.js",
   "/home-menu.js",
   "/billing.js",
+  "/in-app.js",
   "/session-messages.js",
   "/first-steps.js",
   "/lobby-entry.js",
@@ -131,6 +133,7 @@ const OWN_SCRIPTS = new Set([
   "/mascots.js",
   "/pixels.js",
   "/faces.js",
+  "/typed.js",
 ]);
 
 const STATIC: Record<string, AssetSource> = {
@@ -284,8 +287,14 @@ const FULL_RETRY_SECONDS = 120;
  * a platform that failed.
  */
 const unknownHere = (error: unknown) => error instanceof PlatformError && error.status === 404;
-// A name the tutor would not say to a child: the family is asked for another.
-const nameRefused = (error: unknown) => error instanceof PlatformError && error.code === "name_refused";
+// A name the platform did not keep, passed on by its code for the page to say
+// why: one the tutor would not say to a child, or one with what a name does not
+// have once cleaned (public/typed.js). The family is asked for another.
+const NAME_ANSWERS = ["name_refused", "name_invalid"] as const;
+const nameAnswer = (error: unknown) => {
+  const code = error instanceof PlatformError ? error.code : null;
+  return NAME_ANSWERS.find((answer) => answer === code);
+};
 
 export function createPlayground(
   settings: Settings,
@@ -552,7 +561,8 @@ export function createPlayground(
       try {
         return json(response, 201, await createStudent(settings, token, who.familyId, profile));
       } catch (error) {
-        if (nameRefused(error)) return json(response, 422, { error: "name_refused" });
+        const refused = nameAnswer(error);
+        if (refused) return json(response, 422, { error: refused });
         throw error;
       }
     }
@@ -614,7 +624,8 @@ export function createPlayground(
       }
     } catch (error) {
       if (unknownHere(error)) return json(response, 404, { error: "not_found" });
-      if (nameRefused(error)) return json(response, 422, { error: "name_refused" });
+      const refused = nameAnswer(error);
+      if (refused) return json(response, 422, { error: refused });
       throw error;
     }
     // "/api/session" for a signed-in guardian.
@@ -933,18 +944,27 @@ export function createPlayground(
         // A family who has not signed in keeps the link it came from; a code
         // that is not a short lower-case one is ignored.
         const source = LINKED_PAGES.has(path) && !guardianToken(request) ? sourceCode(url.searchParams.get("src")) : null;
+        // A page the family app opened (?app=android or ios) is kept as one for a
+        // day, and shows nothing of paying on the web (from-app.ts).
+        const page = asset.type.startsWith("text/html");
+        const opened = page ? appNamed(url.searchParams.get("app")) : null;
+        const inApp = page && (opened ?? appOf(request)) !== null;
+        const cookies = [
+          ...(source ? [sourceCookie(source, settings.basePath)] : []),
+          ...(opened ? [appCookie(opened, settings.basePath)] : []),
+        ];
         const sent = {
           ...headers,
           "Cache-Control": cache,
           ...(etag ? { ETag: etag } : {}),
-          ...(source ? { "Set-Cookie": sourceCookie(source, settings.basePath) } : {}),
+          ...(cookies.length ? { "Set-Cookie": cookies } : {}),
         };
         if (etag && stillFresh(request.headers["if-none-match"], etag)) {
           response.writeHead(304, sent);
           return response.end();
         }
         response.writeHead(200, { ...sent, "Content-Type": asset.type });
-        return response.end(asset.body);
+        return response.end(inApp ? withoutWebPayments(asset.body.toString("utf8")) : asset.body);
       }
       return missing();
     };
