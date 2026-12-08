@@ -534,7 +534,7 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.run().returncode, 0)
             self.assertNotIn("despliegue", harness.state.read_text())
 
-    # Regression: #PR. Where Docker did not answer, the worker passed for being on the
+    # Regression: #513. Where Docker did not answer, the worker passed for being on the
     # platform's image: neither image could be read, and two empty answers are equal.
     def test_images_the_watch_cannot_read_are_not_taken_for_the_same_image(self) -> None:
         name = "despliegue (main sin desplegar 24 h, o worker con otra imagen)"

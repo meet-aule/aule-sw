@@ -86,6 +86,11 @@ same_image() {
   local worker platform
   worker=$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)
   platform=$(docker inspect -f '{{.Image}}' aule-sw-platform-1 2>/dev/null)
+  # Two images that could not be read are not the same image.
+  if [ -z "$worker" ] || [ -z "$platform" ]; then
+    echo "their images could not be read"
+    return 1
+  fi
   [ "$worker" = "$platform" ] && return
   echo "the worker runs another image than the platform"
   return 1
