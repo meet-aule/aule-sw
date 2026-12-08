@@ -1386,6 +1386,32 @@ async fn the_review_is_given_what_code_checked_next_to_what_the_tutor_said(pool:
     assert_eq!(app.count("select count(*) from session_turns").await, 0);
 }
 
+// Regression: #PRNUM, the review reads what the family asked for, whose `due`
+// is the only date its summary may name.
+#[sqlx::test(migrations = false)]
+async fn the_review_reads_what_the_family_asked_for(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let read = |app: &App| -> Value {
+        serde_json::from_str(app.llm.reviewed.lock().unwrap().last().unwrap()).unwrap()
+    };
+
+    // Homework with its topic and its date left empty: the review sees that no date was given.
+    let unnamed = json!({ "kind": "homework", "subject": "matematica", "topic": "", "due": null });
+    hold_session(&app, &child, &unnamed).await;
+    assert_eq!(
+        read(&app)["family_objective"],
+        json!({ "kind": "homework", "subject": "matematica", "topic": null, "due": null })
+    );
+    // With a date, that date; and null when nothing was asked for.
+    hold_session(&app, &child, &fractions("homework")).await;
+    assert_eq!(read(&app)["family_objective"]["due"], "2026-12-03");
+    hold_session(&app, &child, &Value::Null).await;
+    assert_eq!(read(&app)["family_objective"], Value::Null);
+}
+
 /// How many times the supervisor was asked for a plan.
 fn briefs_asked(app: &App) -> usize {
     app.llm.asked.lock().unwrap().iter().filter(|asked| asked.as_str() == "session_brief").count()

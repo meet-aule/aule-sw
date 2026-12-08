@@ -1525,7 +1525,10 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
         let context = child.context(now);
         // What the checker established, which the review holds to over the tutor's words.
         let checked = crate::practice::checked(&state.db, session.id).await?;
-        let reviewing = supervisor::review(llm.as_ref(), &context, &brief, &turns, &known, &checked);
+        // What the family asked for: its date is the only one the summary may name.
+        let objective = objective_of(&state.db, session.id).await?;
+        let reviewing =
+            supervisor::review(llm.as_ref(), &context, &brief, &turns, &known, &checked, objective.as_ref());
         let review = llm::SESSION
             .scope(session_id, reviewing)
             .await
