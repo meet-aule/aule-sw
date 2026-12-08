@@ -285,6 +285,21 @@ pub fn leer_respuesta(texto: &str) -> Option<FraccionEscrita> {
     leer_fraccion(texto)
 }
 
+/// Un problema para oír o ver sin que el Alumno también haya dado un número.
+pub fn problema_de_audio_o_imagen(texto: &str) -> bool {
+    let n = format!(" {} ", normalizar(texto));
+    [
+        " no se escucha ",
+        " no se oye ",
+        " no se ve ",
+        " no se te escucha ",
+        " no se te oye ",
+    ]
+    .iter()
+    .any(|frase| n.contains(frase))
+        && leer_fraccion(texto).is_none()
+}
+
 /// "No sé", "ni idea", "no me sale"...
 pub fn es_no_se(texto: &str) -> bool {
     let n = normalizar(texto);
@@ -299,6 +314,7 @@ pub fn es_no_se(texto: &str) -> bool {
     ]
     .iter()
     .any(|p| n == *p || n.starts_with(&format!("{p} ")) || n.contains(&format!(" {p}")))
+        && !problema_de_audio_o_imagen(texto)
         && leer_fraccion(texto).is_none()
 }
 
@@ -410,6 +426,13 @@ mod tests {
         assert!(es_no_se("No sé"));
         assert!(es_no_se("la verdad no se como"));
         assert!(!es_no_se("no sé, creo que 3/4"));
+        for dicho in [
+            "No se escucha.",
+            "No se te oye bien",
+            "Profe, no se ve la figura",
+        ] {
+            assert!(!es_no_se(dicho), "{dicho}");
+        }
         assert_eq!(v("tres veinticuatroavos"), Fraccion::new(3, 24));
     }
 

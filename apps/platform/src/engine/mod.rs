@@ -1218,6 +1218,12 @@ impl Engine {
                 return Reply::Scripted;
             }
         }
+        if matches!(awaited, Esperando::Respuesta { .. } | Esperando::Explicacion { .. })
+            && texto::problema_de_audio_o_imagen(said)
+        {
+            // Replaying a repeat needs only its intent.
+            return self.chat(at_ms, "", Intencion::RepetirEnunciado, out);
+        }
         match awaited {
             Esperando::Respuesta {
                 respuesta,
