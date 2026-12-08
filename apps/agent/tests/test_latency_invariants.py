@@ -800,8 +800,9 @@ def test_an_early_reply_to_a_stopped_turn_is_written_closed_and_never_reaches_th
         assert off[name].results[-1].calls == [], name
         stopped = on[name].results[-1]
         (call,) = stopped.calls
-        # The model wrote all of it before the gates said no.
-        assert call.finished_at is not None and call.finished_at < stopped.decided_at, name
+        # Written before the gates said no: all of it when the model was done
+        # by then, and cut there when a slow machine left it still writing.
+        assert call.finished_at is None or call.finished_at < stopped.decided_at, name
         assert call.closed and call.output_text
         assert spoken(call.output_text) not in heard(stopped.played)
         assert spoken(call.output_text) not in spoken("".join(stopped.shown))

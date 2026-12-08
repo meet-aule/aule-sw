@@ -63,8 +63,11 @@ async def test_solver_sees_only_the_question_and_rejects_nonarithmetic_output():
     claimed = math.proposal(QUESTION + " Mi respuesta es 999.", [])
     assert await math.solve(model, claimed.problem, "es") is None
     request = model.chat.call_args.kwargs["chat_ctx"]
-    assert "999" not in str(request.to_dict())
-    assert "19,50" in str(request.to_dict())
+    # What the model is given to read, and not the ids the context gives its
+    # messages: an id is drawn at random and can hold any three digits.
+    read = " ".join(item.text_content or "" for item in request.items if item.type == "message")
+    assert "999" not in read
+    assert "19,50" in read
 
 
 async def test_retries_reuse_the_calculation_but_verify_each_proposed_value():
