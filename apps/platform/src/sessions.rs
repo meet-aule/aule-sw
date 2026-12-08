@@ -480,6 +480,10 @@ struct Planning {
     objective: Option<Value>,
     minutes: u32,
     first_session: bool,
+    /// The method the student's school teaches with, when their guardian chose one.
+    school: Option<learning::methods::Method>,
+    /// The catalog skills the family's topic may be one of (`topic_catalog`).
+    topic_catalog: Vec<String>,
 }
 
 impl Planning {
@@ -492,8 +496,29 @@ impl Planning {
             objective: self.objective.as_ref(),
             minutes: self.minutes,
             first_session: self.first_session,
+            school: self.school.as_ref(),
+            topic_catalog: &self.topic_catalog,
         }
     }
+}
+
+/// The catalog skills a family's topic may be one of (AUL-19): every skill of
+/// the objective's subject, whatever its grade. A family asks for what the
+/// school is teaching now, which need not be what the catalog puts in the
+/// student's grade, and the learner model offers nothing past that grade: so
+/// the planner is given the subject's whole catalog to name the skill the
+/// topic is. None when the objective names no topic, or a subject the catalog
+/// has no skills for; with no subject stated, the whole catalog.
+fn topic_catalog(objective: Option<&Value>, catalog: &[learning::Skill]) -> Vec<String> {
+    let Some(objective) = objective.filter(|objective| objective["topic"].is_string()) else {
+        return Vec::new();
+    };
+    let subject = objective["subject"].as_str().map(crate::families::catalog_subject);
+    catalog
+        .iter()
+        .filter(|skill| subject.is_none_or(|subject| skill.subject == subject))
+        .map(|skill| skill.id.clone())
+        .collect()
 }
 
 /// Reads what the plan of a session with this objective is made from.
@@ -525,6 +550,8 @@ async fn planning_for(
         }
     }
     let memories = if use_memory { memory::for_planning(&state.db, child.id).await? } else { Vec::new() };
+    let topic_catalog = topic_catalog(objective.as_ref(), &catalog);
+    let school = state.methods.school(child.school_methods.as_ref()).map(|school| school.method.clone());
     let last_next_step: Option<String> = if beyond_catalog {
         None
     } else {
@@ -547,6 +574,8 @@ async fn planning_for(
         objective,
         minutes,
         first_session: false,
+        school,
+        topic_catalog,
     })
 }
 
@@ -628,6 +657,13 @@ async fn prepare_brief(
         Some(brief) => brief,
         None => plan_from(state, session_id, &planning).await.0,
     };
+    // What the plan finds missing in the method of the student's school is
+    // counted, for the team to know what to curate next (AUL-19): before the
+    // plan is kept, so that a plan that can be read has been counted. A count
+    // that fails costs the session nothing.
+    if let Err(error) = learning::method_gaps::count(state, session_id, child, brief.brief()).await {
+        tracing::warn!(%session_id, %error, "what the plan found missing in the methods was not counted");
+    }
     let brief = serde_json::to_value(&brief).map_err(|error| ApiError::Internal(error.to_string()))?;
     session_brief::Entity::insert(session_brief::ActiveModel {
         session_id: Set(session_id),
@@ -718,15 +754,36 @@ async fn late_brief(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
 
 /// The plan in the words the tutor gets: whole in a session its model leads,
 /// offered as choices when the family named no topic, with what the teacher
-/// guides say of each skill's doubts;
+/// guides say of each skill's doubts and, when the student's guardian chose
+/// their school's method, how that method teaches each skill (AUL-19);
 /// in one the engine runs, only what it says about the student, since the
 /// engine decides what is worked on and a plan to follow would work against it.
-fn plan_for_the_tutor(state: &AppState, session: &Session, brief: &Brief, chosen: bool) -> Option<String> {
+fn plan_for_the_tutor(
+    state: &AppState,
+    session: &Session,
+    child: Option<&Child>,
+    brief: &Brief,
+    chosen: bool,
+) -> Option<String> {
     if engine::runs(session) {
         brief.as_notes()
     } else {
-        Some(brief.as_instructions(chosen, &state.explanations))
+        let school = child.and_then(|child| state.methods.school(child.school_methods.as_ref()));
+        Some(brief.taught(chosen, &state.explanations, school))
     }
+}
+
+/// What the tutor is told of the student before any plan: who they are and,
+/// when their guardian chose it from the list, the method their school
+/// teaches with, with its summary and the words of its classes (AUL-19).
+/// Every session carries it, one the engine runs too.
+fn about_the_student(state: &AppState, child: &Child) -> String {
+    let mut told = student_line(child);
+    if let Some(school) = state.methods.school(child.school_methods.as_ref()) {
+        told.push('\n');
+        told.push_str(&school.method.as_instructions(state.methods.subject()));
+    }
+    told
 }
 
 /// What the tutor is told about the student, in words.
@@ -819,13 +876,14 @@ pub async fn agent_start(
     let zero = session_zero(&state.db, session.id).await?;
     let plan = match &brief {
         Some(brief) => {
-            plan_for_the_tutor(&state, &session, brief, zero || topic_chosen(&state.db, session.id).await?)
+            let chosen = zero || topic_chosen(&state.db, session.id).await?;
+            plan_for_the_tutor(&state, &session, Some(&child), brief, chosen)
         }
         None => None,
     };
     let mut instructions = match plan {
-        Some(plan) => format!("{}\n\n{plan}", student_line(&child)),
-        None => student_line(&child),
+        Some(plan) => format!("{}\n\n{plan}", about_the_student(&state, &child)),
+        None => about_the_student(&state, &child),
     };
     if zero {
         instructions.push_str("\n\n");
@@ -1092,7 +1150,17 @@ pub async fn agent_turns(
         Some(brief) => {
             let led =
                 topic_chosen(&state.db, session.id).await? || session_zero(&state.db, session.id).await?;
-            plan_for_the_tutor(&state, &session, &brief, led)
+            // The student, for how their school teaches the plan's skills.
+            let child = match session.child_id {
+                Some(child_id) => match find_child(&state.db, child_id).await {
+                    Ok(child) => Some(child),
+                    // Erased since the session began.
+                    Err(ApiError::NotFound(_)) => None,
+                    Err(error) => return Err(error),
+                },
+                None => None,
+            };
+            plan_for_the_tutor(&state, &session, child.as_ref(), &brief, led)
         }
         None => None,
     };

@@ -56,6 +56,9 @@ pub struct AppState {
     /// What MINEDU's teacher guides say of each skill's likely doubts, from
     /// the content package; empty without one or when it has none.
     pub explanations: Arc<crate::learning::explanations::Explanations>,
+    /// How each school method teaches the package's skills, and the methods a
+    /// guardian can choose from; empty without a package or when it has none.
+    pub methods: Arc<crate::learning::methods::Methods>,
     /// The team console's relying party, for its passkeys. None only if the
     /// library refused the settings config.rs accepted (logged): passkeys
     /// then answer 503, and the emailed code still works.
@@ -151,6 +154,7 @@ impl AppState {
             engines: Arc::default(),
             bank: None,
             explanations: Arc::default(),
+            methods: Arc::default(),
             webauthn,
             passkey_ceremonies: Arc::default(),
         }

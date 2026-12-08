@@ -17,6 +17,8 @@ mod regressions_014_182;
 mod regressions_193_399;
 #[path = "support/regressions_259_419.rs"]
 mod regressions_259_419;
+#[path = "support/school_methods.rs"]
+mod school_methods;
 #[path = "support/session_zero.rs"]
 mod session_zero;
 #[path = "support/team_mcp.rs"]
@@ -69,6 +71,11 @@ impl Llm for ScriptedLlm {
             self.planned.lock().unwrap().push((request.system.to_string(), request.user.to_string()));
         }
         Ok(match request.answer {
+            // A family asks about the clock: the planner names the clock's
+            // skill as the topic's, whatever skills it plans (AUL-19).
+            "session_brief" if school_methods::asks_for_the_clock(request.user) => {
+                school_methods::clock_brief()
+            }
             "session_brief" => json!({
                 "goal": "Review adding fractions with football examples.",
                 "skills": [{ "skill_id": "fractions.add", "why": "Started last week.", "start_with": "Half a pitch plus a quarter?" }],
@@ -351,6 +358,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         engines: Default::default(),
         bank: Some(test_bank()),
         explanations: Default::default(),
+        methods: Default::default(),
         webauthn: Some(webauthn),
         passkey_ceremonies: Default::default(),
     };

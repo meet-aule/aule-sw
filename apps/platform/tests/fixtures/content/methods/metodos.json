@@ -1,0 +1,78 @@
+{
+  "formato": 1,
+  "descripcion": "Synthetic fixture for the platform tests, in the format of a content package's methods/metodos.json. Every method, guide and source here is invented for the tests; fractions.add is the skill the tests' supervisor plans.",
+  "metodos": {
+    "minedu": {
+      "nombre": "Currículo nacional (ejemplo)",
+      "para_familias": "Ejemplo: en clase usan los cuadernos de trabajo que reparte el Estado.",
+      "base": null,
+      "resumen": "Ejemplo: cada tema empieza con un problema de la vida diaria; se trabaja con material y después con números.",
+      "vocabulario": {},
+      "estado": "borrador",
+      "fuentes": []
+    },
+    "fichas": {
+      "nombre": "Método de las fichas (ejemplo)",
+      "para_familias": "Ejemplo: en clase cuentan con fichas y dibujan barras antes de escribir la operación.",
+      "base": "minedu",
+      "resumen": "Ejemplo: primero con fichas, después con un dibujo de barras y al final con números.",
+      "vocabulario": {
+        "llevar": "reagrupar",
+        "prestar": "desagrupar"
+      },
+      "estado": "curado",
+      "fuentes": [
+        { "fuente": "Fuente inventada para las pruebas", "url": "https://example.org/metodo-de-las-fichas", "paginas": "12-14" }
+      ]
+    }
+  },
+  "guias": [
+    {
+      "metodo": "fichas",
+      "tema": "fracciones-con-barras",
+      "habilidades": ["fractions.add"],
+      "ramas": [],
+      "texto": "Ejemplo: cada fracción es un trozo de una barra del mismo largo; se juntan los trozos y se cuentan.",
+      "pizarra": "fraction_bars con dos barras iguales, una partida en cuartos.",
+      "evitar": "Ejemplo: no empieces por la regla escrita.",
+      "estado": "curado",
+      "fuentes": [
+        { "fuente": "Fuente inventada para las pruebas", "url": "https://example.org/metodo-de-las-fichas", "paginas": "20, 22-23" }
+      ]
+    },
+    {
+      "metodo": "fichas",
+      "tema": "reloj",
+      "habilidades": [],
+      "ramas": ["tiempo"],
+      "desde_grado": "P1",
+      "texto": "Ejemplo: la aguja corta dice la hora y la larga cuenta de cinco en cinco alrededor del reloj.",
+      "pizarra": "clock con la aguja larga en el 12 y después en el 6.",
+      "evitar": "Ejemplo: no pases a los minutos sueltos antes de contar de cinco en cinco.",
+      "estado": "borrador",
+      "fuentes": []
+    },
+    {
+      "metodo": "minedu",
+      "tema": "fracciones-repartos",
+      "habilidades": [],
+      "ramas": ["fracciones"],
+      "texto": "Ejemplo: se reparte algo real en partes iguales y se nombra cada parte.",
+      "pizarra": "fraction_circle con un entero repartido en cuatro partes.",
+      "evitar": "Ejemplo: no compares las partes como si fueran números enteros.",
+      "estado": "borrador",
+      "fuentes": []
+    },
+    {
+      "metodo": "minedu",
+      "tema": "reloj-de-agujas",
+      "habilidades": ["tiempo.leer-horas-y-minutos"],
+      "ramas": [],
+      "texto": "Ejemplo: se lee la hora de una rutina del día en un reloj de agujas.",
+      "pizarra": "clock con la hora de entrada al colegio.",
+      "evitar": "Ejemplo: no pidas la hora exacta antes de la hora en punto.",
+      "estado": "borrador",
+      "fuentes": []
+    }
+  ]
+}

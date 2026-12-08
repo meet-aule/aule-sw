@@ -793,6 +793,8 @@ pub async fn me(guardian: Guardian, State(state): State<AppState>) -> ApiResult<
         "unread_notices": unread,
         // What a family can ask to reinforce: the page offers exactly these.
         "subjects": crate::families::SUBJECTS,
+        // The methods a guardian can say a child's school teaches with, by subject.
+        "school_methods": crate::families::school_methods_offered(&state.methods),
     })))
 }
 

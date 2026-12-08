@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::auth::{Caller, Input, Operator};
 use crate::entity::{child, consent_record, family, guardian, guardian_child, memory, session};
 use crate::error::{ApiError, ApiResult};
+use crate::learning::methods::Methods;
 use crate::state::AppState;
 use crate::supervisor::ChildContext;
 
@@ -101,6 +102,10 @@ pub struct Child {
     pub tutor_persona_note: Option<String>,
     /// How the tutor looks on the family's screen: one of `TUTOR_MASCOTS`.
     pub tutor_mascot: String,
+    /// The method the child's school teaches each subject with, by the
+    /// catalog's name for the subject (`{"math": "singapur"}`), as their
+    /// guardian chose it from the list; none is «No lo sé» (AUL-19).
+    pub school_methods: Option<BTreeMap<String, String>>,
     #[serde(with = "crate::when::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -118,6 +123,31 @@ const CATALOG_SUBJECTS: [(&str, &str); 1] = [("matematica", "math")];
 /// `CATALOG_SUBJECTS` gives another.
 pub fn catalog_subject(subject: &str) -> &str {
     CATALOG_SUBJECTS.iter().find(|(family, _)| *family == subject).map_or(subject, |(_, catalog)| catalog)
+}
+
+/// A catalog's subject as a family asks for it: the other way round.
+pub fn family_subject(subject: &str) -> &str {
+    CATALOG_SUBJECTS.iter().find(|(_, catalog)| *catalog == subject).map_or(subject, |(family, _)| family)
+}
+
+/// The methods a guardian can say their child's school teaches with, for the
+/// family's page (AUL-19): for each subject that has any, its name in the
+/// catalog and as a family asks for it, and each method's id, name and line
+/// for families, the national curriculum first. Empty without a package's.
+pub fn school_methods_offered(methods: &Methods) -> Value {
+    if methods.is_empty() {
+        return json!([]);
+    }
+    let offered: Vec<Value> = methods
+        .offered()
+        .into_iter()
+        .map(|method| json!({ "id": method.id, "name": method.name, "for_families": method.for_families }))
+        .collect();
+    json!([{
+        "subject": methods.subject(),
+        "family_subject": family_subject(methods.subject()),
+        "methods": offered,
+    }])
 }
 pub const TUTOR_PERSONAS: [&str; 4] = ["calido", "jugueton", "aventurero", "tranquilo"];
 /// The animals the tutor can look like on the family's screen, the cuy first
@@ -211,6 +241,8 @@ impl From<child::Model> for Child {
             tutor_persona: row.tutor_persona,
             tutor_persona_note: row.tutor_persona_note,
             tutor_mascot: row.tutor_mascot.unwrap_or_else(|| TUTOR_MASCOTS[0].to_string()),
+            // Kept as chosen from the list; anything else that got there is no choice.
+            school_methods: row.school_methods.and_then(|kept| serde_json::from_value(kept).ok()),
             created_at: row.created_at,
         }
     }
@@ -255,6 +287,11 @@ pub struct ChildInput {
     /// `RELATIONSHIPS`. Keeps its value when left out; an empty text removes it.
     #[serde(default)]
     relationship: Option<String>,
+    /// The method the child's school teaches each subject with, from the list
+    /// `GET /v1/me` offers: `{"math": "singapur"}`. Keeps its value when left
+    /// out; null, or a subject that is null or left out, is «No lo sé».
+    #[serde(default, deserialize_with = "stated")]
+    school_methods: Option<Option<BTreeMap<String, Option<String>>>>,
     /// Only as the child is added: what the guardian consents to, written
     /// with the child.
     #[serde(default)]
@@ -300,6 +337,16 @@ impl NewConsents {
     }
 }
 
+/// A field that was sent, null included: left out it is `None`, and null is
+/// `Some(None)`.
+fn stated<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 struct CheckedChild {
     nickname: String,
     birth_year: Option<i32>,
@@ -314,10 +361,12 @@ struct CheckedChild {
     tutor_persona_note: Option<Option<String>>,
     /// `Some(None)` removes it.
     relationship: Option<Option<String>>,
+    /// `Some(None)` is «No lo sé» for every subject.
+    school_methods: Option<Option<Value>>,
 }
 
 impl ChildInput {
-    fn checked(self, now: OffsetDateTime) -> ApiResult<CheckedChild> {
+    fn checked(self, now: OffsetDateTime, methods: &Methods) -> ApiResult<CheckedChild> {
         let optional = |value: Option<String>, field: &str, max: usize| {
             value.filter(|value| !value.trim().is_empty()).map(|value| text(&value, field, max)).transpose()
         };
@@ -368,6 +417,15 @@ impl ChildInput {
             Some(note) if note.trim().is_empty() => Some(None),
             Some(note) => Some(Some(tutor_note(&note)?)),
         };
+        // A method of the list for a subject that has methods, and nothing
+        // else: no text of the guardian's is kept here.
+        let school_methods = match self.school_methods {
+            None => None,
+            Some(asked) => {
+                let kept = methods.chosen(&asked.unwrap_or_default()).map_err(ApiError::BadRequest)?;
+                Some((!kept.is_empty()).then(|| json!(kept)))
+            }
+        };
         Ok(CheckedChild {
             nickname: text(&self.nickname, "nickname", 40)?,
             birth_year: self.birth_year,
@@ -384,6 +442,7 @@ impl ChildInput {
             tutor_persona: self.tutor_persona,
             tutor_persona_note,
             relationship,
+            school_methods,
         })
     }
 }
@@ -461,7 +520,7 @@ pub async fn create_child(
         return Err(ApiError::NotFound("family"));
     }
     let consents = body.consents.take().map(|consents| consents.checked(&caller)).transpose()?;
-    let child = body.checked(crate::when::now())?;
+    let child = body.checked(crate::when::now(), &state.methods)?;
     sayable(&state, &child.nickname).await?;
     family::Entity::find_by_id(family_id).one(&state.db).await?.ok_or(ApiError::NotFound("family"))?;
     let txn = state.db.begin().await?;
@@ -478,6 +537,7 @@ pub async fn create_child(
         tutor_persona: Set(child.tutor_persona.unwrap_or_else(|| TUTOR_PERSONAS[0].to_string())),
         tutor_persona_note: Set(child.tutor_persona_note.flatten()),
         subjects: Set(child.subjects.unwrap_or_default()),
+        school_methods: Set(child.school_methods.flatten()),
         ..Default::default()
     }
     .insert(&txn)
@@ -513,7 +573,7 @@ pub async fn update_child(
     if body.consents.is_some() {
         return Err(ApiError::bad_request("consents are recorded with POST /v1/children/{id}/consents"));
     }
-    let child = body.checked(crate::when::now())?;
+    let child = body.checked(crate::when::now(), &state.methods)?;
     sayable(&state, &child.nickname).await?;
     let mut row = child::ActiveModel {
         id: Unchanged(child_id),
@@ -537,6 +597,9 @@ pub async fn update_child(
     }
     if let Some(subjects) = child.subjects {
         row.subjects = Set(subjects);
+    }
+    if let Some(school_methods) = child.school_methods {
+        row.school_methods = Set(school_methods);
     }
     let txn = state.db.begin().await?;
     let updated = row.update(&txn).await.map_err(|error| match error {
@@ -806,10 +869,12 @@ mod tests {
         for (family, catalog) in CATALOG_SUBJECTS {
             assert!(SUBJECTS.contains(&family), "{family}");
             assert_eq!(catalog_subject(family), catalog);
+            assert_eq!(family_subject(catalog), family);
         }
         // A subject with no other name keeps its own, and so does anything else.
         assert_eq!(catalog_subject("personal_social"), "personal_social");
         assert_eq!(catalog_subject("other"), "other");
+        assert_eq!(family_subject("personal_social"), "personal_social");
     }
 
     #[test]

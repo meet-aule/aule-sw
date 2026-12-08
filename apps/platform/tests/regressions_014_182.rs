@@ -60,6 +60,8 @@ async fn plan_asked() -> Asked {
         objective: None,
         minutes: 15,
         first_session: false,
+        school: None,
+        topic_catalog: &[],
     };
     supervisor::plan(&llm, &inputs).await.unwrap();
     llm.only()
