@@ -920,7 +920,7 @@ async def test_a_gated_code_request_selects_show_once_then_releases_the_model():
 
     with (
         patch("aule_agent.tutor.Agent.default.llm_node", stream),
-        patch.object(tutor, "_said", side_effect=lambda chunks, *_: chunks),
+        patch.object(tutor, "_said", side_effect=lambda chunks, *_, **__: chunks),
     ):
         for _ in range(2):
             async for _chunk in tutor.llm_node(llm.ChatContext.empty(), tutor.tools, settings):

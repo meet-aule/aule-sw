@@ -40,11 +40,24 @@ NUMERIC_ANSWER = r"(?:me salio|me dio|i got|my answer is) [0-9]+(?: [0-9]+)?"
 TURN = re.compile(rf"(?:{NUMERIC_ANSWER} )?(?:{COURTESY} )*{INTENT}(?: (?:{COURTESY}|{INTENT}))*")
 
 
+LEAVING = re.compile(rf"\b{INTENT}\b")
+
+
+def _words(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(re.findall(r"[^\W_]+", plain))
+
+
 def said_goodbye(text: str) -> bool:
     text = re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold())
     if any(mark in text for mark in "\"'“”‘’«»"):
         return False
-    decomposed = unicodedata.normalize("NFKD", text)
-    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
-    words = " ".join(re.findall(r"[^\W_]+", plain))
-    return TURN.fullmatch(words) is not None
+    return TURN.fullmatch(_words(text)) is not None
+
+
+def mentions_leaving(text: str) -> bool:
+    """Whether a goodbye or a request to end the session is anywhere in what
+    the student said, and not only all of it: the tutor may then say goodbye
+    too, which in any other turn of free talk it does not (``Tutor._ask_again``)."""
+    return LEAVING.search(_words(re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold()))) is not None

@@ -129,14 +129,14 @@ impl Embedder for WordEmbedder {
 }
 
 /// Reads a child's name as the moderation provider would, without calling it:
-/// a name with "penetr" in it is unsafe, and "Silencio" gets no answer.
+/// a name with "nombremal" in it is unsafe, and "Silencio" gets no answer.
 struct PretendNames;
 
 #[async_trait]
 impl NameCheck for PretendNames {
     async fn read(&self, name: &str) -> Result<Verdict, Unavailable> {
         match name.to_lowercase() {
-            name if name.contains("penetr") => Ok(Verdict::Unsafe),
+            name if name.contains("nombremal") => Ok(Verdict::Unsafe),
             name if name == "silencio" => Err(Unavailable),
             _ => Ok(Verdict::Fine),
         }
@@ -2224,7 +2224,7 @@ async fn a_name_the_tutor_would_not_say_to_a_child_is_refused_when_made_or_renam
     let add =
         |nickname: &str| app.call(Method::POST, &path, Some(&ana), Some(json!({ "nickname": nickname })));
 
-    let (status, body) = add("penetroncito").await;
+    let (status, body) = add("nombremalo").await;
     assert_eq!(
         (status, body["error"]["code"].as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, Some("name_refused"))
@@ -2237,7 +2237,7 @@ async fn a_name_the_tutor_would_not_say_to_a_child_is_refused_when_made_or_renam
     assert_eq!(status, StatusCode::CREATED, "{mati}");
     let child = format!("/v1/children/{}", mati["id"].as_str().unwrap());
     let (status, body) =
-        app.call(Method::PUT, &child, Some(&ana), Some(json!({ "nickname": "Penetrón" }))).await;
+        app.call(Method::PUT, &child, Some(&ana), Some(json!({ "nickname": "Nombremalón" }))).await;
     assert_eq!(
         (status, body["error"]["code"].as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, Some("name_refused"))
