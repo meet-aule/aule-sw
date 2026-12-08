@@ -1344,6 +1344,7 @@ class Tutor(Agent):
                 self._drew = self._drew or told == SHOWN
                 if told == SHOWN:
                     self._showing = str(raw_arguments["kind"])
+                    self._drawn = dict(raw_arguments)
                 return told
 
             tools.append(show_tool)
@@ -1404,7 +1405,7 @@ class Tutor(Agent):
             # The student sees the tune of their own voice, drawn from the measurement.
             if contour is not None and expected is not None and show is not None:
                 await show(drill.visual(contour, expected, language))
-                self._showing = "contour"
+                self._showing, self._drawn = "contour", None
             return said
 
         tools += [pose_phrase, check_phrase]
@@ -1436,9 +1437,10 @@ class Tutor(Agent):
         self._failures = 0
         self._given_up = False
         # Whether this turn of the student put something on the screen, and the
-        # kind of drawing the tutor last put there (``backing``).
+        # kind of drawing the tutor last put there with what it holds (``backing``).
         self._drew = False
         self._showing: str | None = None
+        self._drawn: dict[str, object] | None = None
         self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
         # The frame taken when the student pressed the button, until it is used.
         self._shown: rtc.VideoFrame | None = None
@@ -1632,7 +1634,7 @@ class Tutor(Agent):
             self._diagram_labels = tuple(dict.fromkeys((*self._diagram_labels, *authored)))[-64:]
             turn.view = replace(turn.view, confirmed_labels=self._diagram_labels)
         self._drew = True
-        self._showing = scene["kind"]
+        self._showing, self._drawn = scene["kind"], scene
         return f"{turn.view.note} {wait}"
 
     def _after_a_fixed_line(self) -> bool:
@@ -1699,7 +1701,7 @@ class Tutor(Agent):
                     return await self._replace_board(turn, visual)
 
                 if await present(givens, self._gates, display) == SHOWN:
-                    self._showing = "exercise"
+                    self._showing, self._drawn = "exercise", givens
                     turn.board_reply = (
                         "¿Qué cantidad necesitas encontrar con estos datos?"
                         if self._language == "es"
@@ -3102,6 +3104,7 @@ class Tutor(Agent):
             )
             state = backing.State(
                 showing=turn.view.scene["kind"] if turn.view and turn.view.scene else self._showing,
+                drawn=turn.view.scene if turn.view and turn.view.scene else self._drawn,
                 screen=(
                     self._show is not None
                     and frame is None

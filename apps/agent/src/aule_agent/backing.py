@@ -15,6 +15,12 @@ claim's note (and its tool chosen), for the model to make the state true; and
 what is written after that is said without them. Never twice in a turn, so
 never in a loop, and nothing is asked again when leaving a sentence out does.
 
+What a reply tells of the drawing is held to the drawing too: a test session
+on 8 Dec 2026 heard of two bars to compare while the board showed a number line,
+and of a new time on a clock still drawn at the old one. A sentence that says
+what the screen shows, or a clock's time while a clock is up, must name what is
+drawn, with its values (the time, the fractions); otherwise it is drawn first.
+
 The same table can take, with no new machinery, a reply that says the student
 chose something (a choice was recorded), that an answer is right (the checker
 verified it, beyond the screen's own mark, ``right_answer``) or that something
@@ -22,9 +28,11 @@ is being shown (``show`` was called this turn).
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 
+from .answers import fractions_named
 from .asking import asks
 from .closing import SENTENCE, closes, plain
 
@@ -37,6 +45,9 @@ class State:
     # scene), None for none; and whether they look at it: there is a screen, and
     # they show nothing of their own.
     showing: str | None = None
+    # What that drawing holds, as it was drawn: a visual or a board's scene,
+    # with its values. None when nothing was drawn.
+    drawn: Mapping[str, object] | None = None
     screen: bool = False
     # Whether the session may close now: the student says goodbye or asks to
     # stop, or the clock said the end is near. Otherwise only they close it,
@@ -125,7 +136,7 @@ _SUBJECTS = tuple(
     for kind, words, name, shown_by in (
         (
             "clock",
-            r"reloj(?:es)?|manecillas?|minutero|clocks?|(?:hour|minute) hands?",
+            r"reloj(?:es)?|manecillas?|agujas?|minutero|clocks?|(?:hour|minute) hands?",
             "a clock",
             {"clock"},
         ),
@@ -195,6 +206,162 @@ def _draw_first(sentences: tuple[str, ...], state: State) -> str:
     )
 
 
+# A sentence that tells what the screen shows: it points at it, says what was
+# drawn, or names a thing a screen draws as one that is there ("la barra de
+# arriba", "the clock"). Not the times tables, nor a thing of the student's own.
+_TELLS = re.compile(
+    "|".join(
+        (
+            r"\b(?:aqui|aca|ahi) (?:tienes|hay|ves|esta|estan|va|van|te dejo)\b",
+            r"\b(?:te )?(?:muestro|mostre|dibuje|dibujo|puse)\b",
+            r"\b(?:la|esta) (?:pantalla|pizarra|pizarron)\b",
+            r"\b(?:el|la|los|las|este|esta|estos|estas) (?:reloj|relojes|agujas?|manecillas?"
+            r"|minutero|recta|barras?|tiras?|circulos?|pizzas?|tortas?|graficos?|graficas?"
+            r"|rectangulos?|triangulos?|cuadrados?|fichas|puntos)\b",
+            r"\b(?:la|las|esta|estas) tablas?\b(?! de multiplicar| del \w+)",
+            r"\bhere (?:is|are)\b|\bhere'?s\b|\bi(?:'ve| have)? (?:drawn|drew|put up)\b",
+            r"\b(?:the|this) (?:screen|board|picture|drawing|diagram)\b",
+            r"\b(?:the|this|these|both) (?:clocks?|hour hand|minute hand|number lines?|bars?"
+            r"|strips?|circles?|pizzas?|charts?|graphs?|tables?|rectangles?|triangles?"
+            r"|squares?|counters|dots)\b",
+        )
+    )
+)
+# Before a time: no claim about the drawing now. The student's reading said
+# back or confirmed, said not to be so, or a time before, compared with.
+_NOT_SO = re.compile(
+    r"\b(?:no|not|isn'?t)(?: \w+){0,2} ?$"
+    r"|\b(?:dijiste|dices|you said|diferente (?:de|a)|distint[oa] (?:de|a)|different from"
+    r"|en vez de|instead of|than|antes|before|earlier)\b(?: \w+){0,3} ?$"
+    r"|^\W*(?:si|correcto|exacto|muy bien|bien|eso es|tienes razon|yes|right|correct|exactly"
+    r"|that'?s right|well done)\b"
+)
+_HOURS = {
+    word: hour
+    for words in (
+        "una dos tres cuatro cinco seis siete ocho nueve diez once doce",
+        "one two three four five six seven eight nine ten eleven twelve",
+    )
+    for hour, word in enumerate(words.split(), start=1)
+}
+_MINUTES = {
+    **dict.fromkeys(("media", "half"), 30),
+    **dict.fromkeys(("cuarto", "quarter"), 15),
+    **dict.fromkeys(("cinco", "five"), 5),
+    **dict.fromkeys(("diez", "ten"), 10),
+    **dict.fromkeys(("veinte", "twenty"), 20),
+    **dict.fromkeys(("veinticinco", "twenty five"), 25),
+}
+_H = "(?P<h>" + "|".join(["[0-9]{1,2}", *_HOURS]) + ")"
+_M = "(?P<m>" + "|".join(["[0-9]{1,2}", *_MINUTES]) + ")"
+# A clock's time said: «las tres y media», «la una menos cuarto», «son las
+# cuatro», «las 4:30», "half past four", "quarter to five", "four o'clock".
+_TIMES = (
+    (re.compile(rf"\blas? {_H}(?::(?P<c>[0-9]{{2}})| y {_M}\b| en punto)"), 1),
+    (re.compile(rf"\blas? {_H} menos {_M}\b"), -1),
+    (
+        re.compile(
+            rf"\b(?:son|es|a|marca|marcan|marcara|seran|sera|eran|era) las? {_H}"
+            r"(?=\s*(?:[.,;:!?)]|$| de la | y\b| menos\b))"
+        ),
+        1,
+    ),
+    (re.compile(rf"\b{_H}(?::(?P<c>[0-9]{{2}})\b| o'?clock\b)"), 1),
+    (re.compile(rf"\b{_M} past {_H}\b"), 1),
+    (re.compile(rf"\b{_M} to {_H}\b"), -1),
+)
+
+
+def _times(sentence: str) -> set[tuple[int, int]]:
+    """The clock times a sentence says as the drawing's own, as (hour from 0 to
+    11, minute): not one it says back to the student or says is not so."""
+    read = plain(sentence).replace("-", " ")
+    found = set()
+    for pattern, sign in _TIMES:
+        for said in pattern.finditer(read):
+            if _NOT_SO.search(read[: said.start()]):
+                continue
+            groups = said.groupdict()
+            hour = int(groups["h"]) if groups["h"].isdigit() else _HOURS[groups["h"]]
+            minute = groups.get("c") or groups.get("m")
+            minutes = 0 if minute is None else int(minute) if minute.isdigit() else _MINUTES[minute]
+            if not 0 < hour <= 12 or minutes > 59:
+                continue
+            if sign < 0:
+                hour, minutes = hour - 1, 60 - minutes
+            found.add((hour % 12, minutes))
+    return found
+
+
+def _drawn_time(drawn: Mapping[str, object]) -> tuple[int, int] | None:
+    hour, minute = drawn.get("hour"), drawn.get("minute", 0)
+    if type(hour) is not int or type(minute) is not int:
+        return None
+    return hour % 12, minute
+
+
+def _drawn_fractions(drawn: Mapping[str, object]) -> set[Fraction]:
+    """The values a drawing of fractions shows: a visual's fractions or a
+    board's rows of bars."""
+    found = set()
+    fractions, rows = drawn.get("fractions"), drawn.get("rows")
+    for each in fractions if isinstance(fractions, list) else ():
+        if isinstance(each, Mapping):
+            top, bottom = each.get("numerator"), each.get("denominator")
+            if type(top) is int and type(bottom) is int and bottom > 0:
+                found.add(Fraction(top, bottom))
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, list) and len(row) == 2 and all(type(n) is int for n in row):
+            if row[1] > 0:
+                found.add(Fraction(row[0], row[1]))
+    return found
+
+
+def _tells(sentence: str) -> bool:
+    """Whether the sentence tells what the screen shows, or a clock's time."""
+    read = plain(sentence)
+    if _ELSEWHERE.search(read) is not None:
+        return False
+    return _TELLS.search(read) is not None or bool(_times(sentence))
+
+
+def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | None:
+    """What the sentences tell that the drawing does not show: the kind to
+    draw and how the note names it; None when they agree with it."""
+    told = tuple(sentence for sentence in sentences if _TELLS.search(plain(sentence)))
+    # What a look names is the look's to back; its values are held here too.
+    described = tuple(sentence for sentence in told if not _asks_to_look(sentence))
+    unseen = _unseen(described, state.showing) if described else None
+    if unseen is not None:
+        return unseen
+    drawn = state.drawn or {}
+    at = _drawn_time(drawn) if state.showing == "clock" else None
+    if at is not None:
+        other = next((time for each in sentences for time in _times(each) if time != at), None)
+        if other is not None:
+            return "clock", (
+                f"a clock at {other[0] or 12}:{other[1]:02d}, while it shows "
+                f"{at[0] or 12}:{at[1]:02d}"
+            )
+    shown = _drawn_fractions(drawn)
+    named = {value for each in told for value in fractions_named(each)}
+    if shown and named - shown:
+        kind = "fraction_circle" if state.showing == "fraction_circle" else "fraction_bars"
+        values = ", ".join(str(value) for value in sorted(named - shown))
+        return kind, f"{values}, which the drawing does not show"
+    return None
+
+
+def _redraw(sentences: tuple[str, ...], state: State) -> str:
+    kind, name = _disagrees(sentences, state) or ("", "something")
+    call = f"show(kind={kind})" if kind else "show"
+    return (
+        f"Your reply told of {name}: not what their screen shows. Draw it now with {call}, "
+        "with the values being discussed (a clock at the time being read); then say your "
+        "reply about it."
+    )
+
+
 STILL_OPEN = (
     "Your reply closed the session, which only the student or the clock does. Do not say "
     "goodbye or sum up the day: keep going. Go further into their topic, practise what was "
@@ -208,6 +375,15 @@ CLAIMS = (
         says=_asks_to_look,
         backed=lambda said, state: not state.screen or _unseen(said, state.showing) is None,
         note=_draw_first,
+        tool="show",
+    ),
+    # What a sentence tells of the drawing: what it names is drawn, with its
+    # values (a clock's time, the fractions).
+    Claim(
+        name="drawing",
+        says=_tells,
+        backed=lambda said, state: not state.screen or _disagrees(said, state) is None,
+        note=_redraw,
         tool="show",
     ),
     # A goodbye, the day summed up or the session said to be over (``closing``):
