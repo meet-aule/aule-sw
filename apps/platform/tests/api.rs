@@ -7439,6 +7439,13 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     assert_eq!(verify(agent, "26").await.1, json!({ "correct": true }));
     assert_eq!(verify(agent, "27").await.1, json!({ "correct": false }));
     assert_eq!(verify(agent, "maybe").await.1, json!({ "correct": null }));
+    // The result a student says for their own problem, read from their words.
+    let read_result = |credential, said: &'static str| {
+        app.call(Method::POST, "/v1/agent/session/homework/read", credential, Some(json!({ "said": said })))
+    };
+    assert_eq!(read_result(Some(ADMIN), "26").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(read_result(agent, "Me salen 26 soles.").await.1, json!({ "read": "26" }));
+    assert_eq!(read_result(agent, "Tengo 8 años.").await.1, json!({ "read": null }));
 
     // Only the session's own tutor may use these, and only on arithmetic.
     assert_eq!(
