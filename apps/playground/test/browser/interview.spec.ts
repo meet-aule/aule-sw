@@ -44,3 +44,30 @@ test("skipping the expectation discards the edit and submitting normalizes the n
   await page.locator('section[data-screen="p07"] [data-back]').click();
   await expect(page.locator("#expect")).toHaveValue("más lectura");
 });
+
+test("finishing the interview reads the current consents before saving the grade, note and interests", async ({ page }) => {
+  const calls: string[] = [];
+  await page.route("**/api/student/read", route => {
+    calls.push("read");
+    return route.fulfill({ json: student });
+  });
+  await page.route("**/api/student/save", route => {
+    calls.push("save");
+    expect(route.request().postDataJSON()).toEqual({
+      student_id: student.id, name: student.name, language: student.language, tone: student.tone,
+      grade: "P6", interests: ["deportes", "ajedrez"], note: "más lectura",
+      remembers: true, keeps_transcripts: false, relationship: student.relationship,
+    });
+    return route.fulfill({ json: {} });
+  });
+  await openInterview(page);
+  await page.locator("#interview-start").click();
+  await page.locator('[data-grade="P6"]').click();
+  await page.locator("#expect").fill("  más lectura  ");
+  await page.locator('#expect-form button[type="submit"]').click();
+  await page.locator('#likes label').first().click();
+  await page.locator("#likes-more").fill("Ajedrez");
+  await page.locator('#likes-form button[type="submit"]').click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  expect(calls).toEqual(["read", "save"]);
+});

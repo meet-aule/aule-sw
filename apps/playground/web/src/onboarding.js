@@ -9,12 +9,8 @@
 // The interview (P05 to P07) is offered on the home after the first session,
 // for a child the family already has, and saved to their profile.
 
-import { $, call, say } from "./students.js";
-import { LIKES, interestsFrom } from "./steps.js";
-import { getAccount, go, need, onAccount, onShow, setAccount } from "./screens.js";
-import { t } from "./i18n.js";
+import { getAccount, go, need, onAccount, onShow } from "./screens.js";
 import { consent } from "./consent.ts";
-import { watchField } from "./typed.js";
 
 import { beginInterview, interview } from "./interview.ts";
 
@@ -25,10 +21,6 @@ need("interview", () => interview.current !== null);
 function drop() {
   consent.set(consent.initial);
   interview.current = null;
-  $("likes-more").value = "";
-  for (const input of document.querySelectorAll('#likes input[type="checkbox"]')) input.checked = false;
-  // What the lines under the fields said was about this child's answers.
-  for (const id of ["likes-more-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
 }
 
 onAccount((account) => {
@@ -37,11 +29,6 @@ onAccount((account) => {
 // Back at the family's students, adding a child or an interview is over: the
 // next one starts from empty fields, not from the last one's answers.
 onShow("home", drop);
-
-/** The interview fields use the same typed guidance as the name screen. */
-const typedWords = (says, values) => t(`typed.${says}`, values);
-
-// --- The interview, from the home: P05, the grade, P06 and P07 (D34) ---------------------
 
 // «Cuéntale a Aule sobre {nombre}», on the home (home.js row).
 document.addEventListener("click", (event) => {
@@ -52,76 +39,3 @@ document.addEventListener("click", (event) => {
   beginInterview(student);
   go("p05");
 });
-
-
-// --- P07 · gustos (3 de 3): what the tutor builds its examples from ----------------------
-
-$("likes").append(
-  ...LIKES.map((like) => {
-    const label = document.createElement("label");
-    label.className = "pick";
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.name = "likes";
-    input.value = like;
-    const face = document.createElement("span");
-    face.className = "option";
-    label.append(input, face);
-    return label;
-  }),
-);
-
-// Each option is named in the page's language; what is saved for it is the same in all (words/es.js `like`).
-onShow("p07", () => {
-  for (const input of document.querySelectorAll('#likes input[type="checkbox"]')) {
-    input.nextElementSibling.textContent = t(`like.${input.value.toLowerCase()}`);
-    input.checked = interview.current?.picked.includes(input.value) ?? false;
-  }
-  $("likes-more").value = interview.current?.typed ?? "";
-});
-
-const likesMore = watchField($("likes-more"), $("likes-more-typed"), typedWords);
-
-$("likes-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const picked = [...document.querySelectorAll('#likes input[type="checkbox"]:checked')].map((input) => input.value);
-  const typed = likesMore();
-  const liked = interestsFrom(picked, typed);
-  if (liked.error === "too_many") return say(t("common.too_many_likes"));
-  if (liked.error === "too_long") return say(t("interview.like_too_long"));
-  Object.assign(interview.current, { picked, typed });
-  await saveInterview(liked.interests);
-});
-
-/**
- * Saves the interview to the student's profile: their note, grade and likes.
- * Everything else is sent as the platform has it now, read first, the
- * consents above all: a flag left out would be read as a «no» (src/students.ts
- * profileFrom).
- */
-async function saveInterview(interests) {
-  const { id, name, note, grade } = interview.current;
-  say("");
-  try {
-    const student = await call("api/student/read", { student_id: id });
-    await call("api/student/save", {
-      student_id: id,
-      name: student.name,
-      grade,
-      language: student.language,
-      interests,
-      tone: student.tone,
-      note,
-      ...(student.subjects ? { subjects: student.subjects } : {}),
-      remembers: student.remembers,
-      keeps_transcripts: student.keepsTranscripts,
-      relationship: student.relationship,
-    });
-  } catch {
-    return say(t("common.save_failed"));
-  }
-  // The home reads the account again as it shows; this only spares it a stale moment.
-  const account = await call("api/account").catch(() => null);
-  if (account?.signed_in) setAccount(account);
-  go("home", { message: t("interview.thanks", { name }), tone: "info" });
-}

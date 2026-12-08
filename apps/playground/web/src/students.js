@@ -43,16 +43,8 @@ const MAX_INTERESTS = 10;
 /** An interest as the page shows it: one it offers, in the page's language; a family's own, as they wrote it. */
 const interestName = (interest) => t(`interest.${interest}`) || interest;
 
-export async function call(path, body) {
-  const response = await fetch(path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error ?? "failed");
-  return answer;
-}
+export { call, say } from "./api.ts";
+import { call, say } from "./api.ts";
 
 /** What the entry says to a family whose session ended while a screen of theirs was open, in the page's language. */
 export function sessionClosed() {
@@ -68,14 +60,6 @@ export function nameAnswer(code) {
   if (code === "name_refused") return t("child.name_refused");
   if (code === "name_invalid") return t("typed.name_invalid", { min: NAME_MIN, max: NICKNAME_MAX });
   return t("common.save_failed");
-}
-
-/** Writes the message line: an error unless `tone` is "info"; nothing hides it. */
-export function say(text, tone = "error") {
-  const message = $("message");
-  message.textContent = text;
-  message.hidden = !text;
-  message.dataset.tone = tone;
 }
 
 /** A choice drawn as a chip: a checkbox or a radio the person presses by its label. */
