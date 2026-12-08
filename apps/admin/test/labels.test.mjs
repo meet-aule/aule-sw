@@ -1,5 +1,5 @@
 // The words the console shows for the platform's codes, and its arithmetic of
-// times (public/labels.js). Times are read in Lima, as the team reads them.
+// times (web/src/labels.ts). Times are read in Lima, as the team reads them.
 process.env.TZ = "America/Lima";
 
 import assert from "node:assert/strict";
@@ -42,7 +42,7 @@ import {
   trialText,
   verdict,
   way,
-} from "../public/labels.js";
+} from "../web/src/labels.ts";
 
 const AT = "2026-11-25T15:42:05Z"; // 10:42:05 in Lima
 const minutesLater = (minutes) => Date.parse(AT) + minutes * 60_000;

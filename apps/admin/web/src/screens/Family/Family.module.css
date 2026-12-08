@@ -1,0 +1,16 @@
+/* A family's page: the way back to «Familias», its sections closer together
+   than the overview's, and the speech recognition provider's choices, each on
+   its own line with its radio button. */
+
+.back {
+  margin: var(--space-3) 0 0;
+}
+
+.family h3 {
+  margin-top: var(--space-7);
+}
+
+.hearing fieldset { margin: var(--space-2) 0 0; padding: 0; border: 0; }
+.hearing legend { padding: 0; }
+.hearing .choice { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.hearing input[type="radio"] { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }

@@ -25,13 +25,14 @@ export function fingerprint(body: Buffer): string {
 const escape = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // A reference is a file's name in quotes or in url(): "style.css",
-// './students.js', url("wall.png"), url(wall.png). In other brackets it is
-// prose, like "(style.css)" in a comment: versioned, it would give the script a
-// new address whenever the stylesheet changed. Pages are never versioned.
+// './students.js', `aule-logo.svg` (a minifier writes a string so),
+// url("wall.png"), url(wall.png). In other brackets it is prose, like
+// "(style.css)" in a comment: versioned, it would give the script a new address
+// whenever the stylesheet changed. Pages are never versioned.
 export function rewrite(text: string, versions: ReadonlyMap<string, string>): string {
   let out = text;
   for (const [name, hash] of versions) {
-    out = out.replace(new RegExp(`(["']|url\\()(\\./)?(${escape(name)})(?=["')])`, "g"), `$1$2$3?v=${hash}`);
+    out = out.replace(new RegExp(`(["'\`]|url\\()(\\./)?(${escape(name)})(?=["'\`)])`, "g"), `$1$2$3?v=${hash}`);
   }
   return out;
 }

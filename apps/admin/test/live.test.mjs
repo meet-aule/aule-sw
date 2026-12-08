@@ -1,4 +1,4 @@
-// «En vivo» (public/live.html, live.js) run in a fake document: the line that
+// «En vivo» (web/src/screens/Live) as it is built: the line that
 // says whether a deploy can go, the table of who is in a session, what is
 // drawn as text, and how it asks again.
 process.env.TZ = "America/Lima";
@@ -34,13 +34,13 @@ const live = (sessions, more = {}) => ({
 const answering = (body, status = 200) => () => ({ status, body });
 
 test("with no session open, the line says a deploy can go, in ink", async () => {
-  const page = await open("live.html", "live.js", { answer: answering(live([])) });
+  const page = await open("/live", { answer: answering(live([])) });
   assert.deepEqual(
     page.asked.map(({ path, method }) => `${method} ${path}`),
     ["GET /api/sessions/open"],
   );
   assert.equal(page.$("verdict").textContent, "Ninguna sesión abierta: se puede desplegar.");
-  assert.equal(page.$("verdict").className, "verdict");
+  assert.equal(page.$("verdict").getAttribute("data-safe"), "true");
   assert.equal(page.$("verdict").hidden, false);
   assert.deepEqual(rows(page.$("sessions")), []);
   assert.match(page.$("updated").textContent, /^Actualizado a las \d\d:\d\d:\d\d$/);
@@ -54,12 +54,12 @@ test("open sessions say not to deploy, in red, and each one is a line of facts",
     session({ via: "device", child: "Lucía", created_at: minutesAgo(30) }),
     session({ overdue: true, created_at: minutesAgo(125) }),
   ];
-  const page = await open("live.html", "live.js", { answer: answering(live(sessions)) });
+  const page = await open("/live", { answer: answering(live(sessions)) });
   assert.equal(
     page.$("verdict").textContent,
     "4 sesiones abiertas: no despliegues ahora. 1 lleva más de 70 minutos: puede estar colgada; la limpieza la cierra a las 3 horas.",
   );
-  assert.equal(page.$("verdict").className, "verdict danger");
+  assert.equal(page.$("verdict").getAttribute("data-safe"), "false");
   const drawn = rows(page.$("sessions"));
   assert.deepEqual(
     drawn.map(([family, child, , state, mode, way]) => [family, child, state, mode, way]),
@@ -73,7 +73,7 @@ test("open sessions say not to deploy, in red, and each one is a line of facts",
   assert.match(drawn[0][2], /^\d\d:\d\d, hace un momento$/);
   assert.match(drawn[2][2], /^\d\d:\d\d, hace 30 min$/);
   assert.match(drawn[3][2], /^\d\d:\d\d, hace 2 h 5 min$/);
-  assert.deepEqual(page.$("sessions").children.map((line) => line.className), ["", "", "", "overdue"]);
+  assert.deepEqual(page.$("sessions").children.map((line) => line.getAttribute("data-overdue")), [null, null, null, "true"]);
   // A family's name goes to its page; the team's test has no family to go to.
   const links = [...walk(page.$("sessions"))].filter((element) => element.tagName === "A");
   assert.deepEqual(
@@ -85,7 +85,7 @@ test("open sessions say not to deploy, in red, and each one is a line of facts",
 
 test("what the platform answers is drawn as text, never as HTML", async () => {
   const hostile = '<img src=x onerror="alert(1)">';
-  const page = await open("live.html", "live.js", {
+  const page = await open("/live", {
     answer: answering(live([session({ family: hostile, child: "<script>alert(2)</script>", status: "<b>x</b>" })])),
   });
   const [line] = rows(page.$("sessions"));
@@ -98,14 +98,14 @@ test("what the platform answers is drawn as text, never as HTML", async () => {
 });
 
 test("more than 100 open: the newest are listed, and the page says so", async () => {
-  const page = await open("live.html", "live.js", { answer: answering(live([session()], { open: 140, more: true })) });
+  const page = await open("/live", { answer: answering(live([session()], { open: 140, more: true })) });
   assert.equal(page.$("more").hidden, false);
   assert.match(page.$("verdict").textContent, /^140 sesiones abiertas/);
 });
 
 test("a failed answer takes the line away instead of leaving an older one standing", async () => {
   let next = { status: 200, body: live([]) };
-  const page = await open("live.html", "live.js", { answer: () => next });
+  const page = await open("/live", { answer: () => next });
   assert.equal(page.$("verdict").textContent, "Ninguna sesión abierta: se puede desplegar.");
   for (const failure of [{ status: 502, body: { error: "platform" } }, { status: 500 }]) {
     next = { status: 200, body: live([]) };
@@ -121,7 +121,7 @@ test("a failed answer takes the line away instead of leaving an older one standi
   next = { status: 200, body: { sessions: [] } };
   await page.$("refresh").fire("click");
   assert.equal(page.$("verdict").textContent, "No se sabe si hay sesiones abiertas: no despliegues todavía.");
-  assert.equal(page.$("verdict").className, "verdict danger");
+  assert.equal(page.$("verdict").getAttribute("data-safe"), "false");
   // The next answer that comes brings the line back, and the message goes.
   next = { status: 200, body: live([session()]) };
   await page.$("refresh").fire("click");
@@ -131,7 +131,7 @@ test("a failed answer takes the line away instead of leaving an older one standi
 
 test("an answer that comes late is dropped: only the latest question is drawn", async () => {
   const waiting = [];
-  const page = await open("live.html", "live.js", {
+  const page = await open("/live", {
     answer: () => new Promise((resolve) => waiting.push(resolve)),
   });
   // The first question (on load) is still unanswered; «Actualizar» asks again.
@@ -147,7 +147,7 @@ test("an answer that comes late is dropped: only the latest question is drawn", 
 
 test("it asks again every 15 seconds while in view, at once back in view, and stops once signed out", async () => {
   let status = 200;
-  const page = await open("live.html", "live.js", { answer: () => ({ status, body: live([]) }) });
+  const page = await open("/live", { answer: () => ({ status, body: live([]) }) });
   assert.equal(page.timers.length, 1);
   assert.equal(page.timers[0].ms, 15_000);
   page.timers[0].run();
@@ -174,7 +174,7 @@ test("a line older than 20 seconds gives way to «Comprobando…» while the nex
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-25T15:00:00Z") });
   const waiting = [];
   let late = false;
-  const page = await open("live.html", "live.js", {
+  const page = await open("/live", {
     answer: () => (late ? new Promise((resolve) => waiting.push(resolve)) : { status: 200, body: live([]) }),
   });
   assert.equal(page.$("verdict").textContent, "Ninguna sesión abierta: se puede desplegar.");
@@ -209,7 +209,7 @@ test("a line older than 20 seconds gives way to «Comprobando…» while the nex
 });
 
 test("«Salir» ends the session and goes to the sign-in", async () => {
-  const page = await open("live.html", "live.js", { answer: answering(live([])) });
+  const page = await open("/live", { answer: answering(live([])) });
   await page.$("signout").fire("click");
   assert.deepEqual(page.asked.at(-1), { path: "/api/signout", method: "POST", body: "{}" });
   assert.deepEqual(page.moves, ["/signin"]);

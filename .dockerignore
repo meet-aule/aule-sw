@@ -7,3 +7,4 @@
 **/.ruff_cache
 .env
 .env.*
+apps/admin/public

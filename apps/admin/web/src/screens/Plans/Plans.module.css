@@ -1,0 +1,7 @@
+/* «Planes»: a plan's form under the list, its «Activo» on the line of its box,
+   and its code shown as fixed once the plan exists. */
+
+.section { max-width: 42rem; margin-top: var(--space-8); }
+.form .choice { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 var(--space-2); }
+.form input[type="checkbox"] { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+.form input[readonly] { background: var(--bg); color: var(--muted); }

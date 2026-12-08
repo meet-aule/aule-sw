@@ -1,4 +1,4 @@
-// «Planes» (public/plans.html, plans.js) run in a fake document: the beta's
+// «Planes» (web/src/screens/Plans) as it is built: the beta's
 // plans listed as text in their order, a new one and a changed one sent in
 // cents and minutes, each mistake said by its field before anything is sent,
 // and what the platform refuses.
@@ -34,7 +34,7 @@ function type($, values) {
 
 test("the plans are listed in their order, every value as text, with no cap said in words", async () => {
   const hostile = { id: "raro", name: "<img src=x onerror=alert(1)>", price_cents: 100, currency: "PEN", minutes_per_month: 60, sessions_per_week: 1, active: true, position: 3 };
-  const opened = await open("plans.html", "plans.js", { answer: platform([...TIERS, hostile]) });
+  const opened = await open("/plans", { answer: platform([...TIERS, hostile]) });
   const table = rows(opened.$("tiers")).map((row) => row.map((text) => text.replace(/\s/g, " ")));
   assert.deepEqual(table, [
     ["1", "Básico", "basico", "S/ 49.90", "7.5 h", "3", "Activo", "Editar"],
@@ -48,7 +48,7 @@ test("the plans are listed in their order, every value as text, with no cap said
 
 test("a new plan is checked field by field, then sent in cents and minutes, and the list shows it", async () => {
   const tiers = [...TIERS];
-  const opened = await open("plans.html", "plans.js", {
+  const opened = await open("/plans", {
     answer: platform(tiers, (_path, init) => {
       tiers.push(JSON.parse(init.body));
       return 200;
@@ -95,7 +95,7 @@ test("a new plan is checked field by field, then sent in cents and minutes, and 
 });
 
 test("a plan is changed from its row: its code stays, and turning it off is a save, never a delete", async () => {
-  const opened = await open("plans.html", "plans.js", { answer: platform() });
+  const opened = await open("/plans", { answer: platform() });
   const { $ } = opened;
   await $("tiers").children[0].children.at(-1).children[0].fire("click");
   assert.equal($("tier-title").textContent, "Editar Básico");
@@ -115,7 +115,7 @@ test("a plan is changed from its row: its code stays, and turning it off is a sa
 
 test("«Cancelar» closes the form and sends nothing; a refusal or a failure is said and the form stays", async () => {
   let status = 400;
-  const opened = await open("plans.html", "plans.js", { answer: platform(TIERS, () => status) });
+  const opened = await open("/plans", { answer: platform(TIERS, () => status) });
   const { $ } = opened;
   await $("new-tier").fire("click");
   await $("tier-cancel").fire("click");
@@ -134,16 +134,16 @@ test("«Cancelar» closes the form and sends nothing; a refusal or a failure is 
 });
 
 test("no plans yet is said, a list that does not load can be asked for again, and a 401 goes to the sign-in", async () => {
-  const none = await open("plans.html", "plans.js", { answer: platform([]) });
+  const none = await open("/plans", { answer: platform([]) });
   assert.equal(none.$("empty").hidden, false);
   let status = 502;
-  const failed = await open("plans.html", "plans.js", { answer: () => ({ status, body: status === 200 ? { tiers: TIERS } : {} }) });
+  const failed = await open("/plans", { answer: () => ({ status, body: status === 200 ? { tiers: TIERS } : {} }) });
   assert.equal(failed.$("message").textContent, "No se pudieron cargar los planes.");
   assert.equal(failed.$("retry").hidden, false);
   status = 200;
   await failed.$("retry").fire("click");
   assert.equal(failed.$("message").hidden, true);
   assert.equal(rows(failed.$("tiers")).length, 2);
-  const out = await open("plans.html", "plans.js", { answer: () => ({ status: 401, body: {} }) });
+  const out = await open("/plans", { answer: () => ({ status: 401, body: {} }) });
   assert.deepEqual(out.moves, ["/signin"]);
 });

@@ -1,4 +1,4 @@
-// «Passkeys» (public/passkeys.html, passkeys.js) run in a fake document with
+// «Passkeys» (web/src/screens/Passkeys) as it is built, with
 // a stand-in for the browser's WebAuthn: the list drawn as text, «Crear
 // passkey» from the name to the passkey sent back, what each failure says, a
 // browser that cannot, the most a member may have, and «Borrar».
@@ -43,7 +43,7 @@ const buttons = (page) => [...walk(page.$("passkeys"))].filter((element) => elem
 
 test("each passkey is a line of its name and dates, drawn as text, in Lima's time", async () => {
   const hostile = '<img src=x onerror="alert(1)">';
-  const page = await open("passkeys.html", "passkeys.js", {
+  const page = await open("/passkeys", {
     credentials: browser(),
     answer: console_({ "GET /api/passkeys": { status: 200, body: { passkeys: [passkey(), passkey({ id: "x", label: hostile, last_used_at: null })] } } }),
   });
@@ -60,13 +60,13 @@ test("each passkey is a line of its name and dates, drawn as text, in Lima's tim
 });
 
 test("with none yet, the page says so", async () => {
-  const page = await open("passkeys.html", "passkeys.js", { credentials: browser(), answer: console_({ "GET /api/passkeys": { status: 200, body: { passkeys: [] } } }) });
+  const page = await open("/passkeys", { credentials: browser(), answer: console_({ "GET /api/passkeys": { status: 200, body: { passkeys: [] } } }) });
   assert.equal(page.$("none").hidden, false);
   assert.deepEqual(rows(page.$("passkeys")), []);
 });
 
 test("«Crear passkey» takes a name, then the options, the browser's dialog and the passkey back, and lists it", async () => {
-  const page = await open("passkeys.html", "passkeys.js", {
+  const page = await open("/passkeys", {
     credentials: browser(),
     answer: console_({
       "GET /api/passkeys": [{ status: 200, body: { passkeys: [] } }, { status: 200, body: { passkeys: [passkey()] } }],
@@ -120,7 +120,7 @@ test("a sign-in too old, a cancelled dialog, a device that has one, a browser th
     ["a sign-in too old by the end", null, null, { status: 409, body: { error: "sign_in_again" } }, `${AGAIN} ${LEFT}`, [FORGET]],
     ["a failure after the dialog", null, null, { status: 502, body: { error: "platform" } }, `${FAILED} ${LEFT}`, []],
   ]) {
-    const page = await open("passkeys.html", "passkeys.js", {
+    const page = await open("/passkeys", {
       credentials: browser(failure),
       answer: console_({
         "GET /api/passkeys": { status: 200, body: { passkeys: [] } },
@@ -150,7 +150,7 @@ test("a password manager's passkey whose toJSON() fails is sent all the same, wr
       throw new TypeError("Illegal invocation");
     },
   };
-  const page = await open("passkeys.html", "passkeys.js", {
+  const page = await open("/passkeys", {
     credentials: browser(null, made),
     answer: console_({
       "GET /api/passkeys": { status: 200, body: { passkeys: [] } },
@@ -181,7 +181,7 @@ test("a passkey the page cannot read at all is not sent: the browser is asked to
       throw new TypeError("Illegal invocation");
     },
   };
-  const page = await open("passkeys.html", "passkeys.js", {
+  const page = await open("/passkeys", {
     credentials: browser(null, sealed),
     answer: console_({
       "GET /api/passkeys": { status: 200, body: { passkeys: [] } },
@@ -199,7 +199,7 @@ test("a passkey the page cannot read at all is not sent: the browser is asked to
 });
 
 test("a browser that cannot make passkeys is told so, and offers nothing", async () => {
-  const page = await open("passkeys.html", "passkeys.js", { credentials: null, answer: console_({ "GET /api/passkeys": { status: 200, body: { passkeys: [passkey()] } } }) });
+  const page = await open("/passkeys", { credentials: null, answer: console_({ "GET /api/passkeys": { status: 200, body: { passkeys: [passkey()] } } }) });
   assert.equal(page.$("unsupported").hidden, false);
   assert.equal(page.$("create").disabled, true);
   page.$("label").value = "Mac";
@@ -211,7 +211,7 @@ test("a browser that cannot make passkeys is told so, and offers nothing", async
 
 test("with ten passkeys «Crear passkey» is off, and the page says why", async () => {
   const ten = Array.from({ length: 10 }, (_, n) => passkey({ id: `${ID.slice(0, -1)}${n}`, label: `Llave ${n}` }));
-  const page = await open("passkeys.html", "passkeys.js", { credentials: browser(), answer: console_({ "GET /api/passkeys": { status: 200, body: { passkeys: ten } } }) });
+  const page = await open("/passkeys", { credentials: browser(), answer: console_({ "GET /api/passkeys": { status: 200, body: { passkeys: ten } } }) });
   assert.equal(page.$("create").disabled, true);
   assert.equal(page.$("full").hidden, false);
   page.$("label").value = "Otra";
@@ -220,7 +220,7 @@ test("with ten passkeys «Crear passkey» is off, and the page says why", async 
 });
 
 test("«Borrar» asks first, naming the passkey in one short line, then deletes it and lists the rest", async () => {
-  const page = await open("passkeys.html", "passkeys.js", {
+  const page = await open("/passkeys", {
     credentials: browser(),
     confirms: [false, true],
     answer: console_({
@@ -242,7 +242,7 @@ test("«Borrar» asks first, naming the passkey in one short line, then deletes 
 });
 
 test("deleting the passkey this session came in with ends it, and the page goes to the sign-in", async () => {
-  const page = await open("passkeys.html", "passkeys.js", {
+  const page = await open("/passkeys", {
     credentials: browser(),
     confirms: [true],
     answer: console_({
@@ -257,7 +257,7 @@ test("deleting the passkey this session came in with ends it, and the page goes 
 });
 
 test("signed out, the page goes to the sign-in", async () => {
-  const page = await open("passkeys.html", "passkeys.js", { credentials: browser(), answer: console_({ "GET /api/passkeys": { status: 401, body: { error: "signed_out" } } }) });
+  const page = await open("/passkeys", { credentials: browser(), answer: console_({ "GET /api/passkeys": { status: 401, body: { error: "signed_out" } } }) });
   assert.deepEqual(page.moves, ["/signin"]);
   assert.equal(page.$("message").hidden, true);
 });
