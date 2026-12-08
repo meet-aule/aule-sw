@@ -1,8 +1,19 @@
 //! Evaluador mínimo de expresiones con fracciones, para verificar el contenido.
 //! Soporta enteros, `+ - * /`, paréntesis y una comparación (`< > = <= >=`).
 //! Ej.: `"3/4 + 1/6"`, `"(2/3) * 12"`, `"2/3 > 3/5"`.
+//! Un número que no cabe en sus fracciones de 64 bits, o más de
+//! `PROFUNDIDAD_MAXIMA` paréntesis o menos anidados, es un error: nunca da la
+//! vuelta ni agota la pila.
 
 use crate::fraccion::Fraccion;
+
+/// Muy por encima de lo que escribe un autor y muy por debajo de lo que agota
+/// la pila de un hilo (unos mil niveles sin optimizar).
+const PROFUNDIDAD_MAXIMA: usize = 100;
+
+fn demasiado_grande() -> String {
+    "número demasiado grande".into()
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Valor {
@@ -30,7 +41,11 @@ pub fn evaluar(s: &str) -> Result<Valor, String> {
 
 pub fn evaluar_num(s: &str) -> Result<Fraccion, String> {
     let toks = tokenizar(s)?;
-    let mut p = Parser { t: toks, i: 0 };
+    let mut p = Parser {
+        t: toks,
+        i: 0,
+        hondo: 0,
+    };
     let v = p.suma()?;
     if p.i != p.t.len() {
         return Err(format!("sobran símbolos en '{s}'"));
@@ -56,8 +71,11 @@ fn tokenizar(s: &str) -> Result<Vec<Tok>, String> {
             i += 1;
         } else if c.is_ascii_digit() {
             let mut n = 0i64;
-            while i < cs.len() && cs[i].is_ascii_digit() {
-                n = n * 10 + cs[i].to_digit(10).unwrap() as i64;
+            while let Some(cifra) = cs.get(i).and_then(|c| c.to_digit(10)) {
+                n = n
+                    .checked_mul(10)
+                    .and_then(|n| n.checked_add(i64::from(cifra)))
+                    .ok_or_else(demasiado_grande)?;
                 i += 1;
             }
             out.push(Tok::N(n));
@@ -85,6 +103,8 @@ fn tokenizar(s: &str) -> Result<Vec<Tok>, String> {
 struct Parser {
     t: Vec<Tok>,
     i: usize,
+    /// Paréntesis y menos abiertos ahora: cada uno es una llamada más.
+    hondo: usize,
 }
 
 impl Parser {
@@ -96,7 +116,12 @@ impl Parser {
             }
             self.i += 1;
             let w = self.prod()?;
-            v = if c == '+' { v + w } else { v - w };
+            v = if c == '+' {
+                v.checked_add(w)
+            } else {
+                v.checked_sub(w)
+            }
+            .ok_or_else(demasiado_grande)?;
         }
         Ok(v)
     }
@@ -109,13 +134,14 @@ impl Parser {
             self.i += 1;
             let w = self.atomo()?;
             v = if c == '*' {
-                v * w
+                v.checked_mul(w)
             } else {
                 if w == Fraccion::entero(0) {
                     return Err("división entre cero".into());
                 }
-                v / w
-            };
+                v.checked_div(w)
+            }
+            .ok_or_else(demasiado_grande)?;
         }
         Ok(v)
     }
@@ -127,11 +153,12 @@ impl Parser {
             }
             Some(Tok::Op('-')) => {
                 self.i += 1;
-                Ok(-self.atomo()?)
+                let v = self.adentro(Self::atomo)?;
+                v.checked_neg().ok_or_else(demasiado_grande)
             }
             Some(Tok::Abre) => {
                 self.i += 1;
-                let v = self.suma()?;
+                let v = self.adentro(Self::suma)?;
                 if self.t.get(self.i) != Some(&Tok::Cierra) {
                     return Err("falta ')'".into());
                 }
@@ -140,6 +167,21 @@ impl Parser {
             }
             otro => Err(format!("esperaba un número, vino {otro:?}")),
         }
+    }
+    /// Lee lo que sigue un nivel más hondo, si no pasa de `PROFUNDIDAD_MAXIMA`.
+    fn adentro(
+        &mut self,
+        leer: fn(&mut Self) -> Result<Fraccion, String>,
+    ) -> Result<Fraccion, String> {
+        if self.hondo == PROFUNDIDAD_MAXIMA {
+            return Err(format!(
+                "más de {PROFUNDIDAD_MAXIMA} paréntesis o menos anidados"
+            ));
+        }
+        self.hondo += 1;
+        let v = leer(self);
+        self.hondo -= 1;
+        v
     }
 }
 
