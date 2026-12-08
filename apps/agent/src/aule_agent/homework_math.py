@@ -73,6 +73,10 @@ class Proposal:
     problem: str
     number: str
     explains_answer: bool = False
+    # A number said in a later turn in words ``proposal`` does not read
+    # (``result_said``): it may answer the tutor's last question, a step of the
+    # problem, so only its being the verified result is told.
+    confirm_only: bool = False
 
 
 # A final check-in can follow a reason. Other questions need their own response.
@@ -385,6 +389,126 @@ def _their_remainder(words: str, previous: list[str], language: str) -> Proposal
     return Proposal(story if "?" in story else f"{story}. {asked}", number)
 
 
+# What asks for an amount: a question, or an instruction to work one out.
+_ASKS = re.compile(r"\b(?:calcul[ae]|determin[ae]|hall[ae]|calculate|find|determine)\b", re.I)
+# Where a sentence ends: a question or exclamation mark, a point that is not a
+# decimal one, a line break.
+_SENTENCE_END = re.compile(r"[?!]+|\.+(?!\d)|\n")
+# The words of an earlier try at the result ("165", "creo que es 165"): a
+# retry after it still refers to the problem before it.
+_MOST_RESULT_WORDS = 6
+
+
+def _problem(
+    source: str, previous: list[str], language: str, *, past_tries: bool = False
+) -> str | None:
+    """The problem ``source`` states, or when it is empty the one the learner
+    said before. Only consecutive retries refer back to it: a new topic breaks
+    the chain, and so does an earlier try that is not one ``proposal`` reads,
+    unless ``past_tries``. None when it asks for no amount."""
+    if language == "es" and _has_remainder_claim(source):
+        return None  # A previous proposed remainder is not a given for the later claim.
+    if not source:
+        # Only consecutive retries can refer back to a question. A new topic breaks the chain.
+        for index in range(len(previous) - 1, -1, -1):
+            prior = previous[index]
+            if language == "es":
+                remainder = _spoken_remainder(prior, previous[:index])
+                if remainder is not None:
+                    source = remainder.problem
+                    break
+                if _has_remainder_claim(prior):
+                    return None  # An ungrounded guess cannot become the next problem.
+            if past_tries and _a_try(prior, language):
+                continue
+            earlier = _PROPOSAL.search(prior)
+            source = (prior[: earlier.start()] if earlier else prior).strip()
+            if source:
+                break
+    # Join adjacent chunks before looking for quantities: the last chunk might
+    # contain just the final word of the question.
+    if source in previous:
+        position = len(previous) - 1 - previous[::-1].index(source)
+        while position and len(previous[position - 1]) >= 450 and "?" not in previous[position - 1]:
+            position -= 1
+            source = previous[position] + " " + source
+    if (
+        not ("?" in source or _ASKS.search(source))
+        or not answers.mentions_quantity(source, language)
+        or len(source.split()) < 5
+    ):
+        return None
+    return source
+
+
+def _sentences(text: str) -> list[str]:
+    """``text`` in sentences, each with the mark that ends it; they join back into it."""
+    sentences, start = [], 0
+    for end in _SENTENCE_END.finditer(text):
+        sentences.append(text[start : end.end()])
+        start = end.end()
+    return [*sentences, text[start:]]
+
+
+def _asks(sentence: str) -> bool:
+    """Whether a sentence asks something, other than whether a result is right."""
+    return "?" in _CHECK_IN.sub("", sentence) or _ASKS.search(sentence) is not None
+
+
+def _a_try(said: str, language: str) -> bool:
+    """Whether what the learner said is only a short try at a result: one
+    number in a few words, asking nothing."""
+    return (
+        not _asks(said)
+        and answers.quantities(said, language) == 1
+        and len(re.findall(r"[^\W_]+", said)) <= _MOST_RESULT_WORDS
+    )
+
+
+def _says_a_number(said: str, language: str) -> bool:
+    # "½" is a number too, in no digit and no word.
+    return answers.mentions_quantity(said, language) or any(c.isnumeric() for c in said)
+
+
+@dataclass(frozen=True)
+class ResultSaid:
+    """What a learner may have said for the result of their problem, for the
+    platform to read as it reads any answer of theirs: what follows the
+    problem's question in the same turn, or the whole turn when the problem
+    came before (``later``)."""
+
+    problem: str
+    said: str
+    later: bool
+
+
+def result_said(words: str, previous: list[str], language: str = "es") -> ResultSaid | None:
+    """A turn that may give the result of the learner's problem in words
+    ``proposal`` does not read: "me salen 165 libros", "creo que es 165",
+    "165". Which number it gives, if any, is not decided here: the platform
+    reads it with math-check, as it reads every answer of the learner's
+    ("tengo 8 años" gives none). None for a question, a turn with no number
+    and one with no problem at hand."""
+    sentences = _sentences(words)
+    # The problem in this turn ends with its last sentence that asks something:
+    # after one that asks anything else, nothing is a result.
+    asked = max((at for at, sentence in enumerate(sentences) if _asks(sentence)), default=None)
+    if asked is None:
+        problem = _problem("", previous, language, past_tries=True)
+        said, later = words.strip(), True
+    else:
+        problem = _problem("".join(sentences[: asked + 1]).strip(), [], language)
+        said, later = "".join(sentences[asked + 1 :]).strip(), False
+    if (
+        problem is None
+        or not said
+        or len(said) > answers.MAX_SAID_CHARS
+        or not _says_a_number(said, language)
+    ):
+        return None
+    return ResultSaid(problem, said, later)
+
+
 def proposal(words: str, previous: list[str], language: str = "es") -> Proposal | None:
     if language == "es":
         remainder = _spoken_remainder(words, previous)
@@ -415,40 +539,8 @@ def proposal(words: str, previous: list[str], language: str = "es") -> Proposal 
         and answers.spoken_integer(alternative[1].strip(" ¡!¿?.,«»"), language) is not None
     ):
         return None  # Multiple candidate quantities need clarification.
-    source = words[: found.start()].strip()
-    if language == "es" and _has_remainder_claim(source):
-        return None  # A previous proposed remainder is not a given for the later claim.
-    if not source:
-        # Only consecutive retries can refer back to a question. A new topic breaks the chain.
-        for index in range(len(previous) - 1, -1, -1):
-            prior = previous[index]
-            if language == "es":
-                remainder = _spoken_remainder(prior, previous[:index])
-                if remainder is not None:
-                    source = remainder.problem
-                    break
-                if _has_remainder_claim(prior):
-                    return None  # An ungrounded guess cannot become the next problem.
-            earlier = _PROPOSAL.search(prior)
-            source = (prior[: earlier.start()] if earlier else prior).strip()
-            if source:
-                break
-    # Join adjacent chunks before looking for quantities: the last chunk might
-    # contain just the final word of the question.
-    if source in previous:
-        position = len(previous) - 1 - previous[::-1].index(source)
-        while position and len(previous[position - 1]) >= 450 and "?" not in previous[position - 1]:
-            position -= 1
-            source = previous[position] + " " + source
-    asks_for_quantity = "?" in source or re.search(
-        r"\b(?:calcul[ae]|determin[ae]|hall[ae]|calculate|find|determine)\b", source, re.I
-    )
-    if (
-        not asks_for_quantity
-        or (explains_answer and source.count("?") > 1)
-        or not answers.mentions_quantity(source, language)
-        or len(source.split()) < 5
-    ):
+    source = _problem(words[: found.start()].strip(), previous, language)
+    if source is None or (explains_answer and source.count("?") > 1):
         return None
     # A single thousands separator can also be a decimal point in bilingual homework.
     # Preserve both interpretations for the conversation instead of grading one.

@@ -788,8 +788,10 @@ enum Picked {
     Nothing,
 }
 
-/// The number given for an answer among everything said.
-fn pick(toks: &[Tok]) -> Picked {
+/// The number given for an answer among everything said. A `strict` reading
+/// takes it only when it is the one number said and the turn says it is the
+/// result: a marker points at it, or nothing but small words comes before it.
+fn pick(toks: &[Tok], strict: bool) -> Picked {
     // What follows "porque" explains; it is not the answer.
     let mut kept: Vec<Tok> = Vec::new();
     let mut explaining = false;
@@ -889,6 +891,29 @@ fn pick(toks: &[Tok]) -> Picked {
         _ => None,
     };
 
+    if strict {
+        // "Me salen 165 libros", "creo que es 165", "165": the result. "Tengo
+        // 8 años", "está en la página 34": a number said of something else.
+        let numbers: Vec<usize> = (0..span.len()).filter(|&at| is_num(&span[at])).collect();
+        let only = match numbers[..] {
+            [only] => only,
+            _ => return Picked::Nothing,
+        };
+        let claimed = (0..only).any(|at| {
+            matches!(span[at], Tok::Marker | Tok::Restate) && pointed(at + 1) == Some(only)
+        });
+        let first = span[..only].iter().all(|tok| match tok {
+            Tok::Pause { .. } => true,
+            Tok::Word(word) => FILLERS.contains(&word.as_str()),
+            _ => false,
+        });
+        return if claimed || first {
+            chosen(only)
+        } else {
+            Picked::Nothing
+        };
+    }
+
     // The numbers that markers point at, in order, and whether one restates.
     let mut claims: Vec<(usize, bool)> = Vec::new();
     for (at, tok) in span.iter().enumerate() {
@@ -950,7 +975,7 @@ pub fn hear(said: &str, notation: Notation) -> Heard {
         notation,
         languages: [Language::spanish(), Language::english()],
     };
-    match pick(&reader.tokens()) {
+    match pick(&reader.tokens(), false) {
         Picked::Number(text, other) => Heard::Number { text, other },
         Picked::Nothing => Heard::Nothing,
         Picked::NoNumber => {
@@ -968,6 +993,29 @@ pub fn hear(said: &str, notation: Notation) -> Heard {
                 Heard::Nothing
             }
         }
+    }
+}
+
+/// Reads the result a student gives for a problem of their own, which nobody
+/// asked them a number for: the one number they say, when a marker points at
+/// it ("me salen 165 libros", "creo que es 165") or nothing but small words
+/// comes before it ("165", "pues 165 libros"). Where `hear` takes any number
+/// as the answer it waits for, this one leaves a number said of something
+/// else ("tengo 8 años", "está en la página 34") and a turn with more than
+/// one. Never `DontKnow`.
+pub fn hear_result(said: &str, notation: Notation) -> Heard {
+    if said.len() > MAX_SAID {
+        return Heard::Nothing;
+    }
+    let raw = scan(said);
+    let reader = Reader {
+        raw: &raw,
+        notation,
+        languages: [Language::spanish(), Language::english()],
+    };
+    match pick(&reader.tokens(), true) {
+        Picked::Number(text, other) => Heard::Number { text, other },
+        Picked::Nothing | Picked::NoNumber => Heard::Nothing,
     }
 }
 
@@ -1176,6 +1224,62 @@ mod tests {
         ] {
             assert_eq!(hear(said, Notation::UNKNOWN), Heard::Nothing, "{said}");
         }
+    }
+
+    #[test]
+    fn a_result_nobody_asked_for_is_the_one_number_said_as_the_result() {
+        for (said, text) in [
+            ("165", "165"),
+            ("165 libros", "165"),
+            ("Me salen 165 libros.", "165"),
+            ("Creo que es 165.", "165"),
+            ("La respuesta es 165.", "165"),
+            ("Son 165 libros.", "165"),
+            ("Pues 165.", "165"),
+            ("Mmm, 165.", "165"),
+            ("Me salen ciento sesenta y cinco libros.", "165"),
+            ("Creo que son tres cuartos.", "3/4"),
+            ("Seis… no, cinco.", "5"),
+            ("Me salen 165 libros porque 15 por 11 es 165.", "165"),
+            ("Me sale 26, ¿está bien?", "26"),
+            ("I got 42.", "42"),
+            ("It's 42 marbles.", "42"),
+        ] {
+            let one = Heard::Number {
+                text: text.into(),
+                other: None,
+            };
+            assert_eq!(hear_result(said, Notation::UNKNOWN), one, "{said}");
+        }
+        for said in [
+            "Tengo 8 años.",
+            "Está en la página 34.",
+            "Es de la página 34.",
+            "Página 34.",
+            "Yo puse 165.",
+            "Son 15 vagones de 11 libros.",
+            "15 por 11.",
+            "Me salió 56 o 31.",
+            "No me salió 165.",
+            "No sé.",
+            "",
+        ] {
+            assert_eq!(
+                hear_result(said, Notation::UNKNOWN),
+                Heard::Nothing,
+                "{said}"
+            );
+        }
+        // The answer a question waits for may be any number said.
+        assert_eq!(heard("Tengo 8 años.").as_deref(), Some("8"));
+        // A mark and three digits keep both readings, as `hear` keeps them.
+        assert_eq!(
+            hear_result("Me sale 1.250", Notation::UNKNOWN),
+            Heard::Number {
+                text: "1250".into(),
+                other: Some("1.250".into()),
+            }
+        );
     }
 
     #[test]
