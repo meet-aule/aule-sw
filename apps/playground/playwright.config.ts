@@ -9,6 +9,8 @@ const PORT = 8097;
 
 export default defineConfig({
   testDir: "test/browser",
+  // Each browser opens the page once before any test does (test/browser/warm-up.ts).
+  globalSetup: "./test/browser/warm-up.ts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,

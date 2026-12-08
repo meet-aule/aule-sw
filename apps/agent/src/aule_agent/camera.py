@@ -60,7 +60,8 @@ class Camera:
         asked = time.monotonic()
         while time.monotonic() - asked < timeout:
             if self._frame is not None and self._frame_at > asked:
-                return self._covered_frame(self._frame)
+                # Off the event loop: finding faces reads every pixel.
+                return await asyncio.to_thread(self._covered_frame, self._frame)
             await asyncio.sleep(FRESH_POLL_SECONDS)
         return None
 

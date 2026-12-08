@@ -8,6 +8,7 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
+    #[sea_orm(column_type = "Text")]
     pub kind: String,
     #[sea_orm(column_type = "JsonBinary")]
     pub payload: Json,
@@ -15,6 +16,7 @@ pub struct Model {
     pub attempts: i32,
     pub locked_until: Option<TimeDateTimeWithTimeZone>,
     pub done_at: Option<TimeDateTimeWithTimeZone>,
+    #[sea_orm(column_type = "Text")]
     pub last_error: Option<String>,
 }
 

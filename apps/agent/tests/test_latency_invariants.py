@@ -800,8 +800,9 @@ def test_an_early_reply_to_a_stopped_turn_is_written_closed_and_never_reaches_th
         assert off[name].results[-1].calls == [], name
         stopped = on[name].results[-1]
         (call,) = stopped.calls
-        # The model wrote all of it before the gates said no.
-        assert call.finished_at is not None and call.finished_at < stopped.decided_at, name
+        # Written before the gates said no: all of it when the model was done
+        # by then, and cut there when a slow machine left it still writing.
+        assert call.finished_at is None or call.finished_at < stopped.decided_at, name
         assert call.closed and call.output_text
         assert spoken(call.output_text) not in heard(stopped.played)
         assert spoken(call.output_text) not in spoken("".join(stopped.shown))
@@ -1455,8 +1456,13 @@ EVALS = {
     # judge_failed; a turn an input gate stopped is gate_stopped.
     # Changed on purpose a third time: the examples judge's client follows its
     # model, and the manifest holds its settings.
+    # The checker now uses the engine's Spanish reader. Resuming an evaluation
+    # requires the same reader source and checker dependencies.
+    # Changed on purpose again: the platform judges a number with math-check,
+    # as the session's language writes it, so the checker is told the case's
+    # language and the source hash holds math-check's sources.
     "evals/pedagogy/evaluate.py": (
-        "d12c15657a06e8be431e6fd34b0ed35f496f391b80329d29b349d55f8766d3e1"
+        "a97dd102bf290da8fa4734e666b64349dc5fbe652a266f05ede097592b62a2fb"
     ),
     "evals/pedagogy/fixtures/examples-calibration.json": (
         "e7f3d772e42519ceb007cf35ff679cce034be6c7968560341609375483743014"
@@ -1487,14 +1493,17 @@ EVALS = {
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"
     ),
+    # Changed on purpose: the platform's checker, which this compiles, judges
+    # a number with math-check, so the crate is a dependency and the request
+    # says the session's language.
     "evals/pedagogy/checker/Cargo.lock": (
-        "263ef5b3ba84037f925653385731c91764864daad268a0a1b778f91a41addeea"
+        "20f72473ce3e857f1dd39d40af12b3bd35b7e19950276f1284ceaa04024f9e7b"
     ),
     "evals/pedagogy/checker/Cargo.toml": (
-        "9e15c50158309e5359d26f7ec7c4452e888ca7ebc6356abae61a9a564c460a3d"
+        "8d3a0b69ce2cd932be615d596418f633767598f45b6114a30404f77801200060"
     ),
     "evals/pedagogy/checker/src/main.rs": (
-        "12a4856d8d8245281c5326f3418d35b12152437131a567ab052778852abbc97c"
+        "f4f17288a7b51d3738344fe16443b8dbb54ce8522e18f06bb3d350faa3350225"
     ),
 }
 

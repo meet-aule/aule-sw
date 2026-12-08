@@ -11,16 +11,21 @@ pub struct Model {
     pub id: Uuid,
     pub family_id: Uuid,
     /// `paid` or `granted`.
+    #[sea_orm(column_type = "Text")]
     pub plan: String,
     pub starts_at: TimeDateTimeWithTimeZone,
     /// Paid: moved on by each payment. Granted: the day the team chose.
     pub ends_at: TimeDateTimeWithTimeZone,
     /// Paid with Izipay: the card's token and the recurring charge made with it.
+    #[sea_orm(column_type = "Text")]
     pub payment_token: Option<String>,
+    #[sea_orm(column_type = "Text")]
     pub provider_subscription: Option<String>,
     pub cancelled_at: Option<TimeDateTimeWithTimeZone>,
     /// Granted: who on the team granted it, and why.
+    #[sea_orm(column_type = "Text")]
     pub granted_by: Option<String>,
+    #[sea_orm(column_type = "Text")]
     pub note: Option<String>,
     pub created_at: TimeDateTimeWithTimeZone,
     /// The tier it gives (`plan_tier`), and what that tier was when the plan

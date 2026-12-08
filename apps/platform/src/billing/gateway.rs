@@ -100,6 +100,13 @@ pub fn cents(amount: f64) -> Option<i64> {
         && (scaled - scaled.round()).abs() < 0.00001)
         .then_some(scaled.round() as i64)
 }
+/// Rows asked for per page of a search. The invoices of a subscription
+/// answer 400 "Invalid value for limit" above 15 (tried against the live API
+/// on 2026-12-07, when 100 left a subscription unreconciled); payments and
+/// subscriptions take 100.
+fn page_size(path: &str) -> usize {
+    if path.starts_with("/authorized_payments/") { 12 } else { 100 }
+}
 pub fn safe_checkout(url: &str) -> bool {
     reqwest::Url::parse(url).ok().is_some_and(|u| {
         u.scheme() == "https"
@@ -196,6 +203,7 @@ impl MercadoPago {
         filter: (&str, String),
     ) -> Result<Vec<T>> {
         let mut result = Vec::new();
+        let size = page_size(path);
         // A bounded page loop avoids a provider error tying up the worker forever.
         for page in 0..100 {
             let value = self
@@ -206,8 +214,8 @@ impl MercadoPago {
                     None,
                     &[
                         (filter.0, filter.1.clone()),
-                        ("limit", "100".into()),
-                        ("offset", (page * 100).to_string()),
+                        ("limit", size.to_string()),
+                        ("offset", (page * size).to_string()),
                     ],
                 )
                 .await?;
@@ -216,7 +224,7 @@ impl MercadoPago {
                     .map_err(|_| GatewayError::Invalid)?;
             let length = rows.len();
             result.extend(rows);
-            if length < 100 {
+            if length < size {
                 return Ok(result);
             }
         }
@@ -329,5 +337,17 @@ impl Gateway for MercadoPago {
     }
     async fn order_payments(&self, id: Uuid) -> Result<Vec<Payment>> {
         self.search("/v1/payments/search", ("external_reference", reference(id))).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invoice_searches_ask_for_a_page_the_provider_accepts() {
+        assert_eq!(page_size("/authorized_payments/search"), 12);
+        assert_eq!(page_size("/v1/payments/search"), 100);
+        assert_eq!(page_size("/preapproval/search"), 100);
     }
 }

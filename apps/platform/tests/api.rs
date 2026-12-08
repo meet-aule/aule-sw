@@ -1237,6 +1237,65 @@ async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_
     assert_eq!(brought, [&json!(true), &json!(false)], "{view}");
 }
 
+// Regression: #493. «Doce mil», which the hearing writes 12.000 in Spanish,
+// was read as twelve, and 1,250 said in English as one and a quarter: right
+// answers of ten thousand or more, and of a thousand or more in English, were
+// marked wrong.
+#[sqlx::test(migrations = false)]
+async fn a_number_is_read_as_the_language_of_its_session_writes_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let mut agents = Vec::new();
+    for language in ["es", "en"] {
+        let body = json!({ "child_id": child, "audience": "operator", "language": language });
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        agents.push(app.dispatched(&session)["platform_token"].as_str().unwrap().to_string());
+    }
+    let (spanish, english) = (Some(agents[0].as_str()), Some(agents[1].as_str()));
+    // The student's own problems: each answer is told right or wrong.
+    let pose = |agent, expression: &'static str| {
+        let body = json!({ "expression": expression, "brought": true });
+        app.call(Method::POST, "/v1/agent/session/exercises", agent, Some(body))
+    };
+    let answer = |agent, said: &'static str| {
+        app.call(Method::POST, "/v1/agent/session/answers", agent, Some(json!({ "said": said })))
+    };
+
+    assert_eq!(pose(spanish, "6000 x 2").await.0, StatusCode::CREATED);
+    let (_, slip) = answer(spanish, "12").await;
+    assert_eq!((slip["verdict"].as_str(), slip["closed"].as_bool()), (Some("incorrect"), Some(false)));
+    let (_, right) = answer(spanish, "12.000").await;
+    assert_eq!(
+        (right["verdict"].as_str(), right["read"].as_str(), right["closed"].as_bool()),
+        (Some("correct"), Some("12000"), Some(true))
+    );
+    // The tutor's own thousands are read the same way.
+    assert_eq!(pose(spanish, "12.000 + 500").await.0, StatusCode::CREATED);
+    // Said, twelve thousand five hundred is written like twelve and a half:
+    // the tutor asks which was meant, and no try is counted.
+    let (_, unsure) = answer(spanish, "12.500").await;
+    assert_eq!(
+        (unsure["verdict"].as_str(), unsure["next"].as_str(), unsure["attempts"].as_i64()),
+        (Some("ambiguous"), Some("ask_again"), Some(0))
+    );
+    assert_eq!(unsure["closed"], false);
+    assert_eq!(answer(spanish, "12500").await.1["verdict"], "correct");
+    // A number of the tutor's with two readings is not worked out on a guess.
+    assert_eq!(pose(spanish, "3.500 + 1").await.0, StatusCode::BAD_REQUEST);
+
+    assert_eq!(pose(english, "1000 + 250").await.0, StatusCode::CREATED);
+    let (_, right) = answer(english, "1,250").await;
+    assert_eq!((right["verdict"].as_str(), right["read"].as_str()), (Some("correct"), Some("1250")));
+    assert_eq!(pose(english, "1,000 + 250").await.0, StatusCode::CREATED);
+    assert_eq!(answer(english, "The answer is 1,250.").await.1["verdict"], "correct");
+    // In English a point marks the decimals, however many they are.
+    assert_eq!(pose(english, "2.375 + 1").await.0, StatusCode::CREATED);
+    assert_eq!(answer(english, "3.375").await.1["verdict"], "correct");
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_review_is_given_what_code_checked_next_to_what_the_tutor_said(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();

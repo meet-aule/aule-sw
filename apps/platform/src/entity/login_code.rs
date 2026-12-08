@@ -9,6 +9,7 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false, column_type = "custom(\"citext\")")]
     pub email: String,
+    #[sea_orm(column_type = "Text")]
     pub code_hash: String,
     pub expires_at: TimeDateTimeWithTimeZone,
     pub attempts: i32,
