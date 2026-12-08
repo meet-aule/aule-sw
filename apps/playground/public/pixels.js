@@ -81,19 +81,56 @@ export function dress(face, spec) {
 }
 
 /**
- * Keeps a face in pixels as its box changes size. The face is the only child
- * of its box, and already has the character it will keep.
+ * Has a face drawn while `on`, and not at all while not: stopped, it keeps the
+ * frame it has, which costs the browser nothing more (faces.js says when).
+ * Where the engine built no face there is none to stop.
  */
-export function pixelate(face) {
+export function run(face, on) {
+  const mascot = face?.mascot;
+  if (!mascot) return;
+  if (on) mascot.play();
+  else mascot.pause();
+}
+
+/**
+ * Has a face drawn again from rest. The engine builds it again for the
+ * character it has, as dress() has it built for another: with a mascot of its
+ * own, drawn whole in pixels, which moves until it is stopped (run). Drawn
+ * once and stopped, it is a still that rests as the other stills do, not as it
+ * was caught moving, and has the pixels of its box as the box is now.
+ */
+export function redraw(face) {
+  const spec = face?.mascot ? face.spec : null;
+  if (!spec) return;
+  face.spec = spec;
   const box = face.parentElement;
   if (face.mascot) drawWhole(face.mascot, () => box.classList.contains("pixels"));
+}
+
+/**
+ * Keeps a face in pixels as its box changes size. The face is the only child
+ * of its box, and already has the character it will keep. `fitted` is told
+ * each time the box has another size to show the face in, so that a face
+ * which is not drawn every frame (faces.js) is drawn again for it. A box that
+ * is not showing has no size, and one that shows again as it was has the
+ * frame it had.
+ */
+export function pixelate(face, fitted = () => {}) {
+  const box = face.parentElement;
+  if (face.mascot) drawWhole(face.mascot, () => box.classList.contains("pixels"));
+  let last = 0;
   const fit = () => {
-    const pixels = pixelsFor(Math.min(box.clientWidth, box.clientHeight), globalThis.devicePixelRatio);
+    const side = Math.min(box.clientWidth, box.clientHeight);
+    const pixels = pixelsFor(side, globalThis.devicePixelRatio);
     box.classList.toggle("pixels", Boolean(pixels));
-    if (!pixels) return;
-    box.style.setProperty("--side", `${pixels.side}px`);
-    box.style.setProperty("--times", String(pixels.times));
-    box.style.setProperty("--line", `${pixels.line}px`);
+    if (pixels) {
+      box.style.setProperty("--side", `${pixels.side}px`);
+      box.style.setProperty("--times", String(pixels.times));
+      box.style.setProperty("--line", `${pixels.line}px`);
+    }
+    if (!side || side === last) return;
+    last = side;
+    fitted();
   };
   new ResizeObserver(fit).observe(box);
   fit();

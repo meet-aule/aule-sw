@@ -21,6 +21,7 @@ import { browserFamily, followLink } from "./link-stats.js";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.js";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.js";
 import { cuy } from "./cuy.js";
+import { Faces } from "./faces.js";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.js";
 import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.js";
 import { count, t, wordsIn } from "./i18n.js";
@@ -650,6 +651,16 @@ const MASCOT_STATE = {
   reconnecting: "surprised",
 };
 
+// Which faces are drawn (faces.js): each only while a screen it is on shows,
+// and of A05's tiles only the chosen mascot's moves, the others being stills.
+// The entry's face is beside two screens (index.html, style.css .entry-picture).
+const FACE_SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"] };
+const faces = new Faces({ screens: FACE_SCREENS, tiles: MASCOTS.map((id) => `pet-${id}`), tilesOn: "a05", find: $ });
+for (const screen of new Set(Object.values(FACE_SCREENS).flat())) {
+  onShow(screen, () => faces.show(screen));
+  onHide(screen, () => faces.hide());
+}
+
 // The face takes the dot's place once its script has loaded; in a browser
 // that cannot run it, the dot stays, and A05's check does without a face.
 // Aule is a cuy (cuy.js), shown in pixel art (pixels.js).
@@ -668,7 +679,8 @@ if (canDrawFaces()) {
     for (const id of MASCOTS) {
       const face = $(`pet-${id}`);
       if (id === DEFAULT_MASCOT) face.spec = cuy;
-      pixelate(face);
+      // A tile's face is drawn once for each size its box has, as a still, unless it is the one that moves.
+      pixelate(face, () => faces.still(face.id));
     }
     $("pets").classList.add("has-mascot");
     // A05 may have shown before the engine was ready: the mascot chosen there is worn now.
@@ -678,6 +690,8 @@ if (canDrawFaces()) {
     $("ended-face").parentElement.classList.add("ready");
     // Beside the sign-in (FIGMA.md D45) the panel shows only once its cuy can be drawn.
     $("entry-face").parentElement.classList.add("ready");
+    // The engine builds every face moving: only those of the screen showing are drawn.
+    faces.draw();
   });
 } else {
   leaveOut(document.querySelectorAll("wobnimo-mascot"));
@@ -687,7 +701,8 @@ if (canDrawFaces()) {
 //
 // Aule's face can be any animal of mascots.js, chosen on A05 before each
 // session. The one the student's latest session had is chosen already, so
-// starting keeps it; a tap on another dresses the session's faces at once. The
+// starting keeps it; a tap on another dresses the session's faces at once, and
+// its tile is then the one that moves, the others being stills (faces.js). The
 // session's start, not the tap, has the platform keep it for the student's next
 // one (api/student/mascot), never this browser: every start, the cuy too.
 
@@ -707,12 +722,17 @@ function lobbyStudent() {
   return (getAccount().students ?? []).find((student) => student.id === id) ?? { id };
 }
 
-/** Has the session's faces look like `mascot`, at once where the engine draws them, else once it can. */
+/**
+ * Has the session's faces look like `mascot`, at once where the engine draws
+ * them, else once it can. Its tile is the one that moves on A05; a face that
+ * was built again for it is drawn only if its screen shows (faces.js).
+ */
 function wear(mascot) {
   worn = mascotOr(mascot);
   const spec = $(`pet-${worn}`)?.spec;
   if (!spec) return;
   for (const id of WORN_BY) dress($(id), spec);
+  faces.move(`pet-${worn}`);
 }
 
 /** A05's mascots, named in the student's language, with the one they would have chosen already. */

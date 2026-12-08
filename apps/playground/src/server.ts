@@ -130,6 +130,7 @@ const OWN_SCRIPTS = new Set([
   "/cuy.js",
   "/mascots.js",
   "/pixels.js",
+  "/faces.js",
 ]);
 
 const STATIC: Record<string, AssetSource> = {
