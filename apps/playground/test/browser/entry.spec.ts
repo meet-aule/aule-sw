@@ -50,7 +50,9 @@ async function openEntry(page: Page): Promise<Seen> {
     route.fulfill({ json: { google_client_id: null, providers: ["email"], signed_in: false } }),
   );
   await page.goto("./");
-  await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
+  // As long as the test may take, not the five seconds an expectation waits: the first page a
+  // browser opens on the runner can take longer than that to draw (warm-up.ts).
+  await page.locator('section[data-screen="p01"]').waitFor();
   return seen;
 }
 
