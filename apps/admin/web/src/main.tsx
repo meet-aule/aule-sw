@@ -11,11 +11,13 @@ import "./base.css";
 import { Live } from "./screens/Live/Live.tsx";
 import { Overview } from "./screens/Overview/Overview.tsx";
 import { SignIn } from "./screens/SignIn/SignIn.tsx";
+import { Tutoring } from "./screens/Tutoring/Tutoring.tsx";
 
 const SCREENS: ReadonlyMap<string, ComponentType> = new Map([
   ["/", Overview],
   ["/signin", SignIn],
   ["/live", Live],
+  ["/tutoring", Tutoring],
 ]);
 
 // Doubled slashes are folded, as the server folds them.

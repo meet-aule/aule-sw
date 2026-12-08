@@ -4,7 +4,7 @@ import { open, settle } from "./dom.mjs";
 
 const path = "/api/settings/primary-pace";
 const defaults = { planned_minutes: 20, extra_minutes: 10, ceiling_minutes: 60 };
-const openPanel = (answer) => open("tutoring.html", "tutoring.js", { answer });
+const openPanel = (answer) => open("/tutoring", { answer });
 
 test("the team sees the current values and can disable the extension or change both durations", async () => {
   let policy = defaults;
