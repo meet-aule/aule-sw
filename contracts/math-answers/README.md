@@ -70,10 +70,11 @@ are `unsupported` there.
 
 The session engine runs in Spanish: it grades a `spanish-speech` case as said
 and a case with no notation as typed, and the other notations are not its
-own. It has no verdict for a request for help or for a number with two
-readings, so `dont_know` and `ambiguous` are `unreadable` to it: it asks
-again. A form is the bank's own rule, which takes a mixed number whose part is
-not simplified and a whole number where an improper fraction is asked.
+own. Its grading has no verdict for a request for help, which the engine
+takes before it grades, or for a number with two readings, which it asks for
+again: `dont_know` and `ambiguous` are `unreadable` to it. A form is the
+bank's own rule, which takes a mixed number whose part is not simplified and a
+whole number where an improper fraction is asked.
 
 `unsupported` means the checker cannot take the exercise's answer or form. When
 a test fails it prints the line to write in `known`, or `remove` when the checker

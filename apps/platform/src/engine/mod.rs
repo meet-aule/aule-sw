@@ -1582,12 +1582,10 @@ fn grade(key: &Clave, answer: &str, typed: bool) -> correccion::Lectura {
 /// "6", and "6.0" as the whole number it is. None for any other decimal and
 /// for a percentage: neither is a form an exercise of the bank asks for.
 fn written(read: &str) -> Option<FraccionEscrita> {
-    if let Ok(written) = read.parse() {
-        return Some(written);
-    }
-    let value =
-        math_check::parse_rational(read).filter(|value| !read.ends_with('%') && value.is_integer())?;
-    value.to_integer().to_string().parse().ok()
+    read.parse().ok().or_else(|| {
+        let whole = math_check::parse_rational(read).filter(|value| value.is_integer())?;
+        if read.ends_with('%') { None } else { whole.to_integer().to_string().parse().ok() }
+    })
 }
 
 fn asks(intent: Intencion, said: &str) -> bool {
