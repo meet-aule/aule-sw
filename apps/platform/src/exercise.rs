@@ -1174,7 +1174,7 @@ mod tests {
         );
     }
 
-    // Regression: #NNN. Naming a mistake added the written numerators and
+    // Regression: #531. Naming a mistake added the written numerators and
     // denominators unchecked, and an exercise with numbers near 64 bits panicked.
     #[test]
     fn a_mistake_is_named_without_overflowing() {
