@@ -1,6 +1,5 @@
 // What screens.js offers the screens Preact draws, typed: the router and the
-// account it keeps. screens.js is the session's as well, and stays a script of
-// its own until the session moves to Preact.
+// account it keeps. The media controllers use the same router.
 export type Direction = "forward" | "back" | "none";
 export type Tone = "error" | "info";
 
@@ -8,6 +7,7 @@ export function go(id: string | null, options?: { replace?: boolean; fresh?: boo
 export function back(): void;
 export function current(): string | null;
 export function landing(): string | null;
+export function onFirstShow(id: string, prepare: () => void): void;
 export function onShow(id: string, handler: () => void): () => void;
 export function onHide(id: string, handler: (next: string | null) => void): () => void;
 export function need(name: string, held: () => boolean): void;

@@ -42,8 +42,8 @@ export function useHydrated(): boolean {
 }
 
 /**
- * Runs `handler` each time screen `id` shows, as screens.js's onShow does; it is
- * registered before the page's own scripts run (main.tsx), so it is never late.
+ * Runs `handler` each time screen `id` shows, as screens.js's onShow does; the router mounts a
+ * screen before running its first onShow handlers.
  */
 export function useOnShow(id: string, handler: () => void): void {
   const latest = useRef(handler);

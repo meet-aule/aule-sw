@@ -13,8 +13,8 @@ import "./screens/Entry/Entry.css";
 import "./page.css";
 
 // The language comes first: it is settled, and the markup written in it, before
-// any other script draws a word. Then the screens Preact draws, signing in among
-// them (hydrate.tsx), then the onboarding and the home.
+// any other script draws a word. Register the Preact screens before onboarding
+// or the family home can navigate to them.
 import "./language.js";
 import "./hydrate.tsx";
 import "./onboarding.js";
