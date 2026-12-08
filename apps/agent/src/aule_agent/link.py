@@ -16,9 +16,9 @@ go with the session's other measures when it ends, as ``client_*``.
 ``Link`` reads the agent's own room statistics. The agent and LiveKit's server
 run on the same machine, so these describe the agent's hop to the SFU and
 nothing of the family's network: a round trip of a few milliseconds and no
-loss, whatever the child heard (2026-12-07, session 01a252b3). They are
-written to the agent's log as ``sfu_*``, to tell a server that falls behind
-from a network that does, and are not sent with the session's measures.
+loss, whatever the child heard (2026-12-07). They are written to the agent's
+log as ``sfu_*``, to tell a server that falls behind from a network that
+does, and are not sent with the session's measures.
 
 The counters are each stream's own totals since it started, so the latest
 reading of each stream is kept; a child who joins again sends a new stream,
