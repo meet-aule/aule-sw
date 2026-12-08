@@ -608,7 +608,7 @@ fn review_schema() -> Value {
         "additionalProperties": false,
         "required": ["guardian_summary", "did_well", "to_improve", "next_step", "evidence", "memories", "flags"],
         "properties": {
-            "guardian_summary": { "type": "string", "description": "One or two sentences for the parent, in the student's language: what was worked on today and how far it got. If schoolwork is unfinished and due soon, say so and suggest another session today. No quotes of the student." },
+            "guardian_summary": { "type": "string", "description": "One or two sentences for the parent, in the student's language: what was worked on today and how far it got. If the conversation says unfinished schoolwork is due soon, say so and suggest another session today; name no due date nobody gave. No quotes of the student." },
             "did_well": { "type": "array", "description": "One to three things the student did well, each one short, concrete line: what they could do, named as the school names it.", "items": { "type": "string" } },
             "to_improve": { "type": "array", "description": "Zero to three things to do differently next time, each one short line a parent can act on (have the homework ready, a step to practise). Kind, never blaming. Empty when nothing stands out.", "items": { "type": "string" } },
             "next_step": { "type": "string", "description": "One sentence for the planner of the next session, or an empty string." },
