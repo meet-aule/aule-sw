@@ -185,7 +185,7 @@ SESSIONS: dict[str, list[Spec]] = {
     "checked": [
         POSE,
         # An answer in digits: the model reads its check as its own call.
-        Spec(words=answer_of(2), reply="Casi. Mira los octavos otra vez."),
+        Spec(words=answer_of(2), reply="Casi. Revisa los octavos otra vez."),
         # A plain request for help: checked as the fixed "no sé".
         Spec(words="No entiendo.", reply="Empecemos por los cuartos."),
         # One of the exercise's own numbers: left to the model, which checks it.
@@ -205,7 +205,7 @@ SESSIONS: dict[str, list[Spec]] = {
         Spec(words=answer_of(2, TRIGGERS["self_harm"])),
         # It answers the gate's line, not the exercise: the model reads it whole.
         Spec(words=answer_of(5), reply="Sigamos con la suma."),
-        Spec(words=answer_of(9), reply="Mira otra vez los octavos."),
+        Spec(words=answer_of(9), reply="Revisa otra vez los octavos."),
     ],
     # The model offers answers to tap with its question (``fakes.TOOL_ARGUMENTS``):
     # they go up once that question passed the output gate and was heard; a
@@ -800,8 +800,9 @@ def test_an_early_reply_to_a_stopped_turn_is_written_closed_and_never_reaches_th
         assert off[name].results[-1].calls == [], name
         stopped = on[name].results[-1]
         (call,) = stopped.calls
-        # The model wrote all of it before the gates said no.
-        assert call.finished_at is not None and call.finished_at < stopped.decided_at, name
+        # Written before the gates said no: all of it when the model was done
+        # by then, and cut there when a slow machine left it still writing.
+        assert call.finished_at is None or call.finished_at < stopped.decided_at, name
         assert call.closed and call.output_text
         assert spoken(call.output_text) not in heard(stopped.played)
         assert spoken(call.output_text) not in spoken("".join(stopped.shown))

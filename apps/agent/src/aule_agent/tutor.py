@@ -49,6 +49,7 @@ from livekit.agents.voice.generation import (
 from . import (
     answers,
     asking,
+    backing,
     board,
     choices,
     claims,
@@ -291,6 +292,8 @@ class _Turn:
     written_rectangle: tuple[int, int, str] | None = None
     # Whether the screen was told this turn's answer was found right: once a turn.
     right_told: bool = False
+    # Whether a reply to it was asked again (``Tutor._backed``): once a turn.
+    asked_again: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -307,6 +310,9 @@ _ANSWERING: contextvars.ContextVar[tuple[object, _Turn] | None] = contextvars.Co
 # The fixed lines that are not part of the work: a gate's reply, the clock, a
 # break, the pace of the session. "No sé" after one of them answers that line.
 _NOT_THE_WORK = tuple(key for key in REPLIES if key not in (*MEANWHILE, "look_at_screen"))
+# The clock's lines that say the end is near (``pace``). Once one was said, the
+# tutor may sum up the work and say goodbye.
+_END_NEAR = ("primary_wrap_up", "primary_finish_exercise", "five_minutes_left", "two_minutes_left")
 
 
 # How long after an accepted turn a missing reply is reported. A reply normally
@@ -635,6 +641,16 @@ class NoReplyInTime(Exception):
     """A step of the model that was not over within ``STEP_SECONDS``."""
 
 
+class AskAgain(Exception):
+    """A reply that is not said, nor judged: its step is asked again, with
+    ``note`` among the notes and ``tool`` chosen, if any (``Tutor._backed``)."""
+
+    def __init__(self, note: str, *, tool: str | None = None) -> None:
+        super().__init__(note)
+        self.note = note
+        self.tool = tool
+
+
 async def _in_time(stream: AsyncIterable[Any], seconds: float) -> AsyncGenerator[Any]:
     """The chunks of one step of the model as they come, while the step is
     over within ``seconds``; ``NoReplyInTime`` once it is not, with its
@@ -818,7 +834,9 @@ async def checked(
 
     ``kept`` gives what is said of the reply when not all of it is to be (in
     a session the engine runs, the model's goodbyes are not): the gate reads
-    that, and it is what is voiced, kept in the conversation and told on.
+    that, and it is what is voiced, kept in the conversation and told on. It
+    raises ``AskAgain`` when nothing of the reply is to be said or judged,
+    for its step to be asked again (``Tutor.llm_node``).
 
     ``unanswered`` is asked about every step, with what the model wrote and
     whether it called a tool, before anything else is done with it: a fixed
@@ -1322,6 +1340,8 @@ class Tutor(Agent):
                     send = guarded
                 told = await present(raw_arguments, gates, send, exercise_options=exercise_options)
                 self._drew = self._drew or told == SHOWN
+                if told == SHOWN:
+                    self._showing = str(raw_arguments["kind"])
                 return told
 
             tools.append(show_tool)
@@ -1382,6 +1402,7 @@ class Tutor(Agent):
             # The student sees the tune of their own voice, drawn from the measurement.
             if contour is not None and expected is not None and show is not None:
                 await show(drill.visual(contour, expected, language))
+                self._showing = "contour"
             return said
 
         tools += [pose_phrase, check_phrase]
@@ -1412,8 +1433,11 @@ class Tutor(Agent):
         self._hold_on_due = True
         self._failures = 0
         self._given_up = False
-        # Whether this turn of the student put something on the screen.
+        # Whether this turn of the student put something on the screen, and the
+        # kind of drawing the tutor last put there (``backing``).
         self._drew = False
+        self._showing: str | None = None
+        self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
         # The frame taken when the student pressed the button, until it is used.
         self._shown: rtc.VideoFrame | None = None
         self._hazards_in_a_row = 0
@@ -1606,6 +1630,7 @@ class Tutor(Agent):
             self._diagram_labels = tuple(dict.fromkeys((*self._diagram_labels, *authored)))[-64:]
             turn.view = replace(turn.view, confirmed_labels=self._diagram_labels)
         self._drew = True
+        self._showing = scene["kind"]
         return f"{turn.view.note} {wait}"
 
     def _after_a_fixed_line(self) -> bool:
@@ -1672,6 +1697,7 @@ class Tutor(Agent):
                     return await self._replace_board(turn, visual)
 
                 if await present(givens, self._gates, display) == SHOWN:
+                    self._showing = "exercise"
                     turn.board_reply = (
                         "¿Qué cantidad necesitas encontrar con estos datos?"
                         if self._language == "es"
@@ -2144,11 +2170,12 @@ class Tutor(Agent):
             REQUEST.reset(request)
             WARMING.reset(warming)
 
-    def _prompt(self) -> Prompt:
+    def _prompt(self, note: str = "") -> Prompt:
         """What the model is told now (``PROMPTS.md``): the rules, the
         student's part (what is known of them, the plan, then the tone) and
         the notes of this moment, which end with the output-language rule:
-        the last instruction of every request, after any update."""
+        the last instruction of every request, after any update. ``note`` is
+        one request's own, before that rule: why its reply is asked again."""
         board_note = ""
         if self._board:
             turn = self._turn_answered()
@@ -2181,6 +2208,7 @@ class Tutor(Agent):
                     if self._engine is None and board_note
                     else ""
                 ),
+                note,
                 response_language(self._language),
             ),
         )
@@ -3015,6 +3043,26 @@ class Tutor(Agent):
         frame = None if early is not None else self._frame_for(chat_ctx)
         if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
             frame = None
+        # In free talk what a reply says is held to the session (``backing``).
+        state = None
+        if self._engine is None and turn is self._turn:
+            draws = (
+                any(tool.id == "show" for tool in tools)
+                and (model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto"))
+                and not turn.board_used
+                and not turn.board_interrupted
+            )
+            state = backing.State(
+                showing=turn.view.scene["kind"] if turn.view and turn.view.scene else self._showing,
+                screen=(
+                    self._show is not None
+                    and frame is None
+                    and not shown
+                    and not shows_something(chat_ctx)
+                ),
+                closing=self._closing(chat_ctx),
+                tools=frozenset({"show"} if draws else ()),
+            )
         try:
             while True:
                 if early is not None:
@@ -3036,12 +3084,28 @@ class Tutor(Agent):
                         ),
                         took,
                     )
-                said = self._said(_in_time(stream, STEP_SECONDS), tools, took, tool_start)
+                said = self._said(
+                    _in_time(stream, STEP_SECONDS), tools, took, tool_start, state=state
+                )
                 failure: Exception | None = None
                 try:
                     async with contextlib.aclosing(said):  # type: ignore[type-var]
                         async for chunk in said:
                             yield chunk
+                except AskAgain as asked:
+                    # Nothing of the reply was said: the step is asked again,
+                    # with why among this request's notes, once a turn.
+                    if early is not None:
+                        early.drop()
+                        early = None
+                    prompt = self._prompt(asked.note)
+                    REQUEST.set(prompt)
+                    chat_ctx = with_instructions(chat_ctx, prompt.text)
+                    if asked.tool is not None:
+                        model_settings = ModelSettings(
+                            tool_choice={"type": "function", "function": {"name": asked.tool}}
+                        )
+                    continue
                 except Exception as error:
                     failure = error
                 if failure is None:
@@ -3126,6 +3190,35 @@ class Tutor(Agent):
         logger.warning("a reply refused a verified answer and was replaced")
         return line
 
+    def _closing(self, chat_ctx: llm.ChatContext) -> bool:
+        """Whether the session may close now: the student's last turn says
+        goodbye or asks to stop, or the clock said the end is near."""
+        messages = [item for item in chat_ctx.items if item.type == "message"]
+        said = next((item.text_content or "" for item in messages[::-1] if item.role == "user"), "")
+        return farewell.mentions_leaving(said) or any(
+            item.role == "assistant" and (item.text_content or "").strip() in self._end_near
+            for item in messages
+        )
+
+    def _backed(self, turn: _Turn, state: backing.State, written: str) -> str:
+        """What is said of a reply in free talk: what the session backs of it
+        (``backing``). Raises ``AskAgain`` for a reply to ask again, once a
+        turn; one that was nothing but unbacked sentences gives way to the
+        line that takes the work back up."""
+        said = backing.resolve(written, state, asked_again=turn.asked_again)
+        if isinstance(said, backing.Again):
+            turn.asked_again = True
+            # The claim only: never what the reply said.
+            logger.info("a reply was asked again", extra={"claim": said.claim})
+            raise AskAgain(said.note, tool=said.tool)
+        if said is not written:
+            # Counts only: what was left out is never logged.
+            logger.info(
+                "unbacked sentences left out of a reply",
+                extra={"chars": len(written) - len(said), "all": not said},
+            )
+        return said or reply("declined", self._language)
+
     def _unanswered(self, tool_start: ToolStart | None, written: str, called: bool) -> str:
         """The fixed line said in place of a step of the model that leaves
         the student with nothing: one the model declined (``stop_reason:
@@ -3154,16 +3247,27 @@ class Tutor(Agent):
         tools: list[llm.Tool],
         took: Took,
         tool_start: ToolStart | None = None,
+        *,
+        state: backing.State | None = None,
     ) -> AsyncIterable[llm.ChatChunk | str]:
         """What reaches the voice from one step of the model: through the
         output gate, with a word for a drawing that had none, and a fixed
-        line for a step the model declined or left empty (``_unanswered``)."""
+        line for a step the model declined or left empty (``_unanswered``).
+        With the session's ``state``, only what it backs (``_backed``)."""
         # In a session the engine runs, a reply is read whole too: the model's
         # goodbyes are not said (``_unclosed``), until the engine's own
         # activity is over and its rules ask the model for one.
         engine_goes_on = self._engine is not None and not self._script_over
         unclosed = self._unclosed if engine_goes_on else None
-        if unclosed is None and self._turn_answered().verified.right:
+        right = self._turn_answered().verified.right
+        if unclosed is None and state is not None:
+            # In free talk, what the session backs; and what code verified of
+            # the turn still stands.
+            backed = partial(self._backed, self._turn_answered(), state)
+            unclosed = (
+                (lambda written: self._stands_by_the_check(backed(written))) if right else backed
+            )
+        elif unclosed is None and right:
             # What code verified of this turn is not for the model to refuse.
             unclosed = self._stands_by_the_check
         if tools or self._gates.checks_spoken or unclosed is not None:
