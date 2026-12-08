@@ -128,7 +128,11 @@ fn configured(state: &AppState) -> ApiResult<(&Payments, &dyn Gateway)> {
         _ => Err(ApiError::Unavailable("payments are not configured")),
     }
 }
-fn provider(_: gateway::GatewayError) -> ApiError {
+/// The family sees one message; the log keeps which failure it was (a refusal
+/// and its status, a timeout, or an answer that did not parse), never a payer's
+/// detail.
+fn provider(error: gateway::GatewayError) -> ApiError {
+    tracing::warn!(error = %error, "payment provider call failed");
     ApiError::Unavailable("payment provider unavailable; please try again")
 }
 fn order_id(value: &str) -> Option<Uuid> {

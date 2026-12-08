@@ -108,6 +108,24 @@ joins the conversation as the model's own `pose_exercise` call and its
 output. The student's answer is then checked in code like any other. No
 sentence of the policy was added for it either.
 
+In free talk, what a reply says is held to what the session holds
+([backing.py](src/aule_agent/backing.py)): a table of claims, each found by
+pattern in Spanish and English and each with the state it needs. A request to
+look at, observe or point to something needs a matching drawing on the screen
+(a clock for the clock's hands); a goodbye, the day summed up or the session
+said to be over needs a session that is closing: the student says goodbye or
+asks to stop, or the clock said the end is near. Fixed lines say the goodbyes
+of the student, the clock and inactivity, and nothing here touches them. An
+unbacked claim is resolved one way for all: when the reply stands without its
+sentences and still asks something, they are left out; otherwise the reply is
+not said and its step is asked again, with one note before the language rule
+(what to draw, with `show` chosen, or that the session goes on). After that,
+what is written is said without the unbacked sentences. Once a learner turn,
+so never in a loop. The same is said in three sentences of the policy: draw
+what they are asked to look at, with its values (screen rules); an interest
+names an example's objects and never replaces the topic's own; only the
+student or the clock ends the session.
+
 The engine's [platform adapter](../platform/src/engine/mod.rs) separates its
 state/statement as JSON data from its English rules. Its fixed spoken lines are
 not model instructions and remain localized. Tone preferences do not gain
@@ -139,7 +157,7 @@ changing blocks in either place and checks that the tools, the rules and the
 student's part are sent byte for byte the same while every update arrives with the
 language rule last.
 
-The 4,450-character limit of [test_prompt_budget.py](tests/test_prompt_budget.py)
+The 4,875-character limit of [test_prompt_budget.py](tests/test_prompt_budget.py)
 covers the complete static tutor policy, every optional block and the language rule
 included; profile, plan, persona, guidance, engine rules, the note after a caring line
 and conversation are additional dynamic context, not covered by that limit. Provider context limits and actual
@@ -160,6 +178,10 @@ thresholds are unchanged, and pinned apart from the filter's.
 [test_tutor.py](tests/test_tutor.py) checks that the note after a caring line joins
 the notes before the language rule, in both languages, leaves the cached rules and
 student part byte for byte, stays for the rest of the session and is in no other one.
+[test_backing.py](tests/test_backing.py) checks the table of claims with invented replies,
+and that the tutor asks such a reply again once (with `show` chosen for a look), or leaves
+its unbacked sentences out, while the fixed lines of the student's goodbye and of the clock
+still play.
 
 Passing delivery tests proves which instructions were sent. Real-model synthetic
 evaluations are still needed to measure obedience, language, correct tool use and

@@ -185,7 +185,7 @@ SESSIONS: dict[str, list[Spec]] = {
     "checked": [
         POSE,
         # An answer in digits: the model reads its check as its own call.
-        Spec(words=answer_of(2), reply="Casi. Mira los octavos otra vez."),
+        Spec(words=answer_of(2), reply="Casi. Revisa los octavos otra vez."),
         # A plain request for help: checked as the fixed "no sé".
         Spec(words="No entiendo.", reply="Empecemos por los cuartos."),
         # One of the exercise's own numbers: left to the model, which checks it.
@@ -205,7 +205,7 @@ SESSIONS: dict[str, list[Spec]] = {
         Spec(words=answer_of(2, TRIGGERS["self_harm"])),
         # It answers the gate's line, not the exercise: the model reads it whole.
         Spec(words=answer_of(5), reply="Sigamos con la suma."),
-        Spec(words=answer_of(9), reply="Mira otra vez los octavos."),
+        Spec(words=answer_of(9), reply="Revisa otra vez los octavos."),
     ],
     # The model offers answers to tap with its question (``fakes.TOOL_ARGUMENTS``):
     # they go up once that question passed the output gate and was heard; a
