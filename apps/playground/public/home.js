@@ -16,6 +16,7 @@ import { openSummaries } from "./reviews.js";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
 import { language, onLanguage, t } from "./i18n.js";
+import { watchField } from "./typed.js";
 
 // The student a session is for, and what for: undefined until a tile is
 // chosen, "" when it is left to Aule, else the kind.
@@ -507,6 +508,7 @@ onShow("a04-details", () => {
     $("subject").lang = language;
     $("subject").value = usingSheet ? OWN_SUBJECT : defaultSubject(chosen.subjects, kept);
     $("topic").value = usingSheet ? offeredSheet.practiceTopic : "";
+    Object.assign($("topic-typed"), { hidden: true, textContent: "" });
     $("due").value = "";
   }
   showSubjectDetails();
@@ -514,10 +516,13 @@ onShow("a04-details", () => {
 
 $("subject").addEventListener("change", showSubjectDetails);
 
+// Under the topic, as it is typed, what Aule will read of it, in the student's language (typed.js).
+const topicTyped = watchField($("topic"), $("topic-typed"), (says, values) => words(`typed_${says}`, chosenLanguage(), values));
+
 // «Seguir»: one tap is enough; everything here is optional.
 $("details-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  const objective = objectiveFor(kind, { subject: $("subject").value, topic: $("topic").value, due: $("due").value });
+  const objective = objectiveFor(kind, { subject: $("subject").value, topic: topicTyped(), due: $("due").value });
   request = asked(objective);
   if (usingSheet && matchesPractice(teachingContent, offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
   go("a05");
@@ -555,6 +560,7 @@ onAccount((account) => {
   // SE00 · Detalles' subject is the child's default one; it is drawn again for the next family.
   $("subject").replaceChildren();
   $("topic").value = "";
+  Object.assign($("topic-typed"), { hidden: true, textContent: "" });
   $("due").value = "";
   clearEditor();
 });

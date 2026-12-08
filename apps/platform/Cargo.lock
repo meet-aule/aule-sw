@@ -393,6 +393,8 @@ dependencies = [
  "contenido",
  "hex",
  "hmac",
+ "icu_normalizer",
+ "icu_properties",
  "jsonschema",
  "jsonwebtoken",
  "lettre",

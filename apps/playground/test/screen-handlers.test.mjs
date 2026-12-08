@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm";
 
 import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.mjs";
 import { LIKES, interestsFrom } from "../public/steps.js";
+import { watchField } from "../public/typed.js";
 
 const app = await pageScript("app.js");
 const home = await pageScript("home.js");
@@ -245,8 +246,11 @@ test("a02 answered for a student the account no longer has does nothing", async 
 
 const GRADES = ["P5", "P6"];
 
-/** onboarding.js as the page loads it; `answers` says what each platform route answers. */
-function family({ answers = {}, open = true } = {}) {
+/**
+ * onboarding.js as the page loads it; `answers` says what each platform route
+ * answers, and `t` its words (by default, the key alone).
+ */
+function family({ answers = {}, open = true, t = (key) => key } = {}) {
   const $ = page();
   const document = element("document");
   document.querySelectorAll = () => [];
@@ -268,6 +272,8 @@ function family({ answers = {}, open = true } = {}) {
       return typeof answer === "function" ? answer(body) : answer;
     },
     gradeName: (grade) => `grade ${grade}`,
+    // students.js's answer to a name the platform did not keep, by its code.
+    nameAnswer: (code) => `answer:${code}`,
     say: (text) => state.said.push(text),
     sessionClosed: () => "closed",
     planLine: () => ({ open, text: open ? "" : "no sessions left" }),
@@ -284,7 +290,8 @@ function family({ answers = {}, open = true } = {}) {
     },
     language: () => "es",
     onLanguage() {},
-    t: (key) => key,
+    t,
+    watchField,
   };
   runInNewContext(withoutImports(onboarding), state);
   const show = (screen) => (shown[screen] ?? []).forEach((handler) => handler());
@@ -326,14 +333,63 @@ test("the name screen makes one child for one press: both buttons wait while it 
   assert.equal(page.$("child-later").disabled, false);
 });
 
-test("a press that fails frees the buttons to try again", async () => {
-  const page = family({ answers: { "api/student": () => Promise.reject(new Error("unavailable")) } });
+test("a press that fails frees the buttons to try again, and says why by the platform's code, never its words", async () => {
+  for (const code of ["unavailable", "name_refused", "name_invalid"]) {
+    const page = family({ answers: { "api/student": () => Promise.reject(new Error(code)) } });
+    named(page);
+    await submit(page, "child-start");
+    assert.equal(page.$("child-start").disabled, false);
+    assert.equal(page.$("child-later").disabled, false);
+    assert.deepEqual(page.state.said.at(-1), `answer:${code}`);
+    assert.deepEqual(page.state.handedOff, []);
+  }
+});
+
+/** The words as the page says them, with what fills their places, to see what a line under a field says. */
+const placed = (key, values) => (values ? `${key} ${JSON.stringify(values)}` : key);
+
+test("under the name, as it is typed, the screen says what a name may have, and sends nothing until it fits", async () => {
+  const page = family({ answers: { "api/student": { id: "s9", name: "Mati Luz" } }, t: placed });
   named(page);
+  const input = page.$("child-name");
+  const note = page.$("child-name-typed");
+  input.value = "Mati2";
+  await input.fire("input", { inputType: "insertText" });
+  assert.equal(note.hidden, false);
+  assert.equal(note.dataset.tone, "error");
+  assert.equal(note.textContent, placed("typed.characters", { text: "Mati2", min: 2, max: 40 }));
+  assert.equal(input.getAttribute("aria-invalid"), "true");
   await submit(page, "child-start");
-  assert.equal(page.$("child-start").disabled, false);
-  assert.equal(page.$("child-later").disabled, false);
-  assert.deepEqual(page.state.said.at(-1), "common.save_failed");
-  assert.deepEqual(page.state.handedOff, []);
+  assert.equal(page.asked("api/student").length, 0, "nothing is sent");
+  assert.ok(input.focused > 0, "the parent is taken back to the name");
+  // Too short is said once the parent is done, not at the first letter.
+  input.value = "M";
+  await input.fire("input", { inputType: "deleteContentBackward" });
+  assert.equal(note.hidden, true);
+  await submit(page, "child-start");
+  assert.equal(note.textContent, placed("typed.length", { text: "M", min: 2, max: 40 }));
+  assert.equal(page.asked("api/student").length, 0);
+  // What will be kept is said before it is saved, and is what is sent.
+  input.value = "Mati_Luz 🌸";
+  await input.fire("input", { inputType: "insertText" });
+  assert.equal(note.dataset.tone, "info");
+  assert.equal(note.textContent, placed("typed.kept", { text: "Mati Luz", min: 2, max: 40 }));
+  assert.equal(input.getAttribute("aria-invalid"), "false");
+  await submit(page, "child-start");
+  assert.equal(page.asked("api/student")[0][1].name, "Mati Luz");
+});
+
+test("a pasted name that brought invisible characters is said, and what is sent leaves them out", async () => {
+  const page = family({ answers: { "api/student": { id: "s9", name: "Mati" } } });
+  named(page);
+  const input = page.$("child-name");
+  await input.fire("paste", { clipboardData: { getData: () => "Ma\u200Bti\u202E" } });
+  input.value = "Ma\u200Bti\u202E";
+  await input.fire("input", { inputType: "insertFromPaste" });
+  assert.equal(page.$("child-name-typed").textContent, "typed.pasted");
+  assert.equal(page.$("child-name-typed").hidden, false);
+  await submit(page, "child-later");
+  assert.equal(page.asked("api/student")[0][1].name, "Mati");
 });
 
 test("«Empezar más tarde», or a plan with no session left, makes the child and goes home without handing over", async () => {

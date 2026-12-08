@@ -158,6 +158,9 @@ const SPEC_KEYS = [
   "choices_label",
   "choices_several",
   "choices_done",
+  // Under SE00's topic as it is typed: what Aule will read, and a paste that brought invisible characters (typed.js).
+  "typed_kept",
+  "typed_pasted",
 ];
 
 // How many times a line says the name it is given.

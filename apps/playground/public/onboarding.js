@@ -9,11 +9,12 @@
 // The interview (P05 to P07) is offered on the home after the first session,
 // for a child the family already has, and saved to their profile.
 
-import { $, GRADES, call, gradeName, say, sessionClosed } from "./students.js";
+import { $, GRADES, call, gradeName, nameAnswer, say, sessionClosed } from "./students.js";
 import { LIKES, interestsFrom, planLine } from "./steps.js";
 import { getAccount, go, landing, need, onAccount, onShow, setAccount } from "./screens.js";
 import { handOff } from "./home.js";
 import { language, onLanguage, t } from "./i18n.js";
+import { watchField } from "./typed.js";
 
 // What the guardian chose on S13; null until S13 is accepted.
 let held = null;
@@ -45,6 +46,8 @@ function drop() {
   $("likes-more").value = "";
   for (const input of document.querySelectorAll('#likes input[type="checkbox"]')) input.checked = false;
   $("child-name").value = "";
+  // What the lines under the fields said was about this child's answers.
+  for (const id of ["child-name-typed", "expect-typed", "likes-more-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
   // No grade is chosen for the next child.
   $("child-grade").selectedIndex = 0;
 }
@@ -130,6 +133,13 @@ $("child-name").addEventListener("input", () => {
   if ($("child-name").getAttribute("aria-invalid") === "true") nameError(false);
 });
 
+/** The words for what a line under a field says (typed.js `advice`), in the page's language. */
+const typedWords = (says, values) => t(`typed.${says}`, values);
+
+// As the parent types, the line under the name says what a name may have, or
+// what will be kept of it (typed.js); the form is not sent until it fits.
+const childName = watchField($("child-name"), $("child-name-typed"), typedWords, { asName: true });
+
 // Enter in the name does what the primary button does: «Empezar más tarde»
 // comes first in the form, and the browser would send the form as it.
 $("child-name").addEventListener("keydown", (event) => {
@@ -149,7 +159,9 @@ $("child-name-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!held) return;
   const starting = (event.submitter ?? pressed)?.id === "child-start";
-  const name = $("child-name").value.trim();
+  const name = childName();
+  // A name that does not fit is said under it, and the field has the focus.
+  if (name === null) return;
   if (!name) return nameError(true);
   nameError(false);
   say("");
@@ -177,8 +189,7 @@ $("child-name-form").addEventListener("submit", async (event) => {
       setAccount(account);
       return go(landing(), { replace: true, fresh: true, message: sessionClosed() });
     }
-    if (error.message === "name_refused") return say(t("child.name_refused"));
-    return say(t("common.save_failed"));
+    return say(nameAnswer(error.message));
   }
   held = null;
   // The family's students as the server has them now, for the home and the session.
@@ -247,9 +258,11 @@ onShow("p06", () => {
   $("expect").value = interviewing?.note ?? "";
 });
 
+const expectNote = watchField($("expect"), $("expect-typed"), typedWords);
+
 $("expect-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  interviewing.note = $("expect").value.trim().slice(0, 200);
+  interviewing.note = expectNote().slice(0, 200);
   go("p07");
 });
 
@@ -282,10 +295,12 @@ onShow("p07", () => {
   $("likes-more").value = interviewing?.typed ?? "";
 });
 
+const likesMore = watchField($("likes-more"), $("likes-more-typed"), typedWords);
+
 $("likes-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const picked = [...document.querySelectorAll('#likes input[type="checkbox"]:checked')].map((input) => input.value);
-  const typed = $("likes-more").value;
+  const typed = likesMore();
   const liked = interestsFrom(picked, typed);
   if (liked.error === "too_many") return say(t("common.too_many_likes"));
   if (liked.error === "too_long") return say(t("interview.like_too_long"));

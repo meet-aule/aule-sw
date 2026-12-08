@@ -233,10 +233,28 @@ family that already exists keeps the one it came with.
 
 ### Children and learning (guardian for their family, or operator)
 
+What a family types that reaches a model or the tutor's voice (a child's
+`nickname`, `tutor_name`, `interests`, `notes` and `tutor_persona_note`, a
+session's `objective.topic`, the name an account is made with) is cleaned
+before it is checked or kept ([`typed.rs`](src/typed.rs)): a letter drawn in
+another style becomes the plain one (NFKC, then NFC), what shows nothing or
+steers the text's direction goes (controls, format characters, zero-width and
+bidi marks, variation selectors), typographic apostrophes and dashes become `'`
+and `-`, and white space becomes single spaces, none at the ends. A text's
+limits count what is left. `nickname` and `tutor_name` are names the tutor says
+aloud: `_`, `.`, `,` and middle dots become spaces too, emoji go, and what is
+left must be letters of any script, each with four combining marks at most, and
+one space, hyphen or apostrophe between words: 2 to 40 characters for the
+child's name, 2 to 20 for the tutor's. Anything else, a digit or a symbol, is
+`422` with `name_invalid` or `tutor_name_invalid`, because taking it out would
+change the name. The child's name is then read by the [readers of a
+name](src/names.rs), Jev and `claude-haiku-5-5`: one they refuse is `422
+name_refused`, and one they could not read waits, `503`.
+
 | Route | What it does |
 |---|---|
 | `POST /v1/families/{id}/children` | A child's profile. `grade` is `P1` to `P6` or `S1` to `S5`. A signed-in guardian may send what they consent to with it, `consents: {voice, memory, transcripts, policy_version, locale?}`, written in the same transaction as the child and recorded as `POST /v1/children/{id}/consents` records each answer: `voice` must be `true` and `memory` and `transcripts` answered, or the answer is 400 and no child is made. The operator's token gets 400 for it: the operator records answers one at a time, saying how. `school_methods` may come with it, as in a `PUT` (below) |
-| `GET`, `PUT`, `DELETE /v1/children/{id}` | Read, replace or erase a child and everything derived from them. `tutor_name` (1 to 20 letters, default `Aule`), `tutor_persona` (`calido`, `jugueton`, `aventurero` or `tranquilo`) and `tutor_persona_note` (one line, up to 200 characters; empty removes it) say how the tutor presents itself, and keep their value when left out. `subjects` are the school subjects the family wants reinforced, from the list `GET /v1/me` returns; left out of a `PUT`, they keep their value. `relationship` is what the signed-in guardian is to the child (see [People, as FHIR R4](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#people-as-fhir-r4)); it keeps its value when left out, an empty text removes it, and `GET` returns the caller's own (`null` when not stated, or for the operator). A `PUT` with `consents` is refused (400): an answer has its own route. `school_methods` says [how the child's school teaches](#the-schools-method): a method's id by subject, both from the list `GET /v1/me` offers (`{"math": "fichas"}`). Left out of a `PUT` it keeps its value; `null`, `{}` or a subject left `null` is «No lo sé»; a subject without methods, a method that is not on the list or anything else is 400. Only an id of the list is kept: never a school's name or a text a person wrote |
+| `GET`, `PUT`, `DELETE /v1/children/{id}` | Read, replace or erase a child and everything derived from them. `tutor_name` (a name, as above; default `Aule`), `tutor_persona` (`calido`, `jugueton`, `aventurero` or `tranquilo`) and `tutor_persona_note` (up to 200 characters, one line once cleaned; empty removes it) say how the tutor presents itself, and keep their value when left out. `subjects` are the school subjects the family wants reinforced, from the list `GET /v1/me` returns; left out of a `PUT`, they keep their value. `relationship` is what the signed-in guardian is to the child (see [People, as FHIR R4](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#people-as-fhir-r4)); it keeps its value when left out, an empty text removes it, and `GET` returns the caller's own (`null` when not stated, or for the operator). A `PUT` with `consents` is refused (400): an answer has its own route. `school_methods` says [how the child's school teaches](#the-schools-method): a method's id by subject, both from the list `GET /v1/me` offers (`{"math": "fichas"}`). Left out of a `PUT` it keeps its value; `null`, `{}` or a subject left `null` is «No lo sé»; a subject without methods, a method that is not on the list or anything else is 400. Only an id of the list is kept: never a school's name or a text a person wrote |
 | `POST /v1/children/{id}/consents` | Grant or take back `voice`, `transcripts` or `memory` |
 | `PUT /v1/children/{id}/tutor_mascot` | `{mascot}`: the animal the child chose for the tutor as a session starts (`cuy`, `rex`, `miso`, `hop` or `bao`; anything else is 400). The child's `tutor_mascot`, `cuy` until one is chosen, is what the next session offers first. Only the picture on the family's screen changes |
 | `GET /v1/children/{id}/skills` | What the child knows now, and what the model would work on next |
