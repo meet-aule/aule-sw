@@ -1,24 +1,24 @@
 {
   "formato": 1,
-  "descripcion": "Synthetic fixture for the platform tests, in the format of a content package's methods/metodos.json. Every method, guide and source here is invented for the tests; fractions.add is the skill the tests' supervisor plans.",
+  "descripcion": "Synthetic fixture for the platform tests. It has the format of a content package's methods/metodos.json and none of its content: every method, text, word and source here is invented, and no text says how anything is taught. fractions.add is the skill the tests' supervisor plans; the other ids are the public test catalog's (scripts/prepare-test-content.sh).",
   "metodos": {
     "minedu": {
       "nombre": "Currículo nacional (ejemplo)",
-      "para_familias": "Ejemplo: en clase usan los cuadernos de trabajo que reparte el Estado.",
+      "para_familias": "Texto inventado para las familias, número uno.",
       "base": null,
-      "resumen": "Ejemplo: cada tema empieza con un problema de la vida diaria; se trabaja con material y después con números.",
+      "resumen": "Resumen inventado número uno: el paso alfa y después el paso beta.",
       "vocabulario": {},
       "estado": "borrador",
       "fuentes": []
     },
     "fichas": {
       "nombre": "Método de las fichas (ejemplo)",
-      "para_familias": "Ejemplo: en clase cuentan con fichas y dibujan barras antes de escribir la operación.",
+      "para_familias": "Texto inventado para las familias, número dos.",
       "base": "minedu",
-      "resumen": "Ejemplo: primero con fichas, después con un dibujo de barras y al final con números.",
+      "resumen": "Resumen inventado número dos: el paso gamma, el paso delta y el paso épsilon.",
       "vocabulario": {
-        "llevar": "reagrupar",
-        "prestar": "desagrupar"
+        "palabra uno": "vocablo uno",
+        "palabra dos": "vocablo dos"
       },
       "estado": "curado",
       "fuentes": [
@@ -29,12 +29,12 @@
   "guias": [
     {
       "metodo": "fichas",
-      "tema": "fracciones-con-barras",
+      "tema": "fichas-suma",
       "habilidades": ["fractions.add"],
       "ramas": [],
-      "texto": "Ejemplo: cada fracción es un trozo de una barra del mismo largo; se juntan los trozos y se cuentan.",
-      "pizarra": "fraction_bars con dos barras iguales, una partida en cuartos.",
-      "evitar": "Ejemplo: no empieces por la regla escrita.",
+      "texto": "Guía inventada A: el paso gamma y después el paso delta.",
+      "pizarra": "fraction_bars inventado para la guía A.",
+      "evitar": "Aviso inventado A: el paso omega.",
       "estado": "curado",
       "fuentes": [
         { "fuente": "Fuente inventada para las pruebas", "url": "https://example.org/metodo-de-las-fichas", "paginas": "20, 22-23" }
@@ -42,35 +42,35 @@
     },
     {
       "metodo": "fichas",
-      "tema": "reloj",
+      "tema": "fichas-tiempo",
       "habilidades": [],
       "ramas": ["tiempo"],
       "desde_grado": "P1",
-      "texto": "Ejemplo: la aguja corta dice la hora y la larga cuenta de cinco en cinco alrededor del reloj.",
-      "pizarra": "clock con la aguja larga en el 12 y después en el 6.",
-      "evitar": "Ejemplo: no pases a los minutos sueltos antes de contar de cinco en cinco.",
+      "texto": "Guía inventada B: el paso delta y después el paso épsilon.",
+      "pizarra": "clock inventado para la guía B.",
+      "evitar": "Aviso inventado B: el paso sigma.",
       "estado": "borrador",
       "fuentes": []
     },
     {
       "metodo": "minedu",
-      "tema": "fracciones-repartos",
+      "tema": "nacional-fracciones",
       "habilidades": [],
       "ramas": ["fracciones"],
-      "texto": "Ejemplo: se reparte algo real en partes iguales y se nombra cada parte.",
-      "pizarra": "fraction_circle con un entero repartido en cuatro partes.",
-      "evitar": "Ejemplo: no compares las partes como si fueran números enteros.",
+      "texto": "Guía inventada C: el paso alfa.",
+      "pizarra": "fraction_circle inventado para la guía C.",
+      "evitar": "Aviso inventado C: el paso tau.",
       "estado": "borrador",
       "fuentes": []
     },
     {
       "metodo": "minedu",
-      "tema": "reloj-de-agujas",
+      "tema": "nacional-reloj",
       "habilidades": ["tiempo.leer-horas-y-minutos"],
       "ramas": [],
-      "texto": "Ejemplo: se lee la hora de una rutina del día en un reloj de agujas.",
-      "pizarra": "clock con la hora de entrada al colegio.",
-      "evitar": "Ejemplo: no pidas la hora exacta antes de la hora en punto.",
+      "texto": "Guía inventada D: el paso beta.",
+      "pizarra": "clock inventado para la guía D.",
+      "evitar": "Aviso inventado D: el paso ípsilon.",
       "estado": "borrador",
       "fuentes": []
     }

@@ -12,8 +12,8 @@ const METHODS = [
     subject: "math",
     family_subject: "matematica",
     methods: [
-      { id: "minedu", name: "Currículo nacional (ejemplo)", for_families: "En clase usan los cuadernos del Estado." },
-      { id: "fichas", name: "Método de las fichas (ejemplo)", for_families: "En clase cuentan con fichas y dibujan barras." },
+      { id: "minedu", name: "Currículo nacional (ejemplo)", for_families: "Texto inventado para las familias, número uno." },
+      { id: "fichas", name: "Método de las fichas (ejemplo)", for_families: "Texto inventado para las familias, número dos." },
     ],
   },
 ];

@@ -1237,13 +1237,13 @@ language. Keep schema keys, enums and skill IDs unchanged."
         let method = |name: &str, base: Option<&str>, words: Value| {
             json!({
                 "nombre": name, "para_familias": "Para las pruebas.", "base": base,
-                "resumen": format!("Así enseña {name}."), "vocabulario": words, "estado": "borrador"
+                "resumen": format!("Resumen inventado de {name}."), "vocabulario": words, "estado": "borrador"
             })
         };
         let guide = |method: &str, topic: &str, skills: &[&str], strands: &[&str], text: &str| {
             json!({
                 "metodo": method, "tema": topic, "habilidades": skills, "ramas": strands, "texto": text,
-                "pizarra": format!("counters para {topic}."), "evitar": format!("Lo contrario de {topic}."),
+                "pizarra": format!("counters para {topic}."), "evitar": format!("Aviso inventado de {topic}."),
                 "estado": "borrador"
             })
         };
@@ -1252,13 +1252,16 @@ language. Keep schema keys, enums and skill IDs unchanged."
             "formato": 1,
             "metodos": {
                 "minedu": method("Nacional", None, json!({})),
-                "fichas": method("Fichas", Some("minedu"), json!({ "llevar": "reagrupar" }))
+                "fichas": method("Fichas", Some("minedu"), json!({ "palabra": "vocablo" }))
             },
             "guias": [
-                guide("fichas", "canje", &adding, &[], "Se canjean diez fichas por una barra."),
-                guide("fichas", "reloj", &[], &["tiempo"], "La aguja larga cuenta de cinco en cinco."),
-                guide("minedu", "conteo", &["numeros.contar-hasta-10"], &[], "Que toque cada objeto al contarlo."),
-                guide("minedu", "repartos", &[], &["fracciones"], "Se reparte en partes iguales.")
+                guide("fichas", "canje", &adding, &[], "Una guía inventada para el canje."),
+                guide("fichas", "reloj", &[], &["tiempo"], "Una guía inventada para el reloj."),
+                guide(
+                    "minedu", "conteo", &["numeros.contar-hasta-10"], &[],
+                    "Un texto inventado para el conteo."
+                ),
+                guide("minedu", "repartos", &[], &["fracciones"], "Una guía inventada para los repartos.")
             ]
         });
         Methods::parse(file.to_string().as_bytes(), "math").unwrap()
@@ -1269,9 +1272,9 @@ language. Keep schema keys, enums and skill IDs unchanged."
         let file = json!({
             "formato": 1,
             "explicaciones": {
-                "conteo": { "texto": "Que toque cada objeto al contarlo.", "fuentes": [] },
-                "fracciones": { "texto": "Los pedazos siguen siendo octavos.", "fuentes": [] },
-                "reloj": { "texto": "Que diga primero la hora.", "fuentes": [] }
+                "conteo": { "texto": "Un texto inventado para el conteo.", "fuentes": [] },
+                "fracciones": { "texto": "Un texto inventado con fracciones.", "fuentes": [] },
+                "reloj": { "texto": "Un texto inventado para el reloj.", "fuentes": [] }
             },
             "habilidades": [
                 { "id": "numeros.contar-hasta-10", "explicacion": "conteo" },
@@ -1315,7 +1318,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         };
         let school = |label: &str, text: &str, topic: &str| {
             format!(
-                "  {label} «{text}» On the board: «counters para {topic}.» Avoid: «Lo contrario de {topic}.»"
+                "  {label} «{text}» On the board: «counters para {topic}.» Avoid: «Aviso inventado de {topic}.»"
             )
         };
         let explained = |text: &str| format!("  {EXPLANATION_LABEL} «{text}»");
@@ -1326,21 +1329,21 @@ language. Keep schema keys, enums and skill IDs unchanged."
         // 1. What the student told of their class, as every plan carries what it remembers.
         assert!(plan.contains("- About this student: En su clase suman canjeando decenas."), "{plan}");
         // 2. The guide of their school's method, once for the skills that share it.
-        let exchange = school(SCHOOL_LABEL, "Se canjean diez fichas por una barra.", "canje");
+        let exchange = school(SCHOOL_LABEL, "Una guía inventada para el canje.", "canje");
         assert_eq!(under(&plan, "- Work on suma-resta.sumar-dos-cifras-con-canje:"), [exchange.as_str()]);
         assert!(under(&plan, "- Work on suma-resta.sumar-tres-cifras:").is_empty(), "{plan}");
         // Through what the method builds on, with the teacher guides' explanation after it.
         assert_eq!(
             under(&plan, "- Work on fracciones.sumar-igual-denominador:"),
             [
-                school(SCHOOL_LABEL, "Se reparte en partes iguales.", "repartos"),
-                explained("Los pedazos siguen siendo octavos.")
+                school(SCHOOL_LABEL, "Una guía inventada para los repartos.", "repartos"),
+                explained("Un texto inventado con fracciones.")
             ]
         );
         // An explanation that only repeats the national method's own guide is not said twice.
         assert_eq!(
             under(&plan, "- Work on numeros.contar-hasta-10:"),
-            [school(SCHOOL_LABEL, "Que toque cada objeto al contarlo.", "conteo")]
+            [school(SCHOOL_LABEL, "Un texto inventado para el conteo.", "conteo")]
         );
         // 4. Nothing curated: the plan says nothing, and the tutor's rules have it ask the student.
         assert!(under(&plan, "- Work on geometria.perimetro-rectangulo:").is_empty(), "{plan}");
@@ -1360,11 +1363,11 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert!(!plain.contains("How their school teaches"), "{plain}");
         assert_eq!(
             under(&plain, "- Work on numeros.contar-hasta-10:"),
-            [explained("Que toque cada objeto al contarlo.")]
+            [explained("Un texto inventado para el conteo.")]
         );
         assert_eq!(
             under(&plain, "- Work on fracciones.sumar-igual-denominador:"),
-            [explained("Los pedazos siguen siendo octavos.")]
+            [explained("Un texto inventado con fracciones.")]
         );
         assert!(under(&plain, "- Work on suma-resta.sumar-dos-cifras-con-canje:").is_empty(), "{plain}");
         // In a session the engine runs there is still no plan to follow.
@@ -1386,10 +1389,10 @@ language. Keep schema keys, enums and skill IDs unchanged."
         };
         let header = "- The topic the family asked for is the skill tiempo.leer-horas-y-minutos:";
         let clock = format!(
-            "  {TOPIC_LABEL} «La aguja larga cuenta de cinco en cinco.» On the board: «counters para reloj.» \
-             Avoid: «Lo contrario de reloj.»"
+            "  {TOPIC_LABEL} «Una guía inventada para el reloj.» On the board: «counters para reloj.» \
+             Avoid: «Aviso inventado de reloj.»"
         );
-        let explained = format!("  {EXPLANATION_LABEL} «Que diga primero la hora.»");
+        let explained = format!("  {EXPLANATION_LABEL} «Un texto inventado para el reloj.»");
 
         let chosen = chose("fichas");
         let plan = brief.taught(true, &explanations, methods.school(Some(&chosen)));
@@ -1412,7 +1415,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         // The same guide is not said again under a planned skill of its strand.
         let both = Brief { skills: vec![planned("tiempo.leer-horas-en-punto-y-media")], ..brief.clone() };
         let plan = both.taught(true, &explanations, methods.school(Some(&chosen)));
-        assert_eq!(plan.matches("La aguja larga cuenta de cinco en cinco.").count(), 1, "{plan}");
+        assert_eq!(plan.matches("Una guía inventada para el reloj.").count(), 1, "{plan}");
         assert!(under(&plan, "- Work on tiempo.leer-horas-en-punto-y-media:").is_empty(), "{plan}");
         // The stored plan keeps the catalog's id, and an older one without it reads as before.
         assert_eq!(serde_json::to_value(&brief).unwrap()["topic_skill_id"], "tiempo.leer-horas-y-minutos");
@@ -1455,7 +1458,11 @@ language. Keep schema keys, enums and skill IDs unchanged."
         let with_method = PlanInputs { child: &taught, ..base };
         assert_eq!(
             with_method.asked()["student"]["school_method"],
-            json!({ "name": "Fichas", "summary": "Así enseña Fichas.", "vocabulary": { "llevar": "reagrupar" } })
+            json!({
+                "name": "Fichas",
+                "summary": "Resumen inventado de Fichas.",
+                "vocabulary": { "palabra": "vocablo" }
+            })
         );
         // The first questions and the approach are asked to follow it, and nothing else changes.
         let schema = with_method.schema();

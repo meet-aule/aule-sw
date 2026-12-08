@@ -38,7 +38,7 @@ pub struct Model {
     pub engine_profile: Option<Json>,
     pub engine_profile_at: Option<TimeDateTimeWithTimeZone>,
     /// The method the child's school teaches each subject with, as their
-    /// guardian chose it from the list: `{"math": "singapur"}`, by the catalog's
+    /// guardian chose it from the list: `{"math": "fichas"}`, by the catalog's
     /// name for the subject. None, or a subject left out, is «No lo sé». A
     /// method's id only: never the school's name.
     #[sea_orm(column_type = "JsonBinary")]

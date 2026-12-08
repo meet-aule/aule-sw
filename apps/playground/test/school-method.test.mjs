@@ -15,8 +15,8 @@ const MATHS = {
   subject: "math",
   family_subject: "matematica",
   methods: [
-    { id: "minedu", name: "Currículo nacional (ejemplo)", for_families: "En clase usan los cuadernos del Estado." },
-    { id: "fichas", name: "Método de las fichas (ejemplo)", for_families: "En clase cuentan con fichas." },
+    { id: "minedu", name: "Currículo nacional (ejemplo)", for_families: "Texto inventado para las familias, número uno." },
+    { id: "fichas", name: "Método de las fichas (ejemplo)", for_families: "Texto inventado para las familias, número dos." },
   ],
 };
 
@@ -97,7 +97,7 @@ for (const language of ["es", "en"]) {
     // Choosing a method says what it is like, in the platform's line for families; «No lo sé» says the first line again.
     list.value = "fichas";
     list.fire("change");
-    assert.equal(help.textContent, "En clase cuentan con fichas.");
+    assert.equal(help.textContent, "Texto inventado para las familias, número dos.");
     list.value = "";
     list.fire("change");
     assert.equal(help.textContent, WORDS[language].help);
@@ -108,7 +108,7 @@ test("what the family chose before shows chosen, and a method the platform no lo
   const { methodField } = page();
   const [, chosen, help] = methodField(MATHS, "minedu").children;
   assert.equal(chosen.value, "minedu");
-  assert.equal(help.textContent, "En clase usan los cuadernos del Estado.");
+  assert.equal(help.textContent, "Texto inventado para las familias, número uno.");
   assert.equal(methodField(MATHS, "retirado").children[1].value, "");
   // A subject the page has no word for is named as the platform names it.
   const [label] = methodField({ ...MATHS, family_subject: "robotica" }, undefined).children;

@@ -103,7 +103,7 @@ pub struct Child {
     /// How the tutor looks on the family's screen: one of `TUTOR_MASCOTS`.
     pub tutor_mascot: String,
     /// The method the child's school teaches each subject with, by the
-    /// catalog's name for the subject (`{"math": "singapur"}`), as their
+    /// catalog's name for the subject (`{"math": "fichas"}`), as their
     /// guardian chose it from the list; none is «No lo sé» (AUL-19).
     pub school_methods: Option<BTreeMap<String, String>>,
     #[serde(with = "crate::when::rfc3339")]
@@ -290,7 +290,7 @@ pub struct ChildInput {
     #[serde(default)]
     relationship: Option<String>,
     /// The method the child's school teaches each subject with, from the list
-    /// `GET /v1/me` offers: `{"math": "singapur"}`. Keeps its value when left
+    /// `GET /v1/me` offers: `{"math": "fichas"}`. Keeps its value when left
     /// out; null, or a subject that is null or left out, is «No lo sé».
     #[serde(default, deserialize_with = "stated")]
     school_methods: Option<Option<BTreeMap<String, Option<String>>>>,

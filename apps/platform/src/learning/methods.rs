@@ -437,8 +437,9 @@ mod tests {
 
     use super::*;
 
-    /// A synthetic package in aule-content's format: invented methods and
-    /// wording, with `fractions.add`, the skill the tests' supervisor plans.
+    /// A synthetic package in the format aule-content writes: every method and
+    /// text in it is invented and says nothing of how anything is taught. With
+    /// `fractions.add`, the skill the tests' supervisor plans.
     fn fixture() -> &'static Path {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/content"))
     }
@@ -467,15 +468,15 @@ mod tests {
         methods.check_catalog(&CATALOG.into_iter().collect()).unwrap();
 
         // By the skill's id.
-        assert_eq!(topic(&methods, "fichas", "fractions.add"), Some("fracciones-con-barras"));
-        assert_eq!(topic(&methods, "minedu", "tiempo.leer-horas-y-minutos"), Some("reloj-de-agujas"));
+        assert_eq!(topic(&methods, "fichas", "fractions.add"), Some("fichas-suma"));
+        assert_eq!(topic(&methods, "minedu", "tiempo.leer-horas-y-minutos"), Some("nacional-reloj"));
         // By its strand: the method's own guide for the strand comes before
         // what its base says of the skill itself.
-        assert_eq!(topic(&methods, "fichas", "tiempo.leer-horas-y-minutos"), Some("reloj"));
-        assert_eq!(topic(&methods, "fichas", "tiempo.leer-horas-en-punto-y-media"), Some("reloj"));
+        assert_eq!(topic(&methods, "fichas", "tiempo.leer-horas-y-minutos"), Some("fichas-tiempo"));
+        assert_eq!(topic(&methods, "fichas", "tiempo.leer-horas-en-punto-y-media"), Some("fichas-tiempo"));
         // Through its base, when the method itself has nothing.
         let through = methods.guide("fichas", "fracciones.sumar-igual-denominador").unwrap();
-        assert_eq!((through.method.as_str(), through.topic.as_str()), ("minedu", "fracciones-repartos"));
+        assert_eq!((through.method.as_str(), through.topic.as_str()), ("minedu", "nacional-fracciones"));
         // And none: the method and its bases say nothing of the skill.
         assert_eq!(topic(&methods, "fichas", "numeros.contar-hasta-10"), None);
         assert_eq!(topic(&methods, "minedu", "tiempo.leer-horas-en-punto-y-media"), None);
@@ -483,9 +484,9 @@ mod tests {
         assert_eq!(topic(&methods, "otro", "fractions.add"), None);
 
         let clock = methods.guide("fichas", "tiempo.leer-horas-y-minutos").unwrap();
-        assert!(clock.text.starts_with("Ejemplo: la aguja corta dice la hora"), "{}", clock.text);
-        assert!(clock.board.starts_with("clock con la aguja larga"), "{}", clock.board);
-        assert!(clock.avoid.starts_with("Ejemplo: no pases a los minutos"), "{}", clock.avoid);
+        assert_eq!(clock.text, "Guía inventada B: el paso delta y después el paso épsilon.");
+        assert_eq!(clock.board, "clock inventado para la guía B.");
+        assert_eq!(clock.avoid, "Aviso inventado B: el paso sigma.");
         // Kept, and read by nothing yet.
         assert_eq!(clock.from_grade.as_deref(), Some("P1"));
         assert_eq!(methods.guide("fichas", "fractions.add").unwrap().from_grade, None);
@@ -496,8 +497,8 @@ mod tests {
         let tokens = methods.get("fichas").unwrap();
         assert_eq!(tokens.name, "Método de las fichas (ejemplo)");
         assert_eq!(tokens.base.as_deref(), Some("minedu"));
-        assert!(tokens.for_families.starts_with("Ejemplo: en clase cuentan con fichas"));
-        assert_eq!(tokens.vocabulary.get("llevar").map(String::as_str), Some("reagrupar"));
+        assert_eq!(tokens.for_families, "Texto inventado para las familias, número dos.");
+        assert_eq!(tokens.vocabulary.get("palabra uno").map(String::as_str), Some("vocablo uno"));
     }
 
     #[test]
@@ -524,12 +525,12 @@ mod tests {
             "descripcion": "For the tests.",
             "metodos": {
                 "minedu": {
-                    "nombre": "Nacional", "para_familias": "Usan los cuadernos del Estado.", "base": null,
-                    "resumen": "Parte de problemas.", "vocabulario": {}, "estado": "borrador", "fuentes": []
+                    "nombre": "Nacional", "para_familias": "Texto inventado uno.", "base": null,
+                    "resumen": "Resumen inventado uno.", "vocabulario": {}, "estado": "borrador", "fuentes": []
                 },
                 "fichas": {
-                    "nombre": "Fichas", "para_familias": "Usan fichas.", "base": "minedu",
-                    "resumen": "Primero con fichas.", "vocabulario": { "llevar": "reagrupar" },
+                    "nombre": "Fichas", "para_familias": "Texto inventado dos.", "base": "minedu",
+                    "resumen": "Resumen inventado dos.", "vocabulario": { "palabra": "vocablo" },
                     "estado": "curado",
                     "fuentes": [{ "fuente": "Un libro", "url": "https://example.org/libro", "paginas": "3-4" }]
                 }
@@ -537,12 +538,14 @@ mod tests {
             "guias": [
                 {
                     "metodo": "fichas", "tema": "sumar", "habilidades": ["fractions.add"], "ramas": [],
-                    "texto": "Con barras.", "pizarra": "fraction_bars en cuartos.", "evitar": "La regla sola.",
+                    "texto": "Guía inventada uno.", "pizarra": "fraction_bars inventado.",
+                    "evitar": "Aviso inventado uno.",
                     "estado": "curado", "fuentes": []
                 },
                 {
                     "metodo": "minedu", "tema": "hora", "habilidades": [], "ramas": ["tiempo"],
-                    "texto": "Con rutinas.", "pizarra": "clock en punto.", "evitar": "Los minutos sueltos.",
+                    "texto": "Guía inventada dos.", "pizarra": "clock inventado.",
+                    "evitar": "Aviso inventado dos.",
                     "estado": "borrador", "fuentes": []
                 }
             ]
@@ -577,9 +580,9 @@ mod tests {
         assert!(broken(|file| file["metodos"]["fichas"]["base"] = json!("fichas")).contains("base"));
         assert!(
             broken(|file| {
-                file["metodos"]["fichas"]["base"] = json!("barras");
-                file["metodos"]["barras"] = file["metodos"]["fichas"].clone();
-                file["metodos"]["barras"]["base"] = json!("fichas");
+                file["metodos"]["fichas"]["base"] = json!("torres");
+                file["metodos"]["torres"] = file["metodos"]["fichas"].clone();
+                file["metodos"]["torres"]["base"] = json!("fichas");
             })
             .contains("cycle")
         );
@@ -611,7 +614,7 @@ mod tests {
             broken(|file| file["metodos"]["fichas"]["nombre"] = json!("www.example.org")).contains("URL")
         );
         assert!(
-            broken(|file| file["metodos"]["fichas"]["vocabulario"]["llevar"] =
+            broken(|file| file["metodos"]["fichas"]["vocabulario"]["palabra"] =
                 json!("a".repeat(MAX_WORD_CHARS + 1)))
             .contains("vocabulario")
         );
@@ -693,7 +696,7 @@ mod tests {
         file["metodos"]["fichas"]["resumen"] = json!("á".repeat(MAX_SUMMARY_CHARS));
         file["metodos"]["fichas"]["algo_nuevo"] = json!({ "que": "vendrá" });
         file["guias"][0]["texto"] =
-            json!(format!("Primero  con\nbarras.{}", "é".repeat(MAX_TEXT_CHARS - 20)));
+            json!(format!("Guía  inventada\nuno.{}", "é".repeat(MAX_TEXT_CHARS - 20)));
         file["guias"][0]["pizarra"] = json!("ó".repeat(MAX_BOARD_CHARS));
         file["guias"][0]["evitar"] = json!("ú".repeat(MAX_AVOID_CHARS));
         file["guias"][0]["desde_grado"] = json!("S5");
@@ -701,7 +704,7 @@ mod tests {
         file["guias"][1]["habilidades"] = json!(["tiempo.leer-horas-y-minutos"]);
         let methods = parsed(&file).unwrap();
         let guide = methods.guide("fichas", "fractions.add").unwrap();
-        assert!(guide.text.starts_with("Primero con barras."), "{}", guide.text);
+        assert!(guide.text.starts_with("Guía inventada uno."), "{}", guide.text);
         assert_eq!(guide.from_grade.as_deref(), Some("S5"));
         // A skill named by one guide and its strand by the same one are one guide.
         assert_eq!(topic(&methods, "minedu", "tiempo.leer-horas-y-minutos"), Some("hora"));
@@ -746,7 +749,9 @@ mod tests {
         let explanations = Explanations::parse(
             json!({
                 "formato": 1,
-                "explicaciones": { "conteo": { "texto": "Que toque cada objeto.", "fuentes": [] } },
+                "explicaciones": {
+                    "conteo": { "texto": "Un texto inventado para el conteo.", "fuentes": [] }
+                },
                 "habilidades": [{ "id": "numeros.contar-hasta-10", "explicacion": "conteo" }]
             })
             .to_string()
@@ -779,15 +784,15 @@ mod tests {
         let methods = methods();
         assert_eq!(
             methods.get("fichas").unwrap().as_instructions("math"),
-            "Their school teaches math with the method «Método de las fichas (ejemplo)»: «Ejemplo: primero \
-             con fichas, después con un dibujo de barras y al final con números.» Use the words of their \
-             class: «reagrupar» for «llevar», «desagrupar» for «prestar»."
+            "Their school teaches math with the method «Método de las fichas (ejemplo)»: «Resumen inventado \
+             número dos: el paso gamma, el paso delta y el paso épsilon.» Use the words of their class: \
+             «vocablo dos» for «palabra dos», «vocablo uno» for «palabra uno»."
         );
         // A method with no words of its own says none.
         let national = methods.get("minedu").unwrap().as_instructions("math");
         assert!(
             national.starts_with("Their school teaches math with the method «Currículo nacional (ejemplo)»")
         );
-        assert!(national.ends_with("después con números.»"), "{national}");
+        assert!(national.ends_with("el paso alfa y después el paso beta.»"), "{national}");
     }
 }

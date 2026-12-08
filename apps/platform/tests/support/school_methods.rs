@@ -14,8 +14,8 @@ use super::*;
 /// The clock's skill in the catalog below: fourth grade's.
 const CLOCK: &str = "tiempo.leer-horas-y-minutos";
 const TOLD_THE_METHOD: &str = "Their school teaches math with the method «Método de las fichas (ejemplo)»: \
-«Ejemplo: primero con fichas, después con un dibujo de barras y al final con números.» Use the words of \
-their class: «reagrupar» for «llevar», «desagrupar» for «prestar».";
+«Resumen inventado número dos: el paso gamma, el paso delta y el paso épsilon.» Use the words of their class: \
+«vocablo dos» for «palabra dos», «vocablo uno» for «palabra uno».";
 
 /// Whether a plan is asked for a family whose topic is the clock, with the
 /// clock's skill among those it may name: the scripted planner then names it.
@@ -151,12 +151,12 @@ async fn a_guardian_chooses_the_schools_method_from_a_list_and_nothing_else_is_k
                 {
                     "id": "minedu",
                     "name": "Currículo nacional (ejemplo)",
-                    "for_families": "Ejemplo: en clase usan los cuadernos de trabajo que reparte el Estado."
+                    "for_families": "Texto inventado para las familias, número uno."
                 },
                 {
                     "id": "fichas",
                     "name": "Método de las fichas (ejemplo)",
-                    "for_families": "Ejemplo: en clase cuentan con fichas y dibujan barras antes de escribir la operación."
+                    "for_families": "Texto inventado para las familias, número dos."
                 }
             ]
         }])
@@ -229,11 +229,11 @@ async fn a_plan_for_a_child_with_a_method_carries_its_guide_and_the_words_of_the
         read["student"]["school_method"],
         json!({
             "name": "Método de las fichas (ejemplo)",
-            "summary": "Ejemplo: primero con fichas, después con un dibujo de barras y al final con números.",
-            "vocabulary": { "llevar": "reagrupar", "prestar": "desagrupar" }
+            "summary": "Resumen inventado número dos: el paso gamma, el paso delta y el paso épsilon.",
+            "vocabulary": { "palabra dos": "vocablo dos", "palabra uno": "vocablo uno" }
         })
     );
-    assert!(!read.to_string().contains("cada fracción es un trozo"), "{read}");
+    assert!(!read.to_string().contains("Guía inventada"), "{read}");
     assert!(read["family_objective"].is_null(), "nothing was asked for: {read}");
 
     // The tutor is told the method with the student's profile...
@@ -244,9 +244,8 @@ async fn a_plan_for_a_child_with_a_method_carries_its_guide_and_the_words_of_the
     // ...and, under the skill its plan works on, how that method teaches it.
     let guide = format!(
         "- Work on fractions.add: Started last week. Start with: Half a pitch plus a quarter?\n  {SCHOOL_LABEL} \
-         «Ejemplo: cada fracción es un trozo de una barra del mismo largo; se juntan los trozos y se cuentan.» \
-         On the board: «fraction_bars con dos barras iguales, una partida en cuartos.» Avoid: «Ejemplo: no \
-         empieces por la regla escrita.»\n- Approach: One step at a time."
+         «Guía inventada A: el paso gamma y después el paso delta.» On the board: «fraction_bars inventado \
+         para la guía A.» Avoid: «Aviso inventado A: el paso omega.»\n- Approach: One step at a time."
     );
     assert!(told.contains(&guide), "{told}");
     // Its sources and its state are the team's, and the stored plan keeps no guide.
@@ -255,7 +254,7 @@ async fn a_plan_for_a_child_with_a_method_carries_its_guide_and_the_words_of_the
     }
     let stored: Value =
         sqlx::query_scalar("select brief from session_briefs").fetch_one(&app.state.pool).await.unwrap();
-    assert!(!stored.to_string().contains("cada fracción es un trozo"), "{stored}");
+    assert!(!stored.to_string().contains("Guía inventada"), "{stored}");
     // A plan finished after the tutor started carries the guide the same way.
     sqlx::query("update session_briefs set sent_at_start = false").execute(&app.state.pool).await.unwrap();
     let (_, late) =
@@ -337,7 +336,7 @@ async fn the_familys_topic_gets_its_schools_guide_whatever_the_plan_works_on(poo
     aule_platform::migrate(&pool).await.unwrap();
     let mut app = app_with_methods(pool).await;
     // What the teacher guides say of the clock's skill, for the child without a method.
-    let explained = "Que diga primero la hora y después los minutos.";
+    let explained = "Un texto inventado para el reloj.";
     let explanations = json!({
         "formato": 1,
         "explicaciones": { "reloj": { "texto": explained, "fuentes": [] } },
@@ -368,9 +367,8 @@ async fn the_familys_topic_gets_its_schools_guide_whatever_the_plan_works_on(poo
     assert_eq!(asked, clock);
     let told = instructions(&app, &token).await;
     let guide = format!(
-        "{header}\n  {TOPIC_LABEL} «Ejemplo: la aguja corta dice la hora y la larga cuenta de cinco en cinco \
-         alrededor del reloj.» On the board: «clock con la aguja larga en el 12 y después en el 6.» Avoid: \
-         «Ejemplo: no pases a los minutos sueltos antes de contar de cinco en cinco.»\n  {EXPLANATION_LABEL} \
+        "{header}\n  {TOPIC_LABEL} «Guía inventada B: el paso delta y después el paso épsilon.» On the board: \
+         «clock inventado para la guía B.» Avoid: «Aviso inventado B: el paso sigma.»\n  {EXPLANATION_LABEL} \
          «{explained}»\n- Work on longitud.comparar-largos: Ready. Start with: Which is longer?"
     );
     assert!(told.contains(&guide), "{told}");
