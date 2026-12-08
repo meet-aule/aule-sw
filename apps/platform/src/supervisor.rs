@@ -210,8 +210,8 @@ impl Brief {
 }
 
 /// How the tutor leads a child's session zero (AUL-11): their first session,
-/// asked for nothing in particular. A family's first session began with four
-/// activities to choose from (2026-12-04); it now starts already structured,
+/// asked for nothing in particular. A first session used to begin with four
+/// activities to choose from; it now starts already structured,
 /// to know the child before teaching them: what they like and their school,
 /// then their level. What they say is kept as memories by the review, with
 /// the guardian's consent, for later examples (AUL-14).
