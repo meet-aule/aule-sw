@@ -20,20 +20,20 @@ from aule_agent.providers import REQUEST
 from aule_agent.replies import MEANWHILE, REPLIES, reply
 from aule_agent.tutor import SHOWN, Tutor
 
-# A first-grade lesson on reading the time, in the shape of a pilot session on
-# 7 Dec 2026, in words of our own: the tutor asks to look at a clock nobody drew.
+# Invented lines of a lesson on reading the time: the tutor asks to look at a
+# clock that is not on the board.
 LOOK = "Vamos a mirar las agujas del reloj. ¿Qué ves en el centro de la esfera?"
 ANY_MARK = "¿Ves algún número escrito arriba de todo?"
 CLOCK = {"kind": "clock", "title": "¿Qué hora es?", "hour": 3}
-# The plan's work done minutes into a long session: the student answers, and
-# the tutor sums up the day and says goodbye.
-ANSWER = "La aguja corta."
+# Minutes into a long session, the student answers and the tutor sums up the
+# day and signs off by itself.
+ANSWER = "Es la más chiquita."
 SIGNED_OFF = (
-    "¡Muy bien, Gonzalo! La aguja corta marca la hora y la larga los minutos. "
+    "¡Bien hecho, Gonzalo! Esa es la que avanza más despacio. "
     "Por hoy repasaste muy bien el reloj. ¡Nos vemos la próxima vez!"
 )
-CONFIRMED = "¡Muy bien, Gonzalo! La aguja corta marca la hora y la larga los minutos."
-GOES_ON = "¡Muy bien, Gonzalo! Ahora prueba tú: ¿qué hora marca si la corta apunta al cuatro?"
+CONFIRMED = "¡Bien hecho, Gonzalo! Esa es la que avanza más despacio."
+GOES_ON = "¡Bien hecho, Gonzalo! Ahora prueba tú: ¿qué hora marca si la corta apunta al cuatro?"
 
 SCREEN = State(screen=True, tools=frozenset({"show"}))
 CHOSEN_SHOW = {"type": "function", "function": {"name": "show"}}
@@ -199,8 +199,9 @@ def calls(chunks):
     return [call.name for delta in deltas if delta for call in delta.tool_calls or []]
 
 
-# Regression: #496, a pilot session asked a child to look at a clock their
-# screen did not show; the reply is asked again with show chosen, and said after.
+# Regression: #496, in a pilot session the tutor asked the student to look at
+# something that was not on the board: the reply is asked again with show chosen,
+# and said after the drawing.
 async def test_a_look_at_an_empty_screen_draws_first_and_is_said_after():
     screen = AsyncMock(return_value=None)
     gates = ScriptedGates(ALLOW, ALLOW, ALLOW)
@@ -280,15 +281,14 @@ async def test_while_the_student_shows_their_own_work_a_look_is_at_it():
     assert words(said) == looked and len(model.asked) == 1
 
 
-# Regression: #496, a pilot session's tutor said goodbye minutes into a long
-# session, to a student who had only answered; the family left. Asked again, it
-# goes on.
+# Regression: #496, in a pilot session the tutor signed off by itself minutes
+# into a long session. Asked again, it goes on.
 async def test_a_goodbye_nobody_asked_for_is_asked_again_and_the_tutor_goes_on():
     gates = ScriptedGates(ALLOW, ALLOW)
     tutor = Tutor(language="es", gates=gates)
     assert await hear(tutor, Session(), ANSWER)
     model = Model(SIGNED_OFF, GOES_ON)
-    asked = conversation(("assistant", "¿Cuál aguja marca la hora?"), ("user", ANSWER))
+    asked = conversation(("assistant", "¿Cuál de las dos avanza más lento?"), ("user", ANSWER))
 
     said = await step(tutor, model, asked)
 

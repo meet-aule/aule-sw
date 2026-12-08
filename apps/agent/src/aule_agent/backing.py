@@ -1,9 +1,8 @@
 """What a reply says that the session must back, and what is done when it does not.
 
 The tutor's model can say what the session does not hold. In a pilot session on
-7 Dec 2026 it asked a child to look at a clock's hands while their screen showed
-nothing, and a few minutes into a long session it summed up the day and said
-goodbye to a child who had just answered, and the family left. Both are one
+7 Dec 2026 it asked the student to look at something that was not on the board,
+and a few minutes into a long session it signed off by itself. Both are one
 mistake: a sentence that asks or claims something the session's state does not
 back.
 

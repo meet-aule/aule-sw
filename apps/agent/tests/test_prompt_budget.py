@@ -17,7 +17,7 @@ from aule_agent.tutor import Tutor
 # for answers checked in code, the reply-length rule (#225), the three rules of
 # the 2026-11-25 test session (every exercise and example is shown, each new one
 # has other numbers and a new setting, and the student explains an interest the
-# tutor does not know well) and the three of the pilot session of 2026-12-07:
+# tutor does not know well) and the three of a pilot session on 7 Dec 2026:
 # what they are asked to look at is drawn first, an interest never replaces the
 # topic's own object, and only the student or the clock ends a session. Raised
 # on purpose: from 4,000 when the analogy and checking rules, approved together
@@ -125,9 +125,9 @@ def test_the_student_explains_an_interest_the_tutor_does_not_know_well(language)
     assert instructions.endswith(response_language(language))
 
 
-# Regression: #496, three rules of a pilot session on 7 Dec 2026, where the tutor
-# asked to look at a clock nobody drew, set the clock's hands aside for an
-# interest's objects, and said goodbye minutes into a long session.
+# Regression: #496, three rules for what a pilot session on 7 Dec 2026 showed: the
+# tutor asked to look at something that was not on the board, and signed off by
+# itself minutes into a long session.
 @pytest.mark.parametrize("language", ["es", "en"])
 def test_what_they_look_at_is_drawn_interests_stay_in_the_topic_and_the_clock_ends_it(language):
     instructions = complete(language).instructions
