@@ -7,6 +7,7 @@
 import { type FormEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { thrown } from "../../api.ts";
 import { Message, Page, cx, panel } from "../../components/Page/Page.tsx";
 import { type Made, credentialJSON } from "../../credential.ts";
 import styles from "./SignIn.module.css";
@@ -56,10 +57,6 @@ async function post(path: string, body: unknown) {
   const publicKey = typeof answer.publicKey === "object" && answer.publicKey !== null ? (answer.publicKey as PublicKeyCredentialRequestOptionsJSON) : null;
   return { status: response.status, error: typeof answer.error === "string" ? answer.error : "", publicKey };
 }
-
-/** A property of whatever was thrown, if it has one. */
-const thrown = (error: unknown, name: "name" | "message"): unknown =>
-  typeof error === "object" && error !== null ? (error as Record<string, unknown>)[name] : undefined;
 
 /** The words for the browser's own failure with a passkey, or the page's; any other is a failure. */
 function passkeyTrouble(error: unknown): string {

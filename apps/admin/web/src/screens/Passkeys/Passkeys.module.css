@@ -1,0 +1,15 @@
+/* «Passkeys»: the name of a new one, on the line of its button. */
+
+.create label {
+  font-weight: 600;
+}
+
+.name {
+  width: 100%;
+  max-width: 320px;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+}

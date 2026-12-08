@@ -19,6 +19,9 @@ export class Failure extends Error {
 export const reason = (error: unknown): string => (error instanceof Error ? error.message : "");
 /** The status a failed call was answered with, or 0 when it was not answered. */
 export const statusOf = (error: unknown): number => (error instanceof Failure ? error.status : 0);
+/** A property of whatever was thrown, where it has one: a DOMException's name, an Error's message. */
+export const thrown = (error: unknown, name: "name" | "message"): unknown =>
+  typeof error === "object" && error !== null ? (error as Record<string, unknown>)[name] : undefined;
 
 // Signed out, or not on the team: the sign-in page, a fixed address.
 function signedOut(response: Response): boolean {
