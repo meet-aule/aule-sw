@@ -297,11 +297,6 @@ test("the interview goes from the home's link through the grade, the note and th
   page.document.fire("click", { target: { closest: (selector) => (selector === "[data-interview]" ? link : null) } });
   assert.equal(page.screen(), "p05");
   assert.equal(page.needs.interview(), true);
-  // P05: later goes home, start goes to the grade.
-  await page.$("interview-later").click();
-  assert.equal(page.screen(), "home");
-  await page.$("interview-start").click();
-  assert.equal(page.screen(), "p06-grade");
   // The grade: skipping keeps it; a tap chooses one and goes on.
   await page.$("grade-skip").click();
   assert.equal(page.screen(), "p06");

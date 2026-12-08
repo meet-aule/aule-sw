@@ -63,8 +63,6 @@ document.addEventListener("click", (event) => {
   go("p05");
 });
 
-$("interview-start").addEventListener("click", () => go("p06-grade"));
-$("interview-later").addEventListener("click", () => go("home"));
 
 // --- 1 de 3 (web-only): the grade, one tap; the one answer the next session uses ---------
 
