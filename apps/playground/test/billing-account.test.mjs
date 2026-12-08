@@ -5,10 +5,16 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { wordsIn } from "../public/i18n.js";
+import { appFrom } from "../public/in-app.js";
 import { tierWords } from "../public/steps.js";
 
-const source = (await readFile(new URL("../public/billing.js", import.meta.url), "utf8"))
-  .replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
+const script = await readFile(new URL("../public/billing.js", import.meta.url), "utf8");
+const source = script.replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
+// What billing.js imports, which page() gives in its place. A name it lacks
+// throws inside draw(), and read() shows that as the panel's error, so every
+// test would fail as if the panel were wrong (Regression: #539).
+const imported = [...script.matchAll(/^import \{([^}]*)\}/gm)]
+  .flatMap(([, names]) => names.split(",").map((name) => name.trim().split(/\s+as\s+/).at(-1)));
 
 function element() {
   const handlers = new Map();
@@ -20,7 +26,7 @@ function element() {
   };
 }
 
-function page(plan) {
+function page(plan, { search = "?billing=return", cookie = "" } = {}) {
   const fields = new Map();
   const $ = (id) => {
     if (!fields.has(id)) fields.set(id, element());
@@ -43,18 +49,24 @@ function page(plan) {
   let account = { signed_in: true, name: "First fixture", plan };
   let accountChanged;
   const redirects = [];
-  const showBilling = runInNewContext(source + "\nshowBilling", {
+  // The tab's address and cookies, read as in-app.js reads a browser's.
+  const location = { search };
+  const document = { createElement: element, cookie };
+  const context = {
     $, current: () => "home", getAccount: () => account, onAccount: (watch) => { accountChanged = watch; },
     onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key, values) => wordsIn("es", key, values), tierWords,
+    openedFromApp: () => appFrom(location.search, document.cookie),
     call(path, body) {
       const response = Promise.withResolvers();
       calls.push({ path, body, ...response });
       return response.promise;
     },
-    document: { createElement: element },
+    document,
     window: { confirm: () => true, location: { assign: (url) => redirects.push(url) } },
-    setTimeout, clearTimeout, queueMicrotask, URL, URLSearchParams, location: { search: "?billing=return" },
-  });
+    setTimeout, clearTimeout, queueMicrotask, URL, URLSearchParams, location,
+  };
+  assert.deepEqual(imported.filter((name) => !(name in context)), [], "billing.js imports these and the test page does not give them");
+  const showBilling = runInNewContext(source + "\nshowBilling", context);
   function signOut() { account = { signed_in: false }; accountChanged(account); }
   function signIn() { account = { signed_in: true, name: "Second fixture" }; accountChanged(account); }
   function openPanel() { panel.open = true; panel.fire("toggle"); }
@@ -325,4 +337,37 @@ test("included access, unavailable billing and active agreements do not offer an
     assert.equal($("billing-subscribe").disabled, true);
     assert.equal($("billing-cancel").hidden, !fields.subscription);
   }
+});
+
+// Regression: #539. Opened from the family app (in-app.js), by its address or
+// by the cookie the server keeps for a day, the panel shows the plan, its
+// payments and its renewal, and nothing to buy on the web (#527). The same
+// answer on the web still offers the plan, «¿Ya pagaste?» and Mercado Pago.
+test("opened from the family app, the panel shows the plan and its payments and offers nothing to buy", async () => {
+  const answer = { ...previous, tiers: [PAID] };
+  for (const opened of [{ search: "?app=android" }, { search: "", cookie: "other=1; aule_app=ios" }]) {
+    const { $, calls, openPanel } = page(undefined, opened);
+    openPanel();
+    calls[0].resolve(answer);
+    await settle();
+    assert.equal($("billing-state").textContent, wordsIn("es", "billing.pending_app"));
+    assert.doesNotMatch($("billing-state").textContent, /Mercado Pago/);
+    assert.equal($("billing-offer").hidden, true);
+    assert.deepEqual($("billing-options").children, []);
+    assert.equal($("billing-refresh").hidden, true);
+    assert.equal($("billing-subscribe").disabled, true);
+    $("billing-subscribe").fire("click");
+    assert.deepEqual(calls.map(({ path }) => path), ["api/billing"], "no checkout is asked for");
+    assert.equal($("billing-cancel").hidden, false);
+    assert.equal($("billing-history").children.length, 1);
+    assert.equal($("billing-devices").children.length, 1);
+  }
+  const web = page(undefined, { search: "?app=desktop", cookie: "aule_app=web" });
+  web.openPanel();
+  web.calls[0].resolve(answer);
+  await settle();
+  assert.equal(web.$("billing-state").textContent, wordsIn("es", "billing.pending"));
+  assert.equal(web.$("billing-offer").hidden, false);
+  assert.equal(web.$("billing-refresh").hidden, false);
+  assert.equal(web.$("billing-options").children.length, 1);
 });
