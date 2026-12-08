@@ -1,10 +1,10 @@
-// A passkey's JSON (public/credential.js): the browser's own toJSON(), or the
+// A passkey's JSON (web/src/credential.ts): the browser's own toJSON(), or the
 // same fields written by hand where a password manager's credential cannot
 // write them, and a clear failure where even those cannot be read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { base64url, credentialJSON } from "../public/credential.js";
+import { base64url, credentialJSON } from "../web/src/credential.ts";
 
 const bytes = (...values) => new Uint8Array(values).buffer;
 /** A credential as a password manager hands it: its fields are there, its toJSON() fails as theirs do. */
