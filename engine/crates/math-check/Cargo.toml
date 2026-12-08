@@ -5,13 +5,14 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
-num-bigint = "0.4"
+num-bigint = "0.5"
 num-integer = "0.1"
-num-rational = "0.4"
 num-traits = "0.2"
 # Cardinal numbers in Spanish and English words. Fractions are read here: it
 # takes "cuartos" or "doceavos" for ordinals and changes the value.
 text2num = { version = "2.8", default-features = false, features = ["std", "es", "en"] }
 
 [dev-dependencies]
+# What `Rational` replaced: `tests/rational.rs` checks that the two agree.
+num-rational = "0.4"
 serde_json.workspace = true
