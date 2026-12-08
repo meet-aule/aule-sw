@@ -30,6 +30,13 @@ struct ContentManifest {
     /// Optional: a package without it loads as before.
     #[serde(default)]
     minedu: Option<ContentFile>,
+    /// The subject the package teaches, as its catalogs name it (`math`).
+    #[serde(default)]
+    subject: Option<String>,
+    /// How each school method teaches the package's skills (AUL-19), for
+    /// its `subject`. Optional: a package without it loads as before.
+    #[serde(default)]
+    metodos: Option<ContentFile>,
 }
 
 #[derive(serde::Deserialize)]
@@ -42,6 +49,7 @@ struct ContentPackage {
     bank: aule_core::banco::Banco,
     skills: Vec<learning::Skill>,
     explanations: Explanations,
+    methods: learning::methods::Methods,
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
@@ -86,7 +94,16 @@ fn load_content(directory: &Path) -> Result<ContentPackage, String> {
     if let Some(id) = explanations.skill_ids().find(|id| !ids.contains(id)) {
         return Err(format!("the teacher guides explain an unknown skill {id}"));
     }
-    Ok(ContentPackage { manifest, bank, skills, explanations })
+    let methods = learning::methods::Methods::from_package(
+        directory,
+        manifest.metodos.as_ref().map(|file| file.path.as_str()),
+        manifest.subject.as_deref(),
+    )?;
+    if !methods.is_empty() && !subjects.contains(methods.subject()) {
+        return Err(format!("the methods teach an unavailable subject {}", methods.subject()));
+    }
+    methods.check_catalog(&ids)?;
+    Ok(ContentPackage { manifest, bank, skills, explanations, methods })
 }
 
 #[tokio::main]
@@ -104,10 +121,12 @@ async fn main() {
         let path = std::env::args().nth(2).unwrap_or_else(|| fail("check-content", "a directory is needed"));
         let content = load_content(Path::new(&path)).unwrap_or_else(|error| fail("content package", error));
         println!(
-            "Content {} is valid ({} skills, {} with a teacher-guide explanation)",
+            "Content {} is valid ({} skills, {} with a teacher-guide explanation, {} school methods with {} guides)",
             content.manifest.version,
             content.skills.len(),
-            content.explanations.len()
+            content.explanations.len(),
+            content.methods.len(),
+            content.methods.guides()
         );
         return;
     }
@@ -159,10 +178,13 @@ async fn main() {
             skills = content.skills.len(),
             explained = content.explanations.len(),
             explanations = content.explanations.texts(),
+            methods = content.methods.len(),
+            method_guides = content.methods.guides(),
             "content package loaded"
         );
         state.bank = Some(Arc::new(content.bank));
         state.explanations = Arc::new(content.explanations);
+        state.methods = Arc::new(content.methods);
     }
     match command.as_str() {
         "migrate" => {}

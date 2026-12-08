@@ -31,6 +31,10 @@ INSTRUCTIONS_BUDGET = 4_875
 # argument means, what each returns), which were one line each and left
 # skill_id and form undescribed; no sentence of the prompt was added.
 TOOLS_BUDGET = 11_000
+# Characters of the school's-way rule (AUL-19), 357 and its line break: every
+# session carries it, with or without a screen. Counted as its own number, on
+# top of the budget above, so that each says what it pays for.
+SCHOOL_WAY_BUDGET = 360
 
 
 class Gates:
@@ -57,7 +61,7 @@ def complete(language):
 @pytest.mark.parametrize("language", ["es", "en"])
 def test_the_instructions_stay_within_their_budget(language):
     instructions = complete(language).instructions
-    assert len(instructions) <= INSTRUCTIONS_BUDGET, len(instructions)
+    assert len(instructions) <= INSTRUCTIONS_BUDGET + SCHOOL_WAY_BUDGET, len(instructions)
     # Nothing half-assembled: no template braces, no empty sections.
     assert "{" not in instructions and "}" not in instructions
     assert "\n\n\n" not in instructions

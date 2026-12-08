@@ -5,6 +5,7 @@
 // students a family already has.
 
 import { count, locale, t } from "./i18n.js";
+import { getAccount } from "./screens.js";
 
 export const $ = (id) => document.getElementById(id);
 
@@ -209,6 +210,62 @@ async function showKnown(student, before = null, previous = [], notice = "") {
   }
 }
 
+/**
+ * What a family can say of how a student's school teaches (FIGMA.md D54): for
+ * each subject the platform has methods for, the methods to choose from, as
+ * the account read them (api/account `school_methods`). None when it has none.
+ */
+function methodsOffered() {
+  const offered = getAccount().school_methods;
+  return Array.isArray(offered) ? offered.filter((one) => one?.subject && Array.isArray(one.methods) && one.methods.length) : [];
+}
+
+/**
+ * The field that asks how the student's school teaches one subject: a list of
+ * the platform's methods, by name, with «No lo sé» first and chosen unless the
+ * family chose one before, and under it the line that describes the method
+ * chosen. A list and never a box to write in: what is kept is a method of the
+ * list, and the school's name is not asked.
+ */
+function methodField(offered, chosen) {
+  const field = document.createElement("div");
+  field.className = "field";
+  const select = document.createElement("select");
+  select.id = `student-method-${offered.subject}`;
+  select.name = "school-method";
+  select.dataset.subject = offered.subject;
+  const label = document.createElement("label");
+  label.htmlFor = select.id;
+  const subject = t(`subject.${offered.family_subject}`) || offered.family_subject || offered.subject;
+  label.textContent = t("editor.school_method", { subject });
+  const help = document.createElement("p");
+  help.className = "small-help";
+  help.id = `${select.id}-help`;
+  select.setAttribute("aria-describedby", help.id);
+  select.replaceChildren(
+    new Option(t("editor.school_method_unknown"), ""),
+    ...offered.methods.map((method) => new Option(method.name, method.id)),
+  );
+  select.value = offered.methods.some((method) => method.id === chosen) ? chosen : "";
+  const explain = () => {
+    const method = offered.methods.find((one) => one.id === select.value);
+    help.textContent = method?.for_families || t("editor.school_method_help");
+  };
+  select.addEventListener("change", explain);
+  explain();
+  field.append(label, select, help);
+  return field;
+}
+
+/** What the family chose in the lists: each subject's method, and nothing for «No lo sé»; null when none is chosen. */
+function methodsChosen() {
+  const chosen = {};
+  for (const select of document.querySelectorAll('select[name="school-method"]')) {
+    if (select.value) chosen[select.dataset.subject] = select.value;
+  }
+  return Object.keys(chosen).length ? chosen : null;
+}
+
 function fill(student, subjects) {
   $("editor-title").textContent = t("editor.title", { name: student.name });
   $("student-name").value = student.name ?? "";
@@ -229,6 +286,9 @@ function fill(student, subjects) {
       chip("checkbox", "subjects", value, t(`subject.${value}`), student.subjects?.includes(value) ?? false),
     ),
   );
+  const methods = methodsOffered();
+  $("student-methods").replaceChildren(...methods.map((offered) => methodField(offered, student.schoolMethods?.[offered.subject])));
+  $("student-methods").hidden = methods.length === 0;
   // The student's own come first and keep their order: the first ones are
   // what the tutor reaches for.
   const liked = student.interests ?? [];
@@ -282,6 +342,8 @@ export function clearEditor() {
   for (const id of ["student-grade", "student-relationship", "student-subjects", "student-interests", "student-tone", "memories"]) {
     $(id).replaceChildren();
   }
+  $("student-methods").replaceChildren();
+  $("student-methods").hidden = true;
   $("student-language").value = "es";
   $("student-remembers").checked = false;
   $("student-transcripts").checked = false;
@@ -333,6 +395,8 @@ $("student-editor").addEventListener("submit", async (event) => {
     tone: checked("tone")[0] ?? "calido",
     note: $("student-note").value.trim(),
     ...($("subjects-field").hidden ? {} : { subjects: checked("subjects") }),
+    // Sent only where the lists show: a page that offers none leaves the family's choice as it is.
+    ...($("student-methods").hidden ? {} : { school_methods: methodsChosen() }),
     remembers: $("student-remembers").checked,
     keeps_transcripts: $("student-transcripts").checked,
     relationship: $("student-relationship").value || null,

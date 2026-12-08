@@ -57,7 +57,16 @@ export type Profile = {
   keepsTranscripts: boolean;
   /** What the signed-in guardian is to the student; null when they would rather not say. */
   relationship: Relationship | null;
+  /**
+   * The method the student's school teaches each subject with, by the platform's
+   * ids: null for «No lo sé», and left out when the page did not ask, which
+   * leaves what the family chose as it is. Never a school's name.
+   */
+  schoolMethods?: SchoolMethods | null;
 };
+
+/** A subject's method, by the platform's ids for both: `{ math: "fichas" }`. */
+export type SchoolMethods = Record<string, string>;
 
 /** A student as the page shows them: the profile, and the mascot their latest session had. */
 export type Student = Profile & { id: string; mascot: Mascot };
@@ -87,6 +96,28 @@ function oneOf<T extends string>(known: readonly T[], value: unknown): T | null 
 
 const absent = (value: unknown) => value === undefined || value === null || value === "";
 
+/** An id as the platform writes a subject's and a method's. */
+const METHOD_ID = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+const MAX_METHODS = 10;
+
+/**
+ * The methods in what the page or the platform sent: a subject's method each,
+ * both ids. Null for none chosen; undefined when what was sent is not that,
+ * a text someone typed included.
+ */
+function schoolMethods(value: unknown): SchoolMethods | null | undefined {
+  if (value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return undefined;
+  const chosen = Object.entries(value as Record<string, unknown>);
+  if (chosen.length > MAX_METHODS) return undefined;
+  const kept: SchoolMethods = {};
+  for (const [subject, method] of chosen) {
+    if (!METHOD_ID.test(subject) || typeof method !== "string" || !METHOD_ID.test(method)) return undefined;
+    kept[subject] = method;
+  }
+  return chosen.length ? kept : null;
+}
+
 function texts(value: unknown, most: number, longest: number): string[] | null {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > most) return null;
@@ -109,6 +140,7 @@ export function profileFrom(body: Record<string, unknown>): Profile | null {
   const note = body.note === undefined ? "" : typeof body.note === "string" ? body.note.trim() : null;
   const subjects = absent(body.subjects) ? [] : texts(body.subjects, SUBJECTS.length, 40);
   const relationship = absent(body.relationship) ? null : oneOf(RELATIONSHIPS, body.relationship);
+  const methods = body.school_methods === undefined ? null : schoolMethods(body.school_methods);
   const flags = [body.remembers, body.keeps_transcripts].every(
     (flag) => flag === undefined || typeof flag === "boolean",
   );
@@ -123,6 +155,7 @@ export function profileFrom(body: Record<string, unknown>): Profile | null {
     subjects === null ||
     subjects.some((subject) => oneOf(SUBJECTS, subject) === null) ||
     (relationship === null && !absent(body.relationship)) ||
+    methods === undefined ||
     !flags
   ) {
     return null;
@@ -139,6 +172,8 @@ export function profileFrom(body: Record<string, unknown>): Profile | null {
     remembers: body.remembers === true,
     keepsTranscripts: body.keeps_transcripts === true,
     relationship,
+    // Only when the page asked: what it did not send stays as the family chose it.
+    ...(body.school_methods === undefined ? {} : { schoolMethods: methods }),
   };
 }
 
@@ -180,6 +215,7 @@ type Child = {
   tutor_persona_note?: unknown;
   tutor_mascot?: unknown;
   subjects?: unknown;
+  school_methods?: unknown;
 };
 type Consent = { memory?: unknown; transcripts?: unknown };
 
@@ -205,6 +241,8 @@ function studentOf(child: Child, consent: Consent, relationship: unknown): Stude
     keepsTranscripts: consent.transcripts === true,
     relationship: oneOf(RELATIONSHIPS, relationship),
     mascot: oneOf(MASCOTS, child.tutor_mascot) ?? "cuy",
+    // From a platform that keeps it: what the family chose, or null for «No lo sé».
+    ...("school_methods" in child ? { schoolMethods: schoolMethods(child.school_methods) ?? null } : {}),
   };
 }
 
@@ -260,6 +298,8 @@ function childBody(profile: Profile, keepsSubjects: boolean): Record<string, unk
     tutor_persona_note: profile.note,
     relationship: profile.relationship ?? "",
     ...(keepsSubjects && profile.subjects ? { subjects: profile.subjects } : {}),
+    // Left out unless the page asked, so the platform keeps what was chosen.
+    ...(profile.schoolMethods !== undefined ? { school_methods: profile.schoolMethods } : {}),
   };
 }
 
