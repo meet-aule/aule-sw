@@ -54,8 +54,9 @@ answers() {
   code=$(curl -sS -o /dev/null --max-time 10 --connect-timeout 5 -w '%{http_code}' "$1" 2>/dev/null)
   case "$code" in
     2?? | 3??) return ;;
+    '' | 000) echo "no answer" ;;
+    *) echo "HTTP $code" ;;
   esac
-  echo "HTTP ${code:-none}"
   return 1
 }
 
@@ -82,8 +83,15 @@ platform() {
 # The worker runs the platform's image: deployed alone, one of them keeps the
 # build before (docs/lessons.md).
 same_image() {
-  [ "$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)" = \
-    "$(docker inspect -f '{{.Image}}' aule-sw-platform-1 2>/dev/null)" ] && return
+  local worker platform
+  worker=$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)
+  platform=$(docker inspect -f '{{.Image}}' aule-sw-platform-1 2>/dev/null)
+  # Two images that could not be read are not the same image.
+  if [ -z "$worker" ] || [ -z "$platform" ]; then
+    echo "their images could not be read"
+    return 1
+  fi
+  [ "$worker" = "$platform" ] && return
   echo "the worker runs another image than the platform"
   return 1
 }
@@ -92,10 +100,12 @@ same_image() {
 # settings. Its lines say which readers there are and what each name was read
 # as; other lines, which could be a log, are left out.
 names() {
-  local out code
+  local out code said
   out=$(docker exec aule-sw-platform-1 aule-platform check-names "$KEPT" ${REFUSED:+"$REFUSED"} 2>&1)
   code=$?
-  printf '%s\n' "$out" | grep -E '^(readers|the name to (keep|refuse)): ' | paste -sd ';' - | sed 's/;/; /g'
+  said=$(printf '%s\n' "$out" | grep -E '^(readers|the name to (keep|refuse)): ' | paste -sd ';' - | sed 's/;/; /g')
+  [ -n "$said" ] || said="nothing was read in the platform's container"
+  echo "$said"
   return "$code"
 }
 
