@@ -3,6 +3,8 @@
 //! server's: the SQL migrations, then what the entities add. The language model
 //! and the embedding model are fakes, so nothing leaves the machine.
 
+#[path = "support/ai_reports.rs"]
+mod ai_reports;
 #[path = "support/authenticator.rs"]
 mod authenticator;
 #[path = "support/billing_cases.rs"]

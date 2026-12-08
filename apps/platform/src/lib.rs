@@ -34,6 +34,7 @@ pub mod plans;
 pub mod practice;
 pub mod primary_pace;
 pub mod push;
+pub mod reports;
 pub mod session_duration;
 pub mod sessions;
 pub mod signin;

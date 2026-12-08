@@ -25,6 +25,7 @@ import { Faces } from "./faces.js";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.js";
 import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.js";
 import { count, t, wordsIn } from "./i18n.js";
+import { REASONS as REPORT_REASONS, reportBody, sendReport } from "./ai-report.js";
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, ConnectionState, createLocalVideoTrack } = LivekitClient;
 
@@ -915,6 +916,8 @@ async function onTranscription(reader, participant, isTutor) {
     line = document.createElement("li");
     line.dataset.who = mine ? "you" : "tutor";
     line.dataset.name = mine ? words("you", sessionLanguage()) : "Aule";
+    // When the page showed it, for a report of it (offerReport).
+    line.dataset.shownAt = String(Date.now());
     lines.set(id, line);
     if (mine && manualTurns) heldLines.push(line);
     $("transcript").append(line);
@@ -931,6 +934,8 @@ async function onTranscription(reader, participant, isTutor) {
     followTranscript();
   }
   if (room !== sourceRoom) return;
+  // Each answer of Aule's can be reported, once it is whole (offerReport).
+  if (!mine) offerReport(line);
   // Aule saying an exercise's statement poses it, for the card that waits for it (D40).
   const beforePosed = boardHistory.steps[boardHistory.steps.length - 1];
   if (!mine) aulePosed(`words:${plain(text)}`);
@@ -946,6 +951,71 @@ async function onTranscription(reader, participant, isTutor) {
     line.dataset.captioned = "true";
   }
 }
+
+// --- reporting an answer of Aule's -------------------------------------------
+//
+// Google Play's AI-Generated Content policy asks that what an AI says can be
+// reported without leaving the app, and Apple's guideline 1.2 a way to report:
+// under each answer of Aule's in a family's session, «Reportar» asks why
+// (offensive or not right for a child, or wrong) and sends which session, why
+// and how long ago it was shown (ai-report.js); the team is mailed the same
+// day. Never the words. An access-code session has no platform to keep it.
+
+let reportedLine = null;
+
+/** Puts «Reportar» under a whole answer of Aule's, in a family's session. */
+function offerReport(line) {
+  if (!sessionId || getAccount().signed_in !== true || line.querySelector(".line-report")) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "line-report";
+  writeWords(button, "report_answer");
+  button.addEventListener("click", () => askReport(line));
+  line.append(button);
+}
+
+function askReport(line) {
+  reportedLine = line;
+  const dialog = $("report-confirm");
+  writeWords($("report-confirm-title"), "report_title");
+  for (const reason of REPORT_REASONS) writeWords($(`report-${reason}`), `report_${reason}`);
+  writeWords($("report-cancel"), "report_cancel");
+  $("report-status").textContent = "";
+  // <dialog> is Safari 15.4 and later; before it the browser's own confirm asks each reason in turn.
+  if (typeof dialog.showModal !== "function") {
+    const reason = REPORT_REASONS.find((each) => confirm(`${words(`report_${each}`, sessionLanguage())}?`));
+    if (reason) report(reason);
+    return;
+  }
+  dialog.showModal();
+  $("report-confirm-title").focus();
+}
+
+async function report(reason) {
+  const line = reportedLine;
+  const id = sessionId;
+  if (!line || !id) return;
+  for (const reasonButton of REPORT_REASONS) $(`report-${reasonButton}`).disabled = true;
+  const taken = await sendReport(reportBody({ sessionId: id, about: "answer", reason, shownAt: Number(line.dataset.shownAt) }));
+  for (const reasonButton of REPORT_REASONS) $(`report-${reasonButton}`).disabled = false;
+  if (!taken) {
+    writeWords($("report-status"), "report_failed");
+    return;
+  }
+  const button = line.querySelector(".line-report");
+  if (button) {
+    writeWords(button, "report_sent");
+    button.disabled = true;
+  }
+  if ($("report-confirm").open) $("report-confirm").close();
+  reportedLine = null;
+}
+
+for (const reason of REPORT_REASONS) $(`report-${reason}`).addEventListener("click", () => report(reason));
+$("report-cancel").addEventListener("click", () => {
+  reportedLine = null;
+  $("report-confirm").close();
+});
 
 // The page stays where the person left it; only the conversation's own column
 // follows the newest words. It stops following when the person moves it to

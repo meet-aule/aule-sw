@@ -5,6 +5,7 @@ import { $, call } from "./students.js";
 import { current, getAccount, go, need, onAccount, onHide, onShow } from "./screens.js";
 import { homeWords } from "./summaries.js";
 import { language, locale } from "./i18n.js";
+import { REASONS, reportBody, sendReport } from "./ai-report.js";
 
 let studentId = null;
 let read = 0;
@@ -57,7 +58,53 @@ function reviewItem(session) {
     text.textContent = session.next;
     item.append(next, text);
   }
+  if (typeof session.session_id === "string") item.append(reportControl(session.session_id));
   return item;
+}
+
+/**
+ * «Reportar este resumen»: the summary was written by Aule's AI, so the family
+ * can say it is offensive or wrong (ai-report.js), and the team is mailed the
+ * same day. Which reason is asked right there, under the summary.
+ */
+function reportControl(sessionId) {
+  const box = document.createElement("div");
+  box.className = "summary-report";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "link";
+  open.textContent = words("report_summary");
+  const reasons = document.createElement("p");
+  reasons.className = "summary-report-reasons";
+  reasons.hidden = true;
+  const status = document.createElement("p");
+  status.className = "small-help";
+  status.setAttribute("role", "status");
+  const buttons = REASONS.map((reason) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "link";
+    button.textContent = words(`report_${reason}`);
+    button.addEventListener("click", async () => {
+      for (const each of buttons) each.disabled = true;
+      const taken = await sendReport(reportBody({ sessionId, about: "summary", reason }));
+      for (const each of buttons) each.disabled = false;
+      status.textContent = words(taken ? "report_sent" : "report_failed");
+      if (taken) {
+        reasons.hidden = true;
+        open.hidden = true;
+      }
+    });
+    return button;
+  });
+  reasons.append(...buttons);
+  open.setAttribute("aria-expanded", "false");
+  open.addEventListener("click", () => {
+    reasons.hidden = !reasons.hidden;
+    open.setAttribute("aria-expanded", String(!reasons.hidden));
+  });
+  box.append(open, reasons, status);
+  return box;
 }
 
 async function load() {

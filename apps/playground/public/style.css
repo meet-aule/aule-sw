@@ -3155,6 +3155,24 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   font: 650 13px/1.4 var(--sans);
 }
 #transcript li[data-who="you"]::before { color: #645045; }
+/* «Reportar» under an answer of Aule's (app.js offerReport): quiet, its own line, 32 px to tap. */
+#transcript .line-report {
+  display: block;
+  min-height: 32px;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #83452e;
+  font: 500 13px/1.4 var(--sans);
+  text-decoration: underline;
+  cursor: pointer;
+}
+#transcript .line-report:disabled { color: #645045; text-decoration: none; cursor: default; }
+.report-reasons > .ink-button { flex-basis: 100%; }
+.report-status:empty { display: none; }
+.report-status { margin: 16px 0 0; }
+.summary-report-reasons { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 0; }
 
 /* Answers to tap under Aule's question (D44): Cuadro/Opción 190:806 made compact for the
    conversation, its Seleccionada 190:825 for what was chosen, and Botón/Negro 190:834 «Listo»

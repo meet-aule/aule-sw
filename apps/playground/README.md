@@ -148,7 +148,8 @@ is in `src/passthrough.ts`.
 - **Only the app's calls.** Signing in by code or with Google, signing out,
   `me`, adding a child, a child's profile, consents, reviews, skills, sessions
   and memories (with `limit`) and forgetting one, the skill catalog, a
-  session's state and ending it, the notices and the family's devices. Anything
+  session's state and ending it, reporting what the AI said in a session, the
+  notices and the family's devices. Anything
   else is a 404 that reaches nothing: starting a session, the team's routes,
   the metrics, the agent's, the devices' own (`ota`) and the health check, and
   so is another method or an address that is not quite one of these. Each part
@@ -204,6 +205,7 @@ node --env-file=../../.env src/server.ts
 - **Hold to talk** appears when the tutor sets the participant attribute `aule.turns` to `manual`. The microphone is then closed except while the button (or the space bar) is held; Space talks wherever the focus is not on another control, and on «Mostrar mi tarea», «Listo» and «Cancelar» too (Enter presses those): pressing calls the tutor's `start_turn`, letting go calls `end_turn`, and losing the button or the window calls `cancel_turn`. The microphone switch is the device's mute: while it is off nothing is sent. While the button is held, a bar inside it follows the microphone's level, measured in the browser.
 - **How the audio travels** is measured in the browser while a session lasts (`public/link-stats.js`, AUL-8): every ten seconds the page reads the WebRTC statistics of its microphone's sender and of the tutor's voice's receiver (livekit-client's `getRTCStatsReport()`), keeps each stream's totals, and calls the tutor's `client_link` with what they add up to, and once more as the session ends. It sends the shares of packets lost and of audio the browser filled in, jitter, round trip and buffer times in milliseconds, and the browser's family (`chrome`, `safari`, `firefox` or `other`): no user agent, no address and nothing of what is said. The agent keeps the last report with the session's measures (`client_*`, [its README](../agent/README.md)). A reading or a report that fails is skipped and never stops a session.
 
+- **Reporting an answer.** Under each answer of Aule's in a family's session, «Reportar» asks why, offensive or not right for a child, or wrong, and sends which session, why and how long ago the answer showed (`public/ai-report.js`, `src/ai-report.ts`, through `api/ai-report`, signed in and from the page's own origin); the platform mails the team the same day. «Ver resúmenes» has «Reportar este resumen» under each summary. Never the words. An access-code session has no «Reportar». FIGMA.md D55.
 - **Typing** to the tutor works at any time, next to speaking. A typed message passes the same safety gates as a spoken one.
 - **Answers to tap** come under Aule's question when it has a few possible answers: the engine's (such as «Sí» to «¿Empezamos?», a break's activities or «No tengo mi tarea») or the tutor's model's, once the question has been said. A tap is the student's turn, sent as a typed message, so it passes the same safety gates; where several may be marked, «Listo» sends them as one turn, joined by commas. Once answered, or once the conversation moves on, they cannot be pressed. FIGMA.md D44.
 - **Report for the family**: with the team box ticked and a platform, the page shows, after the session ends, the summary and next step the review wrote for the family.

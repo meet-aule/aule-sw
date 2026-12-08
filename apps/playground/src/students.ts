@@ -375,14 +375,14 @@ export type Known = {
   next: string[];
   memories: { id: string; text: string; relatedTo?: string }[];
   memoryNext?: string;
-  sessions: { day: string; summary: string; next: string }[];
+  sessions: { day: string; summary: string; next: string; session_id?: string }[];
 };
 
 const MAX_MEMORIES = 20;
 const MAX_SESSIONS = 5;
 const MAX_NEXT = 3;
 
-type Reviews = { reviews?: { created_at?: unknown; summary?: unknown; next_step?: unknown }[] };
+type Reviews = { reviews?: { session_id?: unknown; created_at?: unknown; summary?: unknown; next_step?: unknown }[] };
 
 /** The review's summaries Configurar shows for a student (`known`), newest first. */
 function summariesOf(reviews: Reviews): Known["sessions"] {
@@ -394,6 +394,8 @@ function summariesOf(reviews: Reviews): Known["sessions"] {
               day: review.created_at.slice(0, 10),
               summary: review.summary,
               next: typeof review.next_step === "string" ? review.next_step : "",
+              // Which session it is, so the family can report the summary.
+              ...(typeof review.session_id === "string" ? { session_id: review.session_id } : {}),
             },
           ]
         : [],

@@ -501,7 +501,8 @@ test("what is kept about a student is short enough to read, and one memory can b
     practice: { revisit: ["Sumar hasta 20"], ongoing: ["Comparar fracciones"] },
     next: ["Comparar fracciones", "Fracciones equivalentes", "Sumar hasta 20"],
     memories: [{ id: MEMORY, text: "Le gusta el fútbol." }],
-    sessions: [{ day: "2026-11-17", summary: "Practicó fracciones.", next: "Sigue comparar." }],
+    // Each summary says its session, so the family can report it (src/ai-report.ts).
+    sessions: [{ day: "2026-11-17", summary: "Practicó fracciones.", next: "Sigue comparar.", session_id: "s-0" }],
   });
 
   assert.equal((await post("student/forget", { student_id: LIAM, memory_id: "nope" })).status, 400);

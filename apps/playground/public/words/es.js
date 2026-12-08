@@ -515,6 +515,12 @@ export default {
 
   // What a student did in their latest sessions, on the home (summaries.js), and the summaries' own screen (reviews.js).
   summary: {
+    // Reporting a session's summary (reviews.js): what the family can say of it, and what happened.
+    report_summary: "Reportar este resumen",
+    report_offensive: "Es ofensivo o no es para niños",
+    report_wrong: "Está equivocado",
+    report_sent: "Gracias: el equipo de Aule lo revisará hoy.",
+    report_failed: "No se pudo enviar. Inténtalo otra vez.",
     today: "Hoy",
     yesterday: "Ayer",
     minutes: "{n} min",
@@ -728,6 +734,14 @@ export default {
     choices_label: "Toca tu respuesta",
     choices_several: "Puedes tocar varias y luego «Listo».",
     choices_done: "Listo",
+    // Reporting an answer of Aule's in the session (app.js offerReport): «Reportar», why, and what happened.
+    report_answer: "Reportar",
+    report_title: "¿Qué pasa con esta respuesta?",
+    report_offensive: "Es ofensiva o no es para niños",
+    report_wrong: "Está equivocada",
+    report_cancel: "Cancelar",
+    report_sent: "Reportada: el equipo de Aule la revisará hoy",
+    report_failed: "No se pudo enviar; inténtalo otra vez.",
   },
 
   // Each ending under the end screen's «La sesión terminó.», by the platform's

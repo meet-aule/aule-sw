@@ -191,6 +191,7 @@ const APP_CALLS: [string, string, unknown?][] = [
   ["GET", "skills"],
   ["GET", `sessions/${SESSION}`],
   ["POST", `sessions/${SESSION}/end`],
+  ["POST", `sessions/${SESSION}/reports`, { about: "summary", reason: "wrong" }],
   ["GET", "notices"],
   ["POST", `notices/${NOTICE}/read`],
   ["GET", "devices"],

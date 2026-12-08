@@ -158,6 +158,14 @@ const SPEC_KEYS = [
   "choices_label",
   "choices_several",
   "choices_done",
+  // Reporting an answer of Aule's (app.js offerReport): the button, why, and what happened.
+  "report_answer",
+  "report_title",
+  "report_offensive",
+  "report_wrong",
+  "report_cancel",
+  "report_sent",
+  "report_failed",
 ];
 
 // How many times a line says the name it is given.

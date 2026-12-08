@@ -68,6 +68,7 @@ import {
 } from "./signin.ts";
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
+import { reportOf } from "./ai-report.ts";
 import { matchesPractice } from "../public/practice-intent.js";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
@@ -103,6 +104,7 @@ const OWN_SCRIPTS = new Set([
   "/home.js",
   "/home-menu.js",
   "/billing.js",
+  "/ai-report.js",
   "/session-messages.js",
   "/first-steps.js",
   "/lobby-entry.js",
@@ -319,6 +321,34 @@ export function createPlayground(
   const clientName = clientNamer(settings);
   const daily = new DailyLimit(settings.dailySessions);
   const recoveries = new RecoveryTickets(settings);
+
+  // A family reports what the AI said (ai-report.ts): a signed-in guardian, from
+  // the page's own origin, as a billing write is. Only the report's fixed
+  // fields go on to the platform, which checks the session is the family's.
+  async function aiReport(request: IncomingMessage, response: ServerResponse) {
+    const token = guardianToken(request);
+    if (!settings.platform || !token) return json(response, 401, { error: "not_signed_in" });
+    const origin = request.headers.origin;
+    if (!origin || !ownOrigin(origin, settings.publicUrl, request.headers.host)) {
+      return json(response, 403, { error: "wrong_origin" });
+    }
+    let sent: Record<string, unknown>;
+    try {
+      sent = await readJson(request);
+    } catch {
+      return json(response, 400, { error: "bad_request" });
+    }
+    const report = reportOf(sent);
+    if (!report) return json(response, 400, { error: "bad_request" });
+    try {
+      await platform(settings, `/v1/sessions/${report.sessionId}/reports`, report.body, token);
+    } catch (error) {
+      if (!(error instanceof PlatformError) || error.status >= 500) throw error;
+      // Not the family's session, no summary yet, or reported as often as it can be.
+      return json(response, error.status === 429 ? 429 : 404, { error: "not_reported" });
+    }
+    return json(response, 201, { reported: true });
+  }
 
   async function lifecycle(path: string, request: IncomingMessage, response: ServerResponse) {
     const token = guardianToken(request);
@@ -908,6 +938,10 @@ export function createPlayground(
         if (/^[\w .;:/-]{1,120}$/.test(note)) console.log(`session report: ${note}`);
         response.writeHead(204, headers);
         return response.end();
+      }
+      if (path === "/api/ai-report") {
+        if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
+        return aiReport(request, response);
       }
       if (path === "/api/session" && request.method === "POST") {
         // The browser a session starts in, as the page sums it up (app.js

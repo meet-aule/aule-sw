@@ -3,6 +3,7 @@
 //! `crate::migrate` adds what they have and the database does not, and only
 //! adds (`crate::sync_entities`).
 
+pub mod ai_report;
 pub mod attempt;
 pub mod billing_checkout;
 pub mod billing_payment;
@@ -83,5 +84,6 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(complaint::Entity)
         .register(team_passkey::Entity)
         .register(team_alert::Entity)
+        .register(ai_report::Entity)
         .register(method_gap::Entity)
 }

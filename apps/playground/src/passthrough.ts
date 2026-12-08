@@ -51,6 +51,8 @@ export const ROUTES: readonly Route[] = [
   // How a session stands, and ending it; never starting one.
   { method: "GET", path: "sessions/{id}" },
   { method: "POST", path: "sessions/{id}/end" },
+  // Reporting what the AI said: an answer or a summary, offensive or wrong.
+  { method: "POST", path: "sessions/{id}/reports" },
   { method: "GET", path: "notices" },
   { method: "POST", path: "notices/{id}/read" },
   { method: "GET", path: "devices" },

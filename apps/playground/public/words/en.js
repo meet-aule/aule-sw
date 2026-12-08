@@ -470,6 +470,12 @@ export default {
   },
 
   summary: {
+    // Reporting a session's summary (reviews.js): what the family can say of it, and what happened.
+    report_summary: "Report this summary",
+    report_offensive: "It is offensive or not for children",
+    report_wrong: "It is wrong",
+    report_sent: "Thank you: the Aule team will look at it today.",
+    report_failed: "It could not be sent. Try again.",
     today: "Today",
     yesterday: "Yesterday",
     minutes: "{n} min",
@@ -653,6 +659,14 @@ export default {
     choices_label: "Tap your answer",
     choices_several: "You can tap more than one, then “Done”.",
     choices_done: "Done",
+    // Reporting an answer of Aule's in the session (app.js offerReport): «Reportar», why, and what happened.
+    report_answer: "Report",
+    report_title: "What is wrong with this answer?",
+    report_offensive: "It is offensive or not for children",
+    report_wrong: "It is wrong",
+    report_cancel: "Cancel",
+    report_sent: "Reported: the Aule team will look at it today",
+    report_failed: "It could not be sent; try again.",
   },
 
   ending: {

@@ -1002,6 +1002,16 @@
             <button type="button" class="ink-button" id="end-yes">Terminar</button>
           </div>
         </dialog>
+        <!-- Not in the Figma: why an answer of Aule's is reported, in SE13's look (app.js offerReport, FIGMA.md D55). -->
+        <dialog id="report-confirm" class="end-confirm" aria-labelledby="report-confirm-title">
+          <p class="end-confirm-title" id="report-confirm-title" tabindex="-1">¿Qué pasa con esta respuesta?</p>
+          <div class="end-confirm-actions report-reasons">
+            <button type="button" class="ink-button" id="report-offensive">Es ofensiva o no es para niños</button>
+            <button type="button" class="ink-button" id="report-wrong">Está equivocada</button>
+            <button type="button" class="ink-button quiet" id="report-cancel">Cancelar</button>
+          </div>
+          <p class="report-status" id="report-status" role="status"></p>
+        </dialog>
       </section>
 
       <!-- Figma: SE12 Terminamos por hoy · Aparato 974:898, adapted: how the session ended, or that its connection was cut while it can still go on; built with Botón/Negro 190:834 and the device's link 410:1375. The words are session-messages.js's, in the session's language. -->

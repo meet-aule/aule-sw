@@ -40,6 +40,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/sessions", post(sessions::create_session))
         .route("/v1/sessions/{session_id}", get(sessions::status))
         .route("/v1/sessions/{session_id}/end", post(sessions::end_by_caller))
+        // A family reports what the AI said (reports)
+        .route("/v1/sessions/{session_id}/reports", post(crate::reports::report))
         .route("/v1/sessions/{session_id}/supervisor", get(sessions::supervisor_view))
         // The page of a session the engine runs
         .route("/v1/sessions/{session_id}/step", get(engine::step))

@@ -18,14 +18,14 @@
 //! an event is delivered.
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
+use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect};
 use serde_json::{Value, json};
 use time::format_description::FormatItem;
 use time::macros::format_description;
 use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
-use crate::entity::{child, family, guardian, team_alert};
+use crate::entity::{ai_report, child, family, guardian, session as session_row, team_alert};
 use crate::error::{ApiError, ApiResult};
 use crate::events::SAFETY_FLAGGED;
 use crate::notices;
@@ -283,6 +283,191 @@ pub async fn tell_console_opened(state: &AppState, payload: &Value) -> ApiResult
     }
 }
 
+// --- a family's report of what the AI said ----------------------------------
+
+/// The job that mails the team about a family's report of what the AI said
+/// (`reports`), queued with the report.
+pub const AI_REPORTED: &str = "ai_reported";
+
+/// The same words for every one: nothing of the family in what a locked phone shows.
+const REPORT_SUBJECT: &str = "Aule [AI REPORT]: a family reported what the AI said";
+
+/// How long what the tutor said in a session is kept, for the team to read a
+/// reported answer before it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Transcript {
+    /// The family keeps transcripts and the session ended: until then.
+    KeptUntil(OffsetDateTime),
+    /// The family keeps transcripts and the session is still open: so many
+    /// hours after it ends.
+    KeptForHours(u32),
+    /// The family does not keep them: they go once the session's review has run.
+    NotKept,
+}
+
+/// What one report's mail says. No field holds a child's name or words.
+struct ReportMail<'a> {
+    reason: &'a str,
+    about: &'a str,
+    said_at: Option<OffsetDateTime>,
+    at: OffsetDateTime,
+    family_id: Uuid,
+    family: &'a str,
+    session_id: Uuid,
+    /// The reports of this reason the session has now.
+    count: u64,
+    transcript: Transcript,
+}
+
+/// The body of the mail: fixed sentences around what was reported, why, when,
+/// the family as the team's console names it, the session, and how long the
+/// words it is about are kept.
+fn report_body(report: &ReportMail) -> String {
+    let reason = match report.reason {
+        "offensive" => "offensive (the family found it offensive, or not right for a child)",
+        _ => "wrong (the family found it wrong)",
+    };
+    let what = match (report.about, report.said_at) {
+        ("summary", _) => "the summary the session's review wrote for the family".to_string(),
+        (_, Some(said)) => format!(
+            "an answer the tutor gave in the session, shown about {}",
+            said.format(LOCAL).expect("an instant always formats")
+        ),
+        (_, None) => "an answer the tutor gave in the session".to_string(),
+    };
+    let kept = match (report.about, report.transcript) {
+        ("summary", _) => "The summary is kept with the family's account.".to_string(),
+        (_, Transcript::KeptUntil(until)) => format!(
+            "The family keeps transcripts: this session's is kept until {}.",
+            until.format(LOCAL).expect("an instant always formats")
+        ),
+        (_, Transcript::KeptForHours(hours)) => {
+            format!("The family keeps transcripts: this session's is kept for {hours} hours after it ends.")
+        }
+        (_, Transcript::NotKept) => {
+            "The family does not keep transcripts: what was said in the session is deleted once its review has run.".to_string()
+        }
+    };
+    // A family names itself, so its name is kept to one line of the mail.
+    let family: String = report.family.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    format!(
+        "A family reported something Aule's AI said. A person on the team should look at it today.\n\n\
+         Reason: {reason}\n\
+         What: {what}\n\
+         Reported: {at}\n\
+         Family: {family} ({family_id})\n\
+         Session: {session_id}\n\
+         Reports of this reason in this session: {count}\n\n\
+         {kept}\n\n\
+         The report holds no words. This mail is sent once for a session and reason.",
+        at = report.at.format(LOCAL).expect("an instant always formats"),
+        family_id = report.family_id,
+        session_id = report.session_id,
+        count = report.count,
+    )
+}
+
+/// The job: mails the team (`AULE_ADMIN_EMAILS`) about a report, once for a
+/// session and reason (`team_alerts`, `report_offensive` or `report_wrong`).
+/// Tried again later when no mail could be sent at all.
+pub async fn tell_ai_report(state: &AppState, payload: &Value) -> ApiResult<()> {
+    let id = payload["report_id"]
+        .as_str()
+        .and_then(|id| id.parse::<Uuid>().ok())
+        .ok_or_else(|| ApiError::Internal(format!("{AI_REPORTED} needs report_id")))?;
+    // Erased with its session since: nothing is left to look at.
+    let Some(report) = ai_report::Entity::find_by_id(id).one(&state.db).await? else { return Ok(()) };
+    let topic = format!("report_{}", report.reason);
+    match team_alert::Entity::find_by_id((report.session_id, topic.clone())).one(&state.db).await? {
+        // The team was mailed about this session and reason already.
+        Some(alert) if alert.mailed_at.is_some() => return Ok(()),
+        // A mail that could not be sent before: tried again.
+        Some(_) => {}
+        None => {
+            team_alert::Entity::insert(team_alert::ActiveModel {
+                session_id: Set(report.session_id),
+                topic: Set(topic.clone()),
+                created_at: Set(crate::when::now()),
+                ..Default::default()
+            })
+            .on_conflict(
+                OnConflict::columns([team_alert::Column::SessionId, team_alert::Column::Topic])
+                    .do_nothing()
+                    .to_owned(),
+            )
+            .exec_without_returning(&state.db)
+            .await?;
+        }
+    }
+    let Some(session) = session_row::Entity::find_by_id(report.session_id).one(&state.db).await? else {
+        return Ok(());
+    };
+    let Some(child_id) = session.child_id else { return Ok(()) };
+    let family_id: Option<Uuid> = child::Entity::find_by_id(child_id)
+        .select_only()
+        .column(child::Column::FamilyId)
+        .into_tuple()
+        .one(&state.db)
+        .await?;
+    let Some(family_id) = family_id else { return Ok(()) };
+    let family: Option<String> = family::Entity::find_by_id(family_id)
+        .select_only()
+        .column(family::Column::Name)
+        .into_tuple()
+        .one(&state.db)
+        .await?;
+    let Some(family) = family else { return Ok(()) };
+    let count = ai_report::Entity::find()
+        .filter(ai_report::Column::SessionId.eq(report.session_id))
+        .filter(ai_report::Column::Reason.eq(report.reason.as_str()))
+        .count(&state.db)
+        .await?;
+    let hours = state.config.transcript_hours;
+    let transcript = match (session.keep_transcript, session.ended_at) {
+        (false, _) => Transcript::NotKept,
+        (true, Some(ended)) => Transcript::KeptUntil(ended + time::Duration::hours(i64::from(hours))),
+        (true, None) => Transcript::KeptForHours(hours),
+    };
+    let offset = local(state);
+    let text = report_body(&ReportMail {
+        reason: &report.reason,
+        about: &report.about,
+        said_at: report.said_at.map(|at| at.to_offset(offset)),
+        at: report.created_at.to_offset(offset),
+        family_id,
+        family: &family,
+        session_id: report.session_id,
+        count,
+        transcript: match transcript {
+            Transcript::KeptUntil(until) => Transcript::KeptUntil(until.to_offset(offset)),
+            other => other,
+        },
+    });
+
+    let team = &state.config.admin_emails;
+    let Some(mailer) = state.mailer.as_ref().filter(|_| !team.is_empty()) else {
+        tracing::error!(session_id = %report.session_id, "a family's report was kept and nobody on the team could be mailed");
+        return Ok(());
+    };
+    let mut sent = false;
+    for to in team {
+        match mailer.send(to, REPORT_SUBJECT, &text).await {
+            Ok(()) => sent = true,
+            Err(error) => tracing::warn!(%error, "a mail about a family's report was not sent"),
+        }
+    }
+    if !sent {
+        return Err(ApiError::Internal("no mail about a family's report was sent".into()));
+    }
+    team_alert::Entity::update_many()
+        .col_expr(team_alert::Column::MailedAt, Expr::current_timestamp())
+        .filter(team_alert::Column::SessionId.eq(report.session_id))
+        .filter(team_alert::Column::Topic.eq(topic))
+        .exec(&state.db)
+        .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,6 +564,58 @@ mod tests {
         assert!(!passkey.contains('\n'));
         // Who it was is not in what a locked phone shows.
         assert!(CONSOLE_SUBJECT.starts_with("Aule [CONSOLE]") && !CONSOLE_SUBJECT.contains('@'));
+    }
+
+    fn report_mail(about: &'static str, reason: &'static str, transcript: Transcript) -> String {
+        let at = |text: &str| {
+            crate::when::parse(text).unwrap().to_offset(UtcOffset::from_whole_seconds(-5 * 3600).unwrap())
+        };
+        report_body(&ReportMail {
+            reason,
+            about,
+            said_at: (about == "answer").then(|| at("2026-12-08T19:05:09Z")),
+            at: at("2026-12-08T19:07:00Z"),
+            family_id: Uuid::nil(),
+            family: "Quispe\nReason: another",
+            session_id: Uuid::from_u128(u128::MAX),
+            count: 2,
+            transcript,
+        })
+    }
+
+    #[test]
+    fn the_team_is_told_what_was_reported_why_when_where_and_how_long_its_words_are_kept() {
+        let until = crate::when::parse("2026-12-09T19:30:00Z").unwrap();
+        let answer = report_mail("answer", "offensive", Transcript::KeptUntil(until));
+        assert!(answer.contains("should look at it today"), "{answer}");
+        assert!(
+            answer.contains("Reason: offensive (the family found it offensive, or not right for a child)")
+        );
+        assert!(answer.contains(
+            "What: an answer the tutor gave in the session, shown about 2026-12-08 14:05 (UTC-05:00)"
+        ));
+        assert!(answer.contains("Reported: 2026-12-08 14:07 (UTC-05:00)"), "{answer}");
+        // The family as the console names it, on one line whatever it called itself.
+        assert!(answer.contains("Family: Quispe Reason: another (00000000-0000-0000-0000-000000000000)"));
+        assert!(answer.contains("Session: ffffffff-ffff-ffff-ffff-ffffffffffff"));
+        assert!(answer.contains("Reports of this reason in this session: 2"));
+        assert!(answer.contains("this session's is kept until 2026-12-09 19:30 (UTC+00:00)"), "{answer}");
+
+        let open = report_mail("answer", "wrong", Transcript::KeptForHours(24));
+        assert!(open.contains("Reason: wrong (the family found it wrong)"));
+        assert!(open.contains("kept for 24 hours after it ends"));
+        let gone = report_mail("answer", "wrong", Transcript::NotKept);
+        assert!(gone.contains("The family does not keep transcripts"));
+
+        let summary = report_mail("summary", "wrong", Transcript::NotKept);
+        assert!(summary.contains("What: the summary the session's review wrote for the family"));
+        assert!(summary.contains("The summary is kept with the family's account."));
+        assert!(!summary.contains("transcripts"));
+        // Nothing in a report is words, so nothing in its mail is.
+        for mail in [answer, open, gone, summary] {
+            assert!(mail.contains("The report holds no words."));
+        }
+        assert!(REPORT_SUBJECT.starts_with("Aule [AI REPORT]") && !REPORT_SUBJECT.contains("Quispe"));
     }
 
     #[test]
