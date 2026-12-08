@@ -1258,7 +1258,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert_eq!(review.next_step.as_deref(), Some("Read the hour on a clock at whole hours."));
     }
 
-    // Regression: #512, in a test session the family asked for homework with
+    // Regression: #518, in a test session the family asked for homework with
     // no topic and no date, and the plan said it was due: next to the
     // family's `due`, a skill the learner model had due for review read as
     // homework due. Invented data of the same shape.
@@ -1321,7 +1321,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         }
     }
 
-    // Regression: #512, the plan of that session called homework due when no
+    // Regression: #518, the plan of that session called homework due when no
     // date had been given.
     #[tokio::test]
     async fn a_plan_that_calls_anything_due_when_no_date_was_given_is_not_used() {
@@ -1373,7 +1373,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert!(used("Known before and fading: refresh it.", "why", Some(&undated)).await);
     }
 
-    // Regression: #512, with homework and no topic, the tutor offered the
+    // Regression: #518, with homework and no topic, the tutor offered the
     // plan's own skills to the student as their homework. Invented data.
     #[test]
     fn schoolwork_with_no_topic_is_asked_for_first_and_the_plan_waits_as_practice() {
@@ -1427,7 +1427,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
     }
 
     // Regression: #499, the family's summary named a due date nobody gave.
-    // Regression: #512, and called a topic the tutor had offered pending homework.
+    // Regression: #518, and called a topic the tutor had offered pending homework.
     #[test]
     fn the_familys_summary_names_no_due_date_nobody_gave_and_calls_no_practice_homework() {
         let summary = review_schema_asked()["properties"]["guardian_summary"]["description"].to_string();

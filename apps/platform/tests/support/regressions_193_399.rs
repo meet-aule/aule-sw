@@ -72,7 +72,7 @@ async fn with_no_topic_chosen_the_tutor_is_told_to_offer_the_plans_topics(pool: 
     assert!(!instructions.contains(offer), "{instructions}");
 }
 
-// Regression: #512, with homework and no topic the plan's skills were offered as the student's homework
+// Regression: #518, with homework and no topic the plan's skills were offered as the student's homework
 #[sqlx::test(migrations = false)]
 async fn with_schoolwork_and_no_topic_the_tutor_asks_what_the_student_brought(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
