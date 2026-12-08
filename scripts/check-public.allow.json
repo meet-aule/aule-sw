@@ -1,0 +1,94 @@
+[
+  {
+    "rules": ["id"],
+    "paths": [
+      "apps/admin/test/*",
+      "apps/agent/tests/*",
+      "apps/platform/tests/*",
+      "apps/playground/test/*",
+      "contracts/examples/*",
+      "contracts/device/examples/*"
+    ],
+    "reason": "Tests and contract examples are where an invented id belongs."
+  },
+  {
+    "rules": ["id"],
+    "paths": ["apps/platform/src/team.rs"],
+    "text": "01a1f5f4-ede7",
+    "reason": "The unit test at the foot of the file parses one invented id in several spellings."
+  },
+  {
+    "rules": ["id"],
+    "paths": ["apps/platform/src/mcp.rs"],
+    "text": "0192a7f0-0000",
+    "reason": "A unit test's invented family: zeros but for its first and last digits."
+  },
+  {
+    "rules": ["id"],
+    "paths": ["apps/playground/evals/board/session-layout.mjs"],
+    "text": "00000000-0000",
+    "reason": "The stand-in session of the browser evaluation: zeros but for its last digit."
+  },
+  {
+    "rules": ["id"],
+    "paths": ["infra/edge/*"],
+    "reason": "Cloudflare's ids of the tunnel services the Workers bind to. They are UUIDs version 7 too, and name infrastructure, not a session."
+  },
+  {
+    "rules": ["network"],
+    "paths": [
+      "apps/admin/test/limits.test.ts",
+      "apps/admin/test/server.test.ts",
+      "apps/playground/test/access.test.ts",
+      "infra/server/test_origin_guard.py"
+    ],
+    "text": "10.0.0.",
+    "reason": "Tests of the guards that read a caller's address need a private one to refuse."
+  },
+  {
+    "rules": ["contact"],
+    "paths": ["apps/agent/src/aule_agent/models/LICENSE-yunet"],
+    "text": "Copyright (c)",
+    "reason": "The copyright line of the face detector's licence, kept as its author wrote it."
+  },
+  {
+    "rules": ["contact"],
+    "paths": ["apps/playground/test/steps.test.mjs"],
+    "text": "maskEmail(",
+    "reason": "Invented addresses for the test of how an address is masked on screen."
+  },
+  {
+    "rules": ["contact"],
+    "paths": ["apps/platform/tests/api.rs"],
+    "text": "@x.org",
+    "reason": "Two invented addresses, one with an underscore, for the test of the team's search by address."
+  },
+  {
+    "rules": ["contact"],
+    "paths": ["apps/platform/src/oauth.rs", "apps/playground/test/providers.test.ts"],
+    "text": "@privaterelay.appleid.com",
+    "reason": "Invented addresses on the domain Apple's sign-in gives in place of a person's own."
+  },
+  {
+    "rules": ["contact"],
+    "paths": ["apps/platform/src/push.rs"],
+    "text": "iam.gserviceaccount.com",
+    "reason": "An invented service account in a unit test: it names a program, not a person."
+  },
+  {
+    "rules": ["id", "network"],
+    "paths": ["AGENTS.md"],
+    "text": "Bad: «",
+    "reason": "The rule's own example of what not to write, made of invented data."
+  },
+  {
+    "rules": ["network"],
+    "paths": ["scripts/check-public.py"],
+    "reason": "The check spells out the words it looks for: the ways to say a shared connection and the VPN products."
+  },
+  {
+    "rules": ["id", "transcript", "network", "contact", "family"],
+    "paths": ["scripts/test_check_public.py"],
+    "reason": "This check's own tests: every example in them is invented, and a test fails if one is no longer found."
+  }
+]

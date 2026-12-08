@@ -27,12 +27,15 @@ Examples:
 
 The title check enforces the format, a 120-character limit, and rejects obvious
 placeholders. The author and reviewer must still verify that the title describes
-the actual diff. Editing a title reruns only its metadata check, without rebuilding
-the application or firmware. The workflow reads the event as JSON and does not
-check out or execute PR code.
+the actual diff. Editing a title or a description reruns only that workflow, without
+rebuilding the application or firmware. It reads the event as JSON, never through a
+shell command, and runs one script of the repository on it, `scripts/check-public.py`,
+with a read-only token and no secrets.
 
 PRs are squash-merged. The default commit subject is the PR title, and its body is
 the PR description. Keep that description focused on the final change and evidence.
+Once merged it is public for good, and editing the PR does not change the commit:
+[AGENTS.md](AGENTS.md#what-stays-out-of-this-repository) says what must never be in it.
 
 ## Releases
 
@@ -45,11 +48,14 @@ by hand; `scripts/version.py` writes them all.
 - `Software CI`: Node contracts/playground/console/curriculum tests, Python tests, Rust
   formatting and tests against PostgreSQL 17 with pgvector, the device bridge against
   LiveKit's server, all five Docker builds,
-  and the version's copies and the changelog with the tests of `scripts/version.py`.
+  the version's copies and the changelog with the tests of `scripts/version.py`,
+  and `Public boundary`: no real session in the tree, in what the PR adds or in its
+  commit messages (`scripts/check-public.py`).
 - `Ruff`: Python lint and formatting.
 - `Clippy and RustSec`: Rust lint and the dependency audit.
 - `Workflows, shell scripts and Dockerfiles`: actionlint, ShellCheck and Hadolint.
-- `PR title`: title format and obvious placeholders.
+- `PR title`: title format and obvious placeholders, and no real session in the title
+  or the description (`scripts/check-public.py text`).
 
 The build gate fails if any prerequisite fails, is cancelled, or is skipped.
 Required workflows run on every PR, including documentation and Dependabot changes;

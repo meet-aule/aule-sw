@@ -1064,7 +1064,7 @@ mod tests {
 
     #[test]
     fn the_message_says_the_code_comes_every_time_and_is_not_a_password() {
-        // AUL-10: a family took the code for a password to keep.
+        // AUL-10, feedback from the pilot: the code was taken for a password to keep.
         assert!(texts("es", "123456").1.contains(
             "\n\nTe enviamos un código cada vez que entras. No es una contraseña: no tienes que recordarlo ni crear una.\n\n"
         ));
