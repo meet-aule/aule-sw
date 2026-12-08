@@ -117,7 +117,11 @@ Only shapes and invented cases cross over.
   product did; when it matters who saw it, «feedback from the pilot» is enough.
 - **Never text from aule-content**: its guides, tasks, explanations and methods.
   A fixture needs their format, not their words: invent its texts, and say in
-  the file that it is synthetic.
+  the file that it is synthetic. Work here never reads aule-content to write
+  code, a fixture or a test: what was read comes back in the wording. That the
+  real package still loads is checked from its side (aule-content's CI runs
+  this repository's `check-content` on it) and by `check-content` at deploy
+  (`infra/server/README.md`).
 - **A pull request's title and description are the commit on `main`** once it
   is squashed, and editing them afterwards takes nothing out of the history.
   Write them as you would a file here.
