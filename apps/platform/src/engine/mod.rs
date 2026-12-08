@@ -674,13 +674,15 @@ fn has_long_number(text: &str) -> bool {
     text.split(|c: char| !c.is_ascii_digit()).any(|digits| digits.len() > MAX_DIGITS)
 }
 
-/// Whether the engine's reader finds an answer to `key` in what was said: a
-/// number where one is asked for, one of the options where there are some.
-/// Only then is it graded (`grade`); anything else is talk, or asked again.
+/// Whether what was said holds an answer to `key`: one of the options where
+/// there are some, else a number, found by the engine's reader or by the one
+/// `grade` reads with. Only then is it graded; anything else is talk, or asked
+/// again. A number only `grade` reads («la mitad») was asked for again.
 fn reads_as_answer(key: &Clave, text: &str) -> bool {
     !has_long_number(text)
         && if key.opciones.is_empty() {
             texto::leer_respuesta(text).is_some()
+                || matches!(math_check::hear(text, Notation::UNKNOWN), math_check::Heard::Number { .. })
         } else {
             texto::leer_opcion(text, key.opciones).is_some()
         }

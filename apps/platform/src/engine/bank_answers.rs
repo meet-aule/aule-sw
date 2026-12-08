@@ -376,6 +376,16 @@ fn every_answer_of_the_bank_is_graded_as_a_session_grades_it() {
     assert_eq!(failed, 0, "{report}");
 }
 
+// Regression: #512. «La mitad.» was right for 1/2 by the grader's reading, and never
+// reached it: the engine's reader found no number in it, so the student was asked again.
+#[test]
+fn a_number_only_the_grader_reads_is_still_an_answer() {
+    let half = Clave { respuesta: "1/2", opciones: &[], forma: Forma::Cualquiera };
+    assert_eq!(session_grade(&half, "La mitad.", false), Some(Veredicto::Correcta));
+    let three_quarters = Clave { respuesta: "3/4", opciones: &[], forma: Forma::Cualquiera };
+    assert_eq!(session_grade(&three_quarters, "La mitad.", false), Some(Veredicto::Incorrecta));
+}
+
 /// The pieces the test builds its answers from.
 #[test]
 fn an_answer_is_said_as_the_hearing_writes_it() {
