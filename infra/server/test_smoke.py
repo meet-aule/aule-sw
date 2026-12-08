@@ -42,6 +42,9 @@ if command == "curl":
     healthz.update(settings.get("healthz", {}), commit="d214578bfd4a")
     print(json.dumps(healthz, separators=(",", ":")))
     sys.exit(0)
+if command == "docker" and settings.get("docker") == "silent":
+    # Docker does not answer: no daemon, no such container, or no right to ask.
+    sys.exit(1)
 if command == "docker" and args[0] == "inspect":
     form, name = args[2], args[3]
     if "Health" in form:
@@ -136,6 +139,27 @@ class SmokeTests(unittest.TestCase):
         self.assertIn("FAIL  device bridge: unhealthy", lines)
         self.assertIn("FAIL  worker: not running", lines)
         self.assertIn("ok    database", lines)
+
+    # Regression: #495. Where Docker did not answer, the worker passed for being on the
+    # platform's image: neither image could be read, and two empty answers are equal.
+    def test_docker_that_does_not_answer_fails_every_check_that_needs_it(self) -> None:
+        code, lines, _ = self.smoke({"docker": "silent"}, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            [line for line in lines if line.startswith("FAIL  ")],
+            [
+                "FAIL  worker: not running",
+                "FAIL  worker on the platform's image: their images could not be read",
+                "FAIL  device bridge: no answer from its health check",
+                "FAIL  database: no answer from its health check",
+                "FAIL  a child's name, read by the platform: nothing was read in the platform's container",
+            ],
+        )
+
+    def test_a_service_that_cannot_be_reached_says_so(self) -> None:
+        code, lines, _ = self.smoke({"status": {AGENT: ["000"]}}, "Nombremalo")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  tutor (voice agent): no answer", lines)
 
     def test_a_name_read_the_wrong_way_fails_and_says_how_it_was_read(self) -> None:
         wrong = {"names": {"lines": [FINE[0], FINE[1], "the name to refuse: kept"], "code": 1}}
