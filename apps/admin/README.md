@@ -263,7 +263,7 @@ own, and `npm test` before the tests.
   words and arithmetic, a passkey's JSON and the platform's answers are
   modules of `web/src/`.
 - The design tokens, colours, type, spacing and radii, are custom properties in
-  `web/src/tokens.css`; `web/src/base.css` has the two typefaces and the
+  `web/src/Theme.module.css`, along with the two typefaces and the
   document's plain rules. A screen's styles are a CSS module.
 - One script, `main.js`, and one stylesheet, `style.css`, under fixed names and
   with nothing inlined as a `data:` address: the server fingerprints them. The

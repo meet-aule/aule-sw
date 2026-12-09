@@ -1,5 +1,5 @@
 /* «Regalar plan»: a modal on the console's paper, its fields on the page's
-   (Page.module.css), and its page does not scroll under it (base.css). */
+   (Page.module.css), and its page does not scroll under it (Theme.module.css). */
 
 .dialog {
   width: min(32rem, calc(100vw - 32px));

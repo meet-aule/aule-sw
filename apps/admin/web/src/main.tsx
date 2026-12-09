@@ -6,8 +6,7 @@ import { type ComponentType, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 // The design tokens, then what every page has before its screen.
-import "./tokens.css";
-import "./base.css";
+import theme from "./Theme.module.css";
 import { Families } from "./screens/Families/Families.tsx";
 import { Family } from "./screens/Family/Family.tsx";
 import { Live } from "./screens/Live/Live.tsx";
@@ -34,6 +33,7 @@ const SCREENS: ReadonlyMap<string, ComponentType> = new Map([
 const Screen = SCREENS.get(location.pathname.replace(/\/{2,}/g, "/"));
 const root = document.getElementById("root");
 if (Screen && root) {
+  document.body.classList.add(theme.console);
   createRoot(root).render(
     <StrictMode>
       <Screen />
