@@ -4,6 +4,9 @@
 // empezó.», or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
 // a drawing or the camera takes while it shows (D30, D31).
 
+import { farewell } from "./screens/Farewell/state.ts";
+import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
+import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.js";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.js";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.js";
@@ -674,6 +677,8 @@ for (const screen of new Set(Object.values(FACE_SCREENS).flat())) {
 // face is built or told a new state. So the page asks once, here, before the
 // engine's script runs (index.html loads it after this one): a browser with no
 // WebGL2 has its faces left out, the engine finds none, and the dot stays.
+// Hydrate while the server-rendered faces exist. The no-WebGL fallback removes them below.
+const drawPets = mountMascotChoices($("pets"), selectPet);
 if (canDrawFaces()) {
   customElements.whenDefined("wobnimo-mascot").then(() => {
     for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
@@ -742,10 +747,8 @@ function wear(mascot) {
 
 /** A05's mascots, named in the student's language, with the one they would have chosen already. */
 function showPets() {
-  writeWords($("pets-title"), "pets_title");
-  for (const id of MASCOTS) writeWords($(`pet-name-${id}`), `pet_${id}`);
   const mascot = offeredMascot(lobbyStudent(), petsChosen);
-  for (const input of $("pets").querySelectorAll('input[name="pet"]')) input.checked = input.value === mascot;
+  drawPets(sessionLanguage(), mascot);
   wear(mascot);
 }
 
@@ -753,13 +756,14 @@ $("pets").addEventListener("poke", () => {
   petPokedAt = performance.now();
 });
 
-$("pets").addEventListener("change", (event) => {
-  const mascot = mascotOr(event.target.value);
+function selectPet(id) {
+  const mascot = mascotOr(id);
+  drawPets(sessionLanguage(), mascot);
   wear(mascot);
   // Chosen with the keys, or by its name: the face hops as a tap on it makes it.
   if (performance.now() - petPokedAt > 300) $(`pet-${mascot}`)?.mascot?.poke();
   petsChosen.set(lobbyStudent()?.id ?? "", mascot);
-});
+}
 
 /**
  * As a session starts from A05: has the platform keep the mascot it starts
@@ -1015,9 +1019,13 @@ $("transcript").addEventListener("scroll", () => {
 // follows, its newest words stay in sight.
 new ResizeObserver(() => followTranscript()).observe($("transcript"));
 
-$("chat-latest").addEventListener("click", () => {
+mountConversation($("type").closest(".talking"), () => {
   $("transcript").focus({ preventScroll: true });
   followTranscript(true);
+}, text => {
+  if (!room) return false;
+  void sendTyped(text, "you_typed");
+  return true;
 });
 
 function followTranscript(always = false) {
@@ -2977,14 +2985,7 @@ need("ended", () => ended !== null);
  */
 function tellEnded(title, line, { resumable = false, restart = false, language = sessionLanguage() } = {}) {
   ended = { resumable, restart };
-  const onward = resumable || restart;
-  write($("ended-title"), title, language);
-  write($("ended-text"), line, language);
-  write($("ended-resume"), recoveryText(resumable ? "resume" : "restart", language), language);
-  $("ended-resume").hidden = !onward;
-  $("ended-back").hidden = !onward;
-  $("ended-spacer").hidden = onward;
-  $("ended-home").hidden = onward;
+  farewell.set({ title, line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
 }
 
 // Reasons whose words say another session can start at once: the end screen
@@ -2996,18 +2997,16 @@ function endedOptions(reason, language) {
   return { language, restart: RESTARTS.has(reason) };
 }
 
-// The student is still chosen, so A05 asks again whether the session is open:
-// it offers to carry on with one cut but open, and to start one that ended.
-$("ended-resume").addEventListener("click", () => go("a05"));
-
 // Back at the family's students, or signed out, the end screen has nothing to
 // say; signed out, nothing a session held stays either (plan §4.6).
 onShow("home", () => {
   ended = null;
+  farewell.set(farewell.initial);
 });
 onAccount((account) => {
   if (account.signed_in === true) return;
   ended = null;
+  farewell.set(farewell.initial);
   recoverable = null;
   forgetWords();
 });
@@ -3345,14 +3344,6 @@ $("cam").addEventListener("click", async () => {
     cameraTrouble(error?.name);
   }
   if (turning === room) showCamera();
-});
-
-$("type").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const text = $("typed").value.trim();
-  if (!text || !room) return;
-  $("typed").value = "";
-  await sendTyped(text, "you_typed");
 });
 
 // SE13 ¿Terminamos por hoy?: «Terminar» asks first, «Seguir» goes back to the session.

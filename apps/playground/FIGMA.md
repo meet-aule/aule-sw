@@ -44,29 +44,29 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 | — (after P15 Escríbenos; no Vigente counterpart) | — | `p15` | paper | web-only (D10) | `screens/WriteUs/WriteUs.tsx` |
 | — (after P05 Conozcamos a tu hijo; no Vigente counterpart) | — | `p05` | paper | web-only (D34: from the home, after the first session) | `screens/InterviewIntro/InterviewIntro.tsx` |
 | — (interview question 1: the grade) | — | `p06-grade` | paper | web-only (D34: from the home, first) | `screens/InterviewGrade/InterviewGrade.tsx` |
-| — (after P06 Entrevista · expectativas; no Vigente counterpart) | — | `p06` | paper | web-only (D34) | `onboarding.js` |
-| O02 Queremos conocer un poco más a tu hijo (P07 Entrevista · gustos until 30 Nov; + · Límite) | 974:1259 / 974:1531; 974:1333 / 974:1610 | `p07` | paper | adapt (D6, D34: from the home, after the first session; P07's six options and 40 characters an interest, where O02 has four and 20) | `onboarding.js` |
+| — (after P06 Entrevista · expectativas; no Vigente counterpart) | — | `p06` | paper | web-only (D34) | `screens/InterviewExpectation/InterviewExpectation.tsx` |
+| O02 Queremos conocer un poco más a tu hijo (P07 Entrevista · gustos until 30 Nov; + · Límite) | 974:1259 / 974:1531; 974:1333 / 974:1610 | `p07` | paper | adapt (D6, D34: from the home, after the first session; P07's six options and 40 characters an interest, where O02 has four and 20) | `screens/InterviewInterests/InterviewInterests.tsx` |
 | — (after P10 Nombre de usuario; the child's username is now the device's S18) | — | `p10-name` takes its place, with an optional grade and «Empezar su primera sesión» | paper | web-only | `screens/ChildName/ChildName.tsx`, `screens/ChildName/save.ts` |
 | O01 Agenda nuestras sesiones de tutoría; O03 Al finalizar cada sesión queremos enviarte un resumen; O04 Tu número de WhatsApp (+ · Marcada, · Países, · Otro país, · Otro país · Marcada); O05 Escribe el código (+ · Reenviar); O06 Todo listo (+ · Sin agenda, · Panel, · Panel · Sin agenda) | 974:1160 / 974:1426; 974:1281 / 974:1554; 974:1182 / 974:1449 (974:1240 / 974:1511, 974:1355 / 974:1633, 974:1389 / 974:1668, 974:1407 / 974:1687); 974:1199 / 974:1467 (974:1292 / 974:1566); 974:1220 / 974:1489 (974:1315 / 974:1590, 974:1232 / 974:1502, 974:1323 / 974:1599) | — | — | out (§8) | — |
-| — (the family's students, with each one's latest sessions, D35; O06 · Panel's «Ir a mi panel» leads to a panel the Figma does not draw) | — | `home` | paper | restyle | `home.js`, `summaries.js`, `signin-page.ts` (signing out, erasing) |
-| — (a student's settings; no Figma screen) | — | `editor` | paper | restyle | `students.js`, `home.js` |
-| — (the family's session summaries, D43) | — | `summaries` | paper | web-only | `reviews.js` |
+| — (the family's students, with each one's latest sessions, D35; O06 · Panel's «Ir a mi panel» leads to a panel the Figma does not draw) | — | `home` | paper | restyle | `screens/FamilyHome/FamilyHome.tsx` |
+| — (a student's settings; no Figma screen) | — | `editor` | paper | restyle | `screens/StudentEditor/StudentEditor.tsx` |
+| — (the family's session summaries, D43) | — | `summaries` | paper | web-only | `screens/FamilySummaries/FamilySummaries.tsx` |
 
 ### 3.2 The student («Vigente · Sesión · v3» 974:816; the device's setup and tutorial on Setup and Onboarding)
 
 | Figma | Aparato | `data-screen` | Surface | Status | Logic in |
 |---|---|---|---|---|---|
-| — (after A02 ¿Eres tú?; no Vigente counterpart) | — | `a02` | ink | web-only (D25) | `home.js`, `first-steps.js` |
-| SE00 ¿Qué hacemos hoy? (A04 until 30 Nov), with its fifth option «No lo sé, ayúdame a elegir» | 974:818; 1183:1825 | `a04` | ink | build (D11, D33: «Hola, {nombre}.» over the title, in the student's language) | `home.js`, `first-steps.js` |
-| — (after SE00: subject, topic, day) | — | `a04-details` | ink | web-only | `home.js`, `first-steps.js` |
-| A05 Antes de empezar · Móvil, · Micrófono bloqueado (Pendiente · Sesión del alumno · v1; the device's A05 and A05 · Silenciado were deleted on 1 Dec); + a web-only state, «¿Seguimos donde nos quedamos?», D22; + the check, a web-only state with the bar, D26. The device's microphone is a physical button since 26 Nov (Botón/Micrófono is «retirado 26 nov, decisión 124»), practised on O17 | 260:654, 260:716; O17 974:1082 | `a05` | ink | restyle | `app.js`, `first-steps.js`, `session-messages.js` |
-| SE01 Empezamos (A15 La sesión empieza until 30 Nov; + the talk button's coach and bar, D27; + a web-only state when Aule does not arrive, D29; + the stage, D30, with «Mostrar mi tarea» in two steps, D31) | 974:834 | `session` | ink | adapt (D30–D32) | `app.js`, `first-steps.js` |
+| — (after A02 ¿Eres tú?; no Vigente counterpart) | — | `a02` | ink | web-only (D25) | `screens/Handoff/Handoff.tsx` |
+| SE00 ¿Qué hacemos hoy? (A04 until 30 Nov), with its fifth option «No lo sé, ayúdame a elegir» | 974:818; 1183:1825 | `a04` | ink | build (D11, D33: «Hola, {nombre}.» over the title, in the student's language) | `screens/ActivityChoices/ActivityChoices.tsx` |
+| — (after SE00: subject, topic, day) | — | `a04-details` | ink | web-only | `screens/ActivityDetails/ActivityDetails.tsx` |
+| A05 Antes de empezar · Móvil, · Micrófono bloqueado (Pendiente · Sesión del alumno · v1; the device's A05 and A05 · Silenciado were deleted on 1 Dec); + a web-only state, «¿Seguimos donde nos quedamos?», D22; + the check, a web-only state with the bar, D26. The device's microphone is a physical button since 26 Nov (Botón/Micrófono is «retirado 26 nov, decisión 124»), practised on O17 | 260:654, 260:716; O17 974:1082 | `a05` | ink | restyle | `screens/DeviceLobby/DeviceLobby.tsx` |
+| SE01 Empezamos (A15 La sesión empieza until 30 Nov; + the talk button's coach and bar, D27; + a web-only state when Aule does not arrive, D29; + the stage, D30, with «Mostrar mi tarea» in two steps, D31) | 974:834 | `session` | ink | adapt (D30–D32) | `screens/LiveSession/LiveSession.tsx` |
 | SE02 Aule explica, SE03 Tu turno, SE04 Te escucho, SE05 Pensando (+ · Dibujando): the stage's line under Aule's face («Hablando», «Tu turno», «Te escucho», «Pensando…») and a drawing on it | 974:838, 974:842, 974:846, 974:850 (974:854) | `session` | ink | adapt (D30: the face's line, not «Quién habla»'s bar) | `app.js` |
 | SE03 Tu turno · Mostrar mi tarea y Subir una foto (Botón/Compacto · Con ícono 1183:161, Ícono/videocam and Ícono/image 1183:160) | 1183:1831 | `session`, «Mostrar mi tarea» and «Subir una foto» | ink | build | `app.js` |
 | SE07 Muéstrame tu cuaderno (foto) · Apuntar (+ · Revisar, · Enviando, · Hablando, · Revisar · Hablando) | 974:858 (974:867, 974:874, 974:964, 974:975) | `session`, «Mostrar mi tarea» | ink | adapt (D31: «Listo» sends at once, with no · Revisar step) | `app.js` |
 | SE10 Pausa · Activa, · Calmada | 974:879, 974:886 | `session`, a break's four activities (D44) | ink | adapt (the engine's break, offered as answers to tap) | `app.js`, `choices.js` |
 | SE11 ¿Sigues ahí? | 974:893 | — | — | out: an idle session ends (`idle`, D23) | — |
-| SE12 Terminamos por hoy | 974:898 | `session-end` | ink | adapt (D23: how it ended, in the session's words) | `app.js`, `session-messages.js` |
+| SE12 Terminamos por hoy | 974:898 | `session-end` | ink | adapt (D23: how it ended, in the session's words) | `screens/Farewell/Farewell.tsx` |
 | SE13 ¿Terminamos por hoy? (+ · Sin internet, · Batería baja) | 974:903 (974:982, 974:987) | `session`, the dialog of «Terminar» (PR #407) | ink | adapt (a dialog over the session, «Seguir» and «Terminar»; §3.4) | `app.js` |
 | SE20 Sin internet · Aviso en la sesión; SE20 Sin internet / Reconectando · Sin internet, · Reconectando | 1183:1847; 974:908, 974:913 | `session`, the offline line and «Reconectando…» on the stage | ink | build (· Aviso en la sesión, the page's line word for word); adapt (the others) | `app.js` |
 | SE21 Aule se enredó (+ · Segundo fallo) | 974:918 (974:923) | `session`, Aule not arriving (D29) is the nearest | ink | adapt (the session's own line; a second failure ends it as `agent_lost`, D23) | `app.js`, `session-messages.js` |

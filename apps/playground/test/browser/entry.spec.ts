@@ -70,7 +70,7 @@ test("the entry draws in Spanish with no page error and no console error", async
 test("every module loads, and LiveKit's client is there", async ({ page }) => {
   const seen = await openEntry(page);
   await page.waitForLoadState("networkidle");
-  const expected = [...pageModules(), "livekit-client.js"].sort();
+  const expected = [...pageModules(), "session-client.js"].sort();
   const answers = Object.fromEntries(expected.map((name) => [name, seen.scripts.get(name)]));
   expect(answers).toEqual(Object.fromEntries(expected.map((name) => [name, 200])));
   expect(await page.evaluate(() => typeof (window as unknown as { LivekitClient?: { Room?: unknown } }).LivekitClient?.Room)).toBe("function");

@@ -74,6 +74,18 @@ const page: UserConfig["build"] = {
   },
 };
 
+// The same LiveKit client as the full UMD served by the server, with unused exports
+// removed. Keep it standalone so the page can fetch it alongside the family code.
+const sessionClient: UserConfig = {
+  publicDir: false,
+  build: {
+    outDir: at("public"), emptyOutDir: false, target: BROWSERS,
+    lib: { entry: at("web/src/session-client.ts"), name: "LivekitClient", formats: ["iife"], fileName: () => "session-client.js" },
+    license: { fileName: "session-client-licenses.txt" },
+    rolldownOptions: { output: { banner: "/*! LiveKit JS client and dependencies. See session-client-licenses.txt. */" } },
+  },
+};
+
 // The screens Preact draws, for Node: beside public/, never in it.
 const prerender: UserConfig["build"] = {
   outDir: at(".prerender"),
@@ -87,6 +99,8 @@ const prerender: UserConfig["build"] = {
 // they load: there is no page in Node, so none is shown and nothing is heard.
 const STAND_INS: Record<string, string> = {
   [at("web/src/screens/ChildName/save.ts")]: at("web/src/ssr/child-name.ts"),
+  [at("web/src/students.js")]: at("web/src/ssr/students.ts"),
+  [at("web/src/home.js")]: at("web/src/ssr/home.ts"),
   [at("web/src/screens.js")]: at("web/src/ssr/screens.ts"),
   [at("web/src/language.js")]: at("web/src/ssr/language.ts"),
   [at("web/src/signin-page.ts")]: at("web/src/ssr/signin-page.ts"),
@@ -111,6 +125,7 @@ const pages: Plugin = {
     logLevel = config.logLevel;
   },
   async closeBundle() {
+    await build({ ...sessionClient, configFile: false, logLevel });
     await build({ configFile: at("vite.config.ts"), logLevel, build: { ssr: true } });
     const drawn = (await import(new URL(".prerender/prerender.js", import.meta.url).href)) as { screens(): Record<string, string> };
     await writePages(new URL("web/", import.meta.url), new URL("public/", import.meta.url), ["index.html", "docs.html", "resources.html"], drawn.screens());

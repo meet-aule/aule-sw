@@ -7,6 +7,8 @@ import { posix, sep } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { Window } from "happy-dom";
+
 import es from "../web/src/words/es.js";
 import en from "../web/src/words/en.js";
 import { createSignIn } from "../web/src/signin.ts";
@@ -111,7 +113,7 @@ test("no inline script and no style attribute in the page, so the policy stays s
   // The page's own script (web/src/main.tsx), then LiveKit's client, which the session's script reads when
   // main.tsx loads it. The language comes first there, and the face's engine after the session's script
   // (face.test.mjs).
-  assert.deepEqual(loaded, ["main.js", "livekit-client.js"]);
+  assert.deepEqual(loaded, ["main.js", "session-client.js"]);
 });
 
 test("the page's own modules import each other without a cycle, and only i18n.js reads the words", () => {
@@ -287,8 +289,8 @@ test("a session's words go with it when it ends and on signing out", () => {
   const app = scripts["app.js"];
   assert.match(bodyOf(app, "teardown"), /\bforgetWords\(\)/);
   // Signing out forgets what A04 · Detalles held too (its subject is the child's default one).
-  const signedOut = blocks(scripts["home.js"], "onAccount((account) =>").join("\n");
-  for (const field of ['$("subject").replaceChildren()', '$("topic").value = ""', '$("due").value = ""']) assert.ok(signedOut.includes(field), field);
+  const [reset] = blocks(scripts["screens/ActivityDetails/ActivityDetails.tsx"], "useFamilyReset(() =>");
+  for (const field of ['select("")', 'type("")', 'setDue("")', "setChosen(null)"]) assert.ok(reset.includes(field), field);
   // An answer or a message still on its way when the session ends is not written back after it.
   const [answer] = blocks(app, '$("answer").addEventListener("submit"');
   const answerGuard = answer.search(/if \(id !== sessionId\) return/);
@@ -942,7 +944,7 @@ test("a02 hands the browser to the child: first-steps.js's words in the child's 
   // What a first run is runs in page-behaviour.test.mjs (firstRun).
   // Source check kept: the child's name does not stay on the page once the family signs out. Signing out is
   // handled by a listener of home.js that no Node test can load, so its emptying of the name is read.
-  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a02-title"\)\.textContent = ""/);
+  assert.ok(scripts["screens/Handoff/Handoff.tsx"].includes("useFamilyReset(() => setStudent(null))"));
 });
 
 test("a child's screen says one short sentence an element, and what only an adult can fix has a line of its own (D33)", () => {
@@ -972,7 +974,7 @@ test("signed out, A04's greeting, which names the child, goes", () => {
   // Source check kept: the child's name does not stay on the page once the family signs out (home.js's
   // sign-out listener cannot be loaded in Node). Which words A04 and A05 write in the student's language
   // is the code's own business: page-behaviour.test.mjs runs write() and showMessage() marking the language.
-  assert.match(blocks(scripts["home.js"], "onAccount((account) =>").join("\n"), /\$\("a04-hello"\)\.textContent = ""/);
+  assert.ok(scripts["screens/ActivityChoices/ActivityChoices.tsx"].includes("useFamilyReset(() => setChosen(null))"));
 });
 
 test("the home says what each child did in their latest sessions, facts only, and links a separate reading screen (D35, D43)", () => {
@@ -980,7 +982,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   // markup, never with a review's words or what was said, and forgotten on signing out. home.js cannot be
   // loaded in Node, and a stray innerHTML or field could be anywhere in it; summaries.test.mjs runs the lines.
   const home = scripts["home.js"];
-  const draw = bodyOf(home, "drawSessions") + bodyOf(home, "sayLines");
+  const draw = bodyOf(home, "drawSessions") + scripts["screens/FamilyHome/StudentRow.tsx"];
   assert.doesNotMatch(draw, /innerHTML/);
   assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
   // A whole 44 px target.
@@ -990,7 +992,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.ok(html.includes('data-screen="summaries"'));
   // The home itself never shows a review's words, a topic or what was said.
   for (const text of [home, scripts["summaries.js"]]) assert.doesNotMatch(text, /guardian_summary|next_step|\.summary\b|\.topic\b|transcript/);
-  assert.match(html, /web-only and built from it, ul\.student-sessions/);
+  assert.match(scripts["screens/FamilyHome/FamilyHome.tsx"], /web-only and built from it, ul\.student-sessions/);
 });
 
 test("A16's second line shows on a first run, now that the home says what each session was", () => {
@@ -1034,7 +1036,7 @@ test("the interview is offered on the home after the first session, and its save
   assert.match(css.match(/\n\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
   // Source check kept: saving the interview never changes what the parent consented to keep (Ley 29733).
   // It is read first and saved with the consents as read; saveInterview needs the whole onboarding to run.
-  const save = bodyOf(scripts["onboarding.js"], "saveInterview");
+  const save = bodyOf(scripts["screens/InterviewInterests/save.ts"], "saveInterview");
   assert.ok(save.indexOf('call("api/student/read"') < save.indexOf('call("api/student/save"'));
   for (const kept of ["remembers: student.remembers", "keeps_transcripts: student.keepsTranscripts"]) assert.ok(save.includes(kept), kept);
   assert.deepEqual([es.common.save_failed, es.interview.thanks], ["No se pudo guardar. Inténtalo otra vez.", "Gracias. Aule ya sabe más de {name}."]);
@@ -1044,16 +1046,17 @@ test("the interview is offered on the home after the first session, and its save
 });
 
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {
-  const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('data-screen="session"'));
+  const a05 = scripts["screens/DeviceLobby/DeviceLobby.tsx"];
   assert.match(a05, /Pendiente · Sesión del alumno 260:654 \(the bar and its line\), 260:716 \(blocked\)/);
   assert.match(a05, /web-only state of A05 \(260:654\): the check/);
   assert.match(a05, /web-only state of A05: the sound test, a device link \(410:1375\)/);
-  const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
+  const session = scripts["screens/LiveSession/LiveSession.tsx"];
   assert.match(session, /A16 Hola, soy Aule \(no longer in the file, only in its version history; no Vigente counterpart\), first run/);
   assert.match(session, /web-only state of the session: Aule did not arrive/);
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the stage/);
-  for (const component of ["Botón/Compacto 191:1396", "Cuadro/Opción 190:806"]) assert.ok(html.includes(component), component);
+  assert.match(session, /Botón\/Compacto 191:1396/);
+  assert.match(html, /Cuadro\/Opción 190:806/);
 });
 
 /** The session's section, from its opening tag to the end screen's. */
@@ -1063,21 +1066,23 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   const session = sessionHtml();
   // The stage holds the face, the board and the camera, in that order; the section no longer is #stage.
   assert.doesNotMatch(session.match(/<section[^>]*>/)[0], /id="stage"/);
-  const stage = session.match(/\n( *)<div class="stage" id="stage" data-shows="face">[\s\S]*?\n\1<\/div>/)?.[0] ?? "";
-  const at = (id) => stage.indexOf(`id="${id}"`);
-  assert.ok(at("tutor") > 0 && at("tutor") < at("board") && at("board") < at("camera-view"), "face, board, camera");
-  assert.ok(at("camera") > at("camera-view"), "the video is in the camera's view");
-  const emptyBoard = stage.match(/<figure id="board" class="board" hidden aria-live="polite">([\s\S]*?)<\/figure>/)?.[1];
+  const { document } = new Window();
+  document.body.innerHTML = session;
+  const stage = document.querySelector("#stage.stage[data-shows=face]");
+  assert.ok(stage);
+  assert.deepEqual(Array.from(stage.children, child => child.id), ["tutor", "board", "camera-view"]);
+  assert.ok(stage.querySelector("#camera-view[hidden] video#camera"));
+  const emptyBoard = stage.querySelector("figure#board.board[hidden][aria-live=polite]");
   assert.ok(emptyBoard, "the session board starts hidden");
-  assert.match(emptyBoard, /<div id="board-drawing"><\/div>/, "there is no initial drawing");
-  assert.match(emptyBoard, /id="board-adjust"[^>]*hidden/, "no exercise controls appear until a tutor requests them");
-  assert.match(emptyBoard, /<p id="board-narration" hidden><\/p>/);
+  assert.ok(emptyBoard.querySelector("#board-drawing:empty"), "there is no initial drawing");
+  assert.ok(emptyBoard.querySelector("#board-adjust[hidden]"), "no exercise controls appear until a tutor requests them");
+  assert.ok(emptyBoard.querySelector("p#board-narration[hidden]:empty"));
   // Source check kept: what the session drew of the child's work goes with it (teardown holds the whole
   // room and is read for this one call, as for forgetWords above).
   assert.match(bodyOf(scripts["app.js"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\)/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
-  assert.match(stage, /<div class="camera-view" id="camera-view" hidden>/);
-  assert.match(stage, /<p id="tutor-state" class="tile-state" role="status">/);
+  assert.ok(stage.querySelector("div.camera-view#camera-view[hidden]"));
+  assert.ok(stage.querySelector("p#tutor-state.tile-state[role=status]"));
   // The camera tile, its sentence, the empty board's sentence and the ink sentence are gone.
   for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre"]) {
     assert.ok(!html.includes(gone), `index.html: ${gone}`);
@@ -1097,7 +1102,7 @@ test("«Terminar» comes last in the page, after the talk button and the typed m
     assert.ok(session.indexOf(`id="${id}"`) !== -1 && session.indexOf(`id="${id}"`) < end, `#${id} comes before «Terminar»`);
   }
   assert.ok(session.indexOf('class="session-bar-end"') > session.indexOf('class="talking"'));
-  assert.match(session, /Last in the page's order, first in the bar: a Tab never reaches «Terminar» before the talk button/);
+  assert.match(scripts["screens/LiveSession/LiveSession.tsx"], /Last in the page's order, first in the bar: a Tab never reaches «Terminar» before the talk button/);
   // Every rule for exactly this selector, wherever it is in the sheet.
   const row = (selector) =>
     rules(css)

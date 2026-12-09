@@ -670,6 +670,7 @@ test("words of session-messages.js and first-steps.js are marked with the langua
     },
   };
   const state = {
+    farewell: { set: next => { state.end = next; } },
     $, message, ended: null, sessionLanguage: () => "es", languageOf, words,
     recoveryText: (key, language = "es") => recoveryMessage(key, language),
     document: { createElement: (tag) => ({ tag, textContent: "", lang: "" }) },
@@ -684,8 +685,8 @@ test("words of session-messages.js and first-steps.js are marked with the langua
   assert.equal($("ended-title").lang, languageOf("es"), "the session's language when none is said");
   // The end screen's title, line and button in one language: the platform's for the session.
   tellEnded("Session over", "You ended it.", { language: "en", resumable: true });
-  for (const id of ["ended-title", "ended-text", "ended-resume"]) assert.equal($(id).lang, languageOf("en"), id);
-  assert.equal($("ended-resume").textContent, recoveryMessage("resume", "en"));
+  assert.equal(state.end.language, "en");
+  assert.equal(state.end.action, recoveryMessage("resume", "en"));
   // On the shared message line, in a span of their own; the adult's line under a camera's problem goes with it.
   $("session-help").textContent = "Pide ayuda a un adulto.";
   showMessage("Aule is full right now.", "error", "en");
@@ -751,7 +752,7 @@ test("a session's words go with it: the conversation, the card and every field o
 test("signing out forgets the session's words, and staying signed in does not", () => {
   let listener;
   let forgot = 0;
-  const state = { onAccount: (handler) => (listener = handler), forgetWords: () => (forgot += 1), ended: {}, recoverable: {} };
+  const state = { farewell: { set() {}, initial: {} }, onAccount: (handler) => (listener = handler), forgetWords: () => (forgot += 1), ended: {}, recoverable: {} };
   runInNewContext(statement(app, "onAccount((account) =>"), state);
   listener({ signed_in: true });
   assert.equal(forgot, 0);

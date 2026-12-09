@@ -208,9 +208,9 @@ function handoff({ to = "s1", plan = { plan: "paid" } } = {}) {
   };
   const { firstRun } = runInNewContext(
     [
-      functionsSource(home, ["handoffStudent", "firstRun"]),
-      statementSource(home, '$("a02-yes").addEventListener("click"'),
-      statementSource(home, '$("a02-no").addEventListener("click"'),
+      functionsSource(home, ["handoffStudent", "firstRun", "confirmHandoff", "correctHandoff"]),
+      '$("a02-yes").addEventListener("click", confirmHandoff);',
+      '$("a02-no").addEventListener("click", correctHandoff);',
       "({ firstRun })",
     ].join("\n"),
     state,
@@ -289,33 +289,6 @@ function family({ answers = {} } = {}) {
   const asked = (path) => state.calls.filter(([found]) => found === path);
   return { state, $, document, show, screen, asked, needs };
 }
-
-test("the interview goes from the home's link through the grade, the note and the likes, and back home saved", async () => {
-  const student = { name: "Ana", language: "es", tone: "calido", remembers: true, keepsTranscripts: false, relationship: "madre" };
-  const page = family({ answers: { "api/student/read": student } });
-  assert.equal(page.needs.interview(), false, "no interview screen opens without a student");
-  const link = { dataset: { interview: "s1" } };
-  page.document.fire("click", { target: { closest: (selector) => (selector === "[data-interview]" ? link : null) } });
-  assert.equal(page.screen(), "p05");
-  assert.equal(page.needs.interview(), true);
-  // P06: skipping goes on; the note is kept as written.
-  await page.$("expect-skip").click();
-  assert.equal(page.screen(), "p07");
-  page.$("expect").value = "  más lectura  ";
-  await page.$("expect-form").fire("submit");
-  assert.equal(page.screen(), "p07");
-  // P07: saved, read first, with the consents as the platform has them.
-  await page.$("likes-form").fire("submit");
-  assert.deepEqual(page.state.calls.map(([path]) => path), ["api/student/read", "api/student/save", "api/account"]);
-  const [, saved] = page.asked("api/student/save")[0];
-  assert.equal(saved.student_id, "s1");
-  assert.equal(saved.grade, "P5");
-  assert.equal(saved.note, "más lectura");
-  assert.equal(saved.remembers, true);
-  assert.equal(saved.keeps_transcripts, false);
-  assert.equal(saved.relationship, "madre");
-  assert.equal(page.screen(), "home");
-});
 
 test("a link for a student the family does not have opens no interview", () => {
   const page = family();

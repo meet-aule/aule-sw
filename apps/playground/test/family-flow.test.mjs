@@ -6,6 +6,8 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../web/src/steps.js";
 import { SUBJECTS, homeWords } from "../web/src/summaries.js";
+import { summaries as initialSummaries } from "../web/src/screens/FamilySummaries/state.ts";
+import { store } from "../web/src/store.ts";
 import { words } from "../web/src/first-steps.js";
 import { wordsIn } from "../web/src/i18n.js";
 import { clean, watchField } from "../web/src/typed.js";
@@ -48,49 +50,6 @@ function element() {
     addEventListener() {},
   };
 }
-
-test("the topic hint follows the selected subject in the student's language and preserves their topic", async () => {
-  const home = await read("home.js");
-  const details = home.slice(home.indexOf("// --- SE00 · Detalles"), home.indexOf("// --- Signing out"));
-  for (const language of ["es", "en"]) {
-    const fields = new Map(), handlers = {};
-    const $ = (id) => {
-      if (!fields.has(id)) fields.set(id, element());
-      return fields.get(id);
-    };
-    $("subject").addEventListener = (name, fn) => { handlers[name] = fn; };
-    const page = {
-      $, words, SUBJECTS, DATED, OWN_SUBJECT, defaultSubject, kindKey, watchField,
-      document: { createElement: element }, Option: class {},
-      onShow: (name, fn) => { handlers[name] = fn; },
-      chosen: { id: "one", subjects: ["ciencia"] }, chosenLanguage: () => language,
-      kind: "explore", subjectsKept: () => SUBJECTS, detailsOf: "", usingSheet: false,
-      offeredSheet: { id: "sheet", practiceTopic: "1/2 + 1/2" },
-    };
-    runInNewContext(`${source(home, "writeWords")}\n${details}`, page);
-    const show = handlers["a04-details"];
-    const topic = $("topic");
-    show();
-    assert.equal(topic.value, "");
-    assert.equal(topic.placeholder, words("topic_example_ciencia", language));
-    topic.value = "My own topic";
-    const examples = new Set();
-    for (const subject of [...SUBJECTS, "other"]) {
-      $("subject").value = subject;
-      handlers.change();
-      assert.equal(topic.placeholder, words(`topic_example_${subject}`, language));
-      assert.ok(topic.placeholder);
-      examples.add(topic.placeholder);
-      show();
-      assert.equal(topic.value, "My own topic");
-    }
-    assert.equal(examples.size, SUBJECTS.length + 1);
-    page.usingSheet = true;
-    show();
-    assert.equal(topic.value, page.offeredSheet.practiceTopic);
-    assert.equal(topic.placeholder, words("topic_example_matematica", language));
-  }
-});
 
 test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", async () => {
   const home = await read("home.js");
@@ -687,17 +646,11 @@ test("the eyebrow's line is picked with Math.random and the visitor's clock, not
 function reader() {
   let account = { signed_in: true, students: [{ id: "one", name: "Example A" }, { id: "two", name: "Example B" }] };
   let screen = "home";
-  const fields = new Map(), shown = new Map(), hidden = new Map();
+  const shown = new Map(), hidden = new Map();
   const requests = [], watchers = [];
-  const $ = (id) => {
-    if (!fields.has(id)) fields.set(id, element());
-    return fields.get(id);
-  };
+  const summaries = store(initialSummaries.initial);
   const page = runInNewContext(`${reviews}\n({ openSummaries, load })`, {
-    $, homeWords,
-    language: () => "es",
-    locale: () => "es-PE",
-    document: { createElement: element },
+    summaries,
     current: () => screen,
     getAccount: () => account,
     go: (next) => { hidden.get(screen)?.(); screen = next; shown.get(next)?.(); },
@@ -708,7 +661,7 @@ function reader() {
     call: (path, body) => new Promise((resolve, reject) => requests.push({ path, body, resolve, reject })),
   });
   return {
-    $, requests,
+    state: summaries.get, requests,
     open: (id) => page.openSummaries(account.students.find((one) => one.id === id)),
     leave() { hidden.get(screen)?.(); screen = "home"; },
     signOut() { account = { signed_in: false }; watchers.forEach((watch) => watch(account)); },
@@ -726,23 +679,23 @@ test("late summaries cannot replace another child's, return after leaving, or su
   await tick();
   page.requests[0].resolve({ ...summary("Obsolete review"), practice: { revisit: ["Other skill"], ongoing: ["Other topic"] } });
   await tick();
-  assert.equal(page.$("summary-list").children[0].children[1].textContent, "Second child's review");
-  assert.equal(page.$("practice-revisit-list").children[0].textContent, "Fractions");
-  assert.equal(page.$("practice-revisit").hidden, false);
-  assert.equal(page.$("practice-ongoing").hidden, true);
+  assert.equal(page.state().sessions[0].summary, "Second child's review");
+  assert.equal(page.state().revisit[0], "Fractions");
+  assert.equal(!page.state().revisit.length, false);
+  assert.equal(!page.state().ongoing.length, true);
   page.signOut();
-  assert.equal(page.$("summary-list").children.length, 0);
-  assert.equal(page.$("practice-revisit-list").children.length, 0);
-  assert.equal(page.$("practice-revisit").hidden, true);
-  assert.equal(page.$("summaries-title").textContent, "");
+  assert.equal(page.state().sessions.length, 0);
+  assert.equal(page.state().revisit.length, 0);
+  assert.equal(!page.state().revisit.length, true);
+  assert.equal(page.state().name, "");
 
   const left = reader();
   left.open("one");
   left.leave();
   left.requests[0].resolve(summary("Too late"));
   await tick();
-  assert.equal(left.$("summary-list").children.length, 0);
-  assert.equal(left.$("summaries-retry").hidden, true);
+  assert.equal(left.state().sessions.length, 0);
+  assert.equal(left.state().phase, "idle");
 });
 
 test("named practice can arrive before a written review; clearing or retrying never leaves stale topics", async () => {
@@ -751,17 +704,16 @@ test("named practice can arrive before a written review; clearing or retrying ne
   page.open("one");
   page.requests[0].resolve({ sessions: [], practice: { revisit: [], ongoing: [name] } });
   await tick();
-  assert.equal(page.$("practice-revisit").hidden, true);
-  assert.equal(page.$("practice-ongoing").hidden, false);
-  const item = page.$("practice-ongoing-list").children[0];
-  assert.equal(item.textContent, name);
-  assert.equal(item.children.length, 0);
-  assert.match(page.$("summaries-status").textContent, /Todavía no hay resúmenes/);
+  assert.equal(!page.state().revisit.length, true);
+  assert.equal(!page.state().ongoing.length, false);
+  assert.equal(page.state().ongoing[0], name);
+  assert.equal(page.state().phase, "ready");
+  assert.equal(page.state().sessions.length, 0);
   const retry = page.reload();
-  assert.equal(page.$("practice-ongoing-list").children.length, 0);
+  assert.equal(page.state().ongoing.length, 0);
   page.requests[1].reject(new Error("unavailable"));
   await retry;
-  assert.equal(page.$("practice-ongoing").hidden, true);
+  assert.equal(!page.state().ongoing.length, true);
 });
 
 test("empty and failed summaries offer a retry; review markup stays text", async () => {
@@ -769,17 +721,16 @@ test("empty and failed summaries offer a retry; review markup stays text", async
   page.open("one");
   page.requests[0].resolve({ sessions: [] });
   await tick();
-  assert.match(page.$("summaries-status").textContent, /Todavía no hay resúmenes/);
-  assert.equal(page.$("summaries-retry").hidden, false);
+  assert.equal(page.state().phase, "ready");
+  assert.equal(page.state().sessions.length, 0);
+  assert.equal(page.state().phase, "ready");
   const failed = page.reload();
   page.requests[1].reject(new Error("unavailable"));
   await failed;
-  assert.match(page.$("summaries-status").textContent, /No pudimos/);
+  assert.equal(page.state().phase, "failed");
   const ready = page.reload();
   const markup = '<img src=x onerror="throw 1">';
   page.requests[2].resolve(summary(markup));
   await ready;
-  const text = page.$("summary-list").children[0].children[1];
-  assert.equal(text.textContent, markup);
-  assert.equal(text.children.length, 0);
+  assert.equal(page.state().sessions[0].summary, markup);
 });

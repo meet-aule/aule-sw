@@ -227,10 +227,12 @@ Node 24 runs the server's TypeScript sources directly. The page's own code is in
 TypeScript in `web/src/`, and the files served as they are (fonts, images, the family guides) in
 `web/public/`. `pnpm build` (Vite, `vite.config.ts`) writes the page into `public/`, which the server
 serves and which is not kept in the repository; the tests build it first. After an edit to `web/`,
-build again. The screens already in Preact (`web/src/roots.tsx`) are rendered into the page by the build
-(`web/src/prerender.tsx`, with `web/src/ssr/` in place of the scripts that need a browser), as the page's
-HTML writes markup (`web/pages.ts`), and hydrated in the browser before the page's other scripts run
-(`web/src/hydrate.tsx`); the others are still the page's own scripts in `web/src/`.
+build again. The build renders every screen into the page with Preact (`web/src/prerender.tsx`,
+`web/pages.ts`). In the browser, `web/src/hydrate.tsx` attaches the family and student controls
+when the router first needs them. The profile editor and farewell are ready before navigation
+because their controllers populate them first. The device lobby and live session keep their
+media elements in place. They hydrate the mascot choices and conversation controls separately.
+The session uses the official LiveKit client through the exports in `web/src/session-client.ts`.
 
 ```bash
 pnpm install --frozen-lockfile

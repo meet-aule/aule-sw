@@ -8,15 +8,16 @@
 import { showBilling } from "./billing.js";
 import { bindHomeMenu } from "./home-menu.js";
 import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.js";
-import { DATED, KINDS, OWN_SUBJECT, REVIEW, defaultSubject, kindKey, objectiveFor, planLine, sessionZero } from "./steps.js";
+import { OWN_SUBJECT, objectiveFor, sessionZero } from "./steps.js";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.js";
-import { languageOf, words } from "./first-steps.js";
-import { homeWords, sessionLine } from "./summaries.js";
+import { languageOf } from "./first-steps.js";
+import { familyHome } from "./screens/FamilyHome/state.ts";
 import { openSummaries } from "./reviews.js";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.js";
-import { language, onLanguage, t } from "./i18n.js";
-import { watchField } from "./typed.js";
+import { t } from "./i18n.js";
+
+export { describe, edit, handoffStudent, openSummaries, study };
 
 // The student a session is for, and what for: undefined until a tile is
 // chosen, "" when it is left to Aule, else the kind.
@@ -24,8 +25,6 @@ let chosen = null;
 let kind;
 // What the next session is asked with; null until it is known.
 let request = null;
-// Whose details the details screen holds, so coming back to it keeps them.
-let detailsOf = "";
 const takePractice = linkedPractice(window, teachingContent);
 let offeredSheet = null;
 let usingSheet = false;
@@ -98,54 +97,6 @@ const asked = (objective) => ({
 
 // --- The home: who studies today --------------------------------------------------------
 
-function row(student, open) {
-  const item = document.createElement("li");
-  item.className = "student-row";
-  const start = document.createElement("button");
-  start.type = "button";
-  start.className = "student-go";
-  const name = document.createElement("b");
-  name.textContent = homeWords("start_with", language(), { name: student.name });
-  const about = document.createElement("small");
-  about.textContent = describe(student) || t("home.unconfigured");
-  start.append(name, about);
-  // With no session left, the plan line says why; the settings still open.
-  if (!open) start.setAttribute("aria-disabled", "true");
-  start.addEventListener("click", () => {
-    if (open) study(student.id);
-  });
-  const configure = document.createElement("button");
-  configure.type = "button";
-  configure.className = "small";
-  configure.textContent = t("home.configure");
-  configure.setAttribute("aria-label", t("home.configure_of", { name: student.name }));
-  configure.addEventListener("click", () => edit(student));
-  // Facts on the home (D35); the review's words on their own screen (D43).
-  const sessions = document.createElement("ul");
-  sessions.className = "student-sessions";
-  sessions.setAttribute("aria-label", homeWords("list", language(), { name: student.name }));
-  sessions.hidden = true;
-  const summaries = document.createElement("button");
-  summaries.type = "button";
-  summaries.className = "link student-summaries";
-  summaries.textContent = homeWords("see_summaries", language());
-  summaries.setAttribute("aria-label", homeWords("see_summaries_of", language(), { name: student.name }));
-  summaries.addEventListener("click", () => openSummaries(student));
-  item.dataset.student = student.id;
-  item.append(start, configure, sessions, summaries);
-  // The interview the onboarding no longer asks (D34), while the family has told
-  // Aule nothing of what the child likes or needs; onboarding.js runs it.
-  if (!student.interests?.length && !student.note) {
-    const interview = document.createElement("button");
-    interview.type = "button";
-    interview.className = "link student-interview";
-    interview.dataset.interview = student.id;
-    interview.textContent = t("home.interview", { name: student.name });
-    item.append(interview);
-  }
-  return item;
-}
-
 // Each student's latest sessions as last read, by the student's id: the facts,
 // kept to say them again in a language just picked without asking again.
 const sessionsOf = new Map();
@@ -158,56 +109,26 @@ const sessionsOf = new Map();
  * drawn while the home still shows that row; a read that fails leaves the row
  * as it is.
  */
+let homeVisit = 0;
 function drawSessions() {
-  for (const item of $("student-list").children) {
-    call("api/student/sessions", { student_id: item.dataset.student }).then(
-      (answer) => {
-        if (current() !== "home" || !item.isConnected) return;
-        sessionsOf.set(item.dataset.student, answer.sessions ?? []);
-        sayLines(item);
-      },
-      () => undefined,
-    );
+  const visit = ++homeVisit;
+  for (const student of getAccount().students ?? []) {
+    call("api/student/sessions", { student_id: student.id }).then(answer => {
+      if (visit !== homeVisit || current() !== "home") return;
+      sessionsOf.set(student.id, answer.sessions ?? []);
+      familyHome.set({ sessions: new Map(sessionsOf) });
+    }).catch(() => {});
   }
 }
 
-/** Writes a row's lines from the facts last read for its student, in the page's language. */
-function sayLines(item) {
-  const lines = (sessionsOf.get(item.dataset.student) ?? []).map((facts) => {
-    const { when, what } = sessionLine(facts, { language: language() });
-    const line = document.createElement("li");
-    const day = document.createElement("b");
-    day.textContent = when;
-    const about = document.createElement("span");
-    about.textContent = what;
-    line.append(day, " ", about);
-    return line;
-  });
-  const list = item.querySelector(".student-sessions");
-  list.replaceChildren(...lines);
-  list.hidden = lines.length === 0;
-}
-
 const menu = bindHomeMenu($("home-menu"));
-onHide("home", menu.reset);
+onHide("home", () => { homeVisit++; menu.reset(); });
 
 function drawHome() {
   const account = getAccount();
   if (account.signed_in !== true) return;
-  // A name that already ends in a full stop ("Gonzalo G.") keeps just the one.
-  const name = (account.name ?? "").trim().replace(/\.+$/, "");
-  $("hello").textContent = name ? t("home.hello", { name }) : t("home.hello_plain");
-  const plan = planLine(account.plan, language());
-  $("plan-line").textContent = plan.text;
-  $("plan-line").hidden = !plan.text;
-  $("team-panel").hidden = account.team !== true;
-  $("home-docs").href = `docs?lang=${language()}`;
-  const students = account.students ?? [];
-  $("student-list").replaceChildren(...students.map((student) => row(student, plan.open)));
-  $("student-list").hidden = students.length === 0;
-  $("no-students").hidden = students.length > 0;
-  $("add-student").hidden = students.length === 0;
-  $("add-first").hidden = students.length > 0;
+  familyHome.set({ signedIn: true, name: account.name ?? "", team: account.team === true,
+    plan: account.plan, students: account.students ?? [], sessions: new Map(sessionsOf) });
 }
 
 onShow("home", () => {
@@ -226,13 +147,6 @@ onShow("home", () => {
   readAgain().then((home) => {
     if (home) drawSessions();
   });
-});
-
-// A language just picked on the home (language.js): its rows and lines are said again in it.
-onLanguage(() => {
-  if (current() !== "home") return;
-  drawHome();
-  for (const item of $("student-list").children) sayLines(item);
 });
 
 /**
@@ -283,8 +197,6 @@ async function findResumable() {
   readdress();
 }
 
-for (const id of ["add-student", "add-first"]) $(id).addEventListener("click", () => go("p04"));
-
 /**
  * A student's latest sessions: as the home read them when it has seen one,
  * else asked now; null when they cannot be read.
@@ -313,7 +225,6 @@ async function study(id) {
   const sheet = takePractice(student.language);
   offeredSheet = subjectsKept()?.includes(OWN_SUBJECT) ? sheet : null;
   usingSheet = false;
-  detailsOf = "";
   kind = undefined;
   request = asked(null);
   if (!subjectsKept() || id === resumable) return go("a05");
@@ -345,40 +256,17 @@ export function handOff(id) {
   return true;
 }
 
-/** first-steps.js's words for a student, marked with the language they are in (WCAG 3.1.2). */
-function writeWords(element, key, language, values) {
-  element.textContent = words(key, language, values);
-  element.lang = language;
-}
-
-onShow("a02", () => {
-  const student = handoffStudent();
-  if (!student) return;
-  const language = languageOf(student.language);
-  // One question, to the child, with their name in it (2026-12-02: a line to the
-  // adult, a question and the name apart read as three things, not one).
-  writeWords($("a02-title"), "handoff_title", language, { name: student.name });
-  // The name as the parent wrote it, after Configurar too.
-
-  writeWords($("a02-yes"), "handoff_yes", language);
-  writeWords($("a02-no"), "handoff_no", language);
-  writeWords($("a02-back"), "back", language);
-});
-
-// «Sí, soy yo»: a first run, on as a row of the home goes.
-$("a02-yes").addEventListener("click", () => {
+export function confirmHandoff() {
   const student = handoffStudent();
   if (!student) return;
   confirmed = true;
   study(student.id);
-});
+}
 
-// «No soy yo»: in the place of A03 «Avísale a tu papá o mamá», since the parent
-// is right there. Configurar opens for the name; saving comes back here.
-$("a02-no").addEventListener("click", () => {
+export function correctHandoff() {
   const student = handoffStudent();
   if (student) edit(student, true);
-});
+}
 
 // --- A student's settings ---------------------------------------------------------------
 
@@ -412,31 +300,15 @@ function edit(student, handingOver = false) {
 /** The language of the chosen student's screens: theirs when the page has words in it, else Spanish. */
 const chosenLanguage = () => languageOf(chosen?.language);
 
-$("kinds").replaceChildren(
-  ...KINDS.map((tile) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "choice";
-    button.dataset.kind = tile.kind;
-    if (tile.kind === REVIEW.kind) button.id = "kind-review";
-    button.setAttribute("aria-pressed", "false");
-    const icon = document.createElement("span");
-    icon.className = "icon";
-    icon.dataset.icon = tile.icon;
-    icon.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.className = "choice-words";
-    label.textContent = words(tile.key, "es");
-    button.append(icon, label);
-    button.addEventListener("click", () => choose(tile.kind));
-    return button;
-  }),
-);
+export function activity() {
+  if (!chosen) return null;
+  return { id: chosen.id, name: chosen.name, language: chosenLanguage(), kind, sheet: offeredSheet, usingSheet,
+    subjects: subjectsKept() ?? [], preferred: chosen.subjects };
+}
 
-function choose(next, sheet = false) {
+export function choose(next, sheet = false) {
   usingSheet = sheet;
   kind = next;
-  for (const button of $("kinds").children) button.setAttribute("aria-pressed", String(button.dataset.kind === next));
   // «No lo sé»: Aule decides, and the session carries no objective.
   if (!next) {
     request = asked(null);
@@ -445,88 +317,15 @@ function choose(next, sheet = false) {
   go("a04-details");
 }
 
-$("kind-practice").addEventListener("click", () => {
-  if (offeredSheet) choose("explore", true);
-});
-
-onShow("a04", () => {
-  const language = chosenLanguage();
-  // The name as the parent wrote it, then César's question: one sentence each.
-  writeWords($("a04-hello"), "a04_hello", language, { name: chosen.name });
-  writeWords($("a04-title"), "a04_title", language);
-  $("kind-practice").hidden = !offeredSheet;
-  writeWords($("kind-practice"), offeredSheet ? "practice_sheet" : "", language, { title: offeredSheet?.title });
-  for (const button of $("kinds").children) {
-    writeWords(button.querySelector(".choice-words"), kindKey(button.dataset.kind), language);
-    // Coming back from its details, the chosen tile shows Seleccionada.
-    button.setAttribute("aria-pressed", String(kind !== undefined && button.dataset.kind === kind));
-  }
-  writeWords($("a04-back"), "back", language);
-});
-
 // --- SE00 · Detalles (web-only): subject, topic and, for homework and evaluations, the day --
 
-function showSubjectDetails() {
-  const subject = $("subject").value;
-  $("subject-note").hidden = subject === OWN_SUBJECT;
-  $("topic").placeholder = words(`topic_example_${SUBJECTS.includes(subject) ? subject : "other"}`, chosenLanguage());
-}
-
-/** A field's label on SE00 · Detalles, with «(opcional)» after it for an optional one. */
-function fieldLabel(label, key, language, optional = false) {
-  const parts = [words(key, language)];
-  if (optional) {
-    const note = document.createElement("span");
-    note.className = "optional";
-    note.textContent = words("optional", language);
-    parts.push(" ", note);
-  }
-  label.replaceChildren(...parts);
-  label.lang = language;
-}
-
-onShow("a04-details", () => {
-  const language = chosenLanguage();
-  writeWords($("a04-details-title"), kindKey(kind), language);
-  writeWords($("a04-details-back"), "back", language);
-  writeWords($("a04-details-line"), usingSheet ? "practice_edit" : "details_line", language);
-  fieldLabel($("subject-label"), "details_subject", language);
-  fieldLabel($("due-label"), "details_due", language, true);
-  fieldLabel($("topic-label"), "details_topic", language, true);
-  $("topic").lang = language;
-  $("topic").rows = usingSheet ? 8 : 2;
-  writeWords($("subject-note"), "details_note", language);
-  writeWords($("details-next"), "details_next", language);
-  $("due-line").hidden = !DATED.includes(kind);
-  const whose = `${chosen.id}|${kind}|${usingSheet ? offeredSheet.id : ""}`;
-  if (whose !== detailsOf) {
-    detailsOf = whose;
-    const kept = subjectsKept() ?? [];
-    $("subject").replaceChildren(
-      ...[...kept, "other"].map((subject) => new Option(words(`subject_${subject}`, language), subject)),
-    );
-    $("subject").lang = language;
-    $("subject").value = usingSheet ? OWN_SUBJECT : defaultSubject(chosen.subjects, kept);
-    $("topic").value = usingSheet ? offeredSheet.practiceTopic : "";
-    Object.assign($("topic-typed"), { hidden: true, textContent: "" });
-    $("due").value = "";
-  }
-  showSubjectDetails();
-});
-
-$("subject").addEventListener("change", showSubjectDetails);
-
-// Under the topic, as it is typed, what Aule will read of it, in the student's language (typed.js).
-const topicTyped = watchField($("topic"), $("topic-typed"), (says, values) => words(`typed_${says}`, chosenLanguage(), values));
-
-// «Seguir»: one tap is enough; everything here is optional.
-$("details-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const objective = objectiveFor(kind, { subject: $("subject").value, topic: topicTyped(), due: $("due").value });
+export function submitActivity(subject, topic, due) {
+  if (!chosen || !kind) return;
+  const objective = objectiveFor(kind, { subject, topic, due });
   request = asked(objective);
   if (usingSheet && matchesPractice(teachingContent, offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
   go("a05");
-});
+}
 
 // --- Signing out --------------------------------------------------------------------------
 
@@ -548,19 +347,8 @@ onAccount((account) => {
   handoff = null;
   confirmed = false;
   opened = null;
-  detailsOf = "";
   sessionsOf.clear();
-  // a02 and SE00 named the child.
-  $("a02-title").textContent = "";
-  $("a04-hello").textContent = "";
-  $("hello").textContent = "";
-  $("plan-line").textContent = "";
-  $("student-list").replaceChildren();
-  $("team-panel").hidden = true;
-  // SE00 · Detalles' subject is the child's default one; it is drawn again for the next family.
-  $("subject").replaceChildren();
-  $("topic").value = "";
-  Object.assign($("topic-typed"), { hidden: true, textContent: "" });
-  $("due").value = "";
+  homeVisit++;
+  familyHome.set(familyHome.initial);
   clearEditor();
 });

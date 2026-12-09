@@ -137,6 +137,17 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
     watchers: [],
     fails: false,
   };
+  // The browser suite exercises the real Preact radios; this fixture observes what the session passes to them.
+  page.mountMascotChoices = (_field, choose) => {
+    listeners.change = event => choose(event.target.value);
+    return (lang, selected) => {
+      $("pets-title").textContent = `pets_title@${lang}`;
+      for (const radio of radios) {
+        radio.checked = radio.value === selected;
+        $(`pet-name-${radio.value}`).textContent = `pet_${radio.value}@${lang}`;
+      }
+    };
+  };
   const run = runInNewContext(
     `const sessionRequest = () => request;
     const getAccount = () => account;
@@ -145,6 +156,8 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
     const fetch = (url, init) => { sent.push([url, init.method, JSON.parse(init.body)]); return fails ? Promise.reject(new Error("offline")) : Promise.resolve({}); };
     const words = (key, language) => key + "@" + language;
     function writeWords(element, key) { element.textContent = words(key, request?.language ?? "es"); }
+    const sessionLanguage = () => request?.language ?? "es";
+    const drawPets = mountMascotChoices($("pets"), selectPet);
     ${app.slice(start, end)}
     ({ showPets, wear, keepMascot, worn: () => worn })`,
     page,
