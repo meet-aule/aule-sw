@@ -152,9 +152,15 @@ fn a_session_runs_from_the_greeting_to_the_report() {
     let contract = contract();
     let mut student = Student::new(Goal::Homework);
 
-    // The opening: a greeting a model may reword, and the plan as a question.
+    // The opening: a fixed introduction, and the plan as a question.
     let opening = student.turns[0].clone();
-    assert!(opening.lines[0].say.contains("Mateo") && opening.lines[0].reword, "{opening:?}");
+    assert!(
+        opening.lines[0]
+            .say
+            .starts_with("¡Hola, Mateo! Mi nombre es Aule. Soy tu tutor de inteligencia artificial."),
+        "{opening:?}"
+    );
+    assert!(!opening.lines[0].reword, "the introduction is spoken and shown as written");
     assert!(opening.lines.last().unwrap().say.contains("Tarea de Fracciones"), "{opening:?}");
     assert!(opening.lines.iter().all(|line| !line.echoes));
     assert_eq!((opening.converse.clone(), opening.closed), (None, false));
