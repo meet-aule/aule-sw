@@ -97,6 +97,7 @@ async def test_a_room_deleted_while_the_person_is_away_was_closed_on_purpose():
     grace.left(participant())
     grace.room_closed(rtc.DisconnectReason.ROOM_DELETED)
     assert grace.absent is not None and not grace.dropped
+    assert grace.end_reason == "child_ended"
     # The job disconnects once more as it shuts down: the first reason stands.
     grace.room_closed(rtc.DisconnectReason.CLIENT_INITIATED)
     grace.close()
@@ -132,6 +133,21 @@ async def test_a_person_who_is_there_or_came_back_never_dropped():
     grace.returned(participant())
     grace.room_closed(rtc.DisconnectReason.SIGNAL_CLOSE)
     assert not grace.dropped
+    assert grace.end_reason == "agent_lost"
+
+
+async def test_a_tutor_connection_timeout_is_not_reported_as_a_student_ending_the_session():
+    grace = ReconnectGrace(Mock(), Mock())
+    grace.room_closed(rtc.DisconnectReason.CONNECTION_TIMEOUT)
+    assert grace.end_reason == "agent_lost"
+
+    grace = ReconnectGrace(Mock(), Mock())
+    grace.left(participant())
+    try:
+        grace.room_closed(rtc.DisconnectReason.CONNECTION_TIMEOUT)
+        assert grace.end_reason == "device_offline"
+    finally:
+        grace.close()
 
 
 async def test_what_was_seen_is_logged_without_the_person():

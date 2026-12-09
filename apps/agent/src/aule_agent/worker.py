@@ -789,8 +789,8 @@ async def entrypoint(ctx: JobContext) -> None:
                     if pace.closed_for_inactivity
                     else "child_ended"
                     if pace.closed_after_goodbye
-                    else "device_offline"
-                    if reconnect and reconnect.dropped
+                    else reconnect.end_reason
+                    if reconnect
                     else "child_ended"
                 )
             if reconnect:
