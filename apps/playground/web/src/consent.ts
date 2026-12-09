@@ -5,7 +5,6 @@ import { store } from "./store.ts";
 type Consent = {
   permission: "unchecked" | "checked" | "accepted";
   keep: boolean;
-  expanded: boolean;
 };
 
-export const consent = store<Consent>({ permission: "unchecked", keep: false, expanded: true });
+export const consent = store<Consent>({ permission: "unchecked", keep: false });

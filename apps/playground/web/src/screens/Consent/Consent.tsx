@@ -7,7 +7,7 @@ import { useStore } from "../../store.ts";
 
 export function Consent() {
   const t = useT();
-  const { permission, keep, expanded } = useStore(consent);
+  const { permission, keep } = useStore(consent);
   useOnShow("p04", () => {
     if (consent.get().permission !== "accepted") consent.set({ permission: "unchecked", keep: false });
   });
@@ -25,7 +25,7 @@ export function Consent() {
           <p className="question-help" data-i18n="consent.help">{t("consent.help")}</p>
         </div>
         <div className="controls">
-          <label className="check boxed">
+          <label className="consent-card check">
             <input type="checkbox" id="consent" checked={permission !== "unchecked"} onChange={(event) => {
               consent.set({ permission: event.currentTarget.checked ? "checked" : "unchecked" });
             }} />
@@ -38,26 +38,22 @@ export function Consent() {
               <span data-i18n="consent.agree_purpose">{t("consent.agree_purpose")}</span>
             </span>
           </label>
-          <div className="keep-card">
-            <button type="button" className="link" id="keep-toggle" aria-expanded={expanded} aria-controls="keep-panel"
-              data-i18n="consent.keep_toggle" onClick={() => consent.set({ expanded: !expanded })}>{t("consent.keep_toggle")}</button>
-            <div className="keep-panel" id="keep-panel" hidden={!expanded}>
-              <label className="check">
-                <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
-                <span className="box" aria-hidden="true"></span>
-                <span>
-                  <strong data-i18n="consent.keep_optional">{t("consent.keep_optional")}</strong>{" "}
-                  <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>{" "}
-                  <strong data-i18n="consent.keep_written">{t("consent.keep_written")}</strong>{" "}
-                  <span data-i18n="consent.keep_session">{t("consent.keep_session")}</span>
-                </span>
-              </label>
-              <p className="small-help">
-                <strong data-i18n="consent.keep_no_recordings">{t("consent.keep_no_recordings")}</strong>{" "}
-                <span data-i18n="consent.keep_settings">{t("consent.keep_settings")}</span>
-              </p>
-              <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
-            </div>
+          <div className="consent-card keep-card">
+            <label className="check">
+              <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
+              <span className="box" aria-hidden="true"></span>
+              <span>
+                <strong data-i18n="consent.keep_optional">{t("consent.keep_optional")}</strong>{" "}
+                <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>{" "}
+                <strong data-i18n="consent.keep_written">{t("consent.keep_written")}</strong>{" "}
+                <span data-i18n="consent.keep_session">{t("consent.keep_session")}</span>
+              </span>
+            </label>
+            <p className="small-help">
+              <strong data-i18n="consent.keep_no_recordings">{t("consent.keep_no_recordings")}</strong>{" "}
+              <span data-i18n="consent.keep_settings">{t("consent.keep_settings")}</span>
+            </p>
+            <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
           </div>
         </div>
       </div>

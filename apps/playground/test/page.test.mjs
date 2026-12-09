@@ -206,10 +206,6 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
 const rules = (text) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
 
 test("what is kept about a child is the parent's to choose: one optional box shows before «Autorizo», not ticked for them (D5)", () => {
-  const panel = html.match(/<div class="keep-panel" id="keep-panel"[^>]*>/)?.[0];
-  assert.ok(panel, "P04 has the panel");
-  assert.doesNotMatch(panel, /\bhidden\b/, "the panel shows from the start");
-  assert.match(html, /id="keep-toggle"[^>]*aria-expanded="true"/);
   const box = (id) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
   // Remembering between sessions and the written conversation both start unticked, on P04 as in the
   // editor: consent is the parent's own tick (Ley 29733, DS 016-2024-JUS), never one made for them.
@@ -220,7 +216,7 @@ test("what is kept about a child is the parent's to choose: one optional box sho
   // The parent's own consent is never ticked for them.
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
-  assert.ok(html.indexOf('id="keep-panel"') < html.indexOf('id="consent-ok"'), "the choice comes before «Autorizo»");
+  assert.ok(html.indexOf('id="keep"') < html.indexOf('id="consent-ok"'), "the choice comes before «Autorizo»");
   // Two boxes on P04, not three: the required consent and one optional choice for both.
   const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
   assert.equal(p04.match(/type="checkbox"/g)?.length, 2);

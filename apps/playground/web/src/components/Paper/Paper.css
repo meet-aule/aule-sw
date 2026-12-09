@@ -249,7 +249,7 @@
 
 /* ---- Paper components ---------------------------------------------------- */
 
-/* Figma: Enlace/Base 161:2096: «← Atrás», «Reenviar», «Qué guardamos», «En otro momento»…
+/* Figma: Enlace/Base 161:2096: «← Atrás», «Reenviar», «En otro momento»…
    13 px above and below the line make a 44 px target for a finger. */
 .link {
   display: inline-block;
@@ -480,9 +480,10 @@
   cursor: pointer;
 }
 
-.check.boxed {
-  padding: 14px;
-  border: 1.5px solid var(--ink);
+.consent-card {
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
   border-radius: var(--radius);
 }
 
@@ -653,19 +654,10 @@
   opacity: 0.55;
 }
 
-/* Figma: Panel/Qué guardamos 1184:160. S13's «Qué guardamos»: the two choices and what is never kept. Open from the
-   start, and tight enough that «Autorizo» stays on a 390×844 phone's screen. */
-.keep-card,
-.keep-panel {
+/* Figma: Panel/Qué guardamos 1184:160. The optional choice and privacy details stay visible. */
+.keep-card {
   display: grid;
   gap: 10px;
-}
-
-.keep-card {
-  padding: 14px 16px;
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
 }
 
 /* Its 44 px target reaches into the space around it, as «← Atrás»'s does. */

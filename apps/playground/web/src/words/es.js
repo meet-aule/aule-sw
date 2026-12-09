@@ -266,7 +266,6 @@ export default {
     agree_camera: "para conversar con él y, si usa la cámara,",
     agree_notebook: "las imágenes de su cuaderno",
     agree_purpose: "para revisar sus ejercicios.",
-    keep_toggle: "Qué guardamos",
     keep_optional: "Opcional: recordar entre sesiones",
     keep_learning: "lo que aprende y lo que le gusta, y",
     keep_written: "guardar por escrito la conversación",

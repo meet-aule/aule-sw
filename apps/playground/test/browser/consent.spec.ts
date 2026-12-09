@@ -25,6 +25,8 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     const permission = page.locator("#consent");
     const keep = page.locator("#keep");
     const next = page.locator("#consent-ok");
+    await expect(page.locator("#consent-form").getByText(language === "es" ? "Qué guardamos" : "What we keep", { exact: true })).toHaveCount(0);
+    await expect(keep).toBeVisible();
     await expect(permission).not.toBeChecked();
     await expect(keep).not.toBeChecked();
     await expect(next).toBeDisabled();
@@ -59,22 +61,13 @@ test("revoking permission blocks Forward, and leaving an unfinished profile clea
   const saved = await openConsent(page, "es");
   const permission = page.locator("#consent");
   const card = page.locator(".keep-card");
-  const toggle = card.getByRole("button", { name: "Qué guardamos" });
-  await expect(card.locator("#keep")).toBeVisible();
+  await expect(card.getByRole("checkbox")).not.toBeChecked();
   await expect(card.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
-  await page.locator("#keep").press("Space");
-  await toggle.press("Enter");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(page.locator("#keep-panel")).toBeHidden();
-  await expect(toggle).toBeFocused();
-  await toggle.press("Space");
-  await expect(card.locator("#keep")).toBeChecked();
-  await toggle.click();
   await permission.press("Space");
   await page.locator("#consent-ok").click();
   await expect(page.locator("#child-name")).toBeVisible();
   await page.goBack();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(card.getByRole("checkbox")).toBeVisible();
   await permission.press("Space");
   await expect(page.locator("#consent-ok")).toBeDisabled();
   // Ticking again without submitting leaves the name screen guarded.
@@ -87,6 +80,6 @@ test("revoking permission blocks Forward, and leaving an unfinished profile clea
   await page.reload();
   await expect(permission).not.toBeChecked();
   await expect(page.locator("#keep")).not.toBeChecked();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(card.getByRole("link")).toBeVisible();
   expect(saved).toEqual([]);
 });

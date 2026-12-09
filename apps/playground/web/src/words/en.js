@@ -246,7 +246,6 @@ export default {
     agree_camera: "to talk with them and, if they use the camera,",
     agree_notebook: "the images of their notebook",
     agree_purpose: "to check their exercises.",
-    keep_toggle: "What we keep",
     keep_optional: "Optional: remember between sessions",
     keep_learning: "what they learn and what they like, and",
     keep_written: "keep a written record",
