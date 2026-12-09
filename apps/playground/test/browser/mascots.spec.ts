@@ -2,15 +2,15 @@
 // mascot of the student's latest session is chosen already; a tap or the arrow keys
 // choose another, which the session's faces wear at once and which the platform is
 // asked to keep as the session starts; each face is drawn and hops when it is tapped where WebGL2 draws faces, and the
-// names alone do the job where it does not. Of the five faces only the chosen one moves, the others
+// names alone do the job where it does not. Of the faces only the chosen one moves, the others
 // being stills, and no face of a screen that does not show is drawn (public/faces.js). In Spanish and
 // in English, as the student reads them. The platform is stood in for by routes, as a signed-in family sees it.
 import { expect, test, type Page } from "@playwright/test";
 
-const MASCOTS = ["cuy", "rex", "miso", "hop", "bao"];
+const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl"];
 const NAMES = {
-  es: ["Cuy", "Dinosaurio", "Gato", "Conejo", "Oso panda"],
-  en: ["Guinea pig", "Dinosaur", "Cat", "Bunny", "Panda"],
+  es: ["Cuy", "Dinosaurio", "Gato", "Conejo", "Oso panda", "Ajolote"],
+  en: ["Guinea pig", "Dinosaur", "Cat", "Bunny", "Panda", "Axolotl"],
 };
 
 type Kept = { student_id: string; mascot: string };
@@ -101,7 +101,7 @@ const tiles = (page: Page) =>
   );
 
 // Each still is drawn in its turn, the next when the last is drawn. Where WebGL is drawn without a graphics
-// chip, as in the tests' Chromium, a face's first frame takes a second or two: the five take this long at most.
+// chip, as in the tests' Chromium, a face's first frame takes a second or two: all the faces take this long at most.
 const ALL_DRAWN_MS = 20_000;
 
 for (const language of ["es", "en"] as const) {
@@ -165,16 +165,16 @@ test("on A05 only the chosen mascot's tile moves, the others are stills, and no 
   const seen = await openLobby(page, "es", "hop");
   test.skip(!(await drawsFaces(page)), "no WebGL2 here: no face is drawn");
   // The latest session's mascot moves; each of the others was drawn once, and rests.
-  await expect.poll(() => tiles(page), { timeout: ALL_DRAWN_MS }).toEqual(["still", "still", "still", "moves", "still"]);
+  await expect.poll(() => tiles(page), { timeout: ALL_DRAWN_MS }).toEqual(MASCOTS.map(id => id === "hop" ? "moves" : "still"));
   // A tap on another: that one moves, and the one that moved rests again.
   await page.locator("#pet-miso").click();
   await expect(page.locator('#pets input[value="miso"]')).toBeChecked();
-  await expect.poll(() => tiles(page)).toEqual(["still", "still", "moves", "still", "still"]);
+  await expect.poll(() => tiles(page)).toEqual(MASCOTS.map(id => id === "miso" ? "moves" : "still"));
   // Chosen with the keys, the same.
   await page.locator('#pets input[value="miso"]').focus();
   await page.keyboard.press("ArrowLeft");
   await expect(page.locator('#pets input[value="rex"]')).toBeChecked();
-  await expect.poll(() => tiles(page)).toEqual(["still", "moves", "still", "still", "still"]);
+  await expect.poll(() => tiles(page)).toEqual(MASCOTS.map(id => id === "rex" ? "moves" : "still"));
   // The session's face and the farewell's were built again for each choice, and the entry's is the cuy's: none of
   // them is on A05, and none was ever drawn.
   const drawn = (ids: string[]) =>
@@ -216,10 +216,10 @@ test("where faces cannot be drawn, the names alone choose the mascot", async ({ 
   await expect(page.locator("#pets")).not.toHaveClass(/has-mascot/);
   await expect(page.locator(".pet-face").first()).toBeHidden();
   await expect(page.getByRole("radio", { name: "Cat", exact: true })).toBeChecked();
-  await page.getByText("Dinosaur", { exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Dinosaur", exact: true })).toBeChecked();
+  await page.getByText("Axolotl", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Axolotl", exact: true })).toBeChecked();
   await page.locator("#join").click();
-  await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "rex" }]);
+  await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "axolotl" }]);
   expect(seen.errors).toEqual([]);
 });
 

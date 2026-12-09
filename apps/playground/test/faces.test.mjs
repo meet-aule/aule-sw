@@ -213,12 +213,12 @@ test("of A05's tiles the chosen one moves; the others are stills, each drawn onc
   assert.deepEqual(frames[0], []);
   assert.deepEqual(frames[1], ["check-face", "pet-cuy"]);
   const stills = frames.flatMap((drawn) => drawn.filter((id) => id !== "check-face" && id !== "pet-cuy"));
-  assert.deepEqual(stills, ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]);
+  assert.deepEqual(stills, TILES.filter(id => id !== "pet-cuy"));
   for (const drawn of frames) assert.ok(drawn.filter((id) => id !== "check-face" && id !== "pet-cuy").length <= 1, `one still a frame: ${drawn}`);
   // From then on only the check and the chosen tile cost a frame.
   assert.deepEqual(frames.at(-1), ["check-face", "pet-cuy"]);
   assert.deepEqual(moving(), ["check-face", "pet-cuy"]);
-  for (const id of ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]) {
+  for (const id of TILES.filter(id => id !== "pet-cuy")) {
     assert.equal(face(id).mascot.frames, 1, `${id} is drawn once`);
     assert.equal(face(id).mascot.ready, true);
   }
@@ -324,7 +324,7 @@ test("A05 left while its stills are drawn: nothing is drawn until it shows again
   go("a05");
   for (let n = 0; n < 12; n += 1) frame();
   assert.deepEqual(moving(), ["check-face", "pet-cuy"]);
-  for (const id of ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]) assert.equal(face(id).mascot.frames, 1, id);
+  for (const id of TILES.filter(id => id !== "pet-cuy")) assert.equal(face(id).mascot.frames, 1, id);
   // The dinosaur's still was drawn before A05 was left: it is as it was, not drawn again.
   assert.equal(face("pet-rex").builds, 2);
 });
@@ -344,7 +344,7 @@ test("a tile whose box has another size has its still drawn again; the tile that
   faces.still("pet-bao");
   for (let n = 0; n < 14; n += 1) frame();
   assert.equal(face("pet-cuy").builds, builds["pet-cuy"], "the one that moves is not built again");
-  for (const id of ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]) {
+  for (const id of TILES.filter(id => id !== "pet-cuy")) {
     assert.equal(face(id).builds, builds[id] + 1, id);
     assert.equal(face(id).mascot.frames, 1, id);
     assert.equal(face(id).mascot.moves, false, id);

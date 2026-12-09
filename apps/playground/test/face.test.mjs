@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 
+import { axolotl } from "../web/src/axolotl.ts";
 import { cuy } from "../web/src/cuy.ts";
 import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.ts";
 import { levelOf } from "../web/src/first-steps.ts";
@@ -86,17 +87,19 @@ function voicePage({ apple = false } = {}) {
   return { ...run, page, audio, face: () => $("mascot").getAttribute("state") };
 }
 
-test("the cuy passes the engine's own check, with no error and no warning", async () => {
-  const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
-  // With an error the check exits with 1 and still prints its report.
-  const report = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL("../web/src/cuy.ts", import.meta.url)), "--json"]).then(
-    ({ stdout }) => JSON.parse(stdout),
-    (failed) => JSON.parse(failed.stdout),
-  );
-  const problems = report.issues.filter(({ level }) => level === "error" || level === "warning");
-  assert.deepEqual(problems.map(({ where, message }) => `${where}: ${message}`), []);
-  assert.equal(report.ok, true);
-});
+for (const id of ["cuy", "axolotl"]) {
+  test(`the ${id} passes the engine's own check, with no error and no warning`, async () => {
+    const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
+    // With an error the check exits with 1 and still prints its report.
+    const report = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL(`../web/src/${id}.ts`, import.meta.url)), "--json"]).then(
+      ({ stdout }) => JSON.parse(stdout),
+      (failed) => JSON.parse(failed.stdout),
+    );
+    const problems = report.issues.filter(({ level }) => level === "error" || level === "warning");
+    assert.deepEqual(problems.map(({ where, message }) => `${where}: ${message}`), []);
+    assert.equal(report.ok, true);
+  });
+}
 
 test("the cuy acts out every state the page asks its face for", () => {
   assert.equal(cuy.id, "cuy");
@@ -170,7 +173,7 @@ async function loadFaces(webgl2) {
   const start = app.match(/\nif \(canDrawFaces\(\)\) \{[^]*?\n\}\n/)?.[0];
   assert.ok(start, "the faces' start");
   runInNewContext(start, {
-    $, cuy, MASCOTS, DEFAULT_MASCOT,
+    $, cuy, axolotl, MASCOTS, DEFAULT_MASCOT,
     worn: "rex",
     wear: (mascot) => { seen.worn.push(mascot); seen.did.push("wear"); },
     faces: { still: (id) => seen.stills.push(id), draw: () => seen.did.push("draw") },
@@ -193,9 +196,10 @@ test("with WebGL2 the four faces are the cuy, given before their pixels, and the
   const pets = MASCOTS.map((id) => `pet-${id}`);
   assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face", ...pets]);
   for (const [id, spec] of faces.pixelated.slice(0, 4)) assert.equal(spec, cuy, id);
-  // A05's mascots: the cuy is given its character, the others are the engine's by name (index.html); all in pixels.
-  assert.equal(faces.pixelated[4][1], cuy);
-  for (const [id, spec] of faces.pixelated.slice(5)) assert.equal(spec, undefined, id);
+  const custom = { "pet-cuy": cuy, "pet-axolotl": axolotl };
+  for (const [id, spec] of faces.pixelated.slice(4)) {
+    assert.equal(spec, custom[id], id);
+  }
   assert.ok(faces.$("pets").classes.has("has-mascot"), "the tiles show their faces");
   // A mascot chosen on A05 before the engine was ready is worn once it is.
   assert.deepEqual(faces.worn, ["rex"]);

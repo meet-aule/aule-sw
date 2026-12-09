@@ -1,10 +1,8 @@
 // The tutor's mascots (AUL-11, FIGMA.md D53): the animals a student can have
 // Aule look like in a session, chosen on A05. The cuy is Aule's own character
-// (cuy.js) and comes first, as the default; the others are characters of the
-// wobnimo engine's own cast, which its bundle knows by name (index.html names
-// them on A05's faces). All of them are shown in pixels the same way
-// (pixels.js), and all hop when tapped, as the engine makes any face do. Pure:
-// nothing here touches the page, so the tests import it as it is.
+// and comes first by default. The axolotl is another custom character, and
+// the other animals come from wobnimo's cast. All are drawn in pixels and
+// hop when tapped.
 
 import { MASCOTS as studentMascots, type Mascot } from "./contracts/student.ts";
 

@@ -632,6 +632,7 @@ export default {
     pet_miso: "Gato",
     pet_hop: "Conejo",
     pet_bao: "Oso panda",
+    pet_axolotl: "Ajolote",
     mic_permission: "Para hablar, permite el acceso al micrófono en tu navegador.",
     joining: "Abriendo la sesión…",
     mic_label: "Micrófono",
