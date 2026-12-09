@@ -720,10 +720,10 @@
   }
 }
 
-/* The purpose picker uses the tutoring notebook, with one choice per row on phones. */
-html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100vh; min-height: 100dvh; color: #482e25; background: var(--bg); }
+/* The student hand-off and purpose picker share the tutoring notebook. */
+html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100vh; min-height: 100dvh; color: #482e25; background: var(--bg); }
 @media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
-  html:is([data-screen="a04"], [data-screen="a04-details"]) body {
+  html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"]) body {
     background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgb(85 122 158 / .1) 27px 28px);
   }
 }
@@ -842,37 +842,17 @@ html:is([data-screen="a04"], [data-screen="a04-details"]) body { min-height: 100
   .purpose-page .choice { gap: 10px; padding-inline: 12px; }
 }
 
-/* a02 «¿Eres {nombre}?» (after A02 ¿Eres tú?, deleted from the Figma on 1 Dec 2026): one question to
-   the child with their name in it (2 Dec 2026: a line for the parent, the question and the name
-   apart read as three things), and A02's two tiles, Cuadro/Opción 190:806 with no icon, side by
-   side from 800 px and stacked below that (FIGMA.md D25). */
-.handoff-tiles {
+html[data-screen="a02"] body { display: flex; flex-direction: column; }
+html[data-screen="a02"] main { display: grid; flex: 1; }
+html[data-screen="a02"] .screen[data-screen="a02"]:not([hidden]) {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
+  align-items: center;
+  min-height: auto;
 }
 
-.choice.handoff {
-  justify-content: center;
-  min-height: 112px;
-  text-align: center;
-}
-
-@media (min-width: 800px) {
-  .handoff-tiles {
-    grid-template-columns: repeat(2, 348px);
-    gap: 24px;
-  }
-
-  .choice.handoff {
-    height: 152px;
-  }
-}
-
-@media (min-width: 800px) and (min-height: 560px) {
-  .choice.handoff {
-    height: 200px;
-  }
+/* The two hand-off answers have text and a chevron, without a leading icon. */
+.purpose-page .choice.handoff {
+  grid-template-columns: minmax(0, 1fr) 8px;
 }
 
 /* Web adaptation of Campo/Línea · Aparato 410:1394 in the purpose notebook. */
