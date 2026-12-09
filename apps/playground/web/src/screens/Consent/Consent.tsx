@@ -32,16 +32,18 @@ export function Consent() {
             <span className="box" aria-hidden="true"></span>
             <span data-i18n="consent.agree">{t("consent.agree")}</span>
           </label>
-          <button type="button" className="link" id="keep-toggle" aria-expanded={expanded} aria-controls="keep-panel"
-            data-i18n="consent.keep_toggle" onClick={() => consent.set({ expanded: !expanded })}>{t("consent.keep_toggle")}</button>
-          <div className="keep-panel" id="keep-panel" hidden={!expanded}>
-            <label className="check">
-              <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
-              <span className="box" aria-hidden="true"></span>
-              <span data-i18n="consent.keep">{t("consent.keep")}</span>
-            </label>
-            <p className="small-help" data-i18n="consent.keep_note">{t("consent.keep_note")}</p>
-            <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
+          <div className="keep-card">
+            <button type="button" className="link" id="keep-toggle" aria-expanded={expanded} aria-controls="keep-panel"
+              data-i18n="consent.keep_toggle" onClick={() => consent.set({ expanded: !expanded })}>{t("consent.keep_toggle")}</button>
+            <div className="keep-panel" id="keep-panel" hidden={!expanded}>
+              <label className="check">
+                <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
+                <span className="box" aria-hidden="true"></span>
+                <span data-i18n="consent.keep">{t("consent.keep")}</span>
+              </label>
+              <p className="small-help" data-i18n="consent.keep_note">{t("consent.keep_note")}</p>
+              <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
+            </div>
           </div>
         </div>
       </div>
