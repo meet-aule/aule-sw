@@ -51,7 +51,7 @@ test("A05 offers the mascot of the student's latest session, or the one chosen o
 
 test("A05 asks who keeps the student company: a radio button for each mascot, with its face and its name, in both languages", () => {
   const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('data-screen="session"'));
-  assert.match(a05, /<fieldset class="pets" id="pets">\s*<legend class="pets-title" id="pets-title">¿Quién te acompaña hoy\?<\/legend>/);
+  assert.match(a05, /<fieldset class="pets" id="pets">\s*<legend class="[^"]+" id="pets-title">¿Quién te acompaña hoy\?<\/legend>/);
   const radios = [...a05.matchAll(/<input type="radio" name="pet" value="(\w+)"( checked)? \/>/g)];
   assert.deepEqual(radios.map(([, id]) => id), MASCOTS);
   assert.deepEqual(radios.filter(([, , checked]) => checked).map(([, id]) => id), ["cuy"], "one is always chosen");

@@ -314,6 +314,9 @@ test("SE13's two ways out are buttons of one size, and the question, not «Segui
 // Regression: 2026-12-02, the builds sat beside the footer's links instead of under them.
 test("the builds take a line of their own, under the footer's links", async () => {
   const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
-  assert.match(css, /^\.builds \{ flex-basis: 100%; text-align: center;/m);
-  assert.match(css, /^\.site-footer \{\n {2}display: flex;\n {2}flex-wrap: wrap;/m);
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const builds = html.match(/<span class="([\w-]+)" id="builds"/);
+  assert.ok(builds);
+  assert.match(css, new RegExp(`\\.${builds[1]} \\{ flex-basis: 100%; text-align: center;`));
+  assert.match(css, /(?:^|}|\*\/)\s*\.site-footer \{\n {2}display: flex;\n {2}flex-wrap: wrap;/m);
 });

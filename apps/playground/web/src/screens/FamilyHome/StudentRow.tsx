@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { describe, edit, openSummaries, study } from "../../home.js";
 import { useLanguage, useT } from "../../hooks.ts";
 import { sessionLine } from "../../summaries.js";
@@ -8,7 +9,7 @@ export function StudentRow({ student, open, sessions }: { student: HomeStudent; 
   const language = useLanguage();
   const named = { name: student.name };
   return (
-    <li className="student-row" data-student={student.id}>
+    <li className={styles.studentRow} data-student={student.id}>
       <button type="button" className="student-go" aria-disabled={!open || undefined} onClick={() => { if (open) study(student.id); }}>
         <b>{t("summary.start_with", named)}</b><small>{describe(student) || t("home.unconfigured")}</small>
       </button>

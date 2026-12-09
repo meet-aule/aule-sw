@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { go } from "../../screens.js";
 import { recoveryMessage } from "../../session-messages.js";
 import { useStore } from "../../store.ts";
@@ -9,7 +10,7 @@ export function Farewell() {
   const end = useStore(farewell);
   return (
     <div className="ink-frame farewell">
-      <div className="farewell-art" aria-hidden="true">
+      <div className={styles.farewellArt} aria-hidden="true">
         <div className="ended-face face-box">
           <wobnimo-mascot id="ended-face" character="mochi" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot>
         </div>

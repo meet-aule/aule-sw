@@ -1,40 +1,17 @@
-<!doctype html>
-<html lang="en" data-surface="paper">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex, nofollow" />
-    <!-- The build this page comes from, written in by the server (src/build.ts). -->
-    <meta name="aule-version" content="{{version}}" />
-    <meta name="aule-commit" content="{{commit}}" />
-    <title>Aule · A guide for families</title>
-    <meta name="description" content="How to sign in to Aule, what tutoring costs and what your child needs for their first session." />
-    <meta name="theme-color" content="#f5f2ea" />
-    <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="alternate" hreflang="es" href="guia" />
-    <link rel="stylesheet" href="style.css" />
-  </head>
-  <body>
-    <!--
-      guia.html in English: the same sections, facts and links. The app's
-      screens are in Spanish, so the words a family will see are quoted as they
-      are, with their meaning after them.
-    -->
-    <main class="guide">
-      <header class="guide-head">
-        <p class="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
-        <a class="link" href="guia" hreflang="es" lang="es">Español</a>
-      </header>
+import styles from "../Playground.module.css";
+import { comment } from "./Document.tsx";
 
+export function EnglishGuide() {
+  return (
+    <>
       <h1>A guide for families</h1>
-      <p class="guide-lead">
+      <p className={styles.guideLead}>
         Aule is an AI tutor that talks with your child by voice, helps with homework and practises maths with them
         without giving away the answer.
       </p>
 
       <section id="sign-in" aria-labelledby="sign-in-title">
-        <h2 id="sign-in-title"><span class="guide-number">1</span>How to sign in</h2>
+        <h2 id="sign-in-title"><span className={styles.guideNumber}>1</span>How to sign in</h2>
         <ol>
           <li>Open <a href="./">playground.meetaule.com/session</a> in the browser of a phone, a tablet or a computer.</li>
           <li>Sign in with your Google account or with your email (we send you a six-digit code). No password needed. For a new account, we ask for your name on the same screen after checking the code.</li>
@@ -42,31 +19,31 @@
           <li>Tap <span lang="es">«Empezar su primera sesión»</span> (start their first session) and hand the phone or the computer to your child: the screen asks them <span lang="es">«¿Eres tú?»</span> (is this you?).</li>
         </ol>
         <p>
-          When you come back in the same browser, the page greets you with <span lang="es">«¡Qué bueno que estés de vuelta!»</span>
+          When you come back in the same browser, the page greets you with <span lang="es">«¡Qué bueno que estés de vuelta!»</span>{" "}
           (good to have you back): sign in the same way, including from another browser.
         </p>
       </section>
 
       <section id="trial" aria-labelledby="trial-title">
-        <!-- free-access -->
-        <h2 id="trial-title"><span class="guide-number">2</span>Free access</h2>
+        {comment("free-access")}
+        <h2 id="trial-title"><span className={styles.guideNumber}>2</span>Free access</h2>
         <p>
           <strong>Tutoring is free for now.</strong> No card is needed. Sessions do not count against a plan.
           There may be a daily limit on the number of sessions your family can start.
         </p>
-        <!-- /access -->
-        <!-- paid-access -->
-        <h2 id="trial-title"><span class="guide-number">2</span>The free trial</h2>
+        {comment("/access")}
+        {comment("paid-access")}
+        <h2 id="trial-title"><span className={styles.guideNumber}>2</span>The free trial</h2>
         <p>
           The trial includes <strong>4 free sessions</strong>, no card needed, within 30 days.
           The 30 days start when the Aule team lets your family in or, when there is no waiting list,
           with your family's first session that lasts at least two minutes, even if it took place during free access.
         </p>
-        <!-- /access -->
+        {comment("/access")}
       </section>
 
       <section id="session" aria-labelledby="session-title">
-        <h2 id="session-title"><span class="guide-number">3</span>What a session is like</h2>
+        <h2 id="session-title"><span className={styles.guideNumber}>3</span>What a session is like</h2>
         <ul>
           <li>With your account open, choose your child and what they want to do today: finish homework, review for a test or learn something new.</li>
           <li>Before starting, the browser asks to use the microphone. If the bar moves when your child talks, Aule can hear them.</li>
@@ -86,16 +63,16 @@
       </section>
 
       <section id="plan" aria-labelledby="plan-title">
-        <h2 id="plan-title"><span class="guide-number">4</span>The Aule plan</h2>
-        <!-- web-payments -->
-        <!-- free-access -->
+        <h2 id="plan-title"><span className={styles.guideNumber}>4</span>The Aule plan</h2>
+        {comment("web-payments")}
+        {comment("free-access")}
         <p>When free access ends, you can choose this plan to continue tutoring.</p>
-        <!-- /access -->
-        <div class="guide-plan">
-          <p class="guide-price">S/59 <span>a month</span></p>
+        {comment("/access")}
+        <div className={styles.guidePlan}>
+          <p className={styles.guidePrice}>S/59 <span>a month</span></p>
           <p>3 sessions in any 7 days for your family: each one comes back 7 days after it is used.</p>
         </div>
-        <!-- /web-payments -->
+        {comment("/web-payments")}
         <p>
           A session counts once the tutor has started it. If it ends in under two minutes, it doesn't count: a slip of
           the finger doesn't use one up. Sessions belong to the family: if you have more than one child, they share
@@ -104,25 +81,25 @@
       </section>
 
       <section id="continue" aria-labelledby="continue-title">
-        <h2 id="continue-title"><span class="guide-number">5</span>Where to check your payments</h2>
+        <h2 id="continue-title"><span className={styles.guideNumber}>5</span>Where to check your payments</h2>
         <p>
-          <!-- web-payments -->
+          {comment("web-payments")}
           On the screen where you choose a student, open the menu and select “My plan and payments” to see your options.
-          <!-- free-access -->
+          {" "}{comment("free-access")}
           You won’t be charged during free access. Monthly renewal requires your authorisation.
-          <!-- /access -->
-          <!-- paid-access -->
+          {" "}{comment("/access")}
+          {comment("paid-access")}
           If you see “Continue to Mercado Pago”, you can review the monthly renewal terms and decide whether to continue.
           If you would rather not authorise renewal, “Pay for one month” lets you pay for a single month with Yape, a
           card or cash, without a Mercado Pago account; we email you before it ends, and you can pay for another.
-          <!-- /access -->
-          <!-- /web-payments -->
+          {" "}{comment("/access")}
+          {comment("/web-payments")}
           If you need help with your plan, <a href="mailto:support@meetaule.com">contact us</a>.
         </p>
       </section>
 
       <section id="privacy" aria-labelledby="privacy-title">
-        <h2 id="privacy-title"><span class="guide-number">6</span>Your privacy</h2>
+        <h2 id="privacy-title"><span className={styles.guideNumber}>6</span>Your privacy</h2>
         <p>
           Aule uses your child's voice, and the image of their notebook if they turn the camera on, to talk with them
           and check their exercises, and doesn't store the session's audio or video. We keep your name and email and,
@@ -131,23 +108,15 @@
         </p>
       </section>
 
-      <div class="guide-foot">
+      <div className={styles.guideFoot}>
         <a href="resources?lang=en">Open fraction activities for fifth grade</a>
-        <a class="primary" href="./">Open Aule</a>
+        <a className="primary" href="./">Open Aule</a>
         <p>Questions? Write to <a href="mailto:support@meetaule.com">support@meetaule.com</a>.</p>
-        <p class="guide-note">
+        <p className={styles.guideNote}>
           This page uses no advertising cookies. If you came through an invitation link, a cookie of our own remembers
           it until you sign in.
         </p>
       </div>
-    </main>
-
-    <!-- Who runs Aule and its terms. -->
-    <footer class="site-footer">
-      <a href="https://meetaule.com">Aule</a>
-      <a href="https://meetaule.com/legal/privacy">Privacy</a>
-      <a href="https://meetaule.com/legal/terms">Terms</a>
-      <a href="https://meetaule.com/libro-de-reclamaciones" lang="es">Libro de Reclamaciones</a>
-    </footer>
-  </body>
-</html>
+    </>
+  );
+}

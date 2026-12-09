@@ -1,0 +1,11 @@
+/* Vite bundles these CSS Modules in cascade order, including the pages rendered only at build time. */
+@value filters from "./Theme.module.css";
+@value consentCard, digitsInput, linkSmall, screenFoot, typedNote from "./components/Paper/Paper.module.css";
+@value emailEntry, entrySays from "./screens/Entry/Entry.module.css";
+@value billingCardBody, billingPrice, chips, homeMenuGroup, homeMenuPanel, newTabMark, reviewList, studentList, studentRow from "./screens/FamilyHome/Account.module.css";
+@value cameraRow, choiceGrid, choiceWords, inkLinks, inkNote, purposeNav, purposePage, purposeSheet, round88 from "./components/Ink/Ink.module.css";
+@value chatHeading, chatHistory, sessionRetry from "./screens/LiveSession/LiveSession.module.css";
+@value builds from "./pages/Document.module.css";
+@value guideFoot, guideLead, guideNote, guideNumber, guidePlan, guidePrice, resourceActions, resourceGuide, resourcePicker, resourcePrompt from "./pages/FamilyGuide.module.css";
+@value boardPauseIcon, boardPlayIcon, farewellArt from "./screens/LiveSession/Notebook.module.css";
+@value petsTitle from "./screens/DeviceLobby/DeviceLobby.module.css";

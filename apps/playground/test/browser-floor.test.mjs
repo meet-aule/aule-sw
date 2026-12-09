@@ -222,6 +222,6 @@ test("the style sheets keep working on Safari 15.0: each newer value has an olde
 });
 
 test("a closed dialog shows nothing where the browser does not know <dialog>", async () => {
-  assert.match(await readFile(new URL("style.css", pub), "utf8"), /\ndialog:not\(\[open\]\) \{\s*display: none;\s*\}/);
+  assert.match(await readFile(new URL("style.css", pub), "utf8"), /(?:^|}|\*\/)\s*dialog:not\(\[open\]\) \{\s*display: none;\s*\}/);
   assert.match(await readFile(new URL("docs.css", pub), "utf8"), /\.docs-search-dialog:not\(\[open\]\) \{ display: none; \}/);
 });

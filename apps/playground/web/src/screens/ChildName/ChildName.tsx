@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 // The child's name and optional grade (P10 and S16, FIGMA.md D34).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
@@ -96,7 +97,7 @@ export function ChildName() {
           <p className="question-help" id="child-plan" hidden={plan.open}>{plan.open ? "" : plan.text}</p>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="submit" className="link" id="child-later" data-i18n="child.later" hidden={!plan.open}
           disabled={saving} onClick={(event) => { clicked.current = event.currentTarget; }}>{t("child.later")}</button>
         <button type="submit" className="primary" id="child-start" data-i18n={plan.open ? "child.start" : "common.save"}

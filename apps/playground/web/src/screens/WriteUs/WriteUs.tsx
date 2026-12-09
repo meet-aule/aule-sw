@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 // Figma: web-only, after P15 Escríbenos (archived, and deleted on 1 Dec 2026; in the file's version history; no Vigente
 // counterpart); built from Pregunta/Base 161:2101, Botón/Principal 160:1392
 import { useState } from "preact/hooks";
@@ -30,7 +31,7 @@ export function WriteUs() {
           <p className="question-help" data-i18n="entry.help_text">{t("entry.help_text")}</p>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <a className="primary" id="write-us" href={href}><span><span data-i18n="entry.write_us">{t("entry.write_us")}</span>{` ${HELP}`}</span></a>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { Conversation } from "./Conversation.tsx";
 import { useT } from "../../hooks.ts";
 
@@ -21,7 +22,7 @@ export function LiveSession() {
         <p className="device-note session-help" id="session-help"></p>
         {/* Figma: web-only state of the session: Aule did not arrive. SE01's title comes back, the line above
              says so and this Botón/Compacto 191:1396 ends the attempt and goes back to A05. */}
-        <button type="button" className="compact session-retry" id="retry-session" hidden>Intentar otra vez</button>
+        <button type="button" className={`compact ${styles.sessionRetry}`} id="retry-session" hidden>Intentar otra vez</button>
         {/* A session the engine runs says where it is now: the stop in hand, after a dot for each stop done.
              The stops still to come are not shown (D39). */}
         <p id="route" className="route" hidden></p>
@@ -65,8 +66,8 @@ export function LiveSession() {
               </button>
               <button type="button" id="board-toggle" aria-label={t("session.board_play")} data-i18n-attr="aria-label:session.board_play">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path className="board-play-icon" d="m8 5 11 7-11 7z"/>
-                  <path className="board-pause-icon" d="M8 5v14m8-14v14"/>
+                  <path className={styles.boardPlayIcon} d="m8 5 11 7-11 7z"/>
+                  <path className={styles.boardPauseIcon} d="M8 5v14m8-14v14"/>
                 </svg>
                 <span id="board-toggle-label" data-i18n="session.board_play">{t("session.board_play")}</span>
               </button>

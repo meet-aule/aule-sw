@@ -38,7 +38,7 @@ It covers the first session, the conversation and board, student summaries and t
 fraction-bar JSON example from `contracts/visuals`. Section fragments are shared by both
 languages, including `docs?lang=en#developers` for the English technical reference.
 
-The page is in Spanish or English. Every word it says is in `web/src/words/`, one file a language with the same groups and keys (`es.js` is the source, and what a missing key falls back to); `web/src/i18n.js` says them, with `{name}` places and the language's own plural forms, and writes dates and numbers in its locale. The markup of `web/index.html` holds the Spanish, as what shows if the scripts fail, and names each element's key in `data-i18n` (an attribute's in `data-i18n-attr`). FIGMA.md D48.
+The page is in Spanish or English. Every word it says is in `web/src/words/`, one file a language with the same groups and keys (`es.js` is the source, and what a missing key falls back to); `web/src/i18n.js` says them, with `{name}` places and the language's own plural forms, and writes dates and numbers in its locale. The prerendered screen markup holds the Spanish, as what shows if the scripts fail, and names each element's key in `data-i18n` (an attribute's in `data-i18n-attr`). FIGMA.md D48.
 
 - **Which language shows.** `web/src/language.js`, the first module the page's script runs (`web/src/main.tsx`), settles it before any screen shows: `?lang=en` in the address (a link from the landing), then the language picked before in this browser, then the first of the browser's own languages the page has, then Spanish. The address keeps `?lang=` through the page's own steps; GitHub's, Apple's and Facebook's sign-in come back to the bare address, so the language is kept as the person leaves for them.
 - **The picker.** In the entry's corner and among the home's account links: each language by its own name. Picking one changes the page at once, with no request, and is remembered in this browser (`aule.language`): a preference the person asked for, read by the page alone. The kept choice is not sent by itself; the language the page shows goes with a sign-in (next point). Nothing is kept for a language that came from the browser's own settings.
@@ -224,11 +224,11 @@ app what was bought elsewhere.
 ## Develop
 
 Node 24 runs the server's TypeScript sources directly. The page's own code is in `web/`: Preact and
-TypeScript in `web/src/`, and the files served as they are (fonts, images, the family guides) in
+TypeScript in `web/src/`, and the files served as they are (fonts and images) in
 `web/public/`. `pnpm build` (Vite, `vite.config.ts`) writes the page into `public/`, which the server
 serves and which is not kept in the repository; the tests build it first. After an edit to `web/`,
-build again. The build renders every screen into the page with Preact (`web/src/prerender.tsx`,
-`web/pages.ts`). In the browser, `web/src/hydrate.tsx` attaches the family and student controls
+build again. The build renders the playground, documentation, activities, family guides and unsubscribe responses
+from Preact in `web/src/pages/`. Vite compiles the CSS Modules alongside their components. In the browser, `web/src/hydrate.tsx` attaches the family and student controls
 when the router first needs them. The profile editor and farewell are ready before navigation
 because their controllers populate them first. The device lobby and live session keep their
 media elements in place. They hydrate the mascot choices and conversation controls separately.

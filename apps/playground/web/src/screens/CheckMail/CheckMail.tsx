@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 // Figma: L04 Revisa tu correo · Móvil 160:1688 / Escritorio 160:1948
 import { useState } from "preact/hooks";
 
@@ -24,12 +25,12 @@ export function CheckMail() {
           <p className="sent-to">
             <span data-i18n="entry.sent_to">{t("entry.sent_to")}</span> <span id="masked-email">{masked}</span>
           </p>
-          <button type="button" className="link link-small" id="write-us-go" data-i18n="entry.still_missing" onClick={() => go("p15")}>
+          <button type="button" className={`link ${styles.linkSmall}`} id="write-us-go" data-i18n="entry.still_missing" onClick={() => go("p15")}>
             {t("entry.still_missing")}
           </button>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="button" className="primary" id="other-email" data-i18n="entry.other_email" onClick={() => signIn.otherEmail()}>
           {t("entry.other_email")}
         </button>

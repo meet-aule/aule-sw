@@ -203,7 +203,7 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
 });
 
 /** Every innermost rule of a stylesheet: [what comes before its brace, its body]. */
-const rules = (text) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
+const rules = (text) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
 
 test("what is kept about a child is the parent's to choose: one optional box shows before «Autorizo», not ticked for them (D5)", () => {
   const box = (id) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
@@ -452,7 +452,7 @@ test("the cookie notice is a slim bar along the bottom edge on a phone and a sho
   assert.match(words ?? "", /min-width: 0;/);
   assert.doesNotMatch(phone, /min-height/);
   // From 481 px, the card: the rule at the top level of the sheet.
-  const card = css.match(/\n\.cookie-notice \{([^}]*)\}/)?.[1] ?? "";
+  const card = css.match(/(?:^|}|\*\/)\s*\.cookie-notice \{([^}]*)\}/)?.[1] ?? "";
   assert.match(card, /max-width: 880px;/);
   assert.match(card, /border-radius: var\(--radius\);/);
   // Not drawn on a student's screen, and the room it takes is measured: from just above its top
@@ -754,7 +754,7 @@ test("the entry is one card of ways in beside Aule's face, and its code step is 
   assert.ok(html.indexOf('class="entry-picture face-box"') > html.lastIndexOf("<section"));
   assert.ok(html.indexOf('class="entry-picture face-box"') < html.indexOf("</main>"));
   assert.match(html, /<wobnimo-mascot id="entry-face" character="mochi" state="celebrating" floor="0" aria-hidden="true">/);
-  assert.match(css, /\n\.entry-picture \{\s*display: none;\s*\}/, "not drawn on any other screen");
+  assert.match(css, /(?:^|}|\*\/)\s*\.entry-picture \{\s*display: none;\s*\}/, "not drawn on any other screen");
   assert.match(css, /html\[data-screen="p01"\] \.entry-picture\.ready,\s*html\[data-screen="p03"\] \.entry-picture\.ready \{\s*display: grid;/);
   // Two columns from 960 px, 54 to 46; under it one column, and never wider than the screen.
   const wide = blocks(css, "@media (min-width: 960px) {").join("\n");
@@ -873,7 +873,7 @@ test("the entry leaves less air above its title on a screen that is not tall, so
   const wide = blocks(css, "@media (min-width: 1200px) and (max-height: 960px)").join("\n");
   assert.match(rule(wide, ".screen.entry:not([hidden])"), /padding-top: 56px;/);
   // The notice itself is as it was (its own test, above).
-  assert.match(css, /\n\.cookie-notice \{[^}]*bottom: max\(16px, env\(safe-area-inset-bottom\)\);/);
+  assert.match(css, /(?:^|}|\*\/)\s*\.cookie-notice \{[^}]*bottom: max\(16px, env\(safe-area-inset-bottom\)\);/);
 });
 
 test("the entry's near-dark palette is the entry's alone, behind one switch (D45)", () => {
@@ -1029,7 +1029,7 @@ test("the name is inline on the code screen and never stored on the device (D42)
 test("the interview is offered on the home after the first session, and its save keeps the consents as they were", () => {
   assert.equal(es.home.interview, "Cuéntale a Aule sobre {name}");
   // A whole target, 44 px tall, as every paper control is (D21).
-  assert.match(css.match(/\n\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
+  assert.match(css.match(/(?:^|}|\*\/)\s*\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
   // Source check kept: saving the interview never changes what the parent consented to keep (Ley 29733).
   // It is read first and saved with the consents as read; saveInterview needs the whole onboarding to run.
   const save = bodyOf(scripts["screens/InterviewInterests/save.ts"], "saveInterview");
@@ -1052,7 +1052,7 @@ test("each new state of the first steps names where it comes from in the Figma, 
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the stage/);
   assert.match(session, /Botón\/Compacto 191:1396/);
-  assert.match(html, /Cuadro\/Opción 190:806/);
+  assert.match(scripts["screens/Handoff/Handoff.tsx"], /Cuadro\/Opción 190:806/);
 });
 
 /** The session's section, from its opening tag to the end screen's. */

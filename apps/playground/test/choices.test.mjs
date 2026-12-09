@@ -633,7 +633,7 @@ test("any new line of the conversation closes them; more words of a line already
 });
 
 test("each answer is a big target in the device's ink, and what was not chosen is dashed once answered", () => {
-  const rule = (selector) => css.match(new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+  const rule = (selector) => css.match(new RegExp(`(?:^|}|\\*\\/)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
   const option = rule(".choice-option");
   assert.match(option, /min-height: 56px;/);
   assert.match(option, /min-width: 88px;/);

@@ -1,9 +1,10 @@
+import styles from "./pages/Documentation.module.css";
 import { language, onLanguage, t } from "./i18n.js";
 
 const toggle = document.getElementById("docs-toggle");
 const navigation = document.getElementById("docs-navigation");
 const mobile = matchMedia("(max-width: 760px)");
-const sections = [...navigation.querySelectorAll(".docs-contents a")].map((link) => ({
+const sections = [...navigation.querySelectorAll(`.${styles.contents} a`)].map((link) => ({
   link,
   heading: document.getElementById(link.hash.slice(1)),
 }));

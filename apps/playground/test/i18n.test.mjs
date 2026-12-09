@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
+import { Window } from "happy-dom";
 import { runInNewContext } from "node:vm";
 
 import { LANGUAGES, SOURCE, count, countIn, keysOf, language, languageFor, languageNamed, languageOf, localeOf, onLanguage, setLanguage, t, wordsIn } from "../web/src/i18n.js";
@@ -195,7 +196,9 @@ function unnamed(markup) {
   return [...text, ...values];
 }
 
-const section = (id) => body.match(new RegExp(`<section class="screen[^"]*" data-screen="${id}"[\\s\\S]*?\\n      </section>`))?.[0];
+const { DOMParser } = new Window();
+const document = new DOMParser().parseFromString(body, "text/html");
+const section = (id) => document.querySelector(`section[data-screen="${id}"]`)?.outerHTML;
 const PAPER = ["p01", "p03", "p04", "p05", "p06-grade", "p06", "p07", "p10-name", "p14", "p15", "home", "summaries", "editor"];
 const INK = ["a02", "a04", "a04-details", "a05", "session", "session-end"];
 // What the page says the same in every language: its name, an arrow, a full stop, the support address,
@@ -207,7 +210,7 @@ test("on the family's screens, the notice and the footer, every word is one the 
     assert.ok(section(id), id);
     assert.deepEqual(unnamed(section(id)).filter((text) => !SAME.includes(text)), [], id);
   }
-  const notice = body.match(/<div id="cookies"[\s\S]*?\n    <\/div>/)[0];
+  const notice = document.getElementById("cookies").outerHTML;
   assert.deepEqual(unnamed(notice), []);
   const footer = body.match(/<footer class="site-footer">[\s\S]*?<\/footer>/)[0];
   // Peru's complaints book keeps its name in every language, marked as Spanish.

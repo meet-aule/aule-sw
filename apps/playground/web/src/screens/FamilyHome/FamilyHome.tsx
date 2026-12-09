@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
 import { go } from "../../screens.js";
 import { planLine } from "../../steps.js";
@@ -29,11 +30,11 @@ export function FamilyHome() {
                 <rect x="10.6875" y="10.6875" width="4.5" height="4.5" rx="1" />
               </svg>
             </summary>
-            <nav className="home-menu-panel" aria-labelledby="home-menu-toggle">
-              <div className="home-menu-group">
-                <a className="link" id="home-docs" href={home.signedIn ? `docs?lang=${language}` : "docs"} target="_blank" rel="noopener noreferrer"><span data-i18n="home.docs">{t("home.docs")}</span><span className="new-tab-mark" aria-hidden="true"></span>{" "}<span className="sr-only" data-i18n="home.new_tab">{t("home.new_tab")}</span></a>
+            <nav className={styles.homeMenuPanel} aria-labelledby="home-menu-toggle">
+              <div className={styles.homeMenuGroup}>
+                <a className="link" id="home-docs" href={home.signedIn ? `docs?lang=${language}` : "docs"} target="_blank" rel="noopener noreferrer"><span data-i18n="home.docs">{t("home.docs")}</span><span className={styles.newTabMark} aria-hidden="true"></span>{" "}<span className="sr-only" data-i18n="home.new_tab">{t("home.new_tab")}</span></a>
               </div>
-              <div className="home-menu-group">
+              <div className={styles.homeMenuGroup}>
                 <details className="account" id="billing-panel">
                   <summary className="link" data-i18n="billing.title">{t("billing.title")}</summary>
                   <p className="small-help" id="billing-state" role="status" aria-live="polite"></p>
@@ -44,9 +45,9 @@ export function FamilyHome() {
                       <template id="billing-card">
                         <label className="billing-card">
                           <input type="radio" name="billing-plan" />
-                          <span className="billing-card-body">
+                          <span className={styles.billingCardBody}>
                             <strong className="billing-name"></strong>
-                            <span className="billing-price"><b></b>{" "}<small></small></span>
+                            <span className={styles.billingPrice}><b></b>{" "}<small></small></span>
                             <span className="billing-includes"></span>
                           </span>
                         </label>
@@ -56,14 +57,14 @@ export function FamilyHome() {
                       <legend data-i18n="billing.ways">{t("billing.ways")}</legend>
                       <label className="billing-card">
                         <input type="radio" name="billing-way" id="billing-way-card" value="card" checked />
-                        <span className="billing-card-body">
+                        <span className={styles.billingCardBody}>
                           <strong className="billing-name" data-i18n="billing.way_card">{t("billing.way_card")}</strong>
                           <span className="billing-includes" data-i18n="billing.way_card_help">{t("billing.way_card_help")}</span>
                         </span>
                       </label>
                       <label className="billing-card">
                         <input type="radio" name="billing-way" id="billing-way-month" value="month" />
-                        <span className="billing-card-body">
+                        <span className={styles.billingCardBody}>
                           <strong className="billing-name" data-i18n="billing.way_month">{t("billing.way_month")}</strong>
                           <span className="billing-includes" data-i18n="billing.way_month_help">{t("billing.way_month_help")}</span>
                         </span>
@@ -96,7 +97,7 @@ export function FamilyHome() {
                 <a className="link" id="team-panel" href="https://admin.meetaule.com/" hidden={!home.team} data-i18n="account.team">{t("account.team")}</a>
                 <LanguagePicker />
               </div>
-              <div className="home-menu-group">
+              <div className={styles.homeMenuGroup}>
                 <button type="button" className="link danger" id="sign-out" data-i18n="account.sign_out">{t("account.sign_out")}</button>
               </div>
             </nav>
@@ -115,14 +116,14 @@ export function FamilyHome() {
           {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions:
                the student's latest sessions as facts (summaries.js), and the link «Ver resúmenes» (Enlace/Base) to the
                review's summaries on their own screen (D43). */}
-          <ul className="student-list" id="student-list" hidden={home.signedIn && empty} aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
+          <ul className={styles.studentList} id="student-list" hidden={home.signedIn && empty} aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
             {home.students.map(student => <StudentRow key={student.id} student={student} open={plan.open} sessions={home.sessions.get(student.id) ?? []} />)}
           </ul>
           <p className="question-help" id="no-students" hidden={!home.signedIn || !empty} data-i18n="home.none">{t("home.none")}</p>
           <button type="button" className="link" id="add-student" hidden={home.signedIn && empty} onClick={() => go("p04")} data-i18n="home.add">{t("home.add")}</button>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="button" className="primary" id="add-first" hidden={!home.signedIn || !empty} onClick={() => go("p04")} data-i18n="home.add_first">{t("home.add_first")}</button>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 // The line under a field a family types in (typed.js): as it is typed, what
 // will be kept of it, or what a name cannot have; after a paste that brought
 // invisible characters, that they will not be kept. It is the field's
@@ -48,7 +49,7 @@ export function TypedNote({ id, typed, words }: { id: string; typed: TypedNoteSt
   const { note, max } = typed;
   const says = note?.says ?? "";
   return (
-    <p className="small-help typed-note" id={id} hidden={!says} data-tone={note ? (unfit(note) ? "error" : "info") : undefined}>
+    <p className={`small-help ${styles.typedNote}`} id={id} hidden={!says} data-tone={note ? (unfit(note) ? "error" : "info") : undefined}>
       {says ? words(says, { text: note?.kept, min: NAME_MIN, max }) : ""}
     </p>
   );

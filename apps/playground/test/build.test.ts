@@ -103,7 +103,7 @@ test("the family's account ends with a faint line: the name, the version and the
   // Without a commit the line stops at the version: a family never reads "unknown".
   assert.equal(await lastLine(plainBase), `<p class="build">Aule ${VERSION}</p>`);
   const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
-  const rule = css.match(/\n\.build \{([^}]*)\}/)?.[1] ?? "";
+  const rule = css.match(/(?:^|}|\*\/)\s*\.build \{([^}]*)\}/)?.[1] ?? "";
   assert.match(rule, /color: var\(--muted\)/, "faint");
   assert.doesNotMatch(rule, /user-select/, "left selectable");
 });
