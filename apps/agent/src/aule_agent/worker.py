@@ -120,7 +120,7 @@ class Hearing(Protocol):
     """What the tutor heard of the turn being held: the Tutor."""
 
     @property
-    def words_in_flight(self) -> bool: ...
+    def awaiting_final(self) -> bool: ...
 
     def hold_started(self) -> None: ...
 
@@ -178,8 +178,8 @@ async def enable_push_to_talk(
             timing.released()
         # The microphone stays attached, so there is no flush to wait for. A
         # final transcript may still be on its way while the voice detector
-        # hears the child speaking, or when the hearing heard more after its
-        # last final: then a short wait lets it land, and whatever is still
+        # hears the child speaking, before the first final words of this hold,
+        # or after more speech: a short wait lets it land, and anything still
         # interim is committed as it stands. Otherwise the child stopped
         # before letting go and every word is in: LiveKit would wait the whole
         # time for a final that cannot come.
@@ -195,7 +195,7 @@ async def enable_push_to_talk(
             not manual_flush
             and hearing is not None
             and session.user_state != "speaking"
-            and not hearing.words_in_flight
+            and not hearing.awaiting_final
         )
         heard = await session.commit_user_turn(
             transcript_timeout=0.0 if settled else COMMIT_TRANSCRIPT_TIMEOUT_SECONDS

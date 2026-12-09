@@ -25,7 +25,7 @@ import hashlib
 import io
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import latency_harness as harness
@@ -44,6 +44,7 @@ from fakes import (
     words_of,
 )
 from livekit import rtc
+from livekit.agents import stt
 from livekit.agents.cli.log import JsonFormatter
 from PIL import Image
 from test_metrics import fits_the_platform
@@ -372,6 +373,25 @@ async def test_the_tutors_spoken_introduction_matches_the_text_shown_to_the_stud
         "¡Hola! Mi nombre es Aule. Soy tu tutor de inteligencia artificial."
     )
     assert spoken("".join(text for _, text in world.shown)) == introduction
+
+
+async def test_a_short_answer_with_its_first_transcript_after_release_is_heard(monkeypatch):
+    # A short, quiet answer can yield a final without VAD or interim events.
+    delays = replace(FAST, final_after_speech=Spread(0.65, 0.65), vad_min_speech=1.0)
+    world = World(seed=7, delays=delays)
+    emit = world.speaker._stt
+
+    def final_only(event):
+        if event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
+            emit(event)
+
+    monkeypatch.setattr(world.speaker, "_stt", final_only)
+    answer = Spec(words="Siete.", speech=0.3, hold=0.0)
+    with harness.offline():
+        run = await harness.run_session(world, scripted(world, [answer]))
+
+    assert run.results[0].allowed is True
+    assert spoken(run.results[0].heard()) == answer.reply
 
 
 def kept_words(world: World, words: str) -> list[str]:

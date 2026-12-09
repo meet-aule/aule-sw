@@ -1455,8 +1455,8 @@ class Tutor(Agent):
         # Told how sure the speech recognition was of each final transcript,
         # and how long each stage of a push-to-talk turn took.
         self._timing = timing
-        # Whether the hearing heard speech after its last final transcript.
-        self._words_in_flight = False
+        # A new hold may receive its first transcript only after release.
+        self._awaiting_final = True
         # Whether a turn's reply is asked while the gates judge it, the reply
         # asked so, and how many were taken and dropped (counts only).
         self._asks_early = early_reply
@@ -2884,16 +2884,15 @@ class Tutor(Agent):
         return False
 
     @property
-    def words_in_flight(self) -> bool:
-        """Whether the hearing heard the student start or go on speaking after
-        its last final transcript, so that a final may still be on its way.
-        Flags only: the words are not kept."""
-        return self._words_in_flight
+    def awaiting_final(self) -> bool:
+        """Whether the current hold has yet to receive its first final words,
+        or more speech followed them. No transcript is stored here."""
+        return self._awaiting_final
 
     def hold_started(self) -> None:
         """The talk button went down: what was heard before is not this turn's,
         and neither is a reply asked for an earlier one, or its voice."""
-        self._words_in_flight = False
+        self._awaiting_final = True
         self.board_interrupted()
         self._drop_early_reply()
         self._drop_voice()
@@ -2944,14 +2943,14 @@ class Tutor(Agent):
         self, audio: AsyncIterable[rtc.AudioFrame], model_settings: ModelSettings
     ) -> AsyncIterable[stt.SpeechEvent]:
         async for event in Agent.default.stt_node(self, self._listened(audio), model_settings):
-            words = bool(event.alternatives and event.alternatives[0].text)
+            words = bool(event.alternatives and event.alternatives[0].text.strip())
             if event.type == stt.SpeechEventType.START_OF_SPEECH or (
                 event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT and words
             ):
-                self._words_in_flight = True
+                self._awaiting_final = True
             final = event.type == stt.SpeechEventType.FINAL_TRANSCRIPT
             if final and words:
-                self._words_in_flight = False
+                self._awaiting_final = False
             if final and event.alternatives and self._timing is not None:
                 self._timing.heard(event.alternatives[0].confidence)
                 if words:
