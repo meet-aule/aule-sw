@@ -1,0 +1,6 @@
+{
+  "kind": "bar_model",
+  "model": "part_whole",
+  "bars": [{ "label": "4", "value": 4 }, { "label": "7", "value": 7 }],
+  "relationLabel": "?"
+}

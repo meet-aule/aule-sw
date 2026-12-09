@@ -201,6 +201,7 @@ class View:
     perimeter: bool = False
     exercise_options: bool = False
     counter_icons: bool = False
+    method_visuals: bool = False
 
     @classmethod
     def acknowledged(cls, result: dict, *, labels: tuple[tuple[str, str], ...] = ()) -> View | None:
@@ -210,6 +211,7 @@ class View:
             perimeter=result.get("perimeter") is True,
             exercise_options=result.get("exerciseOptions") is True,
             counter_icons=result.get("counterIcons") is True,
+            method_visuals=result.get("methodVisuals") is True,
             labels=labels,
         )
 
@@ -222,6 +224,7 @@ class View:
         perimeter: bool = False,
         exercise_options: bool = False,
         counter_icons: bool = False,
+        method_visuals: bool = False,
         labels: tuple[tuple[str, str], ...] = (),
     ) -> View | None:
         if not isinstance(raw, dict) or not validator("view").is_valid(raw):
@@ -257,6 +260,7 @@ class View:
             perimeter,
             exercise_options,
             counter_icons,
+            method_visuals,
         )
 
     @property

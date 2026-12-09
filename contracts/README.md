@@ -101,6 +101,14 @@ dimensions when the student asks a follow-up.
 
 `visuals/visual.v1.schema.json` describes what the tutor can put on the student's screen: the statement of an exercise, fraction bars, a number line, an array of dots, a table, a bar chart or a rectangle with its sides. It is a description, not a picture. The agent's `show` tool takes exactly this shape, checks it and sends it to the room on the text-stream topic `aule.visual`; each screen draws it itself, in black on white, so it costs nothing to render and works on e-ink. A bar or a circle has its fraction written next to it unless the fraction says `labelled: false`, for when the fraction is what the student has to find. A new kind needs its example here, a drawing in every screen that shows visuals, and a line in the tool's description.
 
+Screens advertise `methodVisuals: true` through the board RPC to receive `bar_model`,
+`column_operation` and `long_division`. The examples for these kinds use synthetic
+numbers. A model joins two to four parts or compares two lengths from a common
+start. Its labels describe what the learner sees, including an unknown marked
+with `?`. The two operations start with the answer hidden. Set `worked` to the
+number of completed operand columns or quotient digits to show that much work.
+The screen derives carries, borrows and intermediate subtractions from the operands.
+
 ## Choices
 
 An `exercise` visual can carry one question in `lines` and two to four single-answer labels in `options`. A Playground that supports buttons advertises `exerciseOptions: true` in the board acknowledgement. Tapping a label sends its text as one learner turn through the same input path as the chat. On an older screen, the agent includes the labels in the exercise lines so the learner can still read and answer them.

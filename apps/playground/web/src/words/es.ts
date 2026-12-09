@@ -810,6 +810,20 @@ export default {
   // could not start, the exercise card's own words around the engine's, the
   // engine's route, and the two switches under the stage.
   session: {
+    board_part_whole: "Partes: {parts}. Total: {relation}",
+    board_comparison: "Barras de arriba abajo: {parts}. Diferencia: {relation}",
+    board_result: "Resultado: {result}",
+    board_carry: "Canje: se suma {value} a la columna {place} desde la derecha",
+    board_exchange: "Canje: la columna {place} desde la derecha pasa a {value}",
+    board_division: "{dividend} entre {divisor}. Cociente: {quotient}",
+    board_length_top: "La barra superior es más larga",
+    board_length_bottom: "La barra inferior es más larga",
+    board_length_equal: "Las barras son iguales",
+    board_number_labels: "Recta numérica con etiquetas {labels}",
+    board_at_tick: "en la marca {tick} desde la izquierda",
+    board_after_tick: "después de la marca {tick} desde la izquierda",
+    board_mark: "Punto {place}",
+    board_jump: "Inicio de flecha {from}. Punta {to}",
     board_width: "Ancho",
     board_original_rectangle: "Primer diseño",
     board_current_rectangle: "Tu diseño",

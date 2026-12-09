@@ -20,6 +20,9 @@
         "counters",
         "table",
         "bar_chart",
+        "bar_model",
+        "column_operation",
+        "long_division",
         "rectangle",
         "polygon",
         "clock",
@@ -211,7 +214,7 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 8,
-      "description": "bar_chart: one bar per item.",
+      "description": "bar_chart: one bar per item. bar_model: value gives the proportional length; only label is written. Use ? for an unknown.",
       "items": {
         "type": "object",
         "required": [
@@ -231,6 +234,26 @@
           }
         }
       }
+    },
+    "model": {
+      "enum": ["part_whole", "comparison"],
+      "description": "bar_model: join the parts in one bar or compare two bars from a common start."
+    },
+    "relationLabel": {
+      "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S",
+      "description": "bar_model: label the whole or the difference; use ? for an unknown."
+    },
+    "operator": { "enum": ["+", "-"] },
+    "operands": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "items": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,4})(\\.[0-9]{1,2})?$" },
+      "description": "column_operation: two nonnegative numbers written with a decimal point, preserving trailing zeros. For subtraction the first must be at least the second."
+    },
+    "dividend": { "type": "integer", "minimum": 0, "maximum": 9999 },
+    "divisor": { "type": "integer", "minimum": 1, "maximum": 999 },
+    "worked": {
+      "type": "integer", "minimum": 0, "maximum": 7,
+      "description": "How many columns have already been worked, from the right in column_operation or the left of the quotient in long_division. Omit to leave the result entirely open."
     },
     "width": {
       "type": "number",
@@ -351,6 +374,52 @@
     }
   },
   "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "bar_model" } } },
+      "then": {
+        "required": ["model", "bars", "relationLabel"],
+        "propertyNames": { "enum": ["kind", "title", "model", "bars", "relationLabel"] },
+        "properties": {
+          "bars": {
+            "minItems": 2, "maxItems": 4,
+            "items": { "properties": { "label": { "pattern": "\\S" }, "value": { "exclusiveMinimum": 0, "maximum": 1000000 } } }
+          }
+        },
+        "if": { "properties": { "model": { "const": "comparison" } } },
+        "then": { "properties": { "bars": { "maxItems": 2 } } }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "column_operation" } } },
+      "then": {
+        "required": ["operator", "operands"],
+        "propertyNames": { "enum": ["kind", "title", "operator", "operands", "worked"] }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "long_division" } } },
+      "then": {
+        "required": ["dividend", "divisor"],
+        "properties": { "worked": { "maximum": 4 } },
+        "propertyNames": { "enum": ["kind", "title", "dividend", "divisor", "worked"] }
+      }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["model"] }, { "required": ["relationLabel"] }] },
+      "then": { "properties": { "kind": { "const": "bar_model" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["operator"] }, { "required": ["operands"] }] },
+      "then": { "properties": { "kind": { "const": "column_operation" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["dividend"] }, { "required": ["divisor"] }] },
+      "then": { "properties": { "kind": { "const": "long_division" } } }
+    },
+    {
+      "if": { "required": ["worked"] },
+      "then": { "properties": { "kind": { "enum": ["column_operation", "long_division"] } } }
+    },
     {
       "if": { "required": ["icon"] },
       "then": { "properties": { "kind": { "const": "counters" } } }

@@ -83,16 +83,22 @@ def test_the_tool_is_the_contract():
     contract = visuals.schema()["properties"]
     # The ordinary tool omits agent measurements and icons that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
+    hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
     assert "garden" not in kinds
-    assert set(kinds) == set(contract["kind"]["enum"]) - set(visuals.DRAWN_BY_THE_AGENT)
+    assert set(kinds) == set(contract["kind"]["enum"]) - set(visuals.DRAWN_BY_THE_AGENT) - set(
+        visuals.METHOD_FIELDS
+    )
     assert tool["parameters"]["required"] == ["kind"]
     # The model's API refuses these at the top of a tool's schema.
     assert not any(key.startswith("$") for key in tool["parameters"])
     assert not {"allOf", "anyOf", "oneOf"} & set(tool["parameters"])
     for kind in visuals.schema()["properties"]["kind"]["enum"]:
+        if kind in visuals.METHOD_FIELDS:
+            assert kind in visuals.tool_schema(progressive=True)["description"]
+            continue
         if kind in visuals.DRAWN_BY_THE_AGENT:
             continue
         assert kind in tool["description"], f"the description must say what {kind} needs"
@@ -200,3 +206,16 @@ def test_with_a_screen_each_exercise_and_example_is_shown_and_the_exercise_again
     assert "Use it for each new exercise or example." in visuals.DESCRIPTION
     # The output-language rule is still the last instruction.
     assert with_screen.instructions.endswith(response_language(language))
+
+
+@pytest.mark.parametrize(
+    "visual",
+    [
+        {"kind": "long_division", "dividend": 11, "divisor": 0},
+        {"kind": "long_division", "dividend": 11.0, "divisor": 3, "worked": 2},
+        {"kind": "column_operation", "operator": "-", "operands": ["2.2", "2.21"]},
+        {"kind": "column_operation", "operator": "+", "operands": ["0.17", "2"], "worked": 4},
+    ],
+)
+def test_invalid_worked_operations_are_rejected(visual):
+    assert visuals.problems(visual)

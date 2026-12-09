@@ -146,12 +146,20 @@ _SUBJECTS = tuple(
             "a number line",
             {"number_line"},
         ),
+        ("bar_model", r"modelo de barras|bar model", "a bar model", {"bar_model"}),
+        (
+            "column_operation",
+            r"(?:suma|resta|operacion) (?:vertical|en columna)|column (?:addition|subtraction)",
+            "a column operation",
+            {"column_operation"},
+        ),
+        ("long_division", r"division larga|long division", "long division", {"long_division"}),
         ("bar_chart", r"graficos?|graficas?|charts?|graphs?", "a bar chart", {"bar_chart"}),
         (
             "fraction_bars",
             r"barras?|tiras?|bars?|strips?",
             "fraction bars",
-            {"fraction_bars", "bars", "bar_chart"},
+            {"fraction_bars", "bars", "bar_chart", "bar_model"},
         ),
         (
             "fraction_circle",

@@ -3,6 +3,8 @@
 // model and no state, so a drawing appears the moment the tutor asks for it.
 // Black on white only: the same descriptions go to an e-ink screen.
 
+import { escape, fitted, FONT, GLYPH, GREY, H, INK, line, numericLabel, rect, text, W } from "./board-svg.ts";
+import { barModel, columnOperation, longDivision } from "./method-visuals.ts";
 import { validPerimeter } from "./board-scene.ts";
 import { exerciseChoices } from "./choices.ts";
 import { wordsIn } from "./i18n.ts";
@@ -11,38 +13,8 @@ import type { Fraction, RenderOptions, Visual } from "./board-types.ts";
 
 export const TOPIC = "aule.visual";
 
-// The device's e-ink panel is 800x480 (Good Display GDEY075T7); drawing at
-// that aspect so a layout here translates one-to-one to the device. W and H are
-// the single source: fitted(), positions and the viewBox all follow them.
-const W = 800;
-const H = 480;
-const INK = "#111";
-// The 7.5" panel shows four greys, so a second group of things can be a real
-// grey — clearer than an outline, and it still tells apart from the black ones.
-const GREY = "#8a8a8a";
-const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-
-const escape = (value: unknown) =>
-  String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
-
-// Numbers in a drawing are for reading: no long decimal tails.
-const show = (n: number) => String(Math.round(n * 100) / 100);
-
-// A character of this font is a little over half as wide as it is tall. That
-// estimate is enough to shrink a long text until it fits the room it has;
-// nothing is ever cut off.
-const GLYPH = 0.58;
-const fitted = (value: unknown, size: number, room: number) =>
-  Math.round(Math.max(8, Math.min(size, room / (Math.max(String(value).length, 1) * GLYPH))) * 10) / 10;
-
-const text = (x: number, y: number, value: string | number, { size = 18, anchor = "middle", weight = 400, room = W - 40 } = {}) =>
-  `<text x="${x}" y="${y}" font-size="${fitted(value, size, room)}" font-weight="${weight}" text-anchor="${anchor}">${escape(value)}</text>`;
-
-const line = (x1: number, y1: number, x2: number, y2: number, width = 2) =>
-  `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="${width}"/>`;
-
-const rect = (x: number, y: number, w: number, h: number, fill = "none") =>
-  `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${INK}" stroke-width="2"/>`;
+// Limit the precision of SVG path coordinates.
+const rounded = (n: number) => String(Math.round(n * 100) / 100);
 
 // A tight a/b token like 3/4 is a fraction to stack. A division written with
 // spaces ("12 / 4") keeps its slash and stays plain text, so the two read apart.
@@ -183,7 +155,7 @@ function barUnit(left: number, y: number, width: number, height: number, parts: 
   return cells;
 }
 
-function fractionBars(v: Visual<"fraction_bars">, top: number, board?: RenderOptions) {
+function fractionBars(v: Visual<"fraction_bars">, top: number, board?: RenderOptions, language?: string) {
   const items = v.fractions;
   const wholes = items.map(wholeCount);
   const largest = Math.max(...wholes);
@@ -210,7 +182,7 @@ function fractionBars(v: Visual<"fraction_bars">, top: number, board?: RenderOpt
         fraction.numerator - u * fraction.denominator, i + 1, interactive);
     }
     if (fraction.labelled === false) return cells;
-    const label = fraction.label ?? `${fraction.numerator}/${fraction.denominator}`;
+    const label = numericLabel(fraction.label ?? `${fraction.numerator}/${fraction.denominator}`, language);
     return cells + text(left + width + 20, y + rowHeight / 2 + 8, label, { size: 24, anchor: "start", weight: 600, room: W - left - width - 30 });
   }).join("");
 }
@@ -236,13 +208,13 @@ function circleUnit(cx: number, cy: number, radius: number, parts: number, shade
     const x1 = cx + radius * Math.cos(a1);
     const y1 = cy + radius * Math.sin(a1);
     const large = a1 - a0 > Math.PI ? 1 : 0;
-    out += slice(k + 1, `path d="M ${cx} ${cy} L ${show(x0)} ${show(y0)} A ${radius} ${radius} 0 ${large} 1 ${show(x1)} ${show(y1)} Z"`);
+    out += slice(k + 1, `path d="M ${cx} ${cy} L ${rounded(x0)} ${rounded(y0)} A ${radius} ${radius} 0 ${large} 1 ${rounded(x1)} ${rounded(y1)} Z"`);
   }
   // Keep the outside edge continuous across both light and dark slices.
   return out + `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${INK}" stroke-width="3"/>` + targets;
 }
 
-function fractionCircle(v: Visual<"fraction_circle">, top: number, board?: RenderOptions) {
+function fractionCircle(v: Visual<"fraction_circle">, top: number, board?: RenderOptions, language?: string) {
   const items = v.fractions;
   const wholes = items.map(wholeCount);
   const largest = Math.max(...wholes);
@@ -265,12 +237,12 @@ function fractionCircle(v: Visual<"fraction_circle">, top: number, board?: Rende
         radius, fraction.denominator, fraction.numerator - u * fraction.denominator, i + 1, largest === 1 && board);
     }
     if (fraction.labelled === false) return out;
-    const label = fraction.label ?? `${fraction.numerator}/${fraction.denominator}`;
+    const label = numericLabel(fraction.label ?? `${fraction.numerator}/${fraction.denominator}`, language);
     return out + text(middleX, firstY + (rows - 1) * pitch + radius + 28, label, { size: 22, weight: 600, room: slot - 8 });
   }).join("");
 }
 
-function numberLine(v: Visual<"number_line">, top: number) {
+function numberLine(v: Visual<"number_line">, top: number, language?: string) {
   const left = 50;
   const right = W - 50;
   const y = top + (H - top) * 0.62;
@@ -281,23 +253,54 @@ function numberLine(v: Visual<"number_line">, top: number) {
   const count = Math.floor(span / v.step + 1e-9);
   if (!Number.isFinite(count) || !(v.step > 0)) throw new Error("number_line: step must be positive and yield a finite tick count");
   const every = Math.max(1, Math.ceil(count / 20));
-  let out = line(left, y, right, y, 3);
+  const ticks = [];
   for (let i = 0; i <= count; i += every) {
     const n = v.from + i * v.step;
-    out += line(x(n), y - 9, x(n), y + 9) + text(x(n), y + 32, show(n), { size: 16 });
+    // Discard arithmetic noise such as 0.30000000000000004 without rounding hundredths to zero.
+    const label = numericLabel(Number(n.toPrecision(15)), language);
+    ticks.push({ x: x(n), label });
   }
+  const labelSize = Number.isInteger(v.step) && Number.isInteger(v.from) ? 16 : 34;
+  const widest = Math.max(...ticks.map(t => t.label.length * labelSize * GLYPH));
+  const last = ticks.length - 1;
+  const distance = last ? ticks[1].x - ticks[0].x : right - left;
+  const stride = Math.max(1, Math.ceil((widest + 8) / distance));
+  const labels: string[] = [];
+  const details: string[] = [];
+  let out = line(left, y, right, y, 3);
+  ticks.forEach((tick, i) => {
+    out += line(tick.x, y - 9, tick.x, y + 9);
+    if (i === 0 || i === last || (i % stride === 0 && last - i >= stride)) {
+      labels.push(tick.label);
+      out += text(tick.x, y + labelSize + 16, tick.label, {
+        size: labelSize, room: 2 * Math.min(tick.x, W - tick.x) - 4,
+      });
+    }
+  });
+  // Position descriptions let a learner read an unlabelled mark without naming its answer.
+  const place = (value: number) => {
+    const position = (value - v.from) / (v.step * every) + 1;
+    const nearest = Math.round(position);
+    return Math.abs(position - nearest) < 1e-8 && nearest <= ticks.length
+      ? wordsIn(language, "session.board_at_tick", { tick: nearest })
+      : wordsIn(language, "session.board_after_tick", { tick: Math.min(Math.floor(position), ticks.length) });
+  };
   for (const mark of v.marks ?? []) {
     if (mark < v.from || mark > v.to) continue;
+    details.push(wordsIn(language, "session.board_mark", { place: place(mark) }));
     out += `<circle cx="${x(mark)}" cy="${y}" r="8" fill="${INK}"/>`;
   }
   for (const jump of v.jumps ?? []) {
-    const a = x(Math.max(v.from, Math.min(v.to, jump.from)));
-    const b = x(Math.max(v.from, Math.min(v.to, jump.to)));
+    const from = Math.max(v.from, Math.min(v.to, jump.from)), to = Math.max(v.from, Math.min(v.to, jump.to));
+    const a = x(from), b = x(to);
+    const arrow = wordsIn(language, "session.board_jump", { from: place(from), to: place(to) });
+    details.push(jump.label ? arrow + " (" + numericLabel(jump.label, language) + ")" : arrow);
     const lift = Math.min(70, 24 + Math.abs(b - a) / 4);
     out += `<path d="M ${a} ${y - 12} Q ${(a + b) / 2} ${y - 12 - lift * 2} ${b} ${y - 12}" fill="none" stroke="${INK}" stroke-width="2" marker-end="url(#arrow)"/>`;
-    if (jump.label) out += text((a + b) / 2, y - 22 - lift, jump.label, { size: 18, weight: 600, room: 160 });
+    if (jump.label) out += text((a + b) / 2, y - 22 - lift, numericLabel(jump.label, language), { size: 18, weight: 600, room: 160 });
   }
-  return out;
+  const description = wordsIn(language, "session.board_number_labels", { labels: labels.join("; ") });
+  return { body: out, description: [description, ...details].join(". ") };
 }
 
 function dotArray(v: Visual<"dot_array">, top: number) {
@@ -328,7 +331,7 @@ const counterIcons = new Map([
   ["🪁", ["M12 1 21 8l-9 10L3 8Z M12 18q-1 4 2 3t4 2", "M12 3v12M5.5 8h13"]],
 ]);
 
-function counters(v: Visual<"counters">, top: number) {
+function counters(v: Visual<"counters">, top: number, language?: string) {
   const icon = v.icon === undefined ? undefined : counterIcons.get(v.icon);
   if (v.icon !== undefined && !icon) throw new Error("Unknown counter icon");
   const labelled = v.groups.some((group) => group.label);
@@ -370,7 +373,7 @@ function counters(v: Visual<"counters">, top: number) {
           : `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${INK}"/>`;
     }
     if (block.label) {
-      out += text(left + (block.columns * cell) / 2, firstRow + rows * cell + 26, block.label, {
+      out += text(left + (block.columns * cell) / 2, firstRow + rows * cell + 26, numericLabel(block.label, language), {
         size: 18,
         weight: 600,
         room: block.columns * cell + gap,
@@ -381,7 +384,7 @@ function counters(v: Visual<"counters">, top: number) {
   return out;
 }
 
-function table(v: Visual<"table">, top: number) {
+function table(v: Visual<"table">, top: number, language?: string) {
   const columns = v.headers.length;
   const rows = [v.headers, ...v.cells.map((row) => Array.from({ length: columns }, (_, i) => row[i] ?? ""))];
   const width = Math.min(W - 60, columns * 170);
@@ -394,7 +397,7 @@ function table(v: Visual<"table">, top: number) {
         .map(
           (value, c) =>
             rect(left + c * cell, top + 6 + r * height, cell, height) +
-            text(left + c * cell + cell / 2, top + 6 + r * height + height / 2 + 6, value, {
+            text(left + c * cell + cell / 2, top + 6 + r * height + height / 2 + 6, numericLabel(value, language), {
               size: 18,
               weight: r === 0 ? 700 : 400,
               room: cell - 12,
@@ -405,7 +408,7 @@ function table(v: Visual<"table">, top: number) {
     .join("");
 }
 
-function barChart(v: Visual<"bar_chart">, top: number) {
+function barChart(v: Visual<"bar_chart">, top: number, language?: string) {
   const base = H - 44;
   const left = 60;
   const slot = (W - left - 30) / v.bars.length;
@@ -419,15 +422,15 @@ function barChart(v: Visual<"bar_chart">, top: number) {
         const x = left + i * slot + slot * 0.2;
         return (
           rect(x, base - height, slot * 0.6, height, INK) +
-          text(x + slot * 0.3, base - height - 8, show(bar.value), { size: 16, weight: 600 }) +
-          text(x + slot * 0.3, base + 24, bar.label, { size: 16, room: slot - 6 })
+          text(x + slot * 0.3, base - height - 8, numericLabel(bar.value, language), { size: 16, weight: 600 }) +
+          text(x + slot * 0.3, base + 24, numericLabel(bar.label, language), { size: 16, room: slot - 6 })
         );
       })
       .join("")
   );
 }
 
-function rectangle(v: Visual<"rectangle">, top: number, board?: RenderOptions) {
+function rectangle(v: Visual<"rectangle">, top: number, board?: RenderOptions, language?: string) {
   const room = { w: W - 220, h: H - top - 80 };
   const scale = Math.min(room.w / v.width, room.h / v.height);
   const w = Math.max(v.width * scale, 40);
@@ -446,8 +449,8 @@ function rectangle(v: Visual<"rectangle">, top: number, board?: RenderOptions) {
     target(id, wordsIn(board.language, `first.board_${id}`), `line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`, board)).join("") : "";
   return (
     rect(x, y, w, h) +
-    text(x + w / 2, y + h + (board ? 40 : 30), `${show(v.width)}${unit}`, { size: labelSize, weight: 600 }) +
-    text(x + w + 14, y + h / 2 + 7, `${show(v.height)}${unit}`, { size: labelSize, anchor: "start", weight: 600, room: W - x - w - 24 }) + targets
+    text(x + w / 2, y + h + (board ? 40 : 30), `${numericLabel(v.width, language)}${unit}`, { size: labelSize, weight: 600 }) +
+    text(x + w + 14, y + h / 2 + 7, `${numericLabel(v.height, language)}${unit}`, { size: labelSize, anchor: "start", weight: 600, room: W - x - w - 24 }) + targets
   );
 }
 
@@ -503,18 +506,18 @@ function corners(v: Visual<"polygon">): [number, number][] {
 }
 
 // What is written next to side i (from corner i to the next one).
-function sideLabel(v: Visual<"polygon">, i: number) {
+function sideLabel(v: Visual<"polygon">, i: number, language?: string) {
   const unit = v.unit ? ` ${v.unit}` : "";
   if (v.sides) {
     // Given as base, left, right; the corners go base, right, left.
     const given = [0, 2, 1][i];
-    return v.labels?.[given] ?? `${show(v.sides[given])}${unit}`;
+    return numericLabel(v.labels?.[given] ?? `${v.sides[given]}${unit}`, language);
   }
-  if (v.labels?.[i] !== undefined) return v.labels[i];
-  return v.regular && v.side && i === 0 ? `${show(v.side)}${unit}` : "";
+  if (v.labels?.[i] !== undefined) return numericLabel(v.labels[i], language);
+  return v.regular && v.side && i === 0 ? `${numericLabel(v.side, language)}${unit}` : "";
 }
 
-function polygon(v: Visual<"polygon">, top: number) {
+function polygon(v: Visual<"polygon">, top: number, language?: string) {
   const shape = corners(v);
   const xs = shape.map(([x]) => x);
   const ys = shape.map(([, y]) => y);
@@ -549,7 +552,7 @@ function polygon(v: Visual<"polygon">, top: number) {
     if (pointsOut && Math.abs(u.x * w.x + u.y * w.y) < 0.5) {
       out += `<path d="M ${here.x + u.x} ${here.y + u.y} l ${w.x} ${w.y} l ${-u.x} ${-u.y}" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
     }
-    const label = sideLabel(v, i);
+    const label = sideLabel(v, i, language);
     if (!label) continue;
     // Outside the shape, level with the middle of its side.
     const mid = { x: (here.x + next.x) / 2, y: (here.y + next.y) / 2 };
@@ -653,23 +656,26 @@ function diagram(v: Visual<"diagram">, top: number, board?: RenderOptions) {
   }).join("");
 }
 
-function draw(visual: Visual, top: number, board?: RenderOptions) {
+function draw(visual: Visual, top: number, board?: RenderOptions, language?: string) {
   const kind = visual.kind;
   switch (kind) {
     case "diagram": return diagram(visual, top, board);
-    case "perimeter": return perimeter(visual, top, board);
+    case "perimeter": return perimeter(visual, top, { ...board, language });
     case "exercise": return exercise(visual, top);
     case "code": return code(visual, top);
-    case "fraction_bars": return fractionBars(visual, top, board);
-    case "fraction_circle": return fractionCircle(visual, top, board);
-    case "number_line": return numberLine(visual, top);
+    case "fraction_bars": return fractionBars(visual, top, board, language);
+    case "fraction_circle": return fractionCircle(visual, top, board, language);
+    case "number_line": return numberLine(visual, top, language);
     case "dot_array": return dotArray(visual, top);
-    case "counters": return counters(visual, top);
-    case "table": return table(visual, top);
-    case "bar_chart": return barChart(visual, top);
-    case "rectangle": return rectangle(visual, top, board);
+    case "counters": return counters(visual, top, language);
+    case "table": return table(visual, top, language);
+    case "bar_chart": return barChart(visual, top, language);
+    case "bar_model": return barModel(visual, top, language);
+    case "column_operation": return columnOperation(visual, top, language);
+    case "long_division": return longDivision(visual, top, language);
+    case "rectangle": return rectangle(visual, top, board, language);
     case "garden": return rectangle({ kind: "rectangle", width: 8, height: 2, unit: "m" }, top);
-    case "polygon": return polygon(visual, top);
+    case "polygon": return polygon(visual, top, language);
     case "clock": return clock(visual, top);
     case "contour": return contour(visual, top);
   }
@@ -690,17 +696,25 @@ export function selectVisualPart(event: Event, board: { selectPart: (part: strin
 }
 
 /** The visual as an SVG document. Throws on a kind it does not know. */
-export function renderVisual(visual: Visual, board?: RenderOptions) {
+export function renderVisual(visual: Visual, board?: RenderOptions, language = board?.language) {
   if (!visual) throw new Error("unknown kind of visual: undefined");
-  const top = visual.title ? 58 : 20;
-  const title = visual.title ? text(W / 2, 38, visual.title, { size: 30, weight: 600 }) : "";
+  // A number line's free-text heading can repeat a decimal from the axis.
+  const heading = visual.kind === "number_line" && language !== "en"
+    ? visual.title?.replace(/(^|[^\p{L}\p{N}_.])(\d+\.\d+)(?![\p{L}\p{N}_]|\.\d)/gu,
+      (_, before: string, value: string) => before + numericLabel(value, language))
+    : visual.title;
+  const top = heading ? 58 : 20;
+  const title = heading ? text(W / 2, 38, heading, { size: 30, weight: 600 }) : "";
   const boardTitle = board && wordsIn(board.language, "first.board_title");
+  const content = draw(visual, top, board, language);
+  const description = typeof content === "string" ? heading ?? boardTitle ?? visual.kind
+    : [heading, content.description].filter(Boolean).join(". ");
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="${board ? "group" : "img"}" aria-label="${escape(visual.title ?? (board ? boardTitle : visual.kind))}" font-family="${FONT}" fill="${INK}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="${board && typeof content === "string" ? "group" : "img"}" aria-label="${escape(description)}" lang="${language === "en" ? "en" : "es"}" font-family="${FONT}" fill="${INK}">` +
     `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="${INK}"/></marker></defs>` +
     `<rect class="board-paper" width="${W}" height="${H}" fill="#fff"/>` +
     title +
-    draw(visual, top, board) +
+    (typeof content === "string" ? content : content.body) +
     "</svg>"
   );
 }

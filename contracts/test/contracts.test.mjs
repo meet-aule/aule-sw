@@ -125,6 +125,20 @@ test('a visual without what its kind needs, or with unknown fields, is rejected'
   assert.equal(validateVisual({ kind: 'hologram' }), false);
 });
 
+test('method drawings reject ambiguous fields, excessive steps and invalid geometry', () => {
+  const bar = { label: '?', value: 4 };
+  const compare = { kind: 'bar_model', model: 'comparison', bars: [bar, bar], relationLabel: '?' };
+  assert.ok(validateVisual(compare));
+  for (const visual of [
+    { ...compare, bars: [bar, bar, bar] }, { ...compare, bars: [bar, { label: '?', value: 0 }] },
+    { ...compare, worked: 1 }, { ...compare, relationLabel: ' ' },
+    { kind: 'column_operation', operator: '+', operands: ['2,1', '3'] },
+    { kind: 'column_operation', operator: '*', operands: ['2', '3'] },
+    { kind: 'long_division', dividend: 36, divisor: 0 }, { kind: 'long_division', dividend: 36, divisor: 2, worked: 5 },
+    { kind: 'table', headers: ['x'], cells: [['2']], worked: 1 },
+  ]) assert.equal(validateVisual(visual), false, JSON.stringify(visual));
+});
+
 test('a fraction can be drawn with nothing written next to it', () => {
   const fraction = { numerator: 3, denominator: 8 };
   assert.ok(validateVisual({ kind: 'fraction_circle', fractions: [{ ...fraction, labelled: false }] }));

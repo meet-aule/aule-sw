@@ -8,6 +8,7 @@ tutor's ``show`` tool: the model can only ask for what a screen can draw.
 """
 
 import json
+from decimal import Decimal
 from functools import cache
 from typing import Any
 
@@ -43,6 +44,20 @@ def schema() -> dict[str, Any]:
 @cache
 def _validator() -> Draft202012Validator:
     return Draft202012Validator(schema())
+
+
+# These drawings need a screen that acknowledges the methodVisuals capability.
+METHOD_FIELDS = {
+    "bar_model": ("model", "relationLabel"),
+    "column_operation": ("operator", "operands", "worked"),
+    "long_division": ("dividend", "divisor", "worked"),
+}
+METHOD_HELP = (
+    " bar_model takes model (part_whole or comparison), bars and relationLabel. "
+    "Only the labels are printed. column_operation takes operator and operands; "
+    "long_division takes dividend and divisor. Omit worked for a new question, "
+    "or count only columns the learner has already completed."
+)
 
 
 # Kinds the agent draws itself from a measurement, never the model: the tune
@@ -107,10 +122,14 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     """
     whole = schema()
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
+    if not progressive:
+        hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
     kinds = [kind for kind in whole["properties"]["kind"]["enum"] if kind not in DRAWN_BY_THE_AGENT]
+    if not progressive:
+        kinds = [kind for kind in kinds if kind not in METHOD_FIELDS]
     description = DESCRIPTION
     if progressive:
         from . import board
@@ -143,7 +162,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += board.TOOL_HELP
+        description += METHOD_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -162,6 +181,22 @@ def problems(visual: object) -> list[str]:
             found.append("to must be greater than from")
     if not found and isinstance(visual, dict) and visual.get("kind") == "polygon":
         found += _polygon_problems(visual)
+    if not found and isinstance(visual, dict):
+        kind = visual.get("kind")
+        if kind == "column_operation":
+            a, b = visual["operands"]
+            if visual["operator"] == "-" and Decimal(a) < Decimal(b):
+                return ["The first operand must be at least the second for subtraction."]
+            digits = [operand.partition(".") for operand in (a, b)]
+            columns = max(len(integer) for integer, _, _ in digits) + max(
+                len(fraction) for _, _, fraction in digits
+            )
+            if visual.get("worked", 0) > columns:
+                return ["worked exceeds the number of operand columns."]
+        if kind == "long_division":
+            columns = len(str(int(visual["dividend"]) // int(visual["divisor"])))
+            if visual.get("worked", 0) > columns:
+                return ["worked exceeds the number of quotient digits."]
     return found
 
 

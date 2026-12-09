@@ -308,3 +308,110 @@ test("the learner compares rectangles at one scale while width and height exchan
   assert.throws(() => renderVisual({ ...view, height: 5 }), /perimeter/);
   assert.throws(() => renderVisual({ ...view, unit: "other" }), /perimeter/);
 });
+
+const textNodes = svg => [...svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)<\/text>/g)]
+  .map(([, x, y, value]) => ({ x: Number(x), y: Number(y), value }));
+const accessible = svg => svg.match(/<svg[^>]* aria-label="([^"]+)"/)[1];
+
+test("bar models preserve lengths without disclosing unlabelled values", () => {
+  const bars = [{ label: "?", value: 7 }, { label: "3.5", value: 3.5 }];
+  const widths = svg => [...svg.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)"/g)]
+    .map(([, x, y, width]) => ({ x: Number(x), y: Number(y), width: Number(width) }));
+  for (const model of ["part_whole", "comparison"]) {
+    const drawing = renderVisual({ kind: "bar_model", bars, model, relationLabel: "?" }, undefined, "es");
+    const [a, b] = widths(drawing);
+    assert.equal(a.width, b.width * 2);
+    assert.equal(model === "comparison" ? b.x : a.x + a.width, model === "comparison" ? a.x : b.x);
+    assert.ok(model === "comparison" ? b.y > a.y : b.y === a.y);
+    assert.match(accessible(drawing), /3,5/);
+    assert.doesNotMatch(accessible(drawing), /7|10,5/);
+    assert.match(drawing, /role="img"/);
+    assert.doesNotMatch(drawing, />7</);
+  }
+});
+
+test("column addition carries and decimal subtraction borrows through zero one column at a time", () => {
+  const draw = (operator, operands, worked, language = "en") =>
+    renderVisual({ kind: "column_operation", operator, operands, worked }, undefined, language);
+  assert.match(accessible(draw("+", ["59", "41"], 0)), /Result: \?$/);
+  assert.match(accessible(draw("+", ["59", "41"], 1)), /Carry 1 to column 2.*Result: \?0$/);
+  assert.match(accessible(draw("+", ["59", "41"], 2)), /Result: 100$/);
+  assert.match(accessible(draw("-", ["100.00", "0.01"], 1, "es")), /columna 5.*columna 1.*Resultado: \?\?\?,\?9$/);
+  assert.match(accessible(draw("-", ["100.00", "0.01"], 5, "es")), /Resultado: 99,99$/);
+  assert.match(accessible(draw("-", ["11.00", "11"], 4)), /Result: 0.00$/);
+  const decimalMarks = textNodes(draw("+", ["2", "14.07"], 2, "es")).filter(n => n.value === ",");
+  assert.equal(decimalMarks.length, 3);
+  assert.equal(new Set(decimalMarks.map(n => n.x)).size, 1, "both operands and the result align at the decimal mark");
+  assert.throws(() => draw("-", ["1", "3"], 0));
+});
+
+test("long division puts the quotient below the divisor; each product ends at the active dividend column", () => {
+  const draw = (dividend, divisor, worked) => renderVisual({ kind: "long_division", dividend, divisor, worked }, undefined, "en");
+  const svg = draw(763, 6, 2), nodes = textNodes(svg);
+  const ys = [...new Set(nodes.map(n => n.y))].sort((a, b) => a - b);
+  const row = i => nodes.filter(n => n.y === ys[i]).sort((a, b) => a.x - b.x);
+  const divider = Number(svg.match(/<line x1="([^"]+)" y1="[^"]+" x2="\1"/)[1]);
+  const digits = row(0).filter(n => n.x < divider);
+  const divisor = row(0).find(n => n.x > divider);
+  const quotient = row(1).filter(n => n.x > divider);
+  assert.equal(quotient.map(n => n.value).join(""), "12?");
+  assert.equal(quotient[0].x, divisor.x);
+  assert.ok(quotient[0].y > divisor.y);
+  for (const [i, end] of [[1, 0], [3, 1]]) {
+    const product = row(i).filter(n => n.x < divider);
+    assert.equal(product[0].value, "−");
+    assert.equal(product.at(-1).x, digits[end].x);
+  }
+  assert.match(accessible(svg), /Quotient: 12\?. 7 − 6 = 1. 16 − 12 = 4/);
+  assert.match(accessible(draw(612, 3, 3)), /Quotient: 204.*1 − 0 = 1/);
+  assert.match(accessible(draw(2, 7, 1)), /Quotient: 0. 2 − 0 = 2/);
+  assert.doesNotMatch(accessible(draw(763, 6, 0)), /127|remainder|−/);
+  assert.throws(() => draw(4, 0, 1));
+});
+
+test("passive and interactive board labels use the session decimal mark; code keeps literal text", () => {
+  for (const language of ["es", "en"]) {
+    const localized = language === "es" ? "1,5" : "1.5";
+    for (const visual of [
+      { kind: "number_line", from: 1, to: 2, step: 0.5 },
+      { kind: "bar_chart", bars: [{ label: "A", value: 1.5 }] },
+      { kind: "rectangle", width: 1.5, height: 2 },
+      { kind: "polygon", regular: 3, side: 1.5 },
+      { kind: "table", headers: ["A"], cells: [["1.5"]] },
+      { kind: "bar_model", model: "comparison", bars: [{ label: "1.5", value: 1.5 }, { label: "3", value: 3 }], relationLabel: "?" },
+    ]) {
+      const markup = renderVisual(visual, undefined, language);
+      assert.match(markup, /role="img"/);
+      assert.ok(textNodes(markup).some(n => n.value === localized), visual.kind);
+      assert.ok(textNodes(renderVisual(visual, { language })).some(n => n.value === localized), visual.kind);
+    }
+    if (language === "en") assert.match(renderVisual({ kind: "table", headers: ["N"], cells: [["1,234"]] }, undefined, language), />1,234</);
+    assert.match(renderVisual({ kind: "code", lines: ["v = 1.5"] }, undefined, language), />v = 1\.5</);
+  }
+});
+
+test("a number line localizes decimals in its heading and accessible name", () => {
+  const title = "Recta 1.2.3: de -0.2 a 1.5, con pasos de 0.1.";
+  const visual = { kind: "number_line", from: -0.2, to: 1.5, step: 0.1, title };
+  for (const [language, heading] of [["es", "Recta 1.2.3: de -0,2 a 1,5, con pasos de 0,1."], ["en", title]]) {
+    const svg = renderVisual(visual, { language });
+    assert.equal(textNodes(svg)[0].value, heading);
+    assert.ok(svg.includes('aria-label="' + heading));
+  }
+});
+
+test("decimal number lines keep readable labels apart and preserve thousandths", () => {
+  const svg = renderVisual({ kind: "number_line", from: 0, to: 0.01, step: 0.001, marks: [0.001, 0.0015] }, undefined, "es");
+  assert.match(accessible(svg), /Recta numérica.*0,01.*Punto en la marca 2.*Punto después de la marca 2/);
+  assert.match(svg, /lang="es"/);
+  const labels = [...svg.matchAll(/<text x="([^"]+)"[^>]*font-size="([^"]+)"[^>]*>([^<]*)<\/text>/g)];
+  assert.ok(labels.some(([, , , label]) => /^0,00[1-9]$/.test(label)));
+  assert.equal(labels.at(-1)[3], "0,01");
+  let right = 0;
+  for (const [, x, size, label] of labels) {
+    const half = Number(size) * label.length * 0.58 / 2;
+    assert.ok(Number(size) * 341 / 800 >= 12);
+    assert.ok(Number(x) - half >= right);
+    right = Number(x) + half;
+  }
+});
