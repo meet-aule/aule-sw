@@ -4,7 +4,7 @@ import { useRef } from "preact/hooks";
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { useFamilyReset } from "../../useFamilyReset.ts";
 import { interview } from "../../interview.ts";
-import { go } from "../../screens.js";
+import { go } from "../../screens.ts";
 import { useOnShow, useT } from "../../hooks.ts";
 
 export function InterviewExpectation() {

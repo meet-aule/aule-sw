@@ -1,7 +1,7 @@
 import styles from "../../Playground.module.css";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
-import { go } from "../../screens.js";
-import { planLine } from "../../steps.js";
+import { go } from "../../screens.ts";
+import { planLine } from "../../steps.ts";
 import { useStore } from "../../store.ts";
 import { familyHome } from "./state.ts";
 import { StudentRow } from "./StudentRow.tsx";

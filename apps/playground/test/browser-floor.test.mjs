@@ -4,6 +4,7 @@
 // (one such line takes its whole module down), calls to what it does not have,
 // unless the call is guarded, and CSS it would drop without a fallback.
 import assert from "node:assert/strict";
+import { pageScript } from "./support/page-code.mjs";
 import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
@@ -121,7 +122,7 @@ test("every script the page loads runs on Safari 15.0: no newer syntax, no ungua
 test("where the browser has no crypto.randomUUID, app.js gives it one that makes version 4 UUIDs", async () => {
   for (const name of COVERED) {
     // The fallback as app.js writes it at its top (web/src/app.js), run against a crypto that lacks the call.
-    const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
+    const app = await pageScript("app.ts");
     const start = app.indexOf(`\nif (typeof crypto.${name} !== "function") {`);
     assert.notEqual(start, -1, `app.js gives ${name} its fallback`);
     const fallback = app.slice(start, app.indexOf("\n}\n", start) + 3);

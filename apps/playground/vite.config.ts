@@ -29,7 +29,7 @@ const BROWSERS = ["safari15", "chrome100", "edge100", "firefox115"];
 // A module of web/src/, by its path there.
 const source = (pattern: string) => new RegExp(`[\\\\/]web[\\\\/]src[\\\\/]${pattern}`);
 // The entries' own modules, and what only the docs and the activity library use.
-const ENTRIES = source("(main\\.tsx|docs-page\\.ts|resources-page\\.ts|docs\\.js|resources\\.js)$");
+const ENTRIES = source("(main\\.tsx|docs-page\\.ts|resources-page\\.ts|docs\\.ts|resources\\.ts)$");
 
 const page: UserConfig["build"] = {
   outDir: at("public"),
@@ -60,8 +60,8 @@ const page: UserConfig["build"] = {
       comments: { legal: true, annotation: false, jsdoc: false },
       codeSplitting: {
         groups: [
-          { name: "language", test: source("(i18n\\.js|language\\.js|preact-roots\\.ts|words[\\\\/].*)$"), priority: 2 },
-          { name: "teaching-resources", test: source("teaching-resources\\.js$"), priority: 2 },
+          { name: "language", test: source("(i18n\\.ts|language\\.ts|preact-roots\\.ts|words[\\\\/].*)$"), priority: 2 },
+          { name: "teaching-resources", test: source("teaching-resources\\.ts$"), priority: 2 },
           // What the entry loads before the session: every module it reaches without waiting.
           { name: "family", test: (id) => source(".*\\.(js|ts|tsx)$").test(id) && !ENTRIES.test(id), tags: ["$initial"], priority: 1 },
         ],
@@ -95,10 +95,10 @@ const prerender: UserConfig["build"] = {
 // they load: there is no page in Node, so none is shown and nothing is heard.
 const STAND_INS: Record<string, string> = {
   [at("web/src/screens/ChildName/save.ts")]: at("web/src/ssr/child-name.ts"),
-  [at("web/src/students.js")]: at("web/src/ssr/students.ts"),
-  [at("web/src/home.js")]: at("web/src/ssr/home.ts"),
-  [at("web/src/screens.js")]: at("web/src/ssr/screens.ts"),
-  [at("web/src/language.js")]: at("web/src/ssr/language.ts"),
+  [at("web/src/students.ts")]: at("web/src/ssr/students.ts"),
+  [at("web/src/home.ts")]: at("web/src/ssr/home.ts"),
+  [at("web/src/screens.ts")]: at("web/src/ssr/screens.ts"),
+  [at("web/src/language.ts")]: at("web/src/ssr/language.ts"),
   [at("web/src/signin-page.ts")]: at("web/src/ssr/signin-page.ts"),
 };
 

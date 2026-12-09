@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import teachingContent from "../../../.test-content/public/teaching-resources.json" with { type: "json" };
 
-import { objectiveFor, OWN_SUBJECT } from "../web/src/steps.js";
-import { listTeachingResources, teachingResource } from "../web/src/teaching-resources.js";
+import { objectiveFor, OWN_SUBJECT } from "../web/src/steps.ts";
+import { listTeachingResources, teachingResource } from "../web/src/teaching-resources.ts";
 
 const catalog = JSON.parse(await readFile(new URL("../../../.test-content/catalogs/math-primaria.json", import.meta.url), "utf8"));
 const ids = ["equivalent-fractions", "compare-fractions", "add-fractions"];

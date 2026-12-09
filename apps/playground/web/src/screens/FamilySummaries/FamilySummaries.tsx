@@ -1,6 +1,6 @@
 import styles from "../../Playground.module.css";
-import { localeOf } from "../../i18n.js";
-import { load } from "../../reviews.js";
+import { localeOf } from "../../i18n.ts";
+import { load } from "../../reviews.ts";
 import { useStore } from "../../store.ts";
 import { summaries } from "./state.ts";
 import { useLanguage, useT } from "../../hooks.ts";

@@ -1,0 +1,151 @@
+import { changedDiagramParts, resizePerimeter, sceneOf, visualOf } from "./board-scene.ts";
+
+import type { BoardFrame, BoardScene, RenderOptions, Visual } from "./board-types.ts";
+
+interface BoardControls {
+  visible: () => boolean;
+  canApply: () => boolean;
+  language: () => string;
+  paint: (visual: Visual, options?: RenderOptions) => void;
+  display: (visual: Visual) => void;
+  reviewed?: () => BoardFrame | null;
+  changed?: () => void;
+  pause?: () => void;
+  resume?: (frame: BoardFrame) => void;
+}
+
+type BoardRequest = { read?: boolean; expect?: string; scene?: BoardScene; keepPoint?: boolean; replace?: Visual };
+type Drawing = { visual: Visual | null; scene: BoardScene | null; point: string | null };
+
+// structuredClone is Safari 15.4 and later. A drawing came as JSON, so JSON copies it the same.
+function copy<T>(value: T): T {
+  return typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
+}
+
+// A selection belongs to this session and revision, including when reviewing an older step.
+export class Board {
+  #drawing: Drawing = { visual: null, scene: null, point: null };
+  #revision = crypto.randomUUID();
+  readonly visible;
+  readonly canApply;
+  readonly reviewed;
+  readonly changed;
+  readonly pause;
+  readonly resume;
+  readonly display;
+  readonly paint;
+  readonly language;
+  #enabled = false;
+
+  constructor({ visible, canApply, paint, language, display, reviewed = () => null, changed = () => {}, pause = () => {}, resume = () => {} }: BoardControls) {
+    this.visible = visible;
+    this.canApply = canApply;
+    this.reviewed = reviewed;
+    this.changed = changed;
+    this.pause = pause;
+    this.resume = resume;
+    this.display = display;
+    this.paint = paint;
+    this.language = language;
+  }
+
+  reset() {
+    this.#drawing = { visual: null, scene: null, point: null };
+    this.interrupt();
+  }
+
+  interrupt() {
+    this.#revision = crypto.randomUUID();
+  }
+
+  suspend() {
+    this.interrupt();
+    this.pause();
+  }
+
+  // A student asking about an old tutor drawing makes it the current drawing.
+  // An engine exercise keeps its original grading state and cannot be resumed here.
+  ask() {
+    this.suspend();
+    const frame = this.reviewed();
+    if (!frame?.editable || !this.visible()) return;
+    this.resume(frame);
+    const { visual, scene, point } = frame;
+    this.#drawing = copy({ visual, scene, point });
+    this.changed();
+  }
+
+  enable() {
+    if (this.#enabled) return;
+    this.#enabled = true;
+    const { visual, scene } = this.#drawing;
+    if (scene && visual) this.paint(copy(visual), this.#options());
+    if (visual) this.changed();
+  }
+
+  #options() {
+    const { scene, point } = this.#drawing;
+    return this.#enabled && scene ? { mark: scene.mark, point, language: this.language() } : undefined;
+  }
+
+  frame(editable: boolean): BoardFrame | null {
+    if (!this.#drawing.visual) return null;
+    const { visual, scene, point } = this.#drawing;
+    return { ...copy({ visual, scene, point }), options: this.#options(), editable: Boolean(editable && scene) };
+  }
+
+  // Scripted exercises and existing show calls go through the same surface.
+  replace(visual: Visual) {
+    const scene = sceneOf(visual);
+    const options = this.#enabled && scene ? { language: this.language(), point: null } : undefined;
+    this.#commitDrawing(visual, scene, null, options);
+  }
+
+  #commitDrawing(visual: Visual, scene: BoardScene | null, point: string | null, options?: RenderOptions) {
+    const drawing = copy({ visual, scene, point });
+    this.paint(visual, options);
+    // A failed paint leaves the tutor and the learner on the preceding revision.
+    this.#drawing = drawing;
+    this.interrupt();
+    this.changed();
+  }
+
+  adjustWidth(width: number) {
+    if (!this.visible() || this.reviewed()) return;
+    const scene = resizePerimeter(this.#drawing.scene, width);
+    if (scene?.kind === "perimeter" && scene !== this.#drawing.scene) this.replace(scene);
+  }
+
+  view() {
+    if (!this.visible()) return null;
+    const { scene, point } = this.reviewed() ?? this.#drawing;
+    return { revision: this.#revision, scene: copy(scene), point };
+  }
+
+  handle(message: BoardRequest) {
+    this.enable();
+    if (message.read === true) return { view: this.view() };
+    if (!this.visible() || !this.canApply() || this.reviewed() || message.expect !== this.#revision) return { applied: false, view: this.view() };
+    if (message.replace) {
+      this.display(message.replace);
+      return { applied: true, view: this.view() };
+    }
+    const scene = message.scene;
+    const visual = visualOf(scene, message.keepPoint ? this.#drawing.visual : null);
+    if (!scene || !visual) return { applied: false, view: this.view() };
+    const point = message.keepPoint ? this.#drawing.point : null;
+    const drawParts = changedDiagramParts(scene, this.#drawing.scene);
+    this.#commitDrawing(visual, scene, point, { mark: scene.mark, point, language: this.language(), drawParts });
+    return { applied: true, view: this.view() };
+  }
+
+  selectPart(part: string) {
+    if (!this.#enabled || !this.#drawing.scene || !this.visible() || this.reviewed()) return false;
+    if (this.#drawing.point !== part) {
+      this.#drawing.point = part;
+      this.interrupt();
+      this.changed();
+    }
+    return true;
+  }
+}

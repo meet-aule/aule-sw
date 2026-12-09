@@ -1,10 +1,11 @@
 import styles from "../../Playground.module.css";
-import { describe, edit, openSummaries, study } from "../../home.js";
+import { describe, edit, openSummaries, study } from "../../home.ts";
 import { useLanguage, useT } from "../../hooks.ts";
-import { sessionLine } from "../../summaries.js";
-import type { HomeStudent } from "./state.ts";
+import { sessionLine } from "../../summaries.ts";
+import type { SessionFacts } from "../../contracts/student.ts";
+import type { Student } from "../../account.ts";
 
-export function StudentRow({ student, open, sessions }: { student: HomeStudent; open: boolean; sessions: object[] }) {
+export function StudentRow({ student, open, sessions }: { student: Student; open: boolean; sessions: SessionFacts[] }) {
   const t = useT();
   const language = useLanguage();
   const named = { name: student.name };

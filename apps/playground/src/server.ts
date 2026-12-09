@@ -69,7 +69,7 @@ import {
 } from "./signin.ts";
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
-import { matchesPractice } from "../web/src/practice-intent.js";
+import { matchesPractice } from "../web/src/practice-intent.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { appApi, LIMITS, type Limits } from "./passthrough.ts";

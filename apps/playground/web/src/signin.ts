@@ -8,8 +8,9 @@
 // their buttons call `signIn`'s steps. Everything it touches it is given
 // (createSignIn), so a test can stand in for the page.
 
+import type { call } from "./api.ts";
 import type { Account } from "./account.ts";
-import { codeDigits } from "./steps.js";
+import { codeDigits } from "./steps.ts";
 import { type Store, store } from "./store.ts";
 
 // Sign-ins that leave the page for the provider's and come back with a code.
@@ -66,7 +67,7 @@ const START: SignInState = {
 
 /** What the sign-in is given: the page's requests, its message line, the router, the focus and the words. */
 export type SignInPage = {
-  call(path: string, body?: unknown): Promise<unknown>;
+  call: typeof call;
   say(text: string, tone?: "error" | "info"): void;
   go(screen: string, options?: { replace?: boolean; fresh?: boolean; message?: string; tone?: string }): void;
   setAccount(account: Account): void;
@@ -213,9 +214,9 @@ export function createSignIn(page: SignInPage) {
     let account: Account | null = null;
     let failed = "";
     try {
-      account = (await page.call("api/signin/email/verify", {
+      account = await page.call("api/signin/email/verify", {
         email, code, language: page.language(), ...(asking ? { name: name.slice(0, 120) } : {}),
-      })) as Account;
+      });
     } catch (error) {
       failed = failure(error);
     } finally {
@@ -268,7 +269,7 @@ export function createSignIn(page: SignInPage) {
   async function google(credential: string) {
     page.say("");
     try {
-      entered((await page.call("api/signin", { credential, language: page.language() })) as Account);
+      entered(await page.call("api/signin", { credential, language: page.language() }));
     } catch {
       page.say(page.entryText("google_refused"));
     }

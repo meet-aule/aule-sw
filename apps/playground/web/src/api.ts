@@ -1,11 +1,54 @@
-export async function call(path: string, body?: unknown) {
+import type { Account, Tier } from "./account.ts";
+import type { Known, SessionFacts, Student } from "./contracts/student.ts";
+
+export type SaleTier = Tier & { name: string };
+export type Billing = {
+  tiers?: SaleTier[];
+  price_cents?: number;
+  subscription?: { status: string; amount_cents?: number; cancelled_at?: string | null } | null;
+  included_until?: string | null;
+  paid_until?: string | null;
+  waitlist?: boolean;
+  free_access?: boolean;
+  available?: boolean;
+  payments?: { status: string; currency: string; amount_cents: number; approved_at?: string | null }[];
+  devices?: { id: string; activated_at?: string | null; included_months: number }[];
+};
+
+type Replies = {
+  "api/account": Account;
+  "api/signin": Account;
+  "api/signin/email/verify": Account;
+  "api/student": Pick<Student, "id" | "name">;
+  "api/student/read": Student;
+  "api/student/save": Student;
+  "api/student/known": Known;
+  "api/student/memories": Pick<Known, "memories" | "memoryNext">;
+  "api/student/sessions": { sessions: SessionFacts[] };
+  "api/session/recovery": { available: false } | { available: true; student_id: string; session_id: string };
+  "api/billing": Billing;
+  "api/billing/refresh": Billing;
+};
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+// The server constructs the student profile and session facts. Check the response
+// envelope here so an invalid success cannot become a fresh family account.
+export function call<Path extends keyof Replies>(path: Path, body?: unknown): Promise<Replies[Path]>;
+export function call(path: string, body?: unknown): Promise<Record<string, unknown>>;
+export async function call(path: string, body?: unknown): Promise<unknown> {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error ?? "failed");
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(record(answer) && typeof answer.error === "string" ? answer.error : "failed");
+  if (!record(answer)) throw new Error("failed");
+  if (path === "api/account" || path === "api/signin" || path === "api/signin/email/verify") {
+    if (typeof answer.signed_in !== "boolean") throw new Error("failed");
+  }
   return answer;
 }
 

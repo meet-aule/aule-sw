@@ -6,7 +6,7 @@ import styles from "../../Playground.module.css";
 import type { TargetedClipboardEvent, TargetedFocusEvent, TargetedInputEvent } from "preact";
 import { useRef, useState } from "preact/hooks";
 
-import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible } from "../../typed.js";
+import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible } from "../../typed.ts";
 
 type Advice = { says: string; kept: string; unfit: string | null };
 

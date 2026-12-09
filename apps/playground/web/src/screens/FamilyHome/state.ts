@@ -1,12 +1,13 @@
+import type { SessionFacts } from "../../contracts/student.ts";
+import type { Plan, Student } from "../../account.ts";
 import { store } from "../../store.ts";
 
-export type HomeStudent = { id: string; name: string; interests?: string[]; note?: string };
 type Home = {
   signedIn: boolean;
   name: string;
   team: boolean;
-  plan?: unknown;
-  students: HomeStudent[];
-  sessions: ReadonlyMap<string, object[]>;
+  plan?: Plan | null;
+  students: Student[];
+  sessions: ReadonlyMap<string, SessionFacts[]>;
 };
 export const familyHome = store<Home>({ signedIn: false, name: "", team: false, students: [], sessions: new Map() });

@@ -1,7 +1,7 @@
 import styles from "../../Playground.module.css";
 import { useState } from "preact/hooks";
-import { words, languageOf } from "../../first-steps.js";
-import { confirmHandoff, correctHandoff, handoffStudent } from "../../home.js";
+import { words, languageOf } from "../../first-steps.ts";
+import { confirmHandoff, correctHandoff, handoffStudent } from "../../home.ts";
 import { useOnShow } from "../../hooks.ts";
 import { useFamilyReset } from "../../useFamilyReset.ts";
 

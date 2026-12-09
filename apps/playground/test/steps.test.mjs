@@ -22,9 +22,9 @@ import {
   progressAt,
   sessionZero,
   tierWords,
-} from "../web/src/steps.js";
+} from "../web/src/steps.ts";
 import { objectiveFrom } from "../src/students.ts";
-import { words } from "../web/src/first-steps.js";
+import { words } from "../web/src/first-steps.ts";
 
 const drawn = (id, flow) =>
   progressAt(id, flow)

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createRequire } from "node:module";
 
-const { words } = createRequire(import.meta.url)("../../web/src/first-steps.js") as { words(key: string, language: string): string };
+const { words } = createRequire(import.meta.url)("../../web/src/first-steps.ts") as { words(key: string, language: string): string };
 
 for (const language of ["es", "en"]) {
   test(`activity details keep the topic across subject changes and back navigation in ${language}`, async ({ page }) => {

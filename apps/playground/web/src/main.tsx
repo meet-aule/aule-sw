@@ -1,10 +1,10 @@
 // The language comes first: it is settled, and the markup written in it, before
 // any other script draws a word. Register the Preact screens before onboarding
 // or the family home can navigate to them.
-import "./language.js";
+import "./language.ts";
 import "./hydrate.tsx";
-import "./onboarding.js";
-import "./home.js";
+import "./onboarding.ts";
+import "./home.ts";
 
 // The face's engine is the wobnimo package's own bundle, which the server serves
 // beside this one (src/server.ts); it is not built in.
@@ -16,7 +16,7 @@ const ENGINE = "./wobnimo.js";
 // "interactive"). Then the face's engine, after the session has asked whether
 // this browser can draw a face (canDrawFaces in pixels.js).
 function startSession() {
-  void import("./app.js").then(() => import(/* @vite-ignore */ ENGINE));
+  void import("./app.ts").then(() => import(/* @vite-ignore */ ENGINE));
 }
 
 if (document.readyState === "complete") startSession();

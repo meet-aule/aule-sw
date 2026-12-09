@@ -4,7 +4,7 @@
 import { hydrate } from "preact";
 
 import { ROOTS } from "./roots.tsx";
-import { onFirstShow } from "./screens.js";
+import { onFirstShow } from "./screens.ts";
 
 for (const [id, Screen] of Object.entries(ROOTS)) {
   const section = document.querySelector(`section[data-screen="${id}"]`);

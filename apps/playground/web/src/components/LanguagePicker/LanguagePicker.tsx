@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { useHydrated, useLanguage, useT } from "../../hooks.ts";
-import { LANGUAGES } from "../../i18n.js";
-import { pick } from "../../language.js";
+import { LANGUAGES } from "../../i18n.ts";
+import { pick } from "../../language.ts";
 
 type Words = { language: { name: string } };
 const languages = Object.entries(LANGUAGES as Record<string, Words>);

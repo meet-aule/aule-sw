@@ -2,19 +2,19 @@
 // with the functions of home.js and app.js that say each screen's address, run
 // against a stand-in for the browser's history.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript } from "./support/page-code.mjs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { SCREENS, progressAt } from "../web/src/steps.js";
-import { onLanguage, t } from "../web/src/i18n.js";
+import { SCREENS, progressAt } from "../web/src/steps.ts";
+import { onLanguage, t } from "../web/src/i18n.ts";
 
 // The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(`../${name.endsWith(".js") ? "web/src" : "public"}/${name}`, import.meta.url), "utf8");
+const read = pageScript;
 // The router as a script: its imports are given, and what it exports stays in scope.
-const screens = (await read("screens.js")).replace(/^import .*$/gm, "").replace(/^export /gm, "");
-const app = await read("app.js");
-const home = await read("home.js");
+const screens = (await read("screens.ts")).replace(/^import .*$/gm, "").replace(/^export /gm, "");
+const app = await read("app.ts");
+const home = await read("home.ts");
 
 /** A function of a page's script, as written there. */
 function source(text, name) {

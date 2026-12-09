@@ -9,8 +9,8 @@
 // language, since a screen reader reads Google's button and not the row under it.
 
 import { account } from "../../account.ts";
-import { language } from "../../i18n.js";
-import { current } from "../../screens.js";
+import { language } from "../../i18n.ts";
+import { current } from "../../screens.ts";
 import { signIn, say, entryText } from "../../signin-page.ts";
 import { fitGoogle } from "./fit.ts";
 

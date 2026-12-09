@@ -1,9 +1,9 @@
 import { consent } from "../../consent.ts";
-import { handOff } from "../../home.js";
-import { t } from "../../i18n.js";
-import { current as currentScreen, go, landing, setAccount } from "../../screens.js";
-import { GRADES } from "../../steps.js";
-import { call, nameAnswer, say, sessionClosed } from "../../students.js";
+import { handOff } from "../../home.ts";
+import { t } from "../../i18n.ts";
+import { current as currentScreen, go, landing, setAccount } from "../../screens.ts";
+import { GRADES } from "../../steps.ts";
+import { call, nameAnswer, say, sessionClosed } from "../../students.ts";
 
 /** Saves the new profile after consent. A response from a form the family left cannot navigate a new visit. */
 export async function saveChild(name: string, grade: string, start: boolean, stillCurrent: () => boolean) {

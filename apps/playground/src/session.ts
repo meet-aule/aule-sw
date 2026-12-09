@@ -8,18 +8,10 @@ import { AccessToken, RoomAgentDispatch, RoomConfiguration, TrackSource } from "
 import { userAgent } from "./build.ts";
 import type { Language, Settings } from "./config.ts";
 
-export type Session = {
-  /** Set when the platform created the session. */
-  session_id?: string;
-  serverUrl: string;
-  token: string;
-  room: string;
-  agentName: string;
-  expiresInSeconds: number;
-  /** Part of the ceiling available only if the pupil asks to finish the exercise. */
-  optionalSeconds?: number;
-  engine?: boolean;
-};
+import type { Session } from "../web/src/contracts/session.ts";
+import type { MethodChoices } from "../web/src/contracts/student.ts";
+export type { MethodChoices } from "../web/src/contracts/student.ts";
+export type { Session } from "../web/src/contracts/session.ts";
 
 export class PlatformError extends Error {
   readonly status: number;
@@ -205,12 +197,6 @@ export function signOut(settings: Settings, token: string): Promise<unknown> {
  * as the platform offers them: the subject as the choice is kept under and as
  * a family asks for it, and each method's id, name and line for families.
  */
-export type MethodChoices = {
-  subject: string;
-  family_subject: string;
-  methods: { id: string; name: string; for_families: string }[];
-};
-
 export type Account = {
   name: string;
   familyId: string;

@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { wordsIn } from "../web/src/i18n.js";
-import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible, clean, cleaned, name, watchField } from "../web/src/typed.js";
+import { wordsIn } from "../web/src/i18n.ts";
+import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible, clean, cleaned, name, watchField } from "../web/src/typed.ts";
 import { functionSource, pageScript } from "./support/page-code.mjs";
 
 const kept = (typed) => {
@@ -344,7 +344,7 @@ test("a paste that brought invisible characters is said, until the next thing ty
 
 test("the platform's answer to a name it did not keep is said in the page's words, with the rule's numbers", async () => {
   // students.js touches the page as it loads, so its function is taken by name and run.
-  const students = await pageScript("students.js");
+  const students = await pageScript("students.ts");
   for (const language of ["es", "en"]) {
     const context = { t: (key, values) => wordsIn(language, key, values), NAME_MIN, NICKNAME_MAX };
     runInNewContext(functionSource(students, "nameAnswer"), context);

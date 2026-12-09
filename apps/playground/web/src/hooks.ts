@@ -2,8 +2,8 @@
 // each screen follows the language and router shared with the rest of the page.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import { SOURCE, language, onLanguage, t, wordsIn } from "./i18n.js";
-import { onShow } from "./screens.js";
+import { SOURCE, language, onLanguage, t, wordsIn } from "./i18n.ts";
+import { onShow } from "./screens.ts";
 import { useSnapshot } from "./store.ts";
 
 /** The words for a key in the interface's language, with each {place} filled. */

@@ -4,13 +4,13 @@
 // starts. The server keeps the authenticated session in a cookie it alone reads.
 
 import type { Account } from "./account.ts";
-import { language, t } from "./i18n.js";
-import { go, landing, need, onHide, onShow, setAccount } from "./screens.js";
+import { language, t } from "./i18n.ts";
+import { go, landing, need, onHide, onShow, setAccount } from "./screens.ts";
 import { RETURNING, createSignIn, type Field } from "./signin.ts";
-import { call as request, say as sayLine } from "./students.js";
-import { clean } from "./typed.js";
+import { call as request, say as sayLine } from "./students.ts";
+import { clean } from "./typed.ts";
 
-export const call = request as (path: string, body?: unknown) => Promise<unknown>;
+export const call = request;
 export const say = sayLine as (text: string, tone?: "error" | "info") => void;
 
 /** An element of the page's markup, by its id: the home's account controls and the cookie notice. */
@@ -185,5 +185,5 @@ function start(now: Account) {
 }
 
 call("api/account")
-  .then((now) => start(now as Account))
+  .then(start)
   .catch(() => start({ signed_in: false, google_client_id: null, providers: [] }));

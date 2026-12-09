@@ -1,6 +1,6 @@
 import styles from "../Playground.module.css";
 import { Fragment } from "preact";
-import { SCREENS } from "../steps.js";
+import { SCREENS } from "../steps.ts";
 import { components } from "./screen-components.ts";
 import { Metadata, BuildMetadata, Footer, comment } from "./Document.tsx";
 

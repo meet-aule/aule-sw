@@ -5,7 +5,7 @@ import { useEffect, useState } from "preact/hooks";
 
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { useT } from "../../hooks.ts";
-import { go } from "../../screens.js";
+import { go } from "../../screens.ts";
 import { signIn } from "../../signin-page.ts";
 import { codeHelp, nameInvalid } from "../../signin.ts";
 import { useStore } from "../../store.ts";

@@ -4,9 +4,9 @@ import { useState } from "preact/hooks";
 
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useOnShow, useT } from "../../hooks.ts";
-import { go } from "../../screens.js";
+import { go } from "../../screens.ts";
 import { signIn } from "../../signin-page.ts";
-import { maskEmail } from "../../steps.js";
+import { maskEmail } from "../../steps.ts";
 
 export function CheckMail() {
   const t = useT();

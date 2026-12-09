@@ -20,7 +20,7 @@ import {
   levelOf,
   micProblem,
   words,
-} from "../web/src/first-steps.js";
+} from "../web/src/first-steps.ts";
 
 // The spec's words (§7), in its order: César's own for the hand-off, the bar's line and A16.
 const SPEC_KEYS = [

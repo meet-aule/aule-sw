@@ -7,12 +7,12 @@
 // unpublishTrack waits for a publish still on its way. The keyboard's place is
 // never left on «Listo» or «Cancelar», where Space, the talk key, would press them.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript } from "./support/page-code.mjs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
-const handlers = ["cameraTrouble", "aimCamera", "focusTalk", "stopAiming", "showWork"]
+const app = await pageScript("app.ts");
+const handlers = ["errorText", "cameraTrouble", "aimCamera", "focusTalk", "stopAiming", "showWork"]
   .map((name) => {
     const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
     assert.ok(source, name);

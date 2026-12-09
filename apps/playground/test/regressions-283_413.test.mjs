@@ -7,10 +7,10 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { functionsSource, pageScript, statementSource } from "./support/page-code.mjs";
-import { words } from "../web/src/first-steps.js";
-import { t } from "../web/src/i18n.js";
+import { words } from "../web/src/first-steps.ts";
+import { t } from "../web/src/i18n.ts";
 
-const app = await pageScript("app.js");
+const app = await pageScript("app.ts");
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 
 /** The rules inside every `@media <query>` block of the style sheet, as [selector, body] pairs. */
@@ -106,7 +106,7 @@ test("a session started with no internet says there is no connection", async () 
       joinFailed: (line) => failed.push(line), navigator: { onLine },
       sessionAction: async () => ({}), showMessage() {}, sessionLanguage: () => "es",
     };
-    const startSession = runInNewContext(`${functionsSource(app, ["startSession"])}\nstartSession`, state);
+    const startSession = runInNewContext(`${functionsSource(app, ["errorText", "startSession"])}\nstartSession`, state);
     await startSession(new AbortController().signal);
     assert.deepEqual(failed, [onLine ? "Failed to fetch" : t("session.offline")], String(onLine));
   }

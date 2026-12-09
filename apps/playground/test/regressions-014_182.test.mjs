@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 
 import { functionSource, pageScript } from "./support/page-code.mjs";
 
-const app = await pageScript("app.js");
+const app = await pageScript("app.ts");
 const showHeldLines = functionSource(app, "showHeldLines");
 
 /** Runs the page's showHeldLines over transcript lines with these texts; returns which are hidden. */

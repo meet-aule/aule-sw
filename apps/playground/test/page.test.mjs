@@ -2,6 +2,7 @@
 // must never do again (an Andean layer, a font from elsewhere, a log line, a
 // module cycle, motion for those who asked for less) is checked here.
 import assert from "node:assert/strict";
+import { pageScript } from "./support/page-code.mjs";
 import { readdir, readFile } from "node:fs/promises";
 import { posix, sep } from "node:path";
 import { test } from "node:test";
@@ -9,8 +10,8 @@ import { runInNewContext } from "node:vm";
 
 import { Window } from "happy-dom";
 
-import es from "../web/src/words/es.js";
-import en from "../web/src/words/en.js";
+import es from "../web/src/words/es.ts";
+import en from "../web/src/words/en.ts";
 import { createSignIn } from "../web/src/signin.ts";
 
 const pub = new URL("../public/", import.meta.url);
@@ -24,7 +25,7 @@ const src = new URL("../web/src/", import.meta.url);
 const ownScripts = (await readdir(src, { recursive: true }))
   .filter((name) => /\.(js|ts|tsx)$/.test(name) && !name.endsWith(".d.ts"))
   .map((name) => name.split(sep).join("/"));
-const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await readFile(new URL(name, src), "utf8")])));
+const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await pageScript(name)])));
 
 /** The body of every block that starts with `opening`, braces and all. */
 function blocks(text, opening) {
@@ -130,15 +131,15 @@ test("the page's own modules import each other without a cycle, and only i18n.js
   // The HTTP asset test checks that the module is served with the page.
   graph["teaching-content.js"] = [];
   // The page's words: one file a language, which i18n.js alone reads; whoever says a word asks it.
-  assert.deepEqual(graph["words/es.js"], []);
-  assert.deepEqual(graph["words/en.js"], []);
-  assert.deepEqual(graph["i18n.js"], ["words/es.js", "words/en.js"]);
+  assert.deepEqual(graph["words/es.ts"], []);
+  assert.deepEqual(graph["words/en.ts"], []);
+  assert.deepEqual(graph["i18n.ts"], ["words/es.ts", "words/en.ts"]);
   for (const [name, deps] of Object.entries(graph)) {
-    if (name !== "i18n.js") assert.ok(!deps.some((dep) => dep.startsWith("words/")), `${name} asks i18n.js for its words`);
+    if (name !== "i18n.ts") assert.ok(!deps.some((dep) => dep.startsWith("words/")), `${name} asks i18n.js for its words`);
   }
   // Which language shows is settled by the page's first script, before any other loads: it leans on the words
   // alone, and on the list of the screens Preact draws, whose words it leaves to Preact.
-  assert.deepEqual(graph["language.js"], ["i18n.js", "preact-roots.ts"]);
+  assert.deepEqual(graph["language.ts"], ["i18n.ts", "preact-roots.ts"]);
   assert.deepEqual(graph["preact-roots.ts"], []);
   // And none, followed through, comes back to itself.
   const visiting = new Set();
@@ -159,15 +160,15 @@ test("storage is limited to sign-in, the language choice and a public activity s
   // Source check kept: nothing about a child or a family is kept in the browser. Storage can be reached
   // from any script and any branch, so where it is reached, and how many writes there are, is bounded here.
   for (const [name, text] of Object.entries(scripts)) {
-    if (!["signin-page.ts", "language.js", "practice-intent.js"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
+    if (!["signin-page.ts", "language.ts", "practice-intent.ts"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
   }
   // A public activity, for this tab only (practice-intent.test.mjs runs what it keeps).
-  const practice = scripts["practice-intent.js"];
+  const practice = scripts["practice-intent.ts"];
   assert.doesNotMatch(practice, /localStorage|document\.cookie/);
   assert.equal((practice.match(/\.setItem\(/g) ?? []).length, 1);
   // The language a person chose is the one other thing kept, under a key of its own, and never removed
   // or sent. Nothing about who they are goes with it.
-  const picker = scripts["language.js"];
+  const picker = scripts["language.ts"];
   assert.equal(picker.match(/\.getItem\(/g).length, 1);
   assert.equal(picker.match(/\.setItem\(/g).length, 1);
   assert.ok(picker.includes('"aule.language"'));
@@ -221,7 +222,7 @@ test("what is kept about a child is the parent's to choose: one optional box sho
   const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
   assert.equal(p04.match(/type="checkbox"/g)?.length, 2);
   // The editor shows the existing choice. The onboarding is exercised in browser/consent.spec.ts.
-  assert.match(scripts["students.js"], /\$\("student-remembers"\)\.checked = student\.remembers === true/);
+  assert.match(scripts["students.ts"], /\$\("student-remembers"\)\.checked = student\.remembers === true/);
 });
 
 test("a field's error is announced as it shows, also when the form is sent from the field itself", () => {
@@ -254,7 +255,7 @@ test("a toggle that is off is drawn as a control, not as a disabled button", () 
 test("A05 ignores taps for longer than the other student screens, so a late tap cannot start a session", () => {
   // Source check kept: a child's session must not start from a tap meant for the screen before. The wait
   // is applied inside the document's pointer handling, so its value is read rather than its wording.
-  const settle = runInNewContext(`(${scripts["screens.js"].match(/\nconst SETTLE_MS = ([^;]*);/)?.[1]})`)?.a05;
+  const settle = runInNewContext(`(${scripts["screens.ts"].match(/\nconst SETTLE_MS = ([^;]*);/)?.[1]})`)?.a05;
   assert.ok(settle >= 1000, `A05 waits ${settle} ms`);
 });
 
@@ -282,7 +283,7 @@ test("a session's words go with it when it ends and on signing out", () => {
   // Source check kept: a child's words never outlive the session in the page. What forgetWords empties,
   // and signing out calling it, are run in page-behaviour.test.mjs; teardown(), which every ending passes
   // through, holds the whole room and is read here for the one call that matters.
-  const app = scripts["app.js"];
+  const app = scripts["app.ts"];
   assert.match(bodyOf(app, "teardown"), /\bforgetWords\(\)/);
   // Signing out forgets what A04 · Detalles held too (its subject is the child's default one).
   const [reset] = blocks(scripts["screens/ActivityDetails/ActivityDetails.tsx"], "useFamilyReset(() =>");
@@ -466,7 +467,7 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   // Source check kept: a child's camera is never turned on or sent without the child's own press (D12, D31).
   // camera-aim.test.mjs runs «Mostrar mi tarea» and «Listo»; that nothing else anywhere in app.js turns the
   // camera on or publishes it can only be bounded over the whole file.
-  const app = scripts["app.js"];
+  const app = scripts["app.ts"];
   const asks = [...app.matchAll(/getUserMedia\(\{([\s\S]*?)\}\)/g)].map(([, constraints]) => constraints);
   assert.equal(asks.length, 2, "the microphone, and the camera when it is turned on");
   const microphone = bodyOf(app, "askMicrophone");
@@ -513,7 +514,7 @@ test("the microphone check stays on the device: a meter never reaches the speake
   }
   // Source check kept: the child's voice never reaches the speakers and never leaves A05. Web Audio's graph
   // and the absence of a request cannot be observed in Node, and a stray connection could be written anywhere.
-  const app = scripts["app.js"];
+  const app = scripts["app.ts"];
   const meter = bodyOf(app, "startMeter");
   assert.match(meter, /\.connect\(analyser\)/);
   assert.doesNotMatch(meter, /destination|connect\(context/, "the analyser goes nowhere");
@@ -977,7 +978,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   // Source check kept: what the platform says about a child's sessions is shown as text only, never as
   // markup, never with a review's words or what was said, and forgotten on signing out. home.js cannot be
   // loaded in Node, and a stray innerHTML or field could be anywhere in it; summaries.test.mjs runs the lines.
-  const home = scripts["home.js"];
+  const home = scripts["home.ts"];
   const draw = bodyOf(home, "drawSessions") + scripts["screens/FamilyHome/StudentRow.tsx"];
   assert.doesNotMatch(draw, /innerHTML/);
   assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
@@ -987,7 +988,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.doesNotMatch(editor, /id="past"|id="past-title"/);
   assert.ok(html.includes('data-screen="summaries"'));
   // The home itself never shows a review's words, a topic or what was said.
-  for (const text of [home, scripts["summaries.js"]]) assert.doesNotMatch(text, /guardian_summary|next_step|\.summary\b|\.topic\b|transcript/);
+  for (const text of [home, scripts["summaries.ts"]]) assert.doesNotMatch(text, /guardian_summary|next_step|\.summary\b|\.topic\b|transcript/);
   assert.match(scripts["screens/FamilyHome/FamilyHome.tsx"], /web-only and built from it, ul\.student-sessions/);
 });
 
@@ -1075,7 +1076,7 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   assert.ok(emptyBoard.querySelector("p#board-narration[hidden]:empty"));
   // Source check kept: what the session drew of the child's work goes with it (teardown holds the whole
   // room and is read for this one call, as for forgetWords above).
-  assert.match(bodyOf(scripts["app.js"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\)/);
+  assert.match(bodyOf(scripts["app.ts"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\)/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
   assert.ok(stage.querySelector("div.camera-view#camera-view[hidden]"));
   assert.ok(stage.querySelector("p#tutor-state.tile-state[role=status]"));
@@ -1124,7 +1125,7 @@ test("«Mostrar mi tarea» shows what the camera sees on this device first; «Li
   // coach waiting while the child aims, in page-behaviour.test.mjs (showCoach).
   // Source check kept: a camera the child was pointing goes off with the session. teardown() holds the
   // whole room, so it is read for the calls that stop the camera and hide what it saw.
-  const teardown = bodyOf(scripts["app.js"], "teardown");
+  const teardown = bodyOf(scripts["app.ts"], "teardown");
   assert.match(teardown, /aimTrack\?\.stop\(\)/);
   assert.match(teardown, /\$\("camera-view"\)\.hidden = true/);
 });

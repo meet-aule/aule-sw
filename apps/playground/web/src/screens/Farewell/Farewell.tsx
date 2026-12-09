@@ -1,6 +1,6 @@
 import styles from "../../Playground.module.css";
-import { go } from "../../screens.js";
-import { recoveryMessage } from "../../session-messages.js";
+import { go } from "../../screens.ts";
+import { recoveryMessage } from "../../session-messages.ts";
 import { useStore } from "../../store.ts";
 import { farewell } from "./state.ts";
 import { useT } from "../../hooks.ts";

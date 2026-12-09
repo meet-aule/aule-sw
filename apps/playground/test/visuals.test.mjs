@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 
-import { renderVisual } from "../web/src/visuals.js";
+import { renderVisual } from "../web/src/visuals.ts";
 
 const examples = new URL("../../../contracts/visuals/examples/", import.meta.url);
 const example = (name) => JSON.parse(readFileSync(new URL(`${name}.json`, examples), "utf8"));
@@ -182,6 +183,16 @@ test("a long number line thins its ticks, and a backwards one is refused", () =>
   assert.ok(count(svg, "text") <= 21);
 
   assert.throws(() => renderVisual({ kind: "number_line", from: 5, to: 5, step: 1 }), /greater than from/);
+});
+
+test("a number line with a step larger than its span draws its starting tick and rejects an unbounded tick count", () => {
+  const render = step => runInNewContext("renderVisual(visual)", {
+    renderVisual, visual: { kind: "number_line", from: 2, to: 5, step },
+  }, { timeout: 1000 });
+  const svg = render(10);
+  assert.equal(count(svg, "text"), 1);
+  assert.match(svg, />2</);
+  for (const step of [0, -1, Number.MIN_VALUE]) assert.throws(() => render(step), /number_line: step/);
 });
 
 test("a table keeps its columns even when a row is short", () => {

@@ -4,7 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import { say } from "../../api.ts";
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { interview } from "../../interview.ts";
-import { LIKES, interestsFrom } from "../../steps.js";
+import { LIKES, interestsFrom } from "../../steps.ts";
 import { useFamilyReset } from "../../useFamilyReset.ts";
 import { saveInterview } from "./save.ts";
 import { useOnShow, useT } from "../../hooks.ts";

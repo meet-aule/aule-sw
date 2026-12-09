@@ -1,5 +1,5 @@
 // The optional interview belongs to the student chosen on the home for this visit.
-import { LIKES } from "./steps.js";
+import { LIKES } from "./steps.ts";
 
 type Student = { id: string; name: string; grade?: string | null; note?: string; interests?: string[] };
 type Draft = { id: string; name: string; grade: string | null; note: string; picked: string[]; typed: string };

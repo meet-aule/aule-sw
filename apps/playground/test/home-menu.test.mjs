@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindHomeMenu } from "../web/src/home-menu.js";
+import { bindHomeMenu } from "../web/src/home-menu.ts";
 
 // Drive the native events and finish animations by hand to cover races that a
 // browser can otherwise complete between two test actions.

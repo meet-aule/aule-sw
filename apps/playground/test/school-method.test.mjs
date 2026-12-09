@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { wordsIn } from "../web/src/i18n.js";
+import { wordsIn } from "../web/src/i18n.ts";
 import { functionsSource, pageScript } from "./support/page-code.mjs";
 
-const [editor, html] = await Promise.all([pageScript("students.js"), pageScript("index.html")]);
+const [editor, html] = await Promise.all([pageScript("students.ts"), pageScript("index.html")]);
 
 const MATHS = {
   subject: "math",
