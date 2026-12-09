@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
 
@@ -19,7 +20,7 @@ export function StudentEditor() {
           <div className="field">
             <label htmlFor="student-name" data-i18n="editor.name_label">{t("editor.name_label")}</label>
             <input id="student-name" type="text" maxLength={40} required autoComplete="off" aria-describedby="student-name-typed" />
-            <p className="small-help typed-note" id="student-name-typed" hidden></p>
+            <p className={`small-help ${styles.typedNote}`} id="student-name-typed" hidden></p>
           </div>
           <div className="field">
             <label htmlFor="student-grade"><span data-i18n="editor.grade">{t("editor.grade")}</span>{" "}<span className="optional" data-i18n="common.optional">{t("common.optional")}</span></label>
@@ -37,7 +38,7 @@ export function StudentEditor() {
           </div>
           <fieldset id="subjects-field" className="group" hidden>
             <legend data-i18n="editor.subjects">{t("editor.subjects")}</legend>
-            <div id="student-subjects" className="chips"></div>
+            <div id="student-subjects" className={styles.chips}></div>
           </fieldset>
           {/* Web-only (FIGMA.md D54): how the student's school teaches each subject the platform has methods
                for. students.js builds one Campo/Línea 160:1355 per subject, a list with «No lo sé» first and
@@ -45,12 +46,12 @@ export function StudentEditor() {
           <div id="student-methods" className="controls editor-fields" hidden></div>
           <fieldset className="group">
             <legend data-i18n="editor.likes">{t("editor.likes")}</legend>
-            <div id="student-interests" className="chips"></div>
+            <div id="student-interests" className={styles.chips}></div>
             <div className="add-row">
               <input id="interest-new" type="text" maxLength={40} placeholder={t("editor.interest_placeholder")} aria-label={t("editor.interest_label")} aria-describedby="interest-new-typed" data-i18n-attr="placeholder:editor.interest_placeholder aria-label:editor.interest_label" />
               <button type="button" className="small" id="interest-add" data-i18n="editor.add">{t("editor.add")}</button>
             </div>
-            <p className="small-help typed-note" id="interest-new-typed" hidden></p>
+            <p className={`small-help ${styles.typedNote}`} id="interest-new-typed" hidden></p>
             <p className="small-help" data-i18n="editor.interests_help">{t("editor.interests_help")}</p>
           </fieldset>
           <fieldset className="group">
@@ -59,7 +60,7 @@ export function StudentEditor() {
             <div className="field">
               <label htmlFor="student-note"><span data-i18n="editor.note">{t("editor.note")}</span>{" "}<span className="optional" data-i18n="common.optional">{t("common.optional")}</span></label>
               <input id="student-note" type="text" maxLength={200} placeholder={t("editor.note_placeholder")} aria-describedby="student-note-typed" data-i18n-attr="placeholder:editor.note_placeholder" />
-              <p className="small-help typed-note" id="student-note-typed" hidden></p>
+              <p className={`small-help ${styles.typedNote}`} id="student-note-typed" hidden></p>
             </div>
           </fieldset>
           <div className="field">
@@ -98,7 +99,7 @@ export function StudentEditor() {
           <button type="button" className="link danger" id="remove-student" onClick={removeStudent} data-i18n="editor.remove">{t("editor.remove")}</button>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="submit" className="primary" id="save-student" data-i18n="common.save">{t("common.save")}</button>
       </div>
     </form>

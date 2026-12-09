@@ -1,0 +1,465 @@
+/* ---- Paper: the family's account and a student's settings ---------------- */
+
+/* Figma: Fila/Alumno 161:2110: the name, then the actions; a rule under each. */
+:local(.studentList) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1.5px solid var(--line);
+}
+
+:local(.studentRow) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1.5px solid var(--line);
+}
+
+.student-go {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.student-go b {
+  font: 600 18px/1.3 var(--sans);
+}
+
+.student-go b::after {
+  content: " →";
+  font-weight: 400;
+}
+
+.student-go small {
+  color: var(--muted);
+  font: 400 14px/1.35 var(--sans);
+}
+
+.student-go:hover b {
+  text-decoration: underline;
+}
+
+.student-go[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.student-go[aria-disabled="true"] b::after {
+  content: "";
+}
+
+/* Web-only, built from Fila/Alumno 161:2110: the student's latest session facts
+   under the row (D35); then Enlace/Base 161:2096 «Ver resúmenes» (D43). */
+.student-sessions {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font: 400 14px/1.35 var(--sans);
+}
+
+.student-sessions b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Small type, a whole target: 44 px tall (D21). */
+.student-summaries {
+  flex: 1 1 100%;
+  min-height: 44px;
+  margin-top: -8px;
+  padding-block: 12px;
+  font-size: 14px;
+  text-align: left;
+}
+
+/* Enlace/Base 161:2096 «Cuéntale a Aule sobre {nombre}», on a line of its own under the
+   row, while the family has not told Aule what the child likes (D34); 44 px tall (D21). */
+.student-interview {
+  flex: 1 1 100%;
+  min-height: 44px;
+  margin-top: -8px;
+  padding-block: 12px;
+}
+
+/* The family uses the same header as the other paper screens. Keep longer settings
+   inside a scrollable surface, clear of the cookie notice even on a short phone. */
+@media (min-width: 768px) {
+  .screen[data-screen="home"]:not([hidden]) { align-items: start; padding-top: 32px; }
+}
+/* The landing's grid disclosure, with room for the family's account forms. */
+.home-menu {
+  --menu-paper: #e8e6dc;
+  --menu-ink: #30302e;
+  --menu-active: #141413;
+  --menu-width: min(248px, calc(100vw - 48px));
+  position: relative;
+}
+.home-menu:has(.account[open]) { --menu-width: min(360px, calc(100vw - 48px)); }
+#home-menu-toggle {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #c8c5ba;
+  border-radius: 8px;
+  background: var(--menu-paper);
+  color: var(--menu-ink);
+  cursor: pointer;
+  list-style: none;
+}
+@media (max-width: 600px) {
+  #home-menu-toggle { width: 44px; height: 44px; }
+}
+.home-menu summary::-webkit-details-marker { display: none; }
+.home-menu .account > summary::after,
+.home-menu .language summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: -3px 2px 0 auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.home-menu details[open] > summary::after { transform: translateY(3px) rotate(225deg); }
+/* A bridge outside the scroll container keeps the trigger and panel under the pointer. */
+.home-menu[open]::before {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  top: 100%;
+  right: 0;
+  width: var(--menu-width);
+  height: 13px;
+}
+:local(.homeMenuPanel) {
+  display: grid;
+  gap: 4px;
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 12px);
+  right: 0;
+  width: var(--menu-width);
+  max-height: calc(100vh - var(--notice-room) - 100px);
+  max-height: calc(100dvh - var(--notice-room) - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  border: 1px solid #c9c3b4;
+  border-radius: 16px;
+  background: var(--menu-paper);
+}
+:local(.homeMenuGroup) { display: grid; gap: 4px; }
+:local(.homeMenuGroup) > .danger {
+  --menu-ink: var(--danger);
+  --menu-active: var(--danger);
+}
+:local(.homeMenuGroup) > .link,
+:local(.homeMenuPanel) summary.link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 8px;
+  border-radius: 8px;
+  color: var(--menu-ink);
+  font: 400 16px/1.5 var(--sans);
+  text-decoration: none;
+}
+#home-menu-toggle,
+:local(.homeMenuGroup) > .link,
+:local(.homeMenuPanel) summary.link {
+  transition: background-color 250ms ease, color 250ms ease, border-color 250ms ease, transform 250ms ease;
+}
+.home-menu[open] > #home-menu-toggle {
+  background: var(--menu-active);
+  color: #faf9f5;
+  border-color: var(--menu-active);
+}
+#home-menu-toggle:focus-visible,
+:local(.homeMenuGroup) > .link:focus-visible,
+:local(.homeMenuPanel) summary:focus-visible {
+  background: var(--menu-active);
+  color: #faf9f5;
+  border-color: var(--menu-active);
+}
+@media (hover: hover) {
+  #home-menu-toggle:hover,
+  :local(.homeMenuGroup) > .link:hover,
+  :local(.homeMenuPanel) summary.link:hover { background: var(--menu-active); color: #faf9f5; border-color: var(--menu-active); }
+  #home-menu-toggle:hover { transform: translateY(-1px); }
+}
+#home-menu-toggle:active { transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) {
+  #home-menu-toggle, :local(.homeMenuGroup) > .link, :local(.homeMenuPanel) summary.link { transition: none; transform: none; }
+}
+.home-menu :local(.newTabMark) { margin-left: auto; }
+.home-menu :local(.newTabMark)::after { content: "↗"; }
+.home-menu .language summary .sr-only { position: static; width: auto; height: auto; clip: auto; }
+.home-menu .language ul { position: static; padding: 2px 8px 6px; border: 0; }
+.home-menu .account[open] { padding-bottom: 12px; }
+.home-menu .account[open] > :not(summary) { margin: 12px 8px 0; }
+.home-menu .account ul { padding-inline-start: 18px; }
+.home-menu .account ul:empty { display: none; }
+#home-menu.billing-open { --menu-width: min(560px, calc(100vw - 48px)); }
+#billing-offer { display: grid; gap: 16px; }
+#billing-plans, #billing-ways { min-width: 0; margin: 0; padding: 0; border: 0; }
+#billing-plans legend, #billing-ways legend { padding: 0 0 8px; font-weight: 600; }
+#billing-options, #billing-ways { display: grid; gap: 8px; }
+.billing-card { position: relative; display: grid; min-width: 0; cursor: pointer; }
+.billing-card input { position: absolute; top: 16px; right: 14px; margin: 0; }
+#billing-offer input { width: 18px; height: 18px; accent-color: var(--copper); }
+:local(.billingCardBody) {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.billing-card input:checked + :local(.billingCardBody) { border-color: var(--copper); box-shadow: inset 0 0 0 1px var(--copper); }
+.billing-card input:focus + :local(.billingCardBody) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.billing-name { padding-right: 28px; font: 600 16px/1.35 var(--sans); }
+:local(.billingPrice) b { font: 600 32px/1.1 var(--serif); }
+:local(.billingPrice) small, .billing-includes { color: var(--muted); font: 400 14px/1.4 var(--sans); }
+#billing-renewal { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font: 400 14px/1.5 var(--sans); }
+#billing-renewal input { flex: none; margin: 2px 0 0; }
+#billing-refresh, #billing-cancel { min-height: 44px; font-size: 14px; }
+@media (min-width: 640px) {
+  #billing-options { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
+}
+.home-menu .message { margin: 0; }
+
+.erase {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.erase .field input {
+  font-size: 18px;
+}
+
+/* The build, last in the account's details: small and faint, and left
+   selectable, to be copied into a report. */
+.build {
+  font: 400 12px/16px var(--sans);
+  color: var(--muted);
+}
+
+/* The editor: the same fields as before, on paper. */
+.editor-fields {
+  gap: 24px;
+}
+
+.group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group > legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+:local(.chips) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A chip is a small Opción/Grande. */
+.chip {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.chip input,
+.tone input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chip span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  font: 400 15px/1.2 var(--sans);
+}
+
+.chip input:checked + span {
+  background: var(--picked);
+}
+
+.chip input:checked + span::after {
+  content: "✓";
+  font-weight: 600;
+}
+
+.chip input:focus-visible + span,
+.tone input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  background: var(--surface);
+}
+
+.tones {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tone {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.tone span {
+  display: grid;
+  gap: 2px;
+  height: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font: 400 13px/1.35 var(--sans);
+}
+
+.tone b {
+  display: block;
+  color: var(--ink);
+  font: 600 15px/1.3 var(--sans);
+}
+
+/* Picked, as a chip is: the fill, a «✓» after the name, and the description in
+   ink (muted on the fill would be 4.21:1). */
+.tone input:checked + span {
+  background: var(--picked);
+  color: var(--ink);
+}
+
+.tone input:checked + span b::after {
+  content: " ✓";
+}
+
+@media (max-width: 420px) {
+  .tones {
+    grid-template-columns: 1fr;
+  }
+}
+
+.add-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.add-row input {
+  font-size: 18px;
+}
+
+.known {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1.5px solid var(--line);
+}
+
+.known h3 {
+  margin: 0;
+  font: 600 15px/1.3 var(--sans);
+}
+
+.known ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.known li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-bottom: 1.5px solid var(--line);
+  font: 400 14px/1.4 var(--sans);
+}
+
+.known li details { grid-column: 1 / -1; padding-inline-start: 12px; }
+.known summary { cursor: pointer; color: var(--muted); }
+
+.known li.none {
+  border-bottom: 0;
+  color: var(--muted);
+}
+
+/* Reviews have their own reading column (D43). */
+:local(.reviewList) {
+  display: grid;
+  gap: 24px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+:local(.reviewList) li {
+  padding-bottom: 24px;
+  border-bottom: 1.5px solid var(--line);
+}
+
+:local(.reviewList) h3 {
+  margin: 0 0 12px;
+  font: 600 18px/1.4 var(--sans);
+}
+
+:local(.reviewList) h4 {
+  margin: 16px 0 8px;
+  font: 600 16px/1.4 var(--sans);
+}
+
+:local(.reviewList) p {
+  margin: 0;
+  font: 400 16px/1.5 var(--sans);
+  white-space: pre-line;
+}

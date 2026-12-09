@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 // Figma: S12 Escribe el código · Móvil 160:1604 / Escritorio 160:1768, and the Login's L03 454:531 / 454:565.
 // Laid out as the entry is (D45).
 import { useEffect, useState } from "preact/hooks";
@@ -48,7 +49,7 @@ export function Code() {
             <label className="sr-only" htmlFor="email-code" data-i18n="entry.code_label">{t("entry.code_label")}</label>
             <input
               id="email-code"
-              className="digits-input"
+              className={styles.digitsInput}
               inputMode="numeric"
               autoComplete="one-time-code"
               enterkeyhint="go"
@@ -93,7 +94,7 @@ export function Code() {
             <TypedNote id="email-name-typed" typed={typed} words={(says, values) => t(`typed.${says}`, values)} />
           </div>
           <p className="wait" id="code-wait" role="status" data-i18n="entry.code_wait" hidden={!state.verifying}>{t("entry.code_wait")}</p>
-          <div className="entry-says" data-message=""></div>
+          <div className={styles.entrySays} data-message=""></div>
           <button type="submit" className="primary" id="code-continue" data-i18n="entry.continue" disabled={state.verifying}>{t("entry.continue")}</button>
           <div className="links">
             <button type="button" className="link" id="code-resend" data-i18n="entry.resend" disabled={state.resting} onClick={() => void signIn.resend()}>

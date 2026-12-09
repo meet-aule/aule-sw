@@ -1,0 +1,20 @@
+body {
+  margin: 0;
+  padding: 40px 20px;
+  background: #f5f4ed;
+  color: #242521;
+  font: 18px/1.6 Arial, sans-serif;
+}
+
+main { max-width: 540px; margin: 8vh auto; }
+main > p:first-child { font: bold 34px Georgia, serif; }
+h1 { font: 36px/1.15 Georgia, serif; }
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 16px 24px;
+  background: #242521;
+  color: #f5f4ed;
+  font: 18px Arial, sans-serif;
+  cursor: pointer;
+}

@@ -240,9 +240,10 @@ test("the check, session, farewell and entry faces share the cuy and its pixel r
   // Each is given the cuy and its pixels as the page loads (run above). Beside the sign-in the cuy dances.
   assert.ok(Object.keys(cuy.acting).includes("celebrating"));
   // The filter the style sheet names is in the page, and takes no room.
-  assert.match(html, /<svg class="filters" width="0" height="0" aria-hidden="true" focusable="false">\s*<filter id="flat"/);
+  const filter = html.match(/<svg class="([\w-]+)" width="0" height="0" aria-hidden="true" focusable="false">\s*<filter id="flat"/);
+  assert.ok(filter, "the SVG filter takes no room in the document");
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*filter: url\(#flat\) drop-shadow\(var\(--line\) 0 0 var\(--device-ink\)\)/);
-  assert.match(css, /\.filters \{\s*position: absolute;\s*\}/);
+  assert.match(css, new RegExp(`\\.${filter[1]} \\{\\s*position: absolute;\\s*\\}`));
   // A box shows as a grid, so the small face sits in its middle.
   assert.match(css, /\.tutor\.has-mascot \.mascot \{\s*display: grid;\s*\}/);
   assert.match(css, /\.mic-check\.has-mascot \.check-face \{\s*display: grid;\s*\}/);

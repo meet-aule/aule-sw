@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 // Figma: S10 Crea tu cuenta · Móvil 160:1636 / Escritorio 160:1455, with S11 Tu correo 160:1624 / 160:1755, and the
 // Login's L01 Entra a tu cuenta 160:1674 / 160:1920 and L02 Tu correo 454:520 / 454:553: one entry for both (D42).
 // The layout is web-only (D45): the title over one card of ways in, beside Aule's face.
@@ -145,7 +146,7 @@ export function Entry() {
           })}
           <p className="ways-or" id="ways-or" data-i18n="entry.or" hidden={!ways.email}>{t("entry.or")}</p>
           {/* S11's email field and action, on the same screen as the other ways in (D42). */}
-          <form id="email-start" className="email-entry" noValidate autoComplete="on" hidden={!ways.email} onSubmit={send}>
+          <form id="email-start" className={styles.emailEntry} noValidate autoComplete="on" hidden={!ways.email} onSubmit={send}>
             <div className="field">
               <label className="sr-only" id="email-label" htmlFor="email-address" data-i18n="entry.email">{t("entry.email")}</label>
               {/* The field, and at its end the help that says what this way in is: shown on hover, focus or a tap. */}
@@ -199,7 +200,7 @@ export function Entry() {
             <button type="submit" className="primary" id="email-send" data-i18n="entry.send" disabled={state.sending}>{t("entry.send")}</button>
           </form>
           {/* The message line shows here, inside the card (screens.js). */}
-          <div className="entry-says" data-message=""></div>
+          <div className={styles.entrySays} data-message=""></div>
           {/* The small print (D46): the owner's words, and the policy S13 links too. */}
           <p className="small-help entry-legal">
             <span data-i18n="entry.privacy_lead">{t("entry.privacy_lead")}</span>{" "}

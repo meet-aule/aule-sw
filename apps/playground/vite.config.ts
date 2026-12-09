@@ -13,17 +13,13 @@
 // No chunk names another that names it back: the server's fingerprints are worked
 // out from the files they name, so a cycle would never settle.
 //
-// The files served as they are (fonts, images, the family guides) are in
-// web/public/, which the build copies into public/ beside what it writes. It
-// writes the pages last (web/pages.ts): each of web/ as it is written, with the
-// screens Preact draws rendered into it by a second build for Node, the
-// prerender (web/src/prerender.tsx), which the browser then hydrates.
+// Vite copies fonts and images from web/public/. The server build then renders
+// the page components to documents, ready to serve before any browser script runs.
 
+import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { type Plugin, type UserConfig, build, defineConfig } from "vite";
-
-import { writePages } from "./web/pages.ts";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -59,7 +55,7 @@ const page: UserConfig["build"] = {
       entryFileNames: "[name].js",
       chunkFileNames: "[name].js",
       // The entry's styles are the page's style sheet, which the docs and the guides link too.
-      assetFileNames: (asset) => (asset.names.includes("main.css") ? "style.css" : "[name][extname]"),
+      assetFileNames: (asset) => asset.names.includes("family.css") ? "style.css" : "[name][extname]",
       // A licence line marked as one (//!) goes with the code that carries it.
       comments: { legal: true, annotation: false, jsdoc: false },
       codeSplitting: {
@@ -127,14 +123,19 @@ const pages: Plugin = {
   async closeBundle() {
     await build({ ...sessionClient, configFile: false, logLevel });
     await build({ configFile: at("vite.config.ts"), logLevel, build: { ssr: true } });
-    const drawn = (await import(new URL(".prerender/prerender.js", import.meta.url).href)) as { screens(): Record<string, string> };
-    await writePages(new URL("web/", import.meta.url), new URL("public/", import.meta.url), ["index.html", "docs.html", "resources.html"], drawn.screens());
+    const { documents } = await import(new URL(".prerender/prerender.js", import.meta.url).href) as { documents(): Record<string, string> };
+    for (const [file, html] of Object.entries(documents())) {
+      await writeFile(new URL(`public/${file}`, import.meta.url), html);
+    }
   },
 };
 
 export default defineConfig(({ isSsrBuild }) => ({
   root: at("web"),
   base: "./",
+  // Existing class and ID hooks are shared with the controller scripts and accessibility tests.
+  // Components opt their own classes into local scope with :local(.name).
+  css: { modules: { scopeBehaviour: "global", generateScopedName: "[local]_[hash:base64:5]" } },
   plugins: [standIns, pages],
   build: isSsrBuild ? prerender : page,
 }));

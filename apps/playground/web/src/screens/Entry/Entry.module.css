@@ -329,7 +329,7 @@ html[data-screen="p03"] main {
 }
 
 /* The entry combines S10 and S11 (D42): the field, then its action 22 px under it. */
-.email-entry {
+:local(.emailEntry) {
   display: grid;
   gap: 22px;
   width: 100%;
@@ -404,7 +404,7 @@ html[data-screen="p03"] main {
 }
 
 /* The message line shows inside the card, where its slot is. */
-.entry-says {
+:local(.entrySays) {
   display: contents;
 }
 

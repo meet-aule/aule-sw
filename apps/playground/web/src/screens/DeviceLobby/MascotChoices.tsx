@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { words } from "../../first-steps.js";
 import { DEFAULT_MASCOT, MASCOTS } from "../../mascots.js";
 
@@ -6,7 +7,7 @@ type Props = { language?: string; selected?: string; choose?(id: string): void }
 export function MascotChoices({ language, selected = DEFAULT_MASCOT, choose }: Props) {
   return (
     <>
-      <legend className="pets-title" id="pets-title" lang={language}>{words("pets_title", language)}</legend>
+      <legend className={styles.petsTitle} id="pets-title" lang={language}>{words("pets_title", language)}</legend>
       <div className="pets-row">
         {MASCOTS.map(id => (
           <label className="pet" key={id}>

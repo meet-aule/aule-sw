@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 // The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
 const read = (name) => readFile(new URL(`../${name.endsWith(".js") ? "web/src" : "public"}/${name}`, import.meta.url), "utf8");
 const markup = await read("docs.html");
-const script = (await read("docs.js")).replace(/^import .*;\n/m, "");
+const script = (await read("docs.js")).replace(/^import .*;\n/gm, "");
 
 function fixture(nativeDismiss) {
   let closes = 0;
@@ -27,7 +27,7 @@ function fixture(nativeDismiss) {
     querySelectorAll: () => [],
   });
   runInNewContext(script, {
-    document, window: new EventTarget(), navigator: {},
+    styles: { contents: "contents" }, document, window: new EventTarget(), navigator: {},
     language: () => "es", onLanguage() {}, matchMedia: () => element,
   });
   function gesture(start, end, button = 0) {

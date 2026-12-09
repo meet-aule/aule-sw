@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 // Figma: S13 · Dos casillas 1185:1107 / 1185:1140, with Panel/Qué guardamos 1184:160.
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
@@ -25,7 +26,7 @@ export function Consent() {
           <p className="question-help" data-i18n="consent.help">{t("consent.help")}</p>
         </div>
         <div className="controls">
-          <label className="consent-card check">
+          <label className={`${styles.consentCard} check`}>
             <input type="checkbox" id="consent" checked={permission !== "unchecked"} onChange={(event) => {
               consent.set({ permission: event.currentTarget.checked ? "checked" : "unchecked" });
             }} />
@@ -38,7 +39,7 @@ export function Consent() {
               <span data-i18n="consent.agree_purpose">{t("consent.agree_purpose")}</span>
             </span>
           </label>
-          <div className="consent-card keep-card">
+          <div className={`${styles.consentCard} keep-card`}>
             <label className="check">
               <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
               <span className="box" aria-hidden="true"></span>
@@ -57,7 +58,7 @@ export function Consent() {
           </div>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="submit" className="primary" id="consent-ok" disabled={permission === "unchecked"} data-i18n="consent.ok">{t("consent.ok")}</button>
       </div>
     </form>

@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useRef } from "preact/hooks";
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
@@ -45,7 +46,7 @@ export function InterviewExpectation() {
           </div>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="button" className="link" id="expect-skip" onClick={() => go("p07")} data-i18n="interview.skip">{t("interview.skip")}</button>
         <button type="submit" className="primary" data-i18n="common.next">{t("common.next")}</button>
       </div>

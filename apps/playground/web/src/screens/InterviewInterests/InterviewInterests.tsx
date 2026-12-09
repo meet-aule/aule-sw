@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useRef, useState } from "preact/hooks";
 import { say } from "../../api.ts";
@@ -80,7 +81,7 @@ export function InterviewInterests() {
           </div>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="submit" className="primary" disabled={saving} data-i18n="common.next">{t("common.next")}</button>
       </div>
     </form>

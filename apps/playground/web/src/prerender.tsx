@@ -1,17 +1,34 @@
-// What the build writes into the page for the screens Preact draws (roots.tsx):
-// their markup as the browser hydrates it, signed out and in the markup's
-// language, Spanish (web/pages.ts puts it in its section of index.html).
-// Built for Node (vite.config.ts), where the page's own scripts are stood in
-// for by ssr/, which draw nothing and listen to nothing.
+// The build writes these documents before the server stamps and fingerprints them.
+// The browser attaches controls to the existing screen markup on first use.
+import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
-
 import { writtenIn } from "./hooks.ts";
 import { SOURCE } from "./i18n.js";
-import { DeviceLobby } from "./screens/DeviceLobby/DeviceLobby.tsx";
-import { LiveSession } from "./screens/LiveSession/LiveSession.tsx";
-import { ROOTS } from "./roots.tsx";
+import { Documentation } from "./pages/Documentation.tsx";
+import { FamilyGuide } from "./pages/FamilyGuide.tsx";
+import { Playground } from "./pages/Playground.tsx";
+import { Resources } from "./pages/Resources.tsx";
+import { unsubscribePages } from "./pages/Unsubscribe.tsx";
+import { components } from "./pages/screen-components.ts";
 
-/** The markup of each screen Preact draws, by its id: in Spanish for the page, in another language for a test. */
 export function screens(language: string = SOURCE): Record<string, string> {
-  return writtenIn(language, () => Object.fromEntries(Object.entries({ ...ROOTS, "session": LiveSession, "a05": DeviceLobby }).map(([id, Screen]) => [id, renderToString(<Screen />)])));
+  return writtenIn(language, () => Object.fromEntries(Object.entries(components).map(([id, Screen]) => [id, renderToString(<Screen />)])));
+}
+
+function documentHtml(page: VNode): string {
+  const markup = renderToString(page)
+    .replace(/<(input|textarea)\b([^>]*?) value(?=\s|\/?>)/g, "<$1$2")
+    .replace(/(?<! )\/>/g, " />");
+  return "<!doctype html>\n" + markup + "\n";
+}
+
+export function documents(): Record<string, string> {
+  return {
+    "index.html": documentHtml(<Playground />),
+    "docs.html": documentHtml(<Documentation />),
+    "resources.html": documentHtml(<Resources />),
+    "guia.html": documentHtml(<FamilyGuide language="es" />),
+    "guide.html": documentHtml(<FamilyGuide language="en" />),
+    "unsubscribe-pages.json": JSON.stringify(unsubscribePages()),
+  };
 }

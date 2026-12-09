@@ -120,7 +120,7 @@ function code(v, top) {
   const gap = size * 1.55;
   const first = top + (H - top - gap * (lines.length - 1)) / 2;
   return lines.map((raw, i) =>
-    `<text x="32" y="${first + i * gap}" font-family="monospace" font-size="${size}" style="white-space:pre">${escape(raw)}</text>`
+    `<text x="32" y="${first + i * gap}" font-family="monospace" font-size="${size}" xml:space="preserve">${escape(raw)}</text>`
   ).join("");
 }
 

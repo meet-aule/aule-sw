@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useState } from "preact/hooks";
 import { interview } from "../../interview.ts";
@@ -32,7 +33,7 @@ export function InterviewGrade() {
           </div>
         </div>
       </div>
-      <div className="screen-foot">
+      <div className={styles.screenFoot}>
         <button type="button" className="link" id="grade-skip" onClick={() => go("p06")} data-i18n="interview.skip">{t("interview.skip")}</button>
       </div>
     </div>

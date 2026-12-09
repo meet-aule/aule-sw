@@ -4,6 +4,7 @@ import { connect, type AddressInfo } from "node:net";
 import { createServer, type Server } from "node:http";
 import { after, before, test } from "node:test";
 
+import { Window } from "happy-dom";
 import { TokenVerifier } from "livekit-server-sdk";
 
 import { readSettings } from "../src/config.ts";
@@ -138,9 +139,11 @@ test("documentation has a public address, translated assets, deep links and a wo
   }
   for (const [, id] of page.matchAll(/href="#([a-z-]+)"/g)) assert.ok(page.includes(`id="${id}"`), id);
   const example = await readFile(new URL("../../../contracts/visuals/examples/fraction_bars.json", import.meta.url), "utf8");
-  const snippet = page.match(/<pre><code>([\s\S]+?)<\/code><\/pre>/);
+  const { DOMParser } = new Window();
+  const document = new DOMParser().parseFromString(page, "text/html");
+  const snippet = document.querySelector("pre code")?.textContent;
   assert.ok(snippet);
-  assert.deepEqual(JSON.parse(snippet[1]), JSON.parse(example));
+  assert.deepEqual(JSON.parse(snippet), JSON.parse(example));
 });
 
 test("the pictures of the old Andean page are gone, and the icons stay", async () => {

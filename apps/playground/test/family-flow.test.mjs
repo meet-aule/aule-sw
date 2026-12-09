@@ -196,8 +196,8 @@ test("the code screen says which address the code went to, as text, in the page'
   }
   // An address has no spaces: the line breaks inside a long one, so the page keeps to a phone's width.
   // The rule is the stylesheet's, for the code screen's line and for P14's «Lo enviamos a …».
-  assert.match(css, /\n\.entry \.question-help \{[^}]*overflow-wrap: anywhere;/);
-  assert.match(css, /\n\.sent-to \{[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /(?:^|}|\*\/)\s*\.entry \.question-help \{[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /(?:^|}|\*\/)\s*\.sent-to \{[^}]*overflow-wrap: anywhere;/);
   // A language picked on the code screen says the line again, with the address; with the name
   // asked for, the name's help instead: the screen draws it from the state, in the page's language.
   for (const asking of [false, true]) {

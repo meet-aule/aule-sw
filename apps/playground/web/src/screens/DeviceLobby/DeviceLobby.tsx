@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { MascotChoices } from "./MascotChoices.tsx";
 
 export function DeviceLobby() {
@@ -57,8 +58,8 @@ export function DeviceLobby() {
           </div>
           {/* The web's camera, in César's pattern: Ícono/videocam 410:1468 and videocam_off 410:1471. It
                starts off, and the browser is asked for it only when it is turned on (D12). */}
-          <div className="device-row camera-row">
-            <button type="button" className="round-toggle round-88" id="lobby-cam" aria-pressed="false" aria-label="Cámara" aria-describedby="lobby-cam-text">
+          <div className={`device-row ${styles.cameraRow}`}>
+            <button type="button" className={`round-toggle ${styles.round88}`} id="lobby-cam" aria-pressed="false" aria-label="Cámara" aria-describedby="lobby-cam-text">
               <span className="icon" data-icon="videocam_off" aria-hidden="true"></span>
             </button>
             <div className="device-says">
@@ -74,11 +75,11 @@ export function DeviceLobby() {
         {/* Figma: web-only state of A05: the sound test, a device link (410:1375) by «Volver» that plays
              the chime Aule joins with; this line says so once it has. */}
         <p className="device-note sound-line" id="sound-line" role="status"></p>
-        <p id="lobby-note" className="ink-note" role="status"></p>
+        <p id="lobby-note" className={styles.inkNote} role="status"></p>
         <p id="join-status" className="ink-text" role="status"></p>
       </div>
       <div className="ink-foot">
-        <div className="ink-links">
+        <div className={styles.inkLinks}>
           <button type="button" className="ink-link" id="lobby-back" data-back="">Volver</button>
           <button type="button" className="ink-link" id="sound-test">Probar el sonido</button>
           {/* The web-only state's second way: the open session is closed first, then a new one starts. */}

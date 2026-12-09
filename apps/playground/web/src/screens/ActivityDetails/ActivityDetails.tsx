@@ -1,3 +1,4 @@
+import styles from "../../Playground.module.css";
 import { useRef, useState } from "preact/hooks";
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { words } from "../../first-steps.js";
@@ -38,12 +39,12 @@ export function ActivityDetails() {
   });
   const optional = <span className="optional">{word("optional")}</span>;
   return (
-    <div className="ink-frame purpose-page">
-      <div className="purpose-nav">
+    <div className={`ink-frame ${styles.purposePage}`}>
+      <div className={styles.purposeNav}>
         <button type="button" className="ink-link" id="a04-details-back" data-back="" lang={lang}>{word("back")}</button>
         <p className="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
       </div>
-      <form className="purpose-sheet" id="details-form" noValidate autoComplete="off" onSubmit={e => {
+      <form className={styles.purposeSheet} id="details-form" noValidate autoComplete="off" onSubmit={e => {
         e.preventDefault();
         if (chosen) submitActivity(subject, typed.check(topic).kept, due);
       }}>
