@@ -219,7 +219,7 @@ test("every page has Aule's logo over the panel's title, once, and its cuy in th
   assert.match(page, /<link rel="icon" href="\.\/icon\.svg" type="image\/svg\+xml" \/>/);
   assert.match(styles["components/Page/Page.module.css"], /\.page \.wordmark img \{\s*display: block;\s*width: auto;\s*height: 40px;\s*\}/);
   // The console is on paper only, so it has the logo with brown letters and no other.
-  assert.match(styles["tokens.css"], /color-scheme: light;/);
+  assert.match(styles["Theme.module.css"], /color-scheme: light;/);
   assert.doesNotMatch(Object.values(styles).join("") + css + page, /prefers-color-scheme|aule-logo-dark/);
   // Both files are drawings and nothing else: no script, no address, no picture inside, no palette of their own.
   for (const name of ["aule-logo.svg", "icon.svg"]) {
@@ -281,11 +281,11 @@ test("the sign-in says the same thing whatever address is typed, in the panel's 
 });
 
 test("the stylesheets carry the panel's look on the playground's paper, with only the upright fonts", () => {
-  assert.match(styles["tokens.css"], /--bg: #f5f2ea;/);
-  assert.match(styles["tokens.css"], /--sans: "Inter"/);
+  assert.match(styles["Theme.module.css"], /--bg: #f5f2ea;/);
+  assert.match(styles["Theme.module.css"], /--sans: "Inter"/);
   for (const [name, rule] of [
-    ["base.css", "[hidden] {"],
-    ["base.css", ":focus-visible {"],
+    ["Theme.module.css", "[hidden] {"],
+    ["Theme.module.css", ":focus-visible {"],
     ["components/Page/Page.module.css", ".page {"],
     ["components/Page/Page.module.css", ".build {"],
     ["components/Page/Page.module.css", ".message {"],
@@ -395,7 +395,7 @@ test("«Regalar plan» is a native modal dialog on both pages that grant, named 
   assert.equal(opened.$("grant-days").focused, true);
   assert.match(code["components/Grant/Grant.tsx"], /dialog\.current\?\.showModal\(\)/);
   assert.doesNotMatch(code["components/Grant/Grant.tsx"], /\.show\(\)|setAttribute\("open"/);
-  assert.match(styles["base.css"], /dialog:modal \{ overscroll-behavior: contain; \}/);
+  assert.match(styles["Theme.module.css"], /dialog:modal \{ overscroll-behavior: contain; \}/);
 });
 
 test("«Planes» labels every field above it, and says a plan is turned off, never deleted", async () => {
