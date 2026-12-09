@@ -672,5 +672,6 @@
 .keep-card .link {
   justify-self: start;
   margin-block: -8px;
+  font-weight: 700;
 }
 
