@@ -1,0 +1,6 @@
+{
+  "kind": "column_operation",
+  "operator": "-",
+  "operands": ["60.4", "18.7"],
+  "worked": 1
+}

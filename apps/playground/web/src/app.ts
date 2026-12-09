@@ -1600,7 +1600,7 @@ function draw(visual: Visual) {
 function paintBoard(visual: Visual, options?: RenderOptions) {
   // Validate even while reviewing. Incoming drawings advance live history,
   // independently of the historical frame the student is reading.
-  const drawing = renderVisual(visual, visual.kind === "perimeter" ? { language: sessionLanguage() } : options);
+  const drawing = renderVisual(visual, visual.kind === "perimeter" ? { language: sessionLanguage() } : options, sessionLanguage());
   prepareBoardQuestion(visual);
   boardShows = visual.kind;
   if (!boardHistory.selected) renderBoardFrame({ visual, options }, false, drawing);
@@ -1654,7 +1654,7 @@ function renderBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewi
   const focused = active && element.contains(active) ? active.getAttribute("data-part") : null;
   if (!reviewing && boardQuestion) {
     if (element.firstElementChild !== boardQuestion.card) element.replaceChildren(boardQuestion.card);
-  } else element.innerHTML = drawing ?? renderVisual(visual, options);
+  } else element.innerHTML = drawing ?? renderVisual(visual, options, sessionLanguage());
   const adjust = $("board-adjust");
   adjust.hidden = visual.kind !== "perimeter" || reviewing || engineBoard;
   if (visual.kind === "perimeter" && !adjust.hidden) {

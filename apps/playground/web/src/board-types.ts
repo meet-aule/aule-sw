@@ -28,6 +28,9 @@ type VisualData = {
   counters: { icon?: string; groups: { count: number; fill?: "solid" | "open"; label?: string }[] };
   table: { headers: string[]; cells: string[][] };
   bar_chart: { bars: { label: string; value: number }[] };
+  bar_model: { model: "part_whole" | "comparison"; bars: { label: string; value: number }[]; relationLabel: string };
+  column_operation: { operator: "+" | "-"; operands: [string, string]; worked?: number };
+  long_division: { dividend: number; divisor: number; worked?: number };
   rectangle: Dimensions & { unit?: string };
   garden: object;
   polygon: Polygon;

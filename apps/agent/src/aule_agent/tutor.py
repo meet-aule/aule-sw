@@ -1246,6 +1246,13 @@ class Tutor(Agent):
                         "For a pictured count, use count_objects with just icon and count "
                         "when supported. Otherwise write the exercise about the same subject."
                     )
+                kind = raw_arguments.get("kind")
+                if isinstance(kind, str) and kind in visuals.METHOD_FIELDS:
+                    turn = self._turn_answered()
+                    if not turn.view or not turn.view.method_visuals:
+                        return "This screen cannot draw that method. Use a written exercise."
+                    if turn.board_help != "explain":
+                        return "Keep the current drawing. The session engine owns its hints."
                 if raw_arguments.get("kind") == "code":
                     logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:

@@ -47,7 +47,9 @@ function tab(language = "es", exerciseOptions = true) {
 }
 
 test("the board advertises pictograms on its first read", async () => {
-  assert.equal((await tab().rpc({ read: true })).counterIcons, true);
+  const capabilities = await tab().rpc({ read: true });
+  assert.equal(capabilities.counterIcons, true);
+  assert.equal(capabilities.methodVisuals, true);
 });
 
 test("the tutor sees whether this session can submit an exercise from the board", async () => {

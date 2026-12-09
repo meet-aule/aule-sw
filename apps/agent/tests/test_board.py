@@ -938,3 +938,32 @@ def test_requested_givens_keep_the_original_quantities_and_units():
         "lines": ["Un libro cuesta 19,50 soles.", "Tiene 25 % de descuento."],
     }
     assert board.givens_visual(problem + " Explica el descuento sin usar la pizarra.", "es") is None
+
+
+@pytest.mark.parametrize("kind", list(visuals.METHOD_FIELDS))
+@pytest.mark.parametrize("capable", [False, True])
+async def test_method_visuals_need_a_capable_board_and_use_the_output_gate(kind, capable):
+    visual = json.loads((contracts_dir() / "visuals" / "examples" / f"{kind}.json").read_text())
+    before, after = (str(uuid4()) for _ in range(2))
+
+    def acknowledge(revision, applied):
+        return json.dumps(
+            {
+                "view": {"revision": revision, "scene": None, "point": None},
+                "methodVisuals": capable,
+                "applied": applied,
+            }
+        )
+
+    exchange = AsyncMock(side_effect=[acknowledge(before, False), acknowledge(after, True)])
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Otro ejemplo.")
+    told = await tool(tutor, "show")(visual)
+    if capable:
+        assert told == SHOWN
+        assert exchange.await_args.args[0] == {"expect": before, "replace": visual}
+        assert visuals.text_of(visual) in gates.spoken_texts
+    else:
+        assert "written exercise" in told
+        assert exchange.await_count == 1

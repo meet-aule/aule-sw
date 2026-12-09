@@ -61,6 +61,10 @@ def no_waiting_for_a_missing_reply(monkeypatch):
         ("Fíjate en la recta numérica: ¿dónde está el siete?", "number_line", False),
         # A board's own scene shows what it is.
         ("Mira las barras: ¿cuántas partes están pintadas?", "bars", False),
+        ("Mira el modelo de barras.", "bar_model", False),
+        ("Mira el modelo de barras.", "fraction_bars", True),
+        ("Look at the long division.", "long_division", False),
+        ("Look at the long division.", "column_operation", True),
         ("Look at the number line. Where is seven?", None, True),
         ("Can you see the two hands of the clock?", "clock", False),
         ("What do you see on the screen?", "table", False),
