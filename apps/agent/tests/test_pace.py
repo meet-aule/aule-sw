@@ -355,6 +355,7 @@ async def test_a_student_who_answers_the_question_keeps_the_session():
     assert session.closed_at is None and not made.closed_for_inactivity
 
 
+# Regression: fix(agent): preserve active sessions and report tutor disconnects.
 async def test_speaking_before_the_idle_deadline_restarts_the_full_silence_window():
     made, session, time = pace()
     task = asyncio.create_task(made.watch())

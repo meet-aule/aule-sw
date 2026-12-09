@@ -136,6 +136,7 @@ async def test_a_person_who_is_there_or_came_back_never_dropped():
     assert grace.end_reason == "agent_lost"
 
 
+# Regression: fix(agent): preserve active sessions and report tutor disconnects.
 async def test_a_tutor_connection_timeout_is_not_reported_as_a_student_ending_the_session():
     grace = ReconnectGrace(Mock(), Mock())
     grace.room_closed(rtc.DisconnectReason.CONNECTION_TIMEOUT)
