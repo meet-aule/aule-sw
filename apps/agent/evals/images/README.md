@@ -16,7 +16,7 @@ with no call.
 ## The board, its words and the voice (`board_judge.py`)
 
 AUL-7: in a session, the board's text said dinosaurs were being counted
-while the drawing and the tutor's voice were balls (`docs/lessons.md`). The
+while the drawing and the tutor's voice were balls ([engineering lessons](https://github.com/meet-aule/notes/blob/main/sources/doc-aule-sw-lessons.md)). The
 browser evaluation's `--board-image` suite asks the deployed tutor for boards
 of named things (`apps/playground/evals/board/board-image.mjs`). After each
 turn it takes a picture of `#board` and hands it, with the board's visible

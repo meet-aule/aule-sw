@@ -169,7 +169,7 @@ fetch_ok() {
 # commit it was built from; a commit merged to main more than a day ago and not
 # in it is a deploy nobody ran, since aule-sw is deployed by hand. The worker
 # runs the platform's image: on 2026-12-02 only the platform was deployed and
-# the worker kept the day before's build (docs/lessons.md). A platform that does
+# the worker kept the day before's build. A platform that does
 # not answer is the platform check's to report, not this one's.
 REPO=/opt/aule-sw
 # Only what goes into the images counts: a commit to the docs or to a script
