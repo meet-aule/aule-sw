@@ -1,9 +1,32 @@
 // The family's account as api/account says it (src/server.ts whoIsHere):
-// never the token, only what the page shows. screens.js keeps it.
-import { getAccount, onAccount } from "./screens.js";
+// never the token, only what the page shows. screens.ts keeps it.
+import { getAccount, onAccount } from "./screens.ts";
 import { useSnapshot } from "./store.ts";
 
-export type Student = { id: string; name: string; language?: string; [field: string]: unknown };
+import type { MethodChoices, Student as Profile } from "./contracts/student.ts";
+
+// An unreadable profile still appears in the family list with its id and name.
+export type Student = Pick<Profile, "id" | "name"> & Partial<Profile>;
+
+export type Tier = {
+  id?: string;
+  name?: string;
+  price_cents: number;
+  sessions_per_week?: number | null;
+  minutes_per_month?: number | null;
+  currency?: string;
+};
+export type Plan = {
+  plan: string;
+  tier?: Tier | null;
+  used?: number;
+  left?: number | null;
+  allowed?: number | null;
+  minutes_allowed?: number | null;
+  minutes_left?: number | null;
+  ends_at?: string | null;
+  price?: { amount_cents: number; sessions_per_week?: number | null };
+};
 
 export type Account = {
   signed_in: boolean;
@@ -11,14 +34,17 @@ export type Account = {
   providers?: string[];
   name?: string;
   students?: Student[];
-  [field: string]: unknown;
+  subjects?: string[] | null;
+  school_methods?: MethodChoices[];
+  plan?: Plan | null;
+  team?: boolean;
 };
 
 /** Signed out, as the page starts: what its markup is written for. */
 export const SIGNED_OUT: Account = { signed_in: false };
 
 /** The account as api/account last said it. */
-export const account = () => getAccount() as Account;
+export const account = getAccount;
 
 /** The account, drawn again when it changes; signed out while the page hydrates. */
 export function useAccount(): Account {

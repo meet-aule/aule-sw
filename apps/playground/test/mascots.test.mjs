@@ -3,28 +3,25 @@
 // page's wiring: a choice dresses the session's faces at once and is kept by the
 // platform, never in the browser. test/browser/mascots.spec.ts runs it in browsers.
 import assert from "node:assert/strict";
+import { pageScript } from "./support/page-code.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { words } from "../web/src/first-steps.js";
-import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "../web/src/mascots.js";
-import { dress } from "../web/src/pixels.js";
+import { words } from "../web/src/first-steps.ts";
+import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "../web/src/mascots.ts";
+import { MASCOTS as serverMascots } from "../src/students.ts";
+import { dress } from "../web/src/pixels.ts";
 
-const pub = new URL("../public/", import.meta.url);
-const src = new URL("../web/src/", import.meta.url);
-// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
-const [html, app, css, own] = await Promise.all(["index.html", "app.js", "style.css", "mascots.js"].map(read));
+const [html, app, css, own] = await Promise.all(["index.html", "app.ts", "style.css", "mascots.ts"].map(pageScript));
 const engine = await readFile(join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "wobnimo.js"), "utf8");
 
 test("five mascots, the cuy first, the same five for the page, its server and the platform", async () => {
   assert.deepEqual(MASCOTS, ["cuy", "rex", "miso", "hop", "bao"]);
   assert.equal(DEFAULT_MASCOT, "cuy");
-  const students = await readFile(new URL("../src/students.ts", import.meta.url), "utf8");
-  assert.match(students, /export const MASCOTS = \["cuy", "rex", "miso", "hop", "bao"\] as const;/);
+  assert.deepEqual(MASCOTS, serverMascots);
   const families = await readFile(new URL("../../platform/src/families.rs", import.meta.url), "utf8");
   assert.match(families, /pub const TUTOR_MASCOTS: \[&str; 5\] = \["cuy", "rex", "miso", "hop", "bao"\];/);
   // Every one but the cuy is a character of the engine's own cast, which its bundle knows by that name:
@@ -81,7 +78,7 @@ test("the tiles: five in a row, the chosen one marked, the page's focus ring, fa
   assert.match(css, /\.pet input:focus-visible \+ \.pet-tile \{\s*outline: 3px solid var\(--focus\);/);
   assert.match(css, /\.pet-face \{\s*display: none;/);
   assert.match(css, /\.pets\.has-mascot \.pet-face \{\s*display: grid;\s*\}/);
-  // A face is at most 96 px, so pixels.js draws it in pixels; the engine keeps it still for less motion.
+  // A face is at most 96 px, so pixels.ts draws it in pixels; the engine keeps it still for less motion.
   assert.match(css, /\.pet-face \{[^}]*max-width: 96px;/);
   const rules = css.slice(css.indexOf("/* A05's mascots"), css.indexOf("@media (min-width: 560px) {\n  .pets-row"));
   assert.ok(rules.length > 0);
@@ -95,11 +92,11 @@ function functionBody(source, name) {
   return source.slice(start, source.indexOf("\n}\n", start) + 3);
 }
 
-/** app.js's mascots on A05, run with stand-ins for the page, the account, the engine's faces and the network. */
+/** app.ts's mascots on A05, run with stand-ins for the page, the account, the engine's faces and the network. */
 function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn = true } = {}) {
   const start = app.indexOf("// --- A05's mascots");
   const end = app.indexOf("/**\n * Aule's face and the one line under it");
-  assert.ok(start > 0 && end > start, "the mascots' part of app.js");
+  assert.ok(start > 0 && end > start, "the mascots' part of app.ts");
   const elements = new Map();
   const listeners = {};
   const radios = MASCOTS.map((value) => ({ value, checked: value === "cuy" }));
@@ -124,7 +121,7 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
     }
     return elements.get(id);
   };
-  // The tile the page has move, each time it says so (faces.js draws that one's animation, and the others as stills).
+  // The tile the page has move, each time it says so (faces.ts draws that one's animation, and the others as stills).
   const moved = [];
   const page = {
     $, MASCOTS, DEFAULT_MASCOT, mascotOr, offeredMascot,
@@ -249,7 +246,7 @@ test("every session starts on A05, where the mascot is chosen and kept: no other
   const resumes = [...app.matchAll(/sessionAction\("resume"/g)];
   assert.equal(resumes.length, 1, "one place carries a session on");
   const inside = (index, name) => {
-    const start = app.indexOf(`async function ${name}(signal) {`);
+    const start = app.indexOf(`async function ${name}(`);
     const end = app.indexOf("\n}\n", start);
     return start > 0 && index > start && index < end;
   };
@@ -261,7 +258,7 @@ test("every session starts on A05, where the mascot is chosen and kept: no other
     if (/^async function (startSession|resumeSession)\(/.test(line) || /^(\/\/|\*)/.test(line.trim())) continue;
     assert.match(line, /^\$\("(join|restart|resume)"\)\.addEventListener\("click", \(\) => runLobbyAction\((startSession|resumeSession)\)\);$/, line);
   }
-  assert.match(app, /async function runLobbyAction\(action\) \{\n  if \(joiningLobby \|\| current\(\) !== "a05"\) return;/);
+  assert.match(app, /async function runLobbyAction\(action\s*\) \{\n  if \(joiningLobby \|\| current\(\) !== "a05"\) return;/);
   assert.match(app, /for \(const id of \["join", "restart", "resume"\]\) \$\(id\)\.addEventListener\("click", keepMascot\);/);
   // keepMascot is wired before the buttons start anything, so its request goes first.
   assert.ok(app.indexOf('addEventListener("click", keepMascot)') < app.indexOf('$("join").addEventListener("click", () => runLobbyAction'));

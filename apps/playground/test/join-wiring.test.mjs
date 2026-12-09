@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 
 import { functionSource, functionsSource, pageScript } from "./support/page-code.mjs";
 
-const app = await pageScript("app.js");
+const app = await pageScript("app.ts");
 const JOIN = functionSource(app, "join");
 
 const AGENT = 4;
@@ -195,7 +195,7 @@ test("the tutor's voice is reported before it is attached, and one LiveKit canno
   const sent = [];
   const played = [];
   const element = { play: async () => played.push(true) };
-  const attachVoice = runInNewContext(`${functionsSource(app, ["attachVoice"])}\nattachVoice`, {
+  const attachVoice = runInNewContext(`${functionsSource(app, ["errorText", "attachVoice"])}\nattachVoice`, {
     report: (note) => sent.push(note),
     document: { createElement: (name) => (assert.equal(name, "audio"), element) },
     MediaStream: class { constructor(tracks) { this.tracks = tracks; } },

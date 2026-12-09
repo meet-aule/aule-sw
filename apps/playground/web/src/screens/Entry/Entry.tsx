@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useAccount } from "../../account.ts";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
 import { useLanguageChange, useOnShow, useT } from "../../hooks.ts";
-import { current, onHide } from "../../screens.js";
+import { current, onHide } from "../../screens.ts";
 import { returning, signIn } from "../../signin-page.ts";
 import { type CodeProvider, emailInvalid, providerLink, waysFor } from "../../signin.ts";
 import { useStore } from "../../store.ts";

@@ -3,19 +3,20 @@
 // keys, the markup's Spanish is the words' Spanish, a visit's language is
 // settled in one order, and drawn in English no screen keeps a Spanish word.
 import assert from "node:assert/strict";
+import { pageScript } from "./support/page-code.mjs";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 import { runInNewContext } from "node:vm";
 
-import { LANGUAGES, SOURCE, count, countIn, keysOf, language, languageFor, languageNamed, languageOf, localeOf, onLanguage, setLanguage, t, wordsIn } from "../web/src/i18n.js";
+import { LANGUAGES, SOURCE, count, countIn, keysOf, language, languageFor, languageNamed, languageOf, localeOf, onLanguage, setLanguage, t, wordsIn } from "../web/src/i18n.ts";
 
 const pub = new URL("../public/", import.meta.url);
 const src = new URL("../web/src/", import.meta.url);
 // The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(name, /\.(js|ts|tsx)$/.test(name) ? src : pub), "utf8");
+const read = pageScript;
 const html = await read("index.html");
-const picker = await read("language.js");
+const picker = await read("language.ts");
 const es = LANGUAGES[SOURCE];
 const others = Object.keys(LANGUAGES).filter((code) => code !== SOURCE);
 // Every key of the Spanish, as "group.name".
@@ -24,7 +25,7 @@ const places = (text) => [...text.matchAll(/\{(\w+)\}/g)].map(([, place]) => pla
 
 test("every language is a file of words/ and is registered in i18n.js", async () => {
   const files = (await readdir(new URL("words/", src))).sort();
-  assert.deepEqual(files, Object.keys(LANGUAGES).map((code) => `${code}.js`).sort());
+  assert.deepEqual(files, Object.keys(LANGUAGES).map((code) => `${code}.ts`).sort());
   assert.equal(SOURCE, "es");
   assert.equal(Object.keys(LANGUAGES)[0], SOURCE, "Spanish, the page's own, comes first");
 });
@@ -293,8 +294,8 @@ test("drawn in each other language, no screen keeps a word that only the Spanish
 // of the scripts finds a key that is missing or a sentence written outside the page's words.
 test("the scripts say their words by key: each key they name is one of the words, and none holds a Spanish sentence of its own", async () => {
   const names = [
-    "app.js", "students.js", "screens.js", "onboarding.js", "home.js", "reviews.js", "summaries.js", "first-steps.js",
-    "session-messages.js", "choices.js", "language.js", "steps.js",
+    "app.ts", "students.ts", "screens.ts", "onboarding.ts", "home.ts", "reviews.ts", "summaries.ts", "first-steps.ts",
+    "session-messages.ts", "choices.ts", "language.ts", "steps.ts",
     // The sign-in, in Preact (its screens, its steps, and its wiring on the page).
     "signin.ts", "signin-page.ts", "screens/Entry/Entry.tsx", "screens/Entry/google.ts", "screens/Code/Code.tsx",
     "screens/ChildName/ChildName.tsx", "screens/Consent/Consent.tsx", "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx", "components/LanguagePicker/LanguagePicker.tsx",
@@ -313,7 +314,7 @@ test("the scripts say their words by key: each key they name is one of the words
     // A key made as it is said: t(`grade.${grade}`) names a group of the words.
     for (const [, group] of script.matchAll(/`([\w-]+)\.\$\{/g)) assert.ok(groups.includes(group), `${name}: ${group}.…`);
     // steps.js keeps the Figma's own names for its screens and options, which the page says by key.
-    if (name === "steps.js") continue;
+    if (name === "steps.ts") continue;
     for (const [literal] of script.matchAll(/"[^"\n]*"|`[^`]*`/g)) {
       // What is saved for an interest the page offers is the same in every language (students.js INTERESTS).
       if (Object.hasOwn(es.interest, literal.slice(1, -1))) continue;
@@ -331,7 +332,7 @@ test("the language is settled by the page's first script, from the address, the 
   assert.equal(scripts[0], "main.js");
   assert.match(html, /<script type="module" src="main\.js"><\/script>/);
   const main = await readFile(new URL("../web/src/main.tsx", import.meta.url), "utf8");
-  assert.equal(main.match(/^import "\.\/([\w.-]+\.js)";$/m)?.[1], "language.js");
+  assert.equal(main.match(/^import "\.\/([\w.-]+\.ts)";$/m)?.[1], "language.ts");
   // Every screen is hidden as written, so nothing shows before the scripts run.
   for (const [tag] of body.matchAll(/<section class="screen[^"]*"[^>]*>/g)) assert.match(tag, /\shidden\s/, tag);
   // Which language that is, and that the markup and the page's lang are written as the script

@@ -1,7 +1,7 @@
 import { call, say } from "../../api.ts";
-import { t } from "../../i18n.js";
+import { t } from "../../i18n.ts";
 import { interview } from "../../interview.ts";
-import { current, go, setAccount } from "../../screens.js";
+import { current, go, setAccount } from "../../screens.ts";
 
 /**
  * Saves the interview to the student's profile: their note, grade and likes.

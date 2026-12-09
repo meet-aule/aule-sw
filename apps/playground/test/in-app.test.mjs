@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { appFrom, hideWebOnly, openedFromApp } from "../web/src/in-app.js";
-import { limitKey, planLine } from "../web/src/steps.js";
+import { appFrom, hideWebOnly, openedFromApp } from "../web/src/in-app.ts";
+import { limitKey, planLine } from "../web/src/steps.ts";
 
 test("the app is the address's, else the cookie's, and only android or ios", () => {
   assert.equal(appFrom("?app=android", ""), "android");

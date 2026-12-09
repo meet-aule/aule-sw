@@ -1,27 +1,27 @@
 // Run the page's authentication and summary transitions with controlled
 // responses: no mailbox, real family or tutoring session is involved.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript } from "./support/page-code.mjs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../web/src/steps.js";
-import { SUBJECTS, homeWords } from "../web/src/summaries.js";
+import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../web/src/steps.ts";
+import { SUBJECTS, homeWords } from "../web/src/summaries.ts";
 import { summaries as initialSummaries } from "../web/src/screens/FamilySummaries/state.ts";
 import { store } from "../web/src/store.ts";
-import { words } from "../web/src/first-steps.js";
-import { wordsIn } from "../web/src/i18n.js";
-import { clean, watchField } from "../web/src/typed.js";
-import es from "../web/src/words/es.js";
-import en from "../web/src/words/en.js";
+import { words } from "../web/src/first-steps.ts";
+import { wordsIn } from "../web/src/i18n.ts";
+import { clean, watchField } from "../web/src/typed.ts";
+import es from "../web/src/words/es.ts";
+import en from "../web/src/words/en.ts";
 
 import { EMAIL, codeHelp, createSignIn, emailInvalid, providerLink, waysFor } from "../web/src/signin.ts";
 import { cover, fitGoogle } from "../web/src/screens/Entry/fit.ts";
 import { ENTRY_LINES, greeter, lineHolds, pickLine } from "../web/src/screens/Entry/lines.ts";
 
 // The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(`../${/\.(js|ts|tsx)$/.test(name) ? "web/src" : "public"}/${name}`, import.meta.url), "utf8");
+const read = pageScript;
 const css = await read("style.css");
-const reviews = (await read("reviews.js")).replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
+const reviews = (await read("reviews.ts")).replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
 // The sign-in's own code: its steps, the page's wiring of them, Google's, and its four screens.
 const SIGN_IN = ["signin.ts", "signin-page.ts", "screens/Entry/google.ts", "screens/Entry/Entry.tsx", "screens/Code/Code.tsx", "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx"];
 const signIns = Object.fromEntries(await Promise.all(SIGN_IN.map(async (name) => [name, await read(name)])));
@@ -52,7 +52,7 @@ function element() {
 }
 
 test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", async () => {
-  const home = await read("home.js");
+  const home = await read("home.ts");
   const run = async (id, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map() }) => {
     const went = [], asked = [];
     const page = runInNewContext(

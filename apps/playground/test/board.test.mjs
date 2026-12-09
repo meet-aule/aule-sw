@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Board } from "../web/src/board.js";
-import { BOARD_RPC, registerBoard } from "../web/src/board-rpc.js";
-import { perimeterWidths } from "../web/src/board-scene.js";
-import { renderVisual, selectVisualPart } from "../web/src/visuals.js";
+import { Board } from "../web/src/board.ts";
+import { BOARD_RPC, registerBoard } from "../web/src/board-rpc.ts";
+import { perimeterWidths } from "../web/src/board-scene.ts";
+import { renderVisual, selectVisualPart } from "../web/src/visuals.ts";
 
 const examples = JSON.parse(readFileSync(new URL("../../../contracts/board/lesson.v1.example.json", import.meta.url)));
 

@@ -1,22 +1,18 @@
-// Which faces are drawn, and when (web/src/faces.js): a face only while its
+// Which faces are drawn, and when (web/src/faces.ts): a face only while its
 // screen shows and once that screen has painted, of A05's tiles only the chosen
-// one moving, the others stills drawn one at a time; and how pixels.js stops a
+// one moving, the others stills drawn one at a time; and how pixels.ts stops a
 // face, draws it again from rest, and says when its box has another size. The
 // engine and the browser are stood in for: test/browser/mascots.spec.ts runs
 // the page itself in browsers.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript, statementSource } from "./support/page-code.mjs";
 import { test } from "node:test";
 
-import { Faces, STILL_WAIT_MS } from "../web/src/faces.js";
-import { MASCOTS } from "../web/src/mascots.js";
-import { pixelate, redraw, run } from "../web/src/pixels.js";
+import { Faces, STILL_WAIT_MS } from "../web/src/faces.ts";
+import { MASCOTS } from "../web/src/mascots.ts";
+import { pixelate, redraw, run } from "../web/src/pixels.ts";
 
-const pub = new URL("../public/", import.meta.url);
-const src = new URL("../web/src/", import.meta.url);
-// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
-const [html, app, css, own] = await Promise.all(["index.html", "app.js", "style.css", "faces.js"].map(read));
+const [html, app, css, own] = await Promise.all(["index.html", "app.ts", "style.css", "faces.ts"].map(pageScript));
 
 const SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"] };
 const TILES = MASCOTS.map((id) => `pet-${id}`);
@@ -97,7 +93,7 @@ function page({ screens = SCREENS, tiles = TILES, built = true } = {}) {
     faces,
     state,
     face: (id) => elements.get(id),
-    /** The screen changes as screens.js has it: the one that showed is told first, if it has faces. */
+    /** The screen changes as screens.ts has it: the one that showed is told first, if it has faces. */
     go(screen) {
       const faced = (name) => Object.values(on).flat().includes(name);
       if (state.screen && state.screen !== screen && faced(state.screen)) faces.hide();
@@ -372,7 +368,7 @@ test("where the engine built no face, nothing is asked of one", () => {
   none.hide();
 });
 
-test("pixels.js stops a face and has it move again, and draws one again from rest for the character it has", () => {
+test("pixels.ts stops a face and has it move again, and draws one again from rest for the character it has", () => {
   const calls = [];
   const mascot = { play: () => calls.push("play"), pause: () => calls.push("pause") };
   run({ mascot }, false);
@@ -464,9 +460,9 @@ test("a face's box says each size it has to be shown in, once, and none while it
 });
 
 test("the page draws each face on the screens it is on, and A05's tiles as its mascots", () => {
-  // The screens app.js names for each face are the ones the page has it on.
+  // The screens app.ts names for each face are the ones the page has it on.
   const named = app.match(/\nconst FACE_SCREENS = (\{[^\n]*\});\n/)?.[1];
-  assert.ok(named, "app.js's FACE_SCREENS");
+  assert.ok(named, "app.ts's FACE_SCREENS");
   const screens = Function(`return (${named});`)();
   assert.deepEqual(screens, SCREENS);
   // The screen a face is in: the last one that opens before it, if it has not closed (a screen has sections of its own).
@@ -485,7 +481,14 @@ test("the page draws each face on the screens it is on, and A05's tiles as its m
   assert.deepEqual([...new Set(beside)].sort(), [...screens["entry-face"]].sort());
 
   // One Faces for them all, told of each of those screens showing and giving way, and of nothing else.
-  assert.match(app, /\nconst faces = new Faces\(\{ screens: FACE_SCREENS, tiles: MASCOTS\.map\(\(id\) => `pet-\$\{id\}`\), tilesOn: "a05", find: \$ \}\);\n/);
+  const wiring = Function("Faces", "FACE_SCREENS", "MASCOTS", "$", `${statementSource(app, "const faces =")}
+return faces;`)(
+    class { constructor(options) { Object.assign(this, options); } }, screens, MASCOTS, id => id,
+  );
+  assert.deepEqual(wiring.screens, screens);
+  assert.deepEqual(wiring.tiles, MASCOTS.map(id => `pet-${id}`));
+  assert.equal(wiring.tilesOn, "a05");
+  assert.equal(typeof wiring.find, "function");
   assert.match(
     app,
     /\nfor \(const screen of new Set\(Object\.values\(FACE_SCREENS\)\.flat\(\)\)\) \{\n  onShow\(screen, \(\) => faces\.show\(screen\)\);\n  onHide\(screen, \(\) => faces\.hide\(\)\);\n\}\n/,

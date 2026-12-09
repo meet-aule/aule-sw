@@ -1,12 +1,12 @@
 // signin-page.ts as the build's prerender sees it (vite.config.ts): the sign-in
 // as it starts, with no page, no request and nothing kept.
-import { wordsIn } from "../i18n.js";
+import { wordsIn } from "../i18n.ts";
 import { createSignIn } from "../signin.ts";
 
 const nothing = () => {};
 
 export const entryText = (key: string, values?: Record<string, unknown>) => wordsIn("es", `entry.${key}`, values) as string;
-export const call = () => new Promise<unknown>(nothing);
+export const call = () => new Promise<never>(nothing);
 export const say = nothing;
 export const recall = () => null;
 export const remember = nothing;

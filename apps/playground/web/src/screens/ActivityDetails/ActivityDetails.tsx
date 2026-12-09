@@ -1,10 +1,10 @@
 import styles from "../../Playground.module.css";
 import { useRef, useState } from "preact/hooks";
 import { TypedNote, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
-import { words } from "../../first-steps.js";
-import { activity, submitActivity } from "../../home.js";
+import { words } from "../../first-steps.ts";
+import { activity, submitActivity } from "../../home.ts";
 import { useOnShow } from "../../hooks.ts";
-import { DATED, OWN_SUBJECT, defaultSubject, kindKey } from "../../steps.js";
+import { DATED, OWN_SUBJECT, defaultSubject, kindKey } from "../../steps.ts";
 import { useFamilyReset } from "../../useFamilyReset.ts";
 import type { Activity } from "../ActivityChoices/ActivityChoices.tsx";
 

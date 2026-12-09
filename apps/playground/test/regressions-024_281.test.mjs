@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { entryHelp } from "../web/src/screens/Entry/help.ts";
 import { functionSource, functionsSource, pageScript, statementSource } from "./support/page-code.mjs";
 
-const app = await pageScript("app.js");
+const app = await pageScript("app.ts");
 const html = await pageScript("index.html");
 const css = await pageScript("style.css");
 

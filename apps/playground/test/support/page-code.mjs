@@ -4,17 +4,24 @@
 // Only the function's name and that it is declared at the top level are relied
 // on, never the words inside it.
 import assert from "node:assert/strict";
+import { stripTypeScriptTypes } from "node:module";
 import { readFile } from "node:fs/promises";
 
 const pub = new URL("../../public/", import.meta.url);
 const src = new URL("../../web/src/", import.meta.url);
 
-/** A script of web/src/, or the page or stylesheet the build writes into public/, as text. */
-export const pageScript = (name) => readFile(new URL(name, /\.(js|ts|tsx)$/.test(name) ? src : pub), "utf8");
+/** The authored source, or a built public document or stylesheet. */
+export const pageSource = (name) => readFile(new URL(name, /\.tsx?$/.test(name) ? src : pub), "utf8");
+
+/** Erase browser TypeScript for VM fixtures, retaining source layout for extracting individual handlers. */
+export async function pageScript(name) {
+  const source = await pageSource(name);
+  return name.endsWith(".ts") ? stripTypeScriptTypes(source) : source;
+}
 
 /** The top-level `function name(…) { … }` (async, exported or not) of a script, as written there, without `export`. */
 export function functionSource(text, name) {
-  const found = text.match(new RegExp(`(?:^|\\n)(?:export )?((?:async )?function\\*? ${name}\\([^]*?\\n\\})`))?.[1];
+  const found = text.match(new RegExp(`(?:^|\\n)(?:export )?((?:async )?function\\*? ${name}\\s*\\([^]*?\\n\\})`))?.[1];
   assert.ok(found, `function ${name}`);
   return found;
 }

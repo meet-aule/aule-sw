@@ -10,27 +10,21 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 
-import { cuy } from "../web/src/cuy.js";
-import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.js";
-import { levelOf } from "../web/src/first-steps.js";
-import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.js";
-import { functionSource } from "./support/page-code.mjs";
+import { cuy } from "../web/src/cuy.ts";
+import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.ts";
+import { levelOf } from "../web/src/first-steps.ts";
+import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.ts";
+import { functionSource, pageScript, statementSource } from "./support/page-code.mjs";
 
-const pub = new URL("../public/", import.meta.url);
-const src = new URL("../web/src/", import.meta.url);
-// The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(name, name.endsWith(".js") ? src : pub), "utf8");
-const html = await read("index.html");
-const css = await read("style.css");
-const app = await read("app.js");
+const html = await pageScript("index.html");
+const css = await pageScript("style.css");
+const app = await pageScript("app.ts");
 
-/** A top-level `const NAME = …;` of app.js, as written there, to run with the functions that use it. */
+/** A top-level `const NAME = …;` of app.ts, as written there, to run with the functions that use it. */
 function constantSource(name) {
-  const found = app.match(new RegExp(`\\nconst ${name} = (?:\\{[^}]*\\}|[^\\n]*);`))?.[0];
-  assert.ok(found, name);
-  return found;
+  return statementSource(app, `const ${name}`);
 }
-const MASCOT_STATE = runInNewContext(`(${constantSource("MASCOT_STATE").replace(/^\s*const MASCOT_STATE = /, "").replace(/;$/, "")})`);
+const MASCOT_STATE = runInNewContext(`(${constantSource("MASCOT_STATE").replace(/^\s*const MASCOT_STATE\s*=\s*/, "").replace(/;$/, "")})`);
 
 /** The page's face for the tutor's state, its voice meter and the meter's audio, with stand-ins for the rest. */
 function voicePage({ apple = false } = {}) {
@@ -95,7 +89,7 @@ function voicePage({ apple = false } = {}) {
 test("the cuy passes the engine's own check, with no error and no warning", async () => {
   const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
   // With an error the check exits with 1 and still prints its report.
-  const report = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL("cuy.js", src)), "--json"]).then(
+  const report = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL("../web/src/cuy.ts", import.meta.url)), "--json"]).then(
     ({ stdout }) => JSON.parse(stdout),
     (failed) => JSON.parse(failed.stdout),
   );
@@ -109,7 +103,7 @@ test("the cuy acts out every state the page asks its face for", () => {
   const bones = new Set(cuy.bones.map((bone) => bone.name));
   for (const part of cuy.parts) assert.ok(bones.has(part.bone), `a part is on "${part.bone}"`);
   for (const anchor of ["top", "mouth", "ear", "feet"]) assert.ok(cuy.anchors[anchor], anchor);
-  // Every face app.js's MASCOT_STATE asks of the session's face, and A05's check's own two.
+  // Every face app.ts's MASCOT_STATE asks of the session's face, and A05's check's own two.
   for (const state of new Set([...Object.values(MASCOT_STATE), "listening", "speaking"])) assert.ok(cuy.acting[state], state);
   // It wears the glasses Aule's first icon had: two rings and their bridge.
   assert.equal(cuy.parts.filter((part) => part.shape === "frame" && part.material === "rims").length, 2);
@@ -158,7 +152,7 @@ test("in pixels a face is drawn whole, however slowly the frames come", () => {
   // The page gives a face its character before its pixels, so the mascot that is kept whole is the cuy's: below.
 });
 
-/** app.js's start for the faces, run once as the page loads, with WebGL2 or without it. */
+/** app.ts's start for the faces, run once as the page loads, with WebGL2 or without it. */
 async function loadFaces(webgl2) {
   const elements = new Map();
   const $ = (id) => {
@@ -210,7 +204,7 @@ test("with WebGL2 the four faces are the cuy, given before their pixels, and the
   assert.deepEqual([...faces.fitted.keys()], pets);
   for (const id of pets) faces.fitted.get(id)();
   assert.deepEqual(faces.stills, pets);
-  // The engine builds every face moving: once all are given and worn, the page says which are drawn (faces.js).
+  // The engine builds every face moving: once all are given and worn, the page says which are drawn (faces.ts).
   assert.deepEqual(faces.did, ["wear", "draw"]);
   assert.ok(faces.$("entry-face").parentElement.classes.has("ready"));
   assert.ok(faces.$("ended-face").parentElement.classes.has("ready"));
@@ -352,13 +346,13 @@ test("a browser with no WebGL2 is asked once, before the engine loads, and keeps
   let session;
   const startSession = runInNewContext(
     `const ENGINE = ${main.match(/\nconst ENGINE = ("[^"]+");/)[1]};\n${functionSource(main, "startSession").replaceAll("import(", "load(")}\nstartSession`,
-    { load: (what) => (loads.push(what), what === "./app.js" ? new Promise((resolve) => { session = resolve; }) : Promise.resolve()) },
+    { load: (what) => (loads.push(what), what === "./app.ts" ? new Promise((resolve) => { session = resolve; }) : Promise.resolve()) },
   );
   startSession();
-  assert.deepEqual(loads, ["./app.js"], "the session's script first");
+  assert.deepEqual(loads, ["./app.ts"], "the session's script first");
   session();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(loads, ["./app.js", "./wobnimo.js"], "then the engine");
+  assert.deepEqual(loads, ["./app.ts", "./wobnimo.js"], "then the engine");
   // Without a face its box is not shown, and the dot is: the same as where the engine cannot run.
   assert.match(css, /\.mascot \{\s*display: none;/);
   assert.match(css, /\.ended-face \{\s*display: none;/);

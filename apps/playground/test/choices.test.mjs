@@ -1,18 +1,19 @@
-// The answers a student can tap under Aule's question (web/src/choices.js,
+// The answers a student can tap under Aule's question (web/src/choices.ts,
 // FIGMA.md D44): what is drawn from what the tutor sent, what a tap sends, and
 // how the session's page puts them in the conversation and closes them. The
 // page's own functions run against a stand-in for the few elements they touch.
 import assert from "node:assert/strict";
+import { pageScript } from "./support/page-code.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../web/src/choices.js";
-import { renderVisual } from "../web/src/visuals.js";
-import { words } from "../web/src/first-steps.js";
+import { TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../web/src/choices.ts";
+import { renderVisual } from "../web/src/visuals.ts";
+import { words } from "../web/src/first-steps.ts";
 
-const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
+const app = await pageScript("app.ts");
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 const examples = new URL("../../../contracts/choices/examples/", import.meta.url);
 
@@ -249,7 +250,7 @@ test("an English session gets its own words; the options are the tutor's own", (
 
 // --- the session's page ------------------------------------------------------------
 
-/** A function of app.js, as written there. */
+/** A function of app.ts, as written there. */
 function source(name) {
   const found = app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
   assert.ok(found, name);

@@ -7,20 +7,20 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { functionSource, functionsSource, numberConstant, pageScript } from "./support/page-code.mjs";
-import { VOICE, WINDOW_MS, heard, words } from "../web/src/first-steps.js";
-import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.js";
-import { t, wordsIn } from "../web/src/i18n.js";
-import { limitKey } from "../web/src/steps.js";
-import es from "../web/src/words/es.js";
+import { VOICE, WINDOW_MS, heard, words } from "../web/src/first-steps.ts";
+import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.ts";
+import { t, wordsIn } from "../web/src/i18n.ts";
+import { limitKey } from "../web/src/steps.ts";
+import es from "../web/src/words/es.ts";
 
-const app = await pageScript("app.js");
-const home = await pageScript("home.js");
+const app = await pageScript("app.ts");
+const home = await pageScript("home.ts");
 const signin = await pageScript("signin-page.ts");
 const html = await pageScript("index.html");
 
 /** A top-level `const NAME = …;` of a script, as written there. */
 function declaration(text, name) {
-  const found = text.match(new RegExp(`\\n(const ${name} = [^]*?;)\\n`))?.[1];
+  const found = text.match(new RegExp(`\\n(const ${name}\\s*= [^]*?;)\\n`))?.[1];
   assert.ok(found, `const ${name}`);
   return found;
 }
@@ -127,7 +127,7 @@ function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: 
     endedMessage,
     endedOptions: () => ({}),
   };
-  const actions = runInNewContext(`${functionsSource(app, ["startSession", "resumeSession"])}\n({ startSession, resumeSession })`, state);
+  const actions = runInNewContext(`${functionsSource(app, ["errorText", "startSession", "resumeSession"])}\n({ startSession, resumeSession })`, state);
   return { state, events, $, ...actions };
 }
 

@@ -3,7 +3,7 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { writtenIn } from "./hooks.ts";
-import { SOURCE } from "./i18n.js";
+import { SOURCE } from "./i18n.ts";
 import { Documentation } from "./pages/Documentation.tsx";
 import { FamilyGuide } from "./pages/FamilyGuide.tsx";
 import { Playground } from "./pages/Playground.tsx";

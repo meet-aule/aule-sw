@@ -3,7 +3,7 @@ import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useOnShow, useT } from "../../hooks.ts";
-import { go } from "../../screens.js";
+import { go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
 
 export function Consent() {

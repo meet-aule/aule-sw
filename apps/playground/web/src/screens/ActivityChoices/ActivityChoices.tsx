@@ -1,15 +1,12 @@
 import styles from "../../Playground.module.css";
 import { useState } from "preact/hooks";
-import { words } from "../../first-steps.js";
-import { activity, choose } from "../../home.js";
+import { words } from "../../first-steps.ts";
+import { activity, choose } from "../../home.ts";
 import { useOnShow } from "../../hooks.ts";
-import { KINDS, REVIEW } from "../../steps.js";
+import { KINDS, REVIEW } from "../../steps.ts";
 import { useFamilyReset } from "../../useFamilyReset.ts";
 
-export type Activity = {
-  id: string; name: string; language: string; kind?: string; subjects: string[]; preferred?: string[];
-  sheet?: { id: string; title: string; practiceTopic: string }; usingSheet: boolean;
-};
+export type Activity = NonNullable<ReturnType<typeof activity>>;
 
 export function ActivityChoices() {
   const [chosen, setChosen] = useState<Activity | null>(null);

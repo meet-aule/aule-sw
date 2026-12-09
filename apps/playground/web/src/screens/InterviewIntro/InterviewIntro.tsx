@@ -1,7 +1,7 @@
 import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
-import { go } from "../../screens.js";
+import { go } from "../../screens.ts";
 
 export function InterviewIntro() {
   const t = useT();

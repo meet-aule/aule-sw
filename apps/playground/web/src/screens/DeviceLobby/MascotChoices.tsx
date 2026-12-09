@@ -1,6 +1,6 @@
 import styles from "../../Playground.module.css";
-import { words } from "../../first-steps.js";
-import { DEFAULT_MASCOT, MASCOTS } from "../../mascots.js";
+import { words } from "../../first-steps.ts";
+import { DEFAULT_MASCOT, MASCOTS } from "../../mascots.ts";
 
 type Props = { language?: string; selected?: string; choose?(id: string): void };
 

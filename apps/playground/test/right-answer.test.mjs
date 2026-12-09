@@ -1,16 +1,17 @@
 // The sound of a right answer: the tutor's message that an answer was checked
-// and found right (contracts/right-answer, web/src/right-answer.js), and the
+// and found right (contracts/right-answer, web/src/right-answer.ts), and the
 // page's own functions that play its sound, run against a stand-in for the
 // browser's audio that counts what sounds.
 import assert from "node:assert/strict";
+import { pageScript } from "./support/page-code.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { TOPIC, hearRightAnswers, rightAnswerOf } from "../web/src/right-answer.js";
+import { TOPIC, hearRightAnswers, rightAnswerOf } from "../web/src/right-answer.ts";
 
-const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
+const app = await pageScript("app.ts");
 const contract = new URL("../../../contracts/right-answer/", import.meta.url);
 const schema = JSON.parse(readFileSync(new URL("right-answer.v1.schema.json", contract), "utf8"));
 const examples = readdirSync(new URL("examples/", contract)).map((file) =>
@@ -18,7 +19,7 @@ const examples = readdirSync(new URL("examples/", contract)).map((file) =>
 );
 const RIGHT = examples[0];
 
-/** A function of app.js, as written there. */
+/** A function of app.ts, as written there. */
 function source(name) {
   const found = app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
   assert.ok(found, name);

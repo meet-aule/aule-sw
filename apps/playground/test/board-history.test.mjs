@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BoardHistory } from "../web/src/board-history.js";
-import { Board } from "../web/src/board.js";
+import { BoardHistory } from "../web/src/board-history.ts";
+import { Board } from "../web/src/board.ts";
 
 function rectangle(width) {
   return { kind: "rectangle", width, height: 4, unit: "cm" };

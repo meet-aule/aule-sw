@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript } from "./support/page-code.mjs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { LobbyEntry, connectFromLobby } from "../web/src/lobby-entry.js";
-import { words, micProblem } from "../web/src/first-steps.js";
-import { recoveryMessage } from "../web/src/session-messages.js";
+import { LobbyEntry, connectFromLobby } from "../web/src/lobby-entry.ts";
+import { words, micProblem } from "../web/src/first-steps.ts";
+import { recoveryMessage } from "../web/src/session-messages.ts";
 
-const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
-const handlers = ["askMicrophone", "showLobbyActions", "runLobbyAction", "watchTutor", "startSession", "resumeSession", "offerRecovery"].map(name => {
+const app = await pageScript("app.ts");
+const handlers = ["errorText", "askMicrophone", "showLobbyActions", "runLobbyAction", "watchTutor", "startSession", "resumeSession", "offerRecovery"].map(name => {
   const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`));
   assert.ok(source, name);
   return source[0];
@@ -18,7 +18,7 @@ function lobby() {
   const elements = new Map();
   const state = {
     $: id => {
-      if (!elements.has(id)) elements.set(id, {});
+      if (!elements.has(id)) elements.set(id, id === "level" ? { querySelector: () => null } : {});
       return elements.get(id);
     },
     lobbyEntry: new LobbyEntry(), readySounds() {}, showMessage() {}, current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript } from "./support/page-code.mjs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 // The page's scripts are read from their sources; the page and its stylesheet as the build writes them.
-const read = (name) => readFile(new URL(`../${name.endsWith(".js") ? "web/src" : "public"}/${name}`, import.meta.url), "utf8");
+const read = pageScript;
 const markup = await read("docs.html");
-const script = (await read("docs.js")).replace(/^import .*;\n/gm, "");
+const script = (await read("docs.ts")).replace(/^import .*;\n/gm, "");
 
 function fixture(nativeDismiss) {
   let closes = 0;

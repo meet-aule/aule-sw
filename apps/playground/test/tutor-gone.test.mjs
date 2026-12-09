@@ -3,12 +3,12 @@
 // back or the platform closes the session (`agent_lost`), and only then ends:
 // a tutor that drops and comes back within the platform's grace never ends it.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript, statementSource } from "./support/page-code.mjs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { GONE_POLL_MS, TutorGone } from "../web/src/tutor-gone.js";
-import { endedMessage, recoveryMessage } from "../web/src/session-messages.js";
+import { GONE_POLL_MS, TutorGone } from "../web/src/tutor-gone.ts";
+import { endedMessage, recoveryMessage } from "../web/src/session-messages.ts";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -94,11 +94,11 @@ test("asked once (the engine's session is over), the page ends only if the platf
   assert.deepEqual(ended, [LOST]);
 });
 
-// --- The page, as app.js wires it ------------------------------------------------------------
+// --- The page, as app.ts wires it ------------------------------------------------------------
 
-const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
+const app = await pageScript("app.ts");
 const pieces = [
-  app.match(/\nconst tutorGone = new TutorGone\(\{[^]*?\n\}\);/)?.[0],
+  statementSource(app, "const tutorGone ="),
   app.match(/\nconst RESTARTS = [^\n]*;/)?.[0],
   ...["tutorLeft", "tutorDeparted", "watchTutor", "leave", "tellEnded", "endedOptions"]
     .map((name) => app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0]),

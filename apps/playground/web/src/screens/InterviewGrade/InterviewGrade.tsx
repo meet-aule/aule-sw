@@ -2,8 +2,8 @@ import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useState } from "preact/hooks";
 import { interview } from "../../interview.ts";
-import { go } from "../../screens.js";
-import { GRADES } from "../../steps.js";
+import { go } from "../../screens.ts";
+import { GRADES } from "../../steps.ts";
 import { useOnShow, useT } from "../../hooks.ts";
 
 export function InterviewGrade() {

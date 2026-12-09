@@ -2,83 +2,18 @@
 // and what is kept about them. Every call here is made as the signed-in
 // guardian, never as the team, so the platform only answers for their family.
 
-import { LANGUAGES, type Language, type Settings } from "./config.ts";
+import { LANGUAGES, type Settings } from "./config.ts";
 import { PlatformError, platform, type Session, type SessionLanguages } from "./session.ts";
 
-export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"] as const;
-export type Grade = (typeof GRADES)[number];
-/** How the tutor talks. Its name is never the family's to change. */
-export const TONES = ["calido", "jugueton", "aventurero", "tranquilo"] as const;
-export type Tone = (typeof TONES)[number];
-/**
- * The animals the tutor can look like in a session, the cuy first and by
- * default (web/src/mascots.js draws them; the platform's TUTOR_MASCOTS).
- */
-export const MASCOTS = ["cuy", "rex", "miso", "hop", "bao"] as const;
-export type Mascot = (typeof MASCOTS)[number];
-export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"] as const;
-export type Subject = (typeof SUBJECTS)[number];
-export const OBJECTIVE_KINDS = ["homework", "exam_prep", "exam_review", "explore"] as const;
-/**
- * What a guardian can be to a student, as the platform codes it (FHIR R4
- * RelatedPerson.relationship, HL7 v3 RoleCode): mother, father, stepmother,
- * stepfather, grandmother, grandfather, aunt, uncle, sibling, legal guardian,
- * other family member.
- */
-export const RELATIONSHIPS = [
-  "MTH",
-  "FTH",
-  "STPMTH",
-  "STPFTH",
-  "GRMTH",
-  "GRFTH",
-  "AUNT",
-  "UNCLE",
-  "SIB",
-  "GUARD",
-  "FAMMEMB",
-] as const;
-export type Relationship = (typeof RELATIONSHIPS)[number];
-export type ObjectiveKind = (typeof OBJECTIVE_KINDS)[number];
-
-export type Profile = {
-  name: string;
-  /** Not asked for by default: a family may leave it out. */
-  grade: Grade | null;
-  language: Language;
-  interests: string[];
-  tone: Tone;
-  /** One line from the family about how to talk to the student; empty for none. */
-  note: string;
-  /** Null when the platform does not keep subjects, so the page does not offer them. */
-  subjects: Subject[] | null;
-  /** What is remembered between sessions. */
-  remembers: boolean;
-  keepsTranscripts: boolean;
-  /** What the signed-in guardian is to the student; null when they would rather not say. */
-  relationship: Relationship | null;
-  /**
-   * The method the student's school teaches each subject with, by the platform's
-   * ids: null for «No lo sé», and left out when the page did not ask, which
-   * leaves what the family chose as it is. Never a school's name.
-   */
-  schoolMethods?: SchoolMethods | null;
-};
-
-/** A subject's method, by the platform's ids for both: `{ math: "fichas" }`. */
-export type SchoolMethods = Record<string, string>;
-
-/** A student as the page shows them: the profile, and the mascot their latest session had. */
-export type Student = Profile & { id: string; mascot: Mascot };
-
-/** What the family says a session is for, before it starts. */
-export type Objective = {
-  kind: ObjectiveKind;
-  subject: Subject | "other";
-  topic: string;
-  /** The day a homework is due or an evaluation is, as YYYY-MM-DD. */
-  due: string | null;
-};
+import {
+  GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
+  type Student, type Profile, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts,
+} from "../web/src/contracts/student.ts";
+export {
+  GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
+  type Grade, type Tone, type Mascot, type Subject, type Relationship, type ObjectiveKind, type Profile,
+  type SchoolMethods, type Student, type Objective, type Known, type EndReason, type SessionFacts,
+} from "../web/src/contracts/student.ts";
 
 const MAX_NAME_CHARS = 40;
 const MAX_INTERESTS = 10;
@@ -365,19 +300,6 @@ export function removeStudent(settings: Settings, token: string, id: string): Pr
   return platform(settings, pathOf(id), undefined, token, "DELETE");
 }
 
-export type Known = {
-  /** Skills the student has by now, and skills they have started on. */
-  mastered: number;
-  practising: number;
-  /** Named skills with recorded attempts that the model suggests practising or revisiting. */
-  practice: { revisit: string[]; ongoing: string[] };
-  /** What comes next, by name. */
-  next: string[];
-  memories: { id: string; text: string; relatedTo?: string }[];
-  memoryNext?: string;
-  sessions: { day: string; summary: string; next: string }[];
-};
-
 const MAX_MEMORIES = 20;
 const MAX_SESSIONS = 5;
 const MAX_NEXT = 3;
@@ -457,42 +379,6 @@ export async function known(settings: Settings, token: string, id: string): Prom
 export function forget(settings: Settings, token: string, id: string, memoryId: string): Promise<unknown> {
   return platform(settings, `${pathOf(id)}/memories/${encodeURIComponent(memoryId)}`, undefined, token, "DELETE");
 }
-
-/** The ways a session ends that the home can say something about (the platform's end_reason). */
-export const END_REASONS = [
-  "child_ended",
-  "parent_ended",
-  "budget_reached",
-  "idle",
-  "device_offline",
-  "not_working",
-  "provider_error",
-  "error",
-  "agent_lost",
-] as const;
-export type EndReason = (typeof END_REASONS)[number];
-
-/**
- * One of a student's latest sessions, as the family's home says it: facts only.
- * Never what was said or typed, the topic written on A04 · Detalles, nor the
- * review's words, which the platform does not send here either.
- */
-export type SessionFacts = {
-  /** When it started, as the platform's ISO date and time. */
-  day: string;
-  /** How long it lasted, in whole minutes and at least one; null when it is not known. */
-  minutes: number | null;
-  /** What it was for, when the family said it. */
-  kind: ObjectiveKind | null;
-  subject: Subject | "other" | null;
-  /** The catalogue's names of the skills it practised, two at most. */
-  skills: string[];
-  /** The exercises checked in it. How many were right is not the home's to say: a child lands there. */
-  tried: number;
-  breaks: number;
-  /** How it ended; null for an ending the platform did not say or the page does not know. */
-  ending: EndReason | null;
-};
 
 const LATEST_SESSIONS = 3;
 const MAX_SKILLS_SHOWN = 2;

@@ -1,14 +1,14 @@
 // Run the page's billing handlers against delayed responses in one shared
 // tab. Every account, device and payment here is a local fixture.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { pageScript } from "./support/page-code.mjs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { wordsIn } from "../web/src/i18n.js";
-import { appFrom } from "../web/src/in-app.js";
-import { tierWords } from "../web/src/steps.js";
+import { wordsIn } from "../web/src/i18n.ts";
+import { appFrom } from "../web/src/in-app.ts";
+import { tierWords } from "../web/src/steps.ts";
 
-const script = await readFile(new URL("../web/src/billing.js", import.meta.url), "utf8");
+const script = await pageScript("billing.ts");
 const source = script.replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
 // What billing.js imports, which page() gives in its place. A name it lacks
 // throws inside draw(), and read() shows that as the panel's error, so every

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { useOnShow } from "./hooks.ts";
-import { onAccount } from "./screens.js";
+import { onAccount } from "./screens.ts";
 
 /** Forget private form values when returning home or signing out. */
 export function useFamilyReset(reset: () => void) {

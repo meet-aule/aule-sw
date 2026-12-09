@@ -1,6 +1,6 @@
 import styles from "../Playground.module.css";
 import { Fragment, h } from "preact";
-import { wordsIn } from "../i18n.js";
+import { wordsIn } from "../i18n.ts";
 
 export function Metadata() {
   return <><meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></>;

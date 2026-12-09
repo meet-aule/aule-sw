@@ -198,7 +198,7 @@ browser results and visual review in the PR.
 | What the tutor says and how it teaches | `apps/agent/src/aule_agent/prompts.py`, assembled in `tutor.py` |
 | Speech, model and voice providers | `apps/agent/src/aule_agent/providers.py`, `config.py` |
 | What a child may hear or say | `moderation.py`, `physical_safety.py`, `safety.py`, `replies.py` |
-| What the screen can draw | `contracts/visuals/visual.v1.schema.json`, `apps/playground/web/src/visuals.js` |
+| What the screen can draw | `contracts/visuals/visual.v1.schema.json`, `apps/playground/web/src/visuals.ts` |
 | Checking a child's answer | `apps/platform/src/exercise.rs`, called through the agent's `pose_exercise` and `check_answer` tools |
 | The plan, guidance and review of a session | `apps/platform/src/supervisor.rs` |
 | What is known about a child | `apps/platform/src/learning/`, `apps/platform/src/memory.rs` |

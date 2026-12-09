@@ -11,12 +11,12 @@ import { runInNewContext } from "node:vm";
 import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
 import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.mjs";
-import { LIKES, interestsFrom } from "../web/src/steps.js";
-import { watchField } from "../web/src/typed.js";
+import { LIKES, interestsFrom } from "../web/src/steps.ts";
+import { watchField } from "../web/src/typed.ts";
 
-const app = await pageScript("app.js");
-const home = await pageScript("home.js");
-const onboarding = await pageScript("onboarding.js");
+const app = await pageScript("app.ts");
+const home = await pageScript("home.ts");
+const onboarding = await pageScript("onboarding.ts");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 

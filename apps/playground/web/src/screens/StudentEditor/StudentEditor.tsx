@@ -2,8 +2,8 @@ import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
 
-import { GRADES } from "../../steps.js";
-import { removeStudent, saveStudent } from "../../students.js";
+import { GRADES } from "../../steps.ts";
+import { removeStudent, saveStudent } from "../../students.ts";
 
 const RELATIONSHIPS = ["MTH", "FTH", "STPMTH", "STPFTH", "GRMTH", "GRFTH", "AUNT", "UNCLE", "SIB", "GUARD", "FAMMEMB"];
 

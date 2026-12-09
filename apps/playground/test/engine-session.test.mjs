@@ -2,13 +2,14 @@
 // exercise on its card (D40). The page's own functions, run against a stand-in
 // for the few elements they touch.
 import assert from "node:assert/strict";
+import { pageScript } from "./support/page-code.mjs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { count, t } from "../web/src/i18n.js";
+import { count, t } from "../web/src/i18n.ts";
 
-const app = await readFile(new URL("../web/src/app.js", import.meta.url), "utf8");
+const app = await pageScript("app.ts");
 // The rule that writes a space between two sentences that came joined, as written in app.js.
 const spacedSource = app.match(/\nconst spaced = [^\n]*;/)?.[0];
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");

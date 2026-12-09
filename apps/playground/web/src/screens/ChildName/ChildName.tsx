@@ -4,10 +4,10 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { TypedNote, unfit, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { useLanguageChange, useOnShow, useT } from "../../hooks.ts";
-import { language } from "../../i18n.js";
-import { getAccount, onAccount } from "../../screens.js";
-import { GRADES, planLine } from "../../steps.js";
-import { NICKNAME_MAX } from "../../typed.js";
+import { language } from "../../i18n.ts";
+import { getAccount, onAccount } from "../../screens.ts";
+import { GRADES, planLine } from "../../steps.ts";
+import { NICKNAME_MAX } from "../../typed.ts";
 import { saveChild } from "./save.ts";
 
 export function ChildName() {
