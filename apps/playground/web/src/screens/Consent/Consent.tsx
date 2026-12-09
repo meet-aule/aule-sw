@@ -30,18 +30,34 @@ export function Consent() {
               consent.set({ permission: event.currentTarget.checked ? "checked" : "unchecked" });
             }} />
             <span className="box" aria-hidden="true"></span>
-            <span data-i18n="consent.agree">{t("consent.agree")}</span>
+            <span>
+              <span data-i18n="consent.agree_guardian">{t("consent.agree_guardian")}</span>{" "}
+              <strong data-i18n="consent.agree_voice">{t("consent.agree_voice")}</strong>{" "}
+              <span data-i18n="consent.agree_camera">{t("consent.agree_camera")}</span>{" "}
+              <strong data-i18n="consent.agree_notebook">{t("consent.agree_notebook")}</strong>{" "}
+              <span data-i18n="consent.agree_purpose">{t("consent.agree_purpose")}</span>
+            </span>
           </label>
-          <button type="button" className="link" id="keep-toggle" aria-expanded={expanded} aria-controls="keep-panel"
-            data-i18n="consent.keep_toggle" onClick={() => consent.set({ expanded: !expanded })}>{t("consent.keep_toggle")}</button>
-          <div className="keep-panel" id="keep-panel" hidden={!expanded}>
-            <label className="check">
-              <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
-              <span className="box" aria-hidden="true"></span>
-              <span data-i18n="consent.keep">{t("consent.keep")}</span>
-            </label>
-            <p className="small-help" data-i18n="consent.keep_note">{t("consent.keep_note")}</p>
-            <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
+          <div className="keep-card">
+            <button type="button" className="link" id="keep-toggle" aria-expanded={expanded} aria-controls="keep-panel"
+              data-i18n="consent.keep_toggle" onClick={() => consent.set({ expanded: !expanded })}>{t("consent.keep_toggle")}</button>
+            <div className="keep-panel" id="keep-panel" hidden={!expanded}>
+              <label className="check">
+                <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
+                <span className="box" aria-hidden="true"></span>
+                <span>
+                  <strong data-i18n="consent.keep_optional">{t("consent.keep_optional")}</strong>{" "}
+                  <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>{" "}
+                  <strong data-i18n="consent.keep_written">{t("consent.keep_written")}</strong>{" "}
+                  <span data-i18n="consent.keep_session">{t("consent.keep_session")}</span>
+                </span>
+              </label>
+              <p className="small-help">
+                <strong data-i18n="consent.keep_no_recordings">{t("consent.keep_no_recordings")}</strong>{" "}
+                <span data-i18n="consent.keep_settings">{t("consent.keep_settings")}</span>
+              </p>
+              <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
+            </div>
           </div>
         </div>
       </div>

@@ -655,9 +655,13 @@
 
 /* Figma: Panel/Qué guardamos 1184:160. S13's «Qué guardamos»: the two choices and what is never kept. Open from the
    start, and tight enough that «Autorizo» stays on a 390×844 phone's screen. */
+.keep-card,
 .keep-panel {
   display: grid;
   gap: 10px;
+}
+
+.keep-card {
   padding: 14px 16px;
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
@@ -665,8 +669,9 @@
 }
 
 /* Its 44 px target reaches into the space around it, as «← Atrás»'s does. */
-.keep-panel .link {
+.keep-card .link {
   justify-self: start;
   margin-block: -8px;
+  font-weight: 700;
 }
 

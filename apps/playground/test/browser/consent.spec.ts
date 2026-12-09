@@ -58,11 +58,18 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
 test("revoking permission blocks Forward, and leaving an unfinished profile clears the draft", async ({ page }) => {
   const saved = await openConsent(page, "es");
   const permission = page.locator("#consent");
-  const toggle = page.locator("#keep-toggle");
+  const card = page.locator(".keep-card");
+  const toggle = card.getByRole("button", { name: "Qué guardamos" });
+  await expect(card.locator("#keep")).toBeVisible();
+  await expect(card.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
   await page.locator("#keep").press("Space");
   await toggle.press("Enter");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator("#keep-panel")).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await toggle.press("Space");
+  await expect(card.locator("#keep")).toBeChecked();
+  await toggle.click();
   await permission.press("Space");
   await page.locator("#consent-ok").click();
   await expect(page.locator("#child-name")).toBeVisible();
