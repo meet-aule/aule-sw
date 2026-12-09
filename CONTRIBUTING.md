@@ -69,9 +69,10 @@ does must keep them green. A test reads source text only to guard a privacy, saf
 or legal rule that running the code cannot show, and says which in a comment
 (`apps/playground/README.md`, «How the tests are written»).
 
-A `fix` pull request adds its row to [docs/regressions.md](docs/regressions.md) and,
-unless it only changes docs, wording or server infrastructure, a test that fails
+A `fix` pull request describes the regression and the check that covers it. Unless
+it only changes docs, wording or server infrastructure, include a test that fails
 without the fix and names the PR in a comment above it (`Regression: #409, ...`).
+Maintainers keep the [regression record](https://github.com/meet-aule/notes/blob/main/sources/doc-aule-sw-regressions.md) in the team notes.
 
 ## Dependencies
 

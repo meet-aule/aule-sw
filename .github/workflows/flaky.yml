@@ -1,7 +1,7 @@
 name: Tests that fail by chance
 
 # A test that fails now and then fails someone's pull request, and passes when
-# run again (docs/lessons.md). Each week the agent's and the playground's tests
+# run again. Each week the agent's and the playground's tests
 # run several times over here, so that one failing by chance fails here first.
 # A change to this file runs it on its pull request.
 

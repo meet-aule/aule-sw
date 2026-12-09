@@ -10,7 +10,7 @@ mod billing_cases;
 #[path = "support/plans_tiers_beta.rs"]
 mod plans_tiers_beta;
 // Regression tests for fix pull requests, one file per range of PR numbers
-// (docs/regressions.md lists which test covers which fix).
+// (the regression record in the team notes lists the checks).
 #[path = "support/regressions_014_182.rs"]
 mod regressions_014_182;
 #[path = "support/regressions_193_399.rs"]

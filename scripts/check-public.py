@@ -155,7 +155,7 @@ _WHOM = (
     rf"(?:\b{_KIND}(?:'s)?(?: {_KIND})? {_PEOPLE}\b|\b{_PEOPLE} (?:del? )?(?:piloto|pago|pilot)\b)"
 )
 # Whom, and a date, in one sentence. A date alone says when the product did something, and stays:
-# docs/lessons.md is made of them. Next to whom, it says which family it was.
+# The engineering lessons use them. Next to whom, it says which family it was.
 DATED = re.compile(rf"{_WHOM}[^.\n]{{0,60}}{_DATE}|{_DATE}[^.\n]{{0,60}}{_WHOM}", re.IGNORECASE)
 # What starts a line of a comment, a quotation, a list or a table, before its words.
 _MARGIN = re.compile(r"^\s*(?:[#/*>|!+-]+\s*)*")

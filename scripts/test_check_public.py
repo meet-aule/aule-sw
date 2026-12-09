@@ -189,7 +189,7 @@ class Rules(unittest.TestCase):
         )
         self.clean(
             [
-                # When the product did something, as docs/lessons.md says it.
+                # When the product did something, as the engineering lessons describe it.
                 "A pilot session on 3 Mar 2026: the tutor signed off by itself.",
                 "3 Mar 2026 | A pupil's board said one thing and the voice another.",
                 # Whom, with no date: nobody can tell which family.

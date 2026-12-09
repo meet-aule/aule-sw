@@ -81,7 +81,7 @@ platform() {
 }
 
 # The worker runs the platform's image: deployed alone, one of them keeps the
-# build before (docs/lessons.md).
+# build before.
 same_image() {
   local worker platform
   worker=$(docker inspect -f '{{.Image}}' aule-sw-worker-1 2>/dev/null)
