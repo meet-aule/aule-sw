@@ -68,6 +68,8 @@ def test_there_is_an_example_of_every_kind():
         {"kind": "clock"},
         {"kind": "clock", "hour": 13},
         {"kind": "clock", "hour": 3, "minute": 60},
+        {"kind": "clock", "hour": 3, "focusHand": "second"},
+        {"kind": "dot_array", "rows": 3, "columns": 2, "focusHand": "hour"},
         "fraction bars please",
         None,
     ],

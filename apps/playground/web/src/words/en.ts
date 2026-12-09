@@ -728,6 +728,8 @@ export default {
     board_length_bottom: "The bottom bar is longer",
     board_length_equal: "The bars are equal",
     board_number_labels: "Number line labelled {labels}",
+    board_clock_hour: "Clock with the short hour hand highlighted",
+    board_clock_minute: "Clock with the long minute hand highlighted",
     board_at_tick: "on tick {tick} from the left",
     board_after_tick: "after tick {tick} from the left",
     board_mark: "Dot {place}",

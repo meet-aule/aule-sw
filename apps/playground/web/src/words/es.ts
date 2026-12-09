@@ -820,6 +820,8 @@ export default {
     board_length_bottom: "La barra inferior es más larga",
     board_length_equal: "Las barras son iguales",
     board_number_labels: "Recta numérica con etiquetas {labels}",
+    board_clock_hour: "Reloj con la manecilla corta de las horas resaltada",
+    board_clock_minute: "Reloj con la manecilla larga de los minutos resaltada",
     board_at_tick: "en la marca {tick} desde la izquierda",
     board_after_tick: "después de la marca {tick} desde la izquierda",
     board_mark: "Punto {place}",

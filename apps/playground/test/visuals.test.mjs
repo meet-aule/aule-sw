@@ -245,6 +245,23 @@ test("a clock shows its twelve numbers and moves the short hand with the minutes
   assert.ok(halfHourY > hourY && halfMinuteY > halfHourY);
 });
 
+test("a clock highlights either hand even when they overlap at twelve", () => {
+  for (const [focusHand, width, es, en] of [
+    ["hour", 12, "manecilla corta de las horas", "short hour hand"],
+    ["minute", 8, "manecilla larga de los minutos", "long minute hand"],
+  ]) {
+    const visual = { kind: "clock", hour: 12, focusHand };
+    const svg = renderVisual(visual);
+    const hands = svg.match(/<line [^>]*stroke-linecap="round"[^>]*>/g);
+    assert.equal(hands.length, 2);
+    assert.match(hands[0], /stroke-dasharray=/);
+    assert.doesNotMatch(hands[1], /stroke-dasharray=/);
+    assert.match(hands[1], new RegExp(`stroke-width="${width}"`));
+    assert.match(svg, new RegExp(`aria-label="[^"]*${es}`));
+    assert.match(renderVisual(visual, undefined, "en"), new RegExp(`aria-label="[^"]*${en}`));
+  }
+});
+
 test("a polygon is built from equal sides, three lengths or corners, and drawn the same way", () => {
   const edges = (svg) => svg.match(/<path d="M [^"]*Z"/)[0].split(" L ").length;
 

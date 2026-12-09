@@ -31,7 +31,8 @@ DESCRIPTION = (
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
-    "Labels may replace a length with ? or a name. clock needs hour (1–12), minute optional."
+    "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
+    "focusHand (hour or minute) are optional."
 )
 
 
