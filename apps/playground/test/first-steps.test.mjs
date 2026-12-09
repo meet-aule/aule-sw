@@ -196,7 +196,8 @@ test("the words are César's where he wrote them, and say «presionado» as the 
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
   assert.equal(words("check_line", "es"), "Si la barra se mueve cuando hablas, Aule te escucha.");
-  assert.equal(words("intro_title", "es"), "Hola, soy Aule");
+  assert.equal(words("intro_title", "es"), "Hola, mi nombre es Aule");
+  assert.equal(words("intro_title", "en"), "Hi, my name is Aule");
   assert.equal(words("intro_line", "es"), "Soy tu tutor. Soy una inteligencia artificial.");
   assert.equal(words("intro_parent", "es"), "Tu papá o mamá recibe un resumen de lo que hacemos.");
   assert.match(words("coach", "es"), /presionado/);

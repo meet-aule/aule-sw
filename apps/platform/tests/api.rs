@@ -8031,7 +8031,7 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
     assert_eq!(script["closed"], false);
     let opening = said_in(script);
     assert!(opening.contains("¡Hola, Mateo!") && opening.contains("Tarea de Fracciones"), "{opening}");
-    assert_eq!(script["lines"][0]["reword"], true);
+    assert_eq!(script["lines"][0]["reword"], false);
     // «¿Empezamos?» can be answered with a tap, and only the line that asks carries it.
     let asked = script["lines"].as_array().unwrap().last().unwrap();
     assert_eq!(asked["choices"], json!({ "options": ["Sí"], "multiple": false }), "{script}");

@@ -600,7 +600,7 @@ export default {
     sound_line: "If you didn't hear it, turn the volume up.",
     camera_note: "It turns on only to show your homework.",
     camera_none: "There's no camera, but you can come in with your voice.",
-    intro_title: "Hi, I'm Aule",
+    intro_title: "Hi, my name is Aule",
     intro_line: "I'm your tutor. I'm an artificial intelligence.",
     intro_parent: "Your mum or dad gets a summary of what we do.",
     talk_hold: "Hold to talk",

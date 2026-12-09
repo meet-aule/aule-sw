@@ -363,6 +363,17 @@ def heard(segments: list[Played]) -> str:
     return spoken(" ".join(text for segment in segments for text in segment.texts))
 
 
+async def test_the_tutors_spoken_introduction_matches_the_text_shown_to_the_student():
+    with harness.offline():
+        world = World(seed=1, delays=FAST)
+        await harness.run_session(world, [])
+    introduction = heard(world.played)
+    assert introduction.startswith(
+        "¡Hola! Mi nombre es Aule. Soy tu tutor de inteligencia artificial."
+    )
+    assert spoken("".join(text for _, text in world.shown)) == introduction
+
+
 def kept_words(world: World, words: str) -> list[str]:
     """Where the child's words of a turn were kept: the conversation the
     model reads and the turns reported to the platform."""

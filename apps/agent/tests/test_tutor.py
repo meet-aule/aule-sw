@@ -26,7 +26,7 @@ from livekit.agents import (
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 from livekit.agents.voice.generation import mark_instructions_cache_boundary, update_instructions
 
-from aule_agent.greetings import GREETINGS, SESSION_ZERO_GREETINGS, greeting
+from aule_agent.greetings import GREETINGS, greeting
 from aule_agent.homework import TIMEOUT_SECONDS as READ_SECONDS
 from aule_agent.homework import Reading
 from aule_agent.moderation import Action, Decision
@@ -946,7 +946,7 @@ async def test_the_session_opens_with_a_written_greeting_and_no_model():
 
     assert session.said == [
         (
-            "¡Hola, Liam! Soy Aule, un tutor hecho con inteligencia artificial. "
+            "¡Hola, Liam! Mi nombre es Aule. Soy tu tutor de inteligencia artificial. "
             "Te ayudo a pensar tus tareas, y al final tu familia recibe "
             "un resumen de lo que hicimos. Cuéntame, ¿cómo te fue hoy?",
             True,
@@ -965,7 +965,7 @@ async def test_a_name_the_gate_stops_is_left_out_of_the_greeting():
 
     assert session.said == [
         (
-            "Hi! Aule here, your artificial intelligence tutor. "
+            "Hi! My name is Aule. I'm your artificial intelligence tutor. "
             "What was the best part of your day?",
             True,
             True,
@@ -992,7 +992,16 @@ def test_greetings_are_taken_in_turn_carry_the_tutors_name_and_exist_in_every_la
             for number in range(1, len(GREETINGS[language]) + 1)
         ]
         assert len(set(said)) == len(GREETINGS[language])
-        assert all("Luna" in text and "Liam" in text and "{" not in text for text in said)
+        introduction = (
+            "¡Hola, Liam! Mi nombre es Luna." if language == "es" else "Hi, Liam! My name is Luna."
+        )
+        for text in [
+            *said,
+            greeting(language, "Luna", "Liam", 0),
+            greeting(language, "Luna", "Liam", 0, session_zero=True),
+        ]:
+            assert text.startswith(introduction)
+            assert "{" not in text
         assert greeting(language, "Luna", None, 1) != said[0]
         assert greeting(language, "Luna", "Liam", len(said) + 1) == said[0]
         assert greeting(language, "Luna") in [
@@ -1003,9 +1012,9 @@ def test_greetings_are_taken_in_turn_carry_the_tutors_name_and_exist_in_every_la
 
 def test_the_first_session_says_the_tutor_is_an_ai_and_the_family_gets_a_summary():
     first = {language: greeting(language, "Luna", "Liam", 0) for language in ("es", "en")}
-    assert "un tutor hecho con inteligencia artificial" in first["es"]
+    assert "Soy tu tutor de inteligencia artificial" in first["es"]
     assert "tu familia recibe un resumen" in first["es"]
-    assert "a tutor made with artificial intelligence" in first["en"]
+    assert "your artificial intelligence tutor" in first["en"]
     assert "your family gets a summary" in first["en"]
     assert all("Luna" in text and "Liam" in text and "{" not in text for text in first.values())
     # Only the first: later sessions open with the usual greetings.
@@ -1030,9 +1039,7 @@ async def test_a_session_zero_opens_saying_what_it_is_for_and_asking_what_they_l
         await enter(tutor, session)
 
         [(said, *_)] = session.said
-        assert said == SESSION_ZERO_GREETINGS[language].format(
-            hello="¡Hola, Liam!" if language == "es" else "Hi, Liam!", tutor="Aule"
-        )
+        assert said == greeting(language, "Aule", "Liam", 0, session_zero=True)
         assert said.endswith(likes)
         # Like every first session: an AI, and the family gets a summary.
         assert said.startswith(greeting(language, "Aule", "Liam", 0).rsplit(". ", 1)[0])
@@ -1049,7 +1056,7 @@ async def test_a_name_the_gate_stops_is_left_out_of_a_session_zeros_greeting_too
     await enter(tutor, session)
 
     assert session.said[0][0] == greeting("es", "Aule", None, 0, session_zero=True)
-    assert session.said[0][0].startswith("¡Hola! Soy Aule")
+    assert session.said[0][0].startswith("¡Hola! Mi nombre es Aule.")
 
 
 def test_every_session_opens_saying_the_tutor_is_an_ai():

@@ -664,7 +664,7 @@ export default {
     // A05's camera, when the browser gives none.
     camera_none: "No hay cámara, pero puedes entrar con tu voz.",
     // A16 Hola, soy Aule, on a first run: César's AI disclosure, the one line of two sentences.
-    intro_title: "Hola, soy Aule",
+    intro_title: "Hola, mi nombre es Aule",
     intro_line: "Soy tu tutor. Soy una inteligencia artificial.",
     // A16's second line, true now that the home shows each session's summary (D35).
     intro_parent: "Tu papá o mamá recibe un resumen de lo que hacemos.",

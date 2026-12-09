@@ -797,12 +797,12 @@ impl Motor {
             .interes_de(&self.perfil.intereses)
             .map(|i| i.nombre.clone());
         let saludo = format!(
-            "¡Hola, {nombre}! Soy Aule. Qué gusto verte hoy.{}",
+            "¡Hola, {nombre}! Mi nombre es Aule. Soy tu tutor de inteligencia artificial. Qué gusto verte hoy.{}",
             interes
                 .map(|i| format!(" Hoy los ejercicios van de {}.", i.to_lowercase()))
                 .unwrap_or_default()
         );
-        out.push(msg(saludo).ia());
+        out.push(msg(saludo));
         if !no_cubiertos.is_empty() {
             let d: Vec<String> = no_cubiertos
                 .iter()
