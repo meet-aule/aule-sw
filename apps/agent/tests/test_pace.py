@@ -355,6 +355,34 @@ async def test_a_student_who_answers_the_question_keeps_the_session():
     assert session.closed_at is None and not made.closed_for_inactivity
 
 
+async def test_speaking_before_the_idle_deadline_restarts_the_full_silence_window():
+    made, session, time = pace()
+    task = asyncio.create_task(made.watch())
+    try:
+        while not session.said:
+            await asyncio.sleep(0)
+        asked_at = session.said[0][0]
+        while time.now < asked_at + IDLE_CLOSE_SECONDS - 10:
+            await asyncio.sleep(0)
+        session.user_state = "speaking"
+        while time.now < asked_at + IDLE_CLOSE_SECONDS + 10 and not task.done():
+            await asyncio.sleep(0)
+        session.user_state = "listening"
+        while time.now < asked_at + 2 * IDLE_CLOSE_SECONDS + 20 and not task.done():
+            await asyncio.sleep(0)
+        assert [text for _, text, _, _ in session.said] == [line("still_there")]
+        assert not made.closed_for_inactivity
+        await task
+        assert [text for _, text, _, _ in session.said] == [
+            line("still_there"),
+            line("still_there"),
+            line("idle_goodbye"),
+        ]
+    finally:
+        if not task.done():
+            task.cancel()
+
+
 async def test_a_turn_that_never_joins_the_conversation_still_keeps_the_session():
     # One the engine answers or a gate stops: the student is there all the same.
     made, session, time = pace()
