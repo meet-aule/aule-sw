@@ -390,6 +390,16 @@ test("passive and interactive board labels use the session decimal mark; code ke
   }
 });
 
+test("a number line localizes decimals in its heading and accessible name", () => {
+  const title = "Recta 1.2.3: de -0.2 a 1.5, con pasos de 0.1.";
+  const visual = { kind: "number_line", from: -0.2, to: 1.5, step: 0.1, title };
+  for (const [language, heading] of [["es", "Recta 1.2.3: de -0,2 a 1,5, con pasos de 0,1."], ["en", title]]) {
+    const svg = renderVisual(visual, { language });
+    assert.equal(textNodes(svg)[0].value, heading);
+    assert.ok(svg.includes('aria-label="' + heading));
+  }
+});
+
 test("decimal number lines keep readable labels apart and preserve thousandths", () => {
   const svg = renderVisual({ kind: "number_line", from: 0, to: 0.01, step: 0.001, marks: [0.001, 0.0015] }, undefined, "es");
   assert.match(accessible(svg), /Recta numérica.*0,01.*Punto en la marca 2.*Punto después de la marca 2/);

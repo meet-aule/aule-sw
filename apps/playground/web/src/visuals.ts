@@ -698,12 +698,17 @@ export function selectVisualPart(event: Event, board: { selectPart: (part: strin
 /** The visual as an SVG document. Throws on a kind it does not know. */
 export function renderVisual(visual: Visual, board?: RenderOptions, language = board?.language) {
   if (!visual) throw new Error("unknown kind of visual: undefined");
-  const top = visual.title ? 58 : 20;
-  const title = visual.title ? text(W / 2, 38, visual.title, { size: 30, weight: 600 }) : "";
+  // A number line's free-text heading can repeat a decimal from the axis.
+  const heading = visual.kind === "number_line" && language !== "en"
+    ? visual.title?.replace(/(^|[^\p{L}\p{N}_.])(\d+\.\d+)(?![\p{L}\p{N}_]|\.\d)/gu,
+      (_, before: string, value: string) => before + numericLabel(value, language))
+    : visual.title;
+  const top = heading ? 58 : 20;
+  const title = heading ? text(W / 2, 38, heading, { size: 30, weight: 600 }) : "";
   const boardTitle = board && wordsIn(board.language, "first.board_title");
   const content = draw(visual, top, board, language);
-  const description = typeof content === "string" ? visual.title ?? boardTitle ?? visual.kind
-    : [visual.title, content.description].filter(Boolean).join(". ");
+  const description = typeof content === "string" ? heading ?? boardTitle ?? visual.kind
+    : [heading, content.description].filter(Boolean).join(". ");
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="${board && typeof content === "string" ? "group" : "img"}" aria-label="${escape(description)}" lang="${language === "en" ? "en" : "es"}" font-family="${FONT}" fill="${INK}">` +
     `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="${INK}"/></marker></defs>` +
