@@ -428,7 +428,7 @@ async def test_a_room_deleted_with_the_person_in_it_is_reported_as_before(happen
     assert await end_reported(ctx, happened) == "child_ended"
 
 
-# Regression: fix(agent): keep active voice turns and report lost tutor connections.
+# Regression: #563, keep active voice turns and report lost tutor connections.
 @pytest.mark.parametrize(
     ("student_left", "expected_reason"), [(False, "agent_lost"), (True, "device_offline")]
 )

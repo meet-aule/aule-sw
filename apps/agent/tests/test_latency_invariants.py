@@ -375,7 +375,7 @@ async def test_the_tutors_spoken_introduction_matches_the_text_shown_to_the_stud
     assert spoken("".join(text for _, text in world.shown)) == introduction
 
 
-# Regression: fix(agent): keep active voice turns and report lost tutor connections.
+# Regression: #563, keep active voice turns and report lost tutor connections.
 async def test_a_short_answer_with_its_first_transcript_after_release_is_heard(monkeypatch):
     # A short, quiet answer can yield a final without VAD or interim events.
     delays = replace(FAST, final_after_speech=Spread(0.65, 0.65), vad_min_speech=1.0)
