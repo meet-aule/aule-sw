@@ -35,6 +35,16 @@ Archivos: `nivel1.toml` … `nivel5.toml` (un nivel cada uno) y `extras.toml` (t
 - Tamizaje: 2 preguntas por nivel (la segunda para retomar). Siempre piden respuesta **y** explicación. Sin pistas.
 - Simulación: al menos 4 por nivel (2 para simular + 2 repuestos para volver a simular con ejercicios nuevos). Sin pistas.
 
+## Pistas según el método del colegio
+
+Un ejercicio puede incluir una tabla `[ejercicios.pistas_por_metodo.<id>]`, donde
+`<id>` es el identificador del método en el paquete. La tabla contiene dos
+preguntas en `pistas` y una `pista_grafica` con su `texto` y `grafico`.
+El motor usa esa variante cuando la familia eligió ese método al abrir la sesión.
+Si falta la variante, busca en los métodos base. Sin una variante aplicable,
+usa las pistas habituales del ejercicio. El tamizaje y la
+simulación conservan sus reglas de ayuda.
+
 ## Ejemplo (estructura de un nivel)
 
 ```toml

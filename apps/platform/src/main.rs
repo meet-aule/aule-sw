@@ -103,6 +103,7 @@ fn load_content(directory: &Path) -> Result<ContentPackage, String> {
         return Err(format!("the methods teach an unavailable subject {}", methods.subject()));
     }
     methods.check_catalog(&ids)?;
+    aule_platform::engine::check_method_hints(&bank, &methods)?;
     Ok(ContentPackage { manifest, bank, skills, explanations, methods })
 }
 
