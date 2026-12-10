@@ -118,6 +118,8 @@ test("an unknown path is a 404 and a known one asked the wrong way a 405, never 
     ["DELETE", "/api/sessions/open", "GET"],
     ["POST", "/api/settings/primary-pace", "GET"],
     ["GET", "/api/settings/primary-pace/save", "POST"],
+    ["POST", "/api/settings/spanish-tutor-voice", "GET"],
+    ["GET", "/api/settings/spanish-tutor-voice/save", "POST"],
     ["POST", "/api/passkeys", "GET"],
     ["GET", "/api/passkeys/options", "POST"],
     ["GET", "/api/passkeys/create", "POST"],
@@ -175,7 +177,7 @@ test("a passkey the browser made may take 16 KB, and every other write still 4 K
   assert.deepEqual(await signing({ ...longest, response }), [403, { error: "passkey_failed" }]);
   assert.deepEqual(await signing({ ...longest, response, padding: "a".repeat(5_000) }), [400, { error: "bad_request" }]);
   assert.equal(await sized("/api/signin/passkey/start", 4_096), 400);
-  for (const path of ["/api/settings/primary-pace/save", "/api/passkeys/options", `/api/passkeys/${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}/delete`, "/api/families/x/grant"]) {
+  for (const path of ["/api/settings/primary-pace/save", "/api/settings/spanish-tutor-voice/save", "/api/passkeys/options", `/api/passkeys/${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}/delete`, "/api/families/x/grant"]) {
     assert.equal(await sized(path, 4_096), 400, path);
     assert.equal(await sized(path, 3_000), 401, path);
   }

@@ -41,6 +41,7 @@ pub mod skill;
 pub mod subscription;
 pub mod team_alert;
 pub mod team_passkey;
+pub mod tutor_voice_setting;
 
 /// Every entity, in one schema: what the database must have.
 pub fn schema() -> sea_orm::SchemaBuilder {
@@ -73,6 +74,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(guardian_session::Entity)
         .register(notice::Entity)
         .register(primary_pace_setting::Entity)
+        .register(tutor_voice_setting::Entity)
         .register(push_token::Entity)
         .register(session_model_usage::Entity)
         .register(session_engine_input::Entity)

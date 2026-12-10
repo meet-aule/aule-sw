@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { FAMILY_READ, PASSKEY_WRITE, PRIMARY_PACE, READS, TIER_WRITE, WRITE, apiRoutes } from "./api.ts";
+import { FAMILY_READ, PASSKEY_WRITE, PRIMARY_PACE, SPANISH_VOICE, READS, TIER_WRITE, WRITE, apiRoutes } from "./api.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { VERSION, stamps } from "./build.ts";
 import { ConfigError, isLoopback, readSettings, type Settings } from "./config.ts";
@@ -244,7 +244,7 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
     const write = WRITE.exec(path);
     const passkey = PASSKEY_WRITE.exec(path);
     const tier = TIER_WRITE.exec(path);
-    if (write || passkey || tier || path === `${PRIMARY_PACE}/save`) {
+    if (write || passkey || tier || path === `${PRIMARY_PACE}/save` || path === `${SPANISH_VOICE}/save`) {
       if (method !== "POST") return notAllowed(response, "POST");
       const body = await writeBody(request, response, path);
       if (!body) return;
@@ -253,6 +253,7 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
       if (write) return api.write(write[1]!, write[2]!, request, response, token, body);
       if (passkey) return api.passkeyWrite(passkey, request, response, token, body);
       if (tier) return api.saveTier(tier[1]!, request, response, token, body);
+      if (path === `${SPANISH_VOICE}/save`) return api.saveVoice(request, response, token, body);
       return api.savePace(request, response, token, body);
     }
 

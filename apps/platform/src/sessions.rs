@@ -304,6 +304,7 @@ pub async fn open_session(
     let student = child.as_ref().filter(|_| audience == "child");
     let pace = SessionPace::for_student(&txn, student, &state.config).await?.within(cap);
     let primary_pace = pace.primary.then_some(pace);
+    let spanish_voice = if language == "es" { Some(crate::tutor_voice::chosen(&txn).await?) } else { None };
     // The provider the team chose to hear this family, read once as well: the
     // session keeps it to its end, whatever is chosen meanwhile.
     let hearing = match &child {
@@ -372,6 +373,9 @@ pub async fn open_session(
         "tutor_persona": tutor["persona"],
         "tutor_persona_note": tutor["note"],
     });
+    if let Some(voice) = spanish_voice {
+        dispatch_metadata["spanish_tutor_voice"] = json!(voice);
+    }
     if let Some(locale) = speech_locale {
         dispatch_metadata["speech_locale"] = json!(locale);
     }
