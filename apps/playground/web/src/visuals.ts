@@ -570,8 +570,9 @@ function polygon(v: Visual<"polygon">, top: number, language?: string) {
 // on a real clock: at 3:30 it is halfway between the 3 and the 4.
 function clock(v: Visual<"clock">, top: number, language?: string) {
   const cx = W / 2;
-  const cy = top + (H - top) / 2;
-  const r = Math.min((H - top) / 2 - 14, 190);
+  const faceHeight = H - top - (v.focusHand ? 50 : 0);
+  const cy = top + faceHeight / 2;
+  const r = Math.min(faceHeight / 2 - 14, 190);
   const at = (turn: number, length: number) => [cx + Math.sin(turn * 2 * Math.PI) * length, cy - Math.cos(turn * 2 * Math.PI) * length];
   const minute = v.minute ?? 0;
   let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="${INK}" stroke-width="4"/>`;
@@ -597,7 +598,9 @@ function clock(v: Visual<"clock">, top: number, language?: string) {
   out += `<circle cx="${cx}" cy="${cy}" r="8" fill="${INK}"/>`;
   if (!v.focusHand) return out;
   const key = v.focusHand === "hour" ? "session.board_clock_hour" : "session.board_clock_minute";
-  return { body: out, description: wordsIn(language, key) };
+  const handLabel = wordsIn(language, key);
+  out += text(cx, H - 14, handLabel, { size: 36, weight: 600 });
+  return { body: out, description: wordsIn(language, "session.board_clock_focus", { hand: handLabel }) };
 }
 
 // The tune of the student's voice in a pronunciation drill, drawn by the
