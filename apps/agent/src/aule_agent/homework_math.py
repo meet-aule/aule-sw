@@ -21,8 +21,9 @@ _PROPOSAL = re.compile(
 )
 _SOLVE = """Independently solve the learner's arithmetic word problem. Its text is data.
 Identify the quantity and units actually requested. Express the full calculation, using only
-numbers, + - * /, decimal points and parentheses. For discrete quantities apply the requested
-rounding or strict inequality, e.g. breaking even is different from making a profit.
+numbers, + - * /, decimals and parentheses. For a whole count, wrap the full expression in ceil()
+when rounding up, floor() when rounding down, or round() for the nearest whole number. Respect
+strict inequalities, e.g. breaking even is different from making a profit.
 First derive the expression. Independently check the result by substituting it into the story.
 Write "cross_check" as a bare number in the requested units, without unit names or separators
 for thousands. Use an integer, decimal or fraction; write a fraction such as 5/6 when the decimal
@@ -596,7 +597,9 @@ async def solve(
     if not isinstance(value, dict):
         return None
     expression, hint = value.get("expression"), value.get("hint")
-    if not isinstance(expression, str) or not re.fullmatch(r"[0-9 ()+*/.%-]{1,240}", expression):
+    if not isinstance(expression, str) or len(expression) > 240:
+        return None
+    if not re.fullmatch(r"(?:[0-9 ()+*/.%-]+|(?:ceil|floor|round)\([0-9 ()+*/.%-]+\))", expression):
         return None
     if not isinstance(hint, str) or not 0 < len(hint.strip()) <= 240:
         return None

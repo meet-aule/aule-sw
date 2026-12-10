@@ -1871,13 +1871,13 @@ class Tutor(Agent):
                 )
                 if proposed.confirm_only and correct is not True:
                     return ""
-                if correct is not None:
-                    # What was compared, for the platform: kept only when the
-                    # verdict stands (the caller reads what this returns).
-                    self._homework_verdict = (solution.expression, proposed.number, correct)
-                if correct is False and not cached.reviewed:
-                    # Two different results can both differ from the student's. Verify that the
-                    # independent reading agrees on the actual value before rejecting the answer.
+                needs_review = correct is False or (
+                    correct is True
+                    and solution.expression.startswith(("ceil(", "floor(", "round("))
+                )
+                if needs_review and not cached.reviewed:
+                    # Rounding depends on the wording of the problem. Check a rounded
+                    # confirmation independently, just as we check any rejection.
                     review = await homework_math.solve(
                         model, proposed.problem, self._language, review=True
                     )
@@ -1889,8 +1889,10 @@ class Tutor(Agent):
                             self._homework_solution = homework_math.CheckedProblem(
                                 proposed.problem, None
                             )
-                        return homework_math.feedback(None, "", self._language)
+                        return unresolved
                     self._homework_solution = replace(cached, reviewed=True)
+                if correct is not None:
+                    self._homework_verdict = (solution.expression, proposed.number, correct)
                 return homework_math.feedback(
                     correct, solution.hint, self._language, explains_answer=proposed.explains_answer
                 )

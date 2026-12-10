@@ -70,6 +70,39 @@ async def test_solver_sees_only_the_question_and_rejects_nonarithmetic_output():
     assert "19,50" in read
 
 
+@pytest.mark.parametrize(("second", "verdict"), [("ceil(250/30)", True), ("floor(250/30)", False)])
+async def test_rounded_confirmation_requires_agreement_and_keeps_its_operation(second, verdict):
+    import json
+    from unittest.mock import AsyncMock, call
+
+    from aule_agent.tutor import Tutor
+
+    problem = "Necesitamos transportar a 250 alumnos, 30 por bus. ¿Cuántos buses hacen falta?"
+    model = MagicMock()
+    model.chat.return_value.collect = AsyncMock(
+        side_effect=[
+            MagicMock(
+                text=json.dumps({"expression": expr, "cross_check": number, "hint": "¿Caben?"})
+            )
+            for expr, number in [("ceil(250/30)", "9"), (second, "9" if verdict else "8")]
+        ]
+    )
+    checker = MagicMock()
+    checker.verify_homework = AsyncMock(side_effect=[True, verdict])
+    tutor = Tutor(language="es", gates=MagicMock(), checker=checker, homework_model=model)
+    answer = await tutor._homework_feedback(math.Proposal(problem, "9", confirm_only=True))
+    assert checker.verify_homework.await_args_list == [
+        call("ceil(250/30)", "9", "9"),
+        call(second, "9" if verdict else "8", "9"),
+    ]
+    if verdict:
+        assert answer == math.feedback(True, "", "es")
+        assert tutor._homework_verdict == ("ceil(250/30)", "9", True)
+    else:
+        assert answer == ""
+        assert tutor._homework_verdict is None
+
+
 async def test_retries_reuse_the_calculation_but_verify_each_proposed_value():
     from unittest.mock import AsyncMock, call, patch
 
