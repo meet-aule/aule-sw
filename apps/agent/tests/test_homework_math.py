@@ -456,3 +456,47 @@ async def test_normal_turn_checks_the_fraction_in_an_explanation_before_giving_f
         "1/5",
         "4/20",
     ]
+
+
+@pytest.mark.parametrize(
+    ("question", "unit", "accepted"),
+    [
+        ("Hay 1 kg y 200 g. ¿Cuántos gramos hay en total?", "g", True),
+        ("Hay 1 kg y 200 g. ¿Cuántos gramos hay en total?", "kg", False),
+        ("Hay 3 sobres de 400 gramos. ¿Cuántos hay?", "kg", False),
+        ("Hay 1 kg y 200 g. ¿Cuántos gramos o kilogramos hay en total?", "kg", True),
+        ("How many grams per litre are in the mixture?", "g", False),
+    ],
+)
+async def test_the_blind_solution_identifies_the_unit_of_its_result(question, unit, accepted):
+    import json
+    from unittest.mock import AsyncMock
+
+    model = MagicMock()
+    model.chat.return_value.collect = AsyncMock(
+        return_value=MagicMock(
+            text=json.dumps(
+                {"expression": "2*3", "cross_check": "6", "hint": "¿Cómo?", "mass_unit": unit}
+            )
+        )
+    )
+    solution = await math.solve(model, question, "es")
+    assert (solution is not None) == accepted
+    if accepted:
+        assert solution.mass_unit == unit
+
+
+async def test_a_second_solution_that_disagrees_on_the_mass_unit_cannot_confirm_the_number():
+    from unittest.mock import AsyncMock, patch
+
+    from aule_agent.tutor import Tutor
+
+    problem = "Una bolsa pesa 1 kg y otra 200 g. ¿Cuánto pesan juntas?"
+    checker = MagicMock()
+    checker.verify_homework = AsyncMock(return_value=True)
+    tutor = Tutor(language="es", gates=MagicMock(), checker=checker, homework_model=MagicMock())
+    solutions = [math.Solution("1*1200", "1200", "hint", unit) for unit in ("g", "kg")]
+    with patch.object(math, "solve", AsyncMock(side_effect=solutions)):
+        reply = await tutor._homework_feedback(math.Proposal(problem, "1200", mass_unit="g"))
+    assert reply == math.feedback(None, "", "es")
+    assert tutor._homework_verdict is None

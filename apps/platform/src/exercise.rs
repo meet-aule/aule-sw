@@ -1110,6 +1110,18 @@ mod tests {
     }
 
     #[test]
+    fn the_report_rechecks_mass_in_the_unit_of_the_number_the_student_gave() {
+        for (operation, number, correct) in [
+            ("(3*400)/1000", "1.2", true), // kilograms for a result calculated in grams
+            ("(3*400)/1000", "1200", false),
+            ("(1/3)*1000", "1000/3", true), // grams for a result calculated in kilograms
+            ("3*400", "1200", true),        // original report without a unit
+        ] {
+            assert_eq!(verify_result(operation, number), Some(correct));
+        }
+    }
+
+    #[test]
     fn homework_checks_the_whole_quantity_and_declines_malformed_numbers() {
         assert_eq!(verify_homework("19.5 / (1 - 25%)", "26", "26"), Some(true));
         assert_eq!(verify_homework("(2 - 5) * 3", "-9", "-9"), Some(true));
