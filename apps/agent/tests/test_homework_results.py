@@ -238,3 +238,26 @@ def test_exact_conversion_also_works_from_kilograms_to_grams():
     assert solution.in_answer_unit("g") == math.Solution("(1/3)*1000", "1000/3", "hint", "g")
     assert solution.in_answer_unit("") is solution
     assert math.Solution("3*400", "1200", "hint").in_answer_unit("kg") is None
+
+
+@pytest.mark.parametrize(
+    ("words", "explicit"),
+    [("Mi respuesta final es 1200 kg.", True), ("Me salen 1200 kg.", False)],
+)
+async def test_a_wrong_measured_value_in_a_later_turn_is_graded_only_as_an_explicit_final_answer(
+    monkeypatch, words, explicit
+):
+    checker = platform_for({"read": "1200"})
+    tutor, solve, _ = tutor_for(monkeypatch, LATER, checker)
+    chat = tutor.chat_ctx.copy()
+    chat.add_message(role="user", content="Hay 3 sobres de 400 g. ¿Cuántos gramos hay en total?")
+    chat.add_message(role="assistant", content="Muy bien, sigue.")
+    await tutor.update_chat_ctx(chat)
+    solve.return_value = math.Solution("3*400", "1200", "¿Cuánto pesa un sobre?", "g")
+    assert await hear(tutor, Session(), words)
+    if explicit:
+        assert tutor._homework_verdict == ("(3*400)/1000", "1200", False)
+        assert tutor._turn.homework_reply.startswith("Ese resultado no coincide.")
+    else:
+        assert tutor._homework_verdict is None
+        assert not tutor._turn.homework_reply

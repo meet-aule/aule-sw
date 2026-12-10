@@ -551,6 +551,18 @@ class ResultSaid:
     said: str
     later: bool
 
+    @property
+    def explicit_final(self) -> bool:
+        return (
+            re.match(
+                r"^(?:mi (?:respuesta|resultado) final (?:es|fue)|"
+                r"my final (?:answer|result) (?:is|was))\b",
+                self.said,
+                re.I,
+            )
+            is not None
+        )
+
 
 def result_said(words: str, previous: list[str], language: str = "es") -> ResultSaid | None:
     """A turn that may give the result of the learner's problem in words

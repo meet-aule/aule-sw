@@ -1944,7 +1944,10 @@ class Tutor(Agent):
         if not isinstance(read, str) or not read:
             return None
         unit = homework_math.result_mass_unit(said.said, said.problem, self._language)
-        return homework_math.Proposal(said.problem, read, confirm_only=said.later, mass_unit=unit)
+        final_mass = unit in ("g", "kg") and said.explicit_final
+        return homework_math.Proposal(
+            said.problem, read, confirm_only=said.later and not final_mass, mass_unit=unit
+        )
 
     async def _result_told(
         self,
