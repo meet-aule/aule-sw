@@ -10,6 +10,8 @@
 
 use std::time::Duration;
 
+use aes_gcm::Aes256Gcm;
+use aes_gcm::aead::{Aead, Payload};
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -98,18 +100,52 @@ pub struct NewRoom<'a> {
     pub dispatch_metadata: &'a Value,
 }
 
-/// The body of LiveKit's `RoomService/CreateRoom`, with the tutor asked for.
-fn create_room(room: &NewRoom) -> Value {
-    json!({
+/// The independent key shared by Aule's platform and tutor, never by LiveKit.
+#[derive(Clone)]
+pub struct DispatchKey([u8; 32]);
+
+impl std::fmt::Debug for DispatchKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DispatchKey([redacted])")
+    }
+}
+
+impl DispatchKey {
+    pub fn from_hex(value: &str) -> Option<Self> {
+        let mut bytes = [0u8; 32];
+        hex::decode_to_slice(value, &mut bytes).ok()?;
+        Some(Self(bytes))
+    }
+
+    fn seal(&self, room: &str, metadata: &str, nonce: [u8; 12]) -> Result<String, RoomError> {
+        let cipher = Aes256Gcm::new((&self.0).into());
+        let encrypted = cipher
+            .encrypt((&nonce).into(), Payload { msg: metadata.as_bytes(), aad: room.as_bytes() })
+            .map_err(|_| RoomError("could not protect the agent dispatch".into()))?;
+        let mut envelope = nonce.to_vec();
+        envelope.extend(encrypted);
+        Ok(format!("aule-v1.{}", URL_SAFE_NO_PAD.encode(envelope)))
+    }
+}
+
+/// The body of LiveKit's RoomService/CreateRoom. When LiveKit relays a sealed
+/// dispatch, the agent authenticates its assigned room name when it opens it.
+fn create_room(room: &NewRoom, key: Option<&DispatchKey>) -> Result<Value, RoomError> {
+    let metadata = room.dispatch_metadata.to_string();
+    let metadata = match key {
+        Some(key) => key.seal(room.name, &metadata, rand::random())?,
+        None => metadata,
+    };
+    Ok(json!({
         "name": room.name,
         "emptyTimeout": EMPTY_TIMEOUT_SECONDS,
         "departureTimeout": DEPARTURE_TIMEOUT_SECONDS,
         "maxParticipants": MAX_PARTICIPANTS,
         "agents": [{
             "agentName": room.agent_name,
-            "metadata": room.dispatch_metadata.to_string(),
+            "metadata": metadata,
         }],
-    })
+    }))
 }
 
 /// A token for the server API that may create rooms and nothing else.
@@ -182,7 +218,7 @@ impl Rooms for LiveKitRooms {
             .http
             .post(format!("{}/twirp/livekit.RoomService/CreateRoom", self.livekit.service_url))
             .bearer_auth(api_token(&self.livekit, crate::when::now().unix_timestamp()))
-            .json(&create_room(room))
+            .json(&create_room(room, self.livekit.dispatch_key.as_ref())?)
             .send()
             .await
             .map_err(|error| RoomError(error.without_url().to_string()))?;
@@ -245,6 +281,7 @@ mod tests {
             service_url: service_url.into(),
             api_key: "key".into(),
             api_secret: "secret".into(),
+            dispatch_key: None,
         }
     }
 
@@ -344,13 +381,35 @@ mod tests {
     }
 
     #[test]
+    fn sealed_dispatch_matches_the_tutor_and_uses_a_fresh_nonce_for_every_request() {
+        let vector: Value =
+            serde_json::from_str(include_str!("../../../contracts/livekit-dispatch/vector.json")).unwrap();
+        let key = DispatchKey(std::array::from_fn(|i| i as u8));
+        let room = NewRoom {
+            name: vector["room"].as_str().unwrap(),
+            agent_name: "aule-tutor",
+            dispatch_metadata: &vector["metadata"],
+        };
+        let sealed = key
+            .seal(room.name, &room.dispatch_metadata.to_string(), std::array::from_fn(|i| i as u8))
+            .unwrap();
+        assert_eq!(sealed, vector["envelope"]);
+        let body = create_room(&room, Some(&key)).unwrap();
+        let second = create_room(&room, Some(&key)).unwrap();
+        assert_ne!(body["agents"][0]["metadata"], second["agents"][0]["metadata"]);
+        assert!(body["agents"][0]["metadata"].as_str().unwrap().starts_with("aule-v1."));
+        assert!(!body.to_string().contains("platform_token"));
+        assert!(!body.to_string().contains("synthetic-only"));
+    }
+
+    #[test]
     fn the_room_asks_for_the_tutor_with_what_only_the_agent_may_read() {
         let metadata = dispatch();
-        let body = create_room(&NewRoom {
-            name: "session-abc",
-            agent_name: "aule-tutor",
-            dispatch_metadata: &metadata,
-        });
+        let body = create_room(
+            &NewRoom { name: "session-abc", agent_name: "aule-tutor", dispatch_metadata: &metadata },
+            None,
+        )
+        .unwrap();
 
         assert_eq!(body["name"], "session-abc");
         assert_eq!(body["emptyTimeout"], 30);
@@ -473,13 +532,14 @@ mod tests {
                 axum::Json(json!({ "name": body["name"], "sid": "RM_test" }))
             }),
         );
-        let rooms = LiveKitRooms::new(livekit(&serve(server).await));
+        let endpoint = serve(server).await;
         let metadata = dispatch();
-
-        rooms
-            .open(&NewRoom { name: "session-abc", agent_name: "aule-tutor", dispatch_metadata: &metadata })
-            .await
-            .unwrap();
+        let room = NewRoom { name: "session-abc", agent_name: "aule-tutor", dispatch_metadata: &metadata };
+        for key in [None, Some(DispatchKey([23; 32]))] {
+            let mut settings = livekit(&endpoint);
+            settings.dispatch_key = key;
+            LiveKitRooms::new(settings).open(&room).await.unwrap();
+        }
 
         let seen = seen.lock().unwrap();
         let (authorization, content_type, body) = &seen[0];
@@ -488,6 +548,9 @@ mod tests {
         assert_eq!(claims["video"], json!({ "roomCreate": true }));
         assert!(claims["exp"].as_i64().unwrap() <= crate::when::now().unix_timestamp() + API_TOKEN_SECONDS);
         assert_eq!(body["agents"][0]["metadata"], metadata.to_string());
+        let hosted = &seen[1].2;
+        assert!(hosted["agents"][0]["metadata"].as_str().unwrap().starts_with("aule-v1."));
+        assert!(!hosted.to_string().contains("agent-only"));
     }
 
     #[tokio::test]

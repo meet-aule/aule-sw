@@ -450,7 +450,12 @@ async def test_a_refused_session_says_the_fixed_line_and_tells_the_platform(
     monkeypatch.setattr(worker, "AgentSession", voice(events))
     monkeypatch.setattr(worker, "build_tts", lambda settings, language: f"voice-{language}")
 
-    await worker.refuse(Context(events), SETTINGS, language, platform(events))
+    await worker.refuse(
+        Context(events),
+        replace(SETTINGS, krisp_noise_cancellation=True),
+        language,
+        platform(events),
+    )
 
     assert events == [
         "connect",
@@ -596,7 +601,11 @@ def started(sessions):
 
 
 @pytest.mark.parametrize("audience", ["child", "operator"])
-async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypatch, audience):
+@pytest.mark.parametrize("krisp", [False, True])
+async def test_an_admitted_session_starts_with_no_way_around_the_gates(
+    monkeypatch, audience, krisp
+):
+    monkeypatch.setenv("AULE_KRISP_NOISE_CANCELLATION", "1" if krisp else "0")
     sessions, shutdown = [], []
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
@@ -640,6 +649,13 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypat
         assert session.options["stt"]._opts.mip_opt_out is True
         # What is typed goes to the tutor, which judges it, and not to the model.
         assert options["room_options"].text_input.text_input_cb is not None
+        filter_options = options["room_options"].get_audio_input_options().noise_cancellation
+        if krisp:
+            from livekit.plugins import noise_cancellation
+
+            assert filter_options == noise_cancellation.NC()
+        else:
+            assert filter_options is None
         assert options["room_options"].video_input is False
         assert options["room_options"].close_on_disconnect is (audience == "operator")
         # And the page's report of the family's audio link (link.ClientLink).

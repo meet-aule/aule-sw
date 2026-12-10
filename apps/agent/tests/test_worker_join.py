@@ -97,9 +97,10 @@ class Job:
         self.happened = happened
         self.room = Room()
         self.job = SimpleNamespace(
+            room=SimpleNamespace(name="session-test"),
             metadata=json.dumps(
                 {"audience": "child", "language": "es", "platform_token": "agent-token"}
-            )
+            ),
         )
         self.proc = SimpleNamespace(userdata={"vad": object()})
         self.cleanups: list[Any] = []
@@ -179,6 +180,7 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         language="es",
         stt="deepgram",
         push_to_talk=False,
+        krisp_noise_cancellation=False,
         session_max_minutes=20,
         break_minutes=30,
         early_reply=False,
