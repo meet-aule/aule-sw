@@ -637,17 +637,25 @@ async def test_the_client_tells_a_decline_with_its_category_and_the_text_still_r
 
 
 @pytest.mark.parametrize(
-    "language,spoken,voice", [("es", "spanish", "aai-constanza"), ("en", "english", "")]
+    "language,spoken,configured,expected",
+    [
+        ("es", "spanish", "", "aai-dalma"),
+        ("es", "spanish", "aai-ainhoa", "aai-ainhoa"),
+        ("es", "spanish", "aai-constanza", "aai-constanza"),
+        ("en", "english", "", None),
+    ],
 )
 async def test_assemblyai_voice_uses_tts_1_1_in_the_session_language(
-    monkeypatch, language, spoken, voice
+    monkeypatch, language, spoken, configured, expected
 ):
+    from livekit.plugins.assemblyai.tts import DEFAULT_VOICE
+
     monkeypatch.setenv("ASSEMBLYAI_API_KEY", "synthetic")
     settings = Settings.from_env(
         {
             **ENV,
             "AULE_TTS": "assemblyai",
-            "AULE_TTS_VOICE": voice,
+            "AULE_TTS_VOICE": configured,
             "ASSEMBLYAI_API_KEY": "synthetic",
         }
     )
@@ -655,8 +663,7 @@ async def test_assemblyai_voice_uses_tts_1_1_in_the_session_language(
     try:
         assert built.model == "assemblyai-tts-1-1"
         assert built._opts.language == spoken
-        if voice:
-            assert built._opts.voice == voice
+        assert built._opts.voice == (expected or DEFAULT_VOICE)
     finally:
         await built.aclose()
 

@@ -265,7 +265,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `OPENAI_API_KEY` | Also turns on the content-moderation gate, whichever speech providers are chosen |
 | `TYPESAFE_API_KEY` | Turns on the physical-safety gate |
 | `POSTHOG_API_KEY`, `POSTHOG_HOST` | Optional AI observability: a PostHog project token (`phc_…`) and `https://eu.i.posthog.com`, both or neither |
-| `AULE_TTS_VOICE` | Optional voice id |
+| `AULE_TTS_VOICE` | Optional team-wide voice ID for the selected TTS provider. With AssemblyAI, leave it empty for Dalma (`aai-dalma`) in Spanish and the plugin default in English. Set `aai-ainhoa` to select Ainhoa. An explicit ID applies to every session language. |
 | `AULE_LLM_MODEL` | Default `claude-haiku-5-5`, as in production, with thinking disabled for tutor replies. `claude-sonnet-5-5` is also set up to speak, thinking only between tool calls. |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
 | `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). A session the platform opened ends at its own `limit_minutes` when that is shorter ([When a session ends](#when-a-session-ends)). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |

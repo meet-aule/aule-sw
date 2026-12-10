@@ -444,11 +444,8 @@ def build_tts(settings: Settings, language: str) -> tts.TTS:
     if settings.tts == "assemblyai":
         from livekit.plugins import assemblyai
 
-        # A library voice can speak each language, but a voice sounds
-        # best in its own, so pick a voice recorded in the language (an ``aai-``
-        # slug, e.g. ``aai-constanza`` for Spanish) via AULE_TTS_VOICE. The
-        # plugin takes an ISO code for ``language``. Without a voice the model
-        # falls back to the language's default, which may be another language.
+        if language == "es" and not voice:
+            voice = "aai-dalma"
         return assemblyai.TTS(
             model="assemblyai-tts-1-1", language=language, **({"voice": voice} if voice else {})
         )
