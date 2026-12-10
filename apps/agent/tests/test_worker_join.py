@@ -424,3 +424,18 @@ async def test_a_room_deleted_with_the_person_in_it_is_reported_as_before(happen
     room_lost(ctx, rtc.DisconnectReason.ROOM_DELETED)
 
     assert await end_reported(ctx, happened) == "child_ended"
+
+
+# Regression: fix(agent): keep active voice turns and report lost tutor connections.
+@pytest.mark.parametrize(
+    ("student_left", "expected_reason"), [(False, "agent_lost"), (True, "device_offline")]
+)
+async def test_the_platform_receives_the_cause_of_a_tutor_connection_timeout(
+    happened, monkeypatch, student_left, expected_reason
+):
+    ctx = await started_with_someone(happened, monkeypatch)
+    if student_left:
+        ctx.room.emit("participant_disconnected", PERSON)
+    room_lost(ctx, rtc.DisconnectReason.CONNECTION_TIMEOUT)
+
+    assert await end_reported(ctx, happened) == expected_reason
