@@ -101,6 +101,24 @@ async def test_a_spoken_answer_is_checked_after_the_gates_and_read_as_the_models
     assert tutor.turn_check == TurnCheck("answer", 7, "Incorrect. Give one hint.", ("code",))
 
 
+@pytest.mark.parametrize("route", [spoken, typed])
+async def test_money_answers_reach_the_checker_and_a_mixed_unit_asks_again(route):
+    exercise = OpenExercise(9, "1,25 + 1,25")
+    checker = ScriptedChecker(judged="Correct.", exercise=exercise)
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW, ALLOW, ALLOW), checker=checker)
+    session = Session()
+    await route(tutor, session, "Dos bolitas con 60 céntimos.")
+    assert checker.calls == []
+    assert tutor.turn_check.kind == "unclear_amount"
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        reply_chunks = [chunk async for chunk in tutor.llm_node(tutor.chat_ctx, [], None)]
+    assert "".join(reply_chunks) == "¿Puedes repetir el monto en soles y céntimos?"
+    assert checker.calls == []
+    await route(tutor, session, "Dos soles con cincuenta céntimos.")
+    assert checker.calls == [("answer", "Dos soles con cincuenta céntimos.")]
+    assert tutor.turn_check.told == "Correct."
+
+
 class Judged(ScriptedGates):
     """Keeps each message the gates judged."""
 

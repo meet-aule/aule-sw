@@ -682,6 +682,23 @@ fn marks(student: &Student) -> Vec<bool> {
 }
 
 #[test]
+fn a_misheard_currency_unit_does_not_count_as_a_wrong_numeric_answer() {
+    let mut student = at_an_answer_of_two();
+    let at = student.at();
+    let wrong = |s: &Student| s.engine.working.as_ref().map_or(0, |work| work.wrong);
+    let before = wrong(&student);
+    let turn = says_at_once(&mut student, "Dos bolitas con 60 céntimos.", false);
+    assert!(said_by_tutor(&turn).contains("repit"), "{turn:?}");
+    assert!(turn.converse.is_none(), "{turn:?}");
+    assert_eq!(student.at(), at);
+    assert_eq!(wrong(&student), before);
+    assert!(matches!(
+        student.records.last().unwrap().input,
+        Input::Graded { unreadable: true, outcome: Some(GradeResult::Open), .. }
+    ));
+}
+
+#[test]
 fn a_spoken_number_that_sounds_like_the_right_one_is_asked_for_once_more() {
     // «Dos» written «Doce»: the tutor asks for it again, and nothing is graded.
     let mut student = at_an_answer_of_two();

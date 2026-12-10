@@ -1769,6 +1769,9 @@ class Tutor(Agent):
                     )
                     check = TurnCheck(kind=reading.kind, exercise=exercise.id)
                     turn.check = check
+                    if reading.kind == "unclear_amount":
+                        self._drop_early_reply()
+                        return []
                 if exercise is not None and reading.said is not None:
                     said = reading.said
                     started = time.monotonic()
@@ -3049,10 +3052,13 @@ class Tutor(Agent):
         # A new step: what the voice was given for an earlier one is not said now.
         self._drop_voice()
         turn = self._turn_answered()
-        if turn.homework_proposal or turn.board_reply:
+        unclear_amount = turn.check is not None and turn.check.kind == "unclear_amount"
+        if unclear_amount or turn.homework_proposal or turn.board_reply:
 
             async def reference() -> AsyncIterable[str]:
-                if turn.homework_proposal:
+                if unclear_amount:
+                    yield "¿Puedes repetir el monto en soles y céntimos?"
+                elif turn.homework_proposal:
                     yield turn.homework_reply or await self._homework_feedback(
                         turn.homework_proposal
                     )
