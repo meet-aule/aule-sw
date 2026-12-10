@@ -523,6 +523,42 @@ impl Reader<'_> {
         )
     }
 
+    /// A whole amount followed by its units. Keep "soles con céntimos"
+    /// together; a mismatched pair of units must not leave one count to grade.
+    fn money_at(&self, whole: &str, at: usize) -> Option<(Tok, usize)> {
+        let unit = self.word(at)?;
+        let soles = matches!(unit, "sol" | "soles");
+        let joined = matches!(self.word(at + 1), Some("con" | "y"));
+        if !soles && !joined {
+            return None;
+        }
+        let start = at + 1 + usize::from(joined);
+        let Some((cents, next)) = self.whole_at(start) else {
+            // A turn cut off at "dos soles con" has not given the cents yet.
+            return (soles
+                && joined
+                && matches!(self.raw.get(start), None | Some(Raw::Pause { .. })))
+            .then_some((Tok::Bad, start));
+        };
+        let named = matches!(self.word(next), Some("centimo" | "centimos"));
+        if !soles {
+            return named.then_some((Tok::Bad, next + 1));
+        }
+        // "Dos soles cincuenta" stands on its own. A different following
+        // unit is not a minor unit of the sol.
+        if !named && !matches!(self.raw.get(next), None | Some(Raw::Pause { .. })) {
+            return joined.then_some((Tok::Bad, next));
+        }
+        let token = match cents.parse::<u8>() {
+            Ok(cents @ 0..=99) => Tok::Num {
+                text: format!("{whole}.{cents:02}"),
+                other: None,
+            },
+            _ => Tok::Bad,
+        };
+        Some((token, next + usize::from(named)))
+    }
+
     /// What a whole number becomes with what follows it: a fraction, a
     /// decimal, a mixed number, a percentage, or itself.
     fn after_whole(&self, whole: String, at: usize) -> (Tok, usize) {
@@ -537,6 +573,9 @@ impl Reader<'_> {
             None => (Tok::Bad, next),
         };
         let word = self.word(at);
+        if let Some(amount) = self.money_at(&whole, at) {
+            return amount;
+        }
         // "tres cuartos", "3 cuartos"
         if let Some(bottom) = word.and_then(|word| self.denominator(word)) {
             return over(&bottom, at + 1);
@@ -638,13 +677,18 @@ impl Reader<'_> {
             }
             return match self.raw.get(at + 1) {
                 Some(Raw::Word(next)) => {
+                    if one {
+                        if let Some(amount) = self.money_at("1", at + 1) {
+                            return Some(amount);
+                        }
+                    }
                     // "un cuarto", "a half", "an eighth"
                     if let Some(bottom) = self.denominator(next) {
                         return num(&format!("1/{bottom}"), at + 2);
                     }
                     // "un entero", "una y media". Before any other word it is
                     // an article: "una pista", "un momento", "un tres".
-                    if one && matches!(next.as_str(), "entero" | "y") {
+                    if one && matches!(next.as_str(), "entero" | "y" | "sol") {
                         return Some(self.after_whole("1".to_string(), at + 1));
                     }
                     // "una hora y media", "un kilo y medio"
@@ -1022,6 +1066,41 @@ pub fn hear_result(said: &str, notation: Notation) -> Heard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spoken_soles_keep_the_whole_and_minor_units_together() {
+        for (said, amount) in [
+            ("dos soles con cincuenta céntimos", "2.50"),
+            ("un sol con cinco céntimos", "1.05"),
+            ("un sol con un céntimo", "1.01"),
+            ("0 soles con 5 céntimos", "0.05"),
+            ("dos soles sesenta", "2.60"),
+        ] {
+            assert_eq!(
+                hear(said, Notation::SPANISH_SPEECH),
+                Heard::Number {
+                    text: amount.to_owned(),
+                    other: None
+                },
+                "{said}"
+            );
+        }
+        for said in [
+            "dos bolitas con 60 céntimos",
+            "son dos bolitas con 60 céntimos",
+            "es una bolita con 60 céntimos",
+            "la respuesta es 2 soles con cincuenta dólares",
+            "dos soles con 100 céntimos",
+            "dos soles con.",
+            "dos soles cincuenta personas",
+        ] {
+            assert_eq!(
+                hear(said, Notation::SPANISH_SPEECH),
+                Heard::Nothing,
+                "{said}"
+            );
+        }
+    }
 
     fn heard(said: &str) -> Option<String> {
         match hear(said, Notation::UNKNOWN) {
