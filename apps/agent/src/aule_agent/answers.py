@@ -1,27 +1,11 @@
 """What of a child's turn goes to the exercise checker, decided without a model.
 
-The checker is the platform's reader of answers (``apps/platform/src/exercise.rs``).
-It takes one number out of whatever it is sent, and today it reads some things
-wrong: "treinta y uno" as 30, "un", "una", "a" and "an" as 1, the first number
-of an exercise said again as the answer, and a question that uses the
-exercise's numbers as a wrong try. So only two kinds of turn are sent, in a
-form it reads right:
-
-- a plain request for help with the exercise ("no sé", "no entiendo", "I
-  don't understand", "dame una pista"), sent as the fixed "no sé" or "I don't
-  know";
-- an answer written in digits, sent as the child wrote it, without the
-  exercise when they said it again.
-
-Everything else stays with the model, which checks it itself: a question, a
-number said in words, reasoning that reuses the exercise's own numbers or the
-values of its steps, a negative number, an answer to anything but plain
-arithmetic. So does anything said with a request for help that is not about
-the exercise: "ayúdame, tengo miedo", "no se escucha nada", "gracias, eso me
-ayuda", "no sé, mi mamá dice que soy tonto". To the platform a "no sé" is a
-hint spent, or a probe failed, so a line is sent as one only when it says
-nothing else. Each limit can be lifted once the platform reads that case
-right.
+The platform's exercise checker owns numeric interpretation. Send a request
+for help, a standalone amount in soles, or digits offered as an answer.
+Pass amounts intact so a second count (the céntimos) stays with its unit.
+A standalone amount with conflicting units needs clarification before any
+attempt is counted. Leave questions, explanations and other uncertain turns
+to the tutor in their original context.
 
 ``names_other_numbers`` reads the tutor's side: a reply that names numbers
 other than the exercise's own, or the values of its steps, asks about another
@@ -38,7 +22,7 @@ from fractions import Fraction
 from math import gcd
 from typing import Literal
 
-Kind = Literal["help", "answer", "left"]
+Kind = Literal["help", "answer", "unclear_amount", "left"]
 
 # The longest text the platform takes as an answer.
 MAX_SAID_CHARS = 500
@@ -221,6 +205,41 @@ _SIGNS = {
 _PIECE = re.compile(r"[0-9]+(?:[.,][0-9]+)?|\S")
 
 
+# Match only a standalone answer. The platform interprets the units and value.
+_SOLES = re.compile(
+    r"(?:son |es |me salio |la respuesta es )?([a-z0-9 ]+?) (sol|soles)"
+    r"(?: (?:(?:con|y) )?([a-z0-9 ]+?)(?: centimos?)?)?"
+)
+_MIXED_UNITS = re.compile(
+    r"(?:son |es |me salio |la respuesta es )?([a-z0-9 ]+?) ([a-z]+) con ([a-z0-9 ]+) ([a-z]+)"
+)
+
+
+def _amount_kind(text: str) -> Kind | None:
+    def whole(part: str) -> bool:
+        return part.isdecimal() or spoken_integer(part, "es") is not None
+
+    plain = _TAG.sub("", _plain(text)).rstrip(".!").strip()
+    if "sol" not in plain and "centimo" not in plain:
+        return None
+    amount = _SOLES.fullmatch(plain)
+    if amount and whole(amount[1]) and (amount[3] is None or whole(amount[3])):
+        return "answer"
+    if amount and whole(amount[1]) and amount[3] in {"con", "y"}:
+        return "unclear_amount"
+    # A recognizer can substitute a different noun for "soles". Neither
+    # number alone is the student's answer; ask for the amount again.
+    mixed = _MIXED_UNITS.fullmatch(plain)
+    if (
+        mixed
+        and (mixed[2] in {"sol", "soles"} or mixed[4] in {"centimo", "centimos"})
+        and whole(mixed[1])
+        and whole(mixed[3])
+    ):
+        return "unclear_amount"
+    return None
+
+
 def to_check(words: str, expression: str, language: str) -> Reading:
     """What of ``words``, a turn that passed every input gate, goes to the
     checker while ``expression`` is the exercise open."""
@@ -229,6 +248,9 @@ def to_check(words: str, expression: str, language: str) -> Reading:
     if exercise is not None and (found := exercise.search(words)) is not None:
         rest, restated = f"{words[: found.start()]} {words[found.end() :]}", True
     rest = " ".join(rest.split())
+    if language == "es" and exercise is not None and len(rest) <= MAX_SAID_CHARS:
+        if kind := _amount_kind(rest):
+            return Reading(rest if kind == "answer" else None, kind, restated)
     if not _NUMBER.search(rest):
         if _asks_for_help(rest):
             return Reading(HELP_SENT[language], "help", restated)

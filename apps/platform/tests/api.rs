@@ -1286,6 +1286,17 @@ async fn a_number_is_read_as_the_language_of_its_session_writes_it(pool: PgPool)
     );
     assert_eq!(unsure["closed"], false);
     assert_eq!(answer(spanish, "12500").await.1["verdict"], "correct");
+    assert_eq!(pose(spanish, "1,25 + 1,25").await.0, StatusCode::CREATED);
+    let (_, mixed_units) = answer(spanish, "Dos bolitas con 60 céntimos.").await;
+    assert_eq!(mixed_units["next"], "ask_again");
+    assert_eq!(mixed_units["attempts"], 0);
+    assert_eq!(mixed_units["closed"], false);
+    let (_, wrong_amount) = answer(spanish, "Dos soles con sesenta céntimos.").await;
+    assert_eq!(wrong_amount["verdict"], "incorrect");
+    assert_eq!(wrong_amount["attempts"], 1);
+    let (_, right_amount) = answer(spanish, "Dos soles con cincuenta céntimos.").await;
+    assert_eq!(right_amount["verdict"], "correct");
+    assert_eq!(right_amount["closed"], true);
     // A number of the tutor's with two readings is not worked out on a guess.
     assert_eq!(pose(spanish, "3.500 + 1").await.0, StatusCode::BAD_REQUEST);
 

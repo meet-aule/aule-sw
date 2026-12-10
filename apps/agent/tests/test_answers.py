@@ -466,3 +466,24 @@ def test_a_long_sentence_that_is_no_question_is_read_at_once():
     assert asked_computation(long, "es") is None
     assert asked_computation(f"{long}. ¿Cuánto es siete por seis?", "es") == "7 × 6"
     assert time.monotonic() - started < 2.0
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Son dos soles con cinco céntimos.", "answer"),
+        ("Un sol con un céntimo.", "answer"),
+        ("Dos soles cincuenta.", "answer"),
+        ("2 soles con 50 céntimos, ¿está bien?", "answer"),
+        ("Son dos bolitas con 60 céntimos.", "unclear_amount"),
+        ("Dos soles con.", "unclear_amount"),
+        ("La respuesta es dos soles con cincuenta dólares.", "unclear_amount"),
+        ("¿Cuánto son dos soles con cinco céntimos?", "left"),
+        ("Tengo dos lápices con cinco colores.", "left"),
+        ("No son dos soles con 50 céntimos.", "left"),
+    ],
+)
+def test_only_standalone_amounts_go_to_the_checker(text, kind):
+    reading = to_check(text, "1,25 + 1,25", "es")
+    assert reading.kind == kind
+    assert reading.said == (text if kind == "answer" else None)
