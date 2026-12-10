@@ -242,7 +242,7 @@ check "consola del equipo" http http://127.0.0.1:8092/healthz
 check "consola pública (admin.meetaule.com)" http https://admin.meetaule.com/healthz
 check "tutor (agente de voz)" http http://127.0.0.1:8081/
 check "modelo del tutor (Anthropic: crédito o clave)" model_ok
-check "LiveKit (audio)" http http://127.0.0.1:7880/
+check "LiveKit (audio)" http "${AULE_LIVEKIT_PROBE_URL:-http://127.0.0.1:7880/}"
 check "puente de dispositivos" healthy aule-sw-device-bridge-1
 check "dispositivos públicos (device.meetaule.com)" http https://device.meetaule.com/healthz
 check "túnel de Cloudflare (entrada pública)" tunnel_ok "$TUNNEL"

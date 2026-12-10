@@ -19,6 +19,7 @@
 #                                        left out; the server sets 0.0.0.0 for its Worker
 #   AULE_ADMIN_ENV_FILE                  the console's own env file, which no other service
 #                                        reads: its Worker's secret (ADMIN_EDGE_SECRET)
+#   AULE_DISPATCH_ENV_FILE               private dispatch key for platform, worker and agent
 #   AULE_BILLING_ENV_FILE                payment credentials, read only by platform and worker
 #   AULE_MOBILE_ORIGIN_ENV_FILE          mobile Worker credential, read only by the playground
 #   AULE_DEVICE_BRIDGE_ENV_FILE          the device bridge's own env file, the only one it reads:
@@ -60,6 +61,7 @@ x-platform: &platform
   env_file:
     - ${AULE_ENV_FILE:-.env}
     - ${AULE_BILLING_ENV_FILE:-/dev/null}
+    - ${AULE_DISPATCH_ENV_FILE:-/dev/null}
   user: "${AULE_UID:-10001}:${AULE_GID:-10001}"
   environment:
     AULE_CONTENT_DIR: ${AULE_CONTENT_PACKAGE:+/run/aule-content}
@@ -70,6 +72,9 @@ x-platform: &platform
 services:
   agent:
     <<: *service
+    env_file:
+      - ${AULE_ENV_FILE:-.env}
+      - ${AULE_DISPATCH_ENV_FILE:-/dev/null}
     build:
       context: .
       dockerfile: apps/agent/Dockerfile
@@ -207,7 +212,6 @@ services:
         required: false
     environment:
       AULE_BRIDGE_ADDR: 127.0.0.1:8095
-      LIVEKIT_URL: ws://127.0.0.1:7880
       # Asked, before a device joins, whether its token's session is still open.
       AULE_PLATFORM_URL: http://127.0.0.1:8091
     # The LiveKit SDK's native part and one room for each device connected.
