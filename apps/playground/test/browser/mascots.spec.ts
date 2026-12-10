@@ -110,10 +110,13 @@ for (const language of ["es", "en"] as const) {
     const pets = page.getByRole("group", { name: language === "es" ? "¿Quién te acompaña hoy?" : "Who keeps you company today?" });
     await expect(pets).toBeVisible();
     const radios = pets.getByRole("radio");
-    await expect(radios).toHaveCount(MASCOTS.length);
-    for (const [index, name] of NAMES[language].entries()) {
-      await expect(pets.getByRole("radio", { name, exact: true })).toHaveValue(MASCOTS[index]);
-    }
+    const options = await radios.evaluateAll(elements => elements.map(element => {
+      const input = element as HTMLInputElement;
+      return [input.value, input.labels?.[0]?.innerText.trim()];
+    }));
+    expect(options).toEqual(MASCOTS.map((id, i) => [id, NAMES[language][i]]));
+    const accessible = await pets.ariaSnapshot();
+    for (const name of NAMES[language]) expect(accessible).toContain(`radio "${name}"`);
     // One tap on «Empezar la sesión» would keep the dinosaur.
     const dino = pets.getByRole("radio", { name: NAMES[language][1], exact: true });
     await expect(dino).toBeChecked();
@@ -142,22 +145,22 @@ test("each mascot is drawn on A05, hops when it is tapped, and the session's fac
   await expect(page.locator("#pets")).toHaveClass(/has-mascot/);
   const pokes = await hearPokes(page);
   expect(await sessionFace(page)).toBe("cuy");
+  const models = await page.locator("#pets wobnimo-mascot").evaluateAll(elements => elements.map(element => {
+    const tile = element as Face & { spec?: { id: string } };
+    return { id: tile.spec?.id, built: Boolean(tile.mascot) };
+  }));
+  expect(models).toEqual(MASCOTS.map(id => ({ id, built: true })));
   for (const id of MASCOTS) {
-    const face = page.locator(`#pet-${id}`);
-    await expect(face).toBeVisible();
-    // The engine has built it, with the character of its name: asked at once, as each question waits its turn in the page.
-    const built = await face.evaluate((element) => {
-      const tile = element as HTMLElement & { spec?: { id?: string }; mascot?: unknown };
-      return { character: tile.spec?.id, mascot: Boolean(tile.mascot) };
-    });
-    expect(built).toEqual({ character: id, mascot: true });
-    await face.click();
-    await expect.poll(pokes).toContain(`pet-${id}`);
-    await expect.poll(() => sessionFace(page)).toBe(id);
-    await expect(page.locator(`#pets input[value="${id}"]`)).toBeChecked();
+    await page.locator(`#pet-${id}`).click();
+    const selection = await page.evaluate(() => ({
+      choice: document.querySelector<HTMLInputElement>("#pets :checked")?.value,
+      faces: ["check-face", "mascot", "ended-face"].map(id =>
+        (document.getElementById(id) as (HTMLElement & { spec?: { id: string } }) | null)?.spec?.id),
+    }));
+    expect(selection).toEqual({ choice: id, faces: [id, id, id] });
   }
-  // A tap on a face hops it once: the choice that follows does not hop it again.
-  expect((await pokes()).length).toBe(MASCOTS.length);
+  // Each real tap hopped its visible tile exactly once, in the same order.
+  expect(await pokes()).toEqual(MASCOTS.map(id => `pet-${id}`));
   expect(seen.errors).toEqual([]);
 });
 
