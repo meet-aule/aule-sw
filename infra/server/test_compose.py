@@ -27,7 +27,8 @@ class DeviceBridgeComposeTests(unittest.TestCase):
         # Fixed here, over whatever its env file says: the tunnel's connector
         # reaches it on loopback, and the origin guard need not close its port.
         self.assertIn("      AULE_BRIDGE_ADDR: 127.0.0.1:8095\n", self.bridge)
-        self.assertIn("      LIVEKIT_URL: ws://127.0.0.1:7880\n", self.bridge)
+        # The bridge reads its room server from its dedicated env file.
+        self.assertNotIn("      LIVEKIT_URL:", self.bridge)
         self.assertIn("    <<: *service\n", self.bridge)
         self.assertNotIn("ports:", self.bridge)
         guard = (ROOT / "infra" / "server" / "aule-origin-guard.sh").read_text()

@@ -23,6 +23,7 @@ def test_reads_a_complete_environment_with_defaults():
     assert settings.session_max_minutes == 15
     assert settings.break_minutes == 5
     assert settings.tts_voice is None
+    assert settings.krisp_noise_cancellation is False
 
 
 @pytest.mark.parametrize(

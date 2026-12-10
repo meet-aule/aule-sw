@@ -295,6 +295,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
             service_url: "http://127.0.0.1:7880".into(),
             api_key: "key".into(),
             api_secret: "secret".into(),
+            dispatch_key: None,
         }),
         agent_name: "aule-tutor".into(),
         agent_hearing: Some("deepgram".into()),

@@ -97,9 +97,10 @@ class Job:
         self.happened = happened
         self.room = Room()
         self.job = SimpleNamespace(
+            room=SimpleNamespace(name="session-test"),
             metadata=json.dumps(
                 {"audience": "child", "language": "es", "platform_token": "agent-token"}
-            )
+            ),
         )
         self.proc = SimpleNamespace(userdata={"vad": object()})
         self.cleanups: list[Any] = []
@@ -179,6 +180,7 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         language="es",
         stt="deepgram",
         push_to_talk=False,
+        krisp_noise_cancellation=False,
         session_max_minutes=20,
         break_minutes=30,
         early_reply=False,
@@ -424,3 +426,18 @@ async def test_a_room_deleted_with_the_person_in_it_is_reported_as_before(happen
     room_lost(ctx, rtc.DisconnectReason.ROOM_DELETED)
 
     assert await end_reported(ctx, happened) == "child_ended"
+
+
+# Regression: #563, keep active voice turns and report lost tutor connections.
+@pytest.mark.parametrize(
+    ("student_left", "expected_reason"), [(False, "agent_lost"), (True, "device_offline")]
+)
+async def test_the_platform_receives_the_cause_of_a_tutor_connection_timeout(
+    happened, monkeypatch, student_left, expected_reason
+):
+    ctx = await started_with_someone(happened, monkeypatch)
+    if student_left:
+        ctx.room.emit("participant_disconnected", PERSON)
+    room_lost(ctx, rtc.DisconnectReason.CONNECTION_TIMEOUT)
+
+    assert await end_reported(ctx, happened) == expected_reason

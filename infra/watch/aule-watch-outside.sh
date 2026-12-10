@@ -72,7 +72,16 @@ fi
 
 # Keep the outside watch's longer window for transient network failures.
 check "página de sesión (playground.meetaule.com)" http https://playground.meetaule.com/session/healthz 15 20
-check "audio (livekit.meetaule.com)" http https://livekit.meetaule.com/ 15 20
+livekit_url=${AULE_LIVEKIT_PROBE_URL:-https://livekit.meetaule.com/}
+# The label is also the persisted incident identity. Keep the original host
+# on existing installs and name the actual origin after a switch.
+livekit_label="audio (LiveKit)"
+livekit_help="Comprueba el origen HTTPS configurado en AULE_LIVEKIT_PROBE_URL."
+if [[ "$livekit_url" =~ ^https://([a-zA-Z0-9.-]+)(:[0-9]+)?/?$ ]]; then
+  livekit_label="audio (${BASH_REMATCH[1]})"
+  livekit_help="curl -I --max-time 15 $livekit_url"
+fi
+check "$livekit_label" http "$livekit_url" 15 20
 check "tienda (shop.meetaule.com)" http https://shop.meetaule.com/ 15 20
 check "respaldo externo (falló o no se verificó en 26 h)" backup_ok
 if [ -r "$ORIGIN_FILE" ]; then
@@ -84,7 +93,7 @@ fi
 
 watch_notify "monitor externo" "Para contrastar desde otra conexión:
 curl -I --max-time 15 https://playground.meetaule.com/session/healthz
-curl -I --max-time 15 https://livekit.meetaule.com/
+$livekit_help
 Si fallan los tres destinos públicos, comprueba el acceso SSH al servidor y la conectividad del proveedor.
 Si solo falla el respaldo externo, revisa la última copia y su verificación.
 Si un puerto del servidor responde desde fuera, revisa aule-origin-guard en el servidor: sudo iptables -t raw -S PREROUTING (infra/server/README.md). El 8080, de la tienda y la portada, lo cierra ufw al no tener regla para él: sudo ufw status | grep 8080"

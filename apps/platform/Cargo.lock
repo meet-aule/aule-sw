@@ -386,6 +386,7 @@ dependencies = [
 name = "aule-platform"
 version = "0.0.1"
 dependencies = [
+ "aes-gcm",
  "async-trait",
  "aule-core",
  "aws-lc-rs",

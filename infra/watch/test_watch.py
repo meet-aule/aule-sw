@@ -67,7 +67,7 @@ if command == "curl":
     else:
         endpoint = args[-1]
         failure = settings["failure"]
-        unavailable = (failure == "session" and ("8091/healthz" in endpoint or
+        unavailable = endpoint == settings.get("failed_endpoint") or (failure == "session" and ("8091/healthz" in endpoint or
                        endpoint.endswith("/session/healthz"))) or (
                        failure == "devices" and "device.meetaule.com" in endpoint) or (
                        failure == "shop" and "shop." in endpoint) or (
@@ -583,6 +583,24 @@ class WatchTests(unittest.TestCase):
                 self.assertIn(f"- {name}: {words}", alert["body"])
                 self.assertIn("Lo más probable es que esté apagado o sin conexión", alert["body"])
                 self.assertNotIn("garbled", alert["body"])
+
+    def test_outside_livekit_probe_keeps_the_existing_incident_and_follows_a_new_origin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch-outside.sh")
+            harness.environ.pop("AULE_LIVEKIT_PROBE_URL", None)
+            harness.state.write_text("audio (livekit.meetaule.com)\n")
+            harness.last_mail.write_text(str(harness.settings["now"]))
+            harness.settings["failed_endpoint"] = "https://livekit.meetaule.com/"
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.deliveries(), [])
+
+            cloud_url = "https://project.example.invalid/"
+            harness.environ["AULE_LIVEKIT_PROBE_URL"] = cloud_url
+            harness.settings["failed_endpoint"] = cloud_url
+            self.assertEqual(harness.run().returncode, 0)
+            [alert] = harness.deliveries()
+            self.assertIn("audio (project.example.invalid)", alert["subject"])
+            self.assertIn(cloud_url, alert["body"])
 
     def test_offsite_backup_failure_alerts_and_recovers(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

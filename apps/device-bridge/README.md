@@ -79,7 +79,7 @@ system's libopus (`libopus0` on Debian, `opus` in Homebrew).
 | `AULE_DEVICE_EDGE_SECRET` | unset | The secret the devices' Worker adds as `X-Edge-Secret`; set, a socket without it gets 404 (`/healthz` does not need it). At least 32 printable characters |
 | `AULE_COMMIT` | `unknown` | Set by the image build |
 
-In production the compose file fixes `AULE_BRIDGE_ADDR` to `127.0.0.1:8095`, `LIVEKIT_URL` to `ws://127.0.0.1:7880` and `AULE_PLATFORM_URL` to `http://127.0.0.1:8091`, and gives the bridge its own env file with only `AULE_DEVICE_EDGE_SECRET` (`infra/server/README.md`, «Device bridge»). Devices reach it at `wss://device.meetaule.com/v1/` through the devices' Worker (`infra/edge/README.md`, «Devices»).
+In production the compose file fixes `AULE_BRIDGE_ADDR` to `127.0.0.1:8095` and `AULE_PLATFORM_URL` to `http://127.0.0.1:8091`, and gives the bridge its own env file with `AULE_DEVICE_EDGE_SECRET` and, for hosted rooms, the same `LIVEKIT_URL` that the platform and agent use (`infra/server/README.md`, «Device bridge»). Devices reach it at `wss://device.meetaule.com/v1/` through the devices' Worker (`infra/edge/README.md`, «Devices»).
 
 ## Run and test
 

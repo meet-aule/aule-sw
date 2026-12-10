@@ -6,6 +6,8 @@ import time
 import latency_harness as harness
 import pytest
 from fakes import Delays, TurnPlan, World, words_of
+from livekit import rtc
+from livekit.agents import UserStateChangedEvent
 
 from aule_agent import worker
 from aule_agent.pace import (
@@ -36,10 +38,11 @@ class Time:
         await asyncio.sleep(0)
 
 
-class Session:
+class Session(rtc.EventEmitter):
     """What the pace needs of a voice session: who is talking, and a voice."""
 
     def __init__(self, time):
+        super().__init__()
         self.time = time
         self.agent_state = "listening"
         self.user_state = "listening"
@@ -353,6 +356,57 @@ async def test_a_student_who_answers_the_question_keeps_the_session():
 
     assert [text for _, text, _, _ in session.said] == [line("still_there")]
     assert session.closed_at is None and not made.closed_for_inactivity
+
+
+# Regression: #563, keep active voice turns and report lost tutor connections.
+async def test_speaking_before_the_idle_deadline_restarts_the_full_silence_window():
+    made, session, time = pace()
+    task = asyncio.create_task(made.watch())
+    try:
+        while not session.said:
+            await asyncio.sleep(0)
+        asked_at = session.said[0][0]
+        while time.now < asked_at + IDLE_CLOSE_SECONDS - 10:
+            await asyncio.sleep(0)
+        session.user_state = "speaking"
+        while time.now < asked_at + IDLE_CLOSE_SECONDS + 10 and not task.done():
+            await asyncio.sleep(0)
+        session.user_state = "listening"
+        while time.now < asked_at + 2 * IDLE_CLOSE_SECONDS + 20 and not task.done():
+            await asyncio.sleep(0)
+        assert [text for _, text, _, _ in session.said] == [line("still_there")]
+        assert not made.closed_for_inactivity
+        await task
+        assert [text for _, text, _, _ in session.said] == [
+            line("still_there"),
+            line("still_there"),
+            line("idle_goodbye"),
+        ]
+    finally:
+        if not task.done():
+            task.cancel()
+
+
+async def test_a_short_reply_between_idle_polls_counts_even_before_its_transcript():
+    made, session, time = pace()
+    task = asyncio.create_task(made.watch())
+    try:
+        while not session.said:
+            await asyncio.sleep(0)
+        asked_at = session.said[0][0]
+        while time.now < asked_at + IDLE_CLOSE_SECONDS - 5:
+            await asyncio.sleep(0)
+        # The entire utterance fits between two polls. The transcript is still pending.
+        for old, new in (("listening", "speaking"), ("speaking", "listening")):
+            session.user_state = new
+            session.emit("user_state_changed", UserStateChangedEvent(old_state=old, new_state=new))
+        while time.now < asked_at + IDLE_CLOSE_SECONDS + 5 and not task.done():
+            await asyncio.sleep(0)
+        assert not made.closed_for_inactivity
+        assert [text for _, text, _, _ in session.said] == [line("still_there")]
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_a_turn_that_never_joins_the_conversation_still_keeps_the_session():
