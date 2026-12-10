@@ -450,7 +450,12 @@ async def test_a_refused_session_says_the_fixed_line_and_tells_the_platform(
     monkeypatch.setattr(worker, "AgentSession", voice(events))
     monkeypatch.setattr(worker, "build_tts", lambda settings, language: f"voice-{language}")
 
-    await worker.refuse(Context(events), SETTINGS, language, platform(events))
+    await worker.refuse(
+        Context(events),
+        replace(SETTINGS, krisp_noise_cancellation=True),
+        language,
+        platform(events),
+    )
 
     assert events == [
         "connect",
@@ -596,7 +601,11 @@ def started(sessions):
 
 
 @pytest.mark.parametrize("audience", ["child", "operator"])
-async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypatch, audience):
+@pytest.mark.parametrize("krisp", [False, True])
+async def test_an_admitted_session_starts_with_no_way_around_the_gates(
+    monkeypatch, audience, krisp
+):
+    monkeypatch.setenv("AULE_KRISP_NOISE_CANCELLATION", "1" if krisp else "0")
     sessions, shutdown = [], []
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
@@ -640,6 +649,13 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(monkeypat
         assert session.options["stt"]._opts.mip_opt_out is True
         # What is typed goes to the tutor, which judges it, and not to the model.
         assert options["room_options"].text_input.text_input_cb is not None
+        filter_options = options["room_options"].get_audio_input_options().noise_cancellation
+        if krisp:
+            from livekit.plugins import noise_cancellation
+
+            assert filter_options == noise_cancellation.NC()
+        else:
+            assert filter_options is None
         assert options["room_options"].video_input is False
         assert options["room_options"].close_on_disconnect is (audience == "operator")
         # And the page's report of the family's audio link (link.ClientLink).
@@ -976,7 +992,7 @@ async def test_a_press_during_a_line_that_may_not_be_cut_still_starts_the_hold()
             return "ciento ochenta"
 
     class Hearing:
-        words_in_flight = False
+        awaiting_final = False
 
         def hold_started(self):
             happened.append("hold")
@@ -1020,8 +1036,8 @@ async def test_a_tap_that_commits_no_words_times_nothing_said_after_it():
 class Heard:
     """Stands in for what the tutor heard of the turn being held."""
 
-    def __init__(self, in_flight):
-        self.words_in_flight = in_flight
+    def __init__(self, awaiting_final):
+        self.awaiting_final = awaiting_final
         self.holds = 0
 
     def hold_started(self):
@@ -1029,7 +1045,7 @@ class Heard:
 
 
 @pytest.mark.parametrize(
-    ("user_state", "in_flight", "waits"),
+    ("user_state", "awaiting_final", "waits"),
     [
         # The voice detector heard the end of speech and the hearing finalized
         # every word: nothing can come, nothing is waited for.
@@ -1041,7 +1057,7 @@ class Heard:
     ],
 )
 async def test_a_released_button_waits_for_a_final_only_when_one_may_still_come(
-    user_state, in_flight, waits
+    user_state, awaiting_final, waits
 ):
     waited = []
 
@@ -1059,7 +1075,7 @@ async def test_a_released_button_waits_for_a_final_only_when_one_may_still_come(
             waited.append(transcript_timeout)
             return ""
 
-    room, heard = Room(), Heard(in_flight)
+    room, heard = Room(), Heard(awaiting_final)
     await worker.enable_push_to_talk(SimpleNamespace(room=room), Session(), None, heard)
     await room.local_participant.rpcs["start_turn"](None)
     await room.local_participant.rpcs["end_turn"](None)
@@ -1069,11 +1085,11 @@ async def test_a_released_button_waits_for_a_final_only_when_one_may_still_come(
 
 
 @pytest.mark.parametrize(
-    ("user_state", "in_flight"),
+    ("user_state", "awaiting_final"),
     [("listening", False), ("speaking", False), ("listening", True), ("speaking", True)],
 )
 async def test_a_hearing_that_finalizes_only_when_asked_is_always_waited_for_and_no_longer(
-    user_state, in_flight
+    user_state, awaiting_final
 ):
     # AssemblyAI with manual turns: the turn's final is written when the
     # commit asks for it. Committed without a wait, a «Sí» the hearing had
@@ -1096,7 +1112,7 @@ async def test_a_hearing_that_finalizes_only_when_asked_is_always_waited_for_and
 
     room = Room()
     await worker.enable_push_to_talk(
-        SimpleNamespace(room=room), Session(), None, Heard(in_flight), manual_flush=True
+        SimpleNamespace(room=room), Session(), None, Heard(awaiting_final), manual_flush=True
     )
     await room.local_participant.rpcs["start_turn"](None)
     await room.local_participant.rpcs["end_turn"](None)

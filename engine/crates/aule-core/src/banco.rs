@@ -111,6 +111,13 @@ pub struct PistaGrafica {
     pub grafico: Grafico,
 }
 
+/// Las dos preguntas de ayuda y el dibujo que las acompaña en el método elegido.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PistasMetodo {
+    pub pistas: [String; 2],
+    pub pista_grafica: PistaGrafica,
+}
+
 /// Ejercicio similar con su paso a paso (PIS-03: nunca el mismo ejercicio).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Similar {
@@ -166,6 +173,8 @@ pub struct Ejercicio {
     pub pista_grafica: Option<PistaGrafica>,
     #[serde(default)]
     pub similar: Option<Similar>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pistas_por_metodo: BTreeMap<String, PistasMetodo>,
 }
 
 fn uno() -> usize {

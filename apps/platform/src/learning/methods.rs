@@ -366,22 +366,25 @@ impl Methods {
         offered
     }
 
+    // The package loader rejects cycles before a method is offered to families.
+    fn lineage(&self, method: &str) -> impl Iterator<Item = &Method> {
+        std::iter::successors(self.get(method), |m| m.base.as_deref().and_then(|id| self.get(id)))
+    }
+
+    /// The order an engine session looks for curated hints, fixed at opening.
+    pub fn hint_method_ids(&self, chosen: Option<&BTreeMap<String, String>>) -> Vec<String> {
+        let id = self.school(chosen).map_or(NATIONAL, |school| school.method.id.as_str());
+        self.lineage(id).map(|method| method.id.clone()).collect()
+    }
+
     /// The guide a method gives for a skill: one that names the skill, else
     /// one that names its strand, else what its base gives, down to the root.
     pub fn guide(&self, method: &str, skill_id: &str) -> Option<&Guide> {
         let strand = strand_of(skill_id);
-        let mut current = Some(method);
-        // The bases form no cycle (`parse`); the count holds whatever they are.
-        for _ in 0..=self.methods.len() {
-            let id = current?;
-            if let Some(index) = self.index.get(id)
-                && let Some(found) = index.skills.get(skill_id).or_else(|| index.strands.get(strand))
-            {
-                return self.guides.get(*found);
-            }
-            current = self.methods.get(id)?.base.as_deref();
-        }
-        None
+        self.lineage(method).find_map(|method| {
+            let index = self.index.get(&method.id)?;
+            self.guides.get(*index.skills.get(skill_id).or_else(|| index.strands.get(strand))?)
+        })
     }
 
     /// What a guardian chose, as it is kept: each subject with one of its

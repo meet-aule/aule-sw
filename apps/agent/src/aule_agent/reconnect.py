@@ -41,6 +41,22 @@ class ReconnectGrace:
         deleted = self.room_lost == rtc.DisconnectReason.ROOM_DELETED
         return self.absent is not None and (self.gave_up or not deleted)
 
+    @property
+    def end_reason(self) -> str:
+        """Attribute a transport failure to the side that actually disconnected."""
+        if self.dropped:
+            return "device_offline"
+        if self.room_lost in (
+            rtc.DisconnectReason.SERVER_SHUTDOWN,
+            rtc.DisconnectReason.SIGNAL_CLOSE,
+            rtc.DisconnectReason.CONNECTION_TIMEOUT,
+            rtc.DisconnectReason.MEDIA_FAILURE,
+            rtc.DisconnectReason.AGENT_ERROR,
+            rtc.DisconnectReason.STATE_MISMATCH,
+        ):
+            return "agent_lost"
+        return "child_ended"
+
     def seen(self) -> dict[str, object]:
         """What ``dropped`` is read from, for the log: never who the person is."""
         lost = self.room_lost

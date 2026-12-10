@@ -2513,8 +2513,7 @@ impl Motor {
         }
         e2.actual.fallos += 1;
         self.reaccion_error(&c, out);
-        let cfg = self.cfg.clone();
-        match dar_pista(&cfg, &mut e2.actual, Disparo::Error, out) {
+        match self.dar_pista(&mut e2.actual, Disparo::Error, out) {
             ResPista::Dada(t) => {
                 self.aplicar(
                     "E2-03",
@@ -2851,8 +2850,7 @@ impl Motor {
         }
         p.actual.fallos += 1;
         self.reaccion_error(&c, out);
-        let cfg = self.cfg.clone();
-        match dar_pista(&cfg, &mut p.actual, Disparo::Error, out) {
+        match self.dar_pista(&mut p.actual, Disparo::Error, out) {
             ResPista::Dada(t) => {
                 self.aplicar(
                     "TAR-04",
@@ -3087,6 +3085,85 @@ impl Motor {
 
     // ─────────── pistas ───────────
 
+    /// PIS-02 / PIS-03: siguiente pista de la secuencia; luego paso a paso de un similar.
+    fn dar_pista(&self, ex: &mut Ex, por: Disparo, out: &mut Vec<Mensaje>) -> ResPista {
+        let orden = &self.cfg.orden_pistas;
+        let variante = self
+            .perfil
+            .metodos_pistas
+            .iter()
+            .find_map(|id| ex.ej.pistas_por_metodo.get(id));
+        let pre = match por {
+            Disparo::Error => "Te dejo una pregunta para pensar:",
+            Disparo::Ayuda => "¡Claro! Te ayudo con una pregunta:",
+            Disparo::Tiempo => {
+                "Veo que este te está tomando un ratito, es normal. Te dejo una ayuda:"
+            }
+        };
+        if ex.pistas < orden.len() {
+            let socr_previas = orden[..ex.pistas]
+                .iter()
+                .filter(|t| **t == TipoPista::Socratica)
+                .count();
+            let k = ex.pistas;
+            ex.pistas += 1;
+            match orden[k] {
+                TipoPista::Socratica => {
+                    let preguntas =
+                        variante.map_or(ex.ej.pistas.as_slice(), |v| v.pistas.as_slice());
+                    let p = preguntas
+                        .get(socr_previas)
+                        .cloned()
+                        .unwrap_or_else(|| "¿Qué te pide exactamente el ejercicio?".into());
+                    out.push(msg(format!("{pre} {p}")).clase(Clase::Pista));
+                    ResPista::Dada(format!("pista socrática {}", socr_previas + 1))
+                }
+                TipoPista::Grafica => {
+                    let dibujo = variante
+                        .map(|v| &v.pista_grafica)
+                        .or(ex.ej.pista_grafica.as_ref());
+                    let m = match dibujo {
+                    Some(pg) => msg(format!("Mira este dibujo: {}", pg.texto)).adj(Adjunto::Grafico {
+                        grafico: pg.grafico.clone(),
+                    }),
+                    None => msg("Haz un dibujo en tu cuaderno: parte una barra en partes iguales y pinta lo que dice el ejercicio."),
+                };
+                    out.push(m.clase(Clase::Pista));
+                    ResPista::Dada("pista gráfica".into())
+                }
+            }
+        } else if !ex.paso_a_paso {
+            ex.paso_a_paso = true;
+            match &ex.ej.similar {
+                Some(s) => {
+                    out.push(
+                    msg("Te muestro el paso a paso de un ejercicio similar. Mira bien los pasos y luego intenta el tuyo.")
+                        .clase(Clase::Pista)
+                        .adj(Adjunto::Pasos {
+                            titulo: "Paso a paso de un ejercicio similar".into(),
+                            enunciado: s.enunciado.clone(),
+                            pasos: s.pasos.clone(),
+                            grafico: s.grafico.clone(),
+                        }),
+                );
+                }
+                None => out.push(
+                    msg("Vuelve a leer el ejercicio despacito, parte por parte.")
+                        .clase(Clase::Pista),
+                ),
+            }
+            ResPista::Dada("paso a paso de un ejercicio similar (PIS-03)".into())
+        } else if por == Disparo::Error {
+            ResPista::Agotada
+        } else {
+            out.push(
+            msg("Ya vimos el paso a paso de uno parecido. Usa esos mismos pasos con los números de tu ejercicio. ¡Tú puedes!")
+                .clase(Clase::Calma),
+        );
+            ResPista::Dada("recordatorio del paso a paso".into())
+        }
+    }
+
     fn ayuda(&mut self, out: &mut Vec<Mensaje>) {
         match self.act.clone() {
             Actividad::Tamizaje(_) => {
@@ -3104,16 +3181,14 @@ impl Motor {
             }
             Actividad::Etapa2(mut e2) => {
                 e2.actual.ayuda_usada = true;
-                let cfg = self.cfg.clone();
-                if let ResPista::Dada(t) = dar_pista(&cfg, &mut e2.actual, Disparo::Ayuda, out) {
+                if let ResPista::Dada(t) = self.dar_pista(&mut e2.actual, Disparo::Ayuda, out) {
                     self.aplicar("PIS-01", &format!("Pidió ayuda: {t}"));
                 }
                 self.act = Actividad::Etapa2(e2);
             }
             Actividad::Practica(mut p) => {
                 p.actual.ayuda_usada = true;
-                let cfg = self.cfg.clone();
-                if let ResPista::Dada(t) = dar_pista(&cfg, &mut p.actual, Disparo::Ayuda, out) {
+                if let ResPista::Dada(t) = self.dar_pista(&mut p.actual, Disparo::Ayuda, out) {
                     self.aplicar("PIS-01", &format!("Pidió ayuda: {t}"));
                 }
                 self.act = Actividad::Practica(p);
@@ -3410,8 +3485,7 @@ impl Motor {
         }
         ex.pista_tiempo = true;
         ex.ayuda_usada = true;
-        let cfg = self.cfg.clone();
-        if let ResPista::Dada(t) = dar_pista(&cfg, ex, Disparo::Tiempo, out) {
+        if let ResPista::Dada(t) = self.dar_pista(ex, Disparo::Tiempo, out) {
             self.aplicar(
                 "PIS-01",
                 &format!("Pasó el tiempo promedio ({} s): {t}", ex.ej.tiempo_s),
@@ -4618,72 +4692,4 @@ enum Disparo {
 enum ResPista {
     Dada(String),
     Agotada,
-}
-
-/// PIS-02 / PIS-03: siguiente pista de la secuencia; luego paso a paso de un similar.
-fn dar_pista(cfg: &Config, ex: &mut Ex, por: Disparo, out: &mut Vec<Mensaje>) -> ResPista {
-    let orden = &cfg.orden_pistas;
-    let pre = match por {
-        Disparo::Error => "Te dejo una pregunta para pensar:",
-        Disparo::Ayuda => "¡Claro! Te ayudo con una pregunta:",
-        Disparo::Tiempo => "Veo que este te está tomando un ratito, es normal. Te dejo una ayuda:",
-    };
-    if ex.pistas < orden.len() {
-        let socr_previas = orden[..ex.pistas]
-            .iter()
-            .filter(|t| **t == TipoPista::Socratica)
-            .count();
-        let k = ex.pistas;
-        ex.pistas += 1;
-        match orden[k] {
-            TipoPista::Socratica => {
-                let p = ex
-                    .ej
-                    .pistas
-                    .get(socr_previas)
-                    .cloned()
-                    .unwrap_or_else(|| "¿Qué te pide exactamente el ejercicio?".into());
-                out.push(msg(format!("{pre} {p}")).clase(Clase::Pista));
-                ResPista::Dada(format!("pista socrática {}", socr_previas + 1))
-            }
-            TipoPista::Grafica => {
-                let m = match &ex.ej.pista_grafica {
-                    Some(pg) => msg(format!("Mira este dibujo: {}", pg.texto)).adj(Adjunto::Grafico {
-                        grafico: pg.grafico.clone(),
-                    }),
-                    None => msg("Haz un dibujo en tu cuaderno: parte una barra en partes iguales y pinta lo que dice el ejercicio."),
-                };
-                out.push(m.clase(Clase::Pista));
-                ResPista::Dada("pista gráfica".into())
-            }
-        }
-    } else if !ex.paso_a_paso {
-        ex.paso_a_paso = true;
-        match &ex.ej.similar {
-            Some(s) => {
-                out.push(
-                    msg("Te muestro el paso a paso de un ejercicio similar. Mira bien los pasos y luego intenta el tuyo.")
-                        .clase(Clase::Pista)
-                        .adj(Adjunto::Pasos {
-                            titulo: "Paso a paso de un ejercicio similar".into(),
-                            enunciado: s.enunciado.clone(),
-                            pasos: s.pasos.clone(),
-                            grafico: s.grafico.clone(),
-                        }),
-                );
-            }
-            None => out.push(
-                msg("Vuelve a leer el ejercicio despacito, parte por parte.").clase(Clase::Pista),
-            ),
-        }
-        ResPista::Dada("paso a paso de un ejercicio similar (PIS-03)".into())
-    } else if por == Disparo::Error {
-        ResPista::Agotada
-    } else {
-        out.push(
-            msg("Ya vimos el paso a paso de uno parecido. Usa esos mismos pasos con los números de tu ejercicio. ¡Tú puedes!")
-                .clase(Clase::Calma),
-        );
-        ResPista::Dada("recordatorio del paso a paso".into())
-    }
 }

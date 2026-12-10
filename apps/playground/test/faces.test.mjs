@@ -16,6 +16,8 @@ const [html, app, css, own] = await Promise.all(["index.html", "app.ts", "style.
 
 const SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"] };
 const TILES = MASCOTS.map((id) => `pet-${id}`);
+// One frame to prepare each still and one to draw it, plus the initial screen paint.
+const DRAW_ALL = 2 * TILES.length + 2;
 
 /**
  * The page's faces with stand-ins for the engine and the browser. A face is
@@ -177,10 +179,10 @@ test("the selected mascot gets its first picture before the other tiles compile 
   assert.equal(face("pet-rex").mascot.frames, 0);
   // Selecting another mascot releases the wait, even if the original shader never finishes.
   faces.move("pet-hop");
-  for (let n = 0; n < 14; n++) frame();
+  for (let n = 0; n < DRAW_ALL; n++) frame();
   assert.ok(face("pet-hop").mascot.ready);
   state.unmade.clear();
-  for (let n = 0; n < 14; n++) frame();
+  for (let n = 0; n < DRAW_ALL; n++) frame();
   assert.ok(face("pet-rex").mascot.ready);
 });
 
@@ -193,7 +195,7 @@ test("a selected shader that never becomes ready eventually releases the other t
   for (let n = 0; n < 6; n++) frame();
   assert.equal(face("pet-rex").mascot.ready, false);
   wait(STILL_WAIT_MS);
-  for (let n = 0; n < 14; n++) frame();
+  for (let n = 0; n < DRAW_ALL; n++) frame();
   assert.equal(face("pet-cuy").mascot.ready, false);
   for (const id of TILES.slice(1)) assert.ok(face(id).mascot.ready, id);
 });
@@ -208,17 +210,17 @@ test("of A05's tiles the chosen one moves; the others are stills, each drawn onc
   assert.deepEqual(moving(), [], "nothing moves before A05 has painted");
 
   const frames = [];
-  for (let n = 0; n < 14; n += 1) frames.push(frame());
+  for (let n = 0; n < DRAW_ALL; n += 1) frames.push(frame());
   // A05's own frame first; then its check and the chosen tile, and one still's only frame at a time, in the tiles' order.
   assert.deepEqual(frames[0], []);
   assert.deepEqual(frames[1], ["check-face", "pet-cuy"]);
   const stills = frames.flatMap((drawn) => drawn.filter((id) => id !== "check-face" && id !== "pet-cuy"));
-  assert.deepEqual(stills, ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]);
+  assert.deepEqual(stills, TILES.filter(id => id !== "pet-cuy"));
   for (const drawn of frames) assert.ok(drawn.filter((id) => id !== "check-face" && id !== "pet-cuy").length <= 1, `one still a frame: ${drawn}`);
   // From then on only the check and the chosen tile cost a frame.
   assert.deepEqual(frames.at(-1), ["check-face", "pet-cuy"]);
   assert.deepEqual(moving(), ["check-face", "pet-cuy"]);
-  for (const id of ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]) {
+  for (const id of TILES.filter(id => id !== "pet-cuy")) {
     assert.equal(face(id).mascot.frames, 1, `${id} is drawn once`);
     assert.equal(face(id).mascot.ready, true);
   }
@@ -232,7 +234,7 @@ test("a tap on another tile: it moves at once, keeping the hop the tap gave it, 
   faces.move("pet-cuy");
   go("a05");
   for (const id of TILES) faces.still(id);
-  for (let n = 0; n < 14; n += 1) frame();
+  for (let n = 0; n < DRAW_ALL; n += 1) frame();
   const tapped = face("pet-hop").mascot;
   const moved = face("pet-cuy").mascot;
   assert.ok(moved.frames > 1, "the cuy moved");
@@ -275,7 +277,7 @@ test("a tile chosen while its still is being drawn goes on moving, and the other
   assert.equal(face("pet-rex").builds, 2);
   assert.equal(face("pet-rex").mascot.ready, false);
   faces.move("pet-rex");
-  for (let n = 0; n < 14; n += 1) frame();
+  for (let n = 0; n < DRAW_ALL; n += 1) frame();
   assert.deepEqual(moving(), ["check-face", "pet-rex"]);
   assert.ok(face("pet-rex").mascot.frames > 1, "it was not stopped at its first frame");
   for (const id of ["pet-cuy", "pet-miso", "pet-hop", "pet-bao"]) assert.equal(face(id).mascot.frames, 1, id);
@@ -288,13 +290,13 @@ test("a still whose shader is not made lets the next be drawn after a while, and
   go("a05");
   for (const id of TILES) faces.still(id);
   state.unmade.add("pet-rex");
-  for (let n = 0; n < 12; n += 1) frame();
+  for (let n = 0; n < DRAW_ALL; n += 1) frame();
   // The dinosaur's turn came first: while it is waited for, no other still is started.
   for (const id of ["pet-miso", "pet-hop", "pet-bao"]) assert.equal(face(id).mascot.frames, 0, id);
   assert.deepEqual(moving(), ["check-face", "pet-cuy", "pet-rex"]);
 
   wait(STILL_WAIT_MS);
-  for (let n = 0; n < 12; n += 1) frame();
+  for (let n = 0; n < DRAW_ALL; n += 1) frame();
   for (const id of ["pet-miso", "pet-hop", "pet-bao"]) assert.equal(face(id).mascot.frames, 1, id);
   // It still waits for its shader, and is drawn once when it has it.
   assert.deepEqual(moving(), ["check-face", "pet-cuy", "pet-rex"]);
@@ -322,9 +324,9 @@ test("A05 left while its stills are drawn: nothing is drawn until it shows again
   for (let n = 0; n < 6; n += 1) assert.deepEqual(frame(), []);
 
   go("a05");
-  for (let n = 0; n < 12; n += 1) frame();
+  for (let n = 0; n < DRAW_ALL; n += 1) frame();
   assert.deepEqual(moving(), ["check-face", "pet-cuy"]);
-  for (const id of ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]) assert.equal(face(id).mascot.frames, 1, id);
+  for (const id of TILES.filter(id => id !== "pet-cuy")) assert.equal(face(id).mascot.frames, 1, id);
   // The dinosaur's still was drawn before A05 was left: it is as it was, not drawn again.
   assert.equal(face("pet-rex").builds, 2);
 });
@@ -335,16 +337,16 @@ test("a tile whose box has another size has its still drawn again; the tile that
   faces.move("pet-cuy");
   go("a05");
   for (const id of TILES) faces.still(id);
-  for (let n = 0; n < 14; n += 1) frame();
+  for (let n = 0; n < DRAW_ALL; n += 1) frame();
   const builds = Object.fromEntries(TILES.map((id) => [id, face(id).builds]));
 
   // The phone is turned: every box says so.
   for (const id of TILES) faces.still(id);
   // Asked twice before it is drawn, a still is drawn once.
   faces.still("pet-bao");
-  for (let n = 0; n < 14; n += 1) frame();
+  for (let n = 0; n < DRAW_ALL; n += 1) frame();
   assert.equal(face("pet-cuy").builds, builds["pet-cuy"], "the one that moves is not built again");
-  for (const id of ["pet-rex", "pet-miso", "pet-hop", "pet-bao"]) {
+  for (const id of TILES.filter(id => id !== "pet-cuy")) {
     assert.equal(face(id).builds, builds[id] + 1, id);
     assert.equal(face(id).mascot.frames, 1, id);
     assert.equal(face(id).mascot.moves, false, id);

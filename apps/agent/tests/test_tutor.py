@@ -1843,12 +1843,13 @@ async def heard_through(tutor, *events):
 
 
 @pytest.mark.parametrize(
-    ("events", "in_flight"),
+    ("events", "awaiting_final"),
     [
-        ([], False),
+        ([], True),
         ([speech(stt.SpeechEventType.START_OF_SPEECH)], True),
         ([speech(stt.SpeechEventType.INTERIM_TRANSCRIPT, "doce")], True),
-        ([speech(stt.SpeechEventType.INTERIM_TRANSCRIPT)], False),
+        ([speech(stt.SpeechEventType.INTERIM_TRANSCRIPT)], True),
+        ([speech(stt.SpeechEventType.FINAL_TRANSCRIPT, "  ")], True),
         (
             [
                 speech(stt.SpeechEventType.START_OF_SPEECH),
@@ -1876,22 +1877,23 @@ async def heard_through(tutor, *events):
         ),
     ],
 )
-async def test_the_tutor_knows_whether_a_final_transcript_may_still_come(events, in_flight):
+async def test_the_tutor_knows_whether_a_final_transcript_may_still_come(events, awaiting_final):
     tutor = Tutor(language="es", gates=ScriptedGates())
 
     passed = await heard_through(tutor, *events)
 
     assert passed == events
-    assert tutor.words_in_flight is in_flight
+    assert tutor.awaiting_final is awaiting_final
 
 
 async def test_a_new_press_forgets_what_was_heard_before():
     tutor = Tutor(language="es", gates=ScriptedGates())
-    await heard_through(tutor, speech(stt.SpeechEventType.INTERIM_TRANSCRIPT, "doce"))
+    await heard_through(tutor, speech(stt.SpeechEventType.FINAL_TRANSCRIPT, "doce"))
+    assert tutor.awaiting_final is False
 
     tutor.hold_started()
 
-    assert tutor.words_in_flight is False
+    assert tutor.awaiting_final is True
 
 
 class Model:

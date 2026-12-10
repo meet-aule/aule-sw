@@ -12,6 +12,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 # The environment variable each provider's LiveKit plugin reads its key from.
 STT_KEYS = {
@@ -44,6 +45,29 @@ POSTHOG_TOKEN = re.compile(r"phc_[A-Za-z0-9]{20,100}")
 
 class ConfigError(ValueError):
     """The environment cannot run a worker. The message lists every problem."""
+
+
+def dispatch_key(env: Mapping[str, str]) -> bytes | None:
+    """Aule's private AES key; hosted jobs must authenticate their instructions."""
+    raw = env.get("AULE_DISPATCH_KEY", "").strip()
+    for name in ("LIVEKIT_URL", "AULE_LIVEKIT_PUBLIC_URL"):
+        try:
+            url = urlsplit(env.get(name, "").strip())
+            host = (url.hostname or "").rstrip(".")
+            cloud = host == "livekit.cloud" or host.endswith(".livekit.cloud")
+        except ValueError:
+            raise ConfigError(f"{name} is not a valid URL") from None
+        if cloud and url.scheme not in {"wss", "https"}:
+            raise ConfigError("LiveKit Cloud requires secure LiveKit URLs")
+        if cloud and not raw:
+            raise ConfigError("AULE_DISPATCH_KEY is required for LiveKit Cloud")
+    if not raw:
+        return None
+    if raw == env.get("LIVEKIT_API_SECRET", "").strip():
+        raise ConfigError("AULE_DISPATCH_KEY must be independent of LIVEKIT_API_SECRET")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", raw):
+        raise ConfigError("AULE_DISPATCH_KEY must contain 32 bytes in hex")
+    return bytes.fromhex(raw)
 
 
 def dispatched(metadata: str) -> dict[str, Any]:
@@ -104,6 +128,7 @@ class Settings:
     # Why AI observability is off although a POSTHOG_ variable is set. It
     # names the variable and never shows its value.
     posthog_problem: str | None = None
+    krisp_noise_cancellation: bool = False
 
     @property
     def gates_complete(self) -> bool:
@@ -120,6 +145,10 @@ class Settings:
             return env.get(name, "").strip() or default
 
         problems: list[str] = []
+        try:
+            dispatch_key(env)
+        except ConfigError as error:
+            problems.append(str(error))
 
         stt = get("AULE_STT").lower()
         if stt not in STT_KEYS:
@@ -182,6 +211,8 @@ class Settings:
             language=language,
             session_max_minutes=minutes,
             push_to_talk=push_to_talk,
+            krisp_noise_cancellation=get("AULE_KRISP_NOISE_CANCELLATION").lower()
+            in ("1", "true", "yes", "on"),
             break_minutes=break_minutes,
             notes_after_history=notes_after_history,
             early_reply=early_reply,

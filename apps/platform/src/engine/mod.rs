@@ -81,6 +81,27 @@ const SAY_AGAIN: &str = "No te entendí, ¿me repites tu respuesta?";
 /// The report greets the guardian by name; a family always has one.
 const GUARDIAN_FALLBACK: &str = "familia";
 
+/// A school-specific spoken hint and its diagram must both reach the pupil.
+pub fn check_method_hints(bank: &Banco, methods: &crate::learning::methods::Methods) -> Result<(), String> {
+    let exercises = bank
+        .niveles
+        .iter()
+        .flat_map(|level| level.tamizaje.iter().chain(&level.ejercicios).chain(&level.simulacion))
+        .chain(bank.tareas.iter().flat_map(|task| &task.ejercicios))
+        .chain(bank.evaluaciones.iter().flat_map(|exam| exam.preguntas.iter().map(|p| &p.ejercicio)));
+    for exercise in exercises {
+        for (id, hints) in &exercise.pistas_por_metodo {
+            if methods.get(id).is_none() {
+                return Err(format!("{}: hints name an unknown method {id}", exercise.id));
+            }
+            if visuals::drawing(&hints.pista_grafica.grafico).is_none() {
+                return Err(format!("{}: the board cannot draw the hint for {id}", exercise.id));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What a photo of the homework is read against: the bank's topic and what
 /// each of its levels is about, in the bank's own words. The agent builds its
 /// question from this, so a bank for another topic, or with other levels,
@@ -268,6 +289,9 @@ pub struct Start {
     pub planned_minutes: Option<u32>,
     #[serde(default)]
     pub kept: Kept,
+    /// The chosen method and its bases at opening, also used when replaying stored turns.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hint_methods: Vec<String>,
     /// The minute of the day the session was opened where the family lives
     /// (0 to 1439), so the engine can tell night from day (PAU-07). None for a
     /// session opened before this was stored.
@@ -303,6 +327,7 @@ fn engine(setup: &Setup, bank: Arc<Banco>, clock: Clock) -> Motor {
     profile.ejercicios_usados = kept.used_exercises;
     profile.numero_sesion = kept.sessions + 1;
     profile.minuto_inicio = setup.start.minute;
+    profile.metodos_pistas = setup.start.hint_methods.clone();
     let objective = |kind: TipoObjetivo| Objetivo {
         id: 1,
         tipo: kind,
@@ -2023,13 +2048,7 @@ pub async fn queued(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
 
 /// What a child's next engine session starts from, as it is now, for a
 /// session being created. Read inside the transaction that creates it.
-pub async fn start_for(
-    db: &impl sea_orm::ConnectionTrait,
-    child_id: Uuid,
-    minutes: u32,
-    planned_minutes: Option<u32>,
-    minute: u16,
-) -> Result<Value, sea_orm::DbErr> {
+pub async fn kept_for(db: &impl sea_orm::ConnectionTrait, child_id: Uuid) -> Result<Kept, sea_orm::DbErr> {
     let kept: Option<Value> = child::Entity::find_by_id(child_id)
         .select_only()
         .column(child::Column::EngineProfile)
@@ -2037,8 +2056,7 @@ pub async fn start_for(
         .one(db)
         .await?
         .flatten();
-    let kept: Kept = kept.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default();
-    start_from(kept, minutes, planned_minutes, minute)
+    Ok(kept.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default())
 }
 
 /// What an engine session starts from, given what is kept about the child.
@@ -2047,8 +2065,9 @@ pub fn start_from(
     minutes: u32,
     planned_minutes: Option<u32>,
     minute: u16,
+    hint_methods: Vec<String>,
 ) -> Result<Value, sea_orm::DbErr> {
-    serde_json::to_value(Start { minutes, planned_minutes, kept, minute: Some(minute) })
+    serde_json::to_value(Start { minutes, planned_minutes, kept, minute: Some(minute), hint_methods })
         .map_err(|error| sea_orm::DbErr::Custom(error.to_string()))
 }
 

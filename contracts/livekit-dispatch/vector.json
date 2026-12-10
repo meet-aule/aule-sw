@@ -1,0 +1,6 @@
+{
+  "description": "Synthetic AES-256-GCM interoperability vector. Key bytes are 0 through 31, nonce bytes 0 through 11. Associated data is the UTF-8 room name.",
+  "room": "session-synthetic",
+  "metadata": {"audience":"child","platform_token":"synthetic-only"},
+  "envelope": "aule-v1.AAECAwQFBgcICQoLPCC3bqGMp3XuJLWxk4oQBO-ypRjSCzMdTAGK93A2dN1qdcDeleNh4RrQF4j87ksVgTcM9HirKKmasdEcxCF2Vd89wsVJyQ"
+}

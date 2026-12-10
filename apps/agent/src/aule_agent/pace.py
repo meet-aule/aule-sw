@@ -170,6 +170,12 @@ class Pace:
         self.closed_for_inactivity = False
         self.closed_after_goodbye = False
 
+        @session.on("user_state_changed")
+        def speech_ended(event) -> None:
+            # A short answer can start and end between two idle checks.
+            if event.old_state == "speaking":
+                self.student_is_there()
+
     def minutes(self) -> float:
         """How long the session has lasted."""
         return (self._clock() - self._started) / 60.0
@@ -270,6 +276,10 @@ class Pace:
         while True:
             await self._sleep(IDLE_POLL_SECONDS)
             now = self._clock()
+            if self._session.user_state == "speaking":
+                # The reply to the idle prompt can still be awaiting transcription.
+                self.student_is_there()
+                continue
             # The student is not expected to talk while the tutor does, or on a break.
             tutor_busy = self._session.agent_state in ("thinking", "speaking")
             if self._on_break or self._offering or tutor_busy:
@@ -288,7 +298,7 @@ class Pace:
                 return
 
     def student_is_there(self) -> None:
-        """The student finished a turn, whatever became of it: they are there.
+        """Speech in progress or a finished turn confirms the student is there.
 
         Not every turn joins the conversation, which is where ``student_spoke``
         is heard from: one the engine answers is kept another way, and one a

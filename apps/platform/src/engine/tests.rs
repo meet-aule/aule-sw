@@ -34,7 +34,13 @@ fn setup(goal: Goal) -> Setup {
         today: aule_core::fecha::ymd(2026, 11, 14).unwrap(),
         goal,
         due: aule_core::fecha::ymd(2026, 11, 19),
-        start: Start { minutes: 90, planned_minutes: None, kept: Kept::default(), minute: Some(16 * 60) },
+        start: Start {
+            minutes: 90,
+            planned_minutes: None,
+            kept: Kept::default(),
+            minute: Some(16 * 60),
+            hint_methods: vec![],
+        },
     }
 }
 
@@ -468,6 +474,81 @@ fn in_practice() -> Student {
     }
     student.until("etapa2:2");
     student
+}
+
+#[test]
+fn a_rebuilt_session_uses_the_chosen_methods_spoken_and_graphical_hints() {
+    use aule_core::banco::{Grafico, PistaGrafica, PistasMetodo};
+
+    let mut student = in_practice();
+    let exercise_id = student.engine.motor.ejercicio_actual().unwrap().id;
+    let mut bank = (*bank().unwrap()).clone();
+    let exercise =
+        bank.niveles.iter_mut().flat_map(|n| &mut n.ejercicios).find(|e| e.id == exercise_id).unwrap();
+    let original = exercise.pistas[0].clone();
+    let time_for_hint = u64::from(exercise.tiempo_s) * 1_000 + 1;
+    exercise.pistas_por_metodo.insert(
+        "fichas".into(),
+        PistasMetodo {
+            pistas: [
+                "¿Qué representa la marca del ejemplo?".into(),
+                "¿Dónde pondrías la segunda marca?".into(),
+            ],
+            pista_grafica: PistaGrafica {
+                texto: "Compara las marcas de prueba.".into(),
+                grafico: Grafico::Recta { desde: 0, hasta: 4, divisiones: 1, marca: None, pregunta: false },
+            },
+        },
+    );
+    let methods = crate::learning::methods::Methods::from_package(
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/content")),
+        Some("methods/metodos.json"),
+        Some("math"),
+    )
+    .unwrap();
+    assert!(check_method_hints(&bank, &Default::default()).unwrap_err().contains("unknown method"));
+    check_method_hints(&bank, &methods).unwrap();
+    let bank = Arc::new(bank);
+    for method in [vec![], vec!["otra-escuela".into()]] {
+        let mut setup = setup(Goal::Homework);
+        setup.start.hint_methods = method;
+        let mut engine = Engine::replay(setup, bank.clone(), &student.records);
+        let turn = engine.said(student.now + 1, "dame una pista", None, false);
+        assert!(said_by_tutor(&turn).contains(&original), "{turn:?}");
+    }
+
+    let choice = BTreeMap::from([("math".into(), "fichas".into())]);
+    let method_ids = methods.hint_method_ids(Some(&choice));
+    assert_eq!(method_ids, ["fichas", "minedu"]);
+    assert_eq!(methods.hint_method_ids(None), ["minedu"]);
+    let mut inherited = (*bank).clone();
+    let e =
+        inherited.niveles.iter_mut().flat_map(|n| &mut n.ejercicios).find(|e| e.id == exercise_id).unwrap();
+    let national = e.pistas_por_metodo.remove("fichas").unwrap();
+    e.pistas_por_metodo.insert("minedu".into(), national);
+    let mut inherited_setup = setup(Goal::Homework);
+    inherited_setup.start.hint_methods = method_ids.clone();
+    let mut engine = Engine::replay(inherited_setup, Arc::new(inherited), &student.records);
+    let hint = engine.said(student.now + 1, "dame una pista", None, false);
+    assert!(said_by_tutor(&hint).contains("¿Qué representa la marca del ejemplo?"));
+
+    let mut setup = setup(Goal::Homework);
+    setup.start =
+        serde_json::from_value(super::start_from(setup.start.kept, 90, None, 16 * 60, method_ids).unwrap())
+            .unwrap();
+    student.engine = Engine::replay(setup.clone(), bank.clone(), &student.records);
+    let hint = student.engine.said(student.now + 1, "dame una pista", None, false);
+    assert!(said_by_tutor(&hint).contains("¿Qué representa la marca del ejemplo?"));
+    student.keep(hint);
+    student.engine = Engine::replay(setup, bank, &student.records);
+    let hint = student.engine.said(student.now + 2, "dame una pista", None, false);
+    assert!(said_by_tutor(&hint).contains("¿Dónde pondrías la segunda marca?"));
+    let drawing = student.engine.pass(student.now + time_for_hint);
+    assert!(said_by_tutor(&drawing).contains("Compara las marcas de prueba."), "{drawing:?}");
+    assert!(
+        drawing.lines.iter().filter_map(|line| line.show.as_ref()).any(|v| v["kind"] == "number_line"),
+        "{drawing:?}"
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ export type Tone = (typeof TONES)[number];
  * The animals the tutor can look like in a session, the cuy first and by
  * default (web/src/mascots.ts draws them; the platform's TUTOR_MASCOTS).
  */
-export const MASCOTS = ["cuy", "rex", "miso", "hop", "bao"] as const;
+export const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"] as const;
 export type Mascot = (typeof MASCOTS)[number];
 export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"] as const;
 export type Subject = (typeof SUBJECTS)[number];
