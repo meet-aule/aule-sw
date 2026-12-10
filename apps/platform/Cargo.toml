@@ -27,6 +27,7 @@ axum = { version = "0.8", features = ["json", "macros"] }
 time = { version = "0.3.47", default-features = false, features = ["std", "macros", "formatting", "parsing"] }
 base64 = "0.23"
 hex = "0.4"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 hmac = "0.13"
 # What a family types is cleaned and checked with Unicode's own data (`typed`):
 # the normalizer and the character properties the URL parser already builds.

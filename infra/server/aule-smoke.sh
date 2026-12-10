@@ -115,7 +115,7 @@ check "worker on the platform's image" same_image
 check "session page" answers http://127.0.0.1:8090/session/healthz
 check "team console" answers http://127.0.0.1:8092/healthz
 check "tutor (voice agent)" answers http://127.0.0.1:8081/
-check "LiveKit" answers http://127.0.0.1:7880/
+check "LiveKit" answers "${AULE_LIVEKIT_PROBE_URL:-http://127.0.0.1:7880/}"
 check "device bridge" healthy aule-sw-device-bridge-1
 check "database" healthy aule-sw-postgres-1
 check "public session page" answers https://playground.meetaule.com/session/

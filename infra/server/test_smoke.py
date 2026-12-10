@@ -67,7 +67,7 @@ sys.exit(64)
 
 
 class SmokeTests(unittest.TestCase):
-    def smoke(self, settings: dict | None = None, *names: str, wait: int = 0):
+    def smoke(self, settings: dict | None = None, *names: str, wait: int = 0, livekit_url: str = ""):
         """The exit code, the lines printed and what the platform's container was asked."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -85,6 +85,7 @@ class SmokeTests(unittest.TestCase):
                     "PATH": f"{fakes}:{os.environ['PATH']}",
                     "SMOKE_TEST_ROOT": folder,
                     "AULE_SMOKE_WAIT": str(wait),
+                    "AULE_LIVEKIT_PROBE_URL": livekit_url,
                 },
                 capture_output=True,
                 text=True,
@@ -103,6 +104,12 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(lines[0], "ok    platform (API, its model, LiveKit, embeddings): commit d214578bfd4a")
         self.assertEqual(lines[-1], "ok    a child's name, read by the platform: " + "; ".join(FINE))
         self.assertEqual(asked, [["exec", "aule-sw-platform-1", "aule-platform", "check-names", "Mati", "Nombremalo"]])
+
+    def test_it_probes_the_selected_room_server(self) -> None:
+        cloud = "https://example.livekit.cloud/"
+        code, lines, _ = self.smoke({"status": {cloud: [503]}}, livekit_url=cloud)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(line.startswith("FAIL  LiveKit") for line in lines))
 
     def test_without_a_name_to_refuse_it_reads_one_and_says_so(self) -> None:
         code, lines, asked = self.smoke()

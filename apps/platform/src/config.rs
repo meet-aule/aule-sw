@@ -164,6 +164,7 @@ pub struct LiveKit {
     /// Where the platform calls LiveKit's server API to open a session's
     /// room: the agent's `LIVEKIT_URL`, as http:// or https://.
     pub service_url: String,
+    pub dispatch_key: Option<crate::livekit::DispatchKey>,
     pub api_key: String,
     pub api_secret: String,
 }
@@ -336,7 +337,28 @@ impl Config {
                             .into(),
                     );
                 }
+                let cloud =
+                    [public_url, &service_url].iter().filter_map(|url| Url::parse(url).ok()).any(|url| {
+                        url.host_str().is_some_and(|host| {
+                            let host = host.trim_end_matches('.');
+                            host == "livekit.cloud" || host.ends_with(".livekit.cloud")
+                        })
+                    });
+                if cloud && (!public_url.starts_with("wss://") || !service_url.starts_with("https://")) {
+                    problems.push("LiveKit Cloud requires secure LiveKit URLs".into());
+                }
+                let raw_key = get("AULE_DISPATCH_KEY");
+                let dispatch_key = raw_key.and_then(crate::livekit::DispatchKey::from_hex);
+                if raw_key.is_some_and(|key| key == api_secret) {
+                    problems.push("AULE_DISPATCH_KEY must be independent of LIVEKIT_API_SECRET".into());
+                }
+                if (cloud || raw_key.is_some()) && dispatch_key.is_none() {
+                    problems.push(
+                        "AULE_DISPATCH_KEY must contain 32 bytes in hex for private agent dispatch".into(),
+                    );
+                }
                 Some(LiveKit {
+                    dispatch_key,
                     public_url: public_url.to_string(),
                     service_url,
                     api_key: api_key.to_string(),
@@ -1013,6 +1035,24 @@ mod tests {
             (embeddings.url.as_str(), embeddings.model.as_str()),
             ("http://127.0.0.1:11434/v1", "bge-m3")
         );
+    }
+
+    #[test]
+    fn hosted_rooms_require_tls_and_an_independent_dispatch_key() {
+        let mut env = complete();
+        env.insert("LIVEKIT_API_KEY".into(), "example".into());
+        env.insert("LIVEKIT_API_SECRET".into(), "secret".into());
+        env.insert("LIVEKIT_URL".into(), "wss://voice.livekit.cloud:443/".into());
+        assert!(Config::from_map(&env).unwrap_err().0.contains("AULE_DISPATCH_KEY"));
+        env.insert("AULE_DISPATCH_KEY".into(), "invalid".into());
+        assert!(Config::from_map(&env).unwrap_err().0.contains("AULE_DISPATCH_KEY"));
+        env.insert("AULE_DISPATCH_KEY".into(), "ab".repeat(32));
+        env.insert("LIVEKIT_API_SECRET".into(), "ab".repeat(32));
+        assert!(Config::from_map(&env).unwrap_err().0.contains("independent"));
+        env.insert("LIVEKIT_API_SECRET".into(), "secret".into());
+        assert!(Config::from_map(&env).unwrap().livekit.unwrap().dispatch_key.is_some());
+        env.insert("LIVEKIT_URL".into(), "ws://VOICE.livekit.cloud/".into());
+        assert!(Config::from_map(&env).unwrap_err().0.contains("secure LiveKit URLs"));
     }
 
     #[test]

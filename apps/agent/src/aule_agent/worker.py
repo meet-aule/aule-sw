@@ -29,7 +29,8 @@ from livekit.plugins import silero
 from . import board, choices, faces, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
-from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatched
+from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatch_key, dispatched
+from .dispatch import open_dispatch
 from .events import contracts_dir
 from .homework import HomeworkReader
 from .link import ClientLink, Link
@@ -452,22 +453,31 @@ async def admit(
 async def entrypoint(ctx: JobContext) -> None:
     # Again for a handler added since the process started.
     keep_personal_fields_out()
-    linked = platform_session(ctx.job.metadata)
-    primary = PrimaryPace.from_dispatch(ctx.job.metadata) if linked else None
+    try:
+        key = dispatch_key(os.environ)
+        metadata = open_dispatch(ctx.job.metadata, ctx.job.room.name, key)
+        linked = platform_session(metadata)
+        if key is not None and ctx.job.metadata.startswith("aule-v1.") and linked is None:
+            raise ConfigError("an authenticated dispatch requires a platform session")
+    except ConfigError:
+        logger.warning("session refused: agent dispatch could not be authenticated")
+        ctx.shutdown(reason="invalid agent dispatch")
+        return
+    primary = PrimaryPace.from_dispatch(metadata) if linked else None
     settings = Settings.from_env(primary_limit_minutes=primary.limit_minutes if primary else None)
     # The family's hearing, when Aule's team chose one for it: for this
     # session, with all that follows from which provider hears (the language
     # it is given, how a released talk button waits for it, what its use is
     # counted as).
-    stt = session_hearing(ctx.job.metadata, settings)
+    stt = session_hearing(metadata, settings)
     if stt != settings.stt:
         settings = replace(settings, stt=stt)
     observer = Observability.configured(settings)
     if observer is not None:
         ctx.add_shutdown_callback(observer.close)
-    audience = audience_of(ctx.job.metadata)
-    progressive_board = board_enabled(ctx.job.metadata, settings.progressive_board)
-    language, stt_language = session_languages(ctx.job.metadata, settings)
+    audience = audience_of(metadata)
+    progressive_board = board_enabled(metadata, settings.progressive_board)
+    language, stt_language = session_languages(metadata, settings)
 
     # With a platform, the tutor starts from what is known about the student
     # and reports the conversation; without one it is a tutor with no memory.
@@ -513,7 +523,7 @@ async def entrypoint(ctx: JobContext) -> None:
     # body wins when it set one (it is read from the database). The family note
     # is moderated once here and dropped if it is unsafe or the gate is down, so
     # it never reaches the model unchecked.
-    persona = persona_of(ctx.job.metadata)
+    persona = persona_of(metadata)
     if platform and platform.persona is not None:
         persona = platform.persona
     if persona.note and not (gates.checks_spoken and (await gates.spoken(persona.note)).allowed):
@@ -629,7 +639,7 @@ async def entrypoint(ctx: JobContext) -> None:
         session,
         language,
         max_minutes=(
-            session_minutes(ctx.job.metadata, settings.session_max_minutes)
+            session_minutes(metadata, settings.session_max_minutes)
             if linked
             else settings.session_max_minutes
         ),
@@ -824,12 +834,20 @@ async def entrypoint(ctx: JobContext) -> None:
 
     ctx.add_shutdown_callback(cleanup_then_last_events)
 
+    audio_input = room_io.AudioInputOptions()
+    if settings.krisp_noise_cancellation:
+        # Importing the plugin loads its native library into this process.
+        from livekit.plugins import noise_cancellation
+
+        audio_input.noise_cancellation = noise_cancellation.NC()
+
     await session.start(
         agent=tutor,
         room=ctx.room,
         # The camera is read by ``Camera``; the session's own video input only
         # feeds realtime models. Audio is not recorded.
         room_options=room_io.RoomOptions(
+            audio_input=audio_input,
             video_input=False,
             delete_room_on_close=True,
             close_on_disconnect=audience != "child",

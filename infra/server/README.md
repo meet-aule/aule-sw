@@ -517,3 +517,11 @@ PATH=/usr/local/bin:/usr/bin:/bin
 */5 * * * * /usr/bin/flock -n /home/aule-admin/.local/state/aule/watch.lock /etc/aule/aule-watch.sh 2>&1 | /usr/bin/logger -t aule-watch
 17 * * * * /opt/aule/infra/scripts/prune-docker-cache.sh 2>&1 | /usr/bin/logger -t aule-docker-cache
 ```
+
+### Using LiveKit Cloud for rooms
+
+The tutor, its speech providers, and the platform can stay on the Aule server. Set `LIVEKIT_URL` and `AULE_LIVEKIT_PUBLIC_URL` to the selected project's secure WebSocket URL and use its matching API credentials. Give the device bridge the same `LIVEKIT_URL` in its own env file. The bridge joins with the device token. Its settings reject LiveKit API credentials.
+
+Put `AULE_DISPATCH_KEY` (32 random bytes encoded as 64 hex characters) in `/etc/aule/dispatch.env`, readable only by the deployment account. Compose passes this separate file to the platform, its worker and the tutor agent. Keep this key independent of the LiveKit credentials. Enable background noise suppression with `AULE_KRISP_NOISE_CANCELLATION=1` on the agent. Disable Agent observability in the Cloud project before creating rooms. Aule also passes `record=False` for each agent session.
+
+Set `AULE_LIVEKIT_PROBE_URL` in the smoke command and both monitoring jobs to the HTTPS origin of the selected project. A healthy probe confirms reachability. Verify room creation, the tutor joining, two-way audio, a device connection and room closure in a synthetic session. Check the project's session insights for the absence of recordings and transcripts. Switch production between sessions. Keep the previous image digests and endpoint/credential set together for rollback.
