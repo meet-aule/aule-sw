@@ -245,6 +245,7 @@ async def test_a_room_closed_before_anyone_came_ends_the_job_and_frees_the_famil
     ctx = Job(happened)
     metadata = json.loads(ctx.job.metadata)
     metadata["primary_pace"] = {"planned_minutes": 25, "limit_minutes": 42}
+    metadata["spanish_tutor_voice"] = "aai-ainhoa"
     ctx.job.metadata = json.dumps(metadata)
     read_settings = Mock(wraps=worker.Settings.from_env)
     monkeypatch.setattr(worker.Settings, "from_env", read_settings)
@@ -254,7 +255,10 @@ async def test_a_room_closed_before_anyone_came_ends_the_job_and_frees_the_famil
     happened.append("the room closed")
     ctx.room.emit("connection_state_changed", rtc.ConnectionState.CONN_DISCONNECTED)
     await asyncio.wait_for(entrypoint, timeout=5)
-    read_settings.assert_called_once_with(primary_limit_minutes=42 if linked else None)
+    read_settings.assert_called_once_with(
+        primary_limit_minutes=42 if linked else None,
+        spanish_tutor_voice="aai-ainhoa" if linked else None,
+    )
 
     # No start, no session, no greeting. The platform is only told the session
     # is over, so the family is not kept waiting for it to time out.

@@ -35,6 +35,8 @@ PHYSICAL_SAFETY_KEY = "TYPESAFE_API_KEY"
 LIVEKIT_KEYS = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
 
 LANGUAGES = ("es", "en")
+DEFAULT_SPANISH_TUTOR_VOICE = "aai-dalma"
+SPANISH_TUTOR_VOICES = (DEFAULT_SPANISH_TUTOR_VOICE, "aai-ainhoa")
 MAX_SESSION_MINUTES = 120
 
 # AI observability (``observability``) sends to PostHog's EU ingestion, where
@@ -129,6 +131,7 @@ class Settings:
     # names the variable and never shows its value.
     posthog_problem: str | None = None
     krisp_noise_cancellation: bool = False
+    assemblyai_voice_es: str | None = None
 
     @property
     def gates_complete(self) -> bool:
@@ -137,7 +140,11 @@ class Settings:
 
     @classmethod
     def from_env(
-        cls, env: Mapping[str, str] | None = None, *, primary_limit_minutes: int | None = None
+        cls,
+        env: Mapping[str, str] | None = None,
+        *,
+        primary_limit_minutes: int | None = None,
+        spanish_tutor_voice: object = None,
     ) -> "Settings":
         env = os.environ if env is None else env
 
@@ -156,6 +163,14 @@ class Settings:
         tts = get("AULE_TTS").lower()
         if tts not in TTS_KEYS:
             problems.append(f"AULE_TTS must be one of: {', '.join(TTS_KEYS)}")
+
+        voice_es = get("AULE_ASSEMBLYAI_VOICE_ES")
+        if tts == "assemblyai" and voice_es and voice_es not in SPANISH_TUTOR_VOICES:
+            problems.append(
+                f"AULE_ASSEMBLYAI_VOICE_ES must be one of: {', '.join(SPANISH_TUTOR_VOICES)}"
+            )
+        if isinstance(spanish_tutor_voice, str) and spanish_tutor_voice in SPANISH_TUTOR_VOICES:
+            voice_es = spanish_tutor_voice
 
         required = [*LIVEKIT_KEYS, LLM_KEY]
         if stt in STT_KEYS:
@@ -207,6 +222,7 @@ class Settings:
             stt=stt,
             tts=tts,
             tts_voice=get("AULE_TTS_VOICE") or None,
+            assemblyai_voice_es=voice_es or None,
             llm_model=get("AULE_LLM_MODEL", "claude-haiku-5-5"),
             language=language,
             session_max_minutes=minutes,

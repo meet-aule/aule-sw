@@ -1,6 +1,15 @@
+import json
+
 import pytest
 
-from aule_agent.config import ConfigError, Settings, build_commit
+from aule_agent.config import (
+    DEFAULT_SPANISH_TUTOR_VOICE,
+    SPANISH_TUTOR_VOICES,
+    ConfigError,
+    Settings,
+    build_commit,
+)
+from aule_agent.events import contracts_dir
 
 COMPLETE = {
     "LIVEKIT_URL": "ws://127.0.0.1:7880",
@@ -96,6 +105,19 @@ def test_assemblyai_speaks_with_the_key_it_also_hears_with():
     settings = Settings.from_env({**COMPLETE, "AULE_TTS": "assemblyai"})
 
     assert settings.tts == "assemblyai"
+
+
+def test_the_worker_accepts_the_team_console_voices_and_uses_its_default():
+    catalog = json.loads((contracts_dir() / "speech/spanish-tutor-voices.json").read_text())
+    assert set(SPANISH_TUTOR_VOICES) == {voice["id"] for voice in catalog["voices"]}
+    assert DEFAULT_SPANISH_TUTOR_VOICE == catalog["default"]
+
+
+def test_invalid_spanish_voice_is_reported_when_assemblyai_is_the_voice_provider():
+    env = {**COMPLETE, "AULE_ASSEMBLYAI_VOICE_ES": "unknown"}
+    with pytest.raises(ConfigError, match="AULE_ASSEMBLYAI_VOICE_ES"):
+        Settings.from_env({**env, "AULE_TTS": "assemblyai"})
+    assert Settings.from_env(env).tts == "cartesia"
 
 
 def test_push_to_talk_is_off_unless_turned_on():

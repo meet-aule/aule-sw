@@ -464,7 +464,10 @@ async def entrypoint(ctx: JobContext) -> None:
         ctx.shutdown(reason="invalid agent dispatch")
         return
     primary = PrimaryPace.from_dispatch(metadata) if linked else None
-    settings = Settings.from_env(primary_limit_minutes=primary.limit_minutes if primary else None)
+    settings = Settings.from_env(
+        primary_limit_minutes=primary.limit_minutes if primary else None,
+        spanish_tutor_voice=dispatched(metadata).get("spanish_tutor_voice") if linked else None,
+    )
     # The family's hearing, when Aule's team chose one for it: for this
     # session, with all that follows from which provider hears (the language
     # it is given, how a released talk button waits for it, what its use is

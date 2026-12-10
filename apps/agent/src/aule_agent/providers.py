@@ -16,7 +16,7 @@ from typing import Any
 from livekit.agents import llm, stt, tts
 
 from . import answers
-from .config import STT_KEYS, Settings, dispatched
+from .config import DEFAULT_SPANISH_TUTOR_VOICE, STT_KEYS, Settings, dispatched
 from .events import contracts_dir
 
 logger = logging.getLogger("aule.agent.providers")
@@ -444,8 +444,8 @@ def build_tts(settings: Settings, language: str) -> tts.TTS:
     if settings.tts == "assemblyai":
         from livekit.plugins import assemblyai
 
-        if language == "es" and not voice:
-            voice = "aai-dalma"
+        if language == "es":
+            voice = settings.assemblyai_voice_es or voice or DEFAULT_SPANISH_TUTOR_VOICE
         return assemblyai.TTS(
             model="assemblyai-tts-1-1", language=language, **({"voice": voice} if voice else {})
         )

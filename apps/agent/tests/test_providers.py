@@ -637,16 +637,21 @@ async def test_the_client_tells_a_decline_with_its_category_and_the_text_still_r
 
 
 @pytest.mark.parametrize(
-    "language,spoken,configured,expected",
+    "language,spoken,global_voice,spanish_voice,team_choice,expected",
     [
-        ("es", "spanish", "", "aai-dalma"),
-        ("es", "spanish", "aai-ainhoa", "aai-ainhoa"),
-        ("es", "spanish", "aai-constanza", "aai-constanza"),
-        ("en", "english", "", None),
+        ("es", "spanish", "", "", None, "aai-dalma"),
+        ("es", "spanish", "aai-constanza", "", None, "aai-constanza"),
+        ("es", "spanish", "aai-constanza", "aai-ainhoa", None, "aai-ainhoa"),
+        ("es", "spanish", "aai-constanza", "aai-ainhoa", "aai-dalma", "aai-dalma"),
+        ("es", "spanish", "", "", "aai-ainhoa", "aai-ainhoa"),
+        ("es", "spanish", "", "aai-dalma", {"unknown": True}, "aai-dalma"),
+        ("es", "spanish", "", "aai-ainhoa", "unknown", "aai-ainhoa"),
+        ("en", "english", "", "aai-ainhoa", "aai-dalma", None),
+        ("en", "english", "aai-constanza", "aai-ainhoa", "aai-dalma", "aai-constanza"),
     ],
 )
 async def test_assemblyai_voice_uses_tts_1_1_in_the_session_language(
-    monkeypatch, language, spoken, configured, expected
+    monkeypatch, language, spoken, global_voice, spanish_voice, team_choice, expected
 ):
     from livekit.plugins.assemblyai.tts import DEFAULT_VOICE
 
@@ -655,15 +660,30 @@ async def test_assemblyai_voice_uses_tts_1_1_in_the_session_language(
         {
             **ENV,
             "AULE_TTS": "assemblyai",
-            "AULE_TTS_VOICE": configured,
+            "AULE_TTS_VOICE": global_voice,
+            "AULE_ASSEMBLYAI_VOICE_ES": spanish_voice,
             "ASSEMBLYAI_API_KEY": "synthetic",
-        }
+        },
+        spanish_tutor_voice=team_choice,
     )
     built = build_tts(settings, language)
     try:
         assert built.model == "assemblyai-tts-1-1"
         assert built._opts.language == spoken
         assert built._opts.voice == (expected or DEFAULT_VOICE)
+    finally:
+        await built.aclose()
+
+
+async def test_the_spanish_assemblyai_choice_leaves_other_providers_alone(monkeypatch):
+    monkeypatch.setenv("CARTESIA_API_KEY", "synthetic")
+    settings = Settings.from_env(
+        {**ENV, "AULE_TTS_VOICE": "synthetic-global", "AULE_ASSEMBLYAI_VOICE_ES": "aai-ainhoa"},
+        spanish_tutor_voice="aai-dalma",
+    )
+    built = build_tts(settings, "es")
+    try:
+        assert built._opts.voice == "synthetic-global"
     finally:
         await built.aclose()
 
