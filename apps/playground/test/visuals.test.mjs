@@ -236,6 +236,8 @@ test("long text is made smaller until it fits, never cut", () => {
 test("a clock shows its twelve numbers and moves the short hand with the minutes", () => {
   const hands = (svg) => [...svg.matchAll(/<line x1="400" y1="[\d.]+" x2="([\d.]+)" y2="([\d.]+)"[^>]*stroke-linecap="round"/g)].map((m) => [Number(m[1]), Number(m[2])]);
   const three = renderVisual({ kind: "clock", hour: 3 });
+  assert.equal(count(three, "text"), 12, "the independent-reading clock only labels its hours");
+  assert.doesNotMatch(three, /stroke-dasharray/);
   for (let n = 1; n <= 12; n += 1) assert.match(three, new RegExp(`>${n}</text>`));
   const [[hourX, hourY], [minuteX, minuteY]] = hands(three);
   // At three o'clock the short hand points right and the long one straight up.
@@ -243,6 +245,26 @@ test("a clock shows its twelve numbers and moves the short hand with the minutes
   // At half past three the long hand points down and the short one has moved below the 3.
   const [[, halfHourY], [, halfMinuteY]] = hands(renderVisual({ kind: "clock", hour: 3, minute: 30 }));
   assert.ok(halfHourY > hourY && halfMinuteY > halfHourY);
+});
+
+test("a clock highlights either hand even when they overlap at twelve", () => {
+  for (const [focusHand, width, es, en] of [
+    ["hour", 12, "Manecilla corta de las horas", "Short hour hand"],
+    ["minute", 8, "Manecilla larga de los minutos", "Long minute hand"],
+  ]) {
+    const visual = { kind: "clock", hour: 12, focusHand };
+    const svg = renderVisual(visual);
+    const hands = svg.match(/<line [^>]*stroke-linecap="round"[^>]*>/g);
+    assert.equal(hands.length, 2);
+    assert.match(hands[0], /stroke-dasharray=/);
+    assert.doesNotMatch(hands[1], /stroke-dasharray=/);
+    assert.match(hands[1], new RegExp(`stroke-width="${width}"`));
+    for (const [language, label] of [["es", es], ["en", en]]) {
+      const drawing = renderVisual(visual, undefined, language);
+      assert.match(drawing, new RegExp(`aria-label="[^"]*${label}`));
+      assert.match(drawing, new RegExp(`<text [^>]*>${label}</text>`));
+    }
+  }
 });
 
 test("a polygon is built from equal sides, three lengths or corners, and drawn the same way", () => {

@@ -568,10 +568,11 @@ function polygon(v: Visual<"polygon">, top: number, language?: string) {
 
 // A clock face with its two hands. The short hand moves with the minutes, as
 // on a real clock: at 3:30 it is halfway between the 3 and the 4.
-function clock(v: Visual<"clock">, top: number) {
+function clock(v: Visual<"clock">, top: number, language?: string) {
   const cx = W / 2;
-  const cy = top + (H - top) / 2;
-  const r = Math.min((H - top) / 2 - 14, 190);
+  const faceHeight = H - top - (v.focusHand ? 50 : 0);
+  const cy = top + faceHeight / 2;
+  const r = Math.min(faceHeight / 2 - 14, 190);
   const at = (turn: number, length: number) => [cx + Math.sin(turn * 2 * Math.PI) * length, cy - Math.cos(turn * 2 * Math.PI) * length];
   const minute = v.minute ?? 0;
   let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="${INK}" stroke-width="4"/>`;
@@ -584,14 +585,22 @@ function clock(v: Visual<"clock">, top: number) {
     const [x, y] = at(n / 12, r - 36);
     out += text(x, y + 9, n, { size: 26, weight: 600, room: 60 });
   }
-  const hand = (turn: number, length: number, width: number) => {
+  const hand = (name: "hour" | "minute", turn: number, length: number, width: number) => {
     const [x, y] = at(turn, length);
-    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${INK}" stroke-width="${width}" stroke-linecap="round"/>`;
+    const secondary = v.focusHand && v.focusHand !== name;
+    const stroke = secondary ? `stroke="${GREY}" stroke-dasharray="6 7"` : `stroke="${INK}"`;
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" ${stroke} stroke-width="${width}" stroke-linecap="round"/>`;
   };
-  // Both hands stop short of the numbers, so none is covered.
-  out += hand(((v.hour % 12) + minute / 60) / 12, r * 0.45, 9);
-  out += hand(minute / 60, r - 62, 5);
-  return out + `<circle cx="${cx}" cy="${cy}" r="8" fill="${INK}"/>`;
+  const hourHand = hand("hour", ((v.hour % 12) + minute / 60) / 12, r * 0.45, v.focusHand === "hour" ? 12 : 9);
+  const minuteHand = hand("minute", minute / 60, r - 62, v.focusHand === "minute" ? 8 : 5);
+  // Keep the emphasized hand in front where the hands overlap.
+  out += v.focusHand === "hour" ? minuteHand + hourHand : hourHand + minuteHand;
+  out += `<circle cx="${cx}" cy="${cy}" r="8" fill="${INK}"/>`;
+  if (!v.focusHand) return out;
+  const key = v.focusHand === "hour" ? "session.board_clock_hour" : "session.board_clock_minute";
+  const handLabel = wordsIn(language, key);
+  out += text(cx, H - 14, handLabel, { size: 36, weight: 600 });
+  return { body: out, description: wordsIn(language, "session.board_clock_focus", { hand: handLabel }) };
 }
 
 // The tune of the student's voice in a pronunciation drill, drawn by the
@@ -676,7 +685,7 @@ function draw(visual: Visual, top: number, board?: RenderOptions, language?: str
     case "rectangle": return rectangle(visual, top, board, language);
     case "garden": return rectangle({ kind: "rectangle", width: 8, height: 2, unit: "m" }, top);
     case "polygon": return polygon(visual, top, language);
-    case "clock": return clock(visual, top);
+    case "clock": return clock(visual, top, language);
     case "contour": return contour(visual, top);
   }
   throw new Error(`unknown kind of visual: ${kind}`);

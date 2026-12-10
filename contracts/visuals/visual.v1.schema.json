@@ -328,6 +328,11 @@
       "maximum": 59,
       "description": "clock: the minutes the long hand shows; 0 when left out."
     },
+    "focusHand": {
+      "enum": ["hour", "minute"],
+      "type": "string",
+      "description": "clock: emphasize the short hour hand or the long minute hand. Both hands still show the same time."
+    },
     "count": {
       "type": "integer",
       "minimum": 2,
@@ -374,6 +379,10 @@
     }
   },
   "allOf": [
+    {
+      "if": { "required": ["focusHand"] },
+      "then": { "properties": { "kind": { "const": "clock" } } }
+    },
     {
       "if": { "properties": { "kind": { "const": "bar_model" } } },
       "then": {

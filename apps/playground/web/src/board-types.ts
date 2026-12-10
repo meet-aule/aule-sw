@@ -34,7 +34,7 @@ type VisualData = {
   rectangle: Dimensions & { unit?: string };
   garden: object;
   polygon: Polygon;
-  clock: { hour: number; minute?: number };
+  clock: { hour: number; minute?: number; focusHand?: "hour" | "minute" };
   contour: { count: number; segments: { from: number; values: number[] }[]; expected: "rising" | "falling" };
 };
 
