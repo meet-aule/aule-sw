@@ -1,7 +1,6 @@
 // The tutor's mascots (AUL-11, FIGMA.md D53): the animals a student can have
 // Aule look like in a session, chosen on A05. The cuy is Aule's own character
-// and comes first by default. The axolotl is another custom character, and
-// the other animals come from wobnimo's cast. All are drawn in pixels and
+// and comes first by default. The characters are drawn in pixels and
 // hop when tapped.
 
 import { MASCOTS as studentMascots, type Mascot } from "./contracts/student.ts";
@@ -9,6 +8,11 @@ import { MASCOTS as studentMascots, type Mascot } from "./contracts/student.ts";
 /** The mascots in A05's order: the platform's TUTOR_MASCOTS and src/students.ts MASCOTS. */
 export const MASCOTS = Object.freeze(studentMascots);
 export type MascotId = Mascot;
+
+/** The engine starts a custom character on a stock element until its model is installed. */
+export function tileCharacter(id: Mascot): string {
+  return id === "miso" || id === "hop" || id === "bao" ? id : "mochi";
+}
 
 /** The mascot a student has before choosing one. */
 export const DEFAULT_MASCOT = MASCOTS[0];

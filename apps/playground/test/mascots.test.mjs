@@ -19,14 +19,13 @@ const [html, app, css, own] = await Promise.all(["index.html", "app.ts", "style.
 const engine = await readFile(join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "wobnimo.js"), "utf8");
 
 test("the mascot catalogue is the same for the page, its server and the platform, with the cuy first", async () => {
-  assert.deepEqual(MASCOTS, ["cuy", "rex", "miso", "hop", "bao", "axolotl"]);
+  assert.deepEqual(MASCOTS, ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"]);
   assert.equal(DEFAULT_MASCOT, "cuy");
   assert.deepEqual(MASCOTS, serverMascots);
   const families = await readFile(new URL("../../platform/src/families.rs", import.meta.url), "utf8");
-  assert.match(families, /pub const TUTOR_MASCOTS: \[&str; 6\] = \["cuy", "rex", "miso", "hop", "bao", "axolotl"\];/);
-  // Each of these four is a character of the engine's own cast, which its bundle knows by that name:
-  // a dinosaur, a cat, a bunny and a panda, as the engine describes them. Nothing was drawn for them.
-  for (const [id, animal] of [["rex", /T\. rex/], ["miso", /tabby/], ["hop", /bunny/], ["bao", /panda/]]) {
+  const declaration = families.match(/pub const TUTOR_MASCOTS: \[&str; \d+\]\s*=\s*\[([^\]]+)\];/s);
+  assert.deepEqual([...declaration[1].matchAll(/"([^"]+)"/g)].map(match => match[1]), MASCOTS);
+  for (const [id, animal] of [["miso", /tabby/], ["hop", /bunny/], ["bao", /panda/]]) {
     const tagline = engine.match(new RegExp(`\\{id:"${id}",name:"\\w+",tagline:"([^"]+)"`))?.[1];
     assert.ok(tagline, id);
     assert.match(tagline, animal, id);
@@ -54,7 +53,7 @@ test("A05 asks who keeps the student company: a radio button for each mascot, wi
   assert.deepEqual(radios.filter(([, , checked]) => checked).map(([, id]) => id), ["cuy"], "one is always chosen");
   for (const id of MASCOTS) {
     // The page installs each custom model on an engine-supported placeholder.
-    const character = id === "cuy" || id === "axolotl" ? "mochi" : id;
+    const character = ["miso", "hop", "bao"].includes(id) ? id : "mochi";
     const tile = new RegExp(
       `<label class="pet"><input type="radio" name="pet" value="${id}"[^>]*/><span class="pet-tile"><span class="pet-face face-box">` +
         `<wobnimo-mascot id="pet-${id}" character="${character}" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span>` +
@@ -67,8 +66,8 @@ test("A05 asks who keeps the student company: a radio button for each mascot, wi
     assert.equal(new Set(names).size, MASCOTS.length, `each animal has a name of its own in ${language}`);
     assert.match(words("pets_title", language), /^[^.!¡]+\?$/, `one question, calm, in ${language}`);
   }
-  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "es")), ["Cuy", "Dinosaurio", "Gato", "Conejo", "Oso panda", "Ajolote"]);
-  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "en")), ["Guinea pig", "Dinosaur", "Cat", "Bunny", "Panda", "Axolotl"]);
+  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "es")), ["Cuy", "T. rex", "Gato", "Conejo", "Oso panda", "Ajolote", "Espinosaurio", "Velociraptor", "Colibrí", "Ornitorrinco"]);
+  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "en")), ["Guinea pig", "T. rex", "Cat", "Bunny", "Panda", "Axolotl", "Spinosaurus", "Velociraptor", "Hummingbird", "Platypus"]);
   assert.equal(words("pets_title", "en"), "Who keeps you company today?");
 });
 

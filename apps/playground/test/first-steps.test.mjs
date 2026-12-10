@@ -60,7 +60,7 @@ const SPEC_KEYS = [
   // And A05's title, its one line and its round buttons, which say what each is.
   "a05_title",
   "a05_line",
-  "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao", "pet_axolotl",
+  "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao", "pet_axolotl", "pet_spinosaurus", "pet_velociraptor", "pet_hummingbird", "pet_platypus",
   "mic_permission",
   "joining",
   "mic_label",
@@ -180,7 +180,11 @@ test("every word is there in Spanish and in English, calm, with the name in the 
       assert.doesNotMatch(text, /[!¡]/, `${key} in ${language} has no exclamation mark`);
       assert.doesNotMatch(words(key, language, { name: NAME }), /[{}]/, `${key} in ${language} leaves no place unfilled`);
     }
-    assert.notEqual(es, en, `${key} is written in each language`);
+    if (key === "pet_rex" || key === "pet_velociraptor") {
+      assert.equal(es, en, "both languages use the same dinosaur name");
+    } else {
+      assert.notEqual(es, en, `${key} is written in each language`);
+    }
     assert.equal(namings(key, "es"), namings(key, "en"), `${key} says the name as often in both`);
   }
   assert.equal(namings("handoff_title", "es"), 1);

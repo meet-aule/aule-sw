@@ -7224,6 +7224,12 @@ async fn the_child_chooses_the_tutors_mascot_and_the_next_session_offers_it_firs
 
     // The child's own guardian keeps the choice; it changes nothing else of the child.
     let ana = app.sign_in("ana@example.org", "Ana").await;
+    for species in ["rex", "spinosaurus", "velociraptor", "hummingbird", "platypus"] {
+        let (status, saved) =
+            app.call(Method::PUT, &mascot, Some(&ana), Some(json!({ "mascot": species }))).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["tutor_mascot"], species);
+    }
     let (status, saved) =
         app.call(Method::PUT, &mascot, Some(&ana), Some(json!({ "mascot": "axolotl" }))).await;
     assert_eq!(status, StatusCode::OK, "{saved}");

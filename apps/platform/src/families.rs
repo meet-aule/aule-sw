@@ -161,7 +161,8 @@ pub const TUTOR_PERSONAS: [&str; 4] = ["calido", "jugueton", "aventurero", "tran
 /// The animals the tutor can look like on the family's screen, the cuy first
 /// and by default. Only the picture changes: the tutor is still called and
 /// still talks as the family set it.
-pub const TUTOR_MASCOTS: [&str; 6] = ["cuy", "rex", "miso", "hop", "bao", "axolotl"];
+pub const TUTOR_MASCOTS: [&str; 10] =
+    ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"];
 /// What a guardian can be to a child: FHIR R4's `RelatedPerson.relationship`,
 /// codes of HL7 v3 RoleCode (mother, father, stepmother, stepfather,
 /// grandmother, grandfather, aunt, uncle, sibling, legal guardian, other family

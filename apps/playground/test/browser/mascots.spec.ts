@@ -7,10 +7,10 @@
 // in English, as the student reads them. The platform is stood in for by routes, as a signed-in family sees it.
 import { expect, test, type Page } from "@playwright/test";
 
-const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl"];
+const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"];
 const NAMES = {
-  es: ["Cuy", "Dinosaurio", "Gato", "Conejo", "Oso panda", "Ajolote"],
-  en: ["Guinea pig", "Dinosaur", "Cat", "Bunny", "Panda", "Axolotl"],
+  es: ["Cuy", "T. rex", "Gato", "Conejo", "Oso panda", "Ajolote", "Espinosaurio", "Velociraptor", "Colibrí", "Ornitorrinco"],
+  en: ["Guinea pig", "T. rex", "Cat", "Bunny", "Panda", "Axolotl", "Spinosaurus", "Velociraptor", "Hummingbird", "Platypus"],
 };
 
 type Kept = { student_id: string; mascot: string };

@@ -1,6 +1,6 @@
 import styles from "../../Playground.module.css";
 import { words } from "../../first-steps.ts";
-import { DEFAULT_MASCOT, MASCOTS } from "../../mascots.ts";
+import { DEFAULT_MASCOT, MASCOTS, tileCharacter } from "../../mascots.ts";
 
 type Props = { language?: string; selected?: string; choose?(id: string): void };
 
@@ -14,7 +14,7 @@ export function MascotChoices({ language, selected = DEFAULT_MASCOT, choose }: P
             <input type="radio" name="pet" value={id} checked={id === selected} onChange={() => choose?.(id)} />
             <span className="pet-tile">
               <span className="pet-face face-box">
-                <wobnimo-mascot id={`pet-${id}`} character={id === DEFAULT_MASCOT || id === "axolotl" ? "mochi" : id} state="idle" floor="0" aria-hidden="true" />
+                <wobnimo-mascot id={`pet-${id}`} character={tileCharacter(id)} state="idle" floor="0" aria-hidden="true" />
               </span>
               <span className="pet-name" id={`pet-name-${id}`} lang={language}>{words(`pet_${id}`, language)}</span>
             </span>

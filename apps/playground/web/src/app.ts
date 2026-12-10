@@ -23,7 +23,7 @@ import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
-import { axolotl } from "./axolotl.ts";
+import { customCharacters } from "./characters/index.ts";
 import { cuy } from "./cuy.ts";
 import { Faces } from "./faces.ts";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.ts";
@@ -744,8 +744,8 @@ if (canDrawFaces()) {
     // Give Aule's own characters their models before any tile gets its first frame.
     for (const id of MASCOTS) {
       const face = $(`pet-${id}`);
-      if (id === DEFAULT_MASCOT) face.spec = cuy;
-      if (id === "axolotl") face.spec = axolotl;
+      const custom = customCharacters[id];
+      if (custom) face.spec = custom;
       // A tile's face is drawn once for each size its box has, as a still, unless it is the one that moves.
       pixelate(face, () => faces.still(face.id));
     }
