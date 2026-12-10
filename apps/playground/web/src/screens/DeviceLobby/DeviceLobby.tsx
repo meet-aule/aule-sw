@@ -15,9 +15,8 @@ export function DeviceLobby() {
              never hidden, only empty, so a screen reader reads its words as they arrive. */}
         <p className="ink-text" id="recovery-note" role="status"></p>
         {/* Figma: web-only state of A05 (AUL-11): who keeps the student company in this session. Aule's face
-             can be one of five animals (mascots.js): the cuy, as it always was, and four of the mascot engine's
-             own. The one the student's latest session had is chosen already, so «Empezar la sesión» alone keeps
-             it; a tap on another changes the session's faces at once, and its face hops, as every face does when
+             takes the shape chosen here from the mascot catalogue. The student's last choice is already selected,
+             so «Empezar la sesión» keeps it; a tap on another changes the session's faces at once, and its face hops, as every face does when
              it is tapped. Each face is drawn in pixels like the cuy; only the chosen one moves, the others
              being stills (faces.js); where faces cannot be drawn, the names alone. The radio buttons are the
              browser's, so arrows move between them. The words are first-steps.js's, in the student's language. */}

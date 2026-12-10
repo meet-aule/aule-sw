@@ -23,6 +23,7 @@ import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
+import { customCharacters } from "./characters/index.ts";
 import { cuy } from "./cuy.ts";
 import { Faces } from "./faces.ts";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.ts";
@@ -740,10 +741,11 @@ if (canDrawFaces()) {
       face.spec = cuy;
       pixelate(face);
     }
-    // A05's mascots: the cuy is Aule's own character, the others the engine's, by name (index.html).
+    // Give Aule's own characters their models before any tile gets its first frame.
     for (const id of MASCOTS) {
       const face = $(`pet-${id}`);
-      if (id === DEFAULT_MASCOT) face.spec = cuy;
+      const custom = customCharacters[id];
+      if (custom) face.spec = custom;
       // A tile's face is drawn once for each size its box has, as a still, unless it is the one that moves.
       pixelate(face, () => faces.still(face.id));
     }

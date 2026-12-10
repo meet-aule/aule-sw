@@ -1,4 +1,4 @@
-// A05's mascots (AUL-11, FIGMA.md D53): the five animals Aule's face can be, the
+// A05's mascots (AUL-11, FIGMA.md D53): the animals Aule's face can be, the
 // one A05 offers first, the picker's markup and words in both languages, and the
 // page's wiring: a choice dresses the session's faces at once and is kept by the
 // platform, never in the browser. test/browser/mascots.spec.ts runs it in browsers.
@@ -18,15 +18,14 @@ import { dress } from "../web/src/pixels.ts";
 const [html, app, css, own] = await Promise.all(["index.html", "app.ts", "style.css", "mascots.ts"].map(pageScript));
 const engine = await readFile(join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "wobnimo.js"), "utf8");
 
-test("five mascots, the cuy first, the same five for the page, its server and the platform", async () => {
-  assert.deepEqual(MASCOTS, ["cuy", "rex", "miso", "hop", "bao"]);
+test("the mascot catalogue is the same for the page, its server and the platform, with the cuy first", async () => {
+  assert.deepEqual(MASCOTS, ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"]);
   assert.equal(DEFAULT_MASCOT, "cuy");
   assert.deepEqual(MASCOTS, serverMascots);
   const families = await readFile(new URL("../../platform/src/families.rs", import.meta.url), "utf8");
-  assert.match(families, /pub const TUTOR_MASCOTS: \[&str; 5\] = \["cuy", "rex", "miso", "hop", "bao"\];/);
-  // Every one but the cuy is a character of the engine's own cast, which its bundle knows by that name:
-  // a dinosaur, a cat, a bunny and a panda, as the engine describes them. Nothing was drawn for them.
-  for (const [id, animal] of [["rex", /T\. rex/], ["miso", /tabby/], ["hop", /bunny/], ["bao", /panda/]]) {
+  const declaration = families.match(/pub const TUTOR_MASCOTS: \[&str; \d+\]\s*=\s*\[([^\]]+)\];/s);
+  assert.deepEqual([...declaration[1].matchAll(/"([^"]+)"/g)].map(match => match[1]), MASCOTS);
+  for (const [id, animal] of [["miso", /tabby/], ["hop", /bunny/], ["bao", /panda/]]) {
     const tagline = engine.match(new RegExp(`\\{id:"${id}",name:"\\w+",tagline:"([^"]+)"`))?.[1];
     assert.ok(tagline, id);
     assert.match(tagline, animal, id);
@@ -53,8 +52,8 @@ test("A05 asks who keeps the student company: a radio button for each mascot, wi
   assert.deepEqual(radios.map(([, id]) => id), MASCOTS);
   assert.deepEqual(radios.filter(([, , checked]) => checked).map(([, id]) => id), ["cuy"], "one is always chosen");
   for (const id of MASCOTS) {
-    // The cuy is given its character by the page, as the other faces are; the others are the engine's by name.
-    const character = id === "cuy" ? "mochi" : id;
+    // The page installs each custom model on an engine-supported placeholder.
+    const character = ["miso", "hop", "bao"].includes(id) ? id : "mochi";
     const tile = new RegExp(
       `<label class="pet"><input type="radio" name="pet" value="${id}"[^>]*/><span class="pet-tile"><span class="pet-face face-box">` +
         `<wobnimo-mascot id="pet-${id}" character="${character}" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot></span>` +
@@ -67,13 +66,13 @@ test("A05 asks who keeps the student company: a radio button for each mascot, wi
     assert.equal(new Set(names).size, MASCOTS.length, `each animal has a name of its own in ${language}`);
     assert.match(words("pets_title", language), /^[^.!¡]+\?$/, `one question, calm, in ${language}`);
   }
-  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "es")), ["Cuy", "Dinosaurio", "Gato", "Conejo", "Oso panda"]);
-  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "en")), ["Guinea pig", "Dinosaur", "Cat", "Bunny", "Panda"]);
+  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "es")), ["Cuy", "T. rex", "Gato", "Conejo", "Oso panda", "Ajolote", "Espinosaurio", "Velociraptor", "Colibrí", "Ornitorrinco"]);
+  assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "en")), ["Guinea pig", "T. rex", "Cat", "Bunny", "Panda", "Axolotl", "Spinosaurus", "Velociraptor", "Hummingbird", "Platypus"]);
   assert.equal(words("pets_title", "en"), "Who keeps you company today?");
 });
 
-test("the tiles: five in a row, the chosen one marked, the page's focus ring, faces only where they are drawn, and nothing that moves", () => {
-  assert.match(css, /\.pets-row \{[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);/);
+test("the tiles: three per row on narrow screens, the chosen one marked, the page's focus ring, faces only where they are drawn, and nothing that moves", () => {
+  assert.match(css, /\.pets-row \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
   assert.match(css, /\.pet input:checked \+ \.pet-tile \{[^}]*border: 3px solid var\(--copper\);/);
   assert.match(css, /\.pet input:focus-visible \+ \.pet-tile \{\s*outline: 3px solid var\(--focus\);/);
   assert.match(css, /\.pet-face \{\s*display: none;/);
