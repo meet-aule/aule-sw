@@ -170,6 +170,12 @@ class Pace:
         self.closed_for_inactivity = False
         self.closed_after_goodbye = False
 
+        @session.on("user_state_changed")
+        def speech_ended(event) -> None:
+            # A short answer can start and end between two idle checks.
+            if event.old_state == "speaking":
+                self.student_is_there()
+
     def minutes(self) -> float:
         """How long the session has lasted."""
         return (self._clock() - self._started) / 60.0
