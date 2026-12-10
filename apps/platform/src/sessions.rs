@@ -313,10 +313,14 @@ pub async fn open_session(
     let SessionPace { planned_minutes, limit_minutes, .. } = pace;
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
-        (Some(child), true) => Some(match start_at {
-            Some(kept) => engine::start_from(kept, limit_minutes, engine_plan, minute)?,
-            None => engine::start_for(&txn, child.id, limit_minutes, engine_plan, minute).await?,
-        }),
+        (Some(child), true) => {
+            let kept = match start_at {
+                Some(kept) => kept,
+                None => engine::kept_for(&txn, child.id).await?,
+            };
+            let methods = state.methods.hint_method_ids(child.school_methods.as_ref());
+            Some(engine::start_from(kept, limit_minutes, engine_plan, minute, methods)?)
+        }
         _ => None,
     };
 

@@ -94,6 +94,9 @@ pub struct Perfil {
     pub nombre_alumno: String,
     pub intereses: String,
     pub nombre_padre: String,
+    /// Métodos aplicables al comenzar la sesión, del más específico al de base.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metodos_pistas: Vec<String>,
     /// NIV-01: nivel por tema (0 = "ningún nivel"). Ausente = todavía no lo conocemos.
     pub niveles: BTreeMap<String, u8>,
     pub tamizaje_parcial: BTreeMap<String, TamizajeParcial>,
@@ -122,6 +125,7 @@ impl Perfil {
             nombre_alumno: nombre.into(),
             intereses: intereses.into(),
             nombre_padre: padre.into(),
+            metodos_pistas: vec![],
             niveles: BTreeMap::new(),
             tamizaje_parcial: BTreeMap::new(),
             time_to_master: vec![],

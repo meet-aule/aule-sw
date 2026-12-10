@@ -3,7 +3,7 @@
 pub mod graficos;
 
 use aule_core::banco::{
-    Angulo, Banco, Ejercicio, Evaluacion, Grafico, Interes, NivelContenido, Tarea,
+    Angulo, Banco, Ejercicio, Evaluacion, Grafico, Interes, NivelContenido, PistaGrafica, Tarea,
 };
 use aule_core::correccion::cumple_forma;
 use aule_core::expr::{evaluar, Valor};
@@ -163,6 +163,30 @@ fn val_grafico(g: &Option<Grafico>, donde: &str, err: &mut Vec<String>) {
     }
 }
 
+fn val_pistas(d: &str, preguntas: &[String], dibujo: Option<&PistaGrafica>, err: &mut Vec<String>) {
+    if preguntas.len() != 2 {
+        err.push(format!(
+            "{d}: debe tener 2 pistas socráticas (tiene {})",
+            preguntas.len()
+        ));
+    }
+    for p in preguntas {
+        if !p.contains('?') {
+            err.push(format!(
+                "{d}: la pista socrática debe ser una pregunta: '{p}'"
+            ));
+        }
+    }
+    match dibujo {
+        None => err.push(format!("{d}: falta pista_grafica")),
+        Some(pg) => {
+            for p in graficos::problemas(&pg.grafico) {
+                err.push(format!("{d}: pista gráfica: {p}"));
+            }
+        }
+    }
+}
+
 /// `completo`: exige pistas, pista gráfica y similar (Etapa 2, Tarea, Corrección).
 fn val_ejercicio(
     e: &Ejercicio,
@@ -215,13 +239,31 @@ fn val_ejercicio(
     // otro objeto que el que dice la voz (AUL-7).
     if !e.contextos.is_empty() {
         let pista = e.pista_grafica.as_ref().map(|p| &p.grafico);
-        for g in e.grafico.iter().chain(pista) {
+        let variantes = e
+            .pistas_por_metodo
+            .values()
+            .map(|v| &v.pista_grafica.grafico);
+        for g in e.grafico.iter().chain(pista).chain(variantes) {
             if let Grafico::Conjunto { icono: Some(i), .. } = g {
                 err.push(format!(
                     "{d}: tiene contextos pero su dibujo usa siempre el ícono '{i}'"
                 ));
             }
         }
+    }
+    for (metodo, variante) in &e.pistas_por_metodo {
+        let donde = format!("{d}: pistas_por_metodo.{metodo}");
+        if metodo.is_empty()
+            || !metodo
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        {
+            err.push(format!("{donde}: identificador de metodología inválido"));
+        }
+        if variante.pista_grafica.texto.trim().is_empty() {
+            err.push(format!("{donde}: falta el texto del dibujo"));
+        }
+        val_pistas(&donde, &variante.pistas, Some(&variante.pista_grafica), err);
     }
     let nums = numeros_en(&e.enunciado);
     for (k, txt) in &e.contextos {
@@ -237,27 +279,7 @@ fn val_ejercicio(
         }
     }
     if completo {
-        if e.pistas.len() != 2 {
-            err.push(format!(
-                "{d}: debe tener 2 pistas socráticas (tiene {})",
-                e.pistas.len()
-            ));
-        }
-        for p in &e.pistas {
-            if !p.contains('?') {
-                err.push(format!(
-                    "{d}: la pista socrática debe ser una pregunta: '{p}'"
-                ));
-            }
-        }
-        match &e.pista_grafica {
-            None => err.push(format!("{d}: falta pista_grafica")),
-            Some(pg) => {
-                for p in graficos::problemas(&pg.grafico) {
-                    err.push(format!("{d}: pista gráfica: {p}"));
-                }
-            }
-        }
+        val_pistas(d, &e.pistas, e.pista_grafica.as_ref(), err);
         match &e.similar {
             None => err.push(format!("{d}: falta similar")),
             Some(s) => {
@@ -526,6 +548,38 @@ mod tests {
     }
 
     #[test]
+    fn valida_el_texto_y_el_dibujo_de_las_pistas_por_metodo() {
+        let mut banco = cargar(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../.test-content/fractions"
+        )))
+        .unwrap();
+        let ej = &mut banco.niveles[0].ejercicios[0];
+        ej.pistas_por_metodo.insert(
+            "metodo-demo".into(),
+            aule_core::banco::PistasMetodo {
+                pistas: ["Una orden sin pregunta".into(), "¿Probamos otra?".into()],
+                pista_grafica: PistaGrafica {
+                    texto: String::new(),
+                    grafico: Grafico::Circulo {
+                        partes: 0,
+                        sombreadas: 1,
+                    },
+                },
+            },
+        );
+        let errores = validar(&banco);
+        for campo in ["pregunta", "texto del dibujo", "pista gráfica"] {
+            assert!(
+                errores
+                    .iter()
+                    .any(|m| m.contains("metodo-demo") && m.contains(campo)),
+                "{errores:?}"
+            );
+        }
+    }
+
+    #[test]
     fn un_ejercicio_con_contextos_no_dibuja_un_icono_fijo() {
         let mut b = cargar(std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -546,7 +600,9 @@ mod tests {
         };
         let errores = validar(&b);
         assert!(
-            errores.iter().any(|m| m.starts_with("n5-e05: tiene contextos")),
+            errores
+                .iter()
+                .any(|m| m.starts_with("n5-e05: tiene contextos")),
             "{errores:?}"
         );
     }
