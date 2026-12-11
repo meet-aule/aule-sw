@@ -83,7 +83,14 @@ test("firmware GET/HEAD preserve bytes and length, old URLs survive, and nothing
 });
 
 test("missing, malformed or unavailable manifests produce no update or redirect", async () => {
-  for (const value of [null, { ...manifest, version: "bad" }, { ...manifest, path: "https://evil.invalid/image" }, { ...manifest, sha256: "bad" }]) {
+  for (const value of [
+    null,
+    { ...manifest, version: "bad" },
+    { ...manifest, path: "https://evil.invalid/image" },
+    { ...manifest, sha256: "bad" },
+    { ...manifest, sha256: [manifest.sha256] },
+    { ...manifest, size: String(manifest.size) },
+  ]) {
     const broken = { ASSETS: { fetch: async () => Response.json(value) } };
     assert.equal((await ota.fetch(request(), broken)).status, 503);
     assert.equal((await ota.fetch(new Request(origin + "/healthz"), broken)).status, 503);

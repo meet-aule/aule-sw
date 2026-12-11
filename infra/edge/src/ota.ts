@@ -27,14 +27,20 @@ function json(status: number, body: unknown) {
   } });
 }
 
+type VersionParts = [major: number, minor: number, patch: number];
+
 function version(value: unknown) {
-  if (typeof value !== "string" || value.length > 32 || !VERSION.test(value)) return null;
-  const parts = value.split(".").map(Number);
-  return parts.every((part) => Number.isSafeInteger(part) && part <= 2147483647) ? parts : null;
+  if (typeof value !== "string" || value.length > 32) return null;
+  const match = VERSION.exec(value);
+  if (!match) return null;
+  const parts: VersionParts = [Number(match[1]), Number(match[2]), Number(match[3])];
+  return parts.every((part) => Number.isSafeInteger(part) && part <= 2147483647)
+    ? { text: value, parts }
+    : null;
 }
 
-function newer(candidate: number[], current: number[]) {
-  for (let i = 0; i < 3; i++) {
+function newer(candidate: VersionParts, current: VersionParts) {
+  for (let i = 0; i < candidate.length; i++) {
     if (candidate[i] !== current[i]) return candidate[i] > current[i];
   }
   return false;
@@ -62,12 +68,14 @@ async function manifestOf(env: Env) {
   const response = await env.ASSETS.fetch(new Request("https://assets.invalid/manifest.json"));
   if (response.status !== 200) throw new Error("unavailable");
   const m: unknown = await response.json();
-  if (!isRecord(m) || typeof m.version !== "string" || typeof m.sha256 !== "string" ||
-      typeof m.size !== "number" || m.model !== MODEL || !version(m.version) || m.path !== `/firmware/${MODEL}-${m.version}.ota.bin`
-      || !/^[a-f0-9]{64}$/.test(m.sha256) || !Number.isSafeInteger(m.size) || m.size < 288) {
+  if (!isRecord(m)) throw new Error("invalid manifest");
+  const release = version(m.version);
+  if (!release || m.model !== MODEL || m.path !== `/firmware/${MODEL}-${release.text}.ota.bin`
+      || typeof m.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(m.sha256)
+      || typeof m.size !== "number" || !Number.isSafeInteger(m.size) || m.size < 288) {
     throw new Error("invalid manifest");
   }
-  return { version: m.version, path: m.path, sha256: m.sha256 };
+  return { release, path: m.path, sha256: m.sha256 };
 }
 
 export default {
@@ -106,21 +114,17 @@ export default {
     let manifest;
     try { manifest = await manifestOf(env); }
     catch { return json(503, { error: "firmware_unavailable" }); }
-    if (!checkIn) return json(200, { ok: true, service: "aule-ota", model: MODEL, version: manifest.version });
+    if (!checkIn) return json(200, { ok: true, service: "aule-ota", model: MODEL, version: manifest.release.text });
     // Keep UTC: session signatures use Unix timestamps. Do not shift the device clock to local time.
     const answer: { server_time: { timestamp: number; timezone_offset: number }; firmware?: FirmwareAnswer } = {
       server_time: { timestamp: Date.now(), timezone_offset: 0 },
     };
     if (!isRecord(body) || !isRecord(body.board) || body.board.type !== MODEL) return json(200, answer);
-    const application = body.application;
-    const currentVersion = isRecord(application) && typeof application.version === "string" ? application.version : null;
-    const current = version(currentVersion);
-    if (currentVersion === null || !current) return json(400, { error: "invalid_version" });
-    const candidate = version(manifest.version);
-    if (!candidate) return json(503, { error: "firmware_unavailable" });
-    answer.firmware = newer(candidate, current)
-      ? { version: manifest.version, url: new URL(manifest.path, url).href, sha256: manifest.sha256 }
-      : { version: currentVersion, url: "" };
+    const current = version(isRecord(body.application) ? body.application.version : undefined);
+    if (!current) return json(400, { error: "invalid_version" });
+    answer.firmware = newer(manifest.release.parts, current.parts)
+      ? { version: manifest.release.text, url: new URL(manifest.path, url).href, sha256: manifest.sha256 }
+      : { version: current.text, url: "" };
     return json(200, answer);
   },
 };

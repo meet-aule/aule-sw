@@ -8,19 +8,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="Apache 2.0"></a>
 </p>
 
-**Aule is the open-source AI tutor.** This repository runs its browser tutor and provides the APIs for families and devices.
-
-A tutor for children should not stop working when a company changes its plans. So the server is open too: you can run it at home, at a school, or use the one Aule hosts.
-
-## What it does
-
-- **The voice tutor.** A [LiveKit Agents](https://github.com/livekit/agents) worker joins the session's room, listens, thinks and answers out loud. It keeps turns short and patient, asks before it explains, and does not hand out answers.
-- **The browser experience.** Families sign in, manage students and consent, and start voice or typed sessions with exercises and a device-style display. The team has its own console at admin.meetaule.com. Reload recovery can rejoin a still-running tutor within the room's departure window.
-- **Devices.** Links a new device to its family, issues per-device credentials and room tokens, and serves firmware updates over the air, speaking the bootstrap protocol of [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) that the [firmware](https://github.com/meet-aule/aule-fw) is built on.
-- **Families.** The browser uses the family API for setup, progress, invitations, consent, privacy settings and deleting a child's data.
-- **A model of what each child knows.** An open learner model estimates, skill by skill, what a child has mastered and what they are forgetting, and picks what to work on next. It needs no language model and can be corrected by a parent or a teacher.
-- **A supervisor.** A second model plans each session, follows it without slowing the conversation down, and afterwards turns it into progress, memories and a note for the family.
-- **Memory.** The tutor remembers what matters about a child between sessions, with embeddings computed on your own server.
+Aule is an open-source voice tutor. This repository runs the browser tutor,
+its staff console and the APIs used by families and devices. The platform
+owns the learner model, progress, session plans, reviews and local vector
+memory. A [LiveKit Agents](https://github.com/livekit/agents) worker handles
+the conversation.
 
 ## How to design a lesson
 
@@ -52,7 +44,7 @@ When extending one, test the learner's action and the tutor's view together. The
 
 The Compose stack runs the platform, background worker, voice agent, playground,
 the team's console, PostgreSQL with pgvector and local embeddings. It uses Linux host networking;
-run a LiveKit server and an HTTPS reverse proxy separately. The browser needs
+configure a LiveKit Cloud project or a self-hosted LiveKit server, plus an HTTPS reverse proxy. The browser needs
 HTTPS for microphone and camera access.
 
 Copy `.env.example` to `.env` and configure the database, LiveKit, platform,
@@ -80,23 +72,11 @@ The data controller is Aule Education S.A.C.S. (RUC 20616804708), legally repres
 
 ## Status
 
-In active development. Family sign-in by email code and configured identity
-providers, student profiles, consent, plans, sessions, reviews, notices, the
-learner model and local vector memory are implemented. Both safety gates are
-implemented and fail closed; a child's session cannot start unless their
-providers pass the startup checks. Device registration, activation, signed
-session requests and firmware-update routes exist, but a physical device has
-not been validated end to end by this repository's tests.
-
-The [session engine](engine/README.md) can run supported topics with deterministic
-exercises, hints and a report. [ARCHITECTURE.md](ARCHITECTURE.md) separates built
-features from gaps and validation limits. Families use the browser tutor in a
-closed beta. The [native iOS and Android apps](https://github.com/meet-aule/aule-app)
-are in early development and both open the browser tutor.
-
-Operational tooling includes backups, restore checks and internal/external
-[health monitors](infra/watch/README.md). Install these scripts separately from
-Compose; merging their code does not update a running server.
+Families use the browser tutor in a closed beta. The
+[iOS and Android apps](https://github.com/meet-aule/aule-app) open the browser
+tutor. Device enrollment, signed session requests and OTA routes have
+automated coverage. End-to-end physical device validation is separate.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for capabilities and limits.
 
 ## Repository layout
 
