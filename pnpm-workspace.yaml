@@ -9,5 +9,9 @@ packages:
 # the provenance its earlier versions had, and may not pull a dependency from
 # outside the registry (git or a tarball URL).
 minimumReleaseAge: 10080
+# One-time exceptions approved for these LiveKit releases.
+minimumReleaseAgeExclude:
+  - livekit-client@2.26.3
+  - livekit-server-sdk@2.20.2
 trustPolicy: no-downgrade
 blockExoticSubdeps: true

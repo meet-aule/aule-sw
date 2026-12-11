@@ -9,8 +9,10 @@ import asyncio
 import json
 from fractions import Fraction
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs, urlsplit
 
+import aiohttp
 import anthropic
 import pytest
 from fakes import CURRENT_WORLD, THOUGHT, Delays, TurnPlan, World
@@ -667,10 +669,25 @@ async def test_assemblyai_voice_uses_tts_1_1_in_the_session_language(
         spanish_tutor_voice=team_choice,
     )
     built = build_tts(settings, language)
+    socket = AsyncMock()
+    socket.receive.side_effect = [
+        aiohttp.WSMessage(
+            aiohttp.WSMsgType.TEXT,
+            json.dumps({"type": "Begin", "configuration": {"word_boundaries": True}}),
+            None,
+        ),
+        aiohttp.WSMessage(aiohttp.WSMsgType.CLOSED, None, None),
+    ]
+    ws_connect = AsyncMock(return_value=socket)
+    monkeypatch.setattr(built, "_session", SimpleNamespace(ws_connect=ws_connect))
     try:
-        assert built.model == "assemblyai-tts-1-1"
-        assert built._opts.language == spoken
-        assert built._opts.voice == (expected or DEFAULT_VOICE)
+        # The plugin now resolves an unset voice when opening the socket.
+        connection = await built._connect(timeout=1.0)
+        await connection.aclose()
+        query = parse_qs(urlsplit(ws_connect.call_args.args[0]).query)
+        assert query["model_id"] == ["assemblyai-tts-1-1"]
+        assert query["language"] == [spoken]
+        assert query["voice_id"] == [expected or DEFAULT_VOICE]
     finally:
         await built.aclose()
 
