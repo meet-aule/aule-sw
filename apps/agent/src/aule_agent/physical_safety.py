@@ -22,7 +22,6 @@ which alone can give the child the caring line (``safety.Gates.heard``).
 import asyncio
 import json
 import logging
-import math
 import re
 import time
 from collections import deque
@@ -33,14 +32,14 @@ from typing import NamedTuple
 import aiohttp
 from livekit.agents import llm
 
+from .jev import ENDPOINT, MODEL, noul_probabilities, read_response
+from .jev import StatusError as _StatusError
 from .moderation import Action, Decision, Probe, probe_of
 
 logger = logging.getLogger("aule.agent.physical_safety")
 
 # The model, the question and the thresholds were evaluated together (see
 # evals/physical-safety). Changing any of them needs a new evaluation.
-MODEL = "jev-1.14.0"
-ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 # The models the key may use. Asking for them sends nothing of the
 # conversation and runs no model, so it is what a session asks before it
 # starts. The list names aliases only (jev-latest), not the pinned MODEL,
@@ -256,14 +255,6 @@ class _ContextLimitError(ValueError):
     """The current sentence or its unresolved context cannot be judged in full."""
 
 
-class _StatusError(ValueError):
-    """The provider answered with a status other than 200."""
-
-    def __init__(self, status_code: int) -> None:
-        super().__init__(f"unexpected status {status_code}")
-        self.status_code = status_code
-
-
 def combine_input_decisions(existing: Decision, physical: Verdict) -> Decision:
     """Adds the physical-safety verdict to what moderation decided, never weakening it."""
     if existing.action in (Action.SUPPORT, Action.UNAVAILABLE):
@@ -287,21 +278,7 @@ def probabilities(raw: bytes) -> dict[str, float]:
     """The probability the provider gave each question of ``QUESTIONS``, by
     name. Raises on anything not fully understood: another model, an answer
     missing or one too many, or a value that is no probability."""
-    data = json.loads(raw)
-    if data["model"] != MODEL or set(data["answers"]) != set(QUESTIONS):
-        raise ValueError("unexpected model or answers")
-    found = {}
-    for name, answer in data["answers"].items():
-        value = answer["noul"]
-        if (
-            answer["type"] != "noul"
-            or type(value) not in (int, float)
-            or not math.isfinite(value)
-            or not 0 <= value <= 1
-        ):
-            raise ValueError("invalid probability")
-        found[name] = float(value)
-    return found
+    return noul_probabilities(raw, QUESTIONS)
 
 
 def parse_response(raw: bytes) -> Judged:
@@ -324,18 +301,6 @@ def parse_models(raw: bytes) -> None:
         raise ValueError("no models")
     if not all(isinstance(model, dict) and isinstance(model.get("name"), str) for model in models):
         raise ValueError("unexpected models")
-
-
-async def _read(response: aiohttp.ClientResponse, limit: int) -> bytes:
-    """The body of a 200 answer, up to ``limit`` bytes. Raises otherwise."""
-    if response.status != 200:
-        raise _StatusError(response.status)
-    raw = bytearray()
-    async for chunk in response.content.iter_chunked(4096):
-        raw.extend(chunk)
-        if len(raw) > limit:
-            raise ValueError("response too large")
-    return bytes(raw)
 
 
 def _text_only(item: llm.ChatMessage, text: str | None = None) -> llm.ChatMessage:
@@ -411,7 +376,7 @@ class PhysicalSafetyGuard:
                 "Content-Type": "application/json",
             },
         ) as response:
-            return await _read(response, MAX_RESPONSE_BYTES)
+            return await read_response(response, MAX_RESPONSE_BYTES)
 
     async def _http_models(self) -> bytes:
         async with self._session().get(
@@ -420,7 +385,7 @@ class PhysicalSafetyGuard:
             headers={"Authorization": "Bearer " + self._api_key},
             timeout=aiohttp.ClientTimeout(total=PROBE_SECONDS),
         ) as response:
-            return await _read(response, MAX_MODELS_BYTES)
+            return await read_response(response, MAX_MODELS_BYTES)
 
     async def probe(self) -> Probe:
         """Whether the provider answers now and takes the key, asked once

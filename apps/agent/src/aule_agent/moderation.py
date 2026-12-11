@@ -23,9 +23,9 @@ import math
 import re
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 logger = logging.getLogger("aule.agent.moderation")
 
@@ -201,6 +201,18 @@ class Finding:
         return bool(self.categories) or self.profanity
 
 
+class ContentModerator(Protocol):
+    async def check(self, text: str) -> Finding: ...
+
+    async def check_image(self, jpeg: bytes) -> Finding: ...
+
+    async def probe(self) -> Probe: ...
+
+    async def warm(self) -> None: ...
+
+    async def close(self) -> None: ...
+
+
 def _normalize(text: str) -> str:
     """Lower case without accents or invisible characters, so they cannot hide a word."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
@@ -218,6 +230,23 @@ def local_category(text: str) -> str | None:
         if pattern.search(normalized):
             return category
     return None
+
+
+def with_local_rules(finding: Finding, text: str) -> Finding:
+    """Local rules also run when the provider finds something or fails."""
+    local = local_category(text)
+    if local is None:
+        return finding
+    categories = finding.categories
+    if local != "profanity" and local not in categories:
+        categories = (*categories, local)
+    return replace(
+        finding,
+        categories=categories,
+        profanity=local == "profanity",
+        unsure=False,
+        faint_self_harm=False,
+    )
 
 
 # Where our threshold for children is far below the provider's own and ordinary
@@ -297,7 +326,6 @@ class Moderator:
 
     async def check(self, text: str) -> Finding:
         started = time.monotonic()
-        local = local_category(text)
         categories: tuple[str, ...] = ()
         available = False
         unsure = False
@@ -318,15 +346,11 @@ class Moderator:
                 raise
             except Exception as error:  # whatever went wrong, the text was not checked
                 logger.warning("moderation unavailable", extra={"error": type(error).__name__})
-        if local and local != "profanity" and local not in categories:
-            categories = (*categories, local)
-        finding = Finding(
-            available=available,
-            categories=categories,
-            profanity=local == "profanity",
-            # A word of our own list is a finding of its own: nothing to be unsure about.
-            unsure=unsure and local is None,
-            faint_self_harm=faint and local is None,
+        finding = with_local_rules(
+            Finding(
+                available=available, categories=categories, unsure=unsure, faint_self_harm=faint
+            ),
+            text,
         )
         if finding.flagged or not finding.available:
             logger.info(
