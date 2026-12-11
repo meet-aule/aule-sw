@@ -22,6 +22,8 @@ export const MAX_GRANT_DAYS = 366;
 export const MAX_NOTE_CHARS = 500;
 
 export const PRIMARY_PACE = "/api/settings/primary-pace";
+export const SPANISH_VOICE = "/api/settings/spanish-tutor-voice";
+const VOICE_TARGET = "/v1/admin/settings/spanish-tutor-voice";
 const PACE_TARGET = "/v1/admin/settings/primary-pace";
 
 /** The data routes a session may read, and the platform path each one reads. */
@@ -30,6 +32,7 @@ export const READS: ReadonlyMap<string, string | null> = new Map([
   ["/api/metrics/daily", "/v1/metrics/daily?days=14"],
   ["/api/metrics/weekly", "/v1/metrics/weekly?weeks=12"],
   [PRIMARY_PACE, PACE_TARGET],
+  [SPANISH_VOICE, VOICE_TARGET],
   ["/api/orders", "/v1/admin/orders"],
   ["/api/families", "/v1/admin/families"],
   // Who is in a session now, for «En vivo».
@@ -206,6 +209,14 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     return asTeam(request, response, 200, () => platform.teamCall(token, "GET", target));
   }
 
+  async function saveVoice(
+    request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>,
+  ): Promise<void> {
+    const { voice } = body;
+    if (typeof voice !== "string") return reply(response, 400, { error: "bad_request" });
+    return asTeam(request, response, 200, () => platform.teamCall(token, "PUT", VOICE_TARGET, { voice }));
+  }
+
   async function savePace(
     request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>,
   ): Promise<void> {
@@ -327,5 +338,5 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     });
   }
 
-  return { read, write, passkeyWrite, savePace, saveTier };
+  return { read, write, passkeyWrite, savePace, saveVoice, saveTier };
 }

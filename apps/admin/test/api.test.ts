@@ -93,6 +93,31 @@ test("only the staff token and the two editable minutes reach primary settings",
   assert.deepEqual(await answer(await post(`${path}/save`, { planned_minutes: 44, extra_minutes: 2 })), [400, { error: "bad_request" }]);
 });
 
+test("the team's Spanish voice uses the staff token and forwards only the choice", async () => {
+  const target = "/v1/admin/settings/spanish-tutor-voice";
+  const path = "/api/settings/spanish-tutor-voice";
+  const settings = { voice: "aai-ainhoa", default: "aai-dalma", voices: [{ id: "aai-ainhoa", name: "Ainhoa" }] };
+  const from = platform.heard.length;
+  platform.once(`GET ${target}`, { status: 200, body: settings });
+  assert.deepEqual(await answer(await get(path)), [200, settings]);
+  platform.once(`PUT ${target}`, { status: 200, body: settings });
+  assert.deepEqual(await answer(await post(`${path}/save`, { voice: "aai-ainhoa", family_id: "ignored" })), [200, settings]);
+  assert.deepEqual(heardSince(from), [
+    ["GET", target, `Bearer ${token}`, null],
+    ["PUT", target, `Bearer ${token}`, { voice: "aai-ainhoa" }],
+  ]);
+  const calls = platform.heard.length;
+  assert.equal((await post(`${path}/save`, { voice: 1 })).status, 400);
+  assert.equal((await fetch(`${base}${path}`)).status, 401);
+  assert.equal((await write(base, `${path}/save`, { voice: "aai-dalma" })).status, 401);
+  const crossSite = await fetch(`${base}${path}/save`, {
+    method: "POST", headers: { Cookie: cookie, Origin: "https://foreign.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ voice: "aai-dalma" }),
+  });
+  assert.equal(crossSite.status, 403);
+  assert.equal(platform.heard.length, calls);
+});
+
 const CURSOR = `1795619045123456_${FAMILY}`;
 
 test("the families' search, link, plan and page reach the platform checked, written again, and alone", async () => {

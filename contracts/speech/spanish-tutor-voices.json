@@ -1,0 +1,7 @@
+{
+  "default": "aai-dalma",
+  "voices": [
+    { "id": "aai-dalma", "name": "Dalma" },
+    { "id": "aai-ainhoa", "name": "Ainhoa" }
+  ]
+}

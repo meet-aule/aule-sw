@@ -88,6 +88,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/admin/settings/primary-pace",
             get(crate::primary_pace::get).put(crate::primary_pace::update),
         )
+        .route(
+            "/v1/admin/settings/spanish-tutor-voice",
+            get(crate::tutor_voice::get).put(crate::tutor_voice::update),
+        )
         .route("/v1/admin/orders", get(crate::billing::orders))
         // Aule's team: the families, their plans, and who is in a session now
         .route("/v1/admin/families", get(crate::plans::families))

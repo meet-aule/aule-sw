@@ -11,6 +11,7 @@ WORKDIR /src
 COPY engine/Cargo.toml ./engine/
 COPY engine/crates ./engine/crates
 COPY apps/platform/Cargo.toml apps/platform/Cargo.lock apps/platform/build.rs ./apps/platform/
+COPY contracts/speech/spanish-tutor-voices.json ./contracts/speech/
 COPY apps/platform/src ./apps/platform/src
 COPY apps/platform/migrations ./apps/platform/migrations
 COPY apps/platform/examples ./apps/platform/examples

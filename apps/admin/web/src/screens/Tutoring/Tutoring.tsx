@@ -1,11 +1,10 @@
-// «Tutorías»: the primary school's timing for the sessions to come, its
-// planned minutes and the extra time a student may ask for, within the
-// ceiling the platform is deployed with.
+// The team's Spanish voice and the timing for primary school sessions.
 
 import { type FormEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { get, post, reason, statusOf } from "../../api.ts";
 import { Message, Page, cx, panel } from "../../components/Page/Page.tsx";
+import { SpanishVoice } from "./TutoringVoice.tsx";
 import styles from "./Tutoring.module.css";
 
 const PATH = "/api/settings/primary-pace";
@@ -189,6 +188,7 @@ export function Tutoring() {
           </div>
         </form>
       </section>
+      <SpanishVoice />
     </Page>
   );
 }

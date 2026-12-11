@@ -41,6 +41,7 @@ pub mod signin;
 pub mod state;
 pub mod supervisor;
 pub mod team;
+pub mod tutor_voice;
 pub mod typed;
 pub mod unsubscribe;
 pub mod when;

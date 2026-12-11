@@ -29,7 +29,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | Method | Path | Needs | What it does |
 |---|---|---|---|
 | GET, HEAD | `/` | nothing | «Resumen»: the panel moved from the playground, less its families table: the 14 days, the pilot, how many families |
-| GET, HEAD | `/tutoring` | nothing | «Tutorías»: planned primary-school minutes and optional extra time |
+| GET, HEAD | `/tutoring` | nothing | «Tutorías»: primary-school timing and the Spanish tutor voice |
 | GET, HEAD | `/live` | nothing | «En vivo»: who is in a session now, and whether a deploy can go |
 | GET, HEAD | `/families` | nothing | «Familias»: the families, with search and filters |
 | GET, HEAD | `/family?id=<uuid>` | nothing | One family's page |
@@ -46,6 +46,8 @@ Design notes, measurements and history that are not needed to build, run, test o
 | POST | `/api/signout` | the write rules | Ends the session, with or without one: `200 {"signed_in":false}` |
 | GET | `/api/settings/primary-pace` | a session | The platform’s effective primary-school timing and deployment ceiling in minutes |
 | POST | `/api/settings/primary-pace/save` | a session, the write rules | Forwards `planned_minutes` and `extra_minutes` to `PUT /v1/admin/settings/primary-pace`. Zero extra minutes disables the extension. The setting applies to future sessions. |
+| GET | `/api/settings/spanish-tutor-voice` | a session | Current Spanish synthesis voice and the choices available to the team. Dalma is the default, and Ainhoa is the alternative. |
+| POST | `/api/settings/spanish-tutor-voice/save` | a session, the write rules | Forwards `voice` to the staff settings endpoint. Applies to new Spanish tutoring rooms that use AssemblyAI for speech synthesis. |
 | GET | `/api/build` | a session | `{admin: {version, commit}, platform: {version, commit}}` |
 | GET | `/api/metrics/daily` | a session | The platform's `GET /v1/metrics/daily?days=14` |
 | GET | `/api/metrics/weekly` | a session | The platform's `GET /v1/metrics/weekly?weeks=12` |
