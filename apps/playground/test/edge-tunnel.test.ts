@@ -4,10 +4,10 @@
 // from the internet it must still refuse: the app's API answers a loopback
 // peer only with the Worker's credential, which the page's requests never carry.
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
 
-import playground from "../../../infra/edge/src/playground.js";
+import playground from "../../../infra/edge/src/playground.ts";
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
 import { COMPLETE } from "./fixtures.ts";
@@ -18,9 +18,9 @@ const PUBLIC = "https://playground.meetaule.com";
 
 // Stands in for the platform: it answers anything, so a request that got as
 // far as the app's API shows as one it was asked.
-const reached = [];
+const reached: string[] = [];
 // Who each sign-in code was asked for, as the platform was told, and with whose token.
-const named = [];
+const named: { client?: string | string[]; authorization?: string }[] = [];
 const platform = createServer(async (request, response) => {
   for await (const _ of request) { /* drain */ }
   reached.push(`${request.method} ${request.url}`);
@@ -28,13 +28,14 @@ const platform = createServer(async (request, response) => {
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end('{"guardian":{"name":"Ana"},"family_id":"f","children":[]}');
 });
-let server;
+let server: Server;
 let own = "";
 // Stands in for the binding: whatever the Worker sends to the server's port
 // inside the tunnel reaches the real server, from this machine's own address.
 const tunnel = {
-  asked: [],
-  fetch(input, init) {
+  asked: [] as { path: string; credential: string | null }[],
+  fetch(input: Request | string, init: RequestInit = {}) {
+    assert.ok(typeof input === "string");
     const url = new URL(input);
     assert.equal(url.origin, "http://127.0.0.1:8090", "the Worker names the server's own port, and nothing else");
     this.asked.push({ path: url.pathname + url.search, credential: new Headers(init.headers).get("x-aule-mobile-origin") });
@@ -42,18 +43,24 @@ const tunnel = {
   },
 };
 
+async function listenLocal(listener: Server) {
+  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+  const address = listener.address();
+  assert.ok(address && typeof address !== "string");
+  return `http://127.0.0.1:${address.port}`;
+}
+
 before(async () => {
-  await new Promise((resolve) => platform.listen(0, "127.0.0.1", resolve));
+  const platformUrl = await listenLocal(platform);
   server = createPlayground(readSettings({
     ...COMPLETE,
-    AULE_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`,
+    AULE_PLATFORM_URL: platformUrl,
     AULE_ADMIN_TOKEN: "operator",
     PLAYGROUND_BASE_PATH: "/session",
     PLAYGROUND_PUBLIC_URL: PUBLIC,
     MOBILE_API_ORIGIN_SECRET: CREDENTIAL,
   }));
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  own = `http://127.0.0.1:${server.address().port}`;
+  own = await listenLocal(server);
 });
 after(() => { server.close(); platform.close(); });
 beforeEach(() => { reached.length = 0; named.length = 0; tunnel.asked.length = 0; });
@@ -61,7 +68,7 @@ beforeEach(() => { reached.length = 0; named.length = 0; tunnel.asked.length = 0
 // The Worker as deployed for the change-over, with no setting for the app's
 // API: what it sends that way is refused at the edge, so anything the platform
 // is asked here came through the tunnel.
-const visit = (path, init) => playground.fetch(new Request(PUBLIC + path, init), { ORIGIN: tunnel });
+const visit = (path: string, init?: RequestInit) => playground.fetch(new Request(PUBLIC + path, init), { ORIGIN: tunnel });
 
 test("the stand-ins are joined as in production: from loopback, with the Worker's credential, the app's API answers", async () => {
   const direct = await fetch(`${own}/session/api/v1/me`, { headers: { authorization: BEARER, "x-aule-mobile-origin": CREDENTIAL } });
@@ -75,7 +82,8 @@ test("the stand-ins are joined as in production: from loopback, with the Worker'
 });
 
 test("from loopback without the credential the app's API is closed, as it was to the internet", async () => {
-  for (const headers of [{}, { authorization: BEARER }, { authorization: BEARER, "x-aule-mobile-origin": "02".repeat(32) }]) {
+  const clientHeaders: Record<string, string>[] = [{}, { authorization: BEARER }, { authorization: BEARER, "x-aule-mobile-origin": "02".repeat(32) }];
+  for (const headers of clientHeaders) {
     for (const path of ["/session/api/v1/me", "/session/api/v1/auth/start", "/session//api/v1/me"]) {
       const refused = await fetch(own + path, { headers });
       assert.equal(refused.status, 404, path);
@@ -136,7 +144,7 @@ test("nothing the page's Worker sends through the tunnel reaches the app's API, 
 });
 
 test("a sign-in code asked for through the Worker names its client to the platform by the address Cloudflare saw, and by nothing a browser can write", async () => {
-  const ask = (client, more = {}) => visit("/session/api/signin/email/start", {
+  const ask = (client: string | null, more: Record<string, string> = {}) => visit("/session/api/signin/email/start", {
     method: "POST",
     headers: { "content-type": "application/json", ...more, ...(client ? { "cf-connecting-ip": client } : {}) },
     body: JSON.stringify({ email: "familia@example.test", language: "es" }),
@@ -149,6 +157,7 @@ test("a sign-in code asked for through the Worker names its client to the platfo
   }
   assert.equal(named.length, 4);
   const [plain, withForged, other, unknown] = named;
+  assert.ok(typeof plain.client === "string");
   assert.match(plain.client, /^[0-9a-f]{64}$/);
   // The operator's token is the server's own, and is what lets the platform read the name.
   assert.equal(plain.authorization, "Bearer operator");

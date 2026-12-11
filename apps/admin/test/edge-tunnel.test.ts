@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
-import admin from "../../../infra/edge/src/admin.js";
+import admin from "../../../infra/edge/src/admin.ts";
 import { VERSION } from "../src/build.ts";
 import { COMMIT, EDGE_SECRET, FakePlatform, PUBLIC_URL, STRANGER, TEAM, startConsole } from "./fake-platform.ts";
 
@@ -20,7 +20,8 @@ test("through the tunnel the console knows its Worker by the secret and counts t
   // Stands in for the binding: what the Worker sends to the console's port
   // inside the tunnel reaches the real console, from this machine's own address.
   const tunnel = {
-    fetch(input, init) {
+    fetch(input: Request | string, init: RequestInit = {}) {
+      assert.ok(typeof input === "string");
       const url = new URL(input);
       assert.equal(url.origin, "http://127.0.0.1:8092", "the Worker names the console's own port, and nothing else");
       return fetch(`${gated.base}${url.pathname}${url.search}`, { ...init, ...(init.body ? { duplex: "half" } : {}) });
@@ -28,15 +29,15 @@ test("through the tunnel the console knows its Worker by the secret and counts t
   };
   // What a browser might add to pass for the Worker or for another client.
   const forged = { "x-edge-secret": "forged", "x-client-ip": B };
-  const visit = (path, client, init = {}) =>
+  const visit = (path: string, client: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
     admin.fetch(new Request(`${PUBLIC_URL}${path}`, { ...init, headers: { ...forged, ...init.headers, "cf-connecting-ip": client } }), { EDGE_SECRET, ORIGIN: tunnel });
-  const start = (email, client) =>
+  const start = (email: string, client: string) =>
     visit("/api/signin/start", client, { method: "POST", headers: { "content-type": "application/json", origin: PUBLIC_URL }, body: JSON.stringify({ email }) });
   try {
     // The Worker's request is answered: it carries the secret, whatever the browser sent in its place.
     const page = await visit("/signin", A);
     assert.equal(page.status, 200);
-    assert.match(page.headers.get("content-type"), /^text\/html/);
+    assert.match(page.headers.get("content-type") ?? "", /^text\/html/);
     await page.arrayBuffer();
 
     // Every request here arrives from 127.0.0.1. The limits still tell clients
@@ -50,7 +51,8 @@ test("through the tunnel the console knows its Worker by the secret and counts t
     assert.equal((await start(STRANGER, A)).status, 202, "nor is another address from the same client");
 
     // Straight to the console from this machine, without the Worker: nothing but the health probe.
-    for (const headers of [{}, forged, { "x-client-ip": A }]) {
+    const directHeaders: Record<string, string>[] = [{}, forged, { "x-client-ip": A }];
+    for (const headers of directHeaders) {
       for (const path of ["/", "/signin", "/api/families", "/robots.txt"]) {
         const refused = await fetch(`${gated.base}${path}`, { headers });
         assert.deepEqual([refused.status, await refused.json()], [404, { error: "not_found" }], path);

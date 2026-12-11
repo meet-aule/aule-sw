@@ -45,7 +45,7 @@ import {
 } from "../web/src/labels.ts";
 
 const AT = "2026-11-25T15:42:05Z"; // 10:42:05 in Lima
-const minutesLater = (minutes) => Date.parse(AT) + minutes * 60_000;
+const minutesLater = (minutes: number) => Date.parse(AT) + minutes * 60_000;
 
 test("a deploy can go only when the platform says, in so many words, that no session is open", () => {
   assert.deepEqual(verdict({ open: 0, starting: 0, overdue: 0, overdue_after_minutes: 70 }), {
@@ -193,7 +193,8 @@ test("a plan of the beta is named after its kind, only when the family has it", 
   assert.equal(planText({ plan: "trial", ends_at: null, left: 1, allowed: 1, tier: { id: "paid", name: "Mensual" } }), "Prueba · quedan 1 de 1");
   // No cap on sessions: nothing said of them.
   assert.equal(planText({ plan: "granted", ends_at: null, left: null, allowed: null, tier: { id: "libre", name: "Libre" } }), "Regalado · Libre");
-  for (const none of [undefined, null, {}, { name: "" }, 7]) assert.equal(tierName({ tier: none }), "", JSON.stringify(none));
+  for (const none of [undefined, null, {}, { name: "" }]) assert.equal(tierName({ tier: none }), "", JSON.stringify(none));
+  assert.equal(Reflect.apply(tierName, undefined, [{ tier: 7 }]), "");
   assert.equal(tierName({ tier: { id: "plus" } }), "plus");
 });
 
@@ -224,20 +225,26 @@ test("a price from cents, in its currency", () => {
 
 const FORM = { name: " Básico ", id: "basico", price: "49.90", hours: "10", sessions: "3", position: "1", active: true };
 
+function validTier(...args: Parameters<typeof readTier>) {
+  const result = readTier(...args);
+  assert.ok(result.tier, result.error);
+  return result.tier;
+}
+
 test("a plan's form is read into cents and minutes, with blank as no cap", () => {
   assert.deepEqual(readTier(FORM), {
     tier: { id: "basico", name: "Básico", price_cents: 4990, currency: "PEN", minutes_per_month: 600, sessions_per_week: 3, active: true, position: 1 },
   });
   // A comma is a decimal point too, and the sums do not drift: 19.99 soles is 1999 cents, 7.5 hours 450 minutes.
-  const read = readTier({ ...FORM, price: "19,99", hours: "7.5", sessions: "", active: false }, "USD").tier;
+  const read = validTier({ ...FORM, price: "19,99", hours: "7.5", sessions: "", active: false }, "USD");
   assert.deepEqual([read.price_cents, read.minutes_per_month, read.sessions_per_week, read.active, read.currency], [1999, 450, null, false, "USD"]);
-  assert.equal(readTier({ ...FORM, hours: " " }).tier.minutes_per_month, null);
-  assert.equal(readTier({ ...FORM, price: "0" }).tier.price_cents, 0);
-  assert.equal(readTier({ ...FORM, price: "1.15" }).tier.price_cents, 115);
+  assert.equal(validTier({ ...FORM, hours: " " }).minutes_per_month, null);
+  assert.equal(validTier({ ...FORM, price: "0" }).price_cents, 0);
+  assert.equal(validTier({ ...FORM, price: "1.15" }).price_cents, 115);
   // The platform's bounds are the console's: one letter, «_», 720 hours, 168 sessions, position 1000.
-  const widest = readTier({ ...FORM, id: "b", hours: "720", sessions: "168", position: "1000" }).tier;
+  const widest = validTier({ ...FORM, id: "b", hours: "720", sessions: "168", position: "1000" });
   assert.deepEqual([widest.id, widest.minutes_per_month, widest.sessions_per_week, widest.position], ["b", 43_200, 168, 1000]);
-  assert.equal(readTier({ ...FORM, id: "dos_horas" }).tier.id, "dos_horas");
+  assert.equal(validTier({ ...FORM, id: "dos_horas" }).id, "dos_horas");
 });
 
 test("a plan's form says the first field that is wrong, in the form's order", () => {
@@ -265,11 +272,11 @@ test("a plan's form says the first field that is wrong, in the form's order", ()
     [{ position: "-1" }, "position"],
     [{ position: "1001" }, "position"],
     [{ name: "", id: "B", price: "x" }, "name"],
-  ]) {
+  ] as const) {
     const read = readTier({ ...FORM, ...wrong });
     assert.equal(read.field, field, JSON.stringify(wrong));
     assert.equal(read.tier, undefined);
-    assert.ok(read.error.length > 10);
+    assert.ok(read.error && read.error.length > 10);
   }
 });
 

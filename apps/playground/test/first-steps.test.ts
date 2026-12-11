@@ -165,7 +165,7 @@ const SPEC_KEYS = [
 
 // How many times a line says the name it is given.
 const NAME = "⟨name⟩";
-const namings = (key, language) => words(key, language, { name: NAME }).split(NAME).length - 1;
+const namings = (key: string, language: string) => words(key, language, { name: NAME }).split(NAME).length - 1;
 
 test("every word is there in Spanish and in English, calm, with the name in the same places", () => {
   assert.deepEqual([...KEYS], SPEC_KEYS);
@@ -224,7 +224,7 @@ test("the words are César's where he wrote them, and say «presionado» as the 
 
 test("a child-facing line is one sentence: only César's AI disclosure has two (D33)", () => {
   // A sentence ends at «.», «?» or «…» before a space or the end; a line's own closing «…» is no break.
-  const ends = (text) => (text.replace(/…$/, "").match(/[.?…](\s|$)/g) ?? []).length;
+  const ends = (text: string) => (text.replace(/…$/, "").match(/[.?…](\s|$)/g) ?? []).length;
   for (const key of KEYS) {
     for (const language of ["es", "en"]) {
       const text = words(key, language, { name: "Mati" });
@@ -282,7 +282,7 @@ test("a language the page has no words in gives Spanish, and a key that is not o
 });
 
 test("the level is 0 for silence, 1 when it clips, and rises with the loudest sample", () => {
-  const frame = (peak) => Uint8Array.from({ length: 512 }, (_, i) => (i === 100 ? 128 + peak : 128));
+  const frame = (peak: number) => Uint8Array.from({ length: 512 }, (_, i) => (i === 100 ? 128 + peak : 128));
   assert.equal(levelOf(frame(0)), 0);
   assert.equal(levelOf(Uint8Array.from({ length: 512 }, (_, i) => (i % 2 ? 0 : 255))), 1);
   assert.equal(levelOf(frame(127)), 1);
@@ -302,7 +302,7 @@ test("the level is 0 for silence, 1 when it clips, and rises with the loudest sa
 });
 
 /** The meter's frames, one every `step` ms from `from` to `to`, at `level`. */
-const frames = (from, to, level, step = 16) => {
+const frames = (from: number, to: number, level: number, step = 16) => {
   const out = [];
   for (let at = from; at < to; at += step) out.push({ at, level });
   return out;

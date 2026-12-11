@@ -6,9 +6,9 @@ import { test } from "node:test";
 
 import { base64url, credentialJSON } from "../web/src/credential.ts";
 
-const bytes = (...values) => new Uint8Array(values).buffer;
+const bytes = (...values: number[]) => new Uint8Array(values).buffer;
 /** A credential as a password manager hands it: its fields are there, its toJSON() fails as theirs do. */
-const brokenToJSON = (fields) => ({
+const brokenToJSON = (fields: Record<string, unknown>) => ({
   ...fields,
   toJSON() {
     throw new TypeError("Illegal invocation");

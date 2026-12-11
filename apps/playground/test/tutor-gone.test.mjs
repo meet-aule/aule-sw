@@ -3,7 +3,7 @@
 // back or the platform closes the session (`agent_lost`), and only then ends:
 // a tutor that drops and comes back within the platform's grace never ends it.
 import assert from "node:assert/strict";
-import { pageScript, statementSource } from "./support/page-code.mjs";
+import { pageScript, statementSource } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 

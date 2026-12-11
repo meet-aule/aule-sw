@@ -1,7 +1,7 @@
 // Run the page's authentication and summary transitions with controlled
 // responses: no mailbox, real family or tutoring session is involved.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../web/src/steps.ts";
@@ -310,7 +310,7 @@ test("a client told to wait by the edge reads that, in its language, and keeps w
   assert.equal(trying.now().verifying, false);
 
   // «Reenviar» says the same, and anything else is still «no se pudo enviar».
-  // (The edge's Worker answers with this very name: edge-signin-limit.test.mjs.)
+  // (The edge's Worker answers with this very name: edge-signin-limit.test.ts.)
   const resend = login(async () => { throw new Error("too_many_attempts"); });
   await resend.resend();
   assert.equal(resend.messages.at(-1), "too_many");

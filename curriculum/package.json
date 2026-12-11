@@ -5,6 +5,10 @@
   "type": "module",
   "description": "Skill catalogs for Aule's learner model, loaded with PUT /v1/skills",
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "tsc --noEmit && node --test \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.0"
   }
 }

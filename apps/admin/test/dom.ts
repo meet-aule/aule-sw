@@ -6,9 +6,32 @@
 // string: a script that tried would throw here, as the pages' Trusted Types
 // would refuse it. Run `vite build` first (the package's test script does).
 
+import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 import { Window } from "happy-dom";
+import type { BrowserWindow, Element as DomElement, HTMLButtonElement, HTMLFormElement, HTMLInputElement } from "happy-dom";
+
+type FormState = {
+  hidden?: boolean;
+  disabled?: boolean;
+  readOnly?: boolean;
+  open?: boolean;
+  value?: string;
+  checked?: boolean;
+};
+
+type CredentialFixtures = Partial<Record<"create" | "get", (options: unknown) => unknown>>;
+type CredentialCall = [operation: "create" | "get" | "signal", options: unknown];
+export type ApiReply = { status: number; body?: unknown };
+export type ApiAnswer = (path: string, init: RequestInit) => ApiReply | Promise<ApiReply>;
+type OpenOptions = {
+  search?: string;
+  answer?: ApiAnswer;
+  prompts?: string[];
+  confirms?: boolean[];
+  credentials?: CredentialFixtures | null;
+};
 
 const pub = new URL("../public/", import.meta.url);
 const page = await readFile(new URL("index.html", pub), "utf8");
@@ -18,7 +41,7 @@ export async function settle() {
   for (let round = 0; round < 40; round++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-const wrapped = new WeakMap();
+const wrapped = new WeakMap<DomElement, Element>();
 
 /**
  * An element as the tests read it and act on it: its text, its state, its
@@ -26,8 +49,10 @@ const wrapped = new WeakMap();
  * person acts. A value or a mark is set as the person sets it, past React's
  * own record of it.
  */
-class Element {
-  constructor(element) {
+export class Element {
+  readonly element: DomElement & FormState;
+
+  constructor(element: DomElement) {
     this.element = element;
   }
   get tagName() {
@@ -74,7 +99,7 @@ class Element {
   get focused() {
     return this.element.ownerDocument.activeElement === this.element;
   }
-  getAttribute(name) {
+  getAttribute(name: string) {
     return this.element.getAttribute(name);
   }
   /**
@@ -82,67 +107,82 @@ class Element {
    * the button that sent it, `more.submitter`), a box typed in or a choice
    * changed. Resolves once the page has done what that makes it do.
    */
-  async fire(type, more = {}) {
+  async fire(type: string, more: { submitter?: Element | { value: string } } = {}) {
     const { element } = this;
     const window = element.ownerDocument.defaultView;
-    if (type === "click") element.click();
-    else if (type === "submit") element.requestSubmit(submitter(element, more.submitter));
+    assert.ok(window);
+    if (type === "click") {
+      assert.ok(element instanceof window.HTMLElement);
+      element.click();
+    } else if (type === "submit") {
+      assert.ok(element instanceof window.HTMLFormElement);
+      element.requestSubmit(submitter(element, more.submitter));
+    }
     else element.dispatchEvent(new window.Event(type, { bubbles: true }));
     await settle();
   }
 }
 
 /** The button that sends a form: one of the test's elements, or the form's own button with the value it names. */
-function submitter(form, given) {
+function submitter(form: HTMLFormElement, given?: Element | { value: string }): HTMLInputElement | HTMLButtonElement | undefined {
   if (given === undefined) return undefined;
-  if (given instanceof Element) return given.element;
+  if (given instanceof Element) {
+    const window = form.ownerDocument.defaultView;
+    assert.ok(window && (given.element instanceof window.HTMLButtonElement || given.element instanceof window.HTMLInputElement));
+    return given.element;
+  }
   return [...form.querySelectorAll("button")].find((button) => button.value === given.value);
 }
 
 /** Sets a property as the browser does when the person types or marks: React's tracking of the value is left out. */
-function native(element, name, value) {
-  let prototype = Object.getPrototypeOf(element);
+function native(element: DomElement, name: "value" | "checked", value: string | boolean | undefined) {
+  let prototype: object | null = Object.getPrototypeOf(element);
   while (prototype && !Object.getOwnPropertyDescriptor(prototype, name)?.set) prototype = Object.getPrototypeOf(prototype);
-  Object.getOwnPropertyDescriptor(prototype, name).set.call(element, value);
+  const setter = prototype && Object.getOwnPropertyDescriptor(prototype, name)?.set;
+  assert.ok(setter, `native setter for ${name}`);
+  setter.call(element, value);
 }
 
-const wrap = (element) => {
-  if (!wrapped.has(element)) wrapped.set(element, new Element(element));
-  return wrapped.get(element);
-};
+function wrap(element: DomElement): Element {
+  const known = wrapped.get(element);
+  if (known) return known;
+  const wrappedElement = new Element(element);
+  wrapped.set(element, wrappedElement);
+  return wrappedElement;
+}
 
 /** Every element under `root`, itself included, in order. */
-export function* walk(root) {
+export function* walk(root: Element): Generator<Element> {
   yield root;
   for (const element of root.element.querySelectorAll("*")) yield wrap(element);
 }
 
 /** The rows of a table body, each as the text of its cells. */
-export const rows = (body) => body.children.map((row) => row.children.map((cell) => cell.textContent));
+export const rows = (body: Element) => body.children.map((row) => row.children.map((cell) => cell.textContent));
 
 // While the harness itself writes the built page into a new document.
 let writingPage = false;
-const guarded = new WeakSet();
+const guarded = new WeakSet<object>();
 
 /**
  * Makes every way of reading HTML from a string throw, as the pages' Trusted
  * Types would refuse it; only the harness writes the built page in first.
  */
-function refuseHTML(window) {
-  const refuse = (prototype, name) => {
+function refuseHTML(window: BrowserWindow) {
+  const refuse = (prototype: object, name: string) => {
     const { get, set, value } = Object.getOwnPropertyDescriptor(prototype, name) ?? {};
-    const checked = (write) =>
-      function (...parts) {
+    const checked = (write: (...args: never[]) => unknown) =>
+      function (this: unknown, ...parts: never[]) {
         if (!writingPage) throw new Error("a page may not make HTML from a string");
         return write.apply(this, parts);
       };
     if (set) Object.defineProperty(prototype, name, { configurable: true, get, set: checked(set) });
-    else if (typeof value === "function") prototype[name] = checked(value);
+    else if (typeof value === "function") Reflect.set(prototype, name, checked(value));
   };
   for (const [prototype, names] of [
     [window.Element.prototype, ["innerHTML", "outerHTML", "insertAdjacentHTML"]],
     [window.Document.prototype, ["write"]],
-  ]) {
+  ] as const) {
     if (guarded.has(prototype)) continue;
     guarded.add(prototype);
     for (const name of names) refuse(prototype, name);
@@ -158,29 +198,32 @@ let runs = 0;
  * Returns what the page asked of them, in order: `[what, options]`, with
  * "signal" for a passkey the page asked the browser to forget.
  */
-function webauthn(credentials) {
-  const asked = [];
+function webauthn(credentials: CredentialFixtures | null): CredentialCall[] {
+  const asked: CredentialCall[] = [];
   if (credentials === null) {
-    delete globalThis.PublicKeyCredential;
+    Reflect.deleteProperty(globalThis, "PublicKeyCredential");
   } else {
-    globalThis.PublicKeyCredential = class PublicKeyCredential {
-      static parseCreationOptionsFromJSON(json) {
+    const credentialClass = class PublicKeyCredentialFixture {
+      static parseCreationOptionsFromJSON(json: unknown) {
         return { parsed: json };
       }
-      static parseRequestOptionsFromJSON(json) {
+      static parseRequestOptionsFromJSON(json: unknown) {
         return { parsed: json };
       }
-      static async signalUnknownCredential(options) {
+      static async signalUnknownCredential(options: unknown) {
         asked.push(["signal", options]);
       }
       toJSON() {
         return {};
       }
     };
+    Reflect.set(globalThis, "PublicKeyCredential", credentialClass);
   }
-  const ask = (what) => async (options) => {
+  const ask = (what: "create" | "get") => async (options: unknown) => {
     asked.push([what, options]);
-    return credentials[what](options);
+    const action = credentials?.[what];
+    assert.ok(action, `WebAuthn fixture for ${what}`);
+    return action(options);
   };
   // Node's own navigator has a getter only, so it is replaced, not assigned.
   const browser = credentials === null ? {} : { credentials: { create: ask("create"), get: ask("get") } };
@@ -198,8 +241,8 @@ function webauthn(credentials) {
  * what it asked of WebAuthn.
  */
 export async function open(
-  address,
-  { search = "", answer = () => ({ status: 200, body: {} }), prompts = [], confirms = [], credentials } = {},
+  address: string,
+  { search = "", answer = () => ({ status: 200, body: {} }), prompts = [], confirms = [], credentials }: OpenOptions = {},
 ) {
   const window = new Window({ url: `https://admin.example.org${address}${search}` });
   const { document } = window;
@@ -212,37 +255,43 @@ export async function open(
   }
   // Whether the tab is in view: the test says.
   Object.defineProperty(document, "visibilityState", { value: "visible", writable: true, configurable: true });
-  const asked = [];
-  const moves = [];
-  const addresses = [];
-  const timers = [];
+  const asked: { path: string; method: string; body: string | null }[] = [];
+  const moves: string[] = [];
+  const addresses: string[] = [];
+  const timers: { run: () => void; ms: number; cleared: boolean }[] = [];
   // What each prompt and confirm asked, in order.
-  const dialogs = [];
-  window.prompt = (message) => {
-    dialogs.push(message);
-    return prompts.shift() ?? null;
-  };
-  window.confirm = (message) => {
-    dialogs.push(message);
-    return confirms.shift() ?? false;
-  };
+  const dialogs: string[] = [];
+  Object.assign(window, {
+    prompt: (message = "") => {
+      dialogs.push(message);
+      return prompts.shift() ?? null;
+    },
+    confirm: (message = "") => {
+      dialogs.push(message);
+      return confirms.shift() ?? false;
+    },
+  });
   Object.assign(globalThis, {
     window,
     document,
-    location: { pathname: address, search, replace: (to) => moves.push(to) },
-    history: { replaceState: (_state, _title, to) => addresses.push(to) },
-    fetch: async (path, init = {}) => {
-      asked.push({ path, method: init.method ?? "GET", body: init.body ?? null });
+    location: { pathname: address, search, replace: (to: string) => moves.push(to) },
+    history: { replaceState: (_state: unknown, _title: string, to: string) => addresses.push(to) },
+    fetch: async (path: string, init: RequestInit = {}) => {
+      const sent = init.body ?? null;
+      assert.ok(sent === null || typeof sent === "string");
+      asked.push({ path, method: init.method ?? "GET", body: sent });
       const { status, body } = await answer(path, init);
       return new Response(body === undefined ? null : JSON.stringify(body), { status });
     },
   });
   // The page's timers are kept, not run: a test runs them by hand. Only the
   // pages call setInterval in these tests' processes.
-  globalThis.setInterval = (run, ms) => timers.push({ run, ms, cleared: false });
-  globalThis.clearInterval = (id) => {
-    if (timers[id - 1]) timers[id - 1].cleared = true;
-  };
+  Object.assign(globalThis, {
+    setInterval: (run: () => void, ms: number) => timers.push({ run, ms, cleared: false }),
+    clearInterval: (id: number) => {
+      if (timers[id - 1]) timers[id - 1].cleared = true;
+    },
+  });
   const passkeys = credentials === undefined ? [] : webauthn(credentials);
   // A query of its own makes each run a new instance of the page's script.
   await import(`${new URL("main.js", pub)}?run=${++runs}`);
@@ -251,11 +300,11 @@ export async function open(
     get visibilityState() {
       return document.visibilityState;
     },
-    set visibilityState(state) {
-      document.visibilityState = state;
+    set visibilityState(state: string) {
+      Reflect.set(document, "visibilityState", state);
     },
     /** An event the browser sends the page itself, like visibilitychange. */
-    async fire(type) {
+    async fire(type: string) {
       document.dispatchEvent(new window.Event(type));
       await settle();
     },
@@ -263,9 +312,10 @@ export async function open(
   return {
     document: visible,
     window,
-    $: (id) => {
+    $: (id: string) => {
       const element = document.getElementById(id);
-      return element ? wrap(element) : undefined;
+      assert.ok(element, `element #${id}`);
+      return wrap(element);
     },
     asked,
     moves,

@@ -6,10 +6,25 @@ process.env.TZ = "America/Lima";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, rows, settle, walk } from "./dom.mjs";
+import type { Live } from "../web/src/platform.ts";
+import type { ApiReply } from "./dom.ts";
+import { open, rows, settle, walk } from "./dom.ts";
 
-const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
-const session = (more) => ({
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+type Session = {
+  family_id: string | null;
+  family: string | null;
+  child: string | null;
+  audience: string;
+  status: string;
+  created_at: string;
+  started_at: string | null;
+  engine: boolean;
+  via: string;
+  overdue: boolean;
+};
+
+const session = (more: Partial<Session> = {}): Session => ({
   family_id: "01a1f5f4-ede7-7028-a524-9d8e2f36b92d",
   family: "Quispe",
   child: "Mateo",
@@ -22,7 +37,7 @@ const session = (more) => ({
   overdue: false,
   ...more,
 });
-const live = (sessions, more = {}) => ({
+const live = (sessions: Session[], more: Live = {}) => ({
   open: sessions.length,
   starting: sessions.filter((one) => one.status === "created").length,
   overdue: sessions.filter((one) => one.overdue).length,
@@ -31,7 +46,7 @@ const live = (sessions, more = {}) => ({
   sessions,
   ...more,
 });
-const answering = (body, status = 200) => () => ({ status, body });
+const answering = (body: unknown, status = 200) => () => ({ status, body });
 
 test("with no session open, the line says a deploy can go, in ink", async () => {
   const page = await open("/live", { answer: answering(live([])) });
@@ -104,7 +119,7 @@ test("more than 100 open: the newest are listed, and the page says so", async ()
 });
 
 test("a failed answer takes the line away instead of leaving an older one standing", async () => {
-  let next = { status: 200, body: live([]) };
+  let next: ApiReply = { status: 200, body: live([]) };
   const page = await open("/live", { answer: () => next });
   assert.equal(page.$("verdict").textContent, "Ninguna sesión abierta: se puede desplegar.");
   for (const failure of [{ status: 502, body: { error: "platform" } }, { status: 500 }]) {
@@ -130,9 +145,9 @@ test("a failed answer takes the line away instead of leaving an older one standi
 });
 
 test("an answer that comes late is dropped: only the latest question is drawn", async () => {
-  const waiting = [];
+  const waiting: ((answer: ApiReply) => void)[] = [];
   const page = await open("/live", {
-    answer: () => new Promise((resolve) => waiting.push(resolve)),
+    answer: () => new Promise<ApiReply>((resolve) => waiting.push(resolve)),
   });
   // The first question (on load) is still unanswered; «Actualizar» asks again.
   const again = page.$("refresh").fire("click");
@@ -172,10 +187,10 @@ test("it asks again every 15 seconds while in view, at once back in view, and st
 
 test("a line older than 20 seconds gives way to «Comprobando…» while the next answer is on its way", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-25T15:00:00Z") });
-  const waiting = [];
+  const waiting: ((answer: ApiReply) => void)[] = [];
   let late = false;
   const page = await open("/live", {
-    answer: () => (late ? new Promise((resolve) => waiting.push(resolve)) : { status: 200, body: live([]) }),
+    answer: () => (late ? new Promise<ApiReply>((resolve) => waiting.push(resolve)) : { status: 200, body: live([]) }),
   });
   assert.equal(page.$("verdict").textContent, "Ninguna sesión abierta: se puede desplegar.");
   // Every 15 seconds in view, the line stays while the next answer comes: it is still fresh.
@@ -192,7 +207,9 @@ test("a line older than 20 seconds gives way to «Comprobando…» while the nex
   assert.equal(page.$("verdict").hidden, true);
   assert.equal(page.$("updated").textContent, "Comprobando…");
   // The answer brings a line again, and the time it was drawn.
-  waiting.at(-1)({ status: 200, body: live([session()]) });
+  const latest = waiting.at(-1);
+  assert.ok(latest);
+  latest({ status: 200, body: live([session()]) });
   await settle();
   assert.equal(page.$("verdict").hidden, false);
   assert.equal(page.$("verdict").textContent, "1 sesión abierta: no despliegues ahora.");
@@ -202,7 +219,9 @@ test("a line older than 20 seconds gives way to «Comprobando…» while the nex
   page.timers[0].run();
   await settle();
   assert.equal(page.$("verdict").hidden, true);
-  waiting.at(-1)({ status: 502, body: { error: "platform" } });
+  const failed = waiting.at(-1);
+  assert.ok(failed);
+  failed({ status: 502, body: { error: "platform" } });
   await settle();
   assert.equal(page.$("verdict").hidden, true);
   assert.match(page.$("updated").textContent, /^Actualizado a las \d\d:\d\d:\d\d$/);

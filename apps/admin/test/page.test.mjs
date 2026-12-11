@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { open } from "./dom.mjs";
+import { open } from "./dom.ts";
 
 const built = new URL("../public/", import.meta.url);
 const web = new URL("../web/", import.meta.url);
@@ -137,7 +137,7 @@ test("a page sends people only to the console's fixed addresses, and never to on
     assert.doesNotMatch(text, /location\.(hash|href|assign)|document\.referrer|window\.open|\.assign\(|pushState/, name);
   }
   // Only «Familias» and a family's page read their address's query: the filters and the family's id, each
-  // checked before use (test/families.test.mjs, test/family.test.mjs). The page's path only picks one of
+  // checked before use (test/families.test.ts, test/family.test.ts). The page's path only picks one of
   // a fixed list of screens.
   for (const [name, text] of Object.entries(code)) {
     const reads = [...text.matchAll(/location\.search/g)].length;
@@ -277,7 +277,7 @@ test("the sign-in says the same thing whatever address is typed, in the panel's 
   );
   assert.equal(sent.nextElementSibling.outerHTML, '<label for="code">Código</label>');
   assert.equal(document.getElementById("email").getAttribute("type"), "email");
-  // What is sent, the address and the code and nothing else, is test/signin-page.test.mjs's.
+  // What is sent, the address and the code and nothing else, is test/signin-page.test.ts's.
 });
 
 test("the stylesheets carry the panel's look on the playground's paper, with only the upright fonts", () => {
@@ -352,7 +352,7 @@ test("only «Passkeys» makes a passkey, with the browser's own dialog and nothi
   // Before anyone tries, the page says a passkey wants a recent sign-in.
   assert.match(document.body.textContent, /Para crear una, tienes que haber entrado al panel en\s+los últimos 15 minutos\./);
   assert.equal(document.getElementById("label").getAttribute("maxlength"), "60");
-  // What it sends, and what it says of each outcome, is test/passkeys.test.mjs's.
+  // What it sends, and what it says of each outcome, is test/passkeys.test.ts's.
 });
 
 test("only the sign-in signs in with a passkey, with the browser's own picker, and says so in the panel's words", async () => {
@@ -367,7 +367,7 @@ test("only the sign-in signs in with a passkey, with the browser's own picker, a
   const box = document.getElementById("passkey-box");
   assert.equal(box.hidden, true);
   assert.equal(box.firstElementChild.outerHTML, '<button type="button" id="passkey">Entrar con passkey</button>');
-  // The lead the page has speaks of the code alone; where a passkey can be used it says both (test/signin-page.test.mjs).
+  // The lead the page has speaks of the code alone; where a passkey can be used it says both (test/signin-page.test.ts).
   assert.equal(document.getElementById("lead").textContent, "Entra con tu correo del equipo de Aule. Te enviamos un código.");
   // Where a passkey is made, and what a passkey is in the browsers' own words.
   assert.ok(document.body.textContent.includes("¿Aún no tienes una passkey (llave de acceso)? Entra con tu correo y créala en «Passkeys»."));

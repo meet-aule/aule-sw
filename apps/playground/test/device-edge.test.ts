@@ -5,17 +5,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import device from "../../../infra/edge/src/device.js";
+import device from "../../../infra/edge/src/device.ts";
+
+type Forwarded = { url: string; method: string; headers: Record<string, string>; body: string | null };
 
 const HOST = "https://device.meetaule.com";
 const SECRET = "ed".repeat(32);
 const UPGRADE = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13" };
 
 /** Stands in for a VPC service: what it was handed, answered with `reply`. */
-function service(reply = () => Response.json({ ok: true }, { headers: { "Cache-Control": "public, max-age=600" } })) {
+function service(reply: (request: Request) => Response = () => Response.json({ ok: true }, { headers: { "Cache-Control": "public, max-age=600" } })) {
   return {
-    asked: [],
-    async fetch(request) {
+    asked: [] as Forwarded[],
+    async fetch(request: Request | string) {
       assert.ok(request instanceof Request, "the Worker hands the binding a Request, which carries a socket's upgrade");
       this.asked.push({ url: request.url, method: request.method, headers: Object.fromEntries(request.headers), body: request.body ? await request.text() : null });
       return reply(request);
@@ -24,11 +26,11 @@ function service(reply = () => Response.json({ ok: true }, { headers: { "Cache-C
 }
 
 /** Stands in for a rate-limit binding: `most` a key in its window, and the keys it was asked about. */
-function limiter(most) {
-  const counts = new Map();
+function limiter(most: number) {
+  const counts = new Map<string, number>();
   return {
-    keys: [],
-    async limit(options) {
+    keys: [] as string[],
+    async limit(options: { key: string }) {
       assert.deepEqual(Object.keys(options), ["key"]);
       this.keys.push(options.key);
       const count = (counts.get(options.key) ?? 0) + 1;
@@ -38,13 +40,12 @@ function limiter(most) {
   };
 }
 
-const environment = (more = {}) => ({
+const environment = () => ({
   EDGE_SECRET: SECRET,
   PLATFORM: service(),
   BRIDGE: service(),
   DEVICE_CHECKIN: limiter(30),
   DEVICE_SESSION: limiter(10),
-  ...more,
 });
 
 const checkIn = (client = "203.0.113.5", path = "/ota/", more = {}) =>
@@ -64,7 +65,7 @@ test("each sign-in route goes to the platform's port and the socket to the bridg
     [socket(), "BRIDGE", "http://127.0.0.1:8095/v1/"],
     [socket(undefined, "/v1"), "BRIDGE", "http://127.0.0.1:8095/v1"],
     [new Request(`${HOST}/healthz`), "BRIDGE", "http://127.0.0.1:8095/healthz"],
-  ]) {
+  ] as const) {
     const env = environment();
     const path = new URL(request.url).pathname;
     const answer = await device.fetch(request, env);
@@ -98,8 +99,9 @@ test("the socket's upgrade and its bearer reach the bridge; the secret is the Wo
 
 test("a WebSocket's 101 comes back as the bridge gave it: the very answer, socket and all", async () => {
   // Node cannot build a 101 Response; a Worker's has its socket in `webSocket`, which a copy would lose.
-  const opened = { status: 101, webSocket: {}, headers: new Headers({ upgrade: "websocket", connection: "Upgrade" }), body: null };
-  const env = environment({ BRIDGE: service(() => opened) });
+  const opened = new Response(null, { headers: UPGRADE });
+  Object.defineProperties(opened, { status: { value: 101 }, webSocket: { value: {} } });
+  const env = { ...environment(), BRIDGE: service(() => opened) };
   assert.equal(await device.fetch(socket(), env), opened);
 });
 
@@ -135,7 +137,7 @@ test("any other address, method or shape is answered at the edge and reaches nob
     [new Request(`${HOST}/v1/`, { method: "POST", body: "x" }), 405, "method_not_allowed"],
     [new Request(`${HOST}/v1/`, { headers: { authorization: "Bearer room-token" } }), 426, "websocket_required"],
     [checkIn(undefined, "/ota/session", { "content-length": "16385" }), 413, "body_too_large"],
-  ]) {
+  ] as const) {
     const env = environment();
     const answer = await device.fetch(request, env);
     const where = `${request.method} ${request.url}`;
@@ -148,19 +150,19 @@ test("any other address, method or shape is answered at the edge and reaches nob
 });
 
 test("without its secret or its way to the server it forwards nothing", async () => {
-  for (const [missing, request] of [["EDGE_SECRET", checkIn()], ["PLATFORM", checkIn()], ["BRIDGE", socket()]]) {
-    const env = environment({ [missing]: undefined });
-    const answer = await device.fetch(request, env);
+  for (const [missing, request] of [["EDGE_SECRET", checkIn()], ["PLATFORM", checkIn()], ["BRIDGE", socket()]] as const) {
+    const env = environment();
+    const answer = await device.fetch(request, { ...env, [missing]: undefined });
     assert.equal(answer.status, 503, missing);
     assert.equal((await answer.json()).error.code, "unavailable", missing);
-    assert.equal((env.PLATFORM?.asked.length ?? 0) + (env.BRIDGE?.asked.length ?? 0), 0, missing);
+    assert.equal(env.PLATFORM.asked.length + env.BRIDGE.asked.length, 0, missing);
   }
 });
 
 test("a tunnel that cannot be reached is a 502 of the Worker's own, and its log line names only the kind of error", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   const down = { fetch: async () => { throw new TypeError("destination_unavailable http://127.0.0.1:8091/ota/session"); } };
-  const answer = await device.fetch(checkIn(undefined, "/ota/session"), environment({ PLATFORM: down }));
+  const answer = await device.fetch(checkIn(undefined, "/ota/session"), { ...environment(), PLATFORM: down });
   assert.equal(answer.status, 502);
   assert.equal(answer.headers.get("cache-control"), "no-store");
   assert.equal(logged.mock.callCount(), 1);
@@ -202,7 +204,7 @@ test("a client is its IPv4 address, or its IPv6 /64, and a count that cannot be 
 
   const logged = t.mock.method(console, "error", () => {});
   const broken = { limit: async () => { throw new Error("unavailable"); } };
-  const answer = await device.fetch(checkIn(), environment({ DEVICE_CHECKIN: broken }));
+  const answer = await device.fetch(checkIn(), { ...environment(), DEVICE_CHECKIN: broken });
   assert.equal(answer.status, 200);
   assert.equal(logged.mock.callCount(), 1);
 });

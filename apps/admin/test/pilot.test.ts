@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { bySource, byWeek, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "../web/src/screens/Overview/pilot.ts";
 
-const line = (week, source, families, started, week1_over, repeated, week4_over, week4, paying) => ({
+const line = (week: string, source: string | null, families: number, started: number, week1_over: number, repeated: number, week4_over: number, week4: number, paying: number) => ({
   week,
   source,
   families,
@@ -127,7 +127,7 @@ test("one session is said in the singular", () => {
 });
 
 test("the median is written with Peru's decimal comma and one decimal", () => {
-  const median = (value) => childFigures({ talk: { median_child_turns_per_minute: value, sessions: 8 } })[1][1];
+  const median = (value: number) => childFigures({ talk: { median_child_turns_per_minute: value, sessions: 8 } })[1][1];
   assert.equal(median(0.9), "0,9");
   assert.equal(median(1), "1,0");
   assert.equal(median(12.34), "12,3");
@@ -137,7 +137,7 @@ test("the median is written with Peru's decimal comma and one decimal", () => {
 });
 
 test("the fraction result shows assessed students, their coverage and the two reasons for missing results", () => {
-  const figures = (data) => transferFigures(data).map(([, value]) => value);
+  const figures = (data: Parameters<typeof transferFigures>[0]) => transferFigures(data).map(([, value]) => value);
   assert.deepEqual(figures({ eligible: 4, assessed: 3, independent: 1, without_followup: 1, pending: 2 }),
     ["1 de 3 (33 %)", "3 de 4 (75 %)", "1", "2"]);
   assert.deepEqual(figures({ eligible: 2, assessed: 0, independent: 0, without_followup: 2, pending: 1 }),

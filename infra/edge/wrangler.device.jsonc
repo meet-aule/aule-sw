@@ -5,7 +5,7 @@
   // AULE_DEVICE_EDGE_SECRET:
   //   wrangler secret put EDGE_SECRET -c wrangler.device.jsonc
   "name": "aule-device",
-  "main": "src/device.js",
+  "main": "src/device.ts",
   "compatibility_date": "2025-11-01",
   // Only at its own address: no workers.dev name and no preview addresses.
   "workers_dev": false,

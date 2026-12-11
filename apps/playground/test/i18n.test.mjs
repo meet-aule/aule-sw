@@ -3,7 +3,7 @@
 // keys, the markup's Spanish is the words' Spanish, a visit's language is
 // settled in one order, and drawn in English no screen keeps a Spanish word.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { Window } from "happy-dom";

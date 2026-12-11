@@ -2,7 +2,7 @@
 // exercise on its card (D40). The page's own functions, run against a stand-in
 // for the few elements they touch.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";

@@ -88,7 +88,7 @@ test("the panel is told the console's build and the platform's; a platform that 
     assert.deepEqual((await (await asked()).json()).platform, { version: null, commit: null }, JSON.stringify(health));
   }
   platform.health = { status: 200, body: { ok: true, version: "0.0.7", commit: "fedcba987654" } };
-  // How the overview draws the line, and that it works without it: test/overview.test.mjs.
+  // How the overview draws the line, and that it works without it: test/overview.test.ts.
 });
 
 const freePort = () =>

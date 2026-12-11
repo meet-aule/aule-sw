@@ -22,19 +22,26 @@ const MAX_NAME = 160;
 const MAX_DESCRIPTION = 600;
 const MAX_SKILLS_PER_REQUEST = 2000;
 
-const everySkill = new Map(
-  files.flatMap((file) => JSON.parse(readFileSync(new URL(file, root), 'utf8')).skills.map((skill) => [skill.id, skill])),
-);
+interface Skill {
+  id: string;
+  subject: string;
+  name: string;
+  grade: string;
+  description: string;
+  prerequisites: string[];
+}
+
+const load = (file: string): { skills: Skill[] } => JSON.parse(readFileSync(new URL(file, root), 'utf8'));
+
+const everySkill = new Map(files.flatMap((file) => load(file).skills.map((skill) => [skill.id, skill] as const)));
 
 test('there is at least one catalog', () => {
   assert.ok(files.length > 0);
 });
 
 for (const file of files) {
-  const load = () => JSON.parse(readFileSync(new URL(file, root), 'utf8'));
-
   test(`${file}: is a JSON object with a skills array that fits one request`, () => {
-    const catalog = load();
+    const catalog = load(file);
     assert.deepEqual(Object.keys(catalog), ['skills']);
     assert.ok(Array.isArray(catalog.skills));
     assert.ok(catalog.skills.length > 0);
@@ -43,7 +50,7 @@ for (const file of files) {
 
   test(`${file}: ids are unique slugs`, () => {
     const seen = new Set();
-    for (const { id } of load().skills) {
+    for (const { id } of load(file).skills) {
       assert.equal(typeof id, 'string');
       assert.match(id, SLUG);
       assert.ok(!seen.has(id), `duplicate id ${id}`);
@@ -52,11 +59,11 @@ for (const file of files) {
   });
 
   test(`${file}: every skill has the required fields within their limits`, () => {
-    for (const skill of load().skills) {
+    for (const skill of load(file).skills) {
       assert.deepEqual(Object.keys(skill).sort(), [...FIELDS].sort(), `${skill.id}: unexpected or missing fields`);
       assert.equal(skill.subject, 'math', `${skill.id}: subject`);
       assert.ok(GRADES.includes(skill.grade), `${skill.id}: grade ${skill.grade}`);
-      for (const [field, max] of [['name', MAX_NAME], ['description', MAX_DESCRIPTION]]) {
+      for (const [field, max] of [['name', MAX_NAME], ['description', MAX_DESCRIPTION]] as const) {
         const value = skill[field];
         assert.equal(typeof value, 'string', `${skill.id}: ${field} must be a string`);
         assert.ok(value.trim().length > 0, `${skill.id}: ${field} is empty`);
@@ -68,7 +75,7 @@ for (const file of files) {
   });
 
   test(`${file}: prerequisites exist, are not repeated and never come from a later grade`, () => {
-    const { skills } = load();
+    const { skills } = load(file);
     const byId = everySkill;
     for (const skill of skills) {
       assert.equal(new Set(skill.prerequisites).size, skill.prerequisites.length, `${skill.id}: repeated prerequisite`);
@@ -85,21 +92,22 @@ for (const file of files) {
   });
 
   test(`${file}: the prerequisite graph has no cycles`, () => {
-    const { skills } = load();
+    const { skills } = load(file);
     const byId = everySkill;
-    const state = new Map(); // id -> 'visiting' | 'done'
-    const visit = (id, path) => {
-      if (state.get(id) === 'done' || !byId.has(id)) return;
+    const state = new Map<string, 'visiting' | 'done'>();
+    const visit = (id: string, path: string[]) => {
+      const skill = byId.get(id);
+      if (state.get(id) === 'done' || !skill) return;
       assert.notEqual(state.get(id), 'visiting', `cycle: ${[...path, id].join(' -> ')}`);
       state.set(id, 'visiting');
-      for (const next of byId.get(id).prerequisites) visit(next, [...path, id]);
+      for (const next of skill.prerequisites) visit(next, [...path, id]);
       state.set(id, 'done');
     };
     for (const { id } of skills) visit(id, []);
   });
 
   test(`${file}: every grade has enough skills and primary has places to start`, () => {
-    const { skills } = load();
+    const { skills } = load(file);
     const used = new Set(skills.map((skill) => skill.grade));
     // A primary catalog covers all six grades; a catalog of one strand, the grades it names.
     const primary = PRIMARY.some((grade) => used.has(grade));

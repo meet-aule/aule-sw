@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { open, settle } from "./dom.mjs";
+import type { ApiAnswer } from "./dom.ts";
+import { open, settle } from "./dom.ts";
 
 const path = "/api/settings/primary-pace";
 const defaults = { planned_minutes: 20, extra_minutes: 10, ceiling_minutes: 60 };
@@ -9,15 +10,16 @@ const voices = {
   voice: "aai-dalma", default: "aai-dalma",
   voices: [{ id: "aai-dalma", name: "Dalma" }, { id: "aai-ainhoa", name: "Ainhoa" }],
 };
-const openPanel = (answer) => open("/tutoring", {
+const openPanel = (answer: ApiAnswer) => open("/tutoring", {
   answer: (url, init) => url === voicePath ? { status: 200, body: voices } : answer(url, init),
 });
 
 test("the team sees the current values and can disable the extension or change both durations", async () => {
   let policy = defaults;
-  const page = await openPanel((url, init = {}) => {
+  const page = await openPanel((url, init) => {
     if (url === path && !init.method) return { status: 200, body: policy };
     assert.equal(url, `${path}/save`);
+    assert.ok(typeof init.body === "string");
     const pair = JSON.parse(init.body);
     assert.deepEqual(pair, { planned_minutes: 35, extra_minutes: 0 });
     policy = { ...policy, ...pair };
@@ -77,10 +79,11 @@ test("a malformed policy cannot be edited and anonymous access goes to sign-in",
 test("the team sees its Spanish voice, retries a failed save and keeps the saved choice on reload", async () => {
   let current = voices;
   let fail = true;
-  const answer = (url, init = {}) => {
+  const answer: ApiAnswer = (url, init) => {
     if (url === path) return { status: 200, body: defaults };
     if (url === voicePath) return { status: 200, body: current };
     assert.equal(url, voicePath + "/save");
+    assert.ok(typeof init.body === "string");
     assert.deepEqual(JSON.parse(init.body), { voice: "aai-ainhoa" });
     if (fail) return { status: 502, body: {} };
     current = { ...current, voice: "aai-ainhoa" };

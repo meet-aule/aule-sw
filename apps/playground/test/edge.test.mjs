@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import admin from "../../../infra/edge/src/admin.js";
-import livekit from "../../../infra/edge/src/livekit.js";
-import playground from "../../../infra/edge/src/playground.js";
+import admin from "../../../infra/edge/src/admin.ts";
+import livekit from "../../../infra/edge/src/livekit.ts";
+import playground from "../../../infra/edge/src/playground.ts";
 
 // Each Worker reaches its server through its ORIGIN binding, the tunnel, and no
 // other way. Where a test only looks at what is sent on, this stands in for
@@ -76,8 +76,8 @@ test("adding a second locale to the configuration routes its session launches", 
   const speech = join(root, "contracts/speech");
   await mkdir(src, { recursive: true });
   await mkdir(speech, { recursive: true });
-  const workerFile = join(src, "playground.mjs");
-  await copyFile(new URL("../../../infra/edge/src/playground.js", import.meta.url), workerFile);
+  const workerFile = join(src, "playground.mts");
+  await copyFile(new URL("../../../infra/edge/src/playground.ts", import.meta.url), workerFile);
   await writeFile(join(speech, "deepgram-regions.json"), JSON.stringify({ "es-419": ["PE"], "en-GB": ["GB"] }));
   const { default: worker } = await import(pathToFileURL(workerFile));
   const asked = forwarded(t);
@@ -369,7 +369,7 @@ test("a WebSocket's 101 comes back as the server gave it: the very answer, socke
 // and the headers it adds of its own.
 const WORKERS = [
   [
-    "playground.js",
+    "playground.ts",
     playground,
     "https://playground.meetaule.com/session/api/account?src=feria",
     { ORIGIN: viaFetch },
@@ -377,7 +377,7 @@ const WORKERS = [
     {},
   ],
   [
-    "livekit.js",
+    "livekit.ts",
     livekit,
     "https://livekit.meetaule.com/rtc?access_token=token&auto_subscribe=1",
     { ORIGIN: viaFetch },
@@ -385,7 +385,7 @@ const WORKERS = [
     {},
   ],
   [
-    "admin.js",
+    "admin.ts",
     admin,
     "https://admin.meetaule.com/api/families?q=ana",
     ADMIN_ENV,
@@ -573,7 +573,7 @@ test("the console's Worker answers plain http, and a missing secret, itself: not
 
 // The page's and the console's Workers, an address each serves, and where that
 // address goes inside the tunnel.
-const TUNNELLED = WORKERS.filter(([file]) => file !== "livekit.js");
+const TUNNELLED = WORKERS.filter(([file]) => file !== "livekit.ts");
 
 /**
  * Stands in for the Workers VPC binding: an object with `fetch`, which records
@@ -597,7 +597,7 @@ const noOtherWay = (t) => t.mock.method(globalThis, "fetch", () => assert.fail("
 test("a request goes through the tunnel's binding to the server's own port, with what the Worker sets and takes out, and by no other way", async (t) => {
   const send = noOtherWay(t);
   for (const [file, worker, address, env, inside, added] of TUNNELLED) {
-    assert.deepEqual([new URL(inside).hostname, new URL(inside).port], ["127.0.0.1", file === "admin.js" ? "8092" : "8090"], file);
+    assert.deepEqual([new URL(inside).hostname, new URL(inside).port], ["127.0.0.1", file === "admin.ts" ? "8092" : "8090"], file);
     for (const [method, more, body, kept] of [
       ["GET", { "accept-language": "es-PE", cookie: `${GA}; ${GUARDIAN}; ${PH}` }, undefined, { "accept-language": "es-PE", cookie: GUARDIAN }],
       ["HEAD", { "if-none-match": '"abc"' }, undefined, { "if-none-match": '"abc"' }],
@@ -711,7 +711,7 @@ test("the tunnel is the only way in: when it fails the request fails, once, and 
   assert.equal(logged.mock.callCount(), 0);
   // Nothing in what the Workers deploy reads the earlier address any more.
   // Source check kept: a retired origin is never read again; a request cannot show a setting nothing reads.
-  for (const file of ["playground.js", "admin.js", "livekit.js"]) {
+  for (const file of ["playground.ts", "admin.ts", "livekit.ts"]) {
     const source = await readFile(new URL(`../../../infra/edge/src/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, /ORIGIN_URL/, file);
   }

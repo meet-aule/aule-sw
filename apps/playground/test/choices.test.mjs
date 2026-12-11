@@ -3,7 +3,7 @@
 // how the session's page puts them in the conversation and closes them. The
 // page's own functions run against a stand-in for the few elements they touch.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

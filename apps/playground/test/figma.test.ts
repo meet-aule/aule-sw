@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { FIGMA_FILE, SCREENS } from "../web/src/steps.ts";
 
-const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 const html = await read("../public/index.html");
 const css = await read("../public/style.css");
 const map = await read("../FIGMA.md");
@@ -35,6 +35,7 @@ test("the page's screens and steps.js's table are the same, with the same nodes 
   for (const id of all) {
     const screen = SCREENS[id];
     const comment = commented.get(id);
+    assert.ok(comment, id);
     for (const node of screen.nodes) assert.ok(comment.includes(node), `${id}'s comment names ${node}`);
     if (screen.code) assert.ok(comment.startsWith(screen.code), `${id}'s comment starts with ${screen.code}`);
     else assert.match(comment, /^web-only/, id);
@@ -44,7 +45,7 @@ test("the page's screens and steps.js's table are the same, with the same nodes 
 
 // The pages in force since 30 Nov: Setup, Login, Onboarding, Sesión, the components and the flows.
 const PAGES = ["440:772", "440:773", "974:1016", "974:816", "439:2876", "440:771"];
-const range = (prefix, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${prefix}${String(from + i).padStart(2, "0")}`);
+const range = (prefix: string, from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `${prefix}${String(from + i).padStart(2, "0")}`);
 // Every screen code on those pages.
 const CODES = [
   ...range("S", 1, 6),

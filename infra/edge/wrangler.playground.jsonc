@@ -3,7 +3,7 @@
   // The mobile API needs MOBILE_API_ORIGIN and MOBILE_API_ORIGIN_SECRET.
   // Provision its protected tunnel first (README.md).
   "name": "aule-playground-funnel",
-  "main": "src/playground.js",
+  "main": "src/playground.ts",
   "compatibility_date": "2025-11-01",
   "routes": [{ "pattern": "playground.meetaule.com", "custom_domain": true }],
   // The way to the server: a Workers VPC service through the Cloudflare Tunnel that

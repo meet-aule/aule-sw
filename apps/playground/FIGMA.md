@@ -20,7 +20,7 @@ Code Connect is not available on the team's Pro plan, so this file is the map be
 - **Words.** The child's screens (`a02`, SE00 and its details, A05 and its check, A16's words, the coach, the line under Aule's face and «Mostrar mi tarea») take their words from `web/src/first-steps.ts`, in the student's language, Spanish and English, one short sentence an element (D33); the words of a session's ending and of Aule not arriving are `web/src/session-messages.ts`'s.
 - **CSS.** The style sheet (built into `public/style.css` from `web/src/`: the variables in `Theme.module.css`, the component and screen rules in their own CSS Modules) names each Figma variable next to its token and each component (with its variants' ids) above its rules, for example `/* Figma: Opción/Grande 160:1374 (Normal 160:1375, Seleccionada 160:1379, Foco 160:1384, Error 160:1388) */`.
 - **JS.** `web/src/steps.ts` holds the table of screens (`SCREENS`): each one's Figma code, name, node ids, surface, progress step and way back. The router (`web/src/screens.ts`) draws the progress header from it. Comments in the other scripts name screens by the same codes.
-- **Tests.** `test/figma.test.mjs` checks that every section has its comment, that the sections and `SCREENS` are the same set with the same node ids and surfaces, that this file names every Vigente page and screen code, component, token and icon, and that the stylesheet names each component and variable.
+- **Tests.** `test/figma.test.ts` checks that every section has its comment, that the sections and `SCREENS` are the same set with the same node ids and surfaces, that this file names every Vigente page and screen code, component, token and icon, and that the stylesheet names each component and variable.
 
 ## 3. Screens
 

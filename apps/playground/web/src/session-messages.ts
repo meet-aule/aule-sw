@@ -22,7 +22,7 @@ export const ENDINGS = keysOf("ending");
 export { languageOf };
 
 /** What the end screen says under «La sesión terminó.» for the platform's end_reason; "unknown"'s words for one it has none for. */
-export function endedMessage(reason: string | null | undefined, language: string = SOURCE) {
+export function endedMessage(reason: string | null | undefined, language: unknown = SOURCE) {
   return wordsIn(language, `ending.${reason}`) || wordsIn(language, "ending.unknown");
 }
 
@@ -30,7 +30,7 @@ export function endedMessage(reason: string | null | undefined, language: string
 export const RECOVERY_KEYS = keysOf("recovery");
 
 /** The recovery's words for `key`; "failed"'s for anything else. */
-export function recoveryMessage(key: string, language: string = SOURCE) {
+export function recoveryMessage(key: string | null | undefined, language: unknown = SOURCE) {
   return wordsIn(language, `recovery.${key}`) || wordsIn(language, "recovery.failed");
 }
 

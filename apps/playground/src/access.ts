@@ -84,7 +84,7 @@ export function clientKey(address: string | undefined): string | null {
     .join(":")}::/64`;
 }
 
-/** The header in which the page's Worker passes on the client address Cloudflare saw (infra/edge/src/playground.js). */
+/** The header in which the page's Worker passes on the client address Cloudflare saw (infra/edge/src/playground.ts). */
 export const CLIENT_ADDRESS_HEADER = "x-aule-client-ip";
 
 /**

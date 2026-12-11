@@ -1,7 +1,7 @@
 {
   // LiveKit's signalling. Deploy: wrangler deploy -c wrangler.livekit.jsonc
   "name": "aule-livekit",
-  "main": "src/livekit.js",
+  "main": "src/livekit.ts",
   "compatibility_date": "2025-11-01",
   "routes": [{ "pattern": "livekit.meetaule.com", "custom_domain": true }],
   // The way to the server: a Workers VPC service through the Cloudflare Tunnel that

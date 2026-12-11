@@ -77,7 +77,7 @@ class EdgeCookiesTests(unittest.TestCase):
         # apps/playground/test/edge.test.mjs runs both Workers through the cases;
         # this checks that the file each wrangler config deploys has the same
         # copy of the function, and calls it.
-        definition = "\nfunction stripAnalyticsCookies(headers) {\n"
+        definition = "\nfunction stripAnalyticsCookies("
         functions = set()
         for path in sorted(HERE.glob("wrangler.*.jsonc")):
             if path.name in ("wrangler.ota.jsonc", "wrangler.device.jsonc"):
@@ -132,7 +132,7 @@ class EdgeHttpsTests(unittest.TestCase):
                 self.assertIn("toHttps(url)", source)
                 self.assertIn("status: 301", self.function(source, "toHttps"))
         # The updater and the console refuse plain http themselves, with no redirect.
-        ota = (HERE / "src" / "ota.js").read_text()
+        ota = (HERE / "src" / "ota.ts").read_text()
         self.assertIn('if (url.protocol !== "https:") return json(426', ota)
         self.assertIn('"Strict-Transport-Security": "max-age=31536000"', ota)
 
@@ -167,7 +167,7 @@ class EdgeTunnelTests(unittest.TestCase):
                 # The server's own port, on that machine: no other address is built.
                 self.assertIn(f'const INSIDE = "http://127.0.0.1:{port}";', source)
                 self.assertEqual(source.count("127.0.0.1"), 1)
-                self.assertEqual(source.count("env.ORIGIN.fetch("), 1)
+                self.assertEqual(source.count("origin.fetch("), 1)
                 # The earlier way, the server's address in plain http, is in neither the code nor its notes.
                 self.assertNotIn("ORIGIN_URL", source)
                 self.assertNotIn("ORIGIN_URL", (HERE / name).read_text())
@@ -190,9 +190,9 @@ class EdgeTunnelTests(unittest.TestCase):
         function = self.to_server(source)
         # A Request built from the incoming one is what carries a socket's upgrade.
         self.assertIn("new Request(target.toString(), request)", function)
-        self.assertIn("return env.ORIGIN.fetch(forwarded);", function)
+        self.assertIn("return origin.fetch(forwarded);", function)
         # The socket's answer goes back as it came (EdgeHttpsTests holds the function to that).
-        self.assertIn("return withTransportSecurity(await toServer(request, url, env));", source)
+        self.assertIn("return withTransportSecurity(await toServer(request, url, env.ORIGIN));", source)
 
     def test_the_updater_reaches_no_server(self) -> None:
         settings = config("wrangler.ota.jsonc")
@@ -203,7 +203,7 @@ class EdgeTunnelTests(unittest.TestCase):
 class AdminRoutingTests(unittest.TestCase):
     def test_the_console_has_its_own_address_and_no_other(self) -> None:
         admin = config("wrangler.admin.jsonc")
-        self.assertEqual(admin["main"], "src/admin.js")
+        self.assertEqual(admin["main"], "src/admin.ts")
         # No workers.dev name and no preview address: nothing else reaches it.
         self.assertIs(admin["workers_dev"], False)
         self.assertIs(admin["preview_urls"], False)
@@ -212,15 +212,15 @@ class AdminRoutingTests(unittest.TestCase):
         )
 
     def test_the_console_worker_forwards_every_address_and_follows_no_redirect(self) -> None:
-        source = (HERE / "src" / "admin.js").read_text()
+        source = (HERE / "src" / "admin.ts").read_text()
         self.assertNotIn("Response.redirect", source)
         self.assertIn('redirect: "manual"', source)
-        self.assertIn("env.ORIGIN.fetch(", source)
+        self.assertIn("origin.fetch(", source)
 
     def test_the_console_worker_proves_itself_and_names_the_client_only_over_https(self) -> None:
         # apps/playground/test/edge.test.mjs runs these; this keeps them in the
         # file wrangler deploys.
-        source = (HERE / "src" / "admin.js").read_text()
+        source = (HERE / "src" / "admin.ts").read_text()
         self.assertIn('url.protocol !== "https:"', source)
         self.assertIn('headers.set("X-Edge-Secret", env.EDGE_SECRET)', source)
         self.assertIn('request.headers.get("cf-connecting-ip")', source)
@@ -237,7 +237,7 @@ class OtaRoutingTests(unittest.TestCase):
 
 class SignInLimitTests(unittest.TestCase):
     """The page's Worker counts a sign-in's two steps for each client address;
-    apps/playground/test/edge-signin-limit.test.mjs runs them."""
+    apps/playground/test/edge-signin-limit.test.ts runs them."""
 
     def test_the_page_worker_has_one_count_for_codes_asked_and_one_for_codes_tried(self) -> None:
         limits = {limit["name"]: limit for limit in config("wrangler.playground.jsonc")["ratelimits"]}
@@ -250,7 +250,7 @@ class SignInLimitTests(unittest.TestCase):
         self.assertEqual(len(set(namespaces)), 2)
         for namespace in namespaces:
             self.assertRegex(namespace, r"^[1-9][0-9]*$")
-        source = (HERE / "src" / "playground.js").read_text()
+        source = (HERE / "src" / "playground.ts").read_text()
         for route, binding in (
             ("/session/api/signin/email/start", "SIGNIN"),
             ("/session/api/v1/auth/start", "SIGNIN"),
@@ -271,7 +271,7 @@ class SignInLimitTests(unittest.TestCase):
 
 class DeviceEdgeTests(unittest.TestCase):
     """The devices' Worker: the platform's sign-in routes and the bridge's
-    socket, each through its own tunnel binding; apps/playground/test/device-edge.test.mjs
+    socket, each through its own tunnel binding; apps/playground/test/device-edge.test.ts
     runs it."""
 
     def setUp(self) -> None:
@@ -279,7 +279,7 @@ class DeviceEdgeTests(unittest.TestCase):
         self.source = (HERE / self.settings["main"]).read_text()
 
     def test_it_has_its_own_address_and_no_other(self) -> None:
-        self.assertEqual(self.settings["main"], "src/device.js")
+        self.assertEqual(self.settings["main"], "src/device.ts")
         self.assertIs(self.settings["workers_dev"], False)
         self.assertIs(self.settings["preview_urls"], False)
         self.assertEqual(
@@ -310,8 +310,9 @@ class DeviceEdgeTests(unittest.TestCase):
         # go and the Worker's own secret is set over whatever came.
         self.assertIn("new Request(target.toString(), request)", self.source)
         self.assertIn('forwarded.headers.delete("cookie");', self.source)
-        self.assertIn('forwarded.headers.set("X-Edge-Secret", env.EDGE_SECRET);', self.source)
+        self.assertIn('forwarded.headers.set("X-Edge-Secret", secret);', self.source)
         self.assertIn("!env.EDGE_SECRET", self.source)
+        self.assertIn("toServer(request, url, binding, env.EDGE_SECRET, route)", self.source)
 
     def test_it_counts_each_client_as_the_page_does(self) -> None:
         limits = {limit["name"]: limit for limit in self.settings["ratelimits"]}
@@ -323,7 +324,7 @@ class DeviceEdgeTests(unittest.TestCase):
         namespaces = [limit["namespace_id"] for limit in limits.values()]
         self.assertEqual(len(set(namespaces)), 2)
         self.assertFalse(page & set(namespaces))
-        playground = (HERE / "src" / "playground.js").read_text()
+        playground = (HERE / "src" / "playground.ts").read_text()
         self.assertEqual(
             EdgeHttpsTests.function(self.source, "clientKey"),
             EdgeHttpsTests.function(playground, "clientKey"),

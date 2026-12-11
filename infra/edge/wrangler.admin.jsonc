@@ -3,7 +3,7 @@
   // What it adds to every request, the console's ADMIN_EDGE_SECRET:
   //   wrangler secret put EDGE_SECRET -c wrangler.admin.jsonc
   "name": "aule-admin",
-  "main": "src/admin.js",
+  "main": "src/admin.ts",
   "compatibility_date": "2025-11-01",
   // Only at its own address: no workers.dev name and no preview addresses.
   "workers_dev": false,

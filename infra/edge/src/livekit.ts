@@ -3,11 +3,17 @@
 // Cloudflare Tunnel that runs on the server (the ORIGIN binding) and no other
 // way. The audio and video go straight to the server, not through here.
 
+import type { FetchBinding } from "./bindings.ts";
+
+interface Env {
+  ORIGIN?: FetchBinding;
+}
+
 // LiveKit's signalling as the tunnel reaches it: its own port on that machine.
 const INSIDE = "http://127.0.0.1:7880";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
     // Nothing is forwarded in plain http or ws: the address a browser connects
     // to carries its room token. A page is sent to the same address in https;
@@ -15,7 +21,7 @@ export default {
     if (url.protocol !== "https:") return toHttps(url);
     // A Worker with no way to the server (deployed without its binding) says so itself.
     if (!env.ORIGIN) return withTransportSecurity(new Response("unavailable\n", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } }));
-    return withTransportSecurity(await toServer(request, url, env));
+    return withTransportSecurity(await toServer(request, url, env.ORIGIN));
   },
 };
 
@@ -28,18 +34,18 @@ export default {
 // one, which is what carries a socket's upgrade. If the tunnel cannot be
 // reached, or will not open the socket, the binding's fetch throws, and the
 // request fails as one to a server that is down does.
-function toServer(request, url, env) {
+function toServer(request: Request, url: URL, origin: FetchBinding) {
   const target = new URL(INSIDE);
   target.pathname = url.pathname;
   target.search = url.search;
   const forwarded = new Request(target.toString(), request);
   stripAnalyticsCookies(forwarded.headers);
-  return env.ORIGIN.fetch(forwarded);
+  return origin.fetch(forwarded);
 }
 
 // A plain-http address, in https: the same host, path and query, on https's
 // own port. A 301, so a browser asks there from now on.
-function toHttps(url) {
+function toHttps(url: URL) {
   const secure = new URL(url);
   secure.protocol = "https:";
   secure.port = "";
@@ -51,7 +57,7 @@ function toHttps(url) {
 // meetaule.com are not this Worker's to commit. A WebSocket's 101 goes back as
 // it came, since a copy cannot carry its socket. The forwarding Workers carry
 // this same function (test_edge.py checks it).
-function withTransportSecurity(response) {
+function withTransportSecurity(response: Response) {
   if (response.status === 101) return response;
   const secured = new Response(response.body, response);
   secured.headers.set("Strict-Transport-Security", "max-age=31536000");
@@ -64,7 +70,7 @@ function withTransportSecurity(response) {
 // children's app has no use for them, so they stop here, and the other cookies
 // go on in their order. Both Workers carry this same function (test_edge.py
 // checks it).
-function stripAnalyticsCookies(headers) {
+function stripAnalyticsCookies(headers: Headers) {
   const cookie = headers.get("cookie");
   if (cookie === null) return;
   const pairs = cookie.split(";");

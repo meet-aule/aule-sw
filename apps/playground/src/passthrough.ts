@@ -164,7 +164,7 @@ export function appApi(settings: Settings, limits: Limits = LIMITS) {
     // says nothing more than that. The page's own requests arrive from this
     // machine too, through the tunnel its Worker uses, and what tells the
     // app's from them is the credential below, which that Worker takes out of
-    // everything it forwards for a browser (infra/edge/src/playground.js).
+    // everything it forwards for a browser (infra/edge/src/playground.ts).
     if (!fromThisMachine(request.socket.remoteAddress)) return NOT_FOUND;
     const proof = request.headers["x-aule-mobile-origin"];
     if (!settings.mobileOriginSecret || typeof proof !== "string" || !sameCode(proof, settings.mobileOriginSecret)) return NOT_FOUND;

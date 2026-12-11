@@ -66,7 +66,7 @@ test("no ending says goodbye with an exclamation mark, in either language: calm,
 
 test("a line on the child's screen is one sentence, here as in first-steps.js (D33)", () => {
   // A sentence ends at «.», «?» or «…» before a space or the end; a line's own closing «…» is no break.
-  const ends = (text) => (text.replace(/…$/, "").match(/[.?…](\s|$)/g) ?? []).length;
+  const ends = (text: string) => (text.replace(/…$/, "").match(/[.?…](\s|$)/g) ?? []).length;
   for (const language of ["es", "en"]) {
     for (const reason of ENDINGS) assert.ok(ends(endedMessage(reason, language)) <= 1, `${reason} in ${language}: «${endedMessage(reason, language)}»`);
     for (const key of RECOVERY_KEYS) {

@@ -2,7 +2,7 @@
 // with the functions of home.js and app.js that say each screen's address, run
 // against a stand-in for the browser's history.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 

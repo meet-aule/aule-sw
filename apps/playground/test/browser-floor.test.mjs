@@ -4,7 +4,7 @@
 // (one such line takes its whole module down), calls to what it does not have,
 // unless the call is guarded, and CSS it would drop without a fallback.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";

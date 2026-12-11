@@ -1,28 +1,14 @@
 # Console
 
-The team's console at https://admin.meetaule.com: how Aule is used and what it
-costs, the pilot's numbers, every family with its plan and the link it came
-from, found by address or name and filtered by link and plan, a page per family
-with its sessions, a plan granted for free, the closed beta's plans and its
-waiting list, and who is in a session now, with
-one line that says whether a deploy can go. It is its own app, apart from the children's
-[playground](../playground/README.md), with its own sign-in, and each team
-member's passkeys for it. A child's conversation, text or audio, appears
-nowhere in it.
+Aule's staff console covers usage, cost, the pilot, family plans, device orders,
+tutoring settings and the open-session count. It has its own sign-in and
+displays operational data without conversation content.
 
-A Node server with no framework: Node runs the TypeScript in `src/` as it is.
-Its pages are React and TypeScript in `web/`, which Vite builds into `public/`
-for the server to serve ([Pages](#pages)). It has no
-database. Every piece of data comes from the [platform](../platform/README.md),
-asked with the signed-in team member's own token, and the platform's Staff check
-decides each call.
-
-Every page's header shows Aule's logo over «Panel del equipo», and the tab its
-cuy alone, a bolder drawing of it at a tab's size: `web/public/aule-logo.svg` and
-`web/public/icon.svg`, copies of the playground's (`apps/playground/FIGMA.md`,
-D49). The console is on paper only, so it has no logo for a dark background.
-
-Design notes, measurements and history that are not needed to build, run, test or configure this are in [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/admin/README.md).
+Node 24 runs `src/` directly. Vite builds the React and TypeScript in `web/`
+to `public/`. The [platform](../platform/README.md) owns data and authorizes
+each call with the team member's token. See [server operations](../../infra/server/README.md#team-console)
+for production setup and [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/admin/README.md)
+for design history.
 
 ## Routes
 
@@ -108,104 +94,37 @@ image never hands it one (`test/image.test.ts`).
 
 ## Sign-in
 
-- **A code by mail, for the team only.** The console asks for a code only for
-  an address in `AULE_ADMIN_EMAILS`, through the platform's
-  `POST /v1/auth/team/start`, which mails it only to an address on its own list
-  that has a guardian account. Any other address gets the same answer and no
-  mail. Asking for a code is answered at once, before the platform is asked, so
-  the time it takes tells nothing either.
-- **Codes of the team's own.** The platform keeps the console's codes apart from
-  a family's (`apps/platform`, «Aule's team»): asking for one leaves nothing that
-  the family sign-in on the playground can read or use up, so no family-facing
-  request can tell a team address by it.
-- **A code that is not guessed.** Twelve letters and digits with no look-alikes
-  (no `0`, `1`, `I` or `O`), mailed in groups of four: `K7QF-2MXP-9RTA`. The
-  platform says why that length (`apps/platform`, «Aule's team»). The page's
-  box takes it typed or pasted, in either case, with the hyphens, with spaces
-  or with neither, and the page and the console both bring it to the twelve
-  characters the platform keeps (`teamCode`). Anything else is not a team's
-  code: the page says so without asking, the console answers `400`, and
-  neither counts as a wrong try. The box has no keyboard of digits and is
-  longer than the code, so a code pasted with a space is not cut; what the
-  code looks like is said above the box, where a phone's keyboard does not
-  cover it.
-- **The team is told.** Each session opened here, by a code or by a passkey, is
-  mailed by the platform to every address of the team in one line: who, when
-  and how.
-- **The same answer for every failure.** A wrong, used or expired code, an
-  address that is not the team's, a team address with no account, a person the
-  platform does not count as the team, and a platform that fails: all are
-  `403 wrong_code`, and none comes sooner than 500 ms after the code's body was
-  read.
-- **It never makes an account.** The platform's team routes take no name or
-  link, so a team address with no guardian account cannot sign in: that person
-  signs up once on the playground.
-- **Limits per client**, in memory (a restart clears them). The client is the
-  address the Worker read from Cloudflare (`X-Client-IP`), believed only with
-  the Worker's secret, and an IPv6 address counts by its /64:
-  - 3 code requests an hour per address and client, and 10 per client;
-  - 5 wrong codes an hour and 10 a day per address and client, and 10 an hour
-    and 20 a day per client, which a success clears; each try counts before the
-    platform is asked, so tries sent together cannot all get through;
-  - 20 passkey sign-ins started an hour per client;
-  - 10 failed passkey sign-ins an hour per client, counted before the platform
-    is asked and cleared by a success. They are counted apart from wrong codes:
-    a signature cannot be guessed, so a passkey a browser keeps offering after
-    it was deleted never holds back the code, nor wrong codes a passkey;
-  - 600 sign-in requests a minute in all, a breaker far above the team's use. A
-    request counts there only once its body is read and only with its client's
-    own counters, so a malformed one, or one past its client's limits, adds
-    nothing to it.
+- Email codes are separate from family sign-in. The platform needs a guardian
+  account and team membership. Code requests get a neutral 202 and delivery
+  runs afterwards. The page and server normalize twelve letters and digits,
+  ignoring case, spaces and hyphens. Invalid shapes return 400 without
+  counting as a wrong code.
+- WebAuthn uses the platform's one-use ceremony and the console's
+  `__Host-aule_admin_passkey` cookie (5 minutes, HttpOnly, Secure,
+  SameSite=Strict). The console also checks its team list and ends a platform
+  session opened for a removed member. Failures are neutral 403 responses at
+  least 500 ms after the body is read, for both sign-in methods.
+- The platform emails the team when a member signs in. Removing access
+  requires updating the console and platform lists and restarting both.
+- `__Host-aule_admin` is a random, host-only cookie with HttpOnly, Secure and
+  SameSite=Strict. The platform token lives in console memory. Sessions expire
+  after 12 hours or 2 idle hours, with a cap of 20. Sign-out, expiry, eviction,
+  token refusal and SIGTERM end the corresponding platform session. A forced
+  process kill leaves that token to expire on the platform.
 
-  So a stranger's requests and wrong codes hold back only that stranger: the
-  team member, on another connection, still gets in. Only many clients at once
-  can trip the breaker, and then a Cloudflare rate-limiting rule on
-  `admin.meetaule.com/api/signin/*` is the answer. Every limit applies to every
-  address alike, so reaching one tells nothing. Each counter keeps at most
-  10,000 keys (addresses by their hash); when full it forgets the one heard from
-  longest ago, rather than refuse everyone new. With the platform's own limits
-  (five team codes an hour per address, five tries a code), one client gets at
-  most 10 tries a day at a team address.
-- **Or a passkey.** Where the browser has the WebAuthn JSON methods, the page
-  offers «Entrar con passkey» above the address. No address is typed: the
-  console asks the platform for a ceremony, the same for everyone, keeps its
-  handle in its own cookie (`__Host-aule_admin_passkey`, 5 minutes,
-  `HttpOnly; Secure; SameSite=Strict`), the browser's own picker shows the
-  passkeys the person has for the console, and its answer goes to the platform,
-  built again (`src/passkeys.ts`; where a password manager's credential cannot
-  write its own JSON, `web/src/credential.ts` writes it). The platform checks it
-  (`apps/platform`, «Aule's team»), opens the same 12-hour session a code does
-  and names whose passkey it was; the console then checks that address against
-  its own team list too. Every failure, the platform's refusal, someone off
-  either list, a missing or used ceremony and a platform that fails alike, is
-  `403 passkey_failed`, no sooner than 500 ms after the body was read; for
-  someone off the console's list, the session the platform opened is ended at
-  once and the log says `passkey_off_team`. A member creates passkeys on
-  «Passkeys»; the code keeps working beside them. The page says so, and words a
-  failure for what can be done: a cancel or no passkey here, a browser that
-  will not, a password manager that could not.
-- **Removing someone from the team** takes either list: off this console's
-  `AULE_ADMIN_EMAILS`, they get no code and their passkeys open nothing here,
-  and the console's restart signs everyone out; the platform's list, read at
-  its start, then catches up at its next restart (`infra/server/README.md`,
-  «Taking someone off the team»).
-- **The cookie** is `__Host-aule_admin`: 32 random bytes, host-only,
-  `Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict`. The platform token
-  it stands for stays in the console's memory; it is never sent to the browser,
-  logged or written anywhere. A token from the playground's cookie is no use here.
-- **A session lasts 12 hours from sign-in, or 2 hours without a request**, at
-  most 20 at once (a new one ends the oldest). A restart signs the team out.
-- **The platform's session underneath lasts 12 hours too**, not a family's 30
-  days: the platform's team sign-in opens it so. The console also ends it
-  whenever its own session ends: on «Salir», expiry, eviction, a refusal of the
-  token, and SIGTERM. A process killed without SIGTERM leaves its platform
-  sessions valid, held by nobody, for the rest of their 12 hours.
-- **Signing out** (`POST /api/signout`) ends the console's session, asks the
-  platform to end that one session (5 s at most) and clears the cookie, whatever
-  the platform answered. The person's other sessions, the playground's
-  included, stay.
-- A team member held back by the limits on their own connection gets in again
-  after a restart of the console, which signs the whole team out.
+Limits are in memory and use the Worker's authenticated client address
+(IPv6 by /64). See [`src/limits.ts`](src/limits.ts) for the implementation.
+
+| Action | Limit |
+| --- | --- |
+| Request codes | 3/hour per address and client, 10/hour per client |
+| Wrong codes | 5/hour and 10/day per address and client, 10/hour and 20/day per client |
+| Start passkey sign-in | 20/hour per client |
+| Failed passkey sign-in | 10/hour per client, counted separately from codes |
+| Global breaker | 600 valid attempts/minute after per-client limits |
+
+Wrong-code and passkey failures count before the platform call and clear on
+success. A restart clears in-memory limits and signs the whole team out.
 
 ## Headers and request rules
 
@@ -253,27 +172,11 @@ or the provider: the platform's log names who chose it.
 
 ## Pages
 
-React and TypeScript, strict, built by Vite (`vite.config.ts`) from `web/` into
-`public/`, which git and Docker ignore: the image builds it in a stage of its
-own, and `npm test` before the tests.
-
-- `web/index.html` is the one page, and `web/src/main.tsx` draws the screen its
-  address names, one of a fixed list. Each screen is a folder,
-  `web/src/screens/<Screen>/`, with `<Screen>.tsx` and `<Screen>.module.css`.
-  What the screens share is in `web/src/components/` (the page's frame and
-  look, a family's link, «Regalar plan» and its buttons), and the API, the
-  words and arithmetic, a passkey's JSON and the platform's answers are
-  modules of `web/src/`.
-- The design tokens, colours, type, spacing and radii, are custom properties in
-  `web/src/Theme.module.css`, along with the two typefaces and the
-  document's plain rules. A screen's styles are a CSS module.
-- One script, `main.js`, and one stylesheet, `style.css`, under fixed names and
-  with nothing inlined as a `data:` address: the server fingerprints them. The
-  logo and the tab's icon are copied from `web/public/` as they are; the two
-  typefaces stay the server's, from their packages.
-- A form's boxes keep what is typed and are read when it is checked or sent. A
-  state the tests read, such as whether «En vivo»'s line says a deploy can go or
-  a session is overdue, is a `data-` attribute.
+`web/src/main.tsx` routes to `web/src/screens/`. Shared components live in
+`web/src/components/` and design tokens in `Theme.module.css`. Vite emits
+one script and one stylesheet for the server to fingerprint. Build with
+`pnpm --filter @aule/admin build`; the test command builds before exercising
+the console.
 
 ## Running it locally
 
@@ -288,47 +191,19 @@ cd apps/admin
 # the server serves each build from the next reload.
 pnpm build
 AULE_PLATFORM_URL=http://127.0.0.1:8091 AULE_ADMIN_EMAILS=you@example.org \
-  ADMIN_PUBLIC_URL=http://localhost:8092 npm start
+  ADMIN_PUBLIC_URL=http://localhost:8092 pnpm start
 # http://localhost:8092/ (the browser keeps a Secure cookie for localhost)
 ```
 
 ## Tests
 
 ```sh
-# The server and its tests, and web/ with its own tsconfig
 pnpm --filter @aule/admin typecheck
-# Builds the pages, then runs the tests
-cd apps/admin && npm test
-# The image, from the repository root (CI builds it too):
-docker build -f apps/admin/Dockerfile --build-arg AULE_COMMIT=$(git rev-parse HEAD) -t aule-admin:local .
+pnpm --filter @aule/admin test
 ```
 
-`test/fake-platform.ts` stands in for the platform; the clock, the code check's
-floor and the platform's timeout are injected, so the tests are fast. They cover
-every route, the headers on every kind of answer, the Worker's secret, the
-sign-in's neutral answers and its limits per client (a burst sent together, a
-slow body, IPv6 by its /64), the sessions and their revocation (SIGTERM
-included), the logs, the
-pages' rules on the built page, the sources and what each screen draws
-(`test/page.test.mjs`), `pilot.ts`'s arithmetic (`test/pilot.test.mjs`) and
-`labels.ts`'s words (`test/labels.test.mjs`), and a passkey's JSON written by
-hand (`test/credential.test.mjs`). The screens run as they are built: the page
-and its script in a happy-dom document (`test/dom.mjs`) that cannot read HTML
-from a string, with the API, the address, the dialogs, the timers and WebAuthn
-played by the test. «Resumen»'s numbers, the pilot's tables and the build line
-(`test/overview.test.mjs`); «En vivo»'s
-line, its table, what it draws as text, and how it asks again
-(`test/live.test.mjs`); «Familias»'s filters from the address, its rows and
-links, its pages, its grants in their dialog with a plan of the beta, the
-waiting list and the beta's buttons (`test/families.test.mjs`); a family's page,
-its id checked, every section drawn as text, its lists a page at a time, its
-place in the beta and its month's hours, and its speech recognition provider
-chosen, saved, refused and left alone (`test/family.test.mjs`); «Planes», its
-list as text, a plan made and changed in cents and minutes, and each mistake
-said by its field (`test/plans.test.mjs`); and «Passkeys», with a stand-in for the browser's
-WebAuthn: its list as text, «Crear passkey» from the name to the passkey sent
-back, what each failure says, a browser that cannot, and «Borrar»
-(`test/passkeys.test.mjs`); «Pedidos», each order and its buyer as text
-(`test/orders.test.mjs`); «Tutorías», its minutes checked and saved
-(`test/tutoring.test.mjs`); and the sign-in page's «Entrar con passkey»
-(`test/signin-page.test.mjs`).
+[`test/fake-platform.ts`](test/fake-platform.ts) supplies the API and synthetic
+sign-in fixtures. [`test/dom.ts`](test/dom.ts) runs the built screens in
+Happy DOM with controlled requests, timers and WebAuthn. The HTTP and browser
+fixtures cover authorization, limits, session revocation, security headers,
+the rendered staff workflows and the edge tunnel.

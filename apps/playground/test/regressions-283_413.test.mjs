@@ -1,12 +1,12 @@
 // Regression tests for fix PRs 283-413 of the playground that had no test of
 // their own left on main. The page's scripts are run with node:vm against
-// stand-ins (support/page-code.mjs); the style sheet is the page's data.
+// stand-ins (support/page-code.ts); the style sheet is the page's data.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { functionsSource, pageScript, statementSource } from "./support/page-code.mjs";
+import { functionsSource, pageScript, statementSource } from "./support/page-code.ts";
 import { words } from "../web/src/first-steps.ts";
 import { t } from "../web/src/i18n.ts";
 

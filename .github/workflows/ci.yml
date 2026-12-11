@@ -45,6 +45,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @aule/playground typecheck
       - run: pnpm --filter @aule/admin typecheck
+      - run: pnpm --filter @aule/playground exec tsc -p ../../infra/edge
       - run: bash scripts/prepare-test-content.sh --guides
       - run: pnpm test
 
