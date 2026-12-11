@@ -923,7 +923,7 @@ def main() -> None:
             sys.exit(f"aule-agent: {error}")
         if not settings.gates_complete:
             logger.warning(
-                "OPENAI_API_KEY and TYPESAFE_API_KEY are not both set: "
+                "Content moderation or physical safety is unconfigured: "
                 "only operator sessions will be accepted"
             )
         if settings.posthog_problem:

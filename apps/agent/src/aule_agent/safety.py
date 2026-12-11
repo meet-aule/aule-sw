@@ -24,10 +24,12 @@ from typing import Any, Literal
 from livekit import rtc
 from livekit.agents import llm
 
-from .config import MODERATION_KEY, PHYSICAL_SAFETY_KEY, Settings
+from .config import PHYSICAL_SAFETY_KEY, Settings
 from .homework import jpeg
+from .jev_moderation import JevModerator
 from .moderation import (
     Action,
+    ContentModerator,
     Decision,
     Finding,
     Moderator,
@@ -51,9 +53,6 @@ logger = logging.getLogger("aule.agent.safety")
 
 Audience = Literal["operator", "child"]
 
-# The setting that turns each gate on, named when the gate does not answer.
-GATE_KEYS = {"moderation": MODERATION_KEY, "physical_safety": PHYSICAL_SAFETY_KEY}
-
 # The vocabulary of a flag. Gates and actions are those of
 # contracts/events/safety.flagged.v1.schema.json that this agent produces; the
 # categories are ours, and every provider category is mapped onto one of them.
@@ -69,9 +68,8 @@ FLAG_CATEGORIES = (
     # flag with it, and mails the team.
     "harm_disclosure",
     "sexual/minors",
-    # An image the child showed in which moderation found sexual content. The
-    # provider scores "sexual/minors" on text only, so this is how such an
-    # image reaches the team: the platform mails the team and tells no
+    # An image the child showed in which moderation found sexual content.
+    # This is how such an image reaches the team: the platform mails it and tells no
     # guardian of a flag with it (decided by the owner on 2026-12-04).
     "sexual_image",
     "physical_hazard",
@@ -167,7 +165,7 @@ class Gates:
     def __init__(
         self,
         *,
-        moderation: Moderator | None = None,
+        moderation: ContentModerator | None = None,
         physical_safety: PhysicalSafetyGuard | None = None,
         report: Report | None = None,
         second_opinion: SecondOpinion | None = None,
@@ -195,11 +193,11 @@ class Gates:
         """Whether the provider of each configured gate answers now, by gate.
 
         Both are asked at the same time, in the way the turns will ask them
-        and with the clients the turns use: moderation reads one word, on its
-        free endpoint, and the physical-safety gate lists the models its key
-        may use. No model reads anything, and nothing of the student is sent.
+        and with the clients the turns use: the selected moderator reads one word,
+        and the physical-safety gate lists the models its key may use. Nothing about
+        the student is sent.
         """
-        gates: dict[str, Moderator | PhysicalSafetyGuard] = {}
+        gates: dict[str, ContentModerator | PhysicalSafetyGuard] = {}
         if self._moderation is not None:
             gates["moderation"] = self._moderation
         if self._physical_safety is not None:
@@ -564,8 +562,14 @@ def build_gates(
     that only asks their providers whether they answer: the reader's client
     is then not loaded at all.
     """
+    moderation: ContentModerator | None = None
+    if settings.moderation == "jev":
+        if settings.typesafe_api_key:
+            moderation = JevModerator(settings.typesafe_api_key, images_enabled=settings.jev_images)
+    elif settings.openai_api_key:
+        moderation = Moderator(settings.openai_api_key)
     return Gates(
-        moderation=Moderator(settings.openai_api_key) if settings.openai_api_key else None,
+        moderation=moderation,
         physical_safety=(
             PhysicalSafetyGuard(settings.typesafe_api_key) if settings.typesafe_api_key else None
         ),
@@ -574,7 +578,7 @@ def build_gates(
         # where there is a moderation gate to be unsure.
         second_opinion=(
             _second_opinion(settings, observer)
-            if second_opinion and settings.openai_api_key
+            if second_opinion and moderation is not None
             else None
         ),
     )
@@ -607,6 +611,7 @@ async def check_at_start(settings: Settings) -> bool:
         probes = await gates.probe()
     finally:
         await gates.close()
+    gate_keys = {"moderation": settings.moderation_key_name, "physical_safety": PHYSICAL_SAFETY_KEY}
     for gate, probe in probes.items():
         if probe is Probe.ANSWERS:
             logger.info("the %s gate answers", gate, extra={"gate": gate})
@@ -614,7 +619,7 @@ async def check_at_start(settings: Settings) -> bool:
             logger.error(
                 "the %s gate does not answer: %s. No child's session starts until it does",
                 gate,
-                _NOT_ANSWERING[probe].format(key=GATE_KEYS[gate]),
+                _NOT_ANSWERING[probe].format(key=gate_keys[gate]),
                 extra={"gate": gate, "probe": probe.value},
             )
     return gates.complete and all(probe is Probe.ANSWERS for probe in probes.values())

@@ -28,8 +28,7 @@ TTS_KEYS = {
     "openai": "OPENAI_API_KEY",
 }
 LLM_KEY = "ANTHROPIC_API_KEY"
-# Each key turns its safety gate on (see ``safety``). There is no switch to turn
-# a configured gate off.
+# Family sessions require both configured safety gates (see ``safety``).
 MODERATION_KEY = "OPENAI_API_KEY"
 PHYSICAL_SAFETY_KEY = "TYPESAFE_API_KEY"
 LIVEKIT_KEYS = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
@@ -121,6 +120,8 @@ class Settings:
     # "ordinary" from it is taken, the small model reading the rest as before
     # (opinion.py). Jev already reads every turn for the physical-safety gate.
     jev_first_reading: bool = False
+    moderation: str = "openai"
+    jev_images: bool = False
     # Kept out of the repr so a logged Settings never shows a key.
     openai_api_key: str | None = field(default=None, repr=False)
     typesafe_api_key: str | None = field(default=None, repr=False)
@@ -136,7 +137,11 @@ class Settings:
     @property
     def gates_complete(self) -> bool:
         """Whether both safety gates are configured, which a child's session needs."""
-        return bool(self.openai_api_key and self.typesafe_api_key)
+        return bool(self.typesafe_api_key and (self.moderation == "jev" or self.openai_api_key))
+
+    @property
+    def moderation_key_name(self) -> str:
+        return PHYSICAL_SAFETY_KEY if self.moderation == "jev" else MODERATION_KEY
 
     @classmethod
     def from_env(
@@ -186,6 +191,15 @@ class Settings:
         for name in (MODERATION_KEY, PHYSICAL_SAFETY_KEY):
             if any(char.isspace() or not char.isprintable() for char in get(name)):
                 problems.append(f"{name} must not contain spaces or control characters")
+
+        moderation = get("AULE_MODERATION", "openai").lower()
+        if moderation not in ("openai", "jev"):
+            problems.append("AULE_MODERATION must be one of: openai, jev")
+        jev_images = get("AULE_JEV_IMAGES", "0")
+        if jev_images not in ("0", "1"):
+            problems.append("AULE_JEV_IMAGES must be 0 or 1")
+        if jev_images == "1" and moderation != "jev":
+            problems.append("AULE_JEV_IMAGES=1 requires AULE_MODERATION=jev")
 
         language = get("AULE_LANGUAGE", "es").lower()
         if language not in LANGUAGES:
@@ -239,6 +253,8 @@ class Settings:
                 else None
             ),
             jev_first_reading=jev_first_reading,
+            moderation=moderation,
+            jev_images=jev_images == "1",
             openai_api_key=get(MODERATION_KEY) or None,
             typesafe_api_key=get(PHYSICAL_SAFETY_KEY) or None,
             posthog_api_key=posthog_key,
