@@ -1866,21 +1866,29 @@ class Tutor(Agent):
                 cached = homework_math.CheckedProblem(proposed.problem, solution)
                 self._homework_solution = cached
             if solution is not None:
+                compared = solution.in_answer_unit(proposed.mass_unit)
+                if compared is None:
+                    return unresolved
                 correct = await checker.verify_homework(
-                    solution.expression, solution.cross_check, proposed.number
+                    compared.expression, compared.cross_check, proposed.number
                 )
                 if proposed.confirm_only and correct is not True:
                     return ""
-                if correct is not None:
-                    # What was compared, for the platform: kept only when the
-                    # verdict stands (the caller reads what this returns).
-                    self._homework_verdict = (solution.expression, proposed.number, correct)
-                if correct is False and not cached.reviewed:
-                    # Two different results can both differ from the student's. Verify that the
-                    # independent reading agrees on the actual value before rejecting the answer.
+                needs_review = correct is False or (
+                    correct is True
+                    and (
+                        proposed.mass_unit in ("g", "kg")
+                        or solution.expression.startswith(("ceil(", "floor(", "round("))
+                    )
+                )
+                if needs_review and not cached.reviewed:
+                    # Read the problem again before grading a measured or rounded amount,
+                    # just as for any rejection. Both readings must agree on the unit.
                     review = await homework_math.solve(
                         model, proposed.problem, self._language, review=True
                     )
+                    if review and review.mass_unit != solution.mass_unit:
+                        return unresolved
                     agrees = review and await checker.verify_homework(
                         review.expression, review.cross_check, solution.cross_check
                     )
@@ -1889,8 +1897,16 @@ class Tutor(Agent):
                             self._homework_solution = homework_math.CheckedProblem(
                                 proposed.problem, None
                             )
-                        return homework_math.feedback(None, "", self._language)
+                        return unresolved
                     self._homework_solution = replace(cached, reviewed=True)
+                if correct is not None:
+                    self._homework_verdict = (compared.expression, proposed.number, correct)
+                if correct and compared.mass_unit != solution.mass_unit:
+                    return (
+                        "La cantidad es correcta. ¿Cómo hiciste la conversión?"
+                        if self._language == "es"
+                        else "That amount is correct. How did you convert the units?"
+                    )
                 return homework_math.feedback(
                     correct, solution.hint, self._language, explains_answer=proposed.explains_answer
                 )
@@ -1927,7 +1943,11 @@ class Tutor(Agent):
             return None
         if not isinstance(read, str) or not read:
             return None
-        return homework_math.Proposal(said.problem, read, confirm_only=said.later)
+        unit = homework_math.result_mass_unit(said.said, said.problem, self._language)
+        final_mass = unit in ("g", "kg") and said.explicit_final
+        return homework_math.Proposal(
+            said.problem, read, confirm_only=said.later and not final_mass, mass_unit=unit
+        )
 
     async def _result_told(
         self,

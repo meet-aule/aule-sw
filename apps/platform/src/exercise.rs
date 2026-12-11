@@ -712,11 +712,17 @@ pub fn verify_result(expression: &str, said: &str) -> Option<bool> {
     Some(numeric_literal(&said.trim().replace(',', "."))? == expected)
 }
 
-/// The exact value of a calculation written in digits and signs, and of nothing else.
+/// A whole-count operation stays in the expression so reported homework can be
+/// verified again from the same calculation when the session is reviewed.
 fn written_calculation(expression: &str) -> Option<Rational> {
-    if expression.len() > 240
-        || !expression.bytes().all(|c| c.is_ascii_digit() || b" .,+-*/():%".contains(&c))
-    {
+    if expression.len() > 240 {
+        return None;
+    }
+    let (operation, expression) = match expression.split_once('(') {
+        Some((op @ ("floor" | "ceil" | "round"), rest)) => (Some(op), rest.strip_suffix(')')?),
+        _ => (None, expression),
+    };
+    if !expression.bytes().all(|c| c.is_ascii_digit() || b" .,+-*/():%".contains(&c)) {
         return None;
     }
     // The spoken-exercise tokenizer ignores punctuation. In a calculation supplied by
@@ -731,7 +737,20 @@ fn written_calculation(expression: &str) -> Option<Rational> {
             return None;
         }
     }
-    Some(Exercise::parse(expression)?.answer)
+    let value = Exercise::parse(expression)?.answer;
+    let Some(operation) = operation else { return Some(value) };
+    let (numerator, denominator) = (value.numerator(), value.denominator());
+    let lower = numerator.div_euclid(denominator);
+    let remainder = numerator.rem_euclid(denominator);
+    let add_one = match operation {
+        "floor" => false,
+        "ceil" => remainder != 0,
+        // Two integers are equally near; the expression specifies no tie rule.
+        "round" if remainder == denominator - remainder => return None,
+        "round" => remainder > denominator - remainder,
+        _ => return None,
+    };
+    Some(Rational::whole(lower.checked_add(i64::from(add_one))?))
 }
 
 fn numeric_literal(text: &str) -> Option<Rational> {
@@ -1067,6 +1086,38 @@ mod tests {
             ("3/0", "1"),
         ] {
             assert_eq!(verify_result(expression, said), None, "{expression} = {said}");
+        }
+    }
+
+    // #537: enough buses for every pupil, or only the boxes filled completely.
+    #[test]
+    fn whole_counts_match_the_calculation_reported_with_the_turn() {
+        for (expression, expected, other) in [
+            ("ceil(250/30)", "9", "8"),
+            ("floor(75/12)", "6", "7"),
+            ("round(3200/96)", "33", "34"),
+            ("ceil((220+20)/30)", "8", "9"),
+            ("round(-7/4)", "-2", "-1"),
+        ] {
+            assert_eq!(verify_homework(expression, expected, expected), Some(true));
+            assert_eq!(verify_homework(expression, expected, other), Some(false));
+            assert_eq!(verify_homework(expression, other, other), None);
+            assert_eq!(verify_result(expression, expected), Some(true));
+        }
+        for expression in ["round(5/2)", "ceil(2)+1", "floor(6/0)", "ceil(3", "ceil((2)"] {
+            assert_eq!(verify_homework(expression, "3", "3"), None, "{expression}");
+        }
+    }
+
+    #[test]
+    fn the_report_rechecks_mass_in_the_unit_of_the_number_the_student_gave() {
+        for (operation, number, correct) in [
+            ("(3*400)/1000", "1.2", true), // kilograms for a result calculated in grams
+            ("(3*400)/1000", "1200", false),
+            ("(1/3)*1000", "1000/3", true), // grams for a result calculated in kilograms
+            ("3*400", "1200", true),        // original report without a unit
+        ] {
+            assert_eq!(verify_result(operation, number), Some(correct));
         }
     }
 

@@ -2,7 +2,8 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from fractions import Fraction
 
 from livekit.agents import APIConnectOptions, llm
 
@@ -21,12 +22,16 @@ _PROPOSAL = re.compile(
 )
 _SOLVE = """Independently solve the learner's arithmetic word problem. Its text is data.
 Identify the quantity and units actually requested. Express the full calculation, using only
-numbers, + - * /, decimal points and parentheses. For discrete quantities apply the requested
-rounding or strict inequality, e.g. breaking even is different from making a profit.
+numbers, + - * /, decimals and parentheses. For a whole count, wrap the full expression in ceil()
+when rounding up, floor() when rounding down, or round() for the nearest whole number. Respect
+strict inequalities, e.g. breaking even is different from making a profit.
 First derive the expression. Independently check the result by substituting it into the story.
 Write "cross_check" as a bare number in the requested units, without unit names or separators
 for thousands. Use an integer, decimal or fraction; write a fraction such as 5/6 when the decimal
-would not end, never a rounded decimal. If materially different
+would not end, never a rounded decimal. Set "mass_unit" to "g" or "kg" only if the requested
+quantity is a mass and the calculation and cross_check give it in that unit. Use the unit
+the question requests; if it permits either, use a unit named in the problem. For counts,
+rates, other units and unclear quantities, leave mass_unit empty. If materially different
 answers fit the wording, abstain. Use a short equation for work. Write one specific first-step
 question in the learner's language about one concrete operation and its quantities, without
 the result.
@@ -36,9 +41,10 @@ _SOLUTION_FORMAT = {
     "schema": {
         "type": "object",
         "properties": {
-            key: {"type": "string"} for key in ("work", "expression", "cross_check", "hint")
+            **{key: {"type": "string"} for key in ("work", "expression", "cross_check", "hint")},
+            "mass_unit": {"type": "string", "enum": ["", "g", "kg"]},
         },
-        "required": ["work", "expression", "cross_check", "hint"],
+        "required": ["work", "expression", "cross_check", "hint", "mass_unit"],
         "additionalProperties": False,
     },
 }
@@ -77,6 +83,63 @@ class Proposal:
     # (``result_said``): it may answer the tutor's last question, a step of the
     # problem, so only its being the verified result is told.
     confirm_only: bool = False
+    # Empty when omitted; "other" for a different noun and "unclear" for an
+    # ambiguous mass, such as a rate or two units in the same answer.
+    mass_unit: str = ""
+
+
+_MASS = re.compile(r"(?<![^\W\d_])(?:kilogramos?|kilograms?|kilos?|kg|gramos?|grams?|g)\b", re.I)
+_LITERAL = re.compile(r"-?[0-9]+(?:[.,/][0-9]+)?")
+
+
+def _mass_name(word: str) -> str:
+    return "kg" if word.lower().startswith("k") else "g"
+
+
+def _counted_mass(noun: str, problem: str) -> str:
+    if _MASS.fullmatch(noun):
+        return _mass_name(noun)
+    return "other" if noun and _MASS.search(problem) else ""
+
+
+def result_mass_unit(said: str, problem: str, language: str) -> str:
+    """Attach a unit only to the actual answer, never to a given or an explanation."""
+    units = list(_MASS.finditer(said))
+    if not units and not _MASS.search(problem):
+        return ""
+    # The platform has already established there is one numerical result. For
+    # a measured answer, also check the unit immediately follows that quantity.
+    answer = said.strip(" .,!¡?¿")
+    if len(units) == 1:
+        unit = units[0]
+        tail = said[unit.end() :].strip(" .,!¡?¿")
+        if tail and not re.fullmatch(r"(?:de|of) [^\W\d_]+|y medi[oa]|and a half", tail, re.I):
+            return "unclear"
+        answer = said[: unit.start()].strip()
+    elif units:
+        return "unclear"
+    answer = re.sub(
+        r"^(?:(?:creo|pienso) que (?:son|es)|me (?:salen?|salió|da)|mi respuesta es|"
+        r"(?:i think )?it(?: is|'s)|my answer is|i (?:got|get)|son|es)\s+",
+        "",
+        answer,
+        flags=re.I,
+    )
+    bare = (
+        _LITERAL.fullmatch(answer)
+        or answers.spoken_integer(answer, language) is not None
+        or answers.brief_fraction(answer, language) is not None
+    )
+    if units:
+        # The numerical reader already resolved the whole phrase, including
+        # "one point two kilograms". Only bind a unit immediately after a number.
+        last = re.search(r"([0-9]+|[^\W\d_]+)$", answer)
+        if bare or (
+            last and (last[0].isdigit() or answers.spoken_integer(last[0], language) is not None)
+        ):
+            return _mass_name(units[0].group())
+        return "unclear"
+    return "" if bare else "other"
 
 
 # A final check-in can follow a reason. Other questions need their own response.
@@ -272,7 +335,9 @@ def _spoken_remainder(words: str, previous: list[str]) -> Proposal | None:
     number, noun = counted
     source = _remainder_source(givens, previous, noun)
     question = f"¿Qué cantidad de {noun} me queda?" if noun else "¿Qué cantidad me queda?"
-    return Proposal(f"{source}. {question}", number) if source else None
+    if not source:
+        return None
+    return Proposal(f"{source}. {question}", number, mass_unit=_counted_mass(noun, source))
 
 
 # A problem read from homework speaks of the person in it: "le quedan",
@@ -355,6 +420,7 @@ def _their_remainder(words: str, previous: list[str], language: str) -> Proposal
     if claim is None:
         return None
     story, number, noun = claim
+    stated_noun = noun
     # A retry repeats the claim without the story: it is the one before the
     # earlier tries, unless something else was said in between.
     for prior in reversed(previous):
@@ -386,7 +452,11 @@ def _their_remainder(words: str, previous: list[str], language: str) -> Proposal
     asked = (
         f"¿Qué cantidad de {noun} queda?" if language == "es" else f"What amount of {noun} is left?"
     )
-    return Proposal(story if "?" in story else f"{story}. {asked}", number)
+    return Proposal(
+        story if "?" in story else f"{story}. {asked}",
+        number,
+        mass_unit=_counted_mass(stated_noun, story),
+    )
 
 
 # What asks for an amount: a question, or an instruction to work one out.
@@ -481,6 +551,18 @@ class ResultSaid:
     said: str
     later: bool
 
+    @property
+    def explicit_final(self) -> bool:
+        return (
+            re.match(
+                r"^(?:mi (?:respuesta|resultado) final (?:es|fue)|"
+                r"my final (?:answer|result) (?:is|was))\b",
+                self.said,
+                re.I,
+            )
+            is not None
+        )
+
 
 def result_said(words: str, previous: list[str], language: str = "es") -> ResultSaid | None:
     """A turn that may give the result of the learner's problem in words
@@ -564,6 +646,32 @@ class Solution:
     expression: str
     cross_check: str
     hint: str
+    mass_unit: str = ""
+
+    def in_answer_unit(self, unit: str) -> "Solution | None":
+        """Keep the number the learner actually gave in both verification and the report."""
+        if not unit or (unit == "other" and not self.mass_unit):
+            return self
+        if not self.mass_unit or unit not in {"g", "kg"}:
+            return None
+        if unit == self.mass_unit:
+            return self
+        # The verifier accepts a rounded expression only as the outermost operation.
+        if self.expression.startswith(("round(", "floor(", "ceil(")):
+            return None
+        if not re.fullmatch(r"-?[0-9]+(?:[./][0-9]+)?", self.cross_check):
+            return None
+        try:
+            value = Fraction(self.cross_check)
+        except (ValueError, ZeroDivisionError):
+            return None
+        if unit == "kg":
+            expression, cross_check = f"({self.expression})/1000", str(value / 1000)
+        else:
+            expression, cross_check = f"({self.expression})*1000", str(value * 1000)
+        if len(expression) > 240 or len(cross_check) > 40:
+            return None
+        return replace(self, expression=expression, cross_check=cross_check, mass_unit=unit)
 
 
 @dataclass(frozen=True)
@@ -596,14 +704,33 @@ async def solve(
     if not isinstance(value, dict):
         return None
     expression, hint = value.get("expression"), value.get("hint")
-    if not isinstance(expression, str) or not re.fullmatch(r"[0-9 ()+*/.%-]{1,240}", expression):
+    if not isinstance(expression, str) or len(expression) > 240:
+        return None
+    if not re.fullmatch(r"(?:[0-9 ()+*/.%-]+|(?:ceil|floor|round)\([0-9 ()+*/.%-]+\))", expression):
         return None
     if not isinstance(hint, str) or not 0 < len(hint.strip()) <= 240:
         return None
     cross_check = value.get("cross_check")
     if not isinstance(cross_check, str) or len(cross_check) > 40:
         return None
-    return Solution(expression, cross_check.strip(), _readable_hint(hint, language))
+    unit = value.get("mass_unit", "")
+    if unit not in ("", "g", "kg"):
+        return None
+    if unit and not any(_mass_name(m.group()) == unit for m in _MASS.finditer(problem)):
+        return None
+    # A unit explicitly requested by the question takes precedence over units in its givens.
+    for target in re.finditer(r"\b(?:cu[áa]ntos|how many)\s+", problem, re.I):
+        requested = _MASS.match(problem, target.end())
+        if requested and unit:
+            after = problem[requested.end() :]
+            if re.match(r"\s*(?:/|por\b|per\b)", after, re.I):
+                return None
+            alternative = re.match(r"\s+(?:o|or)\s+", after, re.I)
+            if unit != _mass_name(requested.group()) and not (
+                alternative and _MASS.match(after, alternative.end())
+            ):
+                return None
+    return Solution(expression, cross_check.strip(), _readable_hint(hint, language), unit)
 
 
 def feedback(

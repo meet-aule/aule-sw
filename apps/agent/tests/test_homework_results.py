@@ -173,3 +173,91 @@ async def test_the_platform_reads_the_words_and_says_when_it_read_nothing():
         "/v1/agent/session/homework/read",
         {"said": "Me salen 165 cajas."},
     )
+
+
+@pytest.mark.parametrize(
+    ("said", "read", "expression", "right"),
+    [
+        ("Me salen 1200 gramos.", "1200", "3*400", True),
+        ("Me salen 1200 kilogramos.", "1200", "(3*400)/1000", False),
+        ("Me salen 1,2 kg.", "1.2", "(3*400)/1000", True),
+        ("Mi respuesta es 1200.", "1200", "3*400", True),
+        ("Me salen 1200 litros.", "1200", None, None),
+        ("Me salen 1200 g por litro.", "1200", None, None),
+    ],
+)
+async def test_a_measured_homework_answer_is_reported_with_the_number_actually_said(
+    monkeypatch, said, read, expression, right
+):
+    from aule_agent import answers
+
+    problem = "Hay 3 sobres de 400 gramos. ¿Cuántos gramos hay en total?"
+    checker = MagicMock(exercise=None)
+    checker.read_homework = AsyncMock(return_value=read)
+    checker.verify_homework = AsyncMock(
+        side_effect=lambda expression, cross, proposed: (
+            Fraction(cross) == answers.value(expression) == Fraction(proposed)
+        )
+    )
+    solve = AsyncMock(return_value=math.Solution("3*400", "1200", "¿Cuánto pesa un sobre?", "g"))
+    monkeypatch.setattr(math, "solve", solve)
+    tutor = Tutor(
+        language="es", gates=ScriptedGates(ALLOW), checker=checker, homework_model=MagicMock()
+    )
+    assert await hear(tutor, Session(), problem + " " + said)
+    if right is None:
+        assert tutor._homework_verdict is None
+        assert not tutor._turn.reported
+        assert tutor._turn.homework_reply == math.feedback(None, "", "es")
+        checker.verify_homework.assert_not_awaited()
+    else:
+        assert tutor._homework_verdict == (expression, read, right)
+        assert tutor._turn.reported == ({"expression": expression, "said": read, "right": right},)
+        if "1,2" in said:
+            assert tutor._turn.homework_reply.startswith("La cantidad es correcta.")
+        assert solve.await_count == (1 if said == "Mi respuesta es 1200." else 2)
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ("1.2kg", "kg"),
+        ("My answer is 1200 grams.", "g"),
+        ("Me salen doscientos gramos de harina.", "g"),
+        ("Me salen 1 kg y 200 g.", "unclear"),
+        ("1200 g/kg", "unclear"),
+        ("Me salen 1200 mg.", "other"),
+    ],
+)
+def test_only_the_unit_attached_to_a_single_mass_is_used(said, expected):
+    assert math.result_mass_unit(said, "¿Cuántos gramos hay?", "es") == expected
+
+
+def test_exact_conversion_also_works_from_kilograms_to_grams():
+    solution = math.Solution("1/3", "1/3", "hint", "kg")
+    assert solution.in_answer_unit("g") == math.Solution("(1/3)*1000", "1000/3", "hint", "g")
+    assert solution.in_answer_unit("") is solution
+    assert math.Solution("3*400", "1200", "hint").in_answer_unit("kg") is None
+
+
+@pytest.mark.parametrize(
+    ("words", "explicit"),
+    [("Mi respuesta final es 1200 kg.", True), ("Me salen 1200 kg.", False)],
+)
+async def test_a_wrong_measured_value_in_a_later_turn_is_graded_only_as_an_explicit_final_answer(
+    monkeypatch, words, explicit
+):
+    checker = platform_for({"read": "1200"})
+    tutor, solve, _ = tutor_for(monkeypatch, LATER, checker)
+    chat = tutor.chat_ctx.copy()
+    chat.add_message(role="user", content="Hay 3 sobres de 400 g. ¿Cuántos gramos hay en total?")
+    chat.add_message(role="assistant", content="Muy bien, sigue.")
+    await tutor.update_chat_ctx(chat)
+    solve.return_value = math.Solution("3*400", "1200", "¿Cuánto pesa un sobre?", "g")
+    assert await hear(tutor, Session(), words)
+    if explicit:
+        assert tutor._homework_verdict == ("(3*400)/1000", "1200", False)
+        assert tutor._turn.homework_reply.startswith("Ese resultado no coincide.")
+    else:
+        assert tutor._homework_verdict is None
+        assert not tutor._turn.homework_reply
