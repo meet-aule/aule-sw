@@ -7,7 +7,7 @@ process.env.TZ = "America/Lima";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, rows, settle, walk } from "./dom.mjs";
+import { open, rows, settle, walk } from "./dom.ts";
 
 const ID = "01a1f5f4-ede7-7028-a524-9d8e2f36b9f0";
 const passkey = (more) => ({ id: ID, label: "MacBook de Ana", created_at: "2026-11-20T15:00:00Z", last_used_at: "2026-11-24T21:10:00Z", ...more });

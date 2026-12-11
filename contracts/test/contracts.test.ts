@@ -3,14 +3,25 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import Ajv2020 from 'ajv/dist/2020.js';
-import addFormats from 'ajv-formats';
+import Ajv from 'ajv/dist/2020.js';
+import formats from 'ajv-formats';
+
+const Ajv2020 = Ajv.default;
+const addFormats = formats.default;
 
 const root = new URL('../', import.meta.url);
-const read = (path) => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+const read = <Shape>(path: string): Shape => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+const schema = (path: string) => read<Record<string, unknown>>(path);
+
+type MathCases = {
+  forms: string[];
+  verdicts: string[];
+  notations: string[];
+  cases: { id: string; form: string; said: string; verdict: string; answer: string; notation?: string; known?: Record<string, string> }[];
+};
 
 test('each Deepgram country maps to one regional speech locale', () => {
-  const regions = read('speech/deepgram-regions.json');
+  const regions = read<Record<string, string[]>>('speech/deepgram-regions.json');
   const assigned = new Set();
   for (const [locale, countries] of Object.entries(regions)) {
     assert.match(locale, /^[a-z]{2}-(?:[A-Z]{2}|[0-9]{3})$/);
@@ -24,7 +35,7 @@ test('each Deepgram country maps to one regional speech locale', () => {
 });
 
 test('a family can be given only a speech recognition provider the agent can hear through', () => {
-  const hearings = read('speech/hearings.json');
+  const hearings = read<{ providers: string[]; family_choices: string[] }>('speech/hearings.json');
   assert.deepEqual(Object.keys(hearings), ['providers', 'family_choices']);
   for (const names of Object.values(hearings)) {
     assert.ok(Array.isArray(names) && names.length > 0);
@@ -36,10 +47,10 @@ test('a family can be given only a speech recognition provider the agent can hea
 
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
-const validateEnvelope = ajv.compile(read('envelope.schema.json'));
+const validateEnvelope = ajv.compile(schema('envelope.schema.json'));
 
 test('every math answer case names a known form, verdict and checker, once', () => {
-  const corpus = read('math-answers/cases.json');
+  const corpus = read<MathCases>('math-answers/cases.json');
   const ids = new Set();
   for (const item of corpus.cases) {
     assert.match(item.id, /^[a-z0-9-]+$/);
@@ -59,11 +70,11 @@ test('every math answer case names a known form, verdict and checker, once', () 
 });
 
 test('progressive steps and acknowledged views match the shared lesson examples', () => {
-  ajv.addSchema(read('board/diagram-item.v1.schema.json'));
-  const step = ajv.compile(read('board/step.v1.schema.json'));
-  const view = ajv.compile(read('board/view.v1.schema.json'));
+  ajv.addSchema(schema('board/diagram-item.v1.schema.json'));
+  const step = ajv.compile(schema('board/step.v1.schema.json'));
+  const view = ajv.compile(schema('board/view.v1.schema.json'));
   const revision = 'bb5afa6e-ce3c-482e-8512-b7e8c79fb60f';
-  for (const lesson of Object.values(read('board/lesson.v1.example.json'))) {
+  for (const lesson of Object.values(read<Record<string, { step: unknown; scene: unknown }[]>>('board/lesson.v1.example.json'))) {
     for (const item of lesson) {
       assert.ok(step(item.step), JSON.stringify(step.errors));
       assert.ok(view({ revision, scene: item.scene, point: null }), JSON.stringify(view.errors));
@@ -84,12 +95,12 @@ test('there is at least one event type', () => {
 
 for (const type of types) {
   test(type, () => {
-    const schema = read(`events/${type}.schema.json`);
-    assert.equal(schema.title, type, 'schema title must be the event type');
-    assert.equal(schema.additionalProperties, false, 'event data must not allow unknown fields');
-    const validateData = ajv.compile(schema);
+    const eventSchema = schema(`events/${type}.schema.json`);
+    assert.equal(eventSchema.title, type, 'schema title must be the event type');
+    assert.equal(eventSchema.additionalProperties, false, 'event data must not allow unknown fields');
+    const validateData = ajv.compile(eventSchema);
 
-    const example = read(`examples/${type}.json`);
+    const example = read<{ type: string; data: Record<string, unknown> }>(`examples/${type}.json`);
     assert.equal(example.type, type);
     assert.ok(validateEnvelope(example), JSON.stringify(validateEnvelope.errors));
     assert.ok(validateData(example.data), JSON.stringify(validateData.errors));
@@ -104,14 +115,14 @@ test('every example has a schema', () => {
 });
 
 // What the tutor shows on a screen: one schema, and one example per kind.
-const visual = read('visuals/visual.v1.schema.json');
+const visual = read<{ properties: { kind: { enum: string[] } } }>('visuals/visual.v1.schema.json');
 const validateVisual = new Ajv2020({ allErrors: true, strict: false }).compile(visual);
 const visualExamples = readdirSync(new URL('visuals/examples/', root)).map((file) => file.replace('.json', ''));
 
 test('every kind of visual has an example that validates', () => {
   assert.deepEqual(visualExamples.sort(), [...visual.properties.kind.enum].sort());
   for (const name of visualExamples) {
-    const example = read(`visuals/examples/${name}.json`);
+    const example = read<{ kind: string }>(`visuals/examples/${name}.json`);
     assert.equal(example.kind, name);
     assert.ok(validateVisual(example), `${name}: ${JSON.stringify(validateVisual.errors)}`);
   }
@@ -158,13 +169,13 @@ test('an exercise can offer two to four distinct answers alongside its question'
 });
 
 // What the student can tap under the tutor's question: one schema and its examples.
-const choices = read('choices/choices.v1.schema.json');
+const choices = schema('choices/choices.v1.schema.json');
 const validateChoices = new Ajv2020({ allErrors: true, strict: true }).compile(choices);
 const choiceExamples = readdirSync(new URL('choices/examples/', root));
 
 test('every example of choices validates, a single tap and several marked', () => {
   assert.ok(choiceExamples.length > 0);
-  const examples = choiceExamples.map((file) => read(`choices/examples/${file}`));
+  const examples = choiceExamples.map((file) => read<{ multiple?: boolean }>(`choices/examples/${file}`));
   for (const [i, example] of examples.entries()) {
     assert.ok(validateChoices(example), `${choiceExamples[i]}: ${JSON.stringify(validateChoices.errors)}`);
   }
@@ -186,14 +197,14 @@ test('choices without options, with too many, repeated, blank or with unknown fi
 });
 
 // The tutor telling a screen that an answer was checked and found right: an id, and `light` for a probe.
-const rightAnswer = read('right-answer/right-answer.v1.schema.json');
+const rightAnswer = schema('right-answer/right-answer.v1.schema.json');
 const validateRight = new Ajv2020({ allErrors: true, strict: true }).compile(rightAnswer);
 const rightExamples = readdirSync(new URL('right-answer/examples/', root));
 
 test('every example of a right answer validates, and it says nothing but its id and whether it is light', () => {
   assert.ok(rightExamples.length > 0);
   for (const file of rightExamples) {
-    const example = read(`right-answer/examples/${file}`);
+    const example = read<Record<string, unknown>>(`right-answer/examples/${file}`);
     assert.ok(validateRight(example), `${file}: ${JSON.stringify(validateRight.errors)}`);
     assert.ok(['id', 'id,light'].includes(Object.keys(example).join(',')), file);
   }
@@ -217,7 +228,7 @@ test('a right answer without an id, with words in it, or said to be wrong is rej
 });
 
 // A photo the student chose: its size as the byte stream's attributes, and nothing else.
-const photo = read('photo/photo.v1.schema.json');
+const photo = schema('photo/photo.v1.schema.json');
 const validatePhoto = new Ajv2020({ allErrors: true, strict: true }).compile(photo);
 
 test('every example of a photo validates, and a size beyond 1024 or of another kind is rejected', () => {
@@ -236,7 +247,7 @@ addFormats(deviceAjv);
 const device = Object.fromEntries(
   ['check-in.response', 'activate.request', 'session.request', 'session.response'].map((name) => [
     name,
-    deviceAjv.compile(read(`device/${name}.v1.schema.json`)),
+    deviceAjv.compile(schema(`device/${name}.v1.schema.json`)),
   ]),
 );
 const deviceExamples = readdirSync(new URL('device/examples/', root));
@@ -256,16 +267,16 @@ test('every device example validates against the schema its name gives', () => {
 test('the device examples are signed as the platform checks them, with the test key 00 01 .. 1f', async () => {
   const { createHmac } = await import('node:crypto');
   const key = Buffer.from([...Array(32).keys()]);
-  const sign = (message) => createHmac('sha256', key).update(message, 'utf8').digest('hex');
-  const activate = read('device/examples/activate.request.json');
+  const sign = (message: string) => createHmac('sha256', key).update(message, 'utf8').digest('hex');
+  const activate = read<{ hmac: string; challenge: string }>('device/examples/activate.request.json');
   assert.equal(activate.hmac, sign(activate.challenge));
-  const session = read('device/examples/session.request.json');
+  const session = read<{ hmac: string; serial_number: string; timestamp: number }>('device/examples/session.request.json');
   assert.equal(session.hmac, sign(`session:${session.serial_number}:${session.timestamp}`));
 });
 
 test('a check-in never sends a clock offset, MQTT, a saved token or a plain-text bridge', () => {
   const checkIn = device['check-in.response'];
-  const linked = read('device/examples/check-in.linked.json');
+  const linked = read<{ websocket: { url: string } }>('device/examples/check-in.linked.json');
   assert.equal(checkIn({ server_time: { timestamp: 1, timezone_offset: -300 } }), false);
   assert.equal(checkIn({ ...linked, mqtt: { endpoint: 'mqtt.example.org:8883' } }), false);
   assert.equal(checkIn({ ...linked, websocket: { ...linked.websocket, token: 'eyJ.x.y' } }), false);
@@ -274,11 +285,11 @@ test('a check-in never sends a clock offset, MQTT, a saved token or a plain-text
 });
 
 test('a device request without its signature, with a timestamp as text or a bad serial is rejected', () => {
-  const session = read('device/examples/session.request.json');
+  const session = read<{ hmac: string; serial_number: string; timestamp: number }>('device/examples/session.request.json');
   assert.equal(device['session.request']({ ...session, hmac: undefined }), false);
   assert.equal(device['session.request']({ ...session, timestamp: String(session.timestamp) }), false);
   assert.equal(device['session.request']({ ...session, hmac: 'zz'.repeat(32) }), false);
-  const activate = read('device/examples/activate.request.json');
+  const activate = read<{ hmac: string; challenge: string }>('device/examples/activate.request.json');
   assert.equal(device['activate.request']({ ...activate, serial_number: 'a b' }), false);
   assert.equal(device['activate.request']({ ...activate, algorithm: 'md5' }), false);
   assert.equal(device['session.response']({ ...read('device/examples/session.response.json'), token: 'x' }), false);

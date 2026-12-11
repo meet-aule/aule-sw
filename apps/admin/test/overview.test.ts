@@ -1,13 +1,14 @@
 // «Resumen» (web/src/screens/Overview) as it is built: what it asks and in
 // which order, the 14 days' figures and rows, the paid families' costs, the
 // pilot's figures and tables, the build line, and what each failure leaves.
-// The arithmetic itself is test/pilot.test.mjs's. Every number is invented.
+// The arithmetic itself is test/pilot.test.ts's. Every number is invented.
 process.env.TZ = "America/Lima";
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, rows, walk } from "./dom.mjs";
+import type { ApiReply, Element } from "./dom.ts";
+import { open, rows, walk } from "./dom.ts";
 
 const DAILY = {
   days: [
@@ -16,7 +17,7 @@ const DAILY = {
   ],
   paid_family_costs_30d: { median_usd: 2.5, p90_usd: 4.25, families: 5, complete_families: 4, no_sessions: 1, measured_sessions: 9, sessions: 10 },
 };
-const line = (week, source, families, with_profile, started, week1_over, repeated, paying) => ({
+const line = (week: string, source: string | null, families: number, with_profile: number, started: number, week1_over: number, repeated: number, paying: number) => ({
   week,
   source,
   families,
@@ -38,17 +39,17 @@ const WEEKLY = {
 const BUILD = { admin: { version: "0.0.1", commit: "0123456789ab" }, platform: { version: "0.0.7", commit: "fedcba987654" } };
 
 /** The console as the overview asks it, with any answer the test changes. */
-function platform(overrides = {}) {
-  const answers = {
+function platform(overrides: Record<string, ApiReply> = {}) {
+  const answers: Record<string, ApiReply> = {
     "/api/families?limit=1": { status: 200, body: { families: [], total: 12, next: null } },
     "/api/metrics/daily": { status: 200, body: DAILY },
     "/api/metrics/weekly": { status: 200, body: WEEKLY },
     "/api/build": { status: 200, body: BUILD },
     ...overrides,
   };
-  return (path) => answers[path] ?? { status: 404, body: { error: "not_found" } };
+  return (path: string) => answers[path] ?? { status: 404, body: { error: "not_found" } };
 }
-const figures = (box) => box.children.map((figure) => [figure.children[0].textContent, figure.textContent]);
+const figures = (box: Element) => box.children.map((figure) => [figure.children[0].textContent, figure.textContent]);
 
 test("the overview asks for its numbers, then the pilot's and the build, and draws each as text", async () => {
   const page = await open("/", { answer: platform() });

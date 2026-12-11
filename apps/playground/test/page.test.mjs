@@ -2,7 +2,7 @@
 // must never do again (an Andean layer, a font from elsewhere, a log line, a
 // module cycle, motion for those who asked for less) is checked here.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { posix, sep } from "node:path";
 import { test } from "node:test";
@@ -162,7 +162,7 @@ test("storage is limited to sign-in, the language choice and a public activity s
   for (const [name, text] of Object.entries(scripts)) {
     if (!["signin-page.ts", "language.ts", "practice-intent.ts"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
   }
-  // A public activity, for this tab only (practice-intent.test.mjs runs what it keeps).
+  // A public activity, for this tab only (practice-intent.test.ts runs what it keeps).
   const practice = scripts["practice-intent.ts"];
   assert.doesNotMatch(practice, /localStorage|document\.cookie/);
   assert.equal((practice.match(/\.setItem\(/g) ?? []).length, 1);
@@ -392,8 +392,8 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
 
 test("a full service is said in calm words; a used free day is said as the plan's limits are, with no charge implied", () => {
   // That a full service stays on the lobby, and that a plan's reason is said in the plan's words, is run in
-  // page-behaviour.test.mjs (startSession, startError); lobby-entry.test.mjs frees the buttons for a retry.
-  // Its words: what is so, and when to try again, in one calm sentence a language (session-messages.test.mjs holds every such line to that).
+  // page-behaviour.test.mjs (startSession, startError); lobby-entry.test.ts frees the buttons for a retry.
+  // Its words: what is so, and when to try again, in one calm sentence a language (session-messages.test.ts holds every such line to that).
   assert.equal(es.recovery.service_full, "Aule está lleno en este momento; prueba otra vez en unos minutos.");
   assert.equal(en.recovery.service_full, "Aule is full right now; try again in a few minutes.");
   for (const words of [es, en]) assert.notEqual(words.recovery.service_full, words.recovery.failed);
@@ -535,7 +535,7 @@ test("a microphone A05 cannot use is said in a status line, and its button drawn
   assert.match(html, /<div id="level" class="level" aria-hidden="true">/);
   assert.match(html, /<wobnimo-mascot id="check-face"[^>]*aria-hidden="true"/);
   // A microphone that cannot be used is not drawn as on and cannot be pressed: page-behaviour.test.mjs runs
-  // showPreview; lobby-entry.test.mjs runs a denied microphone through to typing; first-steps.test.mjs
+  // showPreview; lobby-entry.test.ts runs a denied microphone through to typing; first-steps.test.ts
   // holds the words for each cause.
   assert.match(css, /\.round-toggle:disabled \{\s*border-style: dashed;/);
   assert.match(html, /id="join-status"[^>]*role="status"/);
@@ -977,7 +977,7 @@ test("signed out, A04's greeting, which names the child, goes", () => {
 test("the home says what each child did in their latest sessions, facts only, and links a separate reading screen (D35, D43)", () => {
   // Source check kept: what the platform says about a child's sessions is shown as text only, never as
   // markup, never with a review's words or what was said, and forgotten on signing out. home.js cannot be
-  // loaded in Node, and a stray innerHTML or field could be anywhere in it; summaries.test.mjs runs the lines.
+  // loaded in Node, and a stray innerHTML or field could be anywhere in it; summaries.test.ts runs the lines.
   const home = scripts["home.ts"];
   const draw = bodyOf(home, "drawSessions") + scripts["screens/FamilyHome/StudentRow.tsx"];
   assert.doesNotMatch(draw, /innerHTML/);

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { wordsIn } from "../web/src/i18n.ts";
-import { functionsSource, pageScript } from "./support/page-code.mjs";
+import { functionsSource, pageScript } from "./support/page-code.ts";
 
 const [editor, html] = await Promise.all([pageScript("students.ts"), pageScript("index.html")]);
 

@@ -5,7 +5,7 @@
 // engine and the browser are stood in for: test/browser/mascots.spec.ts runs
 // the page itself in browsers.
 import assert from "node:assert/strict";
-import { pageScript, statementSource } from "./support/page-code.mjs";
+import { pageScript, statementSource } from "./support/page-code.ts";
 import { test } from "node:test";
 
 import { Faces, STILL_WAIT_MS } from "../web/src/faces.ts";

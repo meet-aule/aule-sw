@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-const source = await readFile(new URL("../../../infra/edge/src/ota.js", import.meta.url), "utf8");
-const ota = (await import(`data:text/javascript,${encodeURIComponent(source)}`)).default;
+import ota from "../../../infra/edge/src/ota.ts";
+
 const origin = "https://ota.example.org";
 const manifest = { model: "aule-v0.2", version: "0.0.2", path: "/firmware/aule-v0.2-0.0.2.ota.bin", sha256: "a".repeat(64), size: 400 };
 const image = new Uint8Array(400).fill(233);
-const assets = [];
-const env = { ASSETS: { fetch: async (request) => {
+const assets: Request[] = [];
+const env = { ASSETS: { fetch: async (request: Request) => {
   assets.push(request);
   const path = new URL(request.url).pathname;
   if (path === "/manifest.json") return Response.json(manifest);
@@ -17,13 +16,13 @@ const env = { ASSETS: { fetch: async (request) => {
   }
   return new Response(null, { status: 404 });
 } } };
-const request = (version = "0.0.1", board = "aule-v0.2", extra = {}) => new Request(`${origin}/ota/`, {
+const request = (version: unknown = "0.0.1", board: unknown = "aule-v0.2", extra = {}) => new Request(`${origin}/ota/`, {
   method: "POST", headers: { "Content-Type": "application/json", Cookie: "private", "Serial-Number": "synthetic", Authorization: "private" },
   body: JSON.stringify({ application: { version }, board: { type: board, ssid: "private" }, ...extra }),
 });
 
 test("only newer numeric firmware on the matching board is offered, never a forced downgrade", async () => {
-  for (const [current, offered] of [["0.0.1", true], ["0.0.2", false], ["0.0.3", false], ["2.6.0", false], ["0.10.0", false]]) {
+  for (const [current, offered] of [["0.0.1", true], ["0.0.2", false], ["0.0.3", false], ["2.6.0", false], ["0.10.0", false]] as const) {
     const reply = await ota.fetch(request(current), env);
     assert.equal(reply.status, 200);
     assert.equal(reply.headers.get("cache-control"), "no-store");
@@ -51,7 +50,7 @@ test("malformed input, invalid versions and oversized streamed bodies fail close
   const stream = new ReadableStream({ start(controller) {
     controller.enqueue(new Uint8Array(8192)); controller.enqueue(new Uint8Array(8193)); controller.close();
   } });
-  assert.equal((await ota.fetch(new Request(`${origin}/ota/`, { method: "POST", headers: { "content-type": "application/json" }, body: stream, duplex: "half" }), env)).status, 413);
+  assert.equal((await ota.fetch(new Request(`${origin}/ota/`, { method: "POST", headers: { "content-type": "application/json" }, body: stream, ...{ duplex: "half" } }), env)).status, 413);
 });
 
 test("unknown paths, activation, session creation, administrative routes and HTTP stay closed", async () => {

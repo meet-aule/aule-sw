@@ -10,6 +10,8 @@ None of the Workers writes a line per request to Cloudflare's logs (`"invocation
 
 The proxy Workers take the analytics cookies of the brand site and the shop out of every request before it reaches the server: Google Analytics' (`_ga`, and any whose name starts with `_ga_`), PostHog's (below) and `aule_consent`, the visitor's answer about them. Google's tag sets its cookies for all of `meetaule.com` although the store asks for one host only, PostHog keeps the visitor's ID there on purpose so that both sites count one visitor, and the store keeps the answer both sites share there as well; so the browser sends them to the children's app, to LiveKit and to the team's console too. PostHog's are the cookies posthog-js names itself (read in its version 1.447.12), `<key>` being the project key: `ph_<key>_posthog`, which keeps the visitor's anonymous ID and session, and `ph_<key>_posthog_cpm` beside it; `__ph_opt_in_out_<key>`, PostHog's own consent record, if it is told to keep that in a cookie; and `__ph_cookie_support_<ID>` and `dmn_chk_<ID>`, which it sets and deletes at once to learn what the browser allows. Only those shapes go, exactly and with their case: a name made of `ph_`, a key and `_posthog` or `_posthog_cpm`, or one that starts with one of the other three prefixes. A name that merely has `ph` in it stays. posthog-js also lets a site give these cookies names of its choosing (`persistence_name`, `consent_persistence_name`, `opt_out_capturing_cookie_prefix`), and those would get through, so the store must not use them unless this list changes with it; a newer posthog-js should be read against this list before the store moves to it. A Cookie header with none of them goes on byte for byte. When one or more go, the other cookies go on in their order, joined again with `; ` and without empty pairs, and a request left with none goes without the header; since a Worker reads the header as UTF-8 text, a byte in it that is not UTF-8 then reaches the server as U+FFFD (Aule's own cookies are plain ASCII). Nothing else changes, WebSocket upgrades included. This keeps the cookies from the server only: Cloudflare still receives them, since its edge is where they are taken out, and in the browser any script on the page can still read them. `apps/playground/test/edge.test.mjs` runs each of them through the cases and `test_edge.py` checks that they all deploy the same function; this too takes effect when the Workers are deployed again.
 
+From the repository root, check the Worker types with `pnpm --filter @aule/playground exec tsc -p ../../infra/edge`.
+
 ```sh
 cd infra/edge
 # Provision and verify the mobile route below before activating the playground Worker.
@@ -28,11 +30,13 @@ The page's and the console's Workers pass a request's parts on (`toServer`, the 
 
 There is no second way. If the tunnel cannot be reached, or will not open a socket, the binding's `fetch` throws (`connection_refused`, `destination_unavailable`, `http_upgrade_failed` and the like) and the request fails, as one to a server that is down does: Cloudflare answers with its own error page and the exception is in the Worker's logs. A Worker deployed without its binding answers 503 itself. The server's watch mails the team when a connector stops or holds no connection to Cloudflare, and the outside watch when the pages stop answering or one of the three ports answers from outside (`infra/watch`).
 
-A request the tunnel carried arrives at the server from the loopback address, as the app's API connector's and the machine's own health checks do. Nothing is let in for that: the app's API still needs the Worker's credential, which the page's Worker takes out of whatever a browser sends and never adds on this way (`apps/playground/src/passthrough.ts`); the console still answers only its Worker's secret, but `/healthz`, and counts its sign-in limits by the client address the Worker passes on, not by where a request arrives from (`apps/admin/src/server.ts`), so `ADMIN_EDGE_SECRET` stays although nothing from outside reaches its port. `apps/playground/test/edge-tunnel.test.mjs` and `apps/admin/test/edge-tunnel.test.mjs` run each Worker in front of its real server joined that way.
+A request the tunnel carried arrives at the server from the loopback address, as the app's API connector's and the machine's own health checks do. Nothing is let in for that: the app's API still needs the Worker's credential, which the page's Worker takes out of whatever a browser sends and never adds on this way (`apps/playground/src/passthrough.ts`); the console still answers only its Worker's secret, but `/healthz`, and counts its sign-in limits by the client address the Worker passes on, not by where a request arrives from (`apps/admin/src/server.ts`), so `ADMIN_EDGE_SECRET` stays although nothing from outside reaches its port. `apps/playground/test/edge-tunnel.test.ts` and `apps/admin/test/edge-tunnel.test.ts` run each Worker in front of its real server joined that way.
 
 ### Checking a deploy
 
 An answer says the tunnel carried it, there being no other way. Deploy one Worker at a time and check each before the next; LiveKit's with no session open, since a session is how it is checked.
+
+From the repository root, check the Worker types with `pnpm --filter @aule/playground exec tsc -p ../../infra/edge`.
 
 ```sh
 cd infra/edge
@@ -121,11 +125,11 @@ The page's routes and the app's share each count. A client is an IPv4 address as
 
 The Worker also passes the client's address on to the page's server, as `X-Aule-Client-IP`, set over whatever the request carried and taken out when Cloudflare names none. The server believes it only on a connection from its own machine, and turns it into the name by which the platform holds one client to its hour's codes ([the playground's notes in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/playground/README.md#a-childs-first-steps)); the address itself goes no further than the server. A visitor cannot write it: Cloudflare refuses a request that brings a `CF-Connecting-IP` of its own (error 1000), and gives every other zone's Worker one shared address. The app's API, which has its own way and passes only the bearer and the body's type, is not named.
 
-What it is not: Cloudflare counts in each of its locations and the counts are eventually consistent, so the limit is close, not exact, and a client that reaches several locations has several counts. Clients behind one address (a school, a mobile carrier) share its count. If a count cannot be made the request goes on and one line says so in the Worker's logs. A namespace's number (`1001`, `1002`) is the account's: another Worker that used the same number would share the count. The console's Worker does not count: the console keeps its own limits by the client address that Worker passes on. `apps/playground/test/edge-signin-limit.test.mjs` runs the cases with a stand-in for the bindings and `test_edge.py` pins the configuration; this takes effect when the Worker is deployed again.
+What it is not: Cloudflare counts in each of its locations and the counts are eventually consistent, so the limit is close, not exact, and a client that reaches several locations has several counts. Clients behind one address (a school, a mobile carrier) share its count. If a count cannot be made the request goes on and one line says so in the Worker's logs. A namespace's number (`1001`, `1002`) is the account's: another Worker that used the same number would share the count. The console's Worker does not count: the console keeps its own limits by the client address that Worker passes on. `apps/playground/test/edge-signin-limit.test.ts` runs the cases with a stand-in for the bindings and `test_edge.py` pins the configuration; this takes effect when the Worker is deployed again.
 
 ## Devices
 
-`device.meetaule.com` (`src/device.js`, `wrangler.device.jsonc`, Worker `aule-device`) is where an Aule device talks to the server: the platform's three device routes and the device bridge's voice socket (`apps/device-bridge`). The firmware's `CONFIG_OTA_URL` is `https://device.meetaule.com/ota/`, and the platform's check-in names `wss://device.meetaule.com/v1/` to a linked device (`AULE_DEVICE_WEBSOCKET_URL`). It is a host of its own rather than more routes on `ota.meetaule.com`, so the updater stays a Worker with no way to any server and no credential; the firmware files stay there, and the platform's check-in offers them by their address on it.
+`device.meetaule.com` (`src/device.ts`, `wrangler.device.jsonc`, Worker `aule-device`) is where an Aule device talks to the server: the platform's three device routes and the device bridge's voice socket (`apps/device-bridge`). The firmware's `CONFIG_OTA_URL` is `https://device.meetaule.com/ota/`, and the platform's check-in names `wss://device.meetaule.com/v1/` to a linked device (`AULE_DEVICE_WEBSOCKET_URL`). It is a host of its own rather than more routes on `ota.meetaule.com`, so the updater stays a Worker with no way to any server and no credential; the firmware files stay there, and the platform's check-in offers them by their address on it.
 
 | Address | Method | Goes to | Counted in |
 |---|---|---|---|
@@ -141,7 +145,7 @@ Each route goes through the Cloudflare Tunnel, by its own Workers VPC service (t
 
 A client is counted as the page's Worker counts it (an IPv4 address as it is, an IPv6 address by its /64, by `CF-Connecting-IP`), in two rate-limit bindings of its own (namespaces `1003` and `1004`). A device checks in at boot and while it waits to be linked, and asks for its activation every few seconds while a guardian types the code, so thirty a minute leaves a household with two devices room; a session is one `/ota/session` and one socket, so ten a minute is five tries. A refused request gets `429` with `Retry-After: 60` and code `too_many_requests`. As for the page, the counts are per Cloudflare location and close, not exact; a count that cannot be made lets the request go on and says so in the logs. The platform's own limits still apply (ten wrong codes an hour, one signature per timestamp, one session at a time, a family's ceilings).
 
-`apps/playground/test/device-edge.test.mjs` runs the Worker through these cases with stand-ins for its bindings, and `test_edge.py` pins its configuration.
+`apps/playground/test/device-edge.test.ts` runs the Worker through these cases with stand-ins for its bindings, and `test_edge.py` pins its configuration.
 
 ### Setting it up
 
@@ -155,6 +159,8 @@ wrangler vpc service create aule-device-bridge --type http \
 ```
 
 They were created on 2026-12-01; their ids are the two in `wrangler.device.jsonc` (`aule-device-platform` `01a23136-542b-77c3-94a8-86f6ffc7f86c`, `aule-device-bridge` `01a23136-5c36-70d1-8e1a-fe7b7fe13468`). Then:
+
+From the repository root, check the Worker types with `pnpm --filter @aule/playground exec tsc -p ../../infra/edge`.
 
 ```sh
 cd infra/edge
@@ -207,7 +213,7 @@ gh release download aule-vX.Y.Z --repo meet-aule/aule-fw \
   --pattern '*.ota.bin' --pattern SHA256SUMS --dir /path/to/reviewed-release
 python3 infra/edge/prepare_ota.py --version X.Y.Z --release-dir /path/to/reviewed-release
 python3 -m unittest discover -s infra/edge -v
-node --test apps/playground/test/ota-edge.test.mjs
+node --test apps/playground/test/ota-edge.test.ts
 wrangler deploy -c infra/edge/wrangler.ota.jsonc --dry-run
 wrangler deploy -c infra/edge/wrangler.ota.jsonc
 ```

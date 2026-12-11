@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { functionSource, functionsSource, pageScript } from "./support/page-code.mjs";
+import { functionSource, functionsSource, pageScript } from "./support/page-code.ts";
 
 const app = await pageScript("app.ts");
 const JOIN = functionSource(app, "join");

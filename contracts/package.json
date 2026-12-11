@@ -5,10 +5,12 @@
   "type": "module",
   "description": "Event contracts for Aule: JSON Schema, shared by the Node platform and the Python agent",
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "tsc --noEmit && node --test \"test/*.test.ts\""
   },
   "devDependencies": {
+    "@types/node": "^24.19.4",
     "ajv": "^8.20.0",
-    "ajv-formats": "^3.0.1"
+    "ajv-formats": "^3.0.1",
+    "typescript": "^5.9.0"
   }
 }

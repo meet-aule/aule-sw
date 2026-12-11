@@ -5,12 +5,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open } from "./dom.mjs";
+import type { ApiAnswer, ApiReply } from "./dom.ts";
+import { open } from "./dom.ts";
 
 const OPTIONS = { challenge: "YmFyYmF6", rpId: "admin.example.org", allowCredentials: [], userVerification: "required" };
 const USED = { id: "AQIDBA", rawId: "AQIDBA", type: "public-key", response: { userHandle: "dXNlcg" } };
 /** A browser whose picker gives a passkey's answer (`used`, or one whose toJSON() gives USED), or throws what the test gives. */
-const browser = (failure, used) => ({
+const browser = (failure?: Error | null, used?: object) => ({
   create: async () => {
     throw new Error("the sign-in makes no passkey");
   },
@@ -21,10 +22,10 @@ const browser = (failure, used) => ({
 });
 const UNREADABLE = "Tu gestor de contraseñas no pudo completar la passkey. Prueba con el llavero del navegador o entra con tu correo.";
 const answering =
-  (finish = { status: 200, body: { signed_in: true } }, start = { status: 200, body: { publicKey: OPTIONS } }) =>
+  (finish: ApiReply = { status: 200, body: { signed_in: true } }, start: ApiReply = { status: 200, body: { publicKey: OPTIONS } }): ApiAnswer =>
   (path) =>
     path === "/api/signin/passkey/start" ? start : path === "/api/signin/passkey/finish" ? finish : { status: 404, body: { error: "not_found" } };
-const asked = (page) => page.asked.map(({ method, path, body }) => `${method} ${path} ${body}`);
+const asked = (page: Awaited<ReturnType<typeof open>>) => page.asked.map(({ method, path, body }) => `${method} ${path} ${body}`);
 
 test("a browser without the JSON methods is offered the code alone", async () => {
   const page = await open("/signin", { credentials: null, answer: answering() });
@@ -52,7 +53,7 @@ test("«Entrar con passkey» asks for the options, opens the browser's picker, s
 });
 
 test("the code from the mail is sent as the console keeps it, however it was typed, and what is not a team's code is not sent", async () => {
-  const answer = (path) =>
+  const answer: ApiAnswer = (path) =>
     path === "/api/signin/start" ? { status: 202, body: { sent: true } } : path === "/api/signin/verify" ? { status: 200, body: { signed_in: true } } : { status: 404, body: { error: "not_found" } };
   const page = await open("/signin", { credentials: null, answer });
   page.$("email").value = " ana@example.org ";
@@ -89,7 +90,7 @@ test("a cancelled picker, a browser that will not, a passkey the console refuses
     ["too many at the end", null, { status: 429, body: { error: "too_many" } }, undefined, "Demasiados intentos. Espera unos minutos."],
     ["a failing platform", null, undefined, { status: 502, body: { error: "platform" } }, "No se pudo. Inténtalo otra vez."],
     ["something else", new TypeError("odd"), undefined, undefined, "No se pudo. Inténtalo otra vez."],
-  ]) {
+  ] as const) {
     const page = await open("/signin", { credentials: browser(failure), answer: answering(finish, start) });
     await page.$("passkey").fire("click");
     assert.equal(page.$("message").textContent, said, what);
@@ -100,7 +101,7 @@ test("a cancelled picker, a browser that will not, a passkey the console refuses
 });
 
 test("a password manager's answer whose toJSON() fails is sent all the same, written by hand, and one it cannot read says so", async () => {
-  const buffer = (...values) => new Uint8Array(values).buffer;
+  const buffer = (...values: number[]) => new Uint8Array(values).buffer;
   const broken = {
     rawId: buffer(1, 2, 3, 4),
     response: { clientDataJSON: buffer(123, 125), authenticatorData: buffer(1), signature: buffer(2, 3), userHandle: buffer(4, 5, 6) },

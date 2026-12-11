@@ -1,16 +1,16 @@
 // Regression tests for fix pull requests, run against the page's own functions
-// with node:vm (see test/support/page-code.mjs).
+// with node:vm (see test/support/page-code.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { functionSource, pageScript } from "./support/page-code.mjs";
+import { functionSource, pageScript } from "./support/page-code.ts";
 
 const app = await pageScript("app.ts");
 const showHeldLines = functionSource(app, "showHeldLines");
 
 /** Runs the page's showHeldLines over transcript lines with these texts; returns which are hidden. */
-function hiddenAmong(...texts) {
+function hiddenAmong(...texts: string[]) {
   const heldLines = texts.map((textContent) => ({ textContent, hidden: false }));
   runInNewContext(`${showHeldLines}\nshowHeldLines();`, { heldLines });
   return heldLines.map((line) => line.hidden);

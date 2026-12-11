@@ -65,7 +65,7 @@ function aboutOf(facts: Partial<SessionFacts>, language: string) {
  * hasta 20 · 3 ejercicios · 1 pausa», with an unusual ending last). Only the
  * facts named here are read; anything else in `facts` is never shown.
  */
-export function sessionLine(facts: Partial<SessionFacts> | null | undefined, { language = "es", now = Date.now() } = {}) {
+export function sessionLine(facts: Partial<SessionFacts> | null | undefined, { language = "es", now = Date.now() }: { language?: unknown; now?: number } = {}) {
   const lang = languageOf(language);
   const minutes = facts?.minutes != null && Number.isInteger(facts.minutes) && facts.minutes > 0 ? homeWords("minutes", lang, { n: facts.minutes }) : "";
   const when = [dayOf(facts?.day, lang, now), minutes].filter(Boolean).join(" · ");

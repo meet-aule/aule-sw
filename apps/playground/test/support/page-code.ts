@@ -1,6 +1,6 @@
 // The page's scripts are browser code with no exports for most of what they do,
 // so a behavioural test takes the functions it needs from the file and runs them
-// with node:vm against stand-ins (see lobby-entry.test.mjs, camera-aim.test.mjs).
+// with node:vm against stand-ins (see lobby-entry.test.ts, camera-aim.test.mjs).
 // Only the function's name and that it is declared at the top level are relied
 // on, never the words inside it.
 import assert from "node:assert/strict";
@@ -11,26 +11,26 @@ const pub = new URL("../../public/", import.meta.url);
 const src = new URL("../../web/src/", import.meta.url);
 
 /** The authored source, or a built public document or stylesheet. */
-export const pageSource = (name) => readFile(new URL(name, /\.tsx?$/.test(name) ? src : pub), "utf8");
+export const pageSource = (name: string) => readFile(new URL(name, /\.tsx?$/.test(name) ? src : pub), "utf8");
 
 /** Erase browser TypeScript for VM fixtures, retaining source layout for extracting individual handlers. */
-export async function pageScript(name) {
+export async function pageScript(name: string) {
   const source = await pageSource(name);
   return name.endsWith(".ts") ? stripTypeScriptTypes(source) : source;
 }
 
 /** The top-level `function name(…) { … }` (async, exported or not) of a script, as written there, without `export`. */
-export function functionSource(text, name) {
+export function functionSource(text: string, name: string) {
   const found = text.match(new RegExp(`(?:^|\\n)(?:export )?((?:async )?function\\*? ${name}\\s*\\([^]*?\\n\\})`))?.[1];
   assert.ok(found, `function ${name}`);
   return found;
 }
 
 /** Several top-level functions of a script, joined so they can be run together. */
-export const functionsSource = (text, names) => names.map((name) => functionSource(text, name)).join("\n");
+export const functionsSource = (text: string, names: readonly string[]) => names.map((name) => functionSource(text, name)).join("\n");
 
 /** The value of a top-level `const NAME = <number>;` of a script. */
-export function numberConstant(text, name) {
+export function numberConstant(text: string, name: string) {
   const found = text.match(new RegExp(`\\nconst ${name} = ([\\d_.]+);`))?.[1];
   assert.ok(found, `const ${name}`);
   return Number(found.replaceAll("_", ""));
@@ -44,7 +44,7 @@ export function numberConstant(text, name) {
  * Strings and line comments are skipped; a regular-expression literal is not
  * understood, so the statement must not hold one with a bracket in it.
  */
-export function statementSource(text, opening, near) {
+export function statementSource(text: string, opening: string, near?: string) {
   const before = near === undefined ? text.length : text.indexOf(near);
   assert.notEqual(before, -1, near);
   const start = near === undefined ? text.indexOf(`\n${opening}`) : text.lastIndexOf(`\n${opening}`, before);
@@ -73,4 +73,4 @@ export function statementSource(text, opening, near) {
 }
 
 /** A top-level `import … from "…";` line removed, so a module runs as a script with its imports as stand-ins. */
-export const withoutImports = (text) => text.replace(/^import [^;]*;$/gm, "");
+export const withoutImports = (text: string) => text.replace(/^import [^;]*;$/gm, "");

@@ -3,7 +3,7 @@
 // page's own functions that play its sound, run against a stand-in for the
 // browser's audio that counts what sounds.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

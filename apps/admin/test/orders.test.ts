@@ -7,9 +7,11 @@ process.env.TZ = "America/Lima";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, walk } from "./dom.mjs";
+import type { Buyer } from "../web/src/platform.ts";
+import type { ApiReply } from "./dom.ts";
+import { open, walk } from "./dom.ts";
 
-const buyer = (more) => ({
+const buyer = (more: Buyer = {}) => ({
   nombres: "Ana",
   apellidos: "Pérez",
   email: "ana@example.org",
@@ -24,10 +26,10 @@ const buyer = (more) => ({
 });
 const ORDER = { id: "ord_inventado_1", created_at: "2026-11-25T15:00:00Z", status: "approved", quantity: 2, amount_cents: 59800, buyer: buyer() };
 /** Each order as [its title, its summary, and its details as [label, value]]. */
-const drawn = (page) =>
+const drawn = (page: Awaited<ReturnType<typeof open>>) =>
   page.$("orders").children.map(({ children: [title, summary, details] }) => {
     const pairs = details.children;
-    return [title.textContent, summary.textContent, pairs.filter((_, index) => index % 2 === 0).map((term, index) => [term.textContent, pairs[index * 2 + 1].textContent])];
+    return [title.textContent, summary.textContent, pairs.filter((_, index) => index % 2 === 0).map((term, index) => [term.textContent, pairs[index * 2 + 1].textContent])] as const;
   });
 
 test("each order says its payment, units and amount, and what its buyer filled in", async () => {
@@ -73,7 +75,7 @@ test("what the buyer typed is drawn as text, never as HTML", async () => {
 });
 
 test("«Actualizar» asks again, and a failure is said as the API names it", async () => {
-  let answer = { status: 502, body: { error: "platform" } };
+  let answer: ApiReply = { status: 502, body: { error: "platform" } };
   const page = await open("/orders", { answer: () => answer });
   assert.equal(page.$("message").textContent, "failed");
   assert.equal(page.$("message").hidden, false);

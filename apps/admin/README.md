@@ -310,25 +310,25 @@ sign-in's neutral answers and its limits per client (a burst sent together, a
 slow body, IPv6 by its /64), the sessions and their revocation (SIGTERM
 included), the logs, the
 pages' rules on the built page, the sources and what each screen draws
-(`test/page.test.mjs`), `pilot.ts`'s arithmetic (`test/pilot.test.mjs`) and
-`labels.ts`'s words (`test/labels.test.mjs`), and a passkey's JSON written by
-hand (`test/credential.test.mjs`). The screens run as they are built: the page
-and its script in a happy-dom document (`test/dom.mjs`) that cannot read HTML
+(`test/page.test.mjs`), `pilot.ts`'s arithmetic (`test/pilot.test.ts`) and
+`labels.ts`'s words (`test/labels.test.ts`), and a passkey's JSON written by
+hand (`test/credential.test.ts`). The screens run as they are built: the page
+and its script in a happy-dom document (`test/dom.ts`) that cannot read HTML
 from a string, with the API, the address, the dialogs, the timers and WebAuthn
 played by the test. «Resumen»'s numbers, the pilot's tables and the build line
-(`test/overview.test.mjs`); «En vivo»'s
+(`test/overview.test.ts`); «En vivo»'s
 line, its table, what it draws as text, and how it asks again
-(`test/live.test.mjs`); «Familias»'s filters from the address, its rows and
+(`test/live.test.ts`); «Familias»'s filters from the address, its rows and
 links, its pages, its grants in their dialog with a plan of the beta, the
 waiting list and the beta's buttons (`test/families.test.mjs`); a family's page,
 its id checked, every section drawn as text, its lists a page at a time, its
 place in the beta and its month's hours, and its speech recognition provider
 chosen, saved, refused and left alone (`test/family.test.mjs`); «Planes», its
 list as text, a plan made and changed in cents and minutes, and each mistake
-said by its field (`test/plans.test.mjs`); and «Passkeys», with a stand-in for the browser's
+said by its field (`test/plans.test.ts`); and «Passkeys», with a stand-in for the browser's
 WebAuthn: its list as text, «Crear passkey» from the name to the passkey sent
 back, what each failure says, a browser that cannot, and «Borrar»
 (`test/passkeys.test.mjs`); «Pedidos», each order and its buyer as text
-(`test/orders.test.mjs`); «Tutorías», its minutes checked and saved
-(`test/tutoring.test.mjs`); and the sign-in page's «Entrar con passkey»
-(`test/signin-page.test.mjs`).
+(`test/orders.test.ts`); «Tutorías», its minutes checked and saved
+(`test/tutoring.test.ts`); and the sign-in page's «Entrar con passkey»
+(`test/signin-page.test.ts`).

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -8,13 +8,13 @@ const read = pageScript;
 const markup = await read("docs.html");
 const script = (await read("docs.ts")).replace(/^import .*;\n/gm, "");
 
-function fixture(nativeDismiss) {
+function fixture(nativeDismiss: boolean) {
   let closes = 0;
   const dialog = Object.assign(new EventTarget(), {
     close() { closes++; },
     getBoundingClientRect: () => ({ left: 20, top: 20, right: 80, bottom: 80 }),
+    ...(nativeDismiss ? { closedBy: "any" } : {}),
   });
-  if (nativeDismiss) dialog.closedBy = "any";
   const element = Object.assign(new EventTarget(), {
     querySelectorAll: () => [],
     getBoundingClientRect: () => ({ bottom: 0 }),
@@ -22,7 +22,7 @@ function fixture(nativeDismiss) {
   });
   const document = Object.assign(new EventTarget(), {
     documentElement: {},
-    getElementById: (id) => id === "docs-search" ? dialog : element,
+    getElementById: (id: string) => id === "docs-search" ? dialog : element,
     querySelector: () => element,
     querySelectorAll: () => [],
   });
@@ -30,8 +30,8 @@ function fixture(nativeDismiss) {
     styles: { contents: "contents" }, document, window: new EventTarget(), navigator: {},
     language: () => "es", onLanguage() {}, matchMedia: () => element,
   });
-  function gesture(start, end, button = 0) {
-    for (const [type, x] of [["pointerdown", start], ["pointerup", end], ["click", end]]) {
+  function gesture(start: number, end: number, button = 0) {
+    for (const [type, x] of [["pointerdown", start], ["pointerup", end], ["click", end]] as const) {
       const event = Object.assign(new Event(type), { clientX: x, clientY: 50, pointerId: 1, isPrimary: true, button });
       dialog.dispatchEvent(event);
     }

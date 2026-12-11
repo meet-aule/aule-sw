@@ -7,7 +7,9 @@ process.env.TZ = "America/Lima";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, rows, settle } from "./dom.mjs";
+import type { TierFields } from "../web/src/labels.ts";
+import type { ApiAnswer } from "./dom.ts";
+import { open, rows, settle } from "./dom.ts";
 
 const TIERS = [
   { id: "libre", name: "Libre", price_cents: 9990, currency: "PEN", minutes_per_month: null, sessions_per_week: null, active: false, position: 2 },
@@ -15,21 +17,23 @@ const TIERS = [
 ];
 
 /** The platform as the console passes it on: the plans, and each save answered with what was sent. */
-function platform(tiers = TIERS, saved = () => 200) {
+function platform(tiers = TIERS, saved: (path: string, init: RequestInit) => number = () => 200): ApiAnswer {
   return (path, init) => {
     if (path === "/api/tiers") return { status: 200, body: { tiers } };
+    assert.ok(typeof init.body === "string");
     const status = saved(path, init);
     return { status, body: status === 200 ? JSON.parse(init.body) : { error: "bad_request" } };
   };
 }
-const posts = (opened) => opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body)]);
+const posts = (opened: Awaited<ReturnType<typeof open>>) => opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => {
+  assert.ok(body);
+  return [path, JSON.parse(body)];
+});
 
 /** Types into the plan's form, field by field, as a person would. */
-function type($, values) {
-  for (const [name, value] of Object.entries(values)) {
-    if (name === "active") $("tier-active").checked = value;
-    else $(`tier-${name}`).value = value;
-  }
+function type($: Awaited<ReturnType<typeof open>>["$"], { active, ...fields }: Partial<TierFields>) {
+  for (const [name, value] of Object.entries(fields)) $(`tier-${name}`).value = value;
+  if (active !== undefined) $("tier-active").checked = active;
 }
 
 test("the plans are listed in their order, every value as text, with no cap said in words", async () => {
@@ -41,7 +45,7 @@ test("the plans are listed in their order, every value as text, with no cap said
     ["2", "Libre", "libre", "S/ 99.90", "Sin tope", "Sin tope", "Inactivo", "Editar"],
     ["3", hostile.name, "raro", "S/ 1.00", "1 h", "1", "Activo", "Editar"],
   ]);
-  assert.equal(opened.$("tiers").children[0].children.at(-1).children[0].getAttribute("aria-label"), "Editar Básico");
+  assert.equal(opened.$("tiers").children[0].children.at(-1)?.children[0].getAttribute("aria-label"), "Editar Básico");
   assert.equal(opened.$("empty").hidden, true);
   assert.equal(opened.$("tier-section").hidden, true);
 });
@@ -50,6 +54,7 @@ test("a new plan is checked field by field, then sent in cents and minutes, and 
   const tiers = [...TIERS];
   const opened = await open("/plans", {
     answer: platform(tiers, (_path, init) => {
+      assert.ok(typeof init.body === "string");
       tiers.push(JSON.parse(init.body));
       return 200;
     }),
@@ -90,14 +95,16 @@ test("a new plan is checked field by field, then sent in cents and minutes, and 
   ]);
   assert.equal($("tier-section").hidden, true);
   assert.equal($("status").textContent, "Plan «Plus» guardado.");
-  assert.equal(rows($("tiers")).at(-1)[1], "Plus");
+  assert.equal(rows($("tiers")).at(-1)?.[1], "Plus");
   assert.equal($("new-tier").focused, true);
 });
 
 test("a plan is changed from its row: its code stays, and turning it off is a save, never a delete", async () => {
   const opened = await open("/plans", { answer: platform() });
   const { $ } = opened;
-  await $("tiers").children[0].children.at(-1).children[0].fire("click");
+  const edit = $("tiers").children[0].children.at(-1)?.children[0];
+  assert.ok(edit);
+  await edit.fire("click");
   assert.equal($("tier-title").textContent, "Editar Básico");
   assert.deepEqual(
     ["name", "id", "price", "hours", "sessions", "position"].map((name) => $(`tier-${name}`).value),

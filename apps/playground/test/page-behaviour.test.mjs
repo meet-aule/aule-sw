@@ -1,12 +1,12 @@
 // What the page does, run: its own functions and handlers, taken from its
 // scripts by name and run with node:vm against stand-ins for the document, the
-// room and the platform (support/page-code.mjs). These hold rules that
+// room and the platform (support/page-code.ts). These hold rules that
 // page.test.mjs once held by matching the code's wording.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { functionSource, functionsSource, numberConstant, pageScript } from "./support/page-code.mjs";
+import { functionSource, functionsSource, numberConstant, pageScript } from "./support/page-code.ts";
 import { VOICE, WINDOW_MS, heard, words } from "../web/src/first-steps.ts";
 import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.ts";
 import { t, wordsIn } from "../web/src/i18n.ts";

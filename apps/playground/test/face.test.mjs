@@ -15,7 +15,7 @@ import { cuy } from "../web/src/cuy.ts";
 import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.ts";
 import { levelOf } from "../web/src/first-steps.ts";
 import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.ts";
-import { functionSource, pageScript, statementSource } from "./support/page-code.mjs";
+import { functionSource, pageScript, statementSource } from "./support/page-code.ts";
 
 const html = await pageScript("index.html");
 const css = await pageScript("style.css");

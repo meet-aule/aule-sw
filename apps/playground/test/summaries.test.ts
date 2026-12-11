@@ -1,25 +1,26 @@
 // The lines the family's home says about a student's latest sessions
 // (web/src/summaries.js, FIGMA.md D35): facts only, in Spanish and in English.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 
 import { KEYS, SUBJECTS, homeWords, sessionLine, subjectName } from "../web/src/summaries.ts";
 import { words } from "../web/src/first-steps.ts";
 
+import type { SessionFacts } from "../web/src/contracts/student.ts";
 import es from "../web/src/words/es.ts";
 
 // The editor's subjects (students.js touches the page as it loads, so it is read as text): their
 // codes, which it names with the page's words for a subject.
 const editor = await pageScript("students.ts");
 const EDITOR_SUBJECTS = Object.fromEntries(
-  [...(editor.match(/export const SUBJECTS = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"(\w+)"/g)].map(([, code]) => [code, es.subject[code]]),
+  [...(editor.match(/export const SUBJECTS = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"(\w+)"/g)].map(([, code]) => [code, Object.entries(es.subject).find(([key]) => key === code)?.[1]]),
 );
 
 // A Tuesday afternoon, in this machine's own time, like the family's browser.
 const NOW = new Date(2026, 10, 24, 15, 30).getTime();
-const at = (...parts) => new Date(...parts).toISOString();
-const SESSION = {
+const at = (...parts: [year: number, month: number, day: number, hours: number, minutes: number, seconds?: number]) => new Date(...parts).toISOString();
+const SESSION: SessionFacts = {
   day: at(2026, 10, 24, 10, 0),
   minutes: 6,
   kind: null,
@@ -29,7 +30,7 @@ const SESSION = {
   breaks: 0,
   ending: "child_ended",
 };
-const line = (facts, language = "es") => sessionLine({ ...SESSION, ...facts }, { language, now: NOW });
+const line = (facts: Partial<SessionFacts> & { right?: number }, language: string | null | undefined = "es") => sessionLine({ ...SESSION, ...facts }, { language, now: NOW });
 
 test("every word is there in Spanish and in English, calm, with the same places to fill", () => {
   assert.ok(KEYS.length >= 20);
@@ -40,7 +41,7 @@ test("every word is there in Spanish and in English, calm, with the same places 
     for (const text of [es, en]) assert.doesNotMatch(text, /[!¡]/, `${key}: no exclamation mark`);
     // Each language fills the same places, and leaves none unfilled.
     const marked = Object.fromEntries(["n", "name", "subject", "a", "b"].map((place) => [place, `⟨${place}⟩`]));
-    const places = (language) => [...homeWords(key, language, marked).matchAll(/⟨(\w+)⟩/g)].map(([, place]) => place).sort();
+    const places = (language: string) => [...homeWords(key, language, marked).matchAll(/⟨(\w+)⟩/g)].map(([, place]) => place).sort();
     assert.deepEqual(places("es"), places("en"), key);
     assert.doesNotMatch(homeWords(key, "es", marked) + homeWords(key, "en", marked), /[{}]/, key);
   }
@@ -127,13 +128,13 @@ test("one exercise and one break are said in the singular, more in the plural; h
 
 test("an ordinary ending adds nothing; an unusual one is said last", () => {
   for (const ending of ["child_ended", "parent_ended", null, undefined, "something_new"]) {
-    assert.equal(line({ ending }).what, "Aule eligió el tema", String(ending));
+    assert.equal(Reflect.apply(sessionLine, undefined, [{ ...SESSION, ending }, { now: NOW }]).what, "Aule eligió el tema", String(ending));
   }
   assert.equal(line({ ending: "budget_reached" }).what, "Aule eligió el tema · usó todo el tiempo");
   assert.equal(line({ ending: "idle", breaks: 1 }).what, "Aule eligió el tema · 1 pausa · se cerró porque no hubo respuesta");
   assert.equal(line({ ending: "not_working" }).what, "Aule eligió el tema · Aule la cerró antes de tiempo");
   assert.equal(line({ ending: "device_offline" }).what, "Aule eligió el tema · se cortó la conexión");
-  for (const ending of ["provider_error", "error", "agent_lost"]) {
+  for (const ending of ["provider_error", "error", "agent_lost"] as const) {
     assert.equal(line({ ending }).what, "Aule eligió el tema · se cortó por un problema de Aule", ending);
     assert.equal(line({ ending }, "en").what, "Aule chose the topic · stopped by a problem on Aule's side", ending);
   }
@@ -141,28 +142,26 @@ test("an ordinary ending adds nothing; an unusual one is said last", () => {
 
 test("nothing but the named facts reaches the line: no topic, no review, no words said", () => {
   const MARK = "⟨written by the child⟩";
-  const shown = sessionLine(
-    {
-      ...SESSION,
-      topic: MARK,
-      objective: { kind: "homework", subject: "matematica", topic: MARK },
-      summary: MARK,
-      guardian_summary: MARK,
-      transcript: [MARK],
-      content: MARK,
-      kind: "homework",
-      subject: "matematica",
-    },
-    { now: NOW },
-  );
+  const facts = {
+    ...SESSION,
+    topic: MARK,
+    objective: { kind: "homework", subject: "matematica", topic: MARK },
+    summary: MARK,
+    guardian_summary: MARK,
+    transcript: [MARK],
+    content: MARK,
+    kind: "homework",
+    subject: "matematica",
+  } satisfies SessionFacts & Record<string, unknown>;
+  const shown = sessionLine(facts, { now: NOW });
   assert.ok(!JSON.stringify(shown).includes(MARK));
   assert.deepEqual(Object.keys(shown), ["when", "what"]);
   // Counts that are not counts are none.
   assert.equal(line({ tried: -2, breaks: -1 }).what, "Aule eligió el tema");
   assert.equal(line({ tried: 51 }).what, "Aule eligió el tema");
-  assert.equal(line({ tried: "4", breaks: 1.5 }).what, "Aule eligió el tema");
+  assert.equal(Reflect.apply(sessionLine, undefined, [{ ...SESSION, tried: "4", breaks: 1.5 }, { now: NOW }]).what, "Aule eligió el tema");
   // A skill that is not text is not shown.
-  assert.equal(line({ skills: [{ name: MARK }, 7, ""] }).what, "Aule eligió el tema");
+  assert.equal(Reflect.apply(sessionLine, undefined, [{ ...SESSION, skills: [{ name: MARK }, 7, ""] }, { now: NOW }]).what, "Aule eligió el tema");
   // Nothing at all still gives a line.
   assert.deepEqual(sessionLine(null, { now: NOW }), { when: "", what: "Aule eligió el tema" });
 });

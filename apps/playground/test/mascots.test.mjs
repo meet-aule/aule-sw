@@ -3,7 +3,7 @@
 // page's wiring: a choice dresses the session's faces at once and is kept by the
 // platform, never in the browser. test/browser/mascots.spec.ts runs it in browsers.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

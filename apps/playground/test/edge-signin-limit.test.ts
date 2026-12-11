@@ -3,25 +3,27 @@
 // rate-limit binding is stood in for by an object with `limit`, which counts
 // per key as Cloudflare's does within one location.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
-import playground from "../../../infra/edge/src/playground.js";
+import playground from "../../../infra/edge/src/playground.ts";
 
 const PAGE = "https://playground.meetaule.com";
 const HTTPS_ONLY = "max-age=31536000";
+type Env = Parameters<typeof playground.fetch>[1];
+
 const MOBILE_ENV = {
   // The page's way to the server, the tunnel's binding: here it hands what it is asked to the test's own fetch.
-  ORIGIN: { fetch: (input, init) => globalThis.fetch(input, init) },
+  ORIGIN: { fetch: (input: Request | string, init?: RequestInit) => globalThis.fetch(input, init) },
   MOBILE_API_ORIGIN: "https://protected-origin.example.test",
   MOBILE_API_ORIGIN_SECRET: "01".repeat(32),
 };
 
 /** Stands in for a rate-limit binding: `most` a key in its window, and the keys it was asked about. */
-function limiter(most) {
-  const counts = new Map();
+function limiter(most: number) {
+  const counts = new Map<string, number>();
   return {
-    keys: [],
-    async limit(options) {
+    keys: [] as string[],
+    async limit(options: { key: string }) {
       assert.deepEqual(Object.keys(options), ["key"]);
       this.keys.push(options.key);
       const count = (counts.get(options.key) ?? 0) + 1;
@@ -34,16 +36,16 @@ function limiter(most) {
 const bindings = () => ({ SIGNIN: limiter(5), SIGNIN_CHECK: limiter(10) });
 
 /** Counts what reaches the server, either way, and answers 200. */
-function server(t) {
-  const reached = [];
-  t.mock.method(globalThis, "fetch", async (input) => {
+function server(t: TestContext) {
+  const reached: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: Request | string) => {
     reached.push(String(input instanceof Request ? input.url : input));
     return new Response('{"sent":true}', { status: 200, headers: { "content-type": "application/json" } });
   });
   return reached;
 }
 
-const post = (path, client, env, more = {}) =>
+const post = (path: string, client: string | null, env: Env, more: Record<string, string> = {}) =>
   playground.fetch(new Request(PAGE + path, {
     method: "POST",
     headers: { "content-type": "application/json", ...(client ? { "cf-connecting-ip": client } : {}), ...more },
@@ -57,7 +59,7 @@ test("a client may ask for five codes a minute and try ten, on the page's routes
       { error: "too_many_attempts" }, { error: { code: "too_many_requests", message: "too many sign-in attempts; try again in a minute" } }],
     ["/session/api/v1/auth/verify", "/session/api/signin/email/verify", "SIGNIN_CHECK", 10,
       { error: { code: "too_many_requests", message: "too many sign-in attempts; try again in a minute" } }, { error: "too_many_attempts" }],
-  ]) {
+  ] as const) {
     const env = { ...MOBILE_ENV, ...bindings() };
     const before = reached.length;
     // The page's and the app's are one count: a client cannot have both.
@@ -67,14 +69,14 @@ test("a client may ask for five codes a minute and try ten, on the page's routes
       assert.equal(answer.headers.get("retry-after"), null);
     }
     assert.equal(reached.length, before + most);
-    for (const [path, body] of [[first, refusalOfFirst], [second, refusalOfSecond]]) {
+    for (const [path, body] of [[first, refusalOfFirst], [second, refusalOfSecond]] as const) {
       const refused = await post(path, "203.0.113.5", env);
       assert.equal(refused.status, 429, path);
       assert.equal(refused.headers.get("retry-after"), "60", path);
       assert.equal(refused.headers.get("cache-control"), "no-store", path);
       assert.equal(refused.headers.get("x-content-type-options"), "nosniff", path);
       assert.equal(refused.headers.get("strict-transport-security"), HTTPS_ONLY, path);
-      assert.match(refused.headers.get("content-type"), /^application\/json/, path);
+      assert.match(refused.headers.get("content-type") ?? "", /^application\/json/, path);
       // The page's own shape for the page, the platform's for the app.
       assert.deepEqual(await refused.json(), body, path);
     }

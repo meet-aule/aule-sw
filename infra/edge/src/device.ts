@@ -3,11 +3,29 @@
 // WebSocket to the device bridge (apps/device-bridge), each through the
 // Cloudflare Tunnel that runs on the server (the PLATFORM and BRIDGE bindings)
 // and no other way. Nothing else is served: the firmware files stay on the
-// updater's own Worker (ota.js), which reaches no server. One secret of the
+// updater's own Worker (ota.ts), which reaches no server. One secret of the
 // Worker: EDGE_SECRET, which it adds to every request it forwards and without
 // which it forwards nothing (the platform's and the bridge's
 // AULE_DEVICE_EDGE_SECRET). Through the tunnel a request arrives from the
 // server's own address, so the secret is what says it came from here.
+
+import type { FetchBinding, RateLimitBinding } from "./bindings.ts";
+
+interface Env {
+  EDGE_SECRET?: string;
+  PLATFORM?: FetchBinding;
+  BRIDGE?: FetchBinding;
+  DEVICE_CHECKIN?: RateLimitBinding;
+  DEVICE_SESSION?: RateLimitBinding;
+}
+
+interface Route {
+  method: "GET" | "POST";
+  binding: "PLATFORM" | "BRIDGE";
+  inside: string;
+  limit?: "DEVICE_CHECKIN" | "DEVICE_SESSION";
+  socket?: boolean;
+}
 
 // The platform and the bridge as the tunnel reaches them: their own ports on that machine.
 const PLATFORM = "http://127.0.0.1:8091";
@@ -16,7 +34,7 @@ const BRIDGE = "http://127.0.0.1:8095";
 // Every address served, exactly as the firmware writes it: the method, the
 // binding and port it goes to, and the count a client is held to. Any other
 // spelling, a doubled slash included, reaches nobody.
-const ROUTES = new Map([
+const ROUTES = new Map<string, Route>([
   // Check-in, at boot and while the device waits to be linked, and activation,
   // which it asks again every few seconds while a guardian types the code.
   ["/ota/", { method: "POST", binding: "PLATFORM", inside: PLATFORM, limit: "DEVICE_CHECKIN" }],
@@ -34,7 +52,7 @@ const MOST_BODY_BYTES = 16_384;
 const WAIT_SECONDS = 60;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
     // Nothing in plain http or ws: a session's answer and the socket's bearer
     // are room tokens. A device does not follow a redirect, so it is refused,
@@ -52,16 +70,17 @@ export default {
       return uncached(answer(413, "body_too_large"), url);
     }
     // Without its secret, or its way to the server, it forwards nothing.
-    if (!env.EDGE_SECRET || !env[route.binding]) return uncached(answer(503, "unavailable"), url);
+    const binding = env[route.binding];
+    if (!env.EDGE_SECRET || !binding) return uncached(answer(503, "unavailable"), url);
     const refused = await refusal(request, route, env);
     if (refused) return uncached(refused, url);
     let response;
     try {
-      response = await toServer(request, url, env, route);
+      response = await toServer(request, url, binding, env.EDGE_SECRET, route);
     } catch (error) {
       // The tunnel could not be reached, or would not open the socket. Only the
       // kind of error is written: never an address, a header or a body.
-      console.error(`the device's request did not reach the server (${error?.name ?? "Error"})`);
+      console.error(`the device's request did not reach the server (${(error as { name?: string } | null)?.name ?? "Error"})`);
       return uncached(answer(502, "unavailable"), url);
     }
     return uncached(response, url);
@@ -75,18 +94,18 @@ export default {
 // a Request built from the incoming one, which is what carries a socket's
 // upgrade, as LiveKit's Worker sends its own; a device has no cookies, so any
 // go, and the Worker's secret is set over whatever the request carried.
-function toServer(request, url, env, route) {
+function toServer(request: Request, url: URL, binding: FetchBinding, secret: string, route: Route) {
   const target = new URL(route.inside);
   target.pathname = url.pathname;
   const forwarded = new Request(target.toString(), request);
   forwarded.headers.delete("cookie");
-  forwarded.headers.set("X-Edge-Secret", env.EDGE_SECRET);
-  return env[route.binding].fetch(forwarded);
+  forwarded.headers.set("X-Edge-Secret", secret);
+  return binding.fetch(forwarded);
 }
 
 /** An answer of the Worker's own, in the platform's shape, never kept. */
-function answer(status, code) {
-  const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+function answer(status: number, code: string) {
+  const headers: Record<string, string> = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
   if (status === 429) headers["Retry-After"] = String(WAIT_SECONDS);
   return Response.json({ error: { code, message: code.replaceAll("_", " ") } }, { status, headers });
 }
@@ -98,14 +117,14 @@ function answer(status, code) {
  * holds nobody up. Cloudflare counts in each of its locations with no
  * storage, so the count is close, not exact.
  */
-async function refusal(request, route, env) {
+async function refusal(request: Request, route: Route, env: Env) {
   const limit = route.limit ? env[route.limit] : undefined;
   if (!limit) return null;
   try {
     const { success } = await limit.limit({ key: clientKey(request.headers.get("cf-connecting-ip")) });
     if (success) return null;
   } catch (error) {
-    console.error(`the device limit could not be counted (${error?.name ?? "Error"}); the request went on`);
+    console.error(`the device limit could not be counted (${(error as { name?: string } | null)?.name ?? "Error"}); the request went on`);
     return null;
   }
   return answer(429, "too_many_requests");
@@ -115,7 +134,7 @@ async function refusal(request, route, env) {
 // none is kept by Cloudflare or anything on the way, whatever the server set.
 // Over https it also tells a client to keep to https for this host for a year.
 // A WebSocket's 101 goes back as it came, since a copy cannot carry its socket.
-function uncached(response, url) {
+function uncached(response: Response, url: URL) {
   if (response.status === 101) return response;
   const secured = new Response(response.body, response);
   secured.headers.set("Cache-Control", "no-store");
@@ -128,14 +147,14 @@ function uncached(response, url) {
  * an IPv6 address by its /64, which one subscriber usually holds whole, and
  * anything else as one shared "unknown" (as the console's limits.ts counts).
  */
-function clientKey(address) {
+function clientKey(address: string | null) {
   const text = (address ?? "").trim().toLowerCase();
   const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
   if (ipv4.test(text)) return text;
   if (!/^[0-9a-f:.]*:[0-9a-f:.]*$/.test(text)) return "unknown";
   if (text.startsWith("::ffff:") && ipv4.test(text.slice(7))) return text.slice(7);
   // Written out in full: "::" stands for as many zero groups as are missing.
-  const groups = (part) => (part === "" ? [] : part.split(":"));
+  const groups = (part: string) => (part === "" ? [] : part.split(":"));
   const [left, right] = text.includes("::") ? text.split("::", 2).map(groups) : [groups(text), []];
   const full = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
   return `${full.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;

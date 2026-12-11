@@ -4,7 +4,19 @@
 // Cloudflare Tunnel that runs on it (the ORIGIN binding), and no other way.
 import deepgramRegions from "../../../contracts/speech/deepgram-regions.json" with { type: "json" };
 
-const speechLocaleByCountry = new Map();
+import type { FetchBinding, RateLimitBinding } from "./bindings.ts";
+
+interface Env {
+  ORIGIN?: FetchBinding;
+  MOBILE_API_ORIGIN?: string;
+  MOBILE_API_ORIGIN_SECRET?: string;
+  SIGNIN?: RateLimitBinding;
+  SIGNIN_CHECK?: RateLimitBinding;
+}
+
+type RegionalRequest = Request & { readonly cf?: { readonly country?: string } };
+
+const speechLocaleByCountry = new Map<string, string>();
 for (const [locale, countries] of Object.entries(deepgramRegions)) {
   for (const country of countries) speechLocaleByCountry.set(country, locale);
 }
@@ -13,7 +25,7 @@ for (const [locale, countries] of Object.entries(deepgramRegions)) {
 const INSIDE = "http://127.0.0.1:8090";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request: RegionalRequest, env: Env) {
     const url = new URL(request.url);
     // The playground folds repeated slashes before matching the mobile API.
     const path = url.pathname.replace(/\/{2,}/g, "/");
@@ -32,7 +44,7 @@ export default {
   },
 };
 
-async function page(request, url, path, env) {
+async function page(request: RegionalRequest, url: URL, path: string, env: Env) {
   if (url.pathname === "/" || url.pathname === "") {
     return new Response(null, { status: 302, headers: { Location: new URL(`/session/${url.search}`, url).toString() } });
   }
@@ -43,7 +55,7 @@ async function page(request, url, path, env) {
   headers.delete("X-Aule-Mobile-Origin");
   headers.delete("X-Aule-Speech-Locale");
   if (request.method === "POST" && path === "/session/api/session") {
-    const locale = speechLocaleByCountry.get(request.cf?.country);
+    const locale = speechLocaleByCountry.get(request.cf?.country ?? "");
     if (locale) headers.set("X-Aule-Speech-Locale", locale);
   }
   // Who asks, for the server's and the platform's own limits: the address
@@ -54,7 +66,7 @@ async function page(request, url, path, env) {
   if (client) headers.set("X-Aule-Client-IP", client);
   else headers.delete("X-Aule-Client-IP");
   stripAnalyticsCookies(headers);
-  return toServer(request, url, headers, env, INSIDE);
+  return toServer(request, url, headers, env.ORIGIN, INSIDE);
 }
 
 // How a request goes on to the server, and its answer comes back, never
@@ -66,15 +78,15 @@ async function page(request, url, path, env) {
 // cannot be reached the binding's fetch throws, and the request fails as one
 // to a server that is down does. The forwarding Workers that pass a request's
 // parts carry this same function (test_edge.py checks it).
-function toServer(request, url, headers, env, inside) {
+function toServer(request: Request, url: URL, headers: Headers, origin: FetchBinding, inside: string) {
   const target = new URL(inside);
   target.pathname = url.pathname;
   target.search = url.search;
   const written = request.method !== "GET" && request.method !== "HEAD";
-  return env.ORIGIN.fetch(target.toString(), { method: request.method, headers, redirect: "manual", ...(written ? { body: request.body } : {}) });
+  return origin.fetch(target.toString(), { method: request.method, headers, redirect: "manual", ...(written ? { body: request.body } : {}) });
 }
 
-function mobileError(status) {
+function mobileError(status: number) {
   const error = status === 503
     ? { code: "unavailable", message: "service unavailable" }
     : { code: "forbidden", message: "request forbidden" };
@@ -84,16 +96,17 @@ function mobileError(status) {
 // Mobile requests still go through the playground's route and bearer checks. The
 // local connector terminates the encrypted tunnel. The playground checks the
 // Worker's credential before accepting even an anonymous sign-in route.
-async function mobileApi(request, url, path, env) {
+async function mobileApi(request: Request, url: URL, path: string, env: Env) {
   if (url.protocol !== "https:" || url.hostname !== "playground.meetaule.com") return mobileError(403);
-  if (!/^[0-9a-f]{64}$/.test(env.MOBILE_API_ORIGIN_SECRET ?? "")) return mobileError(503);
+  const secret = env.MOBILE_API_ORIGIN_SECRET;
+  if (!secret || !/^[0-9a-f]{64}$/.test(secret) || !env.MOBILE_API_ORIGIN) return mobileError(503);
   try {
     const origin = new URL(env.MOBILE_API_ORIGIN);
     if (origin.protocol !== "https:" || origin.hostname === url.hostname || origin.username || origin.password ||
         origin.pathname !== "/" || origin.search || origin.hash) return mobileError(503);
     origin.pathname = path;
     origin.search = url.search;
-    const headers = new Headers({ "X-Aule-Mobile-Origin": env.MOBILE_API_ORIGIN_SECRET });
+    const headers = new Headers({ "X-Aule-Mobile-Origin": secret });
     for (const name of ["Authorization", "Content-Type"]) {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
@@ -117,7 +130,7 @@ async function mobileApi(request, url, path, env) {
 
 // A plain-http address, in https: the same host, path and query, on https's
 // own port. A 301, so a browser asks there from now on.
-function toHttps(url) {
+function toHttps(url: URL) {
   const secure = new URL(url);
   secure.protocol = "https:";
   secure.port = "";
@@ -129,7 +142,7 @@ function toHttps(url) {
 // meetaule.com are not this Worker's to commit. A WebSocket's 101 goes back as
 // it came, since a copy cannot carry its socket. The forwarding Workers carry
 // this same function (test_edge.py checks it).
-function withTransportSecurity(response) {
+function withTransportSecurity(response: Response) {
   if (response.status === 101) return response;
   const secured = new Response(response.body, response);
   secured.headers.set("Strict-Transport-Security", "max-age=31536000");
@@ -142,7 +155,7 @@ function withTransportSecurity(response) {
 // children's app has no use for them, so they stop here, and the other cookies
 // go on in their order. Both Workers carry this same function (test_edge.py
 // checks it).
-function stripAnalyticsCookies(headers) {
+function stripAnalyticsCookies(headers: Headers) {
   const cookie = headers.get("cookie");
   if (cookie === null) return;
   const pairs = cookie.split(";");
@@ -178,7 +191,7 @@ function stripAnalyticsCookies(headers) {
 // minute, and SIGNIN_CHECK, ten a minute. Cloudflare counts them in each of
 // its locations with no storage, so the count is close, not exact. The
 // addresses are as the server reads them, slashes folded.
-const SIGN_IN_STEPS = new Map([
+const SIGN_IN_STEPS = new Map<string, "SIGNIN" | "SIGNIN_CHECK">([
   ["/session/api/signin/email/start", "SIGNIN"],
   ["/session/api/v1/auth/start", "SIGNIN"],
   ["/session/api/signin/email/verify", "SIGNIN_CHECK"],
@@ -193,14 +206,15 @@ const SIGN_IN_WAIT_SECONDS = 60;
  * may go on: any other request, a Worker without the binding, and a count
  * that could not be made, which is said in the Worker's logs and holds nobody up.
  */
-async function signInRefusal(request, path, mobile, env) {
-  const limit = request.method === "POST" ? env[SIGN_IN_STEPS.get(path)] : undefined;
+async function signInRefusal(request: Request, path: string, mobile: boolean, env: Env) {
+  const binding = request.method === "POST" ? SIGN_IN_STEPS.get(path) : undefined;
+  const limit = binding && env[binding];
   if (!limit) return null;
   try {
     const { success } = await limit.limit({ key: clientKey(request.headers.get("cf-connecting-ip")) });
     if (success) return null;
   } catch (error) {
-    console.error(`the sign-in limit could not be counted (${error?.name ?? "Error"}); the request went on`);
+    console.error(`the sign-in limit could not be counted (${(error as { name?: string } | null)?.name ?? "Error"}); the request went on`);
     return null;
   }
   const error = mobile ? { code: "too_many_requests", message: "too many sign-in attempts; try again in a minute" } : "too_many_attempts";
@@ -215,14 +229,14 @@ async function signInRefusal(request, path, mobile, env) {
  * an IPv6 address by its /64, which one subscriber usually holds whole, and
  * anything else as one shared "unknown" (as the console's limits.ts counts).
  */
-function clientKey(address) {
+function clientKey(address: string | null) {
   const text = (address ?? "").trim().toLowerCase();
   const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
   if (ipv4.test(text)) return text;
   if (!/^[0-9a-f:.]*:[0-9a-f:.]*$/.test(text)) return "unknown";
   if (text.startsWith("::ffff:") && ipv4.test(text.slice(7))) return text.slice(7);
   // Written out in full: "::" stands for as many zero groups as are missing.
-  const groups = (part) => (part === "" ? [] : part.split(":"));
+  const groups = (part: string) => (part === "" ? [] : part.split(":"));
   const [left, right] = text.includes("::") ? text.split("::", 2).map(groups) : [groups(text), []];
   const full = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
   return `${full.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;

@@ -1,7 +1,7 @@
 // Run the page's billing handlers against delayed responses in one shared
 // tab. Every account, device and payment here is a local fixture.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { wordsIn } from "../web/src/i18n.ts";

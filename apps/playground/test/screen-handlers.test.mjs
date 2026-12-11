@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 
 import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
-import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.mjs";
+import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
 import { LIKES, interestsFrom } from "../web/src/steps.ts";
 import { watchField } from "../web/src/typed.ts";
 

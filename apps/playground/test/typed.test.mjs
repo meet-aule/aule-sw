@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 
 import { wordsIn } from "../web/src/i18n.ts";
 import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible, clean, cleaned, name, watchField } from "../web/src/typed.ts";
-import { functionSource, pageScript } from "./support/page-code.mjs";
+import { functionSource, pageScript } from "./support/page-code.ts";
 
 const kept = (typed) => {
   const read = name(typed);

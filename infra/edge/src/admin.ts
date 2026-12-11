@@ -8,11 +8,18 @@
 // console from the server's own address, so the secret is still what says it
 // came from here.
 
+import type { FetchBinding } from "./bindings.ts";
+
+interface Env {
+  EDGE_SECRET?: string;
+  ORIGIN?: FetchBinding;
+}
+
 // The console as the tunnel reaches it: its own port on that machine.
 const INSIDE = "http://127.0.0.1:8092";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
     // Only over https: in plain http the page, a code or the session's cookie
     // could be read or changed on the way, before the browser keeps HSTS.
@@ -30,7 +37,7 @@ export default {
     if (client) headers.set("X-Client-IP", client);
     else headers.delete("X-Client-IP");
     // The console never redirects; whatever the server answers comes back, never followed.
-    return withTransportSecurity(await toServer(request, url, headers, env, INSIDE));
+    return withTransportSecurity(await toServer(request, url, headers, env.ORIGIN, INSIDE));
   },
 };
 
@@ -43,16 +50,16 @@ export default {
 // cannot be reached the binding's fetch throws, and the request fails as one
 // to a server that is down does. The forwarding Workers that pass a request's
 // parts carry this same function (test_edge.py checks it).
-function toServer(request, url, headers, env, inside) {
+function toServer(request: Request, url: URL, headers: Headers, origin: FetchBinding, inside: string) {
   const target = new URL(inside);
   target.pathname = url.pathname;
   target.search = url.search;
   const written = request.method !== "GET" && request.method !== "HEAD";
-  return env.ORIGIN.fetch(target.toString(), { method: request.method, headers, redirect: "manual", ...(written ? { body: request.body } : {}) });
+  return origin.fetch(target.toString(), { method: request.method, headers, redirect: "manual", ...(written ? { body: request.body } : {}) });
 }
 
 /** An answer of the Worker's own, never kept. */
-function refuse(status, text) {
+function refuse(status: number, text: string) {
   return new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
@@ -61,7 +68,7 @@ function refuse(status, text) {
 // other hosts of meetaule.com are not this Worker's to commit. A WebSocket's
 // 101 goes back as it came, since a copy cannot carry its socket. The
 // forwarding Workers carry this same function (test_edge.py checks it).
-function withTransportSecurity(response) {
+function withTransportSecurity(response: Response) {
   if (response.status === 101) return response;
   const secured = new Response(response.body, response);
   secured.headers.set("Strict-Transport-Security", "max-age=31536000");
@@ -73,7 +80,7 @@ function withTransportSecurity(response) {
 // _ga_<ID>), PostHog's, and aule_consent, the visitor's answer about them. The
 // team's console has no use for them either. This is the same function as the
 // other forwarding Workers carry (test_edge.py checks it).
-function stripAnalyticsCookies(headers) {
+function stripAnalyticsCookies(headers: Headers) {
   const cookie = headers.get("cookie");
   if (cookie === null) return;
   const pairs = cookie.split(";");

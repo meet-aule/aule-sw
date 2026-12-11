@@ -1,6 +1,6 @@
 // The words the console shows for what the platform answers in codes, and the
 // small arithmetic of times and lengths. No page element here: kept apart from
-// the screens so it is tested on its own (test/labels.test.mjs), like pilot.ts.
+// the screens so it is tested on its own (test/labels.test.ts), like pilot.ts.
 
 import type { Buyer, Consent, Guardian, Live, Plan, Session, Standing, Tier, Trial } from "./platform.ts";
 

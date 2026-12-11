@@ -7,7 +7,7 @@
 // unpublishTrack waits for a publish still on its way. The keyboard's place is
 // never left on «Listo» or «Cancelar», where Space, the talk key, would press them.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.mjs";
+import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 

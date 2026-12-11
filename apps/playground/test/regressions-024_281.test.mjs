@@ -1,5 +1,5 @@
 // Regression tests for fix pull requests of the page: its own functions, taken
-// from its scripts by name (support/page-code.mjs) and run with node:vm against
+// from its scripts by name (support/page-code.ts) and run with node:vm against
 // stand-ins for the document, the room and the platform. Markup and the style
 // sheet are the page's data and are read as such.
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { entryHelp } from "../web/src/screens/Entry/help.ts";
-import { functionSource, functionsSource, pageScript, statementSource } from "./support/page-code.mjs";
+import { functionSource, functionsSource, pageScript, statementSource } from "./support/page-code.ts";
 
 const app = await pageScript("app.ts");
 const html = await pageScript("index.html");
