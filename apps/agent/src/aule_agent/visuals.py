@@ -29,7 +29,8 @@ DESCRIPTION = (
     "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
     "lines. "
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
-    "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
+    "(marks, jumps and labelStyle optional; improper, mixed or non-reduced label ticks as "
+    "fractions); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
@@ -293,6 +294,39 @@ def _number_line_problems(visual: dict[str, Any]) -> list[str]:
     for index, jump in enumerate(visual.get("jumps", [])):
         if not (start <= jump["from"] <= end and start <= jump["to"] <= end):
             return [f"jumps[{index}]: off the line; keep both ends between from and to."]
+    if visual.get("labelStyle", "decimal") != "decimal":
+        return _fraction_ticks_problems(visual)
+    return []
+
+
+# A fraction label needs every tick to be a fraction a child reads; the screen
+# finds it as Khan Academy's Perseus does, within 2^-42 of the number sent.
+FRACTION_DENOMINATOR = 100
+
+
+def _as_fraction(value: float) -> Fraction | None:
+    fraction = Fraction(value).limit_denominator(FRACTION_DENOMINATOR)
+    return fraction if abs(float(fraction) - value) <= 2**-42 * max(1.0, abs(value)) else None
+
+
+def _fraction_ticks_problems(visual: dict[str, Any]) -> list[str]:
+    """Why a line's ticks cannot be labelled as fractions: from, step and to are
+    fractions with a small denominator, and so then is every tick between them."""
+    found = {}
+    for field in ("from", "step", "to"):
+        fraction = _as_fraction(visual[field])
+        if fraction is None:
+            return [
+                f"{field}: not a fraction with a denominator up to {FRACTION_DENOMINATOR}; "
+                "write it in full (a third as 0.3333333333333333) or use labelStyle decimal."
+            ]
+        found[field] = fraction
+    common = math.lcm(*(fraction.denominator for fraction in found.values()))
+    if common > FRACTION_DENOMINATOR:
+        return [
+            f"labelStyle: the ticks' common denominator is {common}, over "
+            f"{FRACTION_DENOMINATOR}; choose from, step and to with a smaller one."
+        ]
     return []
 
 
