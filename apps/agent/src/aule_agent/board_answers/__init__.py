@@ -18,15 +18,19 @@ A family of answers is a module here with a ``Family`` and one line in
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from jsonschema import Draft202012Validator
 
 from ..events import contracts_dir
 from . import exercise, graded_group, label_image, number_line
 from .family import Family, Refused, Scored
+
+if TYPE_CHECKING:
+    from ..tutor import Checker
 
 __all__ = ["FAMILIES", "Family", "Open", "Refused", "Response", "Scored"]
 
@@ -43,8 +47,10 @@ FAMILIES: dict[tuple[str, str], Family] = {
     ("label_image", "label"): label_image.LABEL,
     ("label_image", "labels"): label_image.LABELS,
 }
-# What only the tutor may know of a visual: never sent to a screen.
-PRIVATE = ("answer",)
+# What only the tutor may know of a visual: never sent to a screen. The
+# rationales of an exercise's options reach the page in the RPC's reply,
+# once it was answered right (``Family.review``).
+PRIVATE = ("answer", "rationales")
 
 Reason = Literal["malformed", "stale", "closed"]
 
@@ -84,6 +90,17 @@ def problems(visual: dict[str, Any]) -> list[str]:
     if family is None:
         return [f"respond: {pair[0]} takes no {pair[1]} answer."]
     return family.problems(visual)
+
+
+async def vetted(visual: dict[str, Any], checker: Checker | None) -> list[str]:
+    """What only the platform can tell of the answer of a visual that passed
+    ``problems``, asked when it is about to be shown; empty when its family
+    asks nothing."""
+    pair = key(visual)
+    family = FAMILIES.get(pair) if pair is not None else None
+    if family is None or family.vetted is None:
+        return []
+    return await family.vetted(visual, checker)
 
 
 def public(visual: dict[str, Any], takes: frozenset[str]) -> dict[str, Any]:
@@ -138,8 +155,16 @@ class Open:
         self.family.score(self.visual, raw["state"])
         return Response(raw["state"], raw["submitted"])
 
-    def score(self, response: Response) -> Scored:
+    async def judged(self, response: Response, checker: Checker | None) -> Scored:
+        """The verdict on a response ``read`` took: the family's judge when it
+        needs the platform, else its own score."""
+        if self.family.judge is not None:
+            return await self.family.judge(self.visual, response.state, checker)
         return self.family.score(self.visual, response.state)
+
+    def review(self, response: Response, scored: Scored) -> dict[str, object]:
+        """What the page may show now that the response was taken."""
+        return self.family.review(self.visual, response.state, scored)
 
     def typed(self, response: Response) -> str:
         """Free text the student typed in it, which must pass the input gates
@@ -160,18 +185,26 @@ def told(scored: Scored, *, submitted: bool) -> str:
     student did and whether it is right, never the answer when it is not."""
     sent = "and sent it" if submitted else "and has not sent it yet"
     if scored.right is None:
-        verdict = "not an answer yet; ask them to finish it"
+        verdict = "no verdict, it is not an answer that can be judged yet"
     elif scored.right:
         verdict = "right; tell them now that it is right"
     else:
         verdict = "the answer is not there; do not say where it is, help them look again"
-    return f"Checked in code, exactly. On the board the student {scored.placed} {sent}: {verdict}."
+    words = f"Checked in code, exactly. On the board the student {scored.placed} {sent}: {verdict}."
+    return f"{words} Tell them: {scored.told}" if scored.told else words
 
 
-def reply(*, accepted: bool, open_: bool, reason: Reason | None = None) -> str:
+def reply(
+    *,
+    accepted: bool,
+    open_: bool,
+    reason: Reason | None = None,
+    review: Mapping[str, object] | None = None,
+) -> str:
     """The RPC's answer to the page: whether the response was taken, and
-    whether the drawing still takes another (not once it was answered right)."""
-    message: dict[str, object] = {"accepted": accepted, "open": open_}
+    whether the drawing still takes another (not once it was answered right),
+    with what the family lets the page show of a taken one (``review``)."""
+    message: dict[str, object] = {**(review or {}), "accepted": accepted, "open": open_}
     if reason is not None:
         message["reason"] = reason
     return json.dumps(message)
