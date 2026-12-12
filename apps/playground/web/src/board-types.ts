@@ -16,6 +16,16 @@ type Polygon = { unit?: string; labels?: string[]; side?: number } & (
   | { points: Coordinates[]; regular?: never; sides?: never }
 );
 
+// A ruler and a protractor over a drawing (visuals/measurer.ts): on a polygon
+// by its side and corner, on a label_image by a point of its grid.
+export type Ruler = {
+  length: number; unit?: string; ticks?: 1 | 2 | 4 | 8 | 10 | 16;
+  side?: number; at?: Coordinates; angle?: number; scale?: number;
+};
+export type Protractor = { corner?: number; at?: Coordinates; angle?: number; arm?: number };
+type Measured = { ruler?: Ruler; protractor?: Protractor };
+export type Shape = { shape: DiagramItem["shape"]; points: Coordinates[]; label?: string };
+
 type VisualData = {
   diagram: { items: DiagramItem[]; mark?: string };
   perimeter: Perimeter;
@@ -33,9 +43,13 @@ type VisualData = {
   long_division: { dividend: number; divisor: number; worked?: number };
   rectangle: Dimensions & { unit?: string };
   garden: object;
-  polygon: Polygon;
-  clock: { hour: number; minute?: number; focusHand?: "hour" | "minute" };
+  polygon: Polygon & Measured;
+  clock: { hour: number; minute?: number; focusHand?: "hour" | "minute"; protractor?: Protractor };
   contour: { count: number; segments: { from: number; values: number[] }[]; expected: "rising" | "falling" };
+  definition: { prompt: string; lines: string[] };
+  explanation: { prompt?: string; lines: string[] };
+  graded_group: { questions: { text: string; options: string[] }[]; hint?: string };
+  label_image: { shapes: Shape[]; markers: { x: number; y: number; label: string }[]; choices: string[]; hideChoices?: boolean } & Measured;
 };
 
 // What the student can do on a drawing to answer it (board-answer.ts). The

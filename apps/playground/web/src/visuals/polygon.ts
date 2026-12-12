@@ -40,7 +40,15 @@ function sideLabel(v: Visual<"polygon">, i: number, language?: string) {
   return v.regular && v.side && i === 0 ? `${numericLabel(v.side, language)}${unit}` : "";
 }
 
-export function polygon(v: Visual<"polygon">, { top, language }: Frame) {
+/**
+ * Where polygon() puts the corners on the board, in order round the shape;
+ * `unit`, how many board units one of the shape's own units is (null for a
+ * regular polygon without the length of its side: it has none); and `turn`,
+ * which way round the corners go, to tell the outside of each side from the
+ * inside and a corner that points in from one that points out. A ruler and
+ * a protractor over the polygon (measurer.ts) are laid out from it too.
+ */
+export function polygonLayout(v: Visual<"polygon">, top: number) {
   const shape = corners(v);
   const xs = shape.map(([x]) => x);
   const ys = shape.map(([, y]) => y);
@@ -55,9 +63,21 @@ export function polygon(v: Visual<"polygon">, { top, language }: Frame) {
     y: bottom - (y - Math.min(...ys)) * scale,
   }));
   const n = at.length;
-  // Which way round the corners go, to tell the outside of each side from the
-  // inside and a corner that points in from one that points out.
   const turn = Math.sign(at.reduce((sum, p, i) => sum + p.x * at[(i + 1) % n].y - at[(i + 1) % n].x * p.y, 0));
+  // A regular polygon's corners are on a circle of radius 1, so its side is 2 sin(π/n) of them.
+  const unit = v.regular ? (v.side ? (scale * 2 * Math.sin(Math.PI / v.regular)) / v.side : null) : scale;
+  return { at, turn, unit };
+}
+
+/** Which corner side `side` (from 1, numbered as the labels are) is drawn from, to the next. */
+export function drawnSide(v: Visual<"polygon">, side: number) {
+  // Given as base, left, right; the corners go base, right, left, and [0, 2, 1] is its own inverse.
+  return v.sides ? [0, 2, 1][side - 1] : side - 1;
+}
+
+export function polygon(v: Visual<"polygon">, { top, language }: Frame) {
+  const { at, turn } = polygonLayout(v, top);
+  const n = at.length;
   const towards = (from: { x: number; y: number }, to: { x: number; y: number }, length: number) => {
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     return { x: ((to.x - from.x) / d) * length, y: ((to.y - from.y) / d) * length };

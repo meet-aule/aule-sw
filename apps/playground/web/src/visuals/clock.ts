@@ -6,11 +6,14 @@ import type { Frame } from "./types.ts";
 
 // A clock face with its two hands. The short hand moves with the minutes, as
 // on a real clock: at 3:30 it is halfway between the 3 and the 4.
-export function clock(v: Visual<"clock">, { top, language }: Frame) {
-  const cx = W / 2;
+/** Where clock() draws its face: a protractor over it (measurer.ts) is centred there too. */
+export function clockFace(v: Visual<"clock">, top: number) {
   const faceHeight = H - top - (v.focusHand ? 50 : 0);
-  const cy = top + faceHeight / 2;
-  const r = Math.min(faceHeight / 2 - 14, 190);
+  return { cx: W / 2, cy: top + faceHeight / 2, r: Math.min(faceHeight / 2 - 14, 190) };
+}
+
+export function clock(v: Visual<"clock">, { top, language }: Frame) {
+  const { cx, cy, r } = clockFace(v, top);
   const at = (turn: number, length: number) => [cx + Math.sin(turn * 2 * Math.PI) * length, cy - Math.cos(turn * 2 * Math.PI) * length];
   const minute = v.minute ?? 0;
   let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="${INK}" stroke-width="4"/>`;

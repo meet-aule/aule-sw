@@ -10,6 +10,7 @@ import type { RenderOptions, Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { escape, FONT, H, INK, numericLabel, text, W } from "./design.ts";
 import * as kinds from "./kinds.ts";
+import { measured } from "./measurer.ts";
 import type { Drawing, Frame, Kind, Renderer } from "./types.ts";
 
 export const TOPIC = "aule.visual";
@@ -49,7 +50,7 @@ export function renderVisual(visual: Visual, board?: RenderOptions, language = b
   const top = heading ? 58 : 20;
   const title = heading ? text(W / 2, 38, heading, { size: 30, weight: 600 }) : "";
   const boardTitle = board && wordsIn(board.language, "first.board_title");
-  const content = draw(visual, { top, board, language });
+  const content = measured(visual, { top, board, language }, draw(visual, { top, board, language }));
   const description = typeof content === "string" ? heading ?? boardTitle ?? visual.kind
     : [heading, content.description].filter(Boolean).join(". ");
   return (
