@@ -63,6 +63,13 @@ def no_waiting_for_a_missing_reply(monkeypatch):
         ("Mira las barras: ¿cuántas partes están pintadas?", "bars", False),
         ("Mira el modelo de barras.", "bar_model", False),
         ("Mira el modelo de barras.", "fraction_bars", True),
+        # A plot shows a graph, its bars and its own kinds; a bar chart is no pictograph.
+        ("Mira el gráfico: ¿qué día leyeron más?", "plot", False),
+        ("Mira las barras del gráfico.", "plot", False),
+        ("Observa el pictograma: ¿cuántas manzanas hay?", "plot", False),
+        ("Observa el pictograma: ¿cuántas manzanas hay?", "bar_chart", True),
+        ("Look at the line graph. When was it warmest?", "plot", False),
+        ("Look at the dot plot.", "number_line", True),
         ("Look at the long division.", "long_division", False),
         ("Look at the long division.", "column_operation", True),
         ("Look at the number line. Where is seven?", None, True),

@@ -1,0 +1,10 @@
+{
+  "kind": "plot",
+  "title": "Hermanos de cada estudiante",
+  "chart": "dotplot",
+  "categories": ["0", "1", "2", "3", "4", "5", "6"],
+  "values": [2, 5, 4, 1, 0, 1, 0],
+  "maxY": 6,
+  "labelInterval": 1,
+  "xLabel": "Hermanos"
+}

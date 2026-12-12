@@ -51,6 +51,17 @@ type VisualData = {
   orderer: { cards: string[]; layout?: "horizontal" | "vertical" };
   rectangle: Dimensions & { unit?: string };
   garden: object;
+  plot: {
+    chart: "bar" | "line" | "pic" | "histogram" | "dotplot";
+    categories: string[];
+    values: number[];
+    maxY?: number;
+    scaleY?: number;
+    labelInterval?: number;
+    xLabel?: string;
+    yLabel?: string;
+    picture?: string;
+  };
   polygon: Polygon;
   categorizer: { cards: string[]; bins: string[]; shuffle?: boolean };
   clock: { hour: number; minute?: number; focusHand?: "hour" | "minute" };
@@ -63,6 +74,8 @@ export type Respond = {
   mode: string; snapDivisions?: number;
   // exercise with choices: how many the student must mark.
   choose?: number;
+  // plot: how many places between two lines of the scale a bar or point stops at.
+  snapsPerLine?: number;
   // number_line: the parts the student may cut it into, where the point starts, and its number written beside it.
   divisionRange?: [number, number]; initialX?: number; showTooltips?: boolean;
 };

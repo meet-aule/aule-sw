@@ -17,5 +17,6 @@ export { fractionBars as fraction_bars, fractionCircle as fraction_circle } from
 export { garden, rectangle } from "./rectangle.ts";
 export { numberLine as number_line } from "./number-line.ts";
 export { perimeter } from "./perimeter.ts";
+export { plot } from "./plot.ts";
 export { polygon } from "./polygon.ts";
 export { table } from "./table.ts";

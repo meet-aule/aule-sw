@@ -3,6 +3,7 @@
 // a failure can be replayed from the input it prints. Each generator stays
 // inside what the contract and the agent accept. The words are made up.
 import type { Visual } from "../../web/src/board-types.ts";
+import { plotCase, readablePlot } from "./plot-cases.ts";
 
 import { arrangeDrawings } from "./arrange-cases.ts";
 
@@ -335,6 +336,7 @@ export const drawings: Record<string, (r: Random) => Visual> = {
     ]));
     return { kind: "bar_chart", ...title(r), bars: list(r, 1, 8, () => ({ label: words(r, 16), value: r.pick(values) })) };
   },
+  plot: (r) => plotCase(r),
   bar_model: (r) => {
     const model = r.pick(["part_whole", "comparison"] as const);
     return {
@@ -457,6 +459,7 @@ export const readable: Record<string, (r: Random) => Visual> = {
   },
   clock: drawings.clock,
   perimeter: drawings.perimeter,
+  plot: (r) => readablePlot(r),
   diagram: (r) => ({
     kind: "diagram",
     items: shuffle(r, ["d1", "d2", "d3", "d4"]).slice(0, r.int(1, 4)).map((part) => ({ part, shape: "text" as const, points: [[r.int(0, 100), r.int(0, 100)]], label: words(r, 20) })),

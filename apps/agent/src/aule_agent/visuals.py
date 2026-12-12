@@ -16,7 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from . import arrange, board_answers, board_choices
+from . import arrange, board_answers, board_choices, plot
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -31,7 +31,8 @@ DESCRIPTION = (
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
     "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
-    "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
+    "table needs headers and cells; bar_chart needs bars; plot needs chart, categories and "
+    "values, and pic a picture; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
     "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
@@ -95,7 +96,9 @@ ANSWER_HELP = (
     "not, shown once they get it right; one with blanks takes {mode: blanks} and answer "
     "{filled}, each gap's content. sorter, orderer, categorizer and matcher take {mode: arrange} "
     "and answer as their cards: cards in order, bins as a list for each, right (and left with "
-    "orderMatters) as the rows should end. The check of what they answer comes back to you."
+    "orderMatters) as the rows should end; a plot takes {mode: values} (bars and points stop "
+    "at snapsPerLine places between two lines, 2 by default) and answer {values}. The check of "
+    "what they answer comes back to you."
 )
 
 
@@ -277,6 +280,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
             if len(row) > columns:
                 # The screen cuts a row at the last header.
                 return [f"cells[{index}]: more cells than headers; give one cell per header."]
+    if kind == "plot":
+        return plot.problems(visual)
     if kind == "polygon":
         return _polygon_problems(visual)
     if kind == "contour":

@@ -27,6 +27,7 @@
         "matcher",
         "orderer",
         "rectangle",
+        "plot",
         "polygon",
         "categorizer",
         "clock",
@@ -463,6 +464,51 @@
       },
       "description": "polygon: any other shape (a trapezoid, a parallelogram, an L), as its corners in order around it, each [x, y] in the shape's own units with y upwards. Drawn to scale."
     },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 21,
+      "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+      "description": "plot: names along the bottom, left to right; a histogram's are its bars' edges."
+    },
+    "chart": { "enum": ["bar", "line", "pic", "histogram", "dotplot"] },
+    "labelInterval": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "plot: name every n-th category and the last."
+    },
+    "maxY": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000,
+      "description": "plot: top of the scale; the largest value when left out."
+    },
+    "picture": {
+      "enum": ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"],
+      "description": "plot, pic: the picture."
+    },
+    "scaleY": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000,
+      "description": "plot: step between lines, and what a picture or dot stands for; round when left out."
+    },
+    "values": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 21,
+      "items": { "type": "number", "minimum": 0, "maximum": 1000000 },
+      "description": "plot: each category's amount; for pic and dotplot, multiples of scaleY."
+    },
+    "xLabel": {
+      "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S",
+      "description": "plot: what the categories are."
+    },
+    "yLabel": {
+      "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S",
+      "description": "plot: what the values count."
+    },
     "hour": {
       "type": "integer",
       "minimum": 1,
@@ -529,7 +575,7 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["arrange", "point", "inequality", "choice", "choices", "blanks"] },
+        "mode": { "enum": ["arrange", "point", "inequality", "choice", "choices", "blanks", "values"] },
         "choose": {
           "type": "integer",
           "minimum": 2,
@@ -556,9 +602,15 @@
         "showTooltips": {
           "type": "boolean",
           "description": "number_line: true writes the point's number beside it while the student moves it. Not when that number is the question."
+        },
+        "snapsPerLine": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "plot: how many equal places between two lines of the scale a bar or point stops at; 2 when left out. Pictures and dots go one at a time."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply; exercise with blanks: {mode: blanks}; sorter, orderer, categorizer and matcher: {mode: arrange}. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply; exercise with blanks: {mode: blanks}; sorter, orderer, categorizer and matcher: {mode: arrange}; plot: {mode: values}. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -608,6 +660,13 @@
           "maxItems": 6,
           "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
           "description": "matcher: the bottom row in the right order, each card under its partner."
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 21,
+          "items": { "type": "number", "minimum": 0, "maximum": 1000000 },
+          "description": "plot: the right value of each category, left to right."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -933,6 +992,47 @@
       }
     },
     {
+      "if": { "properties": { "kind": { "const": "plot" } }, "required": ["kind"] },
+      "then": {
+        "required": ["chart", "categories", "values"],
+        "propertyNames": {
+          "enum": ["kind", "title", "chart", "categories", "values", "maxY", "scaleY", "labelInterval", "xLabel", "yLabel", "picture", "respond", "answer"]
+        },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "values" } }, "propertyNames": { "enum": ["mode", "snapsPerLine"] } },
+          "answer": { "required": ["values"], "propertyNames": { "const": "values" } }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "chart": { "const": "pic" } } },
+            "then": { "required": ["picture"] }
+          },
+          {
+            "if": { "required": ["picture"] },
+            "then": { "properties": { "chart": { "const": "pic" } } }
+          },
+          {
+            "if": { "properties": { "chart": { "enum": ["bar", "line", "pic"] } } },
+            "then": { "properties": { "categories": { "maxItems": 8 }, "values": { "maxItems": 8 } } }
+          },
+          {
+            "if": { "properties": { "chart": { "const": "histogram" } } },
+            "then": { "properties": { "categories": { "minItems": 2, "maxItems": 9 } } }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["chart"] }, { "required": ["categories"] }, { "required": ["values"] },
+          { "required": ["maxY"] }, { "required": ["scaleY"] }, { "required": ["labelInterval"] },
+          { "required": ["xLabel"] }, { "required": ["yLabel"] }, { "required": ["picture"] }
+        ]
+      },
+      "then": { "properties": { "kind": { "const": "plot" } } }
+    },
+    {
       "if": {
         "properties": {
           "kind": {
@@ -1000,10 +1100,14 @@
       }
     },
     { "if": { "required": ["respond"] }, "then": { "required": ["answer"] } },
+    {
+      "if": { "properties": { "respond": { "required": ["snapsPerLine"] } }, "required": ["respond"] },
+      "then": { "properties": { "kind": { "const": "plot" } } }
+    },
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "categorizer", "matcher", "orderer", "sorter"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "categorizer", "matcher", "orderer", "sorter", "plot"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
