@@ -1,0 +1,11 @@
+{
+  "kind": "number_line",
+  "title": "¿Dónde está 5/4?",
+  "from": 0,
+  "to": 2,
+  "step": 0.25,
+  "labelStyle": "improper",
+  "marks": [
+    1.25
+  ]
+}
