@@ -790,6 +790,15 @@ export default {
     camera_off: "Camera off",
     ink_on: "Ink mode",
     ink_off: "Ink mode off",
+    answer_done: "Done",
+    answer_again: "Aule did not get your answer. Tap “Done” again or say it out loud.",
+    answer_point: "Your point on the number line",
+    answer_point_empty: "No point yet. Tap the line or use the arrow keys.",
+    answer_between: "between tick {tick} and {next} from the left, at part {part} of {parts}",
+    answer_choose_one: "Choose one answer",
+    answer_choose_all: "Mark every one that applies",
+    answer_one: "Tap one, then “Done”.",
+    answer_several: "Tap every one that applies, then “Done”.",
   },
 
   cookies: {

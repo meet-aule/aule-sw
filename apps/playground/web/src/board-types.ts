@@ -49,8 +49,12 @@ type VisualData = {
   contour: { count: number; segments: { from: number; values: number[] }[]; expected: "rising" | "falling" };
 };
 
+// What the student can do on a drawing to answer it (board-answer.ts). The
+// tutor keeps the drawing's `answer`: it never reaches a screen.
+export type Respond = { mode: string; snapDivisions?: number };
+
 export type Visual<K extends keyof VisualData = keyof VisualData> = {
-  [P in K]: { kind: P; title?: string } & VisualData[P];
+  [P in K]: { kind: P; title?: string; respond?: Respond } & VisualData[P];
 }[K];
 
 export type BoardScene = (

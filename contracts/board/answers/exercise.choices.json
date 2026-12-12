@@ -1,0 +1,26 @@
+{
+  "visual": {
+    "kind": "exercise",
+    "title": "Mark every one that is equal to 1/2",
+    "lines": ["Which are equal to 1/2?"],
+    "options": ["2/4", "3/5", "4/8", "5/9"],
+    "respond": { "mode": "choices" },
+    "answer": { "chosen": [0, 2] }
+  },
+  "responses": [
+    {
+      "revision": "a3b4c5d6-e7f8-4a9b-8c0d-1e2f3a4b5c6d",
+      "kind": "exercise",
+      "mode": "choices",
+      "state": { "chosen": [0, 2] },
+      "submitted": true
+    },
+    {
+      "revision": "a3b4c5d6-e7f8-4a9b-8c0d-1e2f3a4b5c6d",
+      "kind": "exercise",
+      "mode": "choices",
+      "state": { "chosen": [0] },
+      "submitted": true
+    }
+  ]
+}

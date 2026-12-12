@@ -882,6 +882,17 @@ export default {
     camera_off: "Cámara apagada",
     ink_on: "Modo tinta",
     ink_off: "Modo tinta apagado",
+    // Answering on the board (board-answer.ts, widgets/): the button that sends it, the line
+    // when it did not reach Aule, and what a screen reader hears of each widget.
+    answer_done: "Listo",
+    answer_again: "Aule no recibió tu respuesta. Toca «Listo» otra vez o dila en voz alta.",
+    answer_point: "Tu punto en la recta numérica",
+    answer_point_empty: "Aún no pones el punto. Toca la recta o usa las flechas.",
+    answer_between: "entre la marca {tick} y la {next} desde la izquierda, en la parte {part} de {parts}",
+    answer_choose_one: "Elige una respuesta",
+    answer_choose_all: "Marca todas las que correspondan",
+    answer_one: "Toca una y luego «Listo».",
+    answer_several: "Toca todas las que correspondan y luego «Listo».",
   },
 
   cookies: {
