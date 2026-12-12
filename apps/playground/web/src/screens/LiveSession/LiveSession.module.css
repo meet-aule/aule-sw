@@ -1168,6 +1168,19 @@ main.push-to-talk .session-actions #cam .icon {
     max-height: none;
   }
 
+  /* The hint under a live drawing («Toca una parte…») gets a row of its own on top
+     of that, one line of 13 px on a 360 px phone: taken from the drawing, it left
+     the board at 0.31 of its size, and its smallest words near 10 px instead of the
+     13 the board's sizes count on (PHONE_SCALE, visuals/design.ts). */
+  .work > .stage[data-shows="drawing"]:has(.board figcaption) {
+    height: min(calc((100vw - 36px) * 0.6 + 68px + 26px), calc(max(240px, 36vh) + 26px));
+  }
+
+  .work > .stage[data-shows="drawing"] .board figcaption {
+    padding: 2px 6px 6px;
+    font-size: 13px;
+  }
+
   /* The camera takes what the screen leaves above «Listo» and the shelf (D31), up to a
      square at the full width: an upright frame and a wide one both show whole. An engine's
      route over it and the board's controls under it take their rows from it, so «Listo» is
