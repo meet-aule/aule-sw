@@ -119,11 +119,12 @@ const visual = read<{ properties: { kind: { enum: string[] } } }>('visuals/visua
 const validateVisual = new Ajv2020({ allErrors: true, strict: false }).compile(visual);
 const visualExamples = readdirSync(new URL('visuals/examples/', root)).map((file) => file.replace('.json', ''));
 
+// <kind>.json for each kind, and <kind>.<variant>.json for more of its uses.
 test('every kind of visual has an example that validates', () => {
-  assert.deepEqual(visualExamples.sort(), [...visual.properties.kind.enum].sort());
+  assert.deepEqual(visualExamples.filter((name) => !name.includes('.')).sort(), [...visual.properties.kind.enum].sort());
   for (const name of visualExamples) {
     const example = read<{ kind: string }>(`visuals/examples/${name}.json`);
-    assert.equal(example.kind, name);
+    assert.equal(example.kind, name.split('.')[0]);
     assert.ok(validateVisual(example), `${name}: ${JSON.stringify(validateVisual.errors)}`);
   }
 });

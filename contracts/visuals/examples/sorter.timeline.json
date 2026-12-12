@@ -1,0 +1,7 @@
+{
+  "kind": "sorter",
+  "title": "¿Qué pasó primero?",
+  "variant": "timeline",
+  "cards": ["Cosecha", "Siembra", "Brote", "Riego"],
+  "legend": { "startLabel": "antes", "endLabel": "después", "startCap": "bar", "position": "below" }
+}

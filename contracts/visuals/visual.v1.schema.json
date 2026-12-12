@@ -18,13 +18,17 @@
         "number_line",
         "dot_array",
         "counters",
+        "sorter",
         "table",
         "bar_chart",
         "bar_model",
         "column_operation",
         "long_division",
+        "matcher",
+        "orderer",
         "rectangle",
         "polygon",
+        "categorizer",
         "clock",
         "contour"
       ]
@@ -147,6 +151,71 @@
       "minimum": 1,
       "maximum": 12,
       "description": "dot_array: dots in each row."
+    },
+    "bins": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" },
+      "description": "categorizer: the names of the boxes the student sorts the cards into, one line each."
+    },
+    "cards": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "sorter: the cards to put in order, as they are first shown: mixed, never already in order. orderer: the cards to build the answer from, each once; the answer may use one more than once and leave some out. categorizer: the cards to sort into bins. Each a short label (a number, a fraction such as 3/4, a word or two), drawn on two lines at most."
+    },
+    "headings": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: what the top row (left) and the bottom row (right) are, such as Fracción and Decimal."
+    },
+    "layout": {
+      "enum": ["horizontal", "vertical"],
+      "description": "sorter and orderer: cards side by side (horizontal, when left out) or one under another for longer text (vertical, at most 3 cards)."
+    },
+    "left": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: one card of each pair, drawn in the top row; they stay in place unless orderMatters."
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "startLabel": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" },
+        "endLabel": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" },
+        "startCap": { "enum": ["arrow", "bar", "none"] },
+        "endCap": { "enum": ["arrow", "bar", "none"] },
+        "position": { "enum": ["above", "below"] }
+      },
+      "description": "sorter: the line along the cards that says which way the order goes, with startLabel at its first end (menor) and endLabel at its last (mayor). It ends in an arrow, and starts with nothing, unless startCap or endCap say otherwise; it is drawn below the cards unless position is above."
+    },
+    "orderMatters": {
+      "type": "boolean",
+      "description": "matcher: the pairs must also be in order, as the steps of a proof, so the top row moves too."
+    },
+    "right": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: the other card of each pair, drawn in the bottom row as first shown: mixed, never already under its partner. As many as left."
+    },
+    "shuffle": {
+      "type": "boolean",
+      "description": "categorizer: show the cards in a mixed order, the same on every screen, instead of as written."
+    },
+    "variant": {
+      "enum": ["scale", "timeline"],
+      "description": "sorter: timeline draws the cards above and below a line, each joined to its place on it, for events in time; a row (scale) when left out."
     },
     "icon": {
       "enum": ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"],
@@ -436,6 +505,62 @@
     {
       "if": { "required": ["options"] },
       "then": { "properties": { "kind": { "const": "exercise" } } }
+    },
+    {
+      "if": { "required": ["cards"] },
+      "then": { "properties": { "kind": { "enum": ["sorter", "orderer", "categorizer"] } } }
+    },
+    {
+      "if": { "required": ["layout"] },
+      "then": { "properties": { "kind": { "enum": ["sorter", "orderer"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["variant"] }, { "required": ["legend"] }] },
+      "then": { "properties": { "kind": { "const": "sorter" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["bins"] }, { "required": ["shuffle"] }] },
+      "then": { "properties": { "kind": { "const": "categorizer" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["left"] }, { "required": ["right"] }, { "required": ["headings"] }, { "required": ["orderMatters"] }] },
+      "then": { "properties": { "kind": { "const": "matcher" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "sorter" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "variant", "legend"] },
+        "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
+        "then": {
+          "properties": { "cards": { "maxItems": 3 } },
+          "not": { "properties": { "variant": { "const": "timeline" } }, "required": ["variant"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "orderer" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout"] },
+        "properties": { "cards": { "uniqueItems": true } },
+        "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
+        "then": { "properties": { "cards": { "maxItems": 3 } } }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "categorizer" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards", "bins"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "bins", "shuffle"] }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "matcher" } }, "required": ["kind"] },
+      "then": {
+        "required": ["left", "right"],
+        "propertyNames": { "enum": ["kind", "title", "left", "right", "headings", "orderMatters"] }
+      }
     },
     {
       "if": {
