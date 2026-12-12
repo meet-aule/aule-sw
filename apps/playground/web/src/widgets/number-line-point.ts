@@ -18,15 +18,17 @@
 // point's number unless `showTooltips` asks for it: then it is written beside
 // the point, and said, as the student moves it.
 
-import { GREY, H, INK, W } from "../board-svg.ts";
-import { inequality, scale } from "../visuals/number-line.ts";
-import { numericLabel, places as decimals } from "../visuals/design.ts";
+import { GREY, INK, W } from "../board-svg.ts";
+import { drawingTop } from "../visuals/index.ts";
+import { inequality, nearestPlace, scale, snapPlaces } from "../visuals/number-line.ts";
+import { numericLabel, places as decimals, SPACE, textWidth, TYPE } from "../visuals/design.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
 import type { Visual } from "../board-types.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
-export const SNAP_DIVISIONS = 2;
+// Where the point can stop is the renderer's, as is where the line is.
+export { nearestPlace, SNAP_DIVISIONS, snapPlaces, TICK } from "../visuals/number-line.ts";
 // The band a finger can grab, in drawing units: 104 of 800 is 47 CSS pixels on a 360-pixel phone.
 export const BAND = 104;
 
@@ -39,37 +41,15 @@ export const START_REL: Rel = "ge";
 const RELS: readonly string[] = Object.keys(REVERSED);
 
 /**
- * Where visuals.ts draws a number line (numberLine): from 50 to 750 across,
- * at 62% of the room under the title. test/board-answer.test.mjs draws lines
- * with renderVisual and checks every tick against this.
+ * Where visuals/number-line.ts draws the line, from the renderer's own layout
+ * (`scale`) under the title as visuals/index.ts sets it, so the point stands
+ * on the line however the title wraps and the ends are set in.
+ * test/board-answer.test.mjs draws lines with renderVisual and checks every
+ * tick against this.
  */
-export function lineGeometry(visual: Pick<Visual<"number_line">, "from" | "to" | "title">) {
-  const top = visual.title ? 58 : 20;
-  const left = 50, right = W - 50;
-  const y = top + (H - top) * 0.62;
-  return { left, right, y, x: (n: number) => left + ((n - visual.from) / (visual.to - visual.from)) * (right - left) };
-}
-
-/** The places the point stops at, left to right: place k is from + k × step / snapDivisions, and the last is `to`. */
-export function snapPlaces(visual: Visual<"number_line">) {
-  const divisions = visual.respond?.snapDivisions ?? SNAP_DIVISIONS;
-  const unit = visual.step / divisions;
-  const last = Math.floor((visual.to - visual.from) / unit + 1e-9);
-  // Ten decimals keep a place within the tolerance the tutor matches it with
-  // (1e-9) and drop a float's noise: 0.1 × 3 is sent as 0.3.
-  const places = Array.from({ length: last + 1 }, (_, k) => Number((visual.from + k * unit).toFixed(10)));
-  // Measured from the last place before its rounding, which can move it by more
-  // than this tolerance when the places are close: a line of 78 places from 9
-  // to 9 + 7/3 has no 79th beside its end.
-  if (visual.to - (visual.from + last * unit) > unit * 1e-9) places.push(visual.to);
-  return { places, divisions };
-}
-
-/** The place nearest a number, as the point snaps to it. */
-export function nearestPlace(places: readonly number[], value: number) {
-  let best = 0;
-  for (let k = 1; k < places.length; k++) if (Math.abs(places[k] - value) < Math.abs(places[best] - value)) best = k;
-  return best;
+export function lineGeometry(visual: Visual<"number_line">, language?: string) {
+  const { left, right, y, x, ticks } = scale(visual, { top: drawingTop(visual, language), language });
+  return { left, right, y, x, ticks: ticks.map((tick) => tick.n) };
 }
 
 /** How many parts a line with the tick controller starts cut into, as Perseus's numDivisions from its tickStep; null without one. */
@@ -115,7 +95,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
   const respond = visual.respond ?? { mode: "point" };
   const drawsInequality = respond.mode === "inequality";
   const range = respond.divisionRange ?? null;
-  const { left, right, y, x } = lineGeometry(visual);
+  const { left, right, y, x } = lineGeometry(visual, host.language);
   const document = svg.ownerDocument;
   const element = (name: string, attributes: Record<string, string | number>) => {
     const made = document.createElementNS(SVG, name);
@@ -157,7 +137,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     );
   }
   const set = element("g", { "pointer-events": "none" });
-  const number = element("text", { "font-size": 30, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" });
+  const number = element("text", { "font-size": TYPE.min, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" });
   layer.append(band, focus, set, point, number);
   svg.append(layer);
 
@@ -218,7 +198,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     // A step no short decimal writes, a third, labels only the two ends; every
     // tick still stands, and the readout and the tutor say its fraction.
     const labelled = decimals(line.step) <= 4 ? line : { ...line, labelTicks: false };
-    ticks.innerHTML = scale(labelled, { top: visual.title ? 58 : 20, language: host.language }).body;
+    ticks.innerHTML = scale(labelled, { top: drawingTop(visual, host.language), language: host.language }).body;
   }
 
   function describe(k: number) {
@@ -245,7 +225,8 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
         // Beside the point, above the line, where the tick labels are not.
         const written = readout(places[place], host.language);
         number.textContent = written;
-        number.setAttribute("x", String(Math.min(Math.max(at, 48), W - 48)));
+        const half = textWidth(written, TYPE.min) / 2;
+        number.setAttribute("x", String(Math.min(Math.max(at, SPACE.edge + half), W - SPACE.edge - half)));
         number.setAttribute("y", String(y - 36));
         said = `${written}, ${said}`;
       }

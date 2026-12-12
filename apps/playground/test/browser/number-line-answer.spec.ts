@@ -94,7 +94,7 @@ test("an inequality is put down, turned and opened by its buttons, read as drawn
   // The open dot is empty over the ray, at 3, and the ray runs left past the line's start.
   const dot = page.locator('.board-answer-line circle[fill="#fff"]');
   await expect(dot).toHaveAttribute("cx", String(50 + 700 * 3 / 6));
-  await expect(page.locator('.board-answer-line path[stroke-width="8"]')).toHaveAttribute("d", /^M 388 \S+ L 36 /);
+  await expect(page.locator('.board-answer-line path[stroke-width="8"]')).toHaveAttribute("d", /^M 386 \S+ L 40 /);
 
   await page.getByRole("button", { name: "Listo" }).click();
   expect(await sent(page)).toEqual([

@@ -14,7 +14,7 @@ import { Window } from "happy-dom";
 import { BoardAnswers, TAKES, familyOf, replyOf } from "../web/src/board-answer.ts";
 import { Board } from "../web/src/board.ts";
 import { renderVisual } from "../web/src/visuals.ts";
-import { BAND, lineGeometry, nearestPlace, snapPlaces } from "../web/src/widgets/number-line-point.ts";
+import { BAND, lineGeometry, nearestPlace, snapPlaces, TICK } from "../web/src/widgets/number-line-point.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { random } from "./support/board-cases.ts";
 
@@ -94,8 +94,9 @@ test("the widget's geometry is the line visuals.ts draws, for every tick", () =>
       .map((m) => ({ x1: +m[1], y1: +m[2], x2: +m[3], y2: +m[4], width: +m[5] }));
     const axis = lines.find((l) => l.width === 3);
     assert.deepEqual([axis.x1, axis.y1, axis.x2], [geometry.left, geometry.y, geometry.right], JSON.stringify(visual));
-    const ticks = lines.filter((l) => l.width === 2 && l.x1 === l.x2 && Math.abs(l.y1 - (geometry.y - 9)) < 1e-9);
+    const ticks = lines.filter((l) => l.width === 2 && l.x1 === l.x2 && Math.abs(l.y1 - (geometry.y - TICK)) < 1e-9);
     assert.equal(ticks.length, steps + 1, JSON.stringify(visual));
+    assert.equal(geometry.ticks.length, steps + 1, JSON.stringify(visual));
     ticks.forEach((t, i) => assert.ok(Math.abs(t.x1 - geometry.x(from + i * step)) < 1e-6, JSON.stringify([visual, i])));
   }
 });

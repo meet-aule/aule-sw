@@ -8,7 +8,7 @@
 
 import type { RenderOptions, Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { escape, FONT, H, INK, numericLabel, text, W } from "./design.ts";
+import { escape, fitLines, FONT, H, INK, numericLabel, SPACE, text, TYPE, W } from "./design.ts";
 import * as kinds from "./kinds.ts";
 import type { Drawing, Frame, Kind, Renderer } from "./types.ts";
 
@@ -38,16 +38,35 @@ export function selectVisualPart(event: Event, board: { selectPart: (part: strin
   part.setAttribute("aria-pressed", "true");
 }
 
-/** The visual as an SVG document. Throws on a kind it does not know. */
-export function renderVisual(visual: Visual, board?: RenderOptions, language = board?.language) {
-  if (!visual) throw new Error("unknown kind of visual: undefined");
-  // A number line's free-text heading can repeat a decimal from the axis.
-  const heading = visual.kind === "number_line" && language !== "en"
+// The title takes one line, or two when it is long, at the title's size or down
+// to the smallest; the drawing starts under it.
+function titled(heading: string | undefined) {
+  if (!heading) return { title: "", top: SPACE.edge };
+  const { size, lines } = fitLines(heading, { size: TYPE.title, room: W - 2 * SPACE.edge, most: 2, least: TYPE.floor });
+  const first = SPACE.edge + 0.75 * size;
+  const step = size * SPACE.leading;
+  const title = lines.map((words, i) => text(W / 2, Math.round((first + i * step) * 10) / 10, words, { size, weight: 600, room: W - 2 * SPACE.edge, role: "board-title" })).join("");
+  return { title, top: Math.ceil(first + (lines.length - 1) * step + 0.25 * size + SPACE.gap / 2) };
+}
+
+// A number line's free-text heading can repeat a decimal from the axis.
+function headingOf(visual: Visual, language?: string) {
+  return visual.kind === "number_line" && language !== "en"
     ? visual.title?.replace(/(^|[^\p{L}\p{N}_.])(\d+\.\d+)(?![\p{L}\p{N}_]|\.\d)/gu,
       (_, before: string, value: string) => before + numericLabel(value, language))
     : visual.title;
-  const top = heading ? 58 : 20;
-  const title = heading ? text(W / 2, 38, heading, { size: 30, weight: 600 }) : "";
+}
+
+/** Where a visual's drawing starts, under its title: what a widget on the drawing lays itself out by. */
+export function drawingTop(visual: Visual, language?: string) {
+  return titled(headingOf(visual, language)).top;
+}
+
+/** The visual as an SVG document. Throws on a kind it does not know. */
+export function renderVisual(visual: Visual, board?: RenderOptions, language = board?.language) {
+  if (!visual) throw new Error("unknown kind of visual: undefined");
+  const heading = headingOf(visual, language);
+  const { title, top } = titled(heading);
   const boardTitle = board && wordsIn(board.language, "first.board_title");
   const content = draw(visual, { top, board, language });
   const description = typeof content === "string" ? heading ?? boardTitle ?? visual.kind
