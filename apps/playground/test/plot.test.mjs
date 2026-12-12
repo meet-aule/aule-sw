@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { GREY, H, INK, numericLabel, W } from "../web/src/board-svg.ts";
+import { GREY, H, INK, numericLabel, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { namedCategories, roundStep, scaleNumber, scaleOf, TILED, valuesWanted } from "../web/src/visuals/plot.ts";
@@ -189,14 +189,26 @@ function checkPlot(visual, language) {
     });
   }
 
-  // The categories' names: every labelInterval-th and the last, under their ticks.
-  const named = namedCategories(n, visual.labelInterval);
+  // The categories' names: every n-th and the last, each written over its
+  // tick (centred on it, or slid inward by the board's edge); n is
+  // labelInterval, or more on an axis of numbers whose names would not fit.
   // Under the axis, centred: the scale's numbers stand right-aligned beside it, its 0 a little below.
-  const names = m.texts.filter((t) => t.y > m.base && t.weight === "400" && t.anchor === "middle").sort((a, b) => a.x - b.x);
-  if (names.length !== named.length) fail(`${names.length} names for ${named.length} named categories`, visual);
-  names.forEach((t, k) => {
-    if (!near(t.x, m.ticks[named[k]]) || t.value !== numericLabel(visual.categories[named[k]], language)) fail(`"${t.value}" is not under its tick`, visual);
+  // In the order they are written, which is the categories': on staggered rows a
+  // long name slid in from the edge can stand left of its neighbour's.
+  const names = m.texts.filter((t) => t.y > m.base && t.weight === "400" && t.anchor === "middle");
+  const asked = visual.labelInterval ?? 1;
+  const covers = (t, i) => Math.abs(t.x - m.ticks[i]) <= textWidth(t.value, t.size) / 2 + 1;
+  const every = Array.from({ length: Math.max(n, asked) - asked + 1 }, (_, j) => asked + j).find((k) => {
+    const named = namedCategories(n, k);
+    return named.length === names.length &&
+      names.every((t, j) => covers(t, named[j]) && t.value === numericLabel(visual.categories[named[j]], language));
   });
+  if (every === undefined || (every !== asked && !["dotplot", "histogram"].includes(visual.chart))) {
+    fail(`names ${names.map((t) => t.value).join(" | ")} are not every ${asked}-th category over its tick`, visual);
+  }
+  // Nothing is written under the floor size; names alike.
+  for (const t of m.texts) if (!(t.size >= TYPE.floor)) fail(`"${t.value}" is drawn at ${t.size}`, visual);
+  if (new Set(names.map((t) => t.size)).size > 1) fail("names of different sizes", visual);
 
   // In words: the chart, and each category with its value.
   const label = ariaLabel(svg);
@@ -223,10 +235,26 @@ test("plots: marks measure their values on the scale, a tile per picture or dot,
   }
 });
 
-test("numbers of a dot plot stay readable under 21 columns", () => {
-  const visual = { kind: "plot", chart: "dotplot", categories: Array.from({ length: 21 }, (_, i) => String(i)), values: Array(21).fill(1) };
-  const sizes = measured(renderVisual(visual, undefined, "es")).texts.map((t) => t.size);
-  assert.ok(Math.min(...sizes) >= 14, String(sizes));
+test("every name of a short plot is at the smallest readable size or larger, staggered or thinned before it shrinks", () => {
+  const numbers = { kind: "plot", chart: "dotplot", categories: Array.from({ length: 21 }, (_, i) => String(i)), values: Array(21).fill(1), xLabel: "Puntos" };
+  const days = { kind: "plot", chart: "bar", categories: ["Lunes", "Martes", "Miérc.", "Jueves", "Viernes", "Sábado", "Domingo", "Total"], values: [1, 2, 3, 4, 5, 6, 7, 28], yLabel: "Libros" };
+  const years = { kind: "plot", chart: "histogram", categories: ["1990.5", "1991.5", "1992.5", "1993.5", "1994.5", "1995.5", "1996.5", "1997.5", "1998.5"], values: [1, 2, 3, 4, 5, 6, 7, 8] };
+  for (const visual of [numbers, days, years]) {
+    for (const language of LANGUAGES) {
+      const m = measured(renderVisual(visual, undefined, language));
+      for (const t of m.texts) assert.ok(t.size >= TYPE.min, `${visual.chart}: "${t.value}" at ${t.size}`);
+    }
+  }
+  // Nine edges of six characters fit on rows staggered under the axis.
+  const edges = measured(renderVisual(years, undefined, "es")).texts.filter((t) => t.anchor === "middle" && t.weight === "400");
+  assert.equal(edges.length, 9);
+  assert.ok(new Set(edges.map((t) => t.y)).size > 1, "staggered");
+  // Twenty-one such numbers do not: every k-th is named, and always the last, at the readable size.
+  const many = { kind: "plot", chart: "dotplot", categories: Array.from({ length: 21 }, (_, i) => String(1990.5 + i)), values: Array(21).fill(1) };
+  const named = measured(renderVisual(many, undefined, "es")).texts.filter((t) => t.anchor === "middle" && t.weight === "400");
+  assert.ok(named.length >= 3 && named.length < 21, named.map((t) => t.value).join(" "));
+  assert.equal(named.at(-1).value, "2010,5");
+  assert.ok(named.every((t) => t.size >= TYPE.min));
 });
 
 test("a bar plot and today's bar_chart show the same values for the same bars", () => {
@@ -237,10 +265,11 @@ test("a bar plot and today's bar_chart show the same values for the same bars", 
     const language = r.pick(LANGUAGES);
     const plot = { kind: "plot", chart: "bar", categories: chart.bars.map((b) => b.label), values: chart.bars.map((b) => b.value) };
 
-    // bar_chart writes each value over its bar and its label under it.
+    // bar_chart writes each value by its bar, bold, and its label in one or
+    // two lines, upright or lying down; bar by bar, in either order.
     const written = texts(renderVisual(chart, undefined, language));
-    const shownByChart = written.filter((_, k) => k % 2 === 0).map((t) => number(t.value, language));
-    const namesByChart = written.filter((_, k) => k % 2 === 1).map((t) => t.value);
+    const shownByChart = written.filter((t) => t.weight === "600").map((t) => number(t.value, language));
+    const namesByChart = written.filter((t) => t.weight === "400").map((t) => t.value).join(" ");
 
     // The plot shows each value as its bar's height read against the scale.
     const m = measured(renderVisual(plot, undefined, language));
@@ -249,9 +278,10 @@ test("a bar plot and today's bar_chart show the same values for the same bars", 
     assert.ok(!topWritten.startsWith("≈"), topWritten);
     const scaleTop = number(topWritten, language);
     const shownByPlot = m.bars.map((bar) => (bar.height / (m.base - topLine)) * scaleTop);
-    const namesByPlot = m.texts.filter((t) => t.y > m.base && t.anchor === "middle").sort((a, b) => a.x - b.x).map((t) => t.value);
+    const namesByPlot = m.texts.filter((t) => t.y > m.base && t.anchor === "middle").map((t) => t.value).join(" ");
 
-    assert.deepEqual(namesByPlot, namesByChart, JSON.stringify(chart));
+    assert.equal(namesByPlot, namesByChart, JSON.stringify(chart));
+    assert.equal(shownByPlot.length, shownByChart.length, JSON.stringify(chart));
     shownByPlot.forEach((value, k) => {
       if (!near(value, shownByChart[k], scaleTop * 1e-9 + 1e-9)) fail(`bar ${k + 1}: the plot shows ${value}, bar_chart ${shownByChart[k]}`, chart);
     });

@@ -7,12 +7,13 @@
 // the screen would clip, and both are held to contracts/visuals/plot-scales.json.
 //
 // Unlike Perseus's, every word lies flat (a child reads the scale's name over
-// it, not up its side), names that do not fit stagger onto a second row instead
-// of turning, and a pictograph says what one picture stands for.
+// it, not up its side) at the design system's smallest readable size or
+// larger; names that do not fit stagger onto a second row instead of turning,
+// and a pictograph says what one picture stands for.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { counterIcons } from "./counters.ts";
-import { GLYPH, GREY, H, INK, line, numericLabel, places, text, W } from "./design.ts";
+import { GREY, H, INK, line, numericLabel, places, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 type Plot = Visual<"plot">;
@@ -22,12 +23,12 @@ export const TILED: readonly Plot["chart"][] = ["pic", "dotplot"];
 // A scale left out is the smallest round step that draws the plot in this many lines.
 const ROUND_LINES = 10;
 
-// Text sizes: the scale's numbers, the categories, and the axes' names.
-const NUMBER = 16;
-const CATEGORY = 18;
-const NAME = 18;
-// A category name smaller than this staggers the row instead.
-const READABLE = 14;
+// Every word and number of a plot is a label, and a row of them is a line apart.
+const SIZE = TYPE.label;
+const ROW = Math.ceil(SIZE * SPACE.leading);
+// From a text's baseline up to its capitals' top, and down to its descenders.
+const UP = Math.ceil(0.72 * SIZE);
+const DOWN = Math.ceil(0.2 * SIZE);
 
 /**
  * The smallest of 1, 2 and 5 times a power of ten that reaches `top` in ten
@@ -78,18 +79,34 @@ export function namedCategories(count: number, interval = 1) {
   return Array.from({ length: count }, (_, i) => i).filter((i) => i % interval === 0 || i === count - 1);
 }
 
-// The room each named category has: half the way to its neighbours on its
-// row on either side, and never past the board's edge.
-function rooms(xs: number[], row: (k: number) => number) {
+// Where each named category may be written: from halfway to its neighbour on
+// its row on the left to halfway to the one on the right, a little apart from
+// both, and never past the board's edge. A name keeps its tick in the middle,
+// or slides inward when the edge is nearer than half its width.
+type Span = { lo: number; hi: number };
+function spans(xs: number[], row: (k: number) => number): Span[] {
   return xs.map((x, k) => {
-    const same = xs.map((other, j) => ({ other, j })).filter(({ j }) => j !== k && row(j) === row(k));
-    const gaps = same.map(({ other }) => Math.abs(other - x));
-    const nearest = gaps.length ? Math.min(...gaps) : W;
-    return Math.min(nearest, 2 * Math.min(x, W - x)) - 8;
+    // Not findLast, which Safari has only from 15.4.
+    let before = -1, after = -1;
+    for (let j = 0; j < xs.length; j++) {
+      if (row(j) !== row(k)) continue;
+      if (j < k) before = j;
+      else if (j > k && after < 0) after = j;
+    }
+    return {
+      lo: before < 0 ? SPACE.edge : (xs[before] + x) / 2 + 4,
+      hi: after < 0 ? W - SPACE.edge : (x + xs[after]) / 2 - 4,
+    };
   });
 }
+const widths = (room: Span[]) => room.map(({ lo, hi }) => hi - lo);
+const placed = (x: number, width: number, { lo, hi }: Span) => Math.min(Math.max(x, lo + width / 2), hi - width / 2);
 
-const fits = (value: string, size: number, room: number) => Math.min(size, room / (Math.max(value.length, 1) * GLYPH));
+// The largest size, up to the plot's, at which every name fits its room.
+const largest = (names: string[], room: Span[]) =>
+  Math.min(SIZE, ...names.map((name, k) => (room[k].hi - room[k].lo) / Math.max(textWidth(name, 1), 0.01)));
+// Rows a crowded row of names staggers onto, at most.
+const MOST_ROWS = 3;
 
 /** A picture of the counters' set, `size` across, centred on (x, y). */
 export function picture(icon: readonly string[], x: number, y: number, size: number) {
@@ -115,42 +132,66 @@ export function plotLayout(v: Plot, { top, language }: Frame) {
   // Across: the scale's numbers on the left, then a slot per category. A
   // histogram's edges stand where Perseus puts them, half a slot in from each end.
   const marks = Array.from({ length: lines + 1 }, (_, k) => scaleNumber(k * step, step, language));
-  const widest = tiled ? 0 : Math.max(...marks.map((mark) => mark.length * NUMBER * GLYPH));
-  const left = tiled ? 28 : 22 + widest + 10;
-  const right = W - 24;
+  const widest = tiled ? 0 : Math.max(...marks.map((mark) => textWidth(mark, SIZE)));
+  const left = SPACE.edge + (tiled ? 12 : widest + 12);
+  const right = W - SPACE.edge - 8;
   const slot = (right - left) / n;
   const at = (i: number) => left + (i + 0.5) * slot;
 
-  // The categories' names, on one row or staggered on two.
-  const named = namedCategories(n, v.labelInterval);
-  const names = named.map((i) => numericLabel(v.categories[i], language));
-  const xs = named.map(at);
-  let row = (_: number) => 0;
-  let room = rooms(xs, row);
-  if (names.length > 2 && names.some((name, k) => fits(name, CATEGORY, room[k]) < READABLE)) {
-    row = (k) => k % 2;
-    room = rooms(xs, row);
+  // The categories' names at the plot's size: on one row, else staggered on
+  // two or three; an axis of numbers (a dot plot's, a histogram's edges) names
+  // fewer of them, every k-th and always the last, as Perseus's labelInterval;
+  // only names that still do not fit, which every bar keeps, shrink, all
+  // alike and never under the floor.
+  let interval = v.labelInterval ?? 1;
+  let named: number[] = [], names: string[] = [], xs: number[] = [], room: Span[] = [];
+  let rows = 1, size: number = SIZE;
+  for (let found = false; !found;) {
+    named = namedCategories(n, interval);
+    names = named.map((i) => numericLabel(v.categories[i], language));
+    xs = named.map(at);
+    for (rows = 1; rows <= Math.min(MOST_ROWS, names.length) && !found; rows++) {
+      room = spans(xs, (k) => k % rows);
+      found = largest(names, room) >= SIZE;
+    }
+    rows -= 1;
+    if (found) break;
+    if ((v.chart === "dotplot" || v.chart === "histogram") && named.length > 2) {
+      interval += 1;
+      continue;
+    }
+    size = Math.max(TYPE.floor, Math.floor(largest(names, room) * 10) / 10);
+    break;
   }
-  const rows = names.length > 2 && row(1) === 1 ? 2 : 1;
+  const row = (k: number) => k % rows;
+  const pitch = Math.ceil(size * SPACE.leading);
 
-  // Down: a row for the scale's name (and a pictograph's key), the plot, the
-  // ticks, the categories and the name of what they are.
-  const head = v.yLabel || v.chart === "pic" ? 30 : 0;
+  // Down, from the bottom: the name of what the categories are, their names on
+  // one row or more, the ticks, the plot; over it a row for the scale's name
+  // (and a pictograph's key). The names start under the scale's 0, which
+  // stands by the axis.
   const tick = v.chart === "dotplot" ? 12 : 8;
-  const plotTop = top + head + 14;
-  const base = H - 8 - (v.xLabel ? 26 : 0) - (rows - 1) * 22 - tick - 18;
+  const xBaseline = H - SPACE.edge / 2 - DOWN;
+  const lastRow = (v.xLabel ? xBaseline - UP - 6 : H - SPACE.edge / 2) - Math.ceil(0.2 * size);
+  const firstRow = lastRow - (rows - 1) * pitch;
+  const under = Math.max(tick + 4, Math.round(SIZE * 0.35) + DOWN + 2);
+  const base = firstRow - Math.ceil(0.72 * size) - under;
+  const head = v.yLabel || v.chart === "pic" ? ROW : 0;
+  const headBaseline = top + UP + 2;
+  // Room over the top line for its number's upper half.
+  const plotTop = top + head + Math.ceil(SIZE / 2);
   const y = (value: number) => base - (Math.min(Math.max(value, 0), highest) / highest) * (base - plotTop);
   const tile = (base - plotTop) / lines;
   return {
     top, language, n, tiled, icon, step, lines, highest, marks, widest, left, right, slot, at,
-    named, names, xs, row, room, head, tick, plotTop, base, y, tile,
+    named, names, xs, row, room, size, pitch, head, headBaseline, tick, plotTop, base, firstRow, xBaseline, y, tile,
   };
 }
 
 /** The marks of a plot at `values` (the visual's own, or a student's), and the plot in words. */
 export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
   const l = plotLayout(v, frame);
-  const { n, tiled, icon, step, lines, highest, marks, widest, left, right, slot, at, named, names, xs, row, room, tick, plotTop, base, y, tile, top, language } = l;
+  const { n, tiled, icon, step, lines, highest, marks, widest, left, right, slot, at, named, names, xs, row, room, tick, plotTop, base, y, tile, language } = l;
   if (values.length !== v.values.length) throw new Error("plot: give one value per category, one fewer for a histogram");
 
   let out = "";
@@ -158,14 +199,15 @@ export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
     // Perseus's horizontal lines, one per step, behind everything. Crisp, so a
     // line between two of the e-ink panel's pixels stays grey and is not
     // smoothed into a paler one that its four greys turn white.
-    for (let k = 1; k <= lines; k++) out += `<line x1="${left}" y1="${y(k * step)}" x2="${right}" y2="${y(k * step)}" stroke="${GREY}" stroke-width="1" shape-rendering="crispEdges"/>`;
-    // Every number of the scale that fits, from 0, and always the top, as Perseus keeps the last label.
-    const every = Math.ceil((NUMBER * 1.4) / tile);
+    for (let k = 1; k <= lines; k++) out += `<line x1="${left}" y1="${y(k * step)}" x2="${right}" y2="${y(k * step)}" stroke="${GREY}" stroke-width="${STROKE.hair}" shape-rendering="crispEdges"/>`;
+    // Every number of the scale that has a row's room, from 0, and always the
+    // top, as Perseus keeps the last label.
+    const every = Math.ceil(ROW / tile);
     const labelled = Array.from({ length: lines + 1 }, (_, k) => k).filter((k) => k % every === 0 || k === lines);
     if (labelled.length > 2 && lines - labelled[labelled.length - 2] < every) labelled.splice(-2, 1);
     for (const k of labelled) {
       out += line(left - 6, y(k * step), left, y(k * step)) +
-        text(left - 10, y(k * step) + NUMBER * 0.35, marks[k], { size: NUMBER, anchor: "end", room: widest + 2 });
+        text(left - 10, y(k * step) + SIZE * 0.35, marks[k], { size: SIZE, anchor: "end", room: widest + 2 });
     }
   }
 
@@ -191,26 +233,28 @@ export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
   }
 
   // The axes: a dot plot has only its line; the others stand on a corner.
-  if (v.chart !== "dotplot") out += line(left, plotTop - 4, left, base, 3);
-  out += line(left, base, right, base, 3);
+  if (v.chart !== "dotplot") out += line(left, plotTop - 4, left, base, STROKE.regular);
+  out += line(left, base, right, base, STROKE.regular);
   // A tick under each category (a histogram's edge); a dot plot's named ones
   // half as long again, as Perseus draws them.
-  for (let i = 0; i < n; i++) out += line(at(i), base, at(i), base + (named.includes(i) ? tick : 8), 2);
+  for (let i = 0; i < n; i++) out += line(at(i), base, at(i), base + (named.includes(i) ? tick : 8), STROKE.thin);
+  // A name too long for its room even so is the contract's longest: it alone shrinks.
   names.forEach((name, k) => {
-    out += text(xs[k], base + tick + 18 + row(k) * 22, name, { size: CATEGORY, room: room[k] });
+    const x = placed(xs[k], Math.min(textWidth(name, l.size), widths(room)[k]), room[k]);
+    out += text(Math.round(x * 100) / 100, l.firstRow + row(k) * l.pitch, name, { size: l.size, room: widths(room)[k], least: TYPE.floor });
   });
-  if (v.xLabel) out += text((left + right) / 2, H - 12, v.xLabel, { size: NAME, weight: 600, room: right - left });
+  if (v.xLabel) out += text((left + right) / 2, l.xBaseline, v.xLabel, { size: SIZE, weight: 600, room: W - 2 * SPACE.edge, least: TYPE.floor });
 
   // Over the plot: the scale's name, and what one picture stands for.
-  let keyLeft = right;
+  let keyLeft = W - SPACE.edge;
   if (icon) {
     const each = "= " + scaleNumber(step, step, language);
-    const width = each.length * NAME * GLYPH;
-    keyLeft = right - width - 6 - 24;
-    out += picture(icon, keyLeft + 12, top + 20 - 7, 24) +
-      text(right, top + 20, each, { size: NAME, weight: 600, anchor: "end", room: width + 2 });
+    const width = textWidth(each, SIZE);
+    keyLeft = W - SPACE.edge - width - 8 - SIZE;
+    out += picture(icon, keyLeft + SIZE / 2, l.headBaseline - Math.round(SIZE * 0.35), SIZE) +
+      text(W - SPACE.edge, l.headBaseline, each, { size: SIZE, weight: 600, anchor: "end", room: width + 2 });
   }
-  if (v.yLabel) out += text(16, top + 20, v.yLabel, { size: NAME, weight: 600, anchor: "start", room: keyLeft - 16 - 16 });
+  if (v.yLabel) out += text(SPACE.edge, l.headBaseline, v.yLabel, { size: SIZE, weight: 600, anchor: "start", room: keyLeft - SPACE.edge - SPACE.gap, least: TYPE.floor });
 
   // In words, for a screen reader: the kind of plot, each category's value, and the scale.
   const pairs = values.map((value, i) => {
@@ -228,7 +272,7 @@ export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
     (v.xLabel ? `${v.xLabel}: ` : "") + pairs.join("; "),
     scale,
   ].join(". ");
-  return { body: `<g class="plot" data-top="${top}">${out}</g>`, inner: out, description };
+  return { body: `<g class="plot" data-top="${l.top}">${out}</g>`, inner: out, description };
 }
 
 export function plot(v: Plot, frame: Frame) {

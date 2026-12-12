@@ -3,7 +3,7 @@
 // a failure can be replayed from the input it prints. Each generator stays
 // inside what the contract and the agent accept. The words are made up.
 import type { Visual } from "../../web/src/board-types.ts";
-import { plotCase } from "./plot-cases.ts";
+import { plotCase, readablePlot } from "./plot-cases.ts";
 
 export type Random = {
   next(): number;
@@ -370,6 +370,7 @@ export const readable: Record<string, (r: Random) => Visual> = {
   },
   clock: drawings.clock,
   perimeter: drawings.perimeter,
+  plot: (r) => readablePlot(r),
   diagram: (r) => ({
     kind: "diagram",
     items: shuffle(r, ["d1", "d2", "d3", "d4"]).slice(0, r.int(1, 4)).map((part) => ({ part, shape: "text" as const, points: [[r.int(0, 100), r.int(0, 100)]], label: words(r, 20) })),

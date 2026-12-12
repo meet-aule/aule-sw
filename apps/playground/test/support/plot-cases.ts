@@ -2,11 +2,22 @@
 // board-cases.ts, inside what the contract and the agent accept: a value per
 // category (one fewer in a histogram), none above the scale, at most 20 lines,
 // and whole pictures or dots, at most 10 to a column. The words are made up.
+// Only types come from the page: the browser specs load this file in Node,
+// where the page's modules do not load (test/browser/board-layout.spec.ts).
 import type { Visual } from "../../web/src/board-types.ts";
-import { roundStep } from "../../web/src/visuals/plot.ts";
 import type { Random } from "./board-cases.ts";
 
 const CHARTS = ["bar", "line", "pic", "histogram", "dotplot"] as const;
+
+/** A step of 1, 2 or 5 times a power of ten that reaches `top` in `lines` lines at most. */
+function roundStep(top: number, lines: number) {
+  for (let exponent = Math.floor(Math.log10(top / lines || 1)) - 1; ; exponent++) {
+    for (const times of [1, 2, 5]) {
+      const step = exponent < 0 ? times / 10 ** -exponent : times * 10 ** exponent;
+      if (step * lines >= top) return step;
+    }
+  }
+}
 const PICTURES = ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"];
 const NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Ana", "Beto", "rojas", "azules", "Ñandú", "Árbol", "grupo", "12", "7.5", "3/4"];
 
@@ -42,13 +53,33 @@ export function plotCase(r: Random, chart: Visual<"plot">["chart"] = r.pick(CHAR
     visual.values = Array.from({ length: wanted }, () => r.pick(sizes));
     let top = Math.max(...visual.values);
     if (r.chance(0.5)) visual.maxY = top = Math.min(1_000_000, top * r.pick([1, 1.25, 2])) || r.int(1, 10);
-    // Up to twice as fine as the round scale: 20 lines at most.
-    if (r.chance(0.5)) visual.scaleY = roundStep(top, false) / r.pick([1, 2]);
+    // A round scale of 10 or 20 lines at most.
+    if (r.chance(0.5)) visual.scaleY = roundStep(top, r.pick([10, 20]));
   }
   if (r.chance(0.3)) visual.labelInterval = r.int(1, 20);
   if (r.chance(0.5)) visual.xLabel = name(r, 32);
   if (r.chance(0.5)) visual.yLabel = name(r, 32);
   if (chart === "pic") visual.picture = r.pick(PICTURES);
   if (r.chance(0.4)) visual.title = name(r, 80);
+  return visual;
+}
+
+const SHORT_NAMES = ["Lun", "Mar", "Ana", "Beto", "rojas", "azul", "día 3", "12", "x", "total", "Sol", "río"];
+const AXES = ["Día", "Libros", "Mes", "Puntos", "Litros", "Estudiantes", "Votos", "cm"];
+
+/**
+ * A plot with no more text than the board holds at the design system's
+ * smallest size (TYPE.min): short names, a short title and axes' names, and
+ * an axis of numbers of a few digits. Every text of these is drawn that large.
+ */
+export function readablePlot(r: Random): Visual<"plot"> {
+  const visual = plotCase(r);
+  const count = visual.categories.length;
+  const numbered = /^\d/.test(visual.categories[0] ?? "") && visual.chart !== "bar" && visual.chart !== "line" && visual.chart !== "pic";
+  const start = r.pick([0, 1, 10, 120]);
+  const by = r.pick([1, 2, 5]);
+  visual.categories = Array.from({ length: count }, (_, i) => (numbered ? String(start + i * by) : r.pick(SHORT_NAMES)));
+  for (const field of ["xLabel", "yLabel"] as const) if (visual[field]) visual[field] = r.pick(AXES);
+  if (visual.title) visual.title = name(r, 36);
   return visual;
 }
