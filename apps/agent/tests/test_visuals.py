@@ -46,7 +46,11 @@ def test_every_example_of_the_contract_is_a_visual(path):
 
 
 def test_there_is_an_example_of_every_kind():
-    assert {path.stem for path in EXAMPLES} == set(visuals.schema()["properties"]["kind"]["enum"])
+    # <kind>.json, and <kind>.<variant>.json for each variant of a kind.
+    assert {path.stem for path in EXAMPLES if "." not in path.stem} == set(
+        visuals.schema()["properties"]["kind"]["enum"]
+    )
+    assert all(json.loads(path.read_text())["kind"] == path.stem.split(".")[0] for path in EXAMPLES)
 
 
 @pytest.mark.parametrize(
@@ -87,19 +91,22 @@ def test_the_tool_is_the_contract():
     # The ordinary tool omits agent measurements and icons that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
     hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
+    # And the drawings only the progressive board's screen takes.
+    hidden.update(field for fields in visuals.BOARD_FIELDS.values() for field in fields)
+    hidden.update(visuals.MEASURING_FIELDS)
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
     assert "garden" not in kinds
     assert set(kinds) == set(contract["kind"]["enum"]) - set(visuals.DRAWN_BY_THE_AGENT) - set(
         visuals.METHOD_FIELDS
-    )
+    ) - set(visuals.BOARD_FIELDS)
     assert tool["parameters"]["required"] == ["kind"]
     # The model's API refuses these at the top of a tool's schema.
     assert not any(key.startswith("$") for key in tool["parameters"])
     assert not {"allOf", "anyOf", "oneOf"} & set(tool["parameters"])
     for kind in visuals.schema()["properties"]["kind"]["enum"]:
-        if kind in visuals.METHOD_FIELDS:
+        if kind in visuals.METHOD_FIELDS or kind in visuals.BOARD_FIELDS:
             assert kind in visuals.tool_schema(progressive=True)["description"]
             continue
         if kind in visuals.DRAWN_BY_THE_AGENT:
@@ -227,6 +234,14 @@ def test_invalid_worked_operations_are_rejected(visual):
 # Each is admitted by the contract, and a screen would leave part of it out, cut
 # it or fail to draw it while the tutor was told it was shown.
 LINE = {"kind": "number_line", "from": 0, "to": 20, "step": 2}
+# Its sides are numbered as its labels: base 6, left 5, right 4.
+TRIANGLE = {"kind": "polygon", "sides": [6, 5, 4], "unit": "cm"}
+LABELLED = {
+    "kind": "label_image",
+    "shapes": [{"shape": "ellipse", "points": [[10, 10], [90, 90]]}],
+    "markers": [{"x": 50, "y": 50, "label": "el centro"}],
+    "choices": ["centro", "radio"],
+}
 OFF_SCREEN = [
     ({**LINE, "marks": [8, 25]}, "marks[1]"),
     ({**LINE, "jumps": [{"from": 18, "to": 24}]}, "jumps[0]"),
@@ -251,6 +266,34 @@ OFF_SCREEN = [
         "segments[0]",
     ),
     ({"kind": "clock", "hour": 13}, "hour"),
+    # A ruler and a protractor find the side and the corner they are put on.
+    ({**TRIANGLE, "ruler": {"length": 6, "side": 4}}, "ruler.side"),
+    ({**TRIANGLE, "ruler": {"length": 5, "side": 1}}, "ruler.length"),
+    ({**TRIANGLE, "ruler": {"length": 4, "side": 2}}, "ruler.length"),
+    ({**TRIANGLE, "protractor": {"corner": 4}}, "protractor.corner"),
+    ({"kind": "polygon", "regular": 5, "ruler": {"length": 10}}, "ruler"),
+    ({"kind": "polygon", "regular": 5, "side": 2.5, "ruler": {"length": 2}}, "ruler.length"),
+    ({**TRIANGLE, "ruler": {"length": 6, "at": [0, 0]}}, "ruler"),
+    ({"kind": "clock", "hour": 3, "ruler": {"length": 6}}, "kind"),
+    ({"kind": "rectangle", "width": 3, "height": 2, "protractor": {}}, "kind"),
+    ({"kind": "clock", "hour": 3, "protractor": {"corner": 1}}, "protractor"),
+    # A label_image's drawing and its markers.
+    ({**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0]]}]}, "shapes[0]"),
+    ({**LABELLED, "shapes": [{"shape": "text", "points": [[5, 5]]}]}, "shapes[0]"),
+    ({**LABELLED, "shapes": [{"shape": "box", "points": [[5, 5], [5, 40]]}]}, "shapes[0]"),
+    ({**LABELLED, "shapes": [{"shape": "stroke", "points": [[5, 5], [5, 5]]}]}, "shapes[0]"),
+    ({**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0], [9, 9]], "label": "a"}]}, "shapes[0]"),
+    (
+        {**LABELLED, "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 55, "y": 58, "label": "b"}]},
+        "markers[1]",
+    ),
+    ({**LABELLED, "choices": ["raíz", "raíz"]}, "choices"),
+    ({**LABELLED, "questions": [{"text": "¿?", "options": ["a", "b"]}]}, "kind"),
+    ({"kind": "definition", "lines": ["Lo que significa."]}, "prompt"),
+    ({"kind": "explanation", "prompt": "¿Por qué?"}, "lines"),
+    ({"kind": "exercise", "lines": ["2 + 2"], "prompt": "suma"}, "kind"),
+    ({"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a"]}]}, "questions[0].options"),
+    ({"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a", "b"]}] * 4}, "questions"),
 ]
 
 
@@ -271,6 +314,19 @@ def test_what_a_screen_would_not_draw_whole_is_refused_naming_the_field(visual, 
         {"kind": "polygon", "points": [[0, 0], [2, 0], [4, 0], [4, 3], [0, 3]]},
         {"kind": "polygon", "points": [[0, 0], [0.5, 0], [0.5, 0.5]], "labels": ["", "", "?"]},
         {"kind": "polygon", "regular": 4, "labels": ["a", "b", "c", "d"]},
+        {**TRIANGLE, "ruler": {"length": 5, "side": 2}, "protractor": {"corner": 3, "arm": 180}},
+        {**TRIANGLE, "ruler": {"length": 6}, "protractor": {}},
+        {"kind": "polygon", "regular": 5, "side": 2.5, "ruler": {"length": 3, "side": 5}},
+        {"kind": "polygon", "points": [[0, 0], [3, 0], [3, 4]], "ruler": {"length": 5, "side": 3}},
+        {"kind": "clock", "hour": 3, "protractor": {"angle": 359, "arm": 0}},
+        {
+            **LABELLED,
+            "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 62, "y": 50, "label": "b"}],
+            "shapes": [{"shape": "stroke", "points": [[0, 0], [100, 100], [0, 0]]}],
+            "ruler": {"length": 30, "at": [100, 100], "angle": 359, "scale": 100},
+            "protractor": {"at": [0, 100], "angle": 0, "arm": 180},
+            "hideChoices": True,
+        },
     ],
 )
 def test_the_edges_of_what_a_screen_draws_are_still_drawn(visual):
