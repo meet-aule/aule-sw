@@ -130,6 +130,24 @@ test("an exercise stacks a tight fraction and leaves a spaced division as text",
   assert.equal(count(division, "line"), 0, "and draws no fraction bar");
 });
 
+test("a stacked fraction keeps the words before it and the punctuation after it at its side", () => {
+  const nodes = (svg) => [...svg.matchAll(/<text x="([^"]+)" y="[^"]+" font-size="([^"]+)"[^>]*text-anchor="(\w+)">([^<]*)<\/text>/g)]
+    .map(([, x, size, anchor, value]) => ({ x: Number(x), size: Number(size), anchor, value }));
+  for (const [line, before, after, space] of [["Ana regala 1/3.", "Ana regala", ".", false], ["Come 2/5 del pastel", "Come", "del pastel", true]]) {
+    const svg = renderVisual({ kind: "exercise", lines: [line] });
+    const [, x1, x2] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2"/).map(Number).filter((_, i) => i !== 2);
+    const texts = nodes(svg);
+    const words = texts.find((t) => t.value === before);
+    const tail = texts.find((t) => t.value === after);
+    // The words before end at the fraction, one space from its bar; what follows
+    // starts at its other side, a space away or, for a full stop, touching it.
+    assert.equal(words.anchor, "end", line);
+    assert.equal(tail.anchor, "start", line);
+    assert.ok(x1 - words.x > 0 && x1 - words.x <= 0.4 * words.size, `${line}: ${x1 - words.x} before`);
+    assert.ok(tail.x - x2 > 0 && tail.x - x2 <= (space ? 0.4 : 0.1) * tail.size, `${line}: ${tail.x - x2} after`);
+  }
+});
+
 test("counters draw each group with its own fill and label", () => {
   const svg = renderVisual({
     kind: "counters",

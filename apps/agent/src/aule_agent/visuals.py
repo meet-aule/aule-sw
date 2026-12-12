@@ -66,9 +66,14 @@ METHOD_HELP = (
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).
 ANSWER_FIELDS = ("respond", "answer", "rationales")
-# A number line's inequality, labelled ticks and named marks need a page as new
-# as the board's: a screen without the board would draw the line without them.
-NUMBER_LINE_FIELDS = ("inequality", "labelRange", "labelTicks", "names")
+# A number line's fraction labels, inequality, labelled ticks and named marks
+# need a page as new as the board's: a screen without the board would draw the
+# line without them, in decimals, while the tutor was told they were shown.
+NUMBER_LINE_FIELDS = ("labelStyle", "inequality", "labelRange", "labelTicks", "names")
+NUMBER_LINE_HELP = (
+    " number_line may also take labelStyle (improper, mixed or non-reduced label ticks as "
+    "fractions)."
+)
 ANSWER_HELP = (
     " To have the student answer on the screen, add respond and answer, the right response, "
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
@@ -183,7 +188,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + ANSWER_HELP + board.TOOL_HELP
+        description += METHOD_HELP + NUMBER_LINE_HELP + ANSWER_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -307,6 +312,8 @@ def _number_line_problems(visual: dict[str, Any]) -> list[str]:
         if visual.get("jumps"):
             # A name sits above its dot, where the arcs of jumps start and end.
             return ["names: name marks only on a line without jumps."]
+    if visual.get("labelStyle", "decimal") != "decimal":
+        return _fraction_ticks_problems(visual)
     return []
 
 
@@ -327,6 +334,37 @@ def _label_range_problems(visual: dict[str, Any]) -> list[str]:
         on_tick = abs(steps - round(steps)) < TICK_TOLERANCE or _exact(value) == end
         if not (start <= _exact(value) <= end and on_tick):
             return [f"labelRange[{index}]: not on a tick; use from plus whole steps, or to."]
+    return []
+
+
+# A fraction label needs every tick to be a fraction a child reads; the screen
+# finds it as Khan Academy's Perseus does, within 2^-42 of the number sent.
+FRACTION_DENOMINATOR = 100
+
+
+def _as_fraction(value: float) -> Fraction | None:
+    fraction = Fraction(value).limit_denominator(FRACTION_DENOMINATOR)
+    return fraction if abs(float(fraction) - value) <= 2**-42 * max(1.0, abs(value)) else None
+
+
+def _fraction_ticks_problems(visual: dict[str, Any]) -> list[str]:
+    """Why a line's ticks cannot be labelled as fractions: from, step and to are
+    fractions with a small denominator, and so then is every tick between them."""
+    found = {}
+    for field in ("from", "step", "to"):
+        fraction = _as_fraction(visual[field])
+        if fraction is None:
+            return [
+                f"{field}: not a fraction with a denominator up to {FRACTION_DENOMINATOR}; "
+                "write it in full (a third as 0.3333333333333333) or use labelStyle decimal."
+            ]
+        found[field] = fraction
+    common = math.lcm(*(fraction.denominator for fraction in found.values()))
+    if common > FRACTION_DENOMINATOR:
+        return [
+            f"labelStyle: the ticks' common denominator is {common}, over "
+            f"{FRACTION_DENOMINATOR}; choose from, step and to with a smaller one."
+        ]
     return []
 
 

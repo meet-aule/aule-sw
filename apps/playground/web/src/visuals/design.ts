@@ -150,12 +150,29 @@ export function fitLines(value: string, { size, room, most, least = TYPE.min }: 
 
 // --- Numbers ---------------------------------------------------------------------
 
-// Translate numeric labels only. Pixel coordinates and literal code keep their spelling.
+// Between groups of three digits in Spanish, a thin space (U+2009), as the RAE
+// and Peru's MINEDU write "120 000"; the board's wrapping never breaks at it.
+const THIN = "\u2009";
+
+function grouped(digits: string, language: string | undefined) {
+  if (language === "en") return digits.length >= 4 ? digits.replace(/\B(?=(\d{3})+$)/g, ",") : digits;
+  // In Spanish a four-digit number stays whole ("1250"); from five digits on it is grouped.
+  return digits.length >= 5 ? digits.replace(/\B(?=(\d{3})+$)/g, THIN) : digits;
+}
+
+/**
+ * A label that is a number (a sign, decimals, and a unit or a percent sign
+ * after it) written as the session's language writes numbers: a decimal comma
+ * and thin-space thousands in Spanish ("12 345,5 m"), a decimal point and comma
+ * thousands in English ("12,345.5 m"). Any other label (words, a fraction, a
+ * price written out) and pixel coordinates or code keep their spelling.
+ */
 export function numericLabel(value: string | number, language?: string) {
   const raw = String(value);
-  if (language === "en") return raw;
-  const match = raw.match(/^([+−-]?\d+)\.(\d+)(\s*(?:%|[A-Za-z²³]+))?$/);
-  return match ? match[1] + "," + match[2] + (match[3] ?? "") : raw;
+  const match = raw.match(/^([+−-]?)(\d+)(?:\.(\d+))?(\s*(?:%|[A-Za-z²³]+))?$/);
+  if (!match) return raw;
+  const [, sign, whole, decimals, unit = ""] = match;
+  return sign + grouped(whole, language) + (decimals === undefined ? "" : (language === "en" ? "." : ",") + decimals) + unit;
 }
 
 // --- Shapes ----------------------------------------------------------------------
@@ -184,7 +201,8 @@ const FRACTION = /(\d+)\/(\d+)/g;
 
 // A line split into runs: plain text, and {num, den} fractions, left to right.
 export type Run = { text: string } | { num: string; den: string };
-export function runs(raw: string): Run[] {
+export function runs(raw: string, stacked = true): Run[] {
+  if (!stacked) return [{ text: raw }];
   const parts: Run[] = [];
   let last = 0;
   for (const match of raw.matchAll(FRACTION)) {
@@ -200,7 +218,8 @@ export function runs(raw: string): Run[] {
 // but never under the smallest size: a fraction in a line at the smallest size
 // is written in digits as large as the line's.
 const DIGIT = 0.78;
-export const digitSize = (size: number) => Math.round(Math.max(Math.min(size, TYPE.min), size * DIGIT) * 10) / 10;
+export const digitSize = (size: number) =>
+  Math.round(Math.max(Math.min(size, size >= TYPE.min ? TYPE.min : TYPE.floor), size * DIGIT) * 10) / 10;
 
 // The air on each side of a fraction's bar, and a space between a fraction and a word.
 const PAD = 0.12;
@@ -220,23 +239,26 @@ export function runWidth(run: Run, size: number) {
 }
 
 /** How far a line of `raw` at `size` reaches above its baseline and below it. */
-export function lineBox(raw: string, size: number) {
-  if (!runs(raw).some((run) => "num" in run)) return { up: 0.72 * size, down: 0.2 * size };
+export function lineBox(raw: string, size: number, stacked = true) {
+  if (!runs(raw, stacked).some((run) => "num" in run)) return { up: 0.72 * size, down: 0.2 * size };
   const small = digitSize(size);
   return { up: 0.42 * size + 0.72 * small, down: 1.15 * small - 0.3 * size };
 }
 
-export const mathWidth = (raw: string, size: number) => runs(raw).reduce((sum, run) => sum + runWidth(run, size), 0);
+export const mathWidth = (raw: string, size: number, stacked = true) => runs(raw, stacked).reduce((sum, run) => sum + runWidth(run, size), 0);
 
 /**
  * Draws a line of text with any a/b written as a stacked fraction, placed by
  * `anchor` at x with its text baseline at y. Words are hung on the fraction
  * beside them (the words before one end where it starts), so a mistake in the
  * width estimate moves the ends of the line, never the gap between a fraction
- * and its words: «regala 1/3.» keeps its full stop by the fraction.
+ * and its words: «regala 1/3.» keeps its full stop by the fraction. With
+ * `stacked: false` the line is written as it comes, a/b and all, for a board
+ * too full for fractions two lines tall.
  */
-export function inlineMath(x: number, y: number, raw: string, size: number, { anchor = "middle", weight = 600 }: { anchor?: "start" | "middle" | "end"; weight?: number } = {}) {
-  const parts = runs(raw);
+export function inlineMath(x: number, y: number, raw: string, size: number,
+  { anchor = "middle", weight = 600, stacked = true }: { anchor?: "start" | "middle" | "end"; weight?: number; stacked?: boolean } = {}) {
+  const parts = runs(raw, stacked);
   const total = parts.reduce((sum, run) => sum + runWidth(run, size), 0);
   let left = anchor === "start" ? x : anchor === "end" ? x - total : x - total / 2;
   let out = "";

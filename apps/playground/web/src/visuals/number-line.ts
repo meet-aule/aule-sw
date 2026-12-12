@@ -2,8 +2,10 @@
 // inequality names.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { fitted, H, INK, line, numericLabel, places, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
+import { fitted, H, INK, inlineMath, line, lineBox, mathWidth, numericLabel, places, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
+
+type Style = NonNullable<Visual<"number_line">["labelStyle"]>;
 
 // The room a name over a mark may take, and no more, so a long one stays over its dot.
 const NAME_ROOM = 300;
@@ -13,16 +15,49 @@ export const TICK = 12;
 export const SNAP_DIVISIONS = 2;
 
 /**
- * The line's geometry, the one source for what draws on it: where it runs
- * (`y`, `left` to `right`, and `x` of a number), its ticks at its step and the
- * numbers written under them, in order, with their markup. The answer widget
- * (widgets/number-line-point.ts) places its point by this, and draws the
- * ticks again with it when the student cuts the line into other parts.
+ * `x` as a fraction n/d in lowest terms, as Khan Academy's Perseus finds one
+ * (kmath's toFraction): the first convergent of its continued fraction within
+ * 2^-42 of it, with a denominator up to 1000. Null when it has none, so a line
+ * of such ticks keeps its decimals.
  */
-export function scale(v: Visual<"number_line">, { top, language }: Frame) {
-  // The line sits low enough for its jumps' arcs or its marks' names above it,
-  // or in the middle of the board when it has neither.
-  const y = v.jumps?.length || v.names?.length ? top + (H - top) * 0.62 : top + (H - SPACE.edge - top) / 2;
+export function toFraction(x: number): [number, number] | null {
+  let [n, previousN] = [1, 0];
+  let [d, previousD] = [0, 1];
+  let a = Math.floor(x);
+  let rest = x - a;
+  for (;;) {
+    [n, previousN] = [a * n + previousN, n];
+    [d, previousD] = [a * d + previousD, d];
+    if (d > 1000) return null;
+    if (Math.abs(n / d - x) <= 2 ** -42 * Math.max(1, Math.abs(x))) return [n, d];
+    if (rest === 0) return null;
+    a = Math.floor(1 / rest);
+    rest = 1 / rest - a;
+  }
+}
+
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
+const lcm = (a: number, b: number) => (a / gcd(a, b)) * b;
+
+// A tick's label in a fraction style, as Perseus's number line writes them
+// (formatImproper, formatMixed, formatNonReduced), with a/b for a stacked
+// fraction: improper 5/4; mixed 1 1/4; non-reduced over `base`, the common
+// denominator of every tick, whole numbers too (0/4, 4/4).
+function fractionLabel([n, d]: [number, number], style: Style, base: number): string {
+  if (style === "non-reduced" && base > 1) return `${n < 0 ? "-" : ""}${Math.abs(n) * (base / d)}/${base}`;
+  if (d === 1) return String(n);
+  if (n < 0) return `-${fractionLabel([-n, d], style, base)}`;
+  const whole = Math.floor(n / d);
+  if (style !== "mixed" || whole === 0) return `${n}/${d}`;
+  return `${whole} ${n - whole * d}/${d}`;
+}
+
+/**
+ * The numbers of the line's ticks at its step and the label each would have,
+ * in the style it is drawn in: a fraction style only when every tick is a
+ * fraction (the agent refuses a line whose ticks are not); otherwise decimals.
+ */
+export function tickLabels(v: Visual<"number_line">, language?: string) {
   const span = v.to - v.from;
   if (!(span > 0)) throw new Error("number_line: to must be greater than from");
   // Too many ticks to read: keep every k-th one. As Khan Academy's Perseus
@@ -38,18 +73,48 @@ export function scale(v: Visual<"number_line">, { top, language }: Frame) {
   const values: number[] = [];
   for (let i = 0; i <= count; i += every) values.push(v.from + i * v.step);
   if (v.to - values[values.length - 1] > v.step * 1e-9) values.push(v.to);
-  const written = (n: number) => numericLabel(n === v.to ? v.to : Number(n.toFixed(decimals)), language);
-  // A few labels are written larger; a long line's at the smallest size, thinned below.
-  const labelSize = values.length <= 11 ? TYPE.label + 3 : TYPE.label;
+  const fractions = v.labelStyle && v.labelStyle !== "decimal" ? values.map(toFraction) : [];
+  const style: Style = fractions.length && fractions.every((f) => f !== null) ? v.labelStyle as Style : "decimal";
+  const base = style === "non-reduced" ? fractions.reduce((all, f) => lcm(all, f ? f[1] : 1), 1) : 1;
+  const labels = values.map((n, i) => style === "decimal"
+    ? numericLabel(n === v.to ? v.to : Number(n.toFixed(decimals)), language)
+    : fractionLabel(fractions[i] as [number, number], style, base));
+  // A few labels are written larger; a long line's at the smallest size, thinned
+  // below. A stacked fraction's numbers are as large as the smallest size.
+  const size = values.length <= 11 || style !== "decimal" ? TYPE.label + 3 : TYPE.label;
+  return { values, labels, style, size, every };
+}
+
+/**
+ * The line's geometry, the one source for what draws on it: where it runs
+ * (`y`, `left` to `right`, and `x` of a number), its ticks at its step and the
+ * labels written under them, in order, with their markup. The answer widget
+ * (widgets/number-line-point.ts) places its point by this, and draws the
+ * ticks again with it when the student cuts the line into other parts.
+ */
+export function scale(v: Visual<"number_line">, { top, language }: Frame) {
+  // The line sits low enough for its jumps' arcs or its marks' names above it,
+  // or in the middle of the board when it has neither.
+  const y = v.jumps?.length || v.names?.length ? top + (H - top) * 0.62 : top + (H - SPACE.edge - top) / 2;
+  const span = v.to - v.from;
+  const { values, labels: written, style, size: labelSize, every } = tickLabels(v, language);
   // The line ends far enough in that the labels at its ends, always written, fit
-  // whole. A line the student cuts into parts keeps its ends wherever its ticks
-  // are, so they are set in for the larger labels.
-  const inset = v.respond?.divisionRange ? TYPE.label + 3 : labelSize;
-  const left = Math.max(50, SPACE.edge + textWidth(written(v.from), inset) / 2);
-  const right = W - Math.max(50, SPACE.edge + textWidth(written(v.to), inset) / 2);
+  // whole. A line the student cuts into parts keeps its ends whatever its parts:
+  // they are set in for the widest end label of any it may be cut into.
+  const ends = (line: Visual<"number_line">) => {
+    const { labels } = tickLabels(line, language);
+    return [mathWidth(labels[0], TYPE.label + 3), mathWidth(labels[labels.length - 1], TYPE.label + 3)];
+  };
+  const range = v.respond?.divisionRange;
+  const [first, final] = range
+    ? Array.from({ length: range[1] - range[0] + 1 }, (_, i) => ends({ ...v, step: span / (range[0] + i) }))
+      .reduce(([a, b], [c, d]) => [Math.max(a, c), Math.max(b, d)], [0, 0])
+    : [mathWidth(written[0], labelSize), mathWidth(written[written.length - 1], labelSize)];
+  const left = Math.max(50, SPACE.edge + first / 2);
+  const right = W - Math.max(50, SPACE.edge + final / 2);
   const x = (n: number) => left + ((n - v.from) / span) * (right - left);
-  const ticks = values.map((n) => ({ n, x: n === v.to ? right : x(n), label: written(n) }));
-  const widest = Math.max(...ticks.map(t => textWidth(t.label, labelSize)));
+  const ticks = values.map((n, i) => ({ n, x: n === v.to ? right : x(n), label: written[i] }));
+  const widest = Math.max(...ticks.map(t => mathWidth(t.label, labelSize)));
   const last = ticks.length - 1;
   const distance = last ? ticks[1].x - ticks[0].x : right - left;
   const stride = Math.max(1, Math.ceil((widest + 8) / distance));
@@ -61,7 +126,13 @@ export function scale(v: Visual<"number_line">, { top, language }: Frame) {
   const anchors = ticks.filter(tick => (v.labelRange ?? [v.from, v.to]).some(n => near(n, tick.n)));
   const clear = (tick: { x: number }) => anchors.every(anchor => Math.abs(anchor.x - tick.x) >= widest + 8);
   // Two anchors whose labels would meet: the right one goes a row lower, rather than either going smaller.
-  const lowered = anchors.length > 1 && anchors[1].x - anchors[0].x < (textWidth(anchors[0].label, labelSize) + textWidth(anchors[1].label, labelSize)) / 2 + 8;
+  const lowered = anchors.length > 1 &&
+    anchors[1].x - anchors[0].x < (mathWidth(anchors[0].label, labelSize) + mathWidth(anchors[1].label, labelSize)) / 2 + 8;
+  // Fraction labels share one baseline, so a whole number stands level with
+  // the bars of the fractions beside it.
+  const boxes = ticks.map((t) => lineBox(t.label, labelSize));
+  const baseline = style === "decimal" ? y + labelSize + 18 : Math.round((y + 18 + Math.max(...boxes.map((b) => b.up))) * 10) / 10;
+  const row = (style === "decimal" ? labelSize : Math.max(...boxes.map((b) => b.up + b.down))) * SPACE.leading;
   const labels: string[] = [];
   let body = "";
   ticks.forEach((tick, i) => {
@@ -70,14 +141,13 @@ export function scale(v: Visual<"number_line">, { top, language }: Frame) {
     // The last gap can be shorter than the rest, so room is measured to the end.
     const shown = anchor || v.labelTicks !== false && clear(tick) &&
       (i === 0 || i === last || (i % stride === 0 && ticks[last].x - tick.x >= widest + 8));
-    if (shown) {
-      labels.push(tick.label);
-      const row = lowered && tick === anchors[1] ? labelSize * SPACE.leading : 0;
-      body += text(tick.x, y + labelSize + 18 + row, tick.label, {
-        size: labelSize, room: 2 * Math.min(tick.x - SPACE.edge, W - SPACE.edge - tick.x),
-        ...(anchor && v.labelRange ? { weight: 700 } : {}),
-      });
-    }
+    if (!shown) return;
+    labels.push(tick.label);
+    const at = baseline + (lowered && tick === anchors[1] ? row : 0);
+    const weight = anchor && v.labelRange ? 700 : 400;
+    body += style === "decimal"
+      ? text(tick.x, at, tick.label, { size: labelSize, room: 2 * Math.min(tick.x - SPACE.edge, W - SPACE.edge - tick.x), weight })
+      : inlineMath(tick.x, at, tick.label, labelSize, { weight });
   });
   return { y, x, left, right, ticks, every, labels, body };
 }

@@ -146,3 +146,36 @@ test("drawn again, the widget takes back the student's own state", () => {
   assert.ok([...stage.querySelectorAll(".board-answer-line text")].some((t) => t.textContent === "0,75"));
   assert.match(layer.getAttribute("aria-valuetext"), /^Punto vacío 0,75, /);
 });
+
+test("cut into any parts in any label style, the redrawn ticks and the point stay on the line the board drew", () => {
+  const r = random(1213);
+  for (let n = 0; n < 60; n++) {
+    const denominator = r.pick([1, 2, 3, 4, 5, 10]);
+    const from = r.int(-4, 4) / denominator, length = r.int(1, 6);
+    const low = r.int(1, 4), high = r.int(low + 1, 12);
+    const first = r.int(low, high);
+    const visual = {
+      kind: "number_line", from, to: from + length, step: length / first,
+      ...(r.chance(0.5) ? { title: "Coloca el punto donde va" } : {}),
+      ...(r.chance(0.7) ? { labelStyle: r.pick(["decimal", "improper", "mixed", "non-reduced"]) } : {}),
+      respond: { mode: "point", divisionRange: [low, high], snapDivisions: 1, initialX: from },
+    };
+    const { stage, tap, press } = mounted(visual);
+    for (let k = r.int(0, first); k > 0; k--) press("ArrowRight");
+    const axis = stage.querySelector('line[stroke-width="3"]');
+    const [left, right, y] = ["x1", "x2", "y1"].map((name) => Number(axis.getAttribute(name)));
+    for (let parts = first; parts > low; parts--) tap("Menos partes");
+    for (let parts = low; parts <= high; parts++) {
+      // The ticks stand up; a stacked fraction's bar under them lies down.
+      const xs = [...stage.querySelectorAll("[data-ticks] line")].filter((t) => t.getAttribute("x1") === t.getAttribute("x2"))
+        .map((t) => Number(t.getAttribute("x1")));
+      const where = JSON.stringify([visual, parts]);
+      assert.equal(xs.length, parts + 1, where);
+      xs.forEach((at, k) => assert.ok(Math.abs(at - (left + ((right - left) * k) / parts)) < 1e-6, where));
+      const point = stage.querySelector(".board-answer-line g[transform]").getAttribute("transform");
+      const [px, py] = point.match(/translate\(([^ ]+) ([^)]+)\)/).slice(1).map(Number);
+      assert.ok(xs.some((at) => Math.abs(at - px) < 1e-6) && Math.abs(py - y) < 1e-9, `${where}: the point at ${px}`);
+      if (parts < high) tap("Más partes");
+    }
+  }
+});

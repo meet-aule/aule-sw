@@ -26,6 +26,7 @@ type VisualData = {
   number_line: {
     from: number; to: number; step: number; marks?: number[]; names?: string[]; jumps?: { from: number; to: number; label?: string }[];
     inequality?: { value: number; rel: "lt" | "le" | "ge" | "gt" }; labelRange?: [number, number]; labelTicks?: boolean;
+    labelStyle?: "decimal" | "improper" | "mixed" | "non-reduced";
   };
   dot_array: { rows: number; columns: number };
   counters: { icon?: string; groups: { count: number; fill?: "solid" | "open"; label?: string }[] };

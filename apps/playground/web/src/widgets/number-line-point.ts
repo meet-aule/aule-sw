@@ -20,7 +20,7 @@
 
 import { GREY, INK, W } from "../board-svg.ts";
 import { boardTop } from "../visuals/index.ts";
-import { inequality, nearestPlace, scale, snapPlaces } from "../visuals/number-line.ts";
+import { inequality, nearestPlace, scale, snapPlaces, tickLabels, toFraction } from "../visuals/number-line.ts";
 import { numericLabel, places as decimals, SPACE, textWidth, TYPE } from "../visuals/design.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
@@ -74,11 +74,14 @@ export function resnap(places: readonly number[], value: number) {
 }
 
 /**
- * The point's number as the readout writes it: a short decimal in the
- * session's language, else the simplest fraction, as the tutor says it
+ * The point's number as the readout writes it: as a fraction on a line
+ * labelled with fractions (labelStyle); else a short decimal in the session's
+ * language, or the simplest fraction, as the tutor says it
  * (board_answers/number_line.py, `said`): a line in thirds reads 2/3.
  */
-export function readout(value: number, language: string) {
+export function readout(value: number, language: string, fractions = false) {
+  const fraction = fractions ? toFraction(value) : null;
+  if (fraction) return fraction[1] === 1 ? String(fraction[0]) : `${fraction[0]}/${fraction[1]}`;
   const short = Number(value.toFixed(4));
   if (Math.abs(short - value) < 1e-9) return numericLabel(short, language);
   for (let denominator = 2; denominator <= 1000; denominator++) {
@@ -195,9 +198,11 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
   function redraw() {
     if (!ticks || parts === null) return;
     const line = cut(visual, parts);
-    // A step no short decimal writes, a third, labels only the two ends; every
-    // tick still stands, and the readout and the tutor say its fraction.
-    const labelled = decimals(line.step) <= 4 ? line : { ...line, labelTicks: false };
+    // A step no short decimal writes, a third, on a line not labelled with
+    // fractions, labels only the two ends; every tick still stands, and the
+    // readout and the tutor say its fraction.
+    const readable = tickLabels(line, host.language).style !== "decimal" || decimals(line.step) <= 4;
+    const labelled = readable ? line : { ...line, labelTicks: false };
     ticks.innerHTML = scale(labelled, { top: boardTop(visual, host.language), language: host.language }).body;
   }
 
@@ -223,7 +228,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
       let said = describe(place);
       if (respond.showTooltips) {
         // Beside the point, above the line, where the tick labels are not.
-        const written = readout(places[place], host.language);
+        const written = readout(places[place], host.language, Boolean(visual.labelStyle && visual.labelStyle !== "decimal"));
         number.textContent = written;
         const half = textWidth(written, TYPE.min) / 2;
         number.setAttribute("x", String(Math.min(Math.max(at, SPACE.edge + half), W - SPACE.edge - half)));
