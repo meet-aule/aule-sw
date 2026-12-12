@@ -1,9 +1,10 @@
 // Each diagram exposes precisely the work already completed, including in its accessible name.
-import { H, W, line, numericLabel, rect, text } from "./board-svg.ts";
-import type { Visual } from "./board-types.ts";
-import { wordsIn } from "./i18n.ts";
+import type { Visual } from "../board-types.ts";
+import { wordsIn } from "../i18n.ts";
+import { H, W, line, numericLabel, rect, text } from "./design.ts";
+import type { Frame } from "./types.ts";
 
-export function barModel(v: Visual<"bar_model">, top: number, language?: string) {
+export function barModel(v: Visual<"bar_model">, { top, language }: Frame) {
   const { bars, model } = v;
   const comparing = model === "comparison";
   if ((!comparing && model !== "part_whole") || !Array.isArray(bars) ||
@@ -54,7 +55,7 @@ function workedColumns(worked: number, columns: number) {
   if (!Number.isInteger(worked) || worked < 0 || worked > columns) throw new Error("Invalid number of worked columns");
 }
 
-export function columnOperation(v: Visual<"column_operation">, top: number, language?: string) {
+export function columnOperation(v: Visual<"column_operation">, { top, language }: Frame) {
   const { operands, operator, worked = 0 } = v;
   if (!Array.isArray(operands) || operands.length !== 2 || !["+", "-"].includes(operator) ||
       operands.some(n => typeof n !== "string" || !/^(0|[1-9]\d{0,4})(\.\d{1,2})?$/.test(n))) {
@@ -134,7 +135,7 @@ export function columnOperation(v: Visual<"column_operation">, top: number, lang
   return { body, description: description.join(". ") };
 }
 
-export function longDivision(v: Visual<"long_division">, top: number, language?: string) {
+export function longDivision(v: Visual<"long_division">, { top, language }: Frame) {
   const { dividend, divisor, worked = 0 } = v;
   if (!Number.isInteger(dividend) || dividend < 0 || dividend > 9999 ||
       !Number.isInteger(divisor) || divisor < 1 || divisor > 999) throw new Error("Invalid long division");

@@ -1,0 +1,20 @@
+// The board's registry: the function that draws each kind of the contract
+// (contracts/visuals/visual.v1.schema.json), exported under the kind's own
+// name. A new kind is a module in this folder (built from ./design.ts) and one
+// line here; visuals/index.ts does not compile while a kind of board-types.ts
+// has no line. Kept in the kinds' alphabetical order.
+export { barChart as bar_chart } from "./bar-chart.ts";
+export { barModel as bar_model, columnOperation as column_operation, longDivision as long_division } from "./methods.ts";
+export { clock } from "./clock.ts";
+export { code } from "./code.ts";
+export { contour } from "./contour.ts";
+export { counters } from "./counters.ts";
+export { diagram } from "./diagram.ts";
+export { dotArray as dot_array } from "./dot-array.ts";
+export { exercise } from "./exercise.ts";
+export { fractionBars as fraction_bars, fractionCircle as fraction_circle } from "./fractions.ts";
+export { garden, rectangle } from "./rectangle.ts";
+export { numberLine as number_line } from "./number-line.ts";
+export { perimeter } from "./perimeter.ts";
+export { polygon } from "./polygon.ts";
+export { table } from "./table.ts";
