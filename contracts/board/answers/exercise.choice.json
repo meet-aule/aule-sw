@@ -1,0 +1,26 @@
+{
+  "visual": {
+    "kind": "exercise",
+    "title": "Choose one",
+    "lines": ["1/2 + 1/4 = ?"],
+    "options": ["2/6", "3/4", "1/8"],
+    "respond": { "mode": "choice" },
+    "answer": { "chosen": [1] }
+  },
+  "responses": [
+    {
+      "revision": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+      "kind": "exercise",
+      "mode": "choice",
+      "state": { "chosen": [1] },
+      "submitted": true
+    },
+    {
+      "revision": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+      "kind": "exercise",
+      "mode": "choice",
+      "state": { "chosen": [0] },
+      "submitted": false
+    }
+  ]
+}

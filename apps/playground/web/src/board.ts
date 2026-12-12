@@ -1,5 +1,6 @@
 import { changedDiagramParts, resizePerimeter, sceneOf, visualOf } from "./board-scene.ts";
 
+import type { AnswerEnvelope } from "./board-answer.ts";
 import type { BoardFrame, BoardScene, RenderOptions, Visual } from "./board-types.ts";
 
 interface BoardControls {
@@ -12,9 +13,16 @@ interface BoardControls {
   changed?: () => void;
   pause?: () => void;
   resume?: (frame: BoardFrame) => void;
+  // What the student has answered on the drawing up, when it takes answers (board-answer.ts).
+  answer?: () => AnswerEnvelope | null;
+  // The tutor did not take the answer it read for the drawing put up at that revision.
+  refused?: (revision: string) => void;
 }
 
-type BoardRequest = { read?: boolean; expect?: string; scene?: BoardScene; keepPoint?: boolean; replace?: Visual };
+type BoardRequest = {
+  read?: boolean; expect?: string; scene?: BoardScene; keepPoint?: boolean; replace?: Visual;
+  refused?: { revision: string; reason: string };
+};
 type Drawing = { visual: Visual | null; scene: BoardScene | null; point: string | null };
 
 // structuredClone is Safari 15.4 and later. A drawing came as JSON, so JSON copies it the same.
@@ -26,6 +34,8 @@ function copy<T>(value: T): T {
 export class Board {
   #drawing: Drawing = { visual: null, scene: null, point: null };
   #revision = crypto.randomUUID();
+  // The revision the drawing went up with: an answer is for it, however many taps and presses follow.
+  #drawn = this.#revision;
   readonly visible;
   readonly canApply;
   readonly reviewed;
@@ -35,9 +45,12 @@ export class Board {
   readonly display;
   readonly paint;
   readonly language;
+  readonly answer;
+  readonly refused;
   #enabled = false;
 
-  constructor({ visible, canApply, paint, language, display, reviewed = () => null, changed = () => {}, pause = () => {}, resume = () => {} }: BoardControls) {
+  constructor({ visible, canApply, paint, language, display, reviewed = () => null, changed = () => {}, pause = () => {}, resume = () => {},
+    answer = () => null, refused = () => {} }: BoardControls) {
     this.visible = visible;
     this.canApply = canApply;
     this.reviewed = reviewed;
@@ -47,6 +60,12 @@ export class Board {
     this.display = display;
     this.paint = paint;
     this.language = language;
+    this.answer = answer;
+    this.refused = refused;
+  }
+
+  get drawn() {
+    return this.#drawn;
   }
 
   reset() {
@@ -107,6 +126,7 @@ export class Board {
     // A failed paint leaves the tutor and the learner on the preceding revision.
     this.#drawing = drawing;
     this.interrupt();
+    this.#drawn = this.#revision;
     this.changed();
   }
 
@@ -119,12 +139,17 @@ export class Board {
   view() {
     if (!this.visible()) return null;
     const { scene, point } = this.reviewed() ?? this.#drawing;
-    return { revision: this.#revision, scene: copy(scene), point };
+    const answer = this.answer();
+    return { revision: this.#revision, scene: copy(scene), point, ...(answer ? { answer: copy(answer) } : {}) };
   }
 
   handle(message: BoardRequest) {
     this.enable();
     if (message.read === true) return { view: this.view() };
+    if (message.refused && typeof message.refused.revision === "string") {
+      this.refused(message.refused.revision);
+      return { applied: true, view: this.view() };
+    }
     if (!this.visible() || !this.canApply() || this.reviewed() || message.expect !== this.#revision) return { applied: false, view: this.view() };
     if (message.replace) {
       this.display(message.replace);

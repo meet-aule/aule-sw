@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/board/answer.v1.schema.json",
+  "title": "answer.v1",
+  "description": "What a student has answered on an interactive drawing (a visual that carries `respond`): the screen keeps it, puts it in every board view, and sends it with the RPC `board_answer` when the student taps «Listo». `revision` is the board revision at which that drawing was put up, so an answer to an earlier drawing is told apart. `kind` and `mode` repeat the drawing's kind and `respond.mode`, and pick the variant of `state` below: one per kind and mode, registered in `oneOf`. `state` is shaped like the drawing's hidden `answer`, which is the right state. `submitted` is true once «Listo» sent it and until the student changes it again. A new family of answers adds its variant to `$defs` and one line to `oneOf`; the envelope stays as it is.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["revision", "kind", "mode", "state", "submitted"],
+  "properties": {
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "kind": { "type": "string", "pattern": "^[a-z][a-z_]{0,31}$" },
+    "mode": { "type": "string", "pattern": "^[a-z][a-z_]{0,31}$" },
+    "state": { "type": "object" },
+    "submitted": { "type": "boolean" }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/number_line.point" },
+    { "$ref": "#/$defs/exercise.choice" },
+    { "$ref": "#/$defs/exercise.choices" }
+  ],
+  "$defs": {
+    "number_line.point": {
+      "description": "One point on a number line. `value` is where it stands: a tick, or a place between two ticks where it snaps (`respond.snapDivisions`), as Khan Academy's Perseus number line keeps `numLinePosition`.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "number_line" },
+        "mode": { "const": "point" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value"],
+          "properties": { "value": { "type": "number" } }
+        }
+      }
+    },
+    "exercise.choice": {
+      "description": "One option of an exercise marked: `chosen` holds its index in `options`, from 0, as Perseus's radio widget keeps one selected choice.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "exercise" },
+        "mode": { "const": "choice" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["chosen"],
+          "properties": {
+            "chosen": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": { "type": "integer", "minimum": 0, "maximum": 3 }
+            }
+          }
+        }
+      }
+    },
+    "exercise.choices": {
+      "description": "All that apply: the indexes of every option marked, from 0, in the order they are offered, as Perseus's radio widget with `multipleSelect`.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "exercise" },
+        "mode": { "const": "choices" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["chosen"],
+          "properties": {
+            "chosen": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": { "type": "integer", "minimum": 0, "maximum": 3 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

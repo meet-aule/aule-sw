@@ -397,6 +397,37 @@
         "falling"
       ],
       "description": "contour: which way the end of the sentence should go."
+    },
+    "respond": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["point", "choice", "choices"] },
+        "snapDivisions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
+        }
+      },
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+    },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "number", "description": "number_line: where the point must go." },
+        "chosen": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "description": "exercise: the right options' indexes, from 0."
+        }
+      },
+      "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
     }
   },
   "allOf": [
@@ -686,6 +717,35 @@
           "expected"
         ]
       }
+    },
+    { "if": { "required": ["respond"] }, "then": { "required": ["answer"] } },
+    { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
+    {
+      "if": { "required": ["respond"] },
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise"] } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "point" } } },
+          "answer": { "required": ["value"], "propertyNames": { "const": "value" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "exercise" } }, "required": ["kind", "respond"] },
+      "then": {
+        "required": ["options"],
+        "properties": {
+          "respond": { "properties": { "mode": { "enum": ["choice", "choices"] } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["chosen"], "propertyNames": { "const": "chosen" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "choice" } } } }, "required": ["respond"] },
+      "then": { "properties": { "answer": { "properties": { "chosen": { "maxItems": 1 } } } } }
     }
   ]
 }
