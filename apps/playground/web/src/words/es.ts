@@ -880,9 +880,9 @@ export default {
     answer_point: "Tu punto en la recta numérica",
     answer_point_empty: "Aún no pones el punto. Toca la recta o usa las flechas.",
     answer_between: "entre la marca {tick} y la {next} desde la izquierda, en la parte {part} de {parts}",
-    answer_choose_one: "Elige una respuesta",
+    answer_choose_single: "Elige una respuesta",
     answer_choose_all: "Marca todas las que correspondan",
-    answer_one: "Toca una y luego «Listo».",
+    answer_single: "Toca una y luego «Listo».",
     answer_several: "Toca todas las que correspondan y luego «Listo».",
     // Choices on the board (widgets/exercise-choice.ts, exercise-blanks.ts, visuals/blanks.ts):
     // «choose N» and «None of the above» as Perseus says them, and the gaps of a statement.
