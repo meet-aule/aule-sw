@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { GLYPH, H, W } from "../web/src/board-svg.ts";
+import { H, textWidth, TYPE, W } from "../web/src/visuals/design.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { equation, parse } from "../web/src/visuals/expression.ts";
-import { geometry, multiples, settings, SIZE } from "../web/src/visuals/plane.ts";
+import { geometry, multiples, settings } from "../web/src/visuals/plane.ts";
 import { random } from "./support/board-cases.ts";
 import { coordinatePlane } from "./support/plane-cases.ts";
 
@@ -20,7 +20,8 @@ const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 const unescape = (value) => value.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ENTITIES[name]);
 const attributes = (raw) => Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
 const ariaLabel = (svg) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/)[1]);
-const topOf = (visual) => (visual.title ? 58 : 20);
+// Where the drawing laid its plane out, under a title of one line or two.
+const topOf = (svg) => Number(svg.match(/class="plane-paper" data-top="([^"]+)"/)[1]);
 const plane = (figures, more = {}) => ({ kind: "coordinate_plane", figures, ...more });
 const cases = JSON.parse(readFileSync(new URL("../../../contracts/visuals/equation-cases.json", import.meta.url), "utf8"));
 
@@ -29,7 +30,7 @@ function texts(svg) {
   return [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
     const a = attributes(raw);
     const t = { x: Number(a.x), y: Number(a.y), size: Number(a["font-size"]), anchor: a["text-anchor"] ?? "start", value: unescape(value), turned: Boolean(a.transform) };
-    const width = t.value.length * t.size * GLYPH;
+    const width = textWidth(t.value, t.size);
     const left = t.anchor === "middle" ? t.x - width / 2 : t.anchor === "end" ? t.x - width : t.x;
     t.box = t.turned
       // rotate(-90) about (x, y): the text runs upwards, its width along y.
@@ -82,7 +83,7 @@ test("random text never makes the parser hang or throw anything but its own erro
 test("an empty plane is the first quadrant from 0 to 10, a line every 1, with one 0 at the corner", () => {
   const visual = plane([]);
   const svg = renderVisual(visual);
-  const g = geometry(undefined, 20);
+  const g = geometry(undefined, topOf(svg));
   assert.deepEqual(g.settings.range, [[0, 10], [0, 10]]);
   assert.equal(g.sx, g.sy, "squares on the grid are squares");
   const grid = svg.match(/class="plane-grid" d="([^"]+)"/)[1];
@@ -90,7 +91,9 @@ test("an empty plane is the first quadrant from 0 to 10, a line every 1, with on
   assert.deepEqual(verticals, multiples(0, 10, 1).map((n) => Math.round(g.x(n) * 100) / 100));
   const numbers = texts(svg).map((t) => t.value);
   assert.equal(numbers.filter((n) => n === "0").length, 1, "one 0, at the origin");
-  for (const n of ["1", "5", "10", "x", "y"]) assert.ok(numbers.includes(n), n);
+  // Both ends of each axis, and between them every second number, all at the readable size.
+  for (const n of ["2", "4", "10", "x", "y"]) assert.ok(numbers.includes(n), n);
+  assert.ok(texts(svg).every((t) => t.size >= TYPE.min));
   // No arrow points back at the origin of a first-quadrant grid.
   assert.equal(svg.match(/<path d="M [^"]+ Z" fill="#111"\/>/g).length, 2, "two arrow heads, at the far ends");
 });
@@ -100,7 +103,7 @@ test("a point, a segment's ends and a polygon's corners are drawn exactly at the
   for (let i = 0; i < CASES; i++) {
     const visual = coordinatePlane(r, 8);
     const svg = renderVisual(visual);
-    const g = geometry(visual.plane, topOf(visual));
+    const g = geometry(visual.plane, topOf(svg));
     const circles = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
     const has = (x, y, radius) => circles.some(([cx, cy, cr]) => near(cx, g.x(x)) && near(cy, g.y(y)) && cr === radius);
     for (const f of visual.figures) {
@@ -116,7 +119,7 @@ test("a point, a segment's ends and a polygon's corners are drawn exactly at the
     // Every number on an axis is at its tick.
     const s = settings(visual.plane);
     if (Math.abs(g.x(s.range[0][1]) - g.plot.right) > 1e-6 || Math.abs(g.y(s.range[1][1]) - g.plot.top) > 1e-6) fail("the range does not fill the grid", visual);
-    if (g.plot.left < 0 || g.plot.right > W || g.plot.top < topOf(visual) || g.plot.bottom > H) fail("the grid leaves the board", visual);
+    if (g.plot.left < 0 || g.plot.right > W || g.plot.top < topOf(svg) || g.plot.bottom > H) fail("the grid leaves the board", visual);
   }
 });
 
@@ -137,7 +140,7 @@ test("a line and a ray run to the edge of the grid with arrow heads; a vector en
     { type: "vector", points: [[1, 5], [4, 9]] },
   ]);
   const svg = renderVisual(visual);
-  const g = geometry(undefined, 20);
+  const g = geometry(undefined, topOf(svg));
   const heads = [...svg.matchAll(/<path d="M (\S+) (\S+) L [^"]+ Z" fill="#111"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
   const at = (x, y) => heads.some(([hx, hy]) => near(hx, g.x(x)) && near(hy, g.y(y)));
   assert.ok(at(0, 0) && at(10, 10), "the line y = x meets the grid's corners, each with a head");
@@ -152,7 +155,7 @@ test("circles and ellipses pass through the points their equation says, and are 
     { type: "ellipse", coord: [2, 2], radii: [4, 1], angle: 30 },
   ]);
   const svg = renderVisual(visual);
-  const g = geometry(undefined, 20);
+  const g = geometry(undefined, topOf(svg));
   const paths = [...svg.matchAll(/<path d="(M [^"]+ Z)"[^>]*clip-path="url\(#([^)]+)\)"/g)];
   assert.equal(paths.length, 2);
   const points = (d) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [(Number(m[1]) - g.plot.left) / g.sx, (g.plot.bottom - Number(m[2])) / g.sy]);
@@ -172,7 +175,7 @@ test("circles and ellipses pass through the points their equation says, and are 
 test("a function is drawn through its values and lifts the pen across an asymptote", () => {
   const visual = plane([{ type: "function", equation: "0.5x^2 - 2" }, { type: "function", equation: "1/x" }], { plane: { range: [[-5, 5], [-5, 5]] } });
   const svg = renderVisual(visual);
-  const g = geometry(visual.plane, 20);
+  const g = geometry(visual.plane, topOf(svg));
   const [parabola, hyperbola] = [...svg.matchAll(/<path d="([^"]+)" fill="none"[^>]*clip-path/g)].map((m) => m[1]);
   for (const [, px, py] of parabola.matchAll(/[ML] (\S+) (\S+)/g)) {
     const x = (Number(px) - g.plot.left) / g.sx + -5;
@@ -187,7 +190,7 @@ test("a function is drawn through its values and lifts the pen across an asympto
 
 // --- How it reads ------------------------------------------------------------------
 
-test("every text is on the board, at least the smallest size a phone reads, and apart from every other", () => {
+test("every text is on the board, apart from every other, its numbers and names at the readable size and nothing under the floor", () => {
   const r = random(3);
   for (let i = 0; i < CASES; i++) {
     const visual = coordinatePlane(r);
@@ -196,7 +199,8 @@ test("every text is on the board, at least the smallest size a phone reads, and 
       if (/NaN|undefined|Infinity/.test(svg)) fail("a number in the drawing is not finite", visual);
       const placed = texts(svg);
       for (const t of placed) {
-        if (t.size < SIZE.tick && t.value !== visual.title) fail(`"${t.value}" is smaller than ${SIZE.tick}`, visual);
+        // A figure's name may shrink when the plane holds more than it has room for; never under the floor.
+        if (t.size < TYPE.floor) fail(`"${t.value}" is smaller than ${TYPE.floor}`, visual);
         const b = t.box;
         if (b.left < -1 || b.right > W + 1 || b.top < -1 || b.bottom > H + 1) fail(`"${t.value}" leaves the board`, visual);
       }
@@ -246,12 +250,17 @@ test("negative numbers carry a true minus sign and four quadrants write 0 once",
   assert.equal(values.filter((v) => v === "0").length, 1);
 });
 
-test("markings none draws the figures alone, and alongEdge turns the y name up the side", () => {
+test("markings none draws the figures alone, and alongEdge writes the names level along the grid's edges", () => {
   const bare = renderVisual(plane([{ type: "point", coord: [1, 1] }], { plane: { markings: "none" } }));
   assert.doesNotMatch(bare, /plane-grid|plane-axis|<text /);
-  const along = renderVisual(plane([], { plane: { labels: ["tiempo (s)", "distancia"], labelLocation: "alongEdge" } }));
-  assert.match(along, /transform="rotate\(-90 [^"]+\)"[^>]*>distancia</);
-  assert.match(along, /text-anchor="middle"[^>]*>tiempo \(s\)</);
+  const visual = plane([], { plane: { range: [[-5, 5], [-5, 5]], labels: ["tiempo (s)", "distancia"], labelLocation: "alongEdge" } });
+  const along = renderVisual(visual);
+  const g = geometry(visual.plane, topOf(along));
+  const name = (value) => texts(along).find((t) => t.value === value);
+  assert.doesNotMatch(along, /transform=/, "nothing turned: a child reads it level");
+  // The x name centred under the grid, the y name over its left edge, not over the axis in the middle.
+  assert.ok(Math.abs(name("tiempo (s)").x - (g.plot.left + g.plot.right) / 2) < 0.01 && name("tiempo (s)").y > g.plot.bottom);
+  assert.ok(Math.abs(name("distancia").x - g.plot.left) < 0.01 && name("distancia").y < g.plot.top);
 });
 
 test("text the tutor wrote cannot become markup", () => {

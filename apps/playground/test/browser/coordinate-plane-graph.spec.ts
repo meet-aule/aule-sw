@@ -38,8 +38,9 @@ window.mount = (visual) => {
 };
 // Where a place of the plane is on the screen, through the SVG's own transform.
 window.screenAt = (visual, [x, y]) => {
-  const g = planeGeometry(visual, "es");
-  const m = document.querySelector("#board-drawing svg").getScreenCTM();
+  const svg = document.querySelector("#board-drawing svg");
+  const g = planeGeometry(visual, svg, "es");
+  const m = svg.getScreenCTM();
   return { x: m.a * g.x(x) + m.e, y: m.d * g.y(y) + m.f };
 };
 window.reach = () => REACH * document.querySelector("#board-drawing svg").getScreenCTM().a;

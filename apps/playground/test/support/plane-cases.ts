@@ -85,8 +85,12 @@ function figure(r: Random, range: Range, steps: Coordinates): PlaneFigure | null
   }
 }
 
-/** A plane with up to `most` figures: some with every option left out, some with all set. */
-export function coordinatePlane(r: Random, most = 6): Visual<"coordinate_plane"> {
+/**
+ * A plane with up to `most` figures: some with every option left out, some
+ * with all set. `short` keeps to what a board holds at the readable size:
+ * short axis names, a few figures.
+ */
+export function coordinatePlane(r: Random, most = 6, short = false): Visual<"coordinate_plane"> {
   // Now and then every option left out: the first quadrant from 0 to 10.
   const defaults = r.chance(0.15);
   const x = defaults ? { range: [0, 10] as Coordinates, step: 1 } : axis(r);
@@ -98,7 +102,8 @@ export function coordinatePlane(r: Random, most = 6): Visual<"coordinate_plane">
   const half = (a: { range: Coordinates; step: number }) => ((a.range[1] - a.range[0]) / a.step <= 20 ? r.pick([1, 2]) : 1);
   if (r.chance(0.3)) plane.gridStep = [x.step / half(x), y.step / half(y)];
   if (r.chance(0.3)) plane.markings = r.pick(["graph", "grid", "axes", "none"] as const);
-  if (r.chance(0.3)) plane.labels = [r.pick(AXIS_NAMES), r.pick(AXIS_NAMES)];
+  const names = short ? AXIS_NAMES.filter((name) => name.length <= 6) : AXIS_NAMES;
+  if (r.chance(0.3)) plane.labels = [r.pick(names), r.pick(names)];
   if (r.chance(0.3)) plane.labelLocation = r.pick(["onAxis", "alongEdge"] as const);
   if (r.chance(0.2)) plane.showAxisArrows = { xMin: r.chance(0.5), xMax: r.chance(0.5), yMin: r.chance(0.5), yMax: r.chance(0.5) };
   if (r.chance(0.2)) plane.showAxisTicks = { x: r.chance(0.7), y: r.chance(0.7) };
@@ -112,3 +117,6 @@ export function coordinatePlane(r: Random, most = 6): Visual<"coordinate_plane">
   if (r.chance(0.5)) visual.title = r.pick(["Plano cartesiano", "Ubica los puntos", "Simetría", "Gráfica de una función"]);
   return visual;
 }
+
+/** A plane with no more text than a board holds at the readable size (board-cases.ts, `readable`). */
+export const readablePlane = (r: Random) => coordinatePlane(r, 3, true);

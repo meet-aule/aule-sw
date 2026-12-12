@@ -4,12 +4,14 @@
 // it whole: a second group of figures is grey or dashed, never a colour.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { escape, GLYPH, GREY, H, INK, numericLabel, rounded as r, W } from "./design.ts";
+import { escape, GREY, H, INK, numericLabel, rounded as r, STROKE as LINES, textWidth, TYPE, W } from "./design.ts";
 import { equation } from "./expression.ts";
 import { ARROW, type Box, type Coordinates, type Geometry, geometry, overlaps, type PlaneFigure, SIZE, textBox, written } from "./plane.ts";
 import type { Frame } from "./types.ts";
 
-const STROKE = { thin: 2.5, medium: 4, thick: 6 } as const;
+// A figure's weight on the design system's strokes; thick is bolder than any
+// of them, as Perseus's is next to its others.
+const STROKE = { thin: LINES.regular, medium: LINES.bold, thick: 6 } as const;
 const DASH = ' stroke-dasharray="12 8"';
 const POINT = 8;
 const DOT = 6;
@@ -19,9 +21,8 @@ const TICK = 6;
 const ink = (f: { color?: "black" | "grey" }) => (f.color === "grey" ? GREY : INK);
 
 /** Text with a white edge, so a number stays readable where it crosses a grid line. */
-export function writing(x: number, y: number, value: string, size: number, { anchor = "start", fill = INK, rotate = false } = {}) {
-  const turn = rotate ? ` transform="rotate(-90 ${r(x)} ${r(y)})"` : "";
-  return `<text x="${r(x)}" y="${r(y)}" font-size="${size}" font-weight="600" text-anchor="${anchor}" fill="${fill}" stroke="#fff" stroke-width="${size / 5}" stroke-linejoin="round" paint-order="stroke"${turn}>${escape(value)}</text>`;
+export function writing(x: number, y: number, value: string, size: number, { anchor = "start", fill = INK } = {}) {
+  return `<text x="${r(x)}" y="${r(y)}" font-size="${size}" font-weight="600" text-anchor="${anchor}" fill="${fill}" stroke="#fff" stroke-width="${size / 5}" stroke-linejoin="round" paint-order="stroke">${escape(value)}</text>`;
 }
 
 /** An arrow's head with its tip at (x, y), pointing along (dx, dy). */
@@ -81,43 +82,56 @@ class Room {
   }
 }
 
+const aired = (box: Box): Box => ({ left: box.left - 4, right: box.right + 4, top: box.top - 2, bottom: box.bottom + 2 });
+
 // Eight places around an anchor, the first given first: a name goes at the
 // first one where it is on the board and clear of every other text and point.
 const AROUND: Coordinates[] = [[1, -1], [-1, -1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, -1], [0, 1]];
 
-function besides(room: Room, x: number, y: number, value: string, size: number, gap: number, order: Coordinates[] = AROUND) {
-  const width = value.length * size * GLYPH;
-  const height = size * 0.92;
-  const at = (box: Box) => {
-    room.take(box);
-    return { x: box.left, y: box.top + size * 0.72 };
-  };
-  // Right beside it, clear of every stroke; then over a stroke, which its
-  // white edge keeps readable; only then further out, where it is clear.
-  for (const clear of [true, false]) {
-    for (const reach of [gap, gap + 10, gap + 24]) {
-      for (const [dx, dy] of order) {
-        const left = dx > 0 ? x + reach : dx < 0 ? x - reach - width : x - width / 2;
-        const top = dy > 0 ? y + reach : dy < 0 ? y - reach - height : y - height / 2;
-        const box = { left, right: left + width, top, bottom: top + height };
-        if (room.fits(box, clear)) return at(box);
+function besides(room: Room, x: number, y: number, value: string, size: number, gap: number, order: Coordinates[] = AROUND, strokes = true) {
+  const near = (at: number) => {
+    const width = textWidth(value, at);
+    const height = at * 0.92;
+    // Right beside it, clear of every stroke; then over a stroke, which its
+    // white edge keeps readable; only then further out, where it is clear.
+    for (const clear of strokes ? [true, false] : [false]) {
+      for (const reach of [gap, gap + 10, gap + 24]) {
+        for (const [dx, dy] of order) {
+          const left = dx > 0 ? x + reach : dx < 0 ? x - reach - width : x - width / 2;
+          const top = dy > 0 ? y + reach : dy < 0 ? y - reach - height : y - height / 2;
+          const box = { left, right: left + width, top, bottom: top + height };
+          if (room.fits(box, clear)) return box;
+        }
       }
     }
-  }
-  for (let reach = 40; reach <= 320; reach += 20) {
-    for (let k = 0; k < 16; k++) {
-      const turn = (k / 16) * 2 * Math.PI;
-      const left = x + reach * Math.cos(turn) - width / 2;
-      const top = y - reach * Math.sin(turn) - height / 2;
-      const box = { left, right: left + width, top, bottom: top + height };
-      if (room.fits(box)) return at(box);
+    for (let reach = 40; reach <= 320; reach += 20) {
+      for (let k = 0; k < 16; k++) {
+        const turn = (k / 16) * 2 * Math.PI;
+        const left = x + reach * Math.cos(turn) - width / 2;
+        const top = y - reach * Math.sin(turn) - height / 2;
+        const box = { left, right: left + width, top, bottom: top + height };
+        if (room.fits(box)) return box;
+      }
     }
+    return null;
+  };
+  // A name shrinks only when a plane holds more names than its room, and never
+  // under the design system's floor (TYPE.floor).
+  for (let at = size; at >= TYPE.floor; at = at > TYPE.floor && at - 4 < TYPE.floor ? TYPE.floor : at - 4) {
+    const box = near(at);
+    if (box) {
+      room.take(box);
+      return { x: box.left, y: box.top + at * 0.72, size: at };
+    }
+    if (at === TYPE.floor) break;
   }
   // Nowhere clear: where it was asked first, kept on the board.
+  const [width, height] = [textWidth(value, TYPE.floor), TYPE.floor * 0.92];
   const [dx, dy] = order[0];
   const left = Math.max(room.bounds.left, Math.min(room.bounds.right - width, dx > 0 ? x + gap : dx < 0 ? x - gap - width : x - width / 2));
   const top = Math.max(room.bounds.top, Math.min(room.bounds.bottom - height, dy > 0 ? y + gap : dy < 0 ? y - gap - height : y - height / 2));
-  return at({ left, right: left + width, top, bottom: top + height });
+  room.take({ left, right: left + width, top, bottom: top + height });
+  return { x: left, y: top + TYPE.floor * 0.72, size: TYPE.floor };
 }
 
 /** Where a straight figure through p and q is in view, as two ends on the board. */
@@ -237,27 +251,28 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
   const marked = s.markings !== "none";
   const [xName, yName] = s.labels;
 
-  let back = `<rect x="${r(plot.left)}" y="${r(plot.top)}" width="${r(plot.right - plot.left)}" height="${r(plot.bottom - plot.top)}" fill="#fff"/>`;
+  // The plane's own paper; data-top says where it was laid out, for what is drawn over it (widgets/).
+  let back = `<rect class="plane-paper" data-top="${top}" x="${r(plot.left)}" y="${r(plot.top)}" width="${r(plot.right - plot.left)}" height="${r(plot.bottom - plot.top)}" fill="#fff"/>`;
   if (s.markings === "graph" || s.markings === "grid") {
     const lines = [
       ...g.grid[0].map((n) => `M ${r(g.x(n))} ${r(plot.top)} V ${r(plot.bottom)}`),
       ...g.grid[1].map((n) => `M ${r(plot.left)} ${r(g.y(n))} H ${r(plot.right)}`),
     ];
-    back += `<path class="plane-grid" d="${lines.join(" ")}" fill="none" stroke="${GREY}" stroke-width="1.5"/>`;
-    back += `<rect x="${r(plot.left)}" y="${r(plot.top)}" width="${r(plot.right - plot.left)}" height="${r(plot.bottom - plot.top)}" fill="none" stroke="${GREY}" stroke-width="1.5"/>`;
+    back += `<path class="plane-grid" d="${lines.join(" ")}" fill="none" stroke="${GREY}" stroke-width="${LINES.hair}"/>`;
+    back += `<rect x="${r(plot.left)}" y="${r(plot.top)}" width="${r(plot.right - plot.left)}" height="${r(plot.bottom - plot.top)}" fill="none" stroke="${GREY}" stroke-width="${LINES.hair}"/>`;
   }
 
   // The axes, with an arrow where the plane goes on past the grid.
   let axes = "";
   if (g.axes.x) {
     const [from, to] = [plot.left - (s.arrows.xMin ? ARROW : 0), plot.right + (s.arrows.xMax ? ARROW : 0)];
-    axes += `<line class="plane-axis" x1="${r(from)}" y1="${r(g.y(0))}" x2="${r(to)}" y2="${r(g.y(0))}" stroke="${INK}" stroke-width="3"/>`;
+    axes += `<line class="plane-axis" x1="${r(from)}" y1="${r(g.y(0))}" x2="${r(to)}" y2="${r(g.y(0))}" stroke="${INK}" stroke-width="${LINES.regular}"/>`;
     if (s.arrows.xMin) axes += head(from, g.y(0), -1, 0, INK);
     if (s.arrows.xMax) axes += head(to, g.y(0), 1, 0, INK);
   }
   if (g.axes.y) {
     const [from, to] = [plot.bottom + (s.arrows.yMin ? ARROW : 0), plot.top - (s.arrows.yMax ? ARROW : 0)];
-    axes += `<line class="plane-axis" x1="${r(g.x(0))}" y1="${r(from)}" x2="${r(g.x(0))}" y2="${r(to)}" stroke="${INK}" stroke-width="3"/>`;
+    axes += `<line class="plane-axis" x1="${r(g.x(0))}" y1="${r(from)}" x2="${r(g.x(0))}" y2="${r(to)}" stroke="${INK}" stroke-width="${LINES.regular}"/>`;
     if (s.arrows.yMin) axes += head(g.x(0), from, 0, 1, INK);
     if (s.arrows.yMax) axes += head(g.x(0), to, 0, -1, INK);
   }
@@ -304,57 +319,59 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
       room.take(textBox((plot.left + plot.right) / 2, at, xName, SIZE.name));
     }
     if (yName) {
-      // Left of all that is beside the grid: its numbers, the x axis's arrow and first number.
-      const widest = (axis: 0 | 1) => Math.max(0, ...g.ticks[axis].map((n) => written(n, language).length * SIZE.tick * GLYPH));
-      const beside = Math.max(
-        yLeft && g.numbers.y.x === plot.left && s.ticks.y ? widest(1) + TICK + 6 : 0,
-        g.axes.x && s.arrows.xMin ? ARROW : 0,
-        s.ticks.x ? widest(0) / 2 : 0,
-      );
-      const x = plot.left - beside - 4 - SIZE.name * 0.2;
-      const middle = (plot.top + plot.bottom) / 2;
-      words += writing(x, middle, yName, SIZE.name, { anchor: "middle", rotate: true });
-      const half = (yName.length * SIZE.name * GLYPH) / 2;
-      room.take({ left: x - SIZE.name * 0.72, right: x + SIZE.name * 0.2, top: middle - half, bottom: middle + half });
+      // Level, over the top of the grid's left edge: a child reads it without
+      // turning their head (Perseus turns it up the side).
+      const at = plot.top - (g.axes.y && g.x(0) === plot.left && s.arrows.yMax ? ARROW : 0) - 8 - SIZE.name * 0.2;
+      words += writing(plot.left, at, yName, SIZE.name, { anchor: "middle" });
+      room.take(textBox(plot.left, at, yName, SIZE.name));
     }
   }
 
   let marks = "";
   const shown: [string[], string[]] = [[], []];
+  // As Perseus labels them, both ends of an axis are numbered; between them,
+  // every number that fits at the readable size, thinned to every second or
+  // fifth so the ones written stay round. A number never shrinks.
+  const numbered = (axis: 0 | 1, every: number) => {
+    const all = g.ticks[axis];
+    // An axis that starts at the origin has its 0 written there already.
+    const ends = [all[0], all[all.length - 1]].filter((n) => n !== undefined && !(origin && n === 0));
+    const between = all.filter((n) => !(origin && n === 0) && !ends.includes(n) && Math.round(n / s.step[axis]) % every === 0);
+    return [...new Set([...ends, ...between])];
+  };
   if (marked && s.ticks.x) {
-    const widest = Math.max(...g.ticks[0].map((n) => written(n, language).length * SIZE.tick * GLYPH));
-    const every = stride((widest + 6) / (g.sx * s.step[0]));
-    for (const n of g.ticks[0]) {
-      marks += `M ${r(g.x(n))} ${r(g.numbers.x.y - TICK)} V ${r(g.numbers.x.y + TICK)} `;
-      if ((origin && n === 0) || Math.round(n / s.step[0]) % every !== 0) continue;
+    const widest = Math.max(...g.ticks[0].map((n) => textWidth(written(n, language), SIZE.tick)));
+    for (const n of g.ticks[0]) marks += `M ${r(g.x(n))} ${r(g.numbers.x.y - TICK)} V ${r(g.numbers.x.y + TICK)} `;
+    for (const n of numbered(0, stride((widest + 8) / (g.sx * s.step[0])))) {
       const label = written(n, language);
-      const box = textBox(g.x(n), xRow, label, SIZE.tick);
+      // With a little air either side, so two numbers never run together.
+      const box = aired(textBox(g.x(n), xRow, label, SIZE.tick));
       if (!room.fits(box)) continue;
       room.take(box);
       shown[0].push(label);
       words += writing(g.x(n), xRow, label, SIZE.tick, { anchor: "middle" });
     }
+    shown[0].sort((a, b) => Number(a.replace("−", "-").replace(",", ".")) - Number(b.replace("−", "-").replace(",", ".")));
   }
   if (marked && s.ticks.y) {
-    const every = stride((SIZE.tick + 8) / (g.sy * s.step[1]));
-    for (const n of g.ticks[1]) {
-      marks += `M ${r(g.numbers.y.x - TICK)} ${r(g.y(n))} H ${r(g.numbers.y.x + TICK)} `;
-      if ((origin && n === 0) || Math.round(n / s.step[1]) % every !== 0) continue;
+    for (const n of g.ticks[1]) marks += `M ${r(g.numbers.y.x - TICK)} ${r(g.y(n))} H ${r(g.numbers.y.x + TICK)} `;
+    for (const n of numbered(1, stride((SIZE.tick + 8) / (g.sy * s.step[1])))) {
       const label = written(n, language);
       const at = g.y(n) + SIZE.tick * 0.26;
-      const box = textBox(yColumn, at, label, SIZE.tick, yLeft ? "end" : "start");
+      const box = aired(textBox(yColumn, at, label, SIZE.tick, yLeft ? "end" : "start"));
       if (!room.fits(box)) continue;
       room.take(box);
       shown[1].push(label);
       words += writing(yColumn, at, label, SIZE.tick, { anchor: yLeft ? "end" : "start" });
     }
+    shown[1].sort((a, b) => Number(a.replace("−", "-").replace(",", ".")) - Number(b.replace("−", "-").replace(",", ".")));
   }
-  if (marks) axes += `<path class="plane-ticks" d="${marks.trim()}" stroke="${INK}" stroke-width="2"/>`;
+  if (marks) axes += `<path class="plane-ticks" d="${marks.trim()}" stroke="${INK}" stroke-width="${LINES.thin}"/>`;
   // The figures, in the order given, under the axes' numbers; then their points and names on top.
   const { id: clip, def: clipDef } = clipOf(g);
   let figures = "";
   let dots = "";
-  const names: { anchor: Coordinates; value: string; fill: string; order?: Coordinates[]; gap: number; size: number }[] = [];
+  const names: { anchor: Coordinates; value: string; fill: string; order?: Coordinates[]; gap: number; size: number; strokes?: boolean }[] = [];
   const details: string[] = [];
   const say = (key: string, values: Record<string, unknown> = {}) => wordsIn(language, `session.board_plane_${key}`, values);
   const place = (n: number, axis: 0 | 1) => {
@@ -466,14 +483,15 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
       describe(say("function"), f.label, []);
     } else if (f.type === "label") {
       const size = SIZE[f.size ?? "medium"];
-      names.push({ anchor: [g.x(f.coord[0]), g.y(f.coord[1])], value: numericLabel(f.label, language), fill: colour, order: [[0, 0], ...AROUND], gap: 4, size });
+      // A text goes where the tutor put it, as Perseus's labels do, over any line; only another text moves it.
+      names.push({ anchor: [g.x(f.coord[0]), g.y(f.coord[1])], value: numericLabel(f.label, language), fill: colour, order: [[0, 0], ...AROUND], gap: 4, size, strokes: false });
       describe(say("label"), f.label, [where(f.coord)]);
     }
   }
   let labels = "";
   for (const name of names) {
-    const at = besides(room, name.anchor[0], name.anchor[1], name.value, name.size, name.gap, name.order);
-    labels += writing(at.x, at.y, name.value, name.size, { fill: name.fill });
+    const at = besides(room, name.anchor[0], name.anchor[1], name.value, name.size, name.gap, name.order, name.strokes ?? true);
+    labels += writing(at.x, at.y, name.value, at.size, { fill: name.fill });
   }
   const defs = figures.includes(`url(#${clip})`) ? clipDef : "";
   const heading = say("heading", {

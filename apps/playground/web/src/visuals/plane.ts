@@ -3,7 +3,7 @@
 // ticks and grid lines there are, and the scale from the plane's units to the
 // board's. The drawing (./coordinate-plane.ts) and anything that lets a child
 // move a point on it share this, so a point is always where its numbers say.
-import { GLYPH, H, numericLabel, places, W } from "./design.ts";
+import { H, numericLabel, places, SPACE, textWidth, TYPE, W } from "./design.ts";
 
 export type Coordinates = [number, number];
 type Weight = "thin" | "medium" | "thick";
@@ -37,10 +37,11 @@ export type Plane = {
 
 export type CoordinatePlane = { plane?: Plane; figures: PlaneFigure[] };
 
-// Sizes on the 800×480 board. A phone shows the board about 0.43 times as
-// large, so these are the smallest that still read there.
-export const SIZE = { tick: 20, name: 24, small: 20, medium: 24, large: 32 } as const;
-const PAD = 10;
+// Text on the plane is the design system's smallest readable size (13 CSS
+// px on a phone): numbers are thinned to fit, never shrunk. A label figure
+// may be written larger.
+export const SIZE = { tick: TYPE.min, name: TYPE.label, small: TYPE.min, medium: TYPE.min, large: TYPE.body } as const;
+const PAD = SPACE.edge;
 // How far an axis runs past the grid to carry its arrow.
 export const ARROW = 16;
 // The gap between an axis or tick and the number written beside it.
@@ -97,7 +98,7 @@ export type Box = { left: number; right: number; top: number; bottom: number };
 
 /** Where a text is drawn, by the board's own estimate of a glyph (board-svg.ts). */
 export function textBox(x: number, y: number, value: string, size: number, anchor: "start" | "middle" | "end" = "middle"): Box {
-  const width = value.length * size * GLYPH;
+  const width = textWidth(value, size);
   const left = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
   return { left, right: left + width, top: y - size * 0.72, bottom: y + size * 0.2 };
 }
@@ -140,28 +141,33 @@ export function geometry(plane: Plane | undefined, top: number, language?: strin
   const axes = { x: axisLines && y0 <= 0 && y1 >= 0, y: axisLines && x0 <= 0 && x1 >= 0 };
   const xSide = side([y0, y1]);
   const ySide = side([x0, x1]);
-  const width = (values: number[]) => Math.max(0, ...values.map((n) => written(n, language).length * SIZE.tick * GLYPH));
+  const width = (values: number[]) => Math.max(0, ...values.map((n) => textWidth(written(n, language), SIZE.tick)));
   const yNumbers = s.ticks.y ? width(ticks[1]) : 0;
   const xNumbers = s.ticks.x ? width(ticks[0]) : 0;
-  const nameWidth = (name: string) => name.length * SIZE.name * GLYPH;
+  const nameWidth = (name: string) => textWidth(name, SIZE.name);
   const along = s.labelLocation === "alongEdge";
 
   // Room outside the grid for what is written around it. Things at different
   // heights beside the grid share the same width (max); along it, they add up.
-  const yNameHalf = !along && yName ? nameWidth(yName) / 2 : 0;
+  // The y name is written level over the top of its axis, or of the grid's
+  // left edge along it (alongEdge), where it may stand out half its width.
+  const yNameHalf = yName ? nameWidth(yName) / 2 : 0;
+  const nameLeft = along || ySide === "before";
   const margin = {
-    left: PAD + (along && yName ? SIZE.name + GAP : 0) + Math.max(
-      ySide === "before" ? Math.max(yNumbers + GAP * 2, yNameHalf) : 0,
+    left: PAD + Math.max(
+      ySide === "before" ? yNumbers + GAP * 2 : 0,
+      nameLeft ? yNameHalf : 0,
       axes.x && s.arrows.xMin ? ARROW : 0,
       xNumbers / 2,
     ),
     right: PAD + Math.max(
-      ySide === "after" ? Math.max(yNumbers + GAP * 2, yNameHalf) : 0,
+      ySide === "after" ? yNumbers + GAP * 2 : 0,
+      !along && ySide === "after" ? yNameHalf : 0,
       (axes.x && s.arrows.xMax ? ARROW : 0) + (!along && xName ? nameWidth(xName) + GAP * 2 : 0),
       xNumbers / 2,
     ),
     top: PAD + (xSide === "after" && s.ticks.x ? SIZE.tick + GAP * 2 : 0) + (axes.y && s.arrows.yMax ? ARROW : 0) +
-      (!along && yName ? SIZE.name + GAP : SIZE.tick / 2),
+      (yName ? SIZE.name + GAP : SIZE.tick / 2),
     bottom: PAD + (along && xName ? SIZE.name + GAP : 0) + Math.max(
       xSide === "before" && s.ticks.x ? SIZE.tick + GAP * 2 : 0,
       axes.y && s.arrows.yMin ? ARROW : 0,

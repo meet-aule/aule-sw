@@ -2,6 +2,7 @@
 // seeded generator so that every run, here and in CI, checks the same cases and
 // a failure can be replayed from the input it prints. Each generator stays
 // inside what the contract and the agent accept. The words are made up.
+import { coordinatePlane, readablePlane } from "./plane-cases.ts";
 import type { Visual } from "../../web/src/board-types.ts";
 
 export type Random = {
@@ -216,6 +217,7 @@ export function polygon(r: Random): Visual<"polygon"> {
 
 /** One random drawing of each kind the board draws, inside the contract. */
 export const drawings: Record<string, (r: Random) => Visual> = {
+  coordinate_plane: (r) => coordinatePlane(r, 16),
   exercise: (r) => ({
     kind: "exercise", ...title(r),
     lines: list(r, 1, 6, () => words(r, 60)),
@@ -329,6 +331,7 @@ const shortTitle = (r: Random) => (r.chance(0.4) ? { title: words(r, 36) } : {})
  * large; the contract allows more, which then shrinks (see `drawings`).
  */
 export const readable: Record<string, (r: Random) => Visual> = {
+  coordinate_plane: readablePlane,
   exercise: (r) => ({
     kind: "exercise", ...shortTitle(r),
     lines: list(r, 1, 3, () => words(r, 36)),

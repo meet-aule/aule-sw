@@ -14,7 +14,7 @@
 // student reads them off the axes, as in Perseus without tooltips.
 
 import { GREY, H, INK, W } from "../board-svg.ts";
-import { rounded as r } from "../visuals/design.ts";
+import { rounded as r, SPACE } from "../visuals/design.ts";
 import { clipOf, writing } from "../visuals/coordinate-plane.ts";
 import { allowed, counts, drawGraph, graphRespond, MODES, snapped, snapStep } from "../visuals/plane-graph.ts";
 import { geometry, SIZE, written } from "../visuals/plane.ts";
@@ -29,9 +29,13 @@ const SVG = "http://www.w3.org/2000/svg";
 // CSS pixels on a 360-pixel phone, a 44-pixel target round it.
 export const REACH = 49;
 
-/** Where renderVisual draws this plane: under its title, if it has one. */
-export function planeGeometry(visual: Visual<"coordinate_plane">, language?: string): Geometry {
-  return geometry(visual.plane, visual.title ? 58 : 20, language);
+/**
+ * Where renderVisual drew this plane in `svg`: under its title, which takes one
+ * line or two, so the drawing says where it laid the plane out (data-top).
+ */
+export function planeGeometry(visual: Visual<"coordinate_plane">, svg: Element | null, language?: string): Geometry {
+  const top = Number(svg?.querySelector(".plane-paper")?.getAttribute("data-top"));
+  return geometry(visual.plane, Number.isFinite(top) && top > 0 ? top : SPACE.edge, language);
 }
 
 /** A board position (drawing units) as the place a point there would stop at. */
@@ -56,7 +60,7 @@ export function mountPlaneGraph(host: AnswerHost): AnswerWidget {
   const respond = graphRespond(visual.respond) as GraphRespond;
   const { svg } = host;
   if (!svg || !respond) throw new Error("a coordinate plane's graph needs its drawing");
-  const g = planeGeometry(visual, host.language);
+  const g = planeGeometry(visual, svg, host.language);
   const step = snapStep(visual.plane);
   const { least, most } = counts(respond);
   const { mode } = respond;
