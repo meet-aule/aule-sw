@@ -730,6 +730,8 @@ test("a session's words go with it: the conversation, the card and every field o
     $, boardFocus: { close() {} }, boardHistory: { reset() {} }, updateBoardPlayback() {}, clearBoardPrint() {},
     boardQuestion: null, answeredChatOffer: {}, choicesNow: {}, choicesDrawn: "drawn", stepChoices: {},
     lines: new Set(["a line"]), heldLines: ["held"],
+    // What the student answered on the board goes too (board-answer.ts).
+    answered: [], boardAnswers: { drawn: (visual) => state.answered.push(visual) },
   };
   // Every field the session has, from the page itself: one added later is held to this too.
   const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
@@ -747,6 +749,7 @@ test("a session's words go with it: the conversation, the card and every field o
   // The emptied list is made in the script's own realm: compared by its length.
   assert.equal(state.heldLines.length, 0);
   assert.equal(state.choicesNow, null);
+  assert.deepEqual(state.answered, [null]);
 });
 
 test("signing out forgets the session's words, and staying signed in does not", () => {

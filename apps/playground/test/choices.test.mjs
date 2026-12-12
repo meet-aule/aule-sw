@@ -587,6 +587,7 @@ test("the step is asked for its answers to tap on every look, and a session's en
     choicesNow: { item: {} }, choicesDrawn: "Sí|No", stepChoices: { key: "Sí|No", looks: 3 },
     boardQuestion: null, answeredChatOffer: {}, lines: new Map([["a", {}]]), heldLines: [{}],
     boardFocus: { close() {} }, boardHistory: { reset() {} }, updateBoardPlayback() {}, clearBoardPrint() {},
+    boardAnswers: { drawn() {} },
     $: (id) => {
       if (!elements.has(id)) elements.set(id, { id, value: "x", min: "1", textContent: "x", hidden: false, replaceChildren() {}, removeAttribute() {} });
       return elements.get(id);

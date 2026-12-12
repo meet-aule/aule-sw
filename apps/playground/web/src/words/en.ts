@@ -798,9 +798,9 @@ export default {
     answer_fewer: "Fewer parts",
     answer_more: "More parts",
     answer_between: "between tick {tick} and {next} from the left, at part {part} of {parts}",
-    answer_choose_one: "Choose one answer",
+    answer_choose_single: "Choose one answer",
     answer_choose_all: "Mark every one that applies",
-    answer_one: "Tap one, then “Done”.",
+    answer_single: "Tap one, then “Done”.",
     answer_several: "Tap every one that applies, then “Done”.",
   },
 
