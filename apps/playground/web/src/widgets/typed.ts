@@ -61,6 +61,8 @@ export function mountTyped(host: AnswerHost): AnswerWidget {
     submit: () => host.submit(),
   });
   field.className = "keypad-field";
+  // Perseus's textAlign: a column of numbers is written from the right.
+  if (visual.kind === "numeric_input" && visual.textAlign) field.style.textAlign = visual.textAlign;
   host.panel.append(hint, field);
   const keys = mountKeys(host.panel, options, { say, target: () => field });
 

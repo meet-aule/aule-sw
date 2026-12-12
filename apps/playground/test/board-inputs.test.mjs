@@ -308,6 +308,13 @@ test("an expression is written with its letters and signs, and is locked once it
   assert.equal(board.field().value, "x^2+3x+2");
 });
 
+test("a number aligned to the right is written from the right, in the field and in the box", () => {
+  const board = page({ ...NUMBER, textAlign: "right" });
+  assert.equal(board.field().style.textAlign, "right");
+  board.press("7");
+  assert.equal(board.element.querySelector(".board-answer-layer text").getAttribute("text-anchor"), "end");
+});
+
 test("a coefficient's empty box can be sent: it is 1", () => {
   const board = page({ ...NUMBER, coefficient: true });
   assert.deepEqual(board.state(), { text: "" });
