@@ -29,8 +29,7 @@ DESCRIPTION = (
     "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
     "lines. "
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
-    "(optional: marks named by labels, jumps, inequality, labelRange, labelTicks); "
-    "dot_array needs rows and columns; for comparisons, counters "
+    "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
@@ -67,6 +66,9 @@ METHOD_HELP = (
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).
 ANSWER_FIELDS = ("respond", "answer", "rationales")
+# A number line's inequality, labelled ticks and named marks need a page as new
+# as the board's: a screen without the board would draw the line without them.
+NUMBER_LINE_FIELDS = ("inequality", "labelRange", "labelTicks", "names")
 ANSWER_HELP = (
     " To have the student answer on the screen, add respond and answer, the right response, "
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
@@ -142,7 +144,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
-        hidden.update(ANSWER_FIELDS)
+        hidden.update(ANSWER_FIELDS, NUMBER_LINE_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -299,12 +301,12 @@ def _number_line_problems(visual: dict[str, Any]) -> list[str]:
         return ["inequality.value: off the line; put the dot between from and to."]
     if "labelRange" in visual and (found := _label_range_problems(visual)):
         return found
-    if "labels" in visual:
-        if len(visual["labels"]) > len(visual.get("marks", [])):
-            return ["labels: more names than marks; give at most one per mark."]
+    if "names" in visual:
+        if len(visual["names"]) > len(visual.get("marks", [])):
+            return ["names: more names than marks; give at most one per mark."]
         if visual.get("jumps"):
             # A name sits above its dot, where the arcs of jumps start and end.
-            return ["labels: name marks only on a line without jumps."]
+            return ["names: name marks only on a line without jumps."]
     return []
 
 

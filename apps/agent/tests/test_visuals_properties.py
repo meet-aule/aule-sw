@@ -139,7 +139,7 @@ def number_line(rng: random.Random) -> Visual:
             visual["labelRange"] = [ticks[first], ticks[second]]
     if visual.get("marks") and not visual.get("jumps") and rng.random() < 0.6:
         names = [rng.choice(("A", "B", "C", "", "3/4", text(rng, 1, 12))) for _ in visual["marks"]]
-        visual["labels"] = names[: size(rng, 1, len(names))]
+        visual["names"] = names[: size(rng, 1, len(names))]
     return titled(rng, visual)
 
 
@@ -746,7 +746,7 @@ def label_range_astray(rng: random.Random) -> tuple[Visual, str]:
         )
         pair = [visual["from"], visual["to"]]
     visual["labelRange"] = pair
-    for field in ("marks", "jumps", "inequality", "labels"):
+    for field in ("marks", "jumps", "inequality", "names"):
         visual.pop(field, None)
     return visual, "labelRange"
 
@@ -758,11 +758,11 @@ def names_astray(rng: random.Random) -> tuple[Visual, str]:
     marks = visual.get("marks", [])
     if marks and rng.random() < 0.5:
         visual["jumps"] = [{"from": marks[0], "to": marks[-1]}]
-        visual["labels"] = ["A"] * rng.randint(1, len(marks))
+        visual["names"] = ["A"] * rng.randint(1, len(marks))
     else:
         visual.pop("jumps", None)
-        visual["labels"] = ["A"] * rng.randint(len(marks) + 1, 12)
-    return visual, "labels"
+        visual["names"] = ["A"] * rng.randint(len(marks) + 1, 8)
+    return visual, "names"
 
 
 SCREEN_LIMITS: list[Callable[[random.Random], tuple[Visual, str]]] = [

@@ -24,7 +24,7 @@ type VisualData = {
   fraction_bars: { fractions: Fraction[] };
   fraction_circle: { fractions: Fraction[] };
   number_line: {
-    from: number; to: number; step: number; marks?: number[]; labels?: string[]; jumps?: { from: number; to: number; label?: string }[];
+    from: number; to: number; step: number; marks?: number[]; names?: string[]; jumps?: { from: number; to: number; label?: string }[];
     inequality?: { value: number; rel: "lt" | "le" | "ge" | "gt" }; labelRange?: [number, number]; labelTicks?: boolean;
   };
   dot_array: { rows: number; columns: number };

@@ -136,6 +136,12 @@
         }
       }
     },
+    "names": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "maxLength": 12 },
+      "description": "number_line: a name for each mark, in order, written above its dot (A, B), so marks can be compared; \"\" for none."
+    },
     "inequality": {
       "type": "object",
       "required": ["value", "rel"],
@@ -310,7 +316,7 @@
         "type": "string",
         "maxLength": 12
       },
-      "description": "polygon: what to write next to each side, in order, instead of its length: \"?\" for the side you are asking for, a name such as \"a\", or \"\" for nothing. With sides the order is base, left, right; with regular it starts at the bottom side and goes round; with points, side 1 joins the first two corners. number_line: a name for each mark, in order, written above its dot (A, B), so marks can be compared."
+      "description": "polygon: what to write next to each side, in order, instead of its length: \"?\" for the side you are asking for, a name such as \"a\", or \"\" for nothing. With sides the order is base, left, right; with regular it starts at the bottom side and goes round; with points, side 1 joins the first two corners."
     },
     "regular": {
       "type": "integer",
@@ -509,7 +515,7 @@
       "then": { "properties": { "kind": { "const": "counters" } } }
     },
     {
-      "if": { "anyOf": [{ "required": ["inequality"] }, { "required": ["labelRange"] }, { "required": ["labelTicks"] }] },
+      "if": { "anyOf": [{ "required": ["inequality"] }, { "required": ["labelRange"] }, { "required": ["labelTicks"] }, { "required": ["names"] }] },
       "then": { "properties": { "kind": { "const": "number_line" } } }
     },
     {

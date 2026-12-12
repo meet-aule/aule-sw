@@ -93,7 +93,7 @@ export function numberLine(v: Visual<"number_line">, frame: Frame) {
     if (mark < v.from || mark > v.to) return;
     const cx = x(mark);
     out += `<circle cx="${cx}" cy="${y}" r="8" fill="${INK}"/>`;
-    const name = v.labels?.[i];
+    const name = v.names?.[i];
     if (!name) {
       details.push(wordsIn(language, "session.board_mark", { place: place(mark) }));
       return;

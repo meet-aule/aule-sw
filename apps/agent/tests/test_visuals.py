@@ -99,8 +99,9 @@ def test_the_tool_is_the_contract():
     # The ordinary tool omits agent measurements and icons that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
     hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
-    # An answer on the drawing needs the board, where a screen says which it takes.
-    hidden.update(visuals.ANSWER_FIELDS)
+    # An answer on the drawing needs the board, where a screen says which it takes,
+    # and so does a number line's inequality, labelled ticks or named marks.
+    hidden.update(visuals.ANSWER_FIELDS, visuals.NUMBER_LINE_FIELDS)
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
@@ -254,8 +255,8 @@ OFF_SCREEN = [
     ({**LINE, "labelRange": [2, 5]}, "labelRange[1]"),
     ({**LINE, "labelRange": [0, 20], "step": 0.5}, "labelRange"),
     ({**LINE, "to": 20.5, "labelRange": [20, 20.5]}, "labelRange"),
-    ({**LINE, "marks": [2], "labels": ["A", "B"]}, "labels"),
-    ({**LINE, "marks": [2, 4], "labels": ["A"], "jumps": [{"from": 2, "to": 4}]}, "labels"),
+    ({**LINE, "marks": [2], "names": ["A", "B"]}, "names"),
+    ({**LINE, "marks": [2, 4], "names": ["A"], "jumps": [{"from": 2, "to": 4}]}, "names"),
     ({"kind": "rectangle", "width": math.inf, "height": 2}, "width"),
     ({"kind": "table", "headers": ["Día"], "cells": [["1", "2"]]}, "cells[0]"),
     ({"kind": "polygon", "points": [[0, 0], [4, 0], [4, 3], [0, 0]]}, "points"),
@@ -292,7 +293,7 @@ def test_what_a_screen_would_not_draw_whole_is_refused_naming_the_field(visual, 
             "labelRange": [0, 20],
             "labelTicks": False,
         },
-        {**LINE, "marks": [2, 4], "labels": ["A", ""]},
+        {**LINE, "marks": [2, 4], "names": ["A", ""]},
         # A third no decimal writes is on its tick within Perseus's tolerance.
         {"kind": "number_line", "from": 0, "to": 1, "step": 1 / 3, "labelRange": [1 / 3, 2 / 3]},
         {"kind": "number_line", "from": 0, "to": 10.5, "step": 1, "labelRange": [9, 10.5]},

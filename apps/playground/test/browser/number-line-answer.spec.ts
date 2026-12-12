@@ -25,7 +25,7 @@ test.beforeAll(async () => {
 
 async function open(page: Page, visual: object, language = "es") {
   await page.setContent(
-    "<style>body { margin: 0 } svg { display: block; width: 100%; height: auto } button { min-height: 56px }</style>" +
+    "<meta name=\"viewport\" content=\"width=device-width\"><style>body { margin: 0 } svg { display: block; width: 100%; height: auto } button { min-height: 56px }</style>" +
     `<div id="stage"></div><div id="panel"></div><script>${harness}</script>`,
   );
   await page.evaluate(([v, l]) => window.mountLine(v as never, l as string), [visual, language] as const);
@@ -39,9 +39,18 @@ async function at(page: Page, n: number, { from, to, title }: { from: number; to
   return { x: box.x + (x * box.width) / 800, y: box.y + (y * box.height) / 480 };
 }
 
+// Playwright's WebKit delivers a touchscreen tap as mousedown and click only
+// (seen in its iPhone emulation), where an iPhone's Safari sends pointer
+// events of a touch, as Chromium's emulation does: those are sent here.
 async function tap(page: Page, isMobile: boolean, point: { x: number; y: number }) {
-  if (isMobile) await page.touchscreen.tap(point.x, point.y);
-  else await page.mouse.click(point.x, point.y);
+  if (!isMobile) return page.mouse.click(point.x, point.y);
+  if (page.context().browser()?.browserType().name() !== "webkit") return page.touchscreen.tap(point.x, point.y);
+  await page.evaluate(({ x, y }) => {
+    const target = document.elementFromPoint(x, y);
+    for (const type of ["pointerdown", "pointerup"]) {
+      target?.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    }
+  }, point);
 }
 
 const state = (page: Page) => page.evaluate(() => window.line.widget.state());

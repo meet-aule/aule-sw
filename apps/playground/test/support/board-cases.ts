@@ -141,7 +141,7 @@ export function numberLine(r: Random, exact = true): NumberLineCase {
     to: to / scale,
     step: step / scale,
     ...(marks.length ? { marks: marks.map((n) => n / scale) } : {}),
-    ...(names.length ? { labels: names } : {}),
+    ...(names.length ? { names } : {}),
     ...(jumps.length ? { jumps: jumps.map((j) => ({ ...j, from: j.from / scale, to: j.to / scale })) } : {}),
     ...(inequality ? { inequality: { ...inequality, value: inequality.value / scale } } : {}),
     ...(labelRange ? { labelRange: [labelRange[0] / scale, labelRange[1] / scale] as [number, number] } : {}),
