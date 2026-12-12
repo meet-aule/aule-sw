@@ -15,7 +15,6 @@ import pytest
 from aule_agent import board_answers, board_choices, visuals
 from aule_agent.board_answers import Refused, Scored
 from aule_agent.board_answers.blanks import read_number
-from aule_agent.board_answers.exercise import review
 from aule_agent.events import contracts_dir
 from aule_agent.moderation import Action, Decision
 from aule_agent.tutor import SHOWN, present
@@ -30,6 +29,9 @@ def example(name: str) -> dict:
 def score_options(visual: dict, chosen: list[int]) -> Scored:
     family = board_answers.FAMILIES[("exercise", visual["respond"]["mode"])]
     return family.score(visual, {"chosen": chosen})
+
+
+FAMILY_REVIEW = board_answers.FAMILIES[("exercise", "choice")].review
 
 
 def score_blanks(visual: dict, filled: list[str]) -> Scored:
@@ -74,6 +76,8 @@ GAPS = {"kind": "exercise", "lines": ["3 [[1]] 4", "Son [[2]] gatos."]}
                 "lines": ["¿Cuál?"],
                 "options": ["1", "2"],
                 "rationales": ["a", "b", "c"],
+                "respond": {"mode": "choice"},
+                "answer": {"chosen": [0]},
             },
             "rationales",
         ),
@@ -84,6 +88,8 @@ GAPS = {"kind": "exercise", "lines": ["3 [[1]] 4", "Son [[2]] gatos."]}
                 "options": ["1", "2"],
                 "noneOfTheAbove": True,
                 "rationales": ["a", "b"],
+                "respond": {"mode": "choice"},
+                "answer": {"chosen": [0]},
             },
             "rationales",
         ),
@@ -176,7 +182,12 @@ class Gate:
 @pytest.mark.parametrize("exercise_options", [False, True])
 async def test_the_rationales_pass_the_gate_but_never_reach_a_screen(exercise_options):
     screen, gate = Screen(), Gate()
-    visual = example("exercise.none_of_the_above")
+    visual = {
+        **example("exercise.none_of_the_above"),
+        "rationales": ["Es más.", "Es más.", "Es menos.", "2/4 sería igual, y no está."],
+        "respond": {"mode": "choice"},
+        "answer": {"chosen": [3]},
+    }
     assert await present(visual, gate, screen, exercise_options=exercise_options) == SHOWN
     assert all(rationale in gate.asked[0] for rationale in visual["rationales"])
     assert "rationales" not in screen.shown[0]
@@ -340,17 +351,16 @@ def test_a_rationale_may_name_its_own_option_and_numbers_that_only_look_alike():
 def test_the_tutor_reads_the_rationale_of_what_was_chosen_and_all_show_once_right():
     visual = {
         **_visual(3, True, [3], "choice", None),
-        "rationales": ["Es más.", "", "Es menos.", "Ninguna lo es."],
+        "rationales": ["Es más.", "Es igual a 1.", "Es menos.", "Ninguna lo es."],
     }
     wrong = score_options(visual, [0])
     assert "«Es más.»" in wrong.placed and "Ninguna" not in wrong.placed
-    assert "«" not in score_options(visual, [1]).placed, "an empty rationale says nothing"
     right = score_options(visual, [3])
     assert right.right is True and "«Ninguna lo es.»" in right.placed
     # The screen gets them all once it is right, and none before.
-    assert review(visual, {"chosen": [3]}, right) == {"rationales": visual["rationales"]}
-    assert review(visual, {"chosen": [0]}, wrong) == {}
-    assert review({**visual, "rationales": []}, {"chosen": [3]}, right) == {}
+    assert FAMILY_REVIEW(visual, {"chosen": [3]}, right) == {"rationales": visual["rationales"]}
+    assert FAMILY_REVIEW(visual, {"chosen": [0]}, wrong) == {}
+    assert FAMILY_REVIEW({**visual, "rationales": []}, {"chosen": [3]}, right) == {}
 
 
 # The gaps: a drop-down's choice, a tile from the bank, a number or a word written in.

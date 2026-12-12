@@ -96,14 +96,11 @@ def _score(visual: dict[str, Any], state: dict[str, Any]) -> Scored:
     return Scored(right, placed, reported)
 
 
-def review(visual: dict[str, Any], state: dict[str, Any], scored: Scored) -> dict[str, object]:
-    """What the screen shows once the answer was taken: every rationale, in the
-    order the options are offered, but only once it is right, as Perseus shows
-    them in review; before that they would point at the answer."""
-    if scored.right is not True or not visual.get("rationales"):
+def _review(visual: dict[str, Any], _: dict[str, Any], scored: Scored) -> dict[str, object]:
+    if scored.right is not True or "rationales" not in visual:
         return {}
     return {"rationales": list(visual["rationales"])}
 
 
-CHOICE = Family(problems=_problems, score=_score)
-CHOICES = Family(problems=_problems, score=_score)
+CHOICE = Family(problems=_problems, score=_score, review=_review)
+CHOICES = Family(problems=_problems, score=_score, review=_review)

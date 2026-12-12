@@ -66,15 +66,15 @@ METHOD_HELP = (
 
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).
-ANSWER_FIELDS = ("respond", "answer")
+ANSWER_FIELDS = ("respond", "answer", "rationales")
 ANSWER_HELP = (
     " To have the student answer on the screen, add respond and answer, the right response, "
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
     "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
-    "options takes {mode: choice}, or choices for all that apply, and answer {chosen}, the "
-    "option indexes from 0 (respond.choose says how many to mark); one with blanks takes "
-    "{mode: blanks} and answer {filled}, what goes in each gap. The check of what they answer "
-    "comes back to you."
+    "options takes {mode: choice}, or choices for all that apply (choose: how many), answer "
+    "{chosen}, the option indexes from 0, and may take rationales, why each option is right or "
+    "not, shown once they get it right; one with blanks takes {mode: blanks} and answer "
+    "{filled}, each gap's content. The check of what they answer comes back to you."
 )
 
 
