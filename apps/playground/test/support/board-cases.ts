@@ -3,7 +3,6 @@
 // a failure can be replayed from the input it prints. Each generator stays
 // inside what the contract and the agent accept. The words are made up.
 import type { Visual } from "../../web/src/board-types.ts";
-import { gapChars } from "../../web/src/visuals/blanks.ts";
 
 export type Random = {
   next(): number;
@@ -221,6 +220,16 @@ export function polygon(r: Random): Visual<"polygon"> {
 // gap takes a tile, and no line over `line` characters with its gaps counted.
 const GAP_CHOICES = [["<", ">", "="], ["es", "son"], ["más", "menos"], ["cm", "m", "km"], ["1/2", "2/4", "3/4", "1/4"], ["sí", "no"]];
 const GAP_TILES = ["dos", "tres", "cuatro", "5", "12", "0.5", "<", ">", "=", "rojo", "Ñandú", "x²"];
+// The characters the agent counts a gap as (board_choices.drawn_length, gapChars
+// in visuals/blanks.ts; test/board-choices.test.mjs holds the two to each
+// other). Written here because this file imports no module of the page: the
+// browser specs load it beside the renderer, and a module loaded twice breaks.
+type GapCase = { choices?: string[]; typed?: "number" | "text"; label?: string; script?: "super" | "sub" };
+const gapCharsOf = (blank: GapCase, tiles: readonly string[]) =>
+  blank.choices ? blank.choices.reduce((sum, choice) => sum + choice.length, 0) + 3 * blank.choices.length + 1
+    : blank.typed ? { number: 5, text: 9 }[blank.typed]
+      : Math.max(1, ...tiles.map((tile) => tile.length)) + 2;
+
 export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: number; lines: number; line: number }): Visual<"exercise"> {
   const blanks = Array.from({ length: r.int(1, gaps) }, () => {
     const pick = r.int(0, 3);
@@ -234,7 +243,7 @@ export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: n
     ? distinct(r, 2, gaps > 3 ? 8 : 5, () => r.pick(GAP_TILES)) : undefined;
   // A tile written twice fills two gaps.
   if (tiles && r.chance(0.3)) tiles.push(tiles[0]);
-  const counted = (raw: string) => raw.replace(/\[\[(\d+)\]\]/g, (_, n) => "x".repeat(gapChars(blanks[Number(n) - 1], tiles ?? []))).length;
+  const counted = (raw: string) => raw.replace(/\[\[(\d+)\]\]/g, (_, n) => "x".repeat(gapCharsOf(blanks[Number(n) - 1], tiles ?? []))).length;
   const lines: string[] = [];
   let current = "";
   blanks.forEach((_, i) => {

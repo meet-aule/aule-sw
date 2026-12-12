@@ -47,9 +47,17 @@ const overlap = (a, b) =>
 const boxOf = (r) => ({ left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height });
 const inside = (t, b) => t.left >= b.left - SLACK && t.right <= b.right + SLACK && t.top >= b.top - SLACK && t.bottom <= b.bottom + SLACK;
 
+// The agent's width of a drawn line (board_choices.drawn_length).
+const counted = (raw, visual) => raw.replace(/\[\[(\d+)\]\]/g, (_, n) => "x".repeat(gapChars(visual.blanks[Number(n) - 1], visual.tiles ?? []))).length;
+
 function cases(seed, many, shape = { gaps: 6, lines: 6, line: 60 }) {
   const r = random(seed);
-  return Array.from({ length: many }, () => blanksExercise(r, shape));
+  return Array.from({ length: many }, () => {
+    const visual = blanksExercise(r, shape);
+    // The board's cases count gaps as the agent and the renderer do: nothing the agent would refuse.
+    for (const raw of visual.lines) if (counted(raw, visual) > shape.line) fail(`a line of ${counted(raw, visual)} characters`, visual);
+    return visual;
+  });
 }
 
 test("the contract's examples of gaps and of none of the above are drawn in both languages", () => {
