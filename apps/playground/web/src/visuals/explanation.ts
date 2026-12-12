@@ -6,7 +6,7 @@
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { fitted, INK, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
-import { block, caret, reach, revealable } from "./reveal.ts";
+import { block, caret, named, reach, revealable } from "./reveal.ts";
 import type { Frame } from "./types.ts";
 
 // Room for the caret before the words, and air after them.
@@ -24,6 +24,6 @@ export function explanation(v: Visual<"explanation">, { top, language }: Frame) 
     text(left + LEAD, top + height / 2 + 0.35 * size, prompt, { size, anchor: "start", weight: 700, room: width - LEAD - TAIL + 1, least: TYPE.floor });
   return {
     body: revealable("why", prompt, button, block(v.lines, top + height + 1.5 * SPACE.gap)),
-    description: `${prompt} ${v.lines.join(" ")}`,
+    description: named(v, language, [`${prompt} ${v.lines.join(" ")}`]),
   };
 }

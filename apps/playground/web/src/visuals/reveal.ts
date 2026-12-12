@@ -7,8 +7,8 @@
 // Aule the question the tap stands for («¿Qué significa «vértice»?»), so that
 // Aule reads it aloud to a child who does not read yet.
 import type { Visual } from "../board-types.ts";
-import { escape, H, SPACE } from "./design.ts";
-import { stack, statement } from "./exercise.ts";
+import { wordsIn } from "../i18n.ts";
+import { balance, escape, H, inlineMath, lineBox, mathWidth, SPACE, TYPE, W } from "./design.ts";
 
 /** `toggle` opens `content`; `ask` is what the tap asks Aule, as the student's own words. */
 export function revealable(name: string, ask: string, toggle: string, content: string) {
@@ -29,15 +29,43 @@ export function reach(box: { x: number; y: number; width: number; height: number
   return `<rect class="board-hit" x="${box.x + box.width / 2 - width / 2}" y="${y}" width="${width}" height="${height}" fill="transparent"/>`;
 }
 
+const ROOM = W - 2 * SPACE.edge;
+// Lines start large and come down to the smallest size at which they fit.
+const LARGEST = 48;
+type Row = { raw: string; first: boolean };
+
 /**
  * Lines of text with stacked fractions from `top` down, all at one size: the
- * largest at which they fit the room left, wrapped at their spaces, as an
- * exercise's statement is (exercise.ts). Under what opens them, not centred
- * in the board, so they read as its answer.
+ * largest at which they fit the room left, wrapped at their spaces into
+ * balanced rows, as an exercise's statement is (exercise.ts); with fractions
+ * written flat (3/4) only when stacked ones cannot fit. Under what opens
+ * them, not centred in the board, so they read as its answer.
  */
 export function block(lines: readonly string[], top: number, bottom = H - SPACE.edge) {
-  const { size, rows } = statement([...lines], bottom - top);
-  return stack(rows, size, top).body;
+  const rowsAt = (size: number, stacked: boolean): Row[] =>
+    lines.flatMap((raw) => balance(raw, size, ROOM, (value, at) => mathWidth(value, at, stacked)).map((part, i) => ({ raw: part, first: i === 0 })));
+  const gap = (row: Row, size: number) => (row.first ? 0.45 : 0.2) * size;
+  const tall = (rows: Row[], size: number, stacked: boolean) =>
+    rows.reduce((sum, row, i) => { const box = lineBox(row.raw, size, stacked); return sum + box.up + box.down + (i ? gap(row, size) : 0); }, 0);
+  let style: { size: number; stacked: boolean } = { size: TYPE.floor, stacked: false };
+  search: for (const stacked of [true, false]) {
+    for (let size = LARGEST; size >= TYPE.floor; size--) {
+      const rows = rowsAt(size, stacked);
+      if (rows.every((row) => mathWidth(row.raw, size, stacked) <= ROOM) && tall(rows, size, stacked) <= bottom - top) {
+        style = { size, stacked };
+        break search;
+      }
+    }
+  }
+  const { size, stacked } = style;
+  let y = top, out = "";
+  rowsAt(size, stacked).forEach((row, i) => {
+    const box = lineBox(row.raw, size, stacked);
+    y += (i ? gap(row, size) : 0) + box.up;
+    out += inlineMath(W / 2, Math.round(y * 10) / 10, row.raw, size, { stacked });
+    y += box.down;
+  });
+  return out;
 }
 
 /** A caret that points at what a tap opens; the page turns it down once it is open. */
@@ -107,3 +135,7 @@ export function mountReveals(svg: SVGSVGElement, visual: Visual, ask: (question:
     for (const step of undo.splice(0)) step();
   };
 }
+
+/** A drawing with no title is first called by what it is (visuals/index.ts names the rest so). */
+export const named = (visual: Visual, language: string | undefined, said: string[]) =>
+  [...(visual.title ? [] : [wordsIn(language, `session.board_kind_${visual.kind}`)]), ...said].join(". ");

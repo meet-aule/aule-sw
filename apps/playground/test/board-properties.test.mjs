@@ -796,8 +796,11 @@ test("every kind has a name in Spanish and in English, which a drawing with no t
       for (const [l, language] of LANGUAGES.entries()) {
         const named = ariaLabel(renderVisual(visual, undefined, language));
         if (named === kind || named === "") fail(`named "${named}"`, visual);
-        // A drawing that says nothing more about itself (these five do) is called by its kind's name.
-        if (named !== names[l] && !["number_line", "bar_model", "column_operation", "long_division", "clock"].includes(kind)) {
+        // A drawing that says nothing more about itself (these do) is called by its kind's name;
+        // one of the measure-and-label kinds says it first, then what it shows.
+        const more = ["number_line", "bar_model", "column_operation", "long_division", "clock"];
+        const first = ["definition", "explanation", "graded_group", "label_image"];
+        if (first.includes(kind) ? !named.startsWith(`${names[l]}. `) : named !== names[l] && !more.includes(kind)) {
           fail(`named "${named}", not "${names[l]}"`, visual);
         }
       }

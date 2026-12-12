@@ -4,7 +4,7 @@
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { fitted, INK, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
-import { block, reach, revealable } from "./reveal.ts";
+import { block, named, reach, revealable } from "./reveal.ts";
 import type { Frame } from "./types.ts";
 
 const ROOM = W - 2 * SPACE.edge;
@@ -19,6 +19,6 @@ export function definition(v: Visual<"definition">, { top, language }: Frame) {
     `<line x1="${W / 2 - half}" y1="${under}" x2="${W / 2 + half}" y2="${under}" stroke="${INK}" stroke-width="${STROKE.regular}" stroke-dasharray="2 7" stroke-linecap="round"/>`;
   return {
     body: revealable("meaning", wordsIn(language, "session.board_ask_meaning", { word: v.prompt }), word, block(v.lines, under + 1.5 * SPACE.gap)),
-    description: wordsIn(language, "session.board_meaning", { word: v.prompt, meaning: v.lines.join(" ") }),
+    description: named(v, language, [wordsIn(language, "session.board_meaning", { word: v.prompt, meaning: v.lines.join(" ") })]),
   };
 }

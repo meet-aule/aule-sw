@@ -6,7 +6,7 @@
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { fitLines, H, INK, inlineMath, lineBox, mathWidth, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
-import { caret, reach, revealable } from "./reveal.ts";
+import { caret, named, reach, revealable } from "./reveal.ts";
 import type { Frame } from "./types.ts";
 
 export const LETTERS = "ABCD";
@@ -121,5 +121,5 @@ export function gradedGroup(v: Visual<"graded_group">, { top, language }: Frame)
   const said = v.questions.map((q, k) => wordsIn(language, "session.board_question", {
     number: k + 1, text: q.text, options: q.options.map((o, i) => `${LETTERS[i]}, ${o}`).join("; "),
   }));
-  return { body: out + foot.body, description: [...said, ...(v.hint ? [`${wordsIn(language, "session.board_hint_open")}: ${v.hint}`] : [])].join(". ") };
+  return { body: out + foot.body, description: named(v, language, [...said, ...(v.hint ? [`${wordsIn(language, "session.board_hint_open")}: ${v.hint}`] : [])]) };
 }

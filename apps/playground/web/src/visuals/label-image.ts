@@ -7,6 +7,7 @@
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { fitted, H, INK, inlineMath, lineBox, mathWidth, SPACE, STROKE, text, TYPE, W } from "./design.ts";
+import { named } from "./reveal.ts";
 import type { Frame } from "./types.ts";
 
 // The list of choices beside the picture, and the air between them.
@@ -91,5 +92,5 @@ export function labelImage(v: Visual<"label_image">, { top, language }: Frame) {
   const markers = v.markers.map((m, i) => wordsIn(language, "session.board_marker", { number: i + 1, label: m.label }));
   const description = [wordsIn(language, "session.board_markers", { markers: markers.join("; ") })];
   if (!v.hideChoices) description.push(wordsIn(language, "session.board_choices", { choices: v.choices.join(", ") }));
-  return { body: out, description: description.join(". ") };
+  return { body: out, description: named(v, language, description) };
 }
