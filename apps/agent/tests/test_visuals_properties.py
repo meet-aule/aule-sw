@@ -11,6 +11,7 @@ import string
 from collections.abc import Callable
 from copy import deepcopy
 from decimal import Decimal
+from fractions import Fraction
 from functools import cache
 from typing import Any
 
@@ -18,6 +19,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from aule_agent import visuals
+from aule_agent.plot import TILED, round_step
 
 Visual = dict[str, Any]
 Point = tuple[int | float, int | float]
@@ -165,6 +167,46 @@ def bar_chart(rng: random.Random) -> Visual:
     return titled(rng, {"kind": "bar_chart", "bars": bars})
 
 
+def plot(rng: random.Random) -> Visual:
+    chart = rng.choice(("bar", "line", "pic", "histogram", "dotplot"))
+    most = {"histogram": 9, "dotplot": 21}.get(chart, 8)
+    count = size(rng, 2 if chart == "histogram" else 1, most)
+    wanted = count - 1 if chart == "histogram" else count
+    visual: Visual = {
+        "kind": "plot",
+        "chart": chart,
+        "categories": [text(rng, 1, 16) for _ in range(count)],
+    }
+    if chart in TILED:
+        # Whole pictures or dots, at most 10 to a column; a scale left out is 1 for them.
+        step = rng.choice((1, 2, 5, 10, 0.5, 0.25, 1000)) if rng.random() < 0.7 else 1
+        if step != 1 or rng.random() < 0.5:
+            visual["scaleY"] = step
+        tiles = size(rng, 1, 10)
+        visual["values"] = [rng.randint(0, tiles) * step for _ in range(wanted)]
+        if rng.random() < 0.5:
+            visual["maxY"] = tiles * step
+    else:
+        visual["values"] = [amount(rng, 0, 1_000_000) for _ in range(wanted)]
+        top = max(visual["values"])
+        if rng.random() < 0.5:
+            top = min(1_000_000, top * rng.choice((1, 1.25, 2))) or rng.randint(1, 10)
+            visual["maxY"] = top
+        if rng.random() < 0.5:
+            # Up to twice as fine as the round scale: 20 lines at most.
+            visual["scaleY"] = float(round_step(Fraction(repr(float(top))), False)) / rng.choice(
+                (1, 2)
+            )
+    if rng.random() < 0.3:
+        visual["labelInterval"] = size(rng, 1, 20)
+    for field in ("xLabel", "yLabel"):
+        if rng.random() < 0.5:
+            visual[field] = text(rng, 1, 32)
+    if chart == "pic":
+        visual["picture"] = rng.choice(CONTRACT["properties"]["picture"]["enum"])
+    return titled(rng, visual)
+
+
 def bar_model(rng: random.Random) -> Visual:
     model = rng.choice(("part_whole", "comparison"))
     bars = [
@@ -297,6 +339,7 @@ GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "counters": counters,
     "table": table,
     "bar_chart": bar_chart,
+    "plot": plot,
     "bar_model": bar_model,
     "column_operation": column_operation,
     "long_division": long_division,

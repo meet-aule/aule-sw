@@ -16,6 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from . import plot
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -30,7 +31,9 @@ DESCRIPTION = (
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
     "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
-    "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
+    "table needs headers and cells; bar_chart needs bars; plot needs chart, categories and "
+    "values (a histogram's categories are the edges of its bars) and pic a picture; "
+    "rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
     "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
@@ -217,6 +220,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
             if len(row) > columns:
                 # The screen cuts a row at the last header.
                 return [f"cells[{index}]: more cells than headers; give one cell per header."]
+    if kind == "plot":
+        return plot.problems(visual)
     if kind == "polygon":
         return _polygon_problems(visual)
     if kind == "contour":
