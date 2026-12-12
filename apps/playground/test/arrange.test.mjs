@@ -89,8 +89,8 @@ test("cards are as wide as the agent measures them", () => {
   // The same table is in apps/agent/tests/test_arrange.py.
   assert.deepEqual([2, 3, 4, 5, 6].map((n) => Math.round(rowWidth(n) * 100) / 100), [240, 240, 182.5, 144, 118.33]);
   assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, {})), [240, 240, 240, 240, 210]);
-  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "antes", endLabel: "después" })), [240, 240, 240, 222, 175]);
-  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "a" })), [240, 240, 240, 236, 195]);
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "antes", endLabel: "después" })), [240, 240, 240, 200, 158]);
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "a" })), [240, 240, 240, 228, 188]);
   assert.equal(ordererWidth(), 115);
   assert.equal(ordererWidth("vertical"), 365);
   assert.deepEqual([2, 3].map(binHolds), [6, 4]);

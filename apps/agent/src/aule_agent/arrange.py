@@ -43,6 +43,8 @@ BIN_CARD = 112
 BIN_PAD = 4
 TIMELINE_LABEL = 140
 TIMELINE_LABEL_ROOM = TIMELINE_LABEL - 12
+# A timeline's cards meet its line this far from its ends, clear of its caps.
+CAPS = 30
 LINES = 2
 # A float's last digit must not let a label through here that the page would wrap once more.
 SLACK = 1e-6
@@ -93,8 +95,8 @@ def timeline_width(count: int, legend: dict[str, Any]) -> int:
         return WIDEST
     start, end = timeline_ends(legend)
     for width in range(WIDEST, TARGET, -1):
-        first = max(start + 8, SIDE + width / 2)
-        last = min(end - 8, W - SIDE - width / 2)
+        first = max(start + CAPS, SIDE + width / 2)
+        last = min(end - CAPS, W - SIDE - width / 2)
         if 2 * (last - first) / (count - 1) >= width + GAP:
             return width
     return TARGET

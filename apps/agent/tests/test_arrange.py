@@ -46,9 +46,9 @@ def test_the_widths_are_the_ones_the_page_draws() -> None:
     none: dict[str, str] = {}
     both = {"startLabel": "antes", "endLabel": "después"}
     assert [arrange.timeline_width(n, none) for n in range(2, 7)] == [240, 240, 240, 240, 210]
-    assert [arrange.timeline_width(n, both) for n in range(2, 7)] == [240, 240, 240, 222, 175]
+    assert [arrange.timeline_width(n, both) for n in range(2, 7)] == [240, 240, 240, 200, 158]
     one = {"startLabel": "a"}
-    assert [arrange.timeline_width(n, one) for n in range(2, 7)] == [240, 240, 240, 236, 195]
+    assert [arrange.timeline_width(n, one) for n in range(2, 7)] == [240, 240, 240, 228, 188]
     assert arrange.orderer_width(None) == 115
     assert arrange.orderer_width("vertical") == 365
     assert [arrange.bin_holds(k) for k in (2, 3)] == [6, 4]

@@ -85,10 +85,12 @@ export const rowWidth = (count: number) => Math.min(WIDEST, (SPAN - (count - 1) 
 export function timelineEnds(legend?: Legend) {
   return { a: SIDE + (legend?.startLabel ? TIMELINE_LABEL : 0), b: W - SIDE - (legend?.endLabel ? TIMELINE_LABEL : 0) };
 }
-// The first and last cards' centres: on the line, and the cards on the board.
+// The first and last cards' centres: on the line clear of its caps (an arrow
+// is 24 long), and the cards on the board.
+const CAPS = 30;
 function timelineSpread(w: number, legend?: Legend) {
   const { a, b } = timelineEnds(legend);
-  return { first: Math.max(a + 8, SIDE + w / 2), last: Math.min(b - 8, W - SIDE - w / 2) };
+  return { first: Math.max(a + CAPS, SIDE + w / 2), last: Math.min(b - CAPS, W - SIDE - w / 2) };
 }
 /**
  * How wide each card of a sorter's timeline is, in whole units: the widest at
@@ -154,7 +156,12 @@ function labelLines(cx: number, cy: number, lines: string[], size: number) {
   let out = "";
   for (const raw of lines) {
     const { above, below } = reach(raw, size);
-    out += inlineMath(round(cx), round(y + above), raw, size);
+    const baseline = round(y + above);
+    // inlineMath places each run from an estimate of its width; a line with no
+    // fraction is one run, which the browser centres by its real width.
+    out += runs(raw).some((run) => "num" in run)
+      ? inlineMath(round(cx), baseline, raw, size)
+      : `<text x="${round(cx)}" y="${baseline}" font-size="${size}" font-weight="600" text-anchor="middle">${escape(raw)}</text>`;
     y += above + below + LEADING * size;
   }
   return out;
