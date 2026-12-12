@@ -362,7 +362,7 @@ fn known_way<'a>(
 /// to know the child before teaching them: what they like and their school,
 /// then their level. What they say is kept as memories by the review, with
 /// the guardian's consent, for later examples (AUL-14). It also asks how their
-/// teacher shows what they are learning (AUL-19): later sessions teach it the
+/// class does what they are learning (AUL-19): later sessions teach it the
 /// way their class does. How the class works, never which school it is.
 ///
 /// It follows the child. In a first session tried by the team, the tutor
@@ -371,18 +371,28 @@ fn known_way<'a>(
 /// while on the clock the child said their class was learning, it checked
 /// their level with the plan's shapes and lengths, and the child asked why
 /// they had left the clock.
+///
+/// What the child asks for comes before any of it. In first sessions tried
+/// by the team, a child who opened with a request (an exercise, their
+/// homework) was asked what they like instead, more than once; and one who
+/// told of a game they love was asked one question about it and heard no
+/// more of it in the examples. So there is no time to fill: a request is
+/// answered at once, an interest gets one more question and then names the
+/// examples, and how the class does a thing is asked of the class, with no
+/// guess of who teaches it.
 pub const SESSION_ZERO: &str = "This is the student's first session, session zero. Nobody chose an \
-activity: you lead it, and you offer no activities to choose from. First get to know them, for about three \
-minutes and one question at a time: what they like to do, asking one or two questions about what they tell \
-you before anything else; then their school: what they are learning in class now, how their teacher shows it \
-(the drawings, the materials, the words the class uses) and what they find hard (their grade only when it is \
-not given above; never their school's name or where they live). Come to school through what they said, \
-never with a sudden question about a subject, and without offering the plan's topics as answers. Then see \
-their level first in what they are learning in class, that topic and the steps just before and after it, for \
-as long as they want; the plan's skills are for when they name none, finish it or ask for something else. \
-Use plain questions without hints, a little harder after a right answer and easier after a wrong one, each \
-set in something they told you they like where the skill is about any objects, never in place of the \
-skill's own objects.";
+activity: you lead it, and you offer no activities to choose from. If they ask for help or for an \
+exercise, give it at once: getting to know them never comes before what they ask for, and goes on between \
+exercises. Otherwise get to know them first, one question at a time and never as an interview: what they \
+like to do, with one more question about what they tell you before anything else; then their school: what \
+they are learning in class now, how their class does it (the drawings, the materials, the words it uses) \
+and what they find hard (their grade only when it is not given above; never their school's name or where \
+they live). Come to school through what they said, never with a sudden question about a subject, and \
+without offering the plan's topics as answers. Then see their level first in what they are learning in \
+class, that topic and the steps just before and after it, for as long as they want; the plan's skills are \
+for when they name none, finish it or ask for something else. Use plain questions without hints, a little \
+harder after a right answer and easier after a wrong one, each set in something they told you they like \
+where the skill is about any objects, never in place of the skill's own objects.";
 
 /// What the planner of a session zero is told on top of the rest: the tutor
 /// spends its first minutes getting to know the student, so the plan is a
@@ -1208,7 +1218,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
     fn a_first_session_follows_the_child_from_what_they_like_to_what_their_class_is_learning() {
         // The tutor answers what the student tells and comes to school through it.
         for rule in [
-            "asking one or two questions about what they tell you before anything else",
+            "with one more question about what they tell you before anything else",
             "never with a sudden question about a subject",
             "without offering the plan's topics as answers",
             // Their level is seen first where their class is; the plan's skills wait.
@@ -2054,10 +2064,30 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert_eq!(answered("tiempo.leer-horas-y-minutos", &[]).await.0, None);
     }
 
+    // Regression: #573, in first sessions tried by the team a child who opened
+    // with a request was asked what they like instead, a child who told of a
+    // game heard no more of it, and the tutor guessed who teaches their class.
+    #[test]
+    fn a_first_session_helps_with_what_the_child_asks_before_getting_to_know_them() {
+        // The request comes first, and getting to know them goes on around it.
+        let request = SESSION_ZERO.find("If they ask for help or for an exercise, give it at once").unwrap();
+        let know = SESSION_ZERO.find("Otherwise get to know them first").unwrap();
+        assert!(request < know, "{SESSION_ZERO}");
+        assert!(SESSION_ZERO.contains("getting to know them never comes before what they ask for"));
+        // No minutes to fill, and no interview.
+        assert!(!SESSION_ZERO.contains("minute"), "{SESSION_ZERO}");
+        assert!(SESSION_ZERO.contains("one question at a time and never as an interview"));
+        // What they like is followed up once, and the level check is set in it.
+        assert!(SESSION_ZERO.contains("with one more question about what they tell you"));
+        assert!(SESSION_ZERO.contains("each set in something they told you they like"));
+        // How the class does it is asked of the class: no word for who teaches it.
+        assert!(!SESSION_ZERO.contains("teacher"), "{SESSION_ZERO}");
+    }
+
     #[test]
     fn how_the_class_does_things_is_asked_and_kept_and_never_the_schools_name() {
-        // Session zero asks how the teacher shows what they are learning.
-        assert!(SESSION_ZERO.contains("how their teacher shows it (the drawings, the materials, the words"));
+        // Session zero asks how their class does what they are learning.
+        assert!(SESSION_ZERO.contains("how their class does it (the drawings, the materials, the words"));
         assert!(SESSION_ZERO.contains("never their school's name or"));
         // The review keeps it as a fact, the kind later plans always read (`memory::for_planning`).
         let (asked, plain) = (review_schema_asked(), review_schema());

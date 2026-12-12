@@ -569,8 +569,8 @@ every method, topic and grade written down, so the tutor uses the most
 specific thing that is known, in this order:
 
 1. **What the student told or showed** of how their class does it. Session
-   zero asks how their teacher shows what they are learning (the drawings,
-   the materials, the words the class uses), and the review keeps how the
+   zero asks how their class does what they are learning (the drawings,
+   the materials, the words it uses), and the review keeps how the
    class does a procedure or what it calls something as a `fact` memory, with
    the guardian's consent for memory. Plans always read the latest `fact`
    memories (`memory::for_planning`), and the tutor reads the ones a plan
@@ -582,7 +582,7 @@ specific thing that is known, in this order:
 3. **The national base**: what MINEDU's teacher guides say of the skill
    (`learning::explanations`), as before.
 4. **Nothing curated**: the plan says nothing, and the tutor's own rules have
-   it ask the student how their teacher does it, or to show their notebook,
+   it ask the student how their class does it, or to show their notebook,
    before it shows how to do something ([PROMPTS.md](../agent/PROMPTS.md)).
 
 **The content.** A content package says how each method teaches in

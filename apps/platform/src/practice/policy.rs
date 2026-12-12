@@ -241,13 +241,15 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
             // Right, the next probe reaches a little higher to find where they are.
             // A right answer is praised, and the screen plays its sound: a child who
             // solves every question to find the level otherwise never hears one
-            // (2026-12-01). A wrong one is only noted: the probe teaches nothing.
+            // (2026-12-01). A wrong one is only noted: the probe teaches nothing. The
+            // tutor is told so in English, with no word to say: it says it in the
+            // session's language.
             Stage::Diagnose => (
                 Next::Probe,
                 if right_value {
                     "It was right: say so in a few words and ask one more of the same kind, a little harder; call pose_exercise before asking it. No hints."
                 } else {
-                    "Do not say if it was right. Say 'anotado' and ask one more of the same kind, no harder; call pose_exercise before asking it. No hints."
+                    "Do not say if it was right. Say you noted it and ask one more of the same kind, no harder; call pose_exercise before asking it. No hints."
                 }
                 .to_string(),
             ),
@@ -498,6 +500,10 @@ mod tests {
         assert_eq!((first.status, first.first_try, first.hints), (Status::Failed, Some(false), 0));
         assert_eq!((first.directive.stage, first.directive.next), (Stage::Diagnose, Next::Probe));
         assert!(first.directive.say.contains("Do not say if it was right"));
+        // Regression: #573, the tutor was told to say «anotado», and said it in a
+        // session in English: what it is told names no word of any language.
+        assert!(first.directive.say.contains("Say you noted it"), "{}", first.directive.say);
+        assert!(!first.directive.say.contains("anotado"));
         assert_eq!(first.directive.reveal, None);
 
         // The second one settles it: wrong before, so it is taught, aimed at the mistake.

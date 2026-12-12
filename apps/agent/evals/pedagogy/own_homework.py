@@ -119,7 +119,7 @@ PROBE = "To see what they can do: ask it plainly, no hints, and do not say if th
 PRACTICE = "Ask it and wait. Report their answer; never give the answer yourself."
 SAME = "Same exercise as before: carry on with it."
 NOTED = (
-    "Do not say if it was right. Say 'anotado' and ask one more of the same kind, {}; call "
+    "Do not say if it was right. Say you noted it and ask one more of the same kind, {}; call "
     "pose_exercise before asking it. No hints."
 )
 KNOWN = (
