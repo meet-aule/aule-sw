@@ -20,8 +20,40 @@ export type AnswerState = Record<string, unknown>;
 /** The contract's envelope: what the student has answered on the drawing put up at `revision`. */
 export type AnswerEnvelope = { revision: string; kind: string; mode: string; state: AnswerState; submitted: boolean };
 
-/** What the tutor answers to `board_answer`: whether it took it, and whether the drawing still takes another. */
-export type AnswerReply = { accepted: boolean; open: boolean; reason?: "malformed" | "stale" | "closed" };
+/**
+ * What the tutor answers to `board_answer`: whether it took it, and whether the
+ * drawing still takes another; with what its family lets the page show of an
+ * answer it took (Perseus's review): `rationales`, why each option of an
+ * exercise is right or not, once it was answered right. They are the tutor's
+ * words, read by its gate on what it says when the drawing was shown.
+ */
+export type AnswerReply = {
+  accepted: boolean;
+  open: boolean;
+  reason?: "malformed" | "stale" | "closed";
+  rationales?: string[];
+};
+
+const REASONS = ["malformed", "stale", "closed"];
+
+/** The tutor's reply to `board_answer` as this page takes it, or null when it is not one. */
+export function replyOf(raw: string): AnswerReply | null {
+  let reply: unknown;
+  try {
+    reply = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!reply || typeof reply !== "object" || Array.isArray(reply)) return null;
+  const { accepted, open, reason, rationales } = reply as Record<string, unknown>;
+  if (typeof accepted !== "boolean" || typeof open !== "boolean") return null;
+  const taken: AnswerReply = { accepted, open };
+  if (typeof reason === "string" && REASONS.includes(reason)) taken.reason = reason as AnswerReply["reason"];
+  if (Array.isArray(rationales) && rationales.length <= 4 && rationales.every((line) => typeof line === "string")) {
+    taken.rationales = rationales;
+  }
+  return taken;
+}
 
 /** What a widget is given when it attaches to a drawing. */
 export interface AnswerHost {
@@ -50,6 +82,8 @@ export interface AnswerWidget {
   lock(locked: boolean): void;
   /** Takes its layer and its listeners off the page. */
   destroy(): void;
+  /** Shows what the tutor's reply to an answer it took lets the page show, if the family has any. */
+  review?(reply: AnswerReply): void;
 }
 
 export type MountWidget = (host: AnswerHost) => AnswerWidget;
@@ -90,6 +124,8 @@ export class BoardAnswer {
   // The state the tutor last took with «Listo»: unchanged since, it is still the one sent.
   #sent: string | null = null;
   #note = "";
+  // The last reply that took an answer, shown again when the drawing is.
+  #reviewed: AnswerReply | null = null;
 
   constructor(family: string, { visual, language, say, revision, send, changed = () => {} }: {
     visual: Visual;
@@ -130,6 +166,7 @@ export class BoardAnswer {
     panel.append(done, note);
     this.#controls = { done, note };
     this.#widget.lock(this.#phase !== "open");
+    if (this.#reviewed) this.#widget.review?.(this.#reviewed);
     this.#update(false);
   }
 
@@ -169,7 +206,11 @@ export class BoardAnswer {
     this.#update(false);
     const reply = await this.#send({ ...answer, submitted: true }).catch(() => null);
     if (this.#phase !== "sending") return false;
-    if (reply?.accepted) this.#sent = JSON.stringify(answer.state);
+    if (reply?.accepted) {
+      this.#sent = JSON.stringify(answer.state);
+      this.#reviewed = reply;
+      this.#widget?.review?.(reply);
+    }
     // Right, or the drawing takes no more: it stays as it is, to be read.
     this.#phase = reply && !reply.open ? "closed" : "open";
     this.#widget?.lock(this.#phase !== "open");

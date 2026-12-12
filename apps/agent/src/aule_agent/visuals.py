@@ -68,13 +68,14 @@ METHOD_HELP = (
 
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).
-ANSWER_FIELDS = ("respond", "answer")
+ANSWER_FIELDS = ("respond", "answer", "rationales")
 ANSWER_HELP = (
     " To have the student answer on the screen, add respond and answer, the right response, "
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
     "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
-    "options takes {mode: choice}, or choices for all that apply, and answer {chosen}, the "
-    "option indexes from 0. sorter, orderer, categorizer and matcher take {mode: arrange} and "
+    "options takes {mode: choice}, or choices for all that apply, answer {chosen}, the "
+    "option indexes from 0, and may take rationales, why each option is right or not, shown "
+    "once they get it right. sorter, orderer, categorizer and matcher take {mode: arrange} and "
     "answer as their cards: cards in order, bins as a list for each, right (and left with "
     "orderMatters) as the rows should end. The check of what they answer comes back to you."
 )
