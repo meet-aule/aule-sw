@@ -77,8 +77,9 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
   });
   // Transparent, so the ink below still reads; .board-hit takes the pointer anywhere in it.
   const band = element("rect", { class: "board-hit", x: left - 24, y: y - BAND / 2, width: right - left + 48, height: BAND, fill: "transparent" });
+  // The keyboard's outline hugs the line and the point, above the tick labels.
   const focus = element("rect", {
-    x: left - 20, y: y - BAND / 2 + 4, width: right - left + 40, height: BAND - 8, rx: 10,
+    x: left - 24, y: y - 28, width: right - left + 48, height: 46, rx: 10,
     fill: "none", stroke: INK, "stroke-width": 3, "stroke-dasharray": "8 6", visibility: "hidden", "pointer-events": "none",
   });
   // A ring with a dot, unlike the solid dots of `marks`; grey on its rim so it reads over a tick.

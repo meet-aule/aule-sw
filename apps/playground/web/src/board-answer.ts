@@ -154,6 +154,8 @@ export class BoardAnswer {
     done.type = "button";
     // Botón/Negro «Listo», as the camera's and the choices'.
     done.className = "ink-button send board-answer-done";
+    // Its own width, centred, in the question card's grid too.
+    done.style.justifySelf = "center";
     done.textContent = this.#say("session.answer_done");
     done.addEventListener("click", () => void this.submit());
     const note = document.createElement("p");
