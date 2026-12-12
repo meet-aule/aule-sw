@@ -8,14 +8,19 @@ import type { Frame } from "./types.ts";
 // A mark's name is written above its dot; names that would meet go a row higher.
 const NAME_SIZE = 22;
 const NAME_ROW = 26;
+const LEFT = 50;
+const RIGHT = W - 50;
 
-export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
-  const left = 50;
-  const right = W - 50;
+/**
+ * The line's ticks and the numbers written under them, at its step: where the
+ * line runs (`y`, and `x` of a number), the ticks drawn and the labels written,
+ * in order, and their markup.
+ */
+export function scale(v: Visual<"number_line">, { top, language }: Frame) {
   const y = top + (H - top) * 0.62;
   const span = v.to - v.from;
   if (!(span > 0)) throw new Error("number_line: to must be greater than from");
-  const x = (n: number) => left + ((n - v.from) / span) * (right - left);
+  const x = (n: number) => LEFT + ((n - v.from) / span) * (RIGHT - LEFT);
   // Too many ticks to read: keep every k-th one. As Khan Academy's Perseus
   // number line does, both ends of the range are always ticks and always
   // labelled; only the ticks between them are thinned.
@@ -31,11 +36,11 @@ export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
     const n = v.from + i * v.step;
     ticks.push({ n, x: x(n), label: numericLabel(Number(n.toFixed(decimals)), language) });
   }
-  if (v.to - ticks[ticks.length - 1].n > v.step * 1e-9) ticks.push({ n: v.to, x: right, label: numericLabel(v.to, language) });
+  if (v.to - ticks[ticks.length - 1].n > v.step * 1e-9) ticks.push({ n: v.to, x: RIGHT, label: numericLabel(v.to, language) });
   const labelSize = Number.isInteger(v.step) && Number.isInteger(v.from) ? 16 : 34;
   const widest = Math.max(...ticks.map(t => t.label.length * labelSize * GLYPH));
   const last = ticks.length - 1;
-  const distance = last ? ticks[1].x - ticks[0].x : right - left;
+  const distance = last ? ticks[1].x - ticks[0].x : RIGHT - LEFT;
   const stride = Math.max(1, Math.ceil((widest + 8) / distance));
   // Two ticks are labelled whatever else is, and in bold, as Perseus labels
   // and highlights its labelRange: the ends, unless labelRange names others
@@ -46,10 +51,9 @@ export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
   const anchorRoom = anchors.length > 1 ? anchors[anchors.length - 1].x - anchors[0].x - 8 : W;
   const clear = (tick: { x: number }) => anchors.every(anchor => Math.abs(anchor.x - tick.x) >= widest + 8);
   const labels: string[] = [];
-  const details: string[] = [];
-  let out = line(left, y, right, y, 3);
+  let body = "";
   ticks.forEach((tick, i) => {
-    out += line(tick.x, y - 9, tick.x, y + 9);
+    body += line(tick.x, y - 9, tick.x, y + 9);
     const anchor = anchors.includes(tick);
     // The last gap can be shorter than the rest, so room is measured to the end.
     const shown = anchor || v.labelTicks !== false && clear(tick) &&
@@ -57,11 +61,21 @@ export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
     if (shown) {
       labels.push(tick.label);
       const room = 2 * Math.min(tick.x, W - tick.x) - 4;
-      out += text(tick.x, y + labelSize + 16, tick.label, {
+      body += text(tick.x, y + labelSize + 16, tick.label, {
         size: labelSize, room: anchor ? Math.min(room, anchorRoom) : room, ...(anchor && v.labelRange ? { weight: 700 } : {}),
       });
     }
   });
+  return { y, x, ticks, every, labels, body };
+}
+
+export function numberLine(v: Visual<"number_line">, frame: Frame) {
+  const { language } = frame;
+  const { y, x, ticks, every, labels, body } = scale(v, frame);
+  const details: string[] = [];
+  // The ticks are one group, which the tick controller draws again when the
+  // student cuts the line into other parts (widgets/number-line-point.ts).
+  let out = line(LEFT, y, RIGHT, y, 3) + `<g data-ticks="">${body}</g>`;
   // Position descriptions let a learner read an unlabelled mark without naming its answer.
   const place = (value: number) => {
     const on = ticks.findIndex(tick => Math.abs(tick.n - value) < v.step * every * 1e-8);
@@ -70,8 +84,8 @@ export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
       : wordsIn(language, "session.board_after_tick", { tick: ticks.filter(tick => tick.n < value).length });
   };
   if (v.inequality) {
-    const { body, said } = inequality(v.inequality, x(v.inequality.value), y);
-    out += body;
+    const { body: ray, said } = inequality(v.inequality, x(v.inequality.value), y);
+    out += ray;
     details.push(wordsIn(language, said, { place: place(v.inequality.value) }));
   }
   const rows: { left: number; right: number }[][] = [];
