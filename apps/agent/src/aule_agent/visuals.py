@@ -77,10 +77,12 @@ MEASURING_FIELDS = ("ruler", "protractor")
 BOARD_HELP = (
     " definition: prompt is a word and lines what it means, shown when the student taps it; "
     "explanation: lines, shown when they tap prompt («¿Por qué?» if left out); read them aloud "
-    "when asked. graded_group: questions (text, 2–4 options) checked together, an optional hint. "
-    "label_image: shapes on a 0–100 grid and numbered markers {x, y, label} the student names "
-    "from choices. polygon and label_image take a ruler {length, unit}, polygon, clock and "
-    "label_image a protractor; on a polygon both use its own units and corners."
+    "when asked. graded_group: questions (text, 2–4 options) checked together, an optional hint; "
+    "respond {mode: choice}, answer {picks}, each question's option index. label_image: shapes on "
+    "a 0–100 grid and numbered markers {x, y, label} the student names from choices; respond "
+    "{mode: label}, or labels for several names each, answer {labels}, each marker's choice "
+    "indexes. polygon and label_image take a ruler {length, unit}, polygon, clock and label_image "
+    "a protractor; on a polygon both use its own units and corners."
 )
 # Markers nearer than this on the grid would cover each other's number.
 MARKERS_APART = 12
@@ -202,7 +204,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + BOARD_HELP + ANSWER_HELP + board.TOOL_HELP
+        description += METHOD_HELP + ANSWER_HELP + BOARD_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
