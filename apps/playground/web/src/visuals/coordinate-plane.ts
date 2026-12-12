@@ -19,13 +19,13 @@ const TICK = 6;
 const ink = (f: { color?: "black" | "grey" }) => (f.color === "grey" ? GREY : INK);
 
 /** Text with a white edge, so a number stays readable where it crosses a grid line. */
-function writing(x: number, y: number, value: string, size: number, { anchor = "start", fill = INK, rotate = false } = {}) {
+export function writing(x: number, y: number, value: string, size: number, { anchor = "start", fill = INK, rotate = false } = {}) {
   const turn = rotate ? ` transform="rotate(-90 ${r(x)} ${r(y)})"` : "";
   return `<text x="${r(x)}" y="${r(y)}" font-size="${size}" font-weight="600" text-anchor="${anchor}" fill="${fill}" stroke="#fff" stroke-width="${size / 5}" stroke-linejoin="round" paint-order="stroke"${turn}>${escape(value)}</text>`;
 }
 
 /** An arrow's head with its tip at (x, y), pointing along (dx, dy). */
-function head(x: number, y: number, dx: number, dy: number, fill: string, size = 16) {
+export function head(x: number, y: number, dx: number, dy: number, fill: string, size = 16) {
   const d = Math.hypot(dx, dy) || 1;
   const [ux, uy] = [dx / d, dy / d];
   const [bx, by] = [x - ux * size, y - uy * size];
@@ -121,7 +121,7 @@ function besides(room: Room, x: number, y: number, value: string, size: number, 
 }
 
 /** Where a straight figure through p and q is in view, as two ends on the board. */
-function clipped(g: Geometry, p: Coordinates, q: Coordinates, from: number, to: number): [Coordinates, Coordinates] | null {
+export function clipped(g: Geometry, p: Coordinates, q: Coordinates, from: number, to: number): [Coordinates, Coordinates] | null {
   let lo = from;
   let hi = to;
   for (const axis of [0, 1]) {
@@ -146,7 +146,7 @@ function clipped(g: Geometry, p: Coordinates, q: Coordinates, from: number, to: 
  * the pen lifts where the function has no value or leaps across the grid
  * between two samples (an asymptote, as in 1/x), instead of joining the ends.
  */
-function curve(g: Geometry, f: (n: number) => number, axis: "x" | "y", domain: Coordinates | undefined) {
+export function curve(g: Geometry, f: (n: number) => number, axis: "x" | "y", domain: Coordinates | undefined) {
   const index = axis === "x" ? 0 : 1;
   const along = g.settings.range[index];
   const across = g.settings.range[1 - index];
@@ -193,7 +193,7 @@ function curve(g: Geometry, f: (n: number) => number, axis: "x" | "y", domain: C
 }
 
 /** The outline of an ellipse in the plane, turned `angle` degrees, as board points. */
-function ellipse(g: Geometry, [cx, cy]: Coordinates, [a, b]: Coordinates, angle: number): Coordinates[] {
+export function ellipse(g: Geometry, [cx, cy]: Coordinates, [a, b]: Coordinates, angle: number): Coordinates[] {
   const turn = (angle * Math.PI) / 180;
   const points: Coordinates[] = [];
   for (let i = 0; i < 96; i++) {
@@ -215,6 +215,17 @@ function fillOf(f: { fill?: "none" | "white" | "translucent" | "solid"; color?: 
 function strokeOf(f: { style?: "solid" | "dashed" | "none"; weight?: "thin" | "medium" | "thick"; color?: "black" | "grey" }) {
   if (f.style === "none") return ' stroke="none"';
   return ` stroke="${ink(f)}" stroke-width="${STROKE[f.weight ?? "medium"]}" stroke-linejoin="round"${f.style === "dashed" ? DASH : ""}`;
+}
+
+/**
+ * The grid's own clip, named by where it is: two boards on one page (a
+ * printed history) never clip to each other's, and two clips of one grid,
+ * the drawing's and a widget's, are the same.
+ */
+export function clipOf({ plot }: Geometry) {
+  const id = `plane-${r(plot.left)}-${r(plot.top)}-${r(plot.right)}-${r(plot.bottom)}`.replace(/\./g, "_");
+  const def = `<clipPath id="${id}"><rect x="${r(plot.left)}" y="${r(plot.top)}" width="${r(plot.right - plot.left)}" height="${r(plot.bottom - plot.top)}"/></clipPath>`;
+  return { id, def };
 }
 
 export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }: Frame) {
@@ -340,7 +351,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
   }
   if (marks) axes += `<path class="plane-ticks" d="${marks.trim()}" stroke="${INK}" stroke-width="2"/>`;
   // The figures, in the order given, under the axes' numbers; then their points and names on top.
-  const clip = `plane-${r(plot.left)}-${r(plot.top)}-${r(plot.right)}-${r(plot.bottom)}`.replace(/\./g, "_");
+  const { id: clip, def: clipDef } = clipOf(g);
   let figures = "";
   let dots = "";
   const names: { anchor: Coordinates; value: string; fill: string; order?: Coordinates[]; gap: number; size: number }[] = [];
@@ -464,9 +475,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
     const at = besides(room, name.anchor[0], name.anchor[1], name.value, name.size, name.gap, name.order);
     labels += writing(at.x, at.y, name.value, name.size, { fill: name.fill });
   }
-  const defs = figures.includes(`url(#${clip})`)
-    ? `<clipPath id="${clip}"><rect x="${r(plot.left)}" y="${r(plot.top)}" width="${r(plot.right - plot.left)}" height="${r(plot.bottom - plot.top)}"/></clipPath>`
-    : "";
+  const defs = figures.includes(`url(#${clip})`) ? clipDef : "";
   const heading = say("heading", {
     x: xName || "x", y: yName || "y",
     xmin: written(x0, language), xmax: written(x1, language), ymin: written(y0, language), ymax: written(y1, language),

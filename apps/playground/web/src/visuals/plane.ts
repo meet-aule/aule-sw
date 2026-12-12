@@ -31,6 +31,8 @@ export type Plane = {
   labelLocation?: "onAxis" | "alongEdge";
   showAxisArrows?: { xMin?: boolean; xMax?: boolean; yMin?: boolean; yMax?: boolean };
   showAxisTicks?: { x?: boolean; y?: boolean };
+  snapStep?: Coordinates;
+  showTooltips?: boolean;
 };
 
 export type CoordinatePlane = { plane?: Plane; figures: PlaneFigure[] };
@@ -44,7 +46,7 @@ export const ARROW = 16;
 // The gap between an axis or tick and the number written beside it.
 const GAP = 8;
 
-export type Settings = Required<Omit<Plane, "showAxisArrows" | "showAxisTicks">> & {
+export type Settings = Required<Omit<Plane, "showAxisArrows" | "showAxisTicks" | "snapStep" | "showTooltips">> & {
   arrows: Required<NonNullable<Plane["showAxisArrows"]>>;
   ticks: Required<NonNullable<Plane["showAxisTicks"]>>;
 };

@@ -4,6 +4,7 @@
 // the board's acknowledgement (board-rpc.ts), and draws the rest to be
 // answered by voice.
 
+import { PLANE_WIDGETS } from "./coordinate-plane-graph.ts";
 import { mountExerciseChoice } from "./exercise-choice.ts";
 import { mountNumberLinePoint } from "./number-line-point.ts";
 
@@ -13,4 +14,5 @@ export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
   "number_line.point": mountNumberLinePoint,
   "exercise.choice": mountExerciseChoice,
   "exercise.choices": mountExerciseChoice,
+  ...PLANE_WIDGETS,
 });
