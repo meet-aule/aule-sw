@@ -88,9 +88,10 @@ def test_the_tool_is_the_contract():
 
     assert tool["name"] == "show"
     contract = visuals.schema()["properties"]
-    # The ordinary tool omits agent measurements and icons that need a capable board.
+    # The ordinary tool omits agent measurements, and icons and fields that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
     hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
+    hidden.update(visuals.BOARD_FIELDS)
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
@@ -325,3 +326,11 @@ def test_fraction_labels_on_ticks_that_are_not_fractions_are_refused_naming_the_
 ):
     found = visuals.problems(visual)
     assert found and found[0].startswith(f"{field}: "), found
+
+
+def test_only_the_board_tool_offers_fraction_labels_on_a_number_line():
+    # A screen without the progressive board draws a number line's ticks in decimals.
+    assert "labelStyle" not in visuals.tool_schema()["parameters"]["properties"]
+    board_tool = visuals.tool_schema(progressive=True)
+    assert "labelStyle" in board_tool["parameters"]["properties"]
+    assert "labelStyle" in board_tool["description"]

@@ -28,8 +28,7 @@ DESCRIPTION = (
     "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
     "lines. "
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
-    "(marks, jumps and labelStyle optional; improper, mixed or non-reduced label ticks as "
-    "fractions); dot_array needs rows and columns; for comparisons, counters "
+    "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
@@ -61,6 +60,14 @@ METHOD_HELP = (
     "Only the labels are printed. column_operation takes operator and operands; "
     "long_division takes dividend and divisor. Omit worked for a new question, "
     "or count only columns the learner has already completed."
+)
+
+
+# Fields only the progressive board's tool offers. A screen without the board
+# draws without them: a number line's ticks in decimals.
+BOARD_FIELDS = ("labelStyle",)
+BOARD_HELP = (
+    " number_line's labelStyle (improper, mixed, non-reduced) labels its ticks as fractions."
 )
 
 
@@ -128,6 +135,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
+        hidden.update(BOARD_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -166,7 +174,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + board.TOOL_HELP
+        description += METHOD_HELP + BOARD_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
