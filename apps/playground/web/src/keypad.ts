@@ -113,8 +113,12 @@ export function cleaned(raw: string, options: KeypadOptions) {
   return out.slice(0, LONGEST[options.pad]);
 }
 
-/** How the box shows what was written: a minus as a minus sign. */
-export const shown = (text: string) => text.replaceAll("-", "−");
+const RAISED: Record<string, string> = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻" };
+
+/** How the drawing's box shows what was written: a minus as a minus sign, and a
+ * whole power raised, as on paper: x^2 is x². */
+export const shown = (text: string) =>
+  text.replace(/\^(-?\d+)/g, (_, power: string) => [...power].map((c) => RAISED[c]).join("")).replaceAll("-", "−");
 
 /** Makes `field` take only what the keypad could write; `changed` after every change, `submit` on Enter. */
 export function attachField(field: HTMLInputElement, options: KeypadOptions, { name, text = "", changed, submit }: {

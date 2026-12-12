@@ -15,7 +15,7 @@ import { Window } from "happy-dom";
 import { BoardAnswers, TAKES } from "../web/src/board-answer.ts";
 import { H, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
-import { cleaned, keysOf, markOf } from "../web/src/keypad.ts";
+import { cleaned, keysOf, markOf, shown } from "../web/src/keypad.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { random } from "./support/board-cases.ts";
 
@@ -176,6 +176,13 @@ test("what is typed keeps only what the keypad writes, with the session's mark",
     assert.ok(!once.includes(other), `${raw} → ${once}`);
     if (options.pad === "number") assert.match(once, /^[0-9 ,.\-/%]*$/);
   }
+});
+
+test("the drawing's box shows a power raised and a minus as a minus sign", () => {
+  assert.equal(shown("x^2+3x-2"), "x²+3x−2");
+  assert.equal(shown("2^-1"), "2⁻¹");
+  assert.equal(shown("x^"), "x^");
+  assert.equal(shown("-0,5"), "−0,5");
 });
 
 // --- The widgets -----------------------------------------------------------------
