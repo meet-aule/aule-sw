@@ -77,6 +77,19 @@ function besides(room: Room, x: number, y: number, value: string, size: number, 
       }
     }
   }
+  // Nothing clear right beside it: the nearest clear place further out.
+  for (let reach = 40; reach <= 320; reach += 20) {
+    for (let k = 0; k < 16; k++) {
+      const turn = (k / 16) * 2 * Math.PI;
+      const left = x + reach * Math.cos(turn) - width / 2;
+      const top = y - reach * Math.sin(turn) - height / 2;
+      const box = { left, right: left + width, top, bottom: top + height };
+      if (room.fits(box)) {
+        room.take(box);
+        return { x: left, y: top + size * 0.72 };
+      }
+    }
+  }
   // Nowhere clear: where it was asked first, kept on the board.
   const [dx, dy] = order[0];
   const left = Math.max(room.bounds.left, Math.min(room.bounds.right - width, dx > 0 ? x + gap : dx < 0 ? x - gap - width : x - width / 2));
@@ -231,13 +244,40 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
   const yLeft = g.numbers.y.left;
   const yColumn = yLeft ? g.numbers.y.x - TICK - 4 : g.numbers.y.x + TICK + 4;
   // As school graphs and Perseus do, the origin's 0 is written once, under
-  // and left of where the axes meet, and not on either axis.
-  const origin = x0 <= 0 && x1 >= 0 && y0 <= 0 && y1 >= 0 && marked && (s.ticks.x || s.ticks.y);
+  // and left of where the axes meet, and not on either axis. With the numbers
+  // of one axis only, 0 is one of them.
+  const origin = x0 <= 0 && x1 >= 0 && y0 <= 0 && y1 >= 0 && marked && s.ticks.x && s.ticks.y;
   if (origin) {
     const at = g.y(0) + TICK + 2 + SIZE.tick * 0.72;
     words += writing(g.x(0) - TICK, at, "0", SIZE.tick, { anchor: "end" });
     room.take(textBox(g.x(0) - TICK, at, "0", SIZE.tick, "end"));
   }
+  if (marked && s.labelLocation === "alongEdge") {
+    // Perseus's alongEdge: the x name centred under the numbers, the y name
+    // turned up the left side.
+    if (xName) {
+      // Under whatever is lowest of the grid, its numbers and the y axis's arrow.
+      const lowest = Math.max(plot.bottom, xBelow && s.ticks.x ? xRow + SIZE.tick * 0.2 : 0, g.axes.y && s.arrows.yMin ? plot.bottom + ARROW : 0);
+      const at = lowest + 6 + SIZE.name * 0.72;
+      words += writing((plot.left + plot.right) / 2, at, xName, SIZE.name, { anchor: "middle" });
+      room.take(textBox((plot.left + plot.right) / 2, at, xName, SIZE.name));
+    }
+    if (yName) {
+      // Left of all that is beside the grid: its numbers, the x axis's arrow and first number.
+      const widest = (axis: 0 | 1) => Math.max(0, ...g.ticks[axis].map((n) => written(n, language).length * SIZE.tick * GLYPH));
+      const beside = Math.max(
+        yLeft && g.numbers.y.x === plot.left && s.ticks.y ? widest(1) + TICK + 6 : 0,
+        g.axes.x && s.arrows.xMin ? ARROW : 0,
+        s.ticks.x ? widest(0) / 2 : 0,
+      );
+      const x = plot.left - beside - 4 - SIZE.name * 0.2;
+      const middle = (plot.top + plot.bottom) / 2;
+      words += writing(x, middle, yName, SIZE.name, { anchor: "middle", rotate: true });
+      const half = (yName.length * SIZE.name * GLYPH) / 2;
+      room.take({ left: x - SIZE.name * 0.72, right: x + SIZE.name * 0.2, top: middle - half, bottom: middle + half });
+    }
+  }
+
   let marks = "";
   const shown: [string[], string[]] = [[], []];
   if (marked && s.ticks.x) {
@@ -269,24 +309,6 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
     }
   }
   if (marks) axes += `<path class="plane-ticks" d="${marks.trim()}" stroke="${INK}" stroke-width="2"/>`;
-  if (marked && s.labelLocation === "alongEdge") {
-    // Perseus's alongEdge: the x name centred under the numbers, the y name
-    // turned up the left side.
-    if (xName) {
-      const at = plot.bottom + (xBelow && s.ticks.x ? SIZE.tick + 16 : 4) + SIZE.name * 0.92;
-      words += writing((plot.left + plot.right) / 2, at, xName, SIZE.name, { anchor: "middle" });
-      room.take(textBox((plot.left + plot.right) / 2, at, xName, SIZE.name));
-    }
-    if (yName) {
-      const numbers = yLeft && g.numbers.y.x === plot.left && s.ticks.y ? Math.max(...g.ticks[1].map((n) => written(n, language).length)) * SIZE.tick * GLYPH + 14 : 4;
-      const x = plot.left - numbers - 8;
-      const middle = (plot.top + plot.bottom) / 2;
-      words += writing(x, middle, yName, SIZE.name, { anchor: "middle", rotate: true });
-      const half = (yName.length * SIZE.name * GLYPH) / 2;
-      room.take({ left: x - SIZE.name * 0.72, right: x + SIZE.name * 0.2, top: middle - half, bottom: middle + half });
-    }
-  }
-
   // The figures, in the order given; then their points, then their names on top.
   const clip = `plane-${r(plot.left)}-${r(plot.top)}-${r(plot.right)}-${r(plot.bottom)}`.replace(/\./g, "_");
   let figures = "";
@@ -377,9 +399,16 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
       const angle = f.type === "ellipse" ? f.angle ?? 0 : 0;
       figures += `<path d="${ellipse(g, f.center, radii, angle)}"${fillOf(f)}${strokeOf(f)} clip-path="url(#${clip})"/>`;
       if (f.label) {
-        const turn = (angle * Math.PI) / 180 + Math.PI / 4;
-        const rim: Coordinates = [g.x(f.center[0] + radii[0] * Math.cos(turn)), g.y(f.center[1] + radii[1] * Math.sin(turn))];
-        names.push({ anchor: rim, value: numericLabel(f.label, language), fill: colour, gap: 6, size: SIZE.medium });
+        // On its rim, up and right, or the first other way round that is on the grid.
+        const rims = [45, 135, -45, -135, 90, 0, 180, -90].map((degrees): Coordinates => {
+          const t = (degrees * Math.PI) / 180;
+          const [u, w] = [radii[0] * Math.cos(t), radii[1] * Math.sin(t)];
+          const turn = (angle * Math.PI) / 180;
+          return [f.center[0] + u * Math.cos(turn) - w * Math.sin(turn), f.center[1] + u * Math.sin(turn) + w * Math.cos(turn)];
+        });
+        const [[x0r, x1r], [y0r, y1r]] = s.range;
+        const [ax, ay] = rims.find(([px, py]) => px >= x0r && px <= x1r && py >= y0r && py <= y1r) ?? f.center;
+        names.push({ anchor: [g.x(ax), g.y(ay)], value: numericLabel(f.label, language), fill: colour, gap: 6, size: SIZE.medium });
       }
       describe(say(f.type), f.label, [say("center", { place: where(f.center) })]);
     } else if (f.type === "function") {
@@ -388,7 +417,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
       if (d) figures += `<path d="${d}" fill="none"${strokeOf(f)} stroke-linecap="round" clip-path="url(#${clip})"/>`;
       if (f.label && last) names.push({ anchor: last, value: numericLabel(f.label, language), fill: colour, gap: 8, size: SIZE.medium });
       describe(say("function"), f.label, []);
-    } else {
+    } else if (f.type === "label") {
       const size = SIZE[f.size ?? "medium"];
       names.push({ anchor: [g.x(f.coord[0]), g.y(f.coord[1])], value: numericLabel(f.label, language), fill: colour, order: [[0, 0], ...AROUND], gap: 4, size });
       describe(say("label"), f.label, [where(f.coord)]);

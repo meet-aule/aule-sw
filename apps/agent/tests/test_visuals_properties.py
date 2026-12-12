@@ -18,6 +18,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from aule_agent import visuals
+from plane_cases import coordinate_plane
 
 Visual = dict[str, Any]
 Point = tuple[int | float, int | float]
@@ -304,6 +305,7 @@ GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "polygon": polygon,
     "clock": clock,
     "contour": contour,
+    "coordinate_plane": coordinate_plane,
 }
 
 

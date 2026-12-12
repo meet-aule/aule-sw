@@ -144,24 +144,39 @@ export function geometry(plane: Plane | undefined, top: number, language?: strin
   const nameWidth = (name: string) => name.length * SIZE.name * GLYPH;
   const along = s.labelLocation === "alongEdge";
 
-  // Room outside the grid for what is written around it.
+  // Room outside the grid for what is written around it. Things at different
+  // heights beside the grid share the same width (max); along it, they add up.
+  const yNameHalf = !along && yName ? nameWidth(yName) / 2 : 0;
   const margin = {
-    left: PAD + (ySide === "before" ? yNumbers + GAP * 2 : 0) + (along && yName ? SIZE.name + GAP : 0) +
-      Math.max(axes.x && s.arrows.xMin ? ARROW : 0, xNumbers / 2),
-    right: PAD + (ySide === "after" ? yNumbers + GAP * 2 : 0) + (axes.x && s.arrows.xMax ? ARROW : 0) +
-      Math.max(!along && xName ? nameWidth(xName) + GAP : 0, xNumbers / 2),
+    left: PAD + (along && yName ? SIZE.name + GAP : 0) + Math.max(
+      ySide === "before" ? Math.max(yNumbers + GAP * 2, yNameHalf) : 0,
+      axes.x && s.arrows.xMin ? ARROW : 0,
+      xNumbers / 2,
+    ),
+    right: PAD + Math.max(
+      ySide === "after" ? Math.max(yNumbers + GAP * 2, yNameHalf) : 0,
+      (axes.x && s.arrows.xMax ? ARROW : 0) + (!along && xName ? nameWidth(xName) + GAP * 2 : 0),
+      xNumbers / 2,
+    ),
     top: PAD + (xSide === "after" && s.ticks.x ? SIZE.tick + GAP * 2 : 0) + (axes.y && s.arrows.yMax ? ARROW : 0) +
       (!along && yName ? SIZE.name + GAP : SIZE.tick / 2),
-    bottom: PAD + (xSide === "before" && s.ticks.x ? SIZE.tick + GAP * 2 : 0) + (along && xName ? SIZE.name + GAP : 0) +
-      Math.max(axes.y && s.arrows.yMin ? ARROW : 0, SIZE.tick / 2),
+    bottom: PAD + (along && xName ? SIZE.name + GAP : 0) + Math.max(
+      xSide === "before" && s.ticks.x ? SIZE.tick + GAP * 2 : 0,
+      axes.y && s.arrows.yMin ? ARROW : 0,
+      SIZE.tick / 2,
+    ),
   };
   const room = { w: W - margin.left - margin.right, h: H - top - margin.top - margin.bottom };
-  let sx = room.w / (x1 - x0);
-  let sy = room.h / (y1 - y0);
+  const [xs, ys] = [x1 - x0, y1 - y0];
   // One scale for both axes, so a square looks square and a circle is round,
-  // unless that would leave more than half the room empty (x from 0 to 10
-  // against y from 0 to 100): then each axis fills its own room.
-  if (Math.min(sx, sy) / Math.max(sx, sy) >= 0.5) sx = sy = Math.min(sx, sy);
+  // unless that leaves the grid a sliver (x from 0 to 10 against y from 0 to
+  // 100): then each axis fills a box at most half again as wide as it is tall,
+  // as Perseus fills its square box whatever the range.
+  const one = Math.min(room.w / xs, room.h / ys);
+  const box = Math.min(room.w, room.h * 1.5);
+  const equal = one * xs * one * ys >= 0.35 * box * room.h;
+  const sx = equal ? one : box / xs;
+  const sy = equal ? one : room.h / ys;
   const left = margin.left + (room.w - sx * (x1 - x0)) / 2;
   const plotTop = top + margin.top + (room.h - sy * (y1 - y0)) / 2;
   const plot = { left, right: left + sx * (x1 - x0), top: plotTop, bottom: plotTop + sy * (y1 - y0) };
