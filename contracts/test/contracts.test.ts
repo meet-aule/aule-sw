@@ -417,6 +417,8 @@ test('a number line takes an inequality and a tick controller, each only where i
     { ...drawn, state: { value: 0.75, rel: 'gt', divisions: 0 } },
     { ...drawn, state: { value: 0.75, rel: 'gt', divisions: 2.5 } },
     { ...drawn, mode: 'point' },
+  ]) assert.equal(validateAnswer(bad), false, JSON.stringify(bad));
+});
 
 // Choices on the board (Khan Academy's Perseus radio, dropdown and fill-in-the-blank).
 test('an exercise takes gaps or options, and its answer has the shape of its mode', () => {

@@ -258,7 +258,12 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
         }
         properties["change"]["properties"] = fields
         description += (
-            METHOD_HELP + ARRANGE_HELP + NUMBER_LINE_HELP + ANSWER_HELP + CHOICE_HELP + INPUT_HELP
+            METHOD_HELP
+            + ARRANGE_HELP
+            + NUMBER_LINE_HELP
+            + ANSWER_HELP
+            + CHOICE_HELP
+            + INPUT_HELP
             + BOARD_HELP
             + board.TOOL_HELP
         )

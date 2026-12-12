@@ -287,7 +287,13 @@ def test_a_line_labelled_in_fractions_is_read_back_in_fractions():
     # The tutor says the number as the student sees it on the line: 3/4 on a
     # line labelled in fractions, 0.75 on one labelled in decimals.
     for style, words in (("improper", "3/4"), ("non-reduced", "3/4"), ("decimal", "0.75")):
-        visual = {**drawing(mode="point", end=1, step=0.25, answer={"value": 0.75}), "labelStyle": style}
+        visual = {
+            **drawing(mode="point", end=1, step=0.25, answer={"value": 0.75}),
+            "labelStyle": style,
+        }
         assert POINT.score(visual, {"value": 0.75}).placed == f"placed the point at {words}"
-    mixed = {**drawing(mode="point", end=2, step=0.25, answer={"value": 1.25}), "labelStyle": "mixed"}
+    mixed = {
+        **drawing(mode="point", end=2, step=0.25, answer={"value": 1.25}),
+        "labelStyle": "mixed",
+    }
     assert POINT.score(mixed, {"value": 1.25}).placed == "placed the point at 1 1/4"
