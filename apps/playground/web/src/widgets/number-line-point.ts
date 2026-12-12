@@ -73,7 +73,8 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     class: "board-answer-line", role: "slider", tabindex: 0,
     "aria-orientation": "horizontal", "aria-valuemin": visual.from, "aria-valuemax": visual.to,
     "aria-label": host.say("session.answer_point"),
-    style: "touch-action: none; outline: none",
+    // As Modern Web Guidance's drag guide has a handle: no scrolling and no text selected while dragging.
+    style: "touch-action: none; -webkit-user-select: none; user-select: none; outline: none",
   });
   // Transparent, so the ink below still reads; .board-hit takes the pointer anywhere in it.
   const band = element("rect", { class: "board-hit", x: left - 24, y: y - BAND / 2, width: right - left + 48, height: BAND, fill: "transparent" });
@@ -157,6 +158,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     }],
     [layer, "pointerup", () => { dragging = null; }],
     [layer, "pointercancel", () => { dragging = null; }],
+    [layer, "lostpointercapture", () => { dragging = null; }],
     [layer, "keydown", (event) => {
       const key = (event as KeyboardEvent).key;
       const steps: Record<string, number> = {
