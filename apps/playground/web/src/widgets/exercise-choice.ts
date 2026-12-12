@@ -4,9 +4,11 @@
 // unmarks the other); nothing is sent until «Listo», so a slip of the finger
 // is no answer. The options are the buttons the page already draws for
 // answers to tap (choices.ts, .choice-option), at least 56 pixels high; the
-// arrow keys move between them, Space marks and Enter sends.
+// arrow keys move between them, Space marks and Enter sends. Once the answer
+// is right, the tutor's reply may bring why each option is or is not right
+// (Perseus's rationales, in review), shown under the options.
 
-import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
+import type { AnswerHost, AnswerReply, AnswerWidget } from "../board-answer.ts";
 import type { Visual } from "../board-types.ts";
 
 export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
@@ -37,7 +39,10 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
   const note = document.createElement("p");
   note.className = "choices-note";
   note.textContent = host.say(several ? "session.answer_several" : "session.answer_one");
-  host.panel.append(note, group);
+  const reasons = document.createElement("ul");
+  reasons.className = "board-answer-rationales";
+  reasons.hidden = true;
+  host.panel.append(note, group, reasons);
 
   function show() {
     buttons.forEach((button, i) => {
@@ -82,9 +87,23 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
       locked = value;
       show();
     },
+    review(reply: AnswerReply) {
+      const { rationales } = reply;
+      // One short line for each option, as the contract has them; anything else is not shown.
+      if (!Array.isArray(rationales) || rationales.length !== options.length ||
+          !rationales.every((line) => typeof line === "string" && line.trim() !== "" && [...line].length <= 120)) return;
+      reasons.replaceChildren(...rationales.map((line, i) => {
+        const item = document.createElement("li");
+        item.lang = host.language;
+        item.textContent = `${options[i]}: ${line}`;
+        return item;
+      }));
+      reasons.hidden = false;
+    },
     destroy() {
       note.remove();
       group.remove();
+      reasons.remove();
     },
   };
 }
