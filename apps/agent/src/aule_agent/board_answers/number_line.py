@@ -70,7 +70,7 @@ def same(a: Fraction, b: Fraction) -> bool:
 @dataclass(frozen=True)
 class Grid:
     """Where the point can stop: ``start + k * unit`` for k in 0..``last``,
-    and ``end``, which is place ``last + 1`` when it is not on that grid."""
+    short of the end, and then ``end``, place ``last + 1``."""
 
     start: Fraction
     end: Fraction
@@ -79,7 +79,7 @@ class Grid:
 
     @property
     def places(self) -> int:
-        return self.last + 1 + (self.start + self.last * self.unit != self.end)
+        return self.last + 2
 
     def value(self, place: int) -> Fraction:
         return self.start + place * self.unit if place <= self.last else self.end
@@ -88,7 +88,7 @@ class Grid:
         """The place a number stands at, or None when it is not one."""
         value = number if isinstance(number, Fraction) else exact(number)
         if abs(value - self.end) < TOLERANCE:
-            return self.places - 1
+            return self.last + 1
         nearest = round((value - self.start) / self.unit)
         if 0 <= nearest <= self.last and abs(self.value(nearest) - value) < TOLERANCE:
             return nearest
@@ -100,7 +100,12 @@ def grid(visual: dict[str, Any], divisions: int | None = None) -> Grid:
     start, end = exact(visual["from"]), exact(visual["to"])
     step = (end - start) / divisions if divisions else exact(visual["step"])
     unit = step / visual["respond"].get("snapDivisions", SNAP_DIVISIONS)
-    return Grid(start, end, unit, math.floor((end - start) / unit))
+    last = math.floor((end - start) / unit)
+    # A place within the tolerance of the end is the end: three thirds of 1,
+    # each written as a float, fall short of it by less than that.
+    if start + last * unit > end - TOLERANCE:
+        last -= 1
+    return Grid(start, end, unit, last)
 
 
 def parts(visual: dict[str, Any]) -> int | None:

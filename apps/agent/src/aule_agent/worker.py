@@ -26,7 +26,7 @@ from livekit.agents import (
 )
 from livekit.plugins import silero
 
-from . import board, choices, faces, observability, right_answer, visuals
+from . import board, board_answers, choices, faces, observability, right_answer, visuals
 from ._version import __version__
 from .camera import Camera
 from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatch_key, dispatched
@@ -904,6 +904,14 @@ async def entrypoint(ctx: JobContext) -> None:
         {"aule.show_work": "rpc", "aule.photos": "stream", "aule.version": build_commit()}
     )
     if progressive_board:
+
+        async def board_answer(data: rtc.RpcInvocationData) -> str:
+            # «Listo» on a drawing that takes an answer (contracts/board/answer.v1):
+            # the tutor reads it against the drawing up, checks it and answers.
+            pace.student_spoke()
+            return await tutor.board_answer(data.payload)
+
+        ctx.room.local_participant.register_rpc_method(board_answers.RPC, board_answer)
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
     if settings.push_to_talk:
         await enable_push_to_talk(

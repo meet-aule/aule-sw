@@ -373,6 +373,16 @@ test('a drawing takes answers only with both respond and answer, each of its own
     { kind: 'exercise', lines: ['2 + 2'], respond: { mode: 'choice' }, answer: { chosen: [0] } },
     { kind: 'clock', hour: 3, respond: { mode: 'point' }, answer: { value: 3 } },
   ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+  // Why each option is right or not, kept by the tutor until the answer is right.
+  const answered = { ...question, respond: { mode: 'choice' }, answer: { chosen: [0] } };
+  assert.ok(validateVisual({ ...answered, rationales: ['Half is more.', 'A third is less.'] }));
+  for (const bad of [
+    { ...question, rationales: ['Half is more.', 'A third is less.'] },
+    { ...line, respond: { mode: 'point' }, answer: { value: 0.5 }, rationales: ['a', 'b'] },
+    { ...answered, rationales: ['Only one.'] },
+    { ...answered, rationales: ['Half is more.', ' '] },
+    { ...answered, rationales: ['Half is more.', 'x'.repeat(121)] },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
 });
 
 test('a number line takes an inequality and a tick controller, each only where it belongs', () => {

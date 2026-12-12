@@ -444,6 +444,13 @@
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
+    },
+    "rationales": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
+      "description": "exercise with respond: why each option is or is not right, in order, as Khan Academy's Perseus radio choices have. Taken off the drawing; shown once the student has answered right."
     }
   },
   "allOf": [
@@ -763,6 +770,10 @@
           "answer": { "required": ["chosen"], "propertyNames": { "const": "chosen" } }
         }
       }
+    },
+    {
+      "if": { "required": ["rationales"] },
+      "then": { "required": ["respond", "options"], "properties": { "kind": { "const": "exercise" } } }
     },
     {
       "if": { "properties": { "respond": { "properties": { "mode": { "const": "choice" } } } }, "required": ["respond"] },
