@@ -392,7 +392,10 @@ test('an exercise takes gaps or options, and its answer has the shape of its mod
   assert.ok(validateVisual({ ...gaps, respond: { mode: 'blanks' }, answer: { filled: ['<', '2', 'a'] } }));
   assert.ok(validateVisual({ ...question, noneOfTheAbove: true, respond: { mode: 'choice' }, answer: { chosen: [3] } }));
   assert.ok(validateVisual({ ...question, respond: { mode: 'choices', choose: 2 }, answer: { chosen: [0, 1] } }));
-  assert.ok(validateVisual({ ...question, rationales: ['Sí.', 'Sí.', ''] }));
+  assert.ok(validateVisual({
+    ...question, noneOfTheAbove: true, rationales: ['Es igual.', 'Es igual.', 'Es menos.', 'Hay dos iguales.'],
+    respond: { mode: 'choices', choose: 2 }, answer: { chosen: [0, 1] },
+  }));
   for (const bad of [
     { ...gaps, options: ['a', 'b'] },
     { ...gaps, respond: { mode: 'blanks' }, answer: { chosen: [0] } },
@@ -410,8 +413,8 @@ test('an exercise takes gaps or options, and its answer has the shape of its mod
     { ...question, options: ['a', 'b', 'c', 'd'], noneOfTheAbove: true },
     { kind: 'exercise', lines: ['¿Cuál?'], noneOfTheAbove: true },
     { kind: 'exercise', lines: ['¿Cuál?'], rationales: ['a', 'b'] },
-    { ...question, rationales: ['a'] },
-    { ...question, rationales: ['x'.repeat(61), 'b'] },
+    { ...question, rationales: ['a', 'b', 'c'] },
+    { ...question, rationales: ['a', '', 'c'], respond: { mode: 'choice' }, answer: { chosen: [0] } },
   ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
   const { responses: [filled] } = read<AnswerExample>('board/answers/exercise.blanks.json');
   for (const bad of [

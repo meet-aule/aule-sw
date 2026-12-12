@@ -804,10 +804,7 @@
       }
     },
     {
-      "if": {
-        "properties": { "kind": { "const": "exercise" }, "respond": { "properties": { "mode": { "const": "blanks" } } } },
-        "required": ["kind", "respond"]
-      },
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "blanks" } } } }, "required": ["respond"] },
       "then": {
         "required": ["blanks"],
         "properties": {
