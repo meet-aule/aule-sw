@@ -16,6 +16,12 @@ export const TOPIC = "aule.visual";
 // Limit the precision of SVG path coordinates.
 const rounded = (n: number) => String(Math.round(n * 100) / 100);
 
+// How many decimals a number is written with: 0.25 has 2 and 1e-7 has 7.
+function places(n: number) {
+  const [digits, exponent = "0"] = String(n).split("e");
+  return Math.max(0, (digits.split(".")[1]?.length ?? 0) - Number(exponent));
+}
+
 // A tight a/b token like 3/4 is a fraction to stack. A division written with
 // spaces ("12 / 4") keeps its slash and stays plain text, so the two read apart.
 const FRACTION = /(\d+)\/(\d+)/g;
@@ -249,17 +255,22 @@ function numberLine(v: Visual<"number_line">, top: number, language?: string) {
   const span = v.to - v.from;
   if (!(span > 0)) throw new Error("number_line: to must be greater than from");
   const x = (n: number) => left + ((n - v.from) / span) * (right - left);
-  // Too many ticks to read: keep every k-th one.
+  // Too many ticks to read: keep every k-th one. As Khan Academy's Perseus
+  // number line does, both ends of the range are always ticks and always
+  // labelled; only the ticks between them are thinned.
   const count = Math.floor(span / v.step + 1e-9);
   if (!Number.isFinite(count) || !(v.step > 0)) throw new Error("number_line: step must be positive and yield a finite tick count");
   const every = Math.max(1, Math.ceil(count / 20));
-  const ticks = [];
+  // A tick is from plus whole steps, so it has no more decimals than they do.
+  // Rounding to those drops arithmetic noise even beside zero, where
+  // -0.3 + 3 × 0.1 is 5.6e-17.
+  const decimals = Math.min(100, Math.max(places(v.from), places(v.step)));
+  const ticks: { n: number; x: number; label: string }[] = [];
   for (let i = 0; i <= count; i += every) {
     const n = v.from + i * v.step;
-    // Discard arithmetic noise such as 0.30000000000000004 without rounding hundredths to zero.
-    const label = numericLabel(Number(n.toPrecision(15)), language);
-    ticks.push({ x: x(n), label });
+    ticks.push({ n, x: x(n), label: numericLabel(Number(n.toFixed(decimals)), language) });
   }
+  if (v.to - ticks[ticks.length - 1].n > v.step * 1e-9) ticks.push({ n: v.to, x: right, label: numericLabel(v.to, language) });
   const labelSize = Number.isInteger(v.step) && Number.isInteger(v.from) ? 16 : 34;
   const widest = Math.max(...ticks.map(t => t.label.length * labelSize * GLYPH));
   const last = ticks.length - 1;
@@ -270,7 +281,8 @@ function numberLine(v: Visual<"number_line">, top: number, language?: string) {
   let out = line(left, y, right, y, 3);
   ticks.forEach((tick, i) => {
     out += line(tick.x, y - 9, tick.x, y + 9);
-    if (i === 0 || i === last || (i % stride === 0 && last - i >= stride)) {
+    // The last gap can be shorter than the rest, so room is measured to the end.
+    if (i === 0 || i === last || (i % stride === 0 && ticks[last].x - tick.x >= widest + 8)) {
       labels.push(tick.label);
       out += text(tick.x, y + labelSize + 16, tick.label, {
         size: labelSize, room: 2 * Math.min(tick.x, W - tick.x) - 4,
@@ -279,11 +291,10 @@ function numberLine(v: Visual<"number_line">, top: number, language?: string) {
   });
   // Position descriptions let a learner read an unlabelled mark without naming its answer.
   const place = (value: number) => {
-    const position = (value - v.from) / (v.step * every) + 1;
-    const nearest = Math.round(position);
-    return Math.abs(position - nearest) < 1e-8 && nearest <= ticks.length
-      ? wordsIn(language, "session.board_at_tick", { tick: nearest })
-      : wordsIn(language, "session.board_after_tick", { tick: Math.min(Math.floor(position), ticks.length) });
+    const on = ticks.findIndex(tick => Math.abs(tick.n - value) < v.step * every * 1e-8);
+    return on >= 0
+      ? wordsIn(language, "session.board_at_tick", { tick: on + 1 })
+      : wordsIn(language, "session.board_after_tick", { tick: ticks.filter(tick => tick.n < value).length });
   };
   for (const mark of v.marks ?? []) {
     if (mark < v.from || mark > v.to) continue;
@@ -297,7 +308,9 @@ function numberLine(v: Visual<"number_line">, top: number, language?: string) {
     details.push(jump.label ? arrow + " (" + numericLabel(jump.label, language) + ")" : arrow);
     const lift = Math.min(70, 24 + Math.abs(b - a) / 4);
     out += `<path d="M ${a} ${y - 12} Q ${(a + b) / 2} ${y - 12 - lift * 2} ${b} ${y - 12}" fill="none" stroke="${INK}" stroke-width="2" marker-end="url(#arrow)"/>`;
-    if (jump.label) out += text((a + b) / 2, y - 22 - lift, numericLabel(jump.label, language), { size: 18, weight: 600, room: 160 });
+    // Centred on the arc, so a jump near an end has only twice its distance to the edge.
+    const middle = (a + b) / 2;
+    if (jump.label) out += text(middle, y - 22 - lift, numericLabel(jump.label, language), { size: 18, weight: 600, room: Math.min(160, 2 * Math.min(middle, W - middle) - 4) });
   }
   const description = wordsIn(language, "session.board_number_labels", { labels: labels.join("; ") });
   return { body: out, description: [description, ...details].join(". ") };
@@ -422,7 +435,8 @@ function barChart(v: Visual<"bar_chart">, top: number, language?: string) {
         const x = left + i * slot + slot * 0.2;
         return (
           rect(x, base - height, slot * 0.6, height, INK) +
-          text(x + slot * 0.3, base - height - 8, numericLabel(bar.value, language), { size: 16, weight: 600 }) +
+          // Every value stays written, shrunk to its bar's slot so two never overlap.
+          text(x + slot * 0.3, base - height - 8, numericLabel(bar.value, language), { size: 16, weight: 600, room: slot - 6 }) +
           text(x + slot * 0.3, base + 24, numericLabel(bar.label, language), { size: 16, room: slot - 6 })
         );
       })
@@ -559,7 +573,10 @@ function polygon(v: Visual<"polygon">, top: number, language?: string) {
     const out2 = { x: (turn * u.y) / 16, y: (-turn * u.x) / 16 };
     const anchor = out2.x > 0.35 ? "start" : out2.x < -0.35 ? "end" : "middle";
     const x = mid.x + out2.x * 14;
-    const y = mid.y + out2.y * 14 + (out2.y > 0.35 ? 16 : out2.y < -0.35 ? -4 : 7);
+    // A centred label on a tilted side is lifted by as much as the side rises
+    // under half of it, so the label never runs across its own side.
+    const lift = anchor === "middle" ? (Math.abs(out2.x / out2.y) * label.length * 20 * GLYPH) / 2 : 0;
+    const y = mid.y + out2.y * 14 + (out2.y > 0.35 ? 16 + lift : out2.y < -0.35 ? -4 - lift : 7);
     const space = anchor === "start" ? W - x - 12 : anchor === "end" ? x - 12 : W - 40;
     out += text(x, y, label, { size: 20, anchor, weight: 600, room: space });
   }
