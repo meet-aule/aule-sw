@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/homework/request.v1.schema.json",
+  "title": "homework.request.v1",
+  "description": "What a screen asks the tutor about a photo of the homework, as the payload of the LiveKit RPC `homework`. The answer is a `homework.state.v1`. A request carries no text of the homework: a screen names a photo it sent (`contracts/photo`) or a reading the tutor made, and the tutor works from what it holds itself.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["action", "stream", "source"],
+      "additionalProperties": false,
+      "description": "Read this photo. `stream` is the id of the byte stream it was sent in, on the topic `aule.photo`.",
+      "properties": {
+        "action": { "type": "string", "const": "read" },
+        "stream": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "source": { "type": "string", "enum": ["camera", "file", "phone"] }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["action", "revision"],
+      "additionalProperties": false,
+      "description": "The student chose to work on the homework as it was read.",
+      "properties": {
+        "action": { "type": "string", "const": "approve" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 99 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["action", "revision"],
+      "additionalProperties": false,
+      "description": "The student wants to take another photo: the reading and its photo are dropped.",
+      "properties": {
+        "action": { "type": "string", "const": "retake" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 99 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "description": "Where things stand, for a screen that was reloaded.",
+      "properties": {
+        "action": { "type": "string", "const": "sync" }
+      }
+    }
+  ]
+}
