@@ -1,6 +1,6 @@
 import { consent } from "../../consent.ts";
 import { handOff } from "../../home.ts";
-import { t } from "../../i18n.ts";
+import { language, t } from "../../i18n.ts";
 import { current as currentScreen, go, landing, setAccount } from "../../screens.ts";
 import { GRADES } from "../../steps.ts";
 import { call, nameAnswer, say, sessionClosed } from "../../students.ts";
@@ -17,7 +17,8 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
       name,
       // The grade as the interview saves it; «Prefiero decirlo después», or none chosen, is none.
       grade: GRADES.includes(grade) ? grade : null,
-      language: "es",
+      // Sessions in the language the family is using the page in; Settings changes it later.
+      language: language(),
       interests: [],
       tone: "calido",
       note: "",
