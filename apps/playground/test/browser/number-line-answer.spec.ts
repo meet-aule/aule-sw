@@ -1,116 +1,151 @@
-// The number line's answer widget (web/src/widgets/number-line-point.ts) in
-// real browsers, by pointer and by key: a point, an inequality turned and
-// opened by its buttons, and a line the student cuts into other parts. On a
-// 360-pixel phone the band a finger takes is at least 44 CSS pixels high.
-// The widget is bundled by Vite into a bare page (support/number-line-harness.ts),
-// so what is measured is the widget and the drawing, not the rest of the page.
-import { fileURLToPath } from "node:url";
+// A number line answered on the board in a real browser, beyond the point of
+// board-answers.spec.ts: an inequality put down, turned and opened by its
+// buttons, and a line the student cuts into other parts, each sent with
+// «Listo» through the page's own controller (board-answer.ts), whose call to
+// the tutor stands in here; and a point that starts at initialX with its
+// number written beside it. As there, the page's modules are served to a bare
+// page with their types stripped. Once, in Chromium, at a phone's width:
+// test/number-line-answer.test.mjs covers the rest. The drawings are invented.
+import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
 
-import { expect, test, type Page } from "@playwright/test";
-import { build } from "vite";
+import { expect, test } from "@playwright/test";
 
-let harness = "";
+import type { Page } from "@playwright/test";
 
-test.beforeAll(async () => {
-  const built = await build({
-    configFile: false, logLevel: "silent",
-    build: {
-      write: false, minify: false,
-      lib: { entry: fileURLToPath(new URL("./support/number-line-harness.ts", import.meta.url)), formats: ["iife"], name: "harness" },
-    },
+const src = new URL("../../web/src/", import.meta.url);
+const HOST = "http://board.test/";
+const REVISION = "3d2e1f0a-9b8c-4d7e-a6f5-4e3d2c1b0a99";
+const HARNESS = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>body { margin: 0 } #board-drawing { width: 360px } svg { display: block; width: 100%; height: auto }</style>
+<div id="board-drawing"></div>
+<script type="module">
+import { renderVisual } from "./visuals.ts";
+import { BoardAnswers } from "./board-answer.ts";
+import { lineGeometry } from "./widgets/number-line-point.ts";
+import { wordsIn } from "./i18n.ts";
+window.sent = [];
+window.reply = { accepted: true, open: true };
+window.mount = (visual, language) => {
+  const element = document.getElementById("board-drawing");
+  const answers = new BoardAnswers({
+    enabled: () => true, interactive: () => true, language: () => language,
+    say: (key, values) => wordsIn(language, key, values),
+    revision: () => "${REVISION}",
+    send: async (answer) => { window.sent.push(answer); return window.reply; },
   });
-  const [{ output }] = (Array.isArray(built) ? built : [built]) as { output: { code?: string }[] }[];
-  harness = output[0].code ?? "";
+  answers.drawn(visual);
+  element.innerHTML = renderVisual(visual, undefined, language);
+  answers.shown(element, visual, true);
+  window.answers = answers;
+};
+window.screenAt = (visual, value) => {
+  const { x, y } = lineGeometry(visual);
+  const m = document.querySelector("svg").getScreenCTM();
+  return { x: m.a * x(value) + m.e, y: m.d * y + m.f };
+};
+window.ready = true;
+</script>`;
+
+test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile, "once, in Chromium");
+
+test.beforeEach(async ({ page }) => {
+  await page.route(`${HOST}**`, async (route) => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "index.html") return route.fulfill({ contentType: "text/html", body: HARNESS });
+    if (!/^[\w/-]+\.ts$/.test(path)) return route.fulfill({ status: 404, body: "" });
+    const code = stripTypeScriptTypes(await readFile(new URL(path, src), "utf8"));
+    return route.fulfill({ contentType: "text/javascript", body: code });
+  });
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto(`${HOST}index.html`);
+  await page.waitForFunction(() => (window as unknown as { ready?: boolean }).ready === true);
 });
 
-async function open(page: Page, visual: object, language = "es") {
-  await page.setContent(
-    "<meta name=\"viewport\" content=\"width=device-width\"><style>body { margin: 0 } svg { display: block; width: 100%; height: auto } button { min-height: 56px }</style>" +
-    `<div id="stage"></div><div id="panel"></div><script>${harness}</script>`,
-  );
-  await page.evaluate(([v, l]) => window.mountLine(v as never, l as string), [visual, language] as const);
+type Harness = {
+  mount(visual: object, language: string): void;
+  answers: { response(): { state: unknown } | null };
+  sent: { state: unknown }[];
+  reply: { accepted: boolean; open: boolean };
+  screenAt(visual: object, value: number): { x: number; y: number };
+};
+const mount = (page: Page, visual: object, language = "es") =>
+  page.evaluate(([v, l]) => (window as unknown as Harness).mount(v, l as string), [visual, language] as const);
+const state = (page: Page) => page.evaluate(() => (window as unknown as Harness).answers.response()?.state ?? null);
+const sent = (page: Page) => page.evaluate(() => (window as unknown as Harness).sent);
+async function tap(page: Page, visual: object, value: number) {
+  const point = await page.evaluate(([v, n]) => (window as unknown as Harness).screenAt(v, n as number), [visual, value] as const);
+  await page.mouse.click(point.x, point.y);
 }
 
-/** Where the number n of a line from `from` to `to` is on the page, on the line. */
-async function at(page: Page, n: number, { from, to, title }: { from: number; to: number; title?: string }) {
-  const box = (await page.locator("#stage svg").boundingBox())!;
-  const top = title ? 58 : 20;
-  const x = 50 + ((n - from) / (to - from)) * 700, y = top + (480 - top) * 0.62;
-  return { x: box.x + (x * box.width) / 800, y: box.y + (y * box.height) / 480 };
-}
-
-// Playwright's WebKit delivers a touchscreen tap as mousedown and click only
-// (seen in its iPhone emulation), where an iPhone's Safari sends pointer
-// events of a touch, as Chromium's emulation does: those are sent here.
-async function tap(page: Page, isMobile: boolean, point: { x: number; y: number }) {
-  if (!isMobile) return page.mouse.click(point.x, point.y);
-  if (page.context().browser()?.browserType().name() !== "webkit") return page.touchscreen.tap(point.x, point.y);
-  await page.evaluate(({ x, y }) => {
-    const target = document.elementFromPoint(x, y);
-    for (const type of ["pointerdown", "pointerup"]) {
-      target?.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true }));
-    }
-  }, point);
-}
-
-const state = (page: Page) => page.evaluate(() => window.line.widget.state());
-
-test("a point goes where it is tapped, moves by key, and Enter sends it", async ({ page, isMobile }) => {
-  const visual = { kind: "number_line", from: 0, to: 1, step: 0.25, respond: { mode: "point" } };
-  await open(page, visual);
-  await tap(page, isMobile, await at(page, 0.74, visual));
-  expect(await state(page)).toEqual({ value: 0.75 });
-  await page.keyboard.press("ArrowLeft");
-  expect(await state(page)).toEqual({ value: 0.625 });
-  await page.keyboard.press("Enter");
-  expect(await page.evaluate(() => window.line.told.submitted)).toBe(1);
-  if (!isMobile) {
-    // Dragged, it follows the pointer from place to place.
-    await page.mouse.move(...Object.values(await at(page, 0.1, visual)) as [number, number]);
-    await page.mouse.down();
-    await page.mouse.move(...Object.values(await at(page, 0.49, visual)) as [number, number], { steps: 5 });
-    await page.mouse.up();
-    expect(await state(page)).toEqual({ value: 0.5 });
-  }
-});
-
-test("an inequality is put down, turned and opened by its buttons, and read aloud as drawn", async ({ page, isMobile }) => {
+test("an inequality is put down, turned and opened by its buttons, read as drawn and sent", async ({ page }) => {
   const visual = { kind: "number_line", title: "x < 3", from: 0, to: 6, step: 1, respond: { mode: "inequality" } };
-  await open(page, visual);
-  await tap(page, isMobile, await at(page, 3, visual));
+  await mount(page, visual);
+  const band = await page.locator(".board-answer-line .board-hit").boundingBox();
+  expect(band?.height).toBeGreaterThanOrEqual(44);
+  await tap(page, visual, 3.1);
+  // As in Perseus, it is put down filled, its ray to the right.
   expect(await state(page)).toEqual({ value: 3, rel: "ge" });
   await page.getByRole("button", { name: "Cambiar de lado" }).click();
   await page.getByRole("button", { name: "Punto vacío" }).click();
   expect(await state(page)).toEqual({ value: 3, rel: "lt" });
   await expect(page.getByRole("button", { name: "Punto vacío" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("slider")).toHaveAttribute("aria-valuetext", /^Punto vacío en la marca 4 desde la izquierda, con una flecha gruesa hacia la izquierda$/);
-  // The open dot is drawn empty over the ray, at 3.
+  await expect(page.getByRole("slider")).toHaveAttribute("aria-valuetext", "Punto vacío en la marca 4 desde la izquierda, con una flecha gruesa hacia la izquierda");
+  // The open dot is empty over the ray, at 3, and the ray runs left past the line's start.
   const dot = page.locator('.board-answer-line circle[fill="#fff"]');
-  await expect(dot).toHaveCount(1);
-  expect(Number(await dot.getAttribute("cx"))).toBeCloseTo(50 + 700 * 3 / 6);
+  await expect(dot).toHaveAttribute("cx", String(50 + 700 * 3 / 6));
+  await expect(page.locator('.board-answer-line path[stroke-width="8"]')).toHaveAttribute("d", /^M 388 \S+ L 36 /);
+
+  await page.getByRole("button", { name: "Listo" }).click();
+  expect(await sent(page)).toEqual([
+    { revision: REVISION, kind: "number_line", mode: "inequality", state: { value: 3, rel: "lt" }, submitted: true },
+  ]);
+  // Turned again, it is another answer, sent with the keys; answered right, nothing moves.
+  await page.evaluate(() => { (window as unknown as Harness).reply = { accepted: true, open: false }; });
+  await page.getByRole("button", { name: "Punto vacío" }).click();
+  await page.getByRole("slider").focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  expect((await sent(page)).at(-1)?.state).toEqual({ value: 2.5, rel: "le" });
+  await expect(page.getByRole("button", { name: "Cambiar de lado" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Punto vacío" })).toBeDisabled();
 });
 
-test("the tick controller cuts the line into the parts chosen and the point keeps to them", async ({ page, isMobile }) => {
+test("the tick controller cuts the line into the parts chosen, and the point keeps to them", async ({ page }) => {
   const visual = { kind: "number_line", from: 0, to: 1, step: 0.5, respond: { mode: "point", divisionRange: [1, 8], snapDivisions: 1 } };
-  await open(page, visual, "en");
-  const ticks = page.locator("#stage [data-ticks] line");
+  await mount(page, visual, "en");
+  const ticks = page.locator("#board-drawing [data-ticks] line");
   await expect(ticks).toHaveCount(3);
+  await expect(page.locator(".board-answer output")).toHaveText("Parts: 2");
   await page.getByRole("button", { name: "More parts" }).click();
   await page.getByRole("button", { name: "More parts" }).click();
   await expect(ticks).toHaveCount(5);
-  await expect(page.locator("#panel output")).toHaveText("Parts: 4");
-  await tap(page, isMobile, await at(page, 0.7, visual));
+  await expect(page.locator(".board-answer output")).toHaveText("Parts: 4");
+  // Dragged along the line, the point stops on the ticks of four parts.
+  const from = await page.evaluate(([v]) => (window as unknown as Harness).screenAt(v, 0.1), [visual] as const);
+  const to = await page.evaluate(([v]) => (window as unknown as Harness).screenAt(v, 0.7), [visual] as const);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
   expect(await state(page)).toEqual({ value: 0.75, divisions: 4 });
+  // Three parts: the point goes to the nearest third, as Perseus moves it.
   await page.getByRole("button", { name: "Fewer parts" }).click();
   expect(await state(page)).toEqual({ value: 0.6666666667, divisions: 3 });
+  await expect(ticks).toHaveCount(4);
+  await page.getByRole("button", { name: "Done" }).click();
+  expect(await sent(page)).toEqual([
+    { revision: REVISION, kind: "number_line", mode: "point", state: { value: 0.6666666667, divisions: 3 }, submitted: true },
+  ]);
 });
 
-test("on a 360-pixel phone the band a finger takes is at least 44 pixels high", async ({ page, browserName, isMobile }) => {
-  test.skip(browserName !== "chromium" || isMobile, "measured once, in Chromium");
-  await page.setViewportSize({ width: 360, height: 640 });
-  await open(page, { kind: "number_line", from: 0, to: 1, step: 0.25, respond: { mode: "inequality", divisionRange: [1, 8] } });
-  const band = (await page.locator(".board-answer-line .board-hit").boundingBox())!;
-  expect(band.height).toBeGreaterThanOrEqual(44);
-  expect(band.x).toBeGreaterThanOrEqual(0);
-  expect(band.x + band.width).toBeLessThanOrEqual(360);
+test("a point that starts at initialX can be sent as it is, and its number is written beside it", async ({ page }) => {
+  const visual = { kind: "number_line", from: 0, to: 2, step: 1, respond: { mode: "point", initialX: 1, showTooltips: true } };
+  await mount(page, visual);
+  expect(await state(page)).toEqual({ value: 1 });
+  await expect(page.getByRole("button", { name: "Listo" })).toBeEnabled();
+  await page.getByRole("slider").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".board-answer-line text")).toHaveText("1,5");
+  await expect(page.getByRole("slider")).toHaveAttribute("aria-valuetext", /^1,5, entre la marca 2 y la 3/);
 });
