@@ -1,0 +1,90 @@
+// An exercise's options marked on the board: one (respond {mode: "choice"})
+// or all that apply ({mode: "choices"}), as Khan Academy's Perseus radio
+// widget, single or with multipleSelect. A tap marks an option (and, for one,
+// unmarks the other); nothing is sent until «Listo», so a slip of the finger
+// is no answer. The options are the buttons the page already draws for
+// answers to tap (choices.ts, .choice-option), at least 56 pixels high; the
+// arrow keys move between them, Space marks and Enter sends.
+
+import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
+import type { Visual } from "../board-types.ts";
+
+export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
+  const visual = host.visual as Visual<"exercise">;
+  const options = visual.options ?? [];
+  const several = visual.respond?.mode === "choices";
+  const document = host.panel.ownerDocument;
+  const chosen = new Set<number>();
+  if (Array.isArray(host.state?.chosen)) {
+    for (const index of host.state.chosen) if (Number.isInteger(index) && index >= 0 && index < options.length) chosen.add(index);
+  }
+  let locked = false;
+
+  const group = document.createElement("div");
+  group.className = "choices-options board-answer-options";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", host.say(several ? "session.answer_choose_all" : "session.answer_choose_one"));
+  const buttons = options.map((option, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "choice-option";
+    button.textContent = option;
+    button.addEventListener("click", () => mark(i));
+    button.addEventListener("keydown", (event) => keyed(event, i));
+    return button;
+  });
+  group.append(...buttons);
+  const note = document.createElement("p");
+  note.className = "choices-note";
+  note.textContent = host.say(several ? "session.answer_several" : "session.answer_one");
+  host.panel.append(note, group);
+
+  function show() {
+    buttons.forEach((button, i) => {
+      button.setAttribute("aria-pressed", String(chosen.has(i)));
+      button.disabled = locked;
+    });
+  }
+
+  function mark(i: number) {
+    if (locked) return;
+    if (several) {
+      if (!chosen.delete(i)) chosen.add(i);
+    } else {
+      if (chosen.has(i)) return;
+      chosen.clear();
+      chosen.add(i);
+    }
+    show();
+    host.changed();
+  }
+
+  function keyed(event: KeyboardEvent, i: number) {
+    const moves: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (event.key in moves) {
+      buttons[(i + moves[event.key] + buttons.length) % buttons.length].focus();
+    } else if (event.key === "Enter") {
+      // Enter sends what is marked; Space, the button's own key, marks.
+      host.submit();
+    } else if (event.key === "Home" || event.key === "End") {
+      buttons[event.key === "Home" ? 0 : buttons.length - 1].focus();
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  show();
+  return {
+    state: () => (chosen.size ? { chosen: [...chosen].sort((a, b) => a - b) } : null),
+    lock(value) {
+      locked = value;
+      show();
+    },
+    destroy() {
+      note.remove();
+      group.remove();
+    },
+  };
+}

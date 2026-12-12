@@ -183,8 +183,10 @@ _Integers = validators.extend(
 
 @cache
 def validator(name: str) -> Validator:
-    item = schema("diagram-item")
-    registry = Registry().with_resource(item["$id"], Resource.from_contents(item))
+    registry = Registry().with_resources(
+        (part["$id"], Resource.from_contents(part))
+        for part in (schema("diagram-item"), schema("answer"))
+    )
     return _Integers(schema(name), registry=registry)
 
 
@@ -213,9 +215,16 @@ class View:
     exercise_options: bool = False
     counter_icons: bool = False
     method_visuals: bool = False
+    # The families of answers on the board the screen takes («number_line.point»),
+    # and what the student has answered on the drawing up, as the screen sent it:
+    # read against that drawing only (``board_answers.Open.read``).
+    answers: frozenset[str] = frozenset()
+    answer: object = None
 
     @classmethod
     def acknowledged(cls, result: dict, *, labels: tuple[tuple[str, str], ...] = ()) -> View | None:
+        named = result.get("answers")
+        taken = named if isinstance(named, list) and len(named) <= 64 else []
         return cls.read(
             result.get("view"),
             diagrams=result.get("diagrams") is True,
@@ -223,6 +232,7 @@ class View:
             exercise_options=result.get("exerciseOptions") is True,
             counter_icons=result.get("counterIcons") is True,
             method_visuals=result.get("methodVisuals") is True,
+            answers=frozenset(name for name in taken if isinstance(name, str) and len(name) <= 64),
             labels=labels,
         )
 
@@ -236,8 +246,13 @@ class View:
         exercise_options: bool = False,
         counter_icons: bool = False,
         method_visuals: bool = False,
+        answers: frozenset[str] = frozenset(),
         labels: tuple[tuple[str, str], ...] = (),
     ) -> View | None:
+        # A malformed answer is refused on its own, and the view still counts.
+        answer = raw.get("answer") if isinstance(raw, dict) else None
+        if isinstance(raw, dict) and "answer" in raw:
+            raw = {key: value for key, value in raw.items() if key != "answer"}
         if not isinstance(raw, dict) or not validator("view").is_valid(raw):
             return None
         scene, point = raw["scene"], raw["point"]
@@ -272,6 +287,8 @@ class View:
             exercise_options,
             counter_icons,
             method_visuals,
+            answers,
+            answer,
         )
 
     @property
