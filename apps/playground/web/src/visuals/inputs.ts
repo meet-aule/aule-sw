@@ -7,8 +7,7 @@
 // (widgets/), found by its `data-input` mark.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { escape, H, INK, inlineMath, lineBox, mathWidth, round2, SPACE, STROKE, TYPE, W } from "./design.ts";
-import { stack, statement } from "./exercise.ts";
+import { balance, escape, H, INK, inlineMath, lineBox, mathWidth, round2, SPACE, STROKE, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 const ROOM = W - 2 * SPACE.edge;
@@ -26,17 +25,47 @@ function sideSize(width: (size: number) => number, room = ROOM) {
   return TYPE.floor;
 }
 
+// The question is laid out as an exercise's statement (exercise.ts): one size
+// for every line, the largest that fits, wrapped at its spaces, fractions
+// stacked, and written as they come only when stacked ones cannot fit.
+const LARGEST = 48;
+type Style = { size: number; stacked: boolean };
+type Row = { raw: string; first: boolean };
+const rowsOf = (lines: readonly string[], { size, stacked }: Style): Row[] =>
+  lines.flatMap((raw) => balance(raw, size, ROOM, (value, at) => mathWidth(value, at, stacked)).map((part, i) => ({ raw: part, first: i === 0 })));
+// Between two lines of the question, and between the rows one long line wraps into.
+const gapBefore = (row: Row, size: number) => (row.first ? 0.45 : 0.2) * size;
+const heightOf = (rows: Row[], { size, stacked }: Style) =>
+  rows.reduce((sum, row, i) => {
+    const box = lineBox(row.raw, size, stacked);
+    return sum + box.up + box.down + (i ? gapBefore(row, size) : 0);
+  }, 0);
+
 /** The question over the answer, as large as fits the room it leaves, and
  * where it ends: as long as the contract allows, it may need more. */
 function question(lines: readonly string[] | undefined, top: number, bottom: number) {
   if (!lines?.length) return { body: "", bottom: top };
   const room = bottom - top;
-  const { size, rows } = statement([...lines], room);
-  const height = rows.reduce((sum, row, i) => {
-    const box = lineBox(row.raw, size);
-    return sum + box.up + box.down + (i ? (row.first ? 0.45 : 0.2) * size : 0);
-  }, 0);
-  return stack(rows, size, top + Math.max(0, (room - height) / 2));
+  let style: Style = { size: TYPE.floor, stacked: false };
+  search: for (const stacked of [true, false]) {
+    for (let size = LARGEST; size >= TYPE.floor; size -= 1) {
+      const rows = rowsOf(lines, { size, stacked });
+      if (rows.every((row) => mathWidth(row.raw, size, stacked) <= ROOM) && heightOf(rows, { size, stacked }) <= room) {
+        style = { size, stacked };
+        break search;
+      }
+    }
+  }
+  const rows = rowsOf(lines, style);
+  let y = top + Math.max(0, (room - heightOf(rows, style)) / 2);
+  let body = "";
+  rows.forEach((row, i) => {
+    const box = lineBox(row.raw, style.size, style.stacked);
+    y += (i ? gapBefore(row, style.size) : 0) + box.up;
+    body += inlineMath(W / 2, Math.round(y * 10) / 10, row.raw, style.size, { stacked: style.stacked });
+    y += box.down;
+  });
+  return { body, bottom: y };
 }
 
 /** The answer's line: what comes before the box, the box, what comes after,
@@ -59,9 +88,10 @@ function answerLine(middle: number, width: number, mark: string, prefix = "", su
   return out;
 }
 
-/** The box, said: «A = (casilla para escribir el área) km²». */
-function described(prefix: string | undefined, suffix: string | undefined, box: string) {
-  return [prefix, `(${box})`, suffix].filter(Boolean).join(" ");
+/** The drawing, said: its kind, then the box with what goes around it:
+ * «Número para escribir: A = (casilla para escribir el área) km²». */
+function described(v: Visual<"numeric_input" | "expression" | "matrix">, language: string | undefined, box: string) {
+  return `${wordsIn(language, `session.board_kind_${v.kind}`)}: ${[v.prefix, `(${box})`, v.suffix].filter(Boolean).join(" ")}`;
 }
 
 function typed(v: Visual<"numeric_input"> | Visual<"expression">, { top, language }: Frame, width: number, align: string) {
@@ -72,7 +102,7 @@ function typed(v: Visual<"numeric_input"> | Visual<"expression">, { top, languag
     : wordsIn(language, "session.board_input");
   return {
     body: question(v.lines, top, middle - BOX_HEIGHT / 2 - SPACE.gap).body + answerLine(middle, width, mark, v.prefix, v.suffix),
-    description: described(v.prefix, v.suffix, box),
+    description: described(v, language, box),
   };
 }
 
@@ -125,6 +155,6 @@ export function matrix(v: Visual<"matrix">, { top, language }: Frame) {
   if (v.suffix) out += inlineMath(round2(left + width + bracket + GAP), baseline, v.suffix, side, { anchor: "start" });
   return {
     body: out,
-    description: described(v.prefix, v.suffix, wordsIn(language, "session.board_input_matrix", { rows, columns })),
+    description: described(v, language, wordsIn(language, "session.board_input_matrix", { rows, columns })),
   };
 }
