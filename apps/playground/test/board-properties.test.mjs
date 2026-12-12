@@ -804,3 +804,86 @@ test("every kind has a name in Spanish and in English, which a drawing with no t
     }
   }
 });
+
+// --- Number line: fraction labels ------------------------------------------------------
+
+const bigGcd = (a, b) => (b ? bigGcd(b, a % b) : a < 0n ? -a : a);
+/** An exact rational p/q (q > 0) in lowest terms. */
+const rational = (p, q) => {
+  const g = bigGcd(BigInt(p), BigInt(q)) || 1n;
+  return [BigInt(p) / g, BigInt(q) / g];
+};
+const same = ([a, b], [c, d]) => a * d === c * b;
+
+/**
+ * The value a stacked label reads, from its texts: a whole number, or a
+ * numerator over a denominator with a whole number or a minus sign before it.
+ */
+function readLabel(parts) {
+  const sorted = [...parts].sort((a, b) => a.y - b.y);
+  if (sorted.length === 1) return { whole: sorted[0].value, value: rational(Number(sorted[0].value), 1) };
+  const fraction = sorted.filter((t) => t.anchor === "middle");
+  const before = sorted.find((t) => t.anchor === "end");
+  if (fraction.length !== 2 || sorted.length > 3) return null;
+  const [num, den] = fraction.map((t) => Number(t.value));
+  const sign = before?.value.startsWith("-") ? -1 : 1;
+  const whole = before ? Math.abs(Number(before.value.replace(/^-/, "") || 0)) : 0;
+  return { whole: before?.value, num, den, value: rational(sign * (whole * den + num), den) };
+}
+
+function checkFractionLine(input, ticksExact, style, language) {
+  const svg = renderVisual(input, undefined, language);
+  checkLayout(svg, input, { apart: mustPart(input) });
+  const [, left, axis, right] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2" stroke="#111" stroke-width="3"\/>/).map(Number);
+  const ticks = [...svg.matchAll(/<line x1="([^"]+)" y1="[^"]+" x2="\1" y2="[^"]+" stroke="#111" stroke-width="2"\/>/g)].map(([, at]) => Number(at));
+  if (ticks.length !== ticksExact.length || !near(ticks[0], left) || !near(ticks.at(-1), right)) fail(`${ticks.length} ticks for ${ticksExact.length}`, input);
+  // Each text under the line belongs to the tick nearest its middle.
+  const groups = new Map();
+  for (const t of texts(svg).filter((t) => t.y > axis)) {
+    const box = extent(t);
+    const middle = (box.left + box.right) / 2;
+    const tick = ticks.reduce((best, x, i) => (Math.abs(x - middle) < Math.abs(ticks[best] - middle) ? i : best), 0);
+    groups.set(tick, [...(groups.get(tick) ?? []), t]);
+  }
+  if (!groups.has(0) || !groups.has(ticks.length - 1)) fail("an end of the line is not labelled", input);
+  const denominators = new Set();
+  for (const [tick, parts] of groups) {
+    const label = readLabel(parts);
+    if (!label) fail(`tick ${tick + 1} is labelled ${JSON.stringify(parts.map((t) => t.value))}`, input);
+    // Every label is its tick's exact value.
+    if (!same(label.value, ticksExact[tick])) fail(`tick ${tick + 1} reads ${label.value.join("/")}, not ${ticksExact[tick].join("/")}`, input);
+    if (label.den === undefined) {
+      if (style === "non-reduced" && ticksExact.some(([, q]) => q > 1n)) fail(`tick ${tick + 1} is a whole number over no common denominator`, input);
+      continue;
+    }
+    denominators.add(label.den);
+    if (style === "improper" && (label.whole !== undefined && label.whole !== "-" || bigGcd(BigInt(label.num), BigInt(label.den)) !== 1n)) fail(`tick ${tick + 1} is not an improper fraction in lowest terms`, input);
+    if (style === "mixed" && (label.num >= label.den || bigGcd(BigInt(label.num), BigInt(label.den)) !== 1n)) fail(`tick ${tick + 1} is not a mixed number in lowest terms`, input);
+  }
+  // On a common denominator, as Perseus's number line finds it: the least common multiple of the ticks'.
+  if (style === "non-reduced") {
+    const common = ticksExact.reduce((all, [, q]) => (all * q) / bigGcd(all, q), 1n);
+    if (denominators.size > 1 || (denominators.size && BigInt([...denominators][0]) !== common)) fail(`denominators ${[...denominators]}, not ${common}`, input);
+  }
+}
+
+test("a number line labelled as fractions writes each tick's exact value, improper, mixed or over the ticks' common denominator", () => {
+  const r = random(1201);
+  let cases = 0;
+  for (; cases < 2400; cases++) {
+    const style = ["improper", "mixed", "non-reduced"][cases % 3];
+    const d = r.pick([1, 2, 3, 4, 5, 6, 8, 10, 12]);
+    const a = r.int(-3 * d, 3 * d);
+    const k = r.pick([1, 1, 2, 3]);
+    const count = r.int(1, 12);
+    // Exact ticks a/d + i·k/d, and the floats the tutor sends for them.
+    const ticksExact = Array.from({ length: count + 1 }, (_, i) => rational(a + i * k, d));
+    const input = { kind: "number_line", from: a / d, to: (a + count * k) / d, step: k / d, labelStyle: style };
+    checkFractionLine(input, ticksExact, style, LANGUAGES[cases % 2]);
+  }
+  // A step that is not a fraction keeps the decimals.
+  const decimals = renderVisual({ kind: "number_line", from: 0, to: 1, step: Math.PI / 10, labelStyle: "mixed" });
+  assert.deepEqual(texts(decimals).map((t) => t.value), ["0", "1"]);
+  assert.equal([...decimals.matchAll(/<line x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/g)].length, 1, "no fraction bar, only the axis");
+  assert.ok(cases >= 2400);
+});
