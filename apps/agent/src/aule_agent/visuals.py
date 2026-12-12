@@ -70,7 +70,8 @@ ANSWER_FIELDS = ("respond", "answer")
 ANSWER_HELP = (
     " To have the student answer on the screen, add respond and answer, the right response, "
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
-    "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
+    "snapDivisions places between two, 2 by default) and answer {value}, or {mode: inequality} "
+    "and answer {value, rel}; an exercise with "
     "options takes {mode: choice}, or choices for all that apply, and answer {chosen}, the "
     "option indexes from 0. The check of what they answer comes back to you."
 )
