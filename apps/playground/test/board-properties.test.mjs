@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { H, numericLabel, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { renderVisual } from "../web/src/visuals.ts";
+import * as kinds from "../web/src/visuals/kinds.ts";
 import { columnOperands, drawings, fraction, hundredths, mustPart, numberLine, polygon, random, readable } from "./support/board-cases.ts";
 
 const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
@@ -779,5 +780,27 @@ test("numbers are written as each language writes them: thin-space thousands fro
       { kind: "table", headers: ["n"], cells: [["120000"]] },
       { kind: "rectangle", width: 120000, height: 2 },
     ]) assert.ok(texts(renderVisual(visual, undefined, language)).some((t) => t.value === written), `${visual.kind} in ${language}`);
+  }
+});
+
+// --- Names --------------------------------------------------------------------------
+
+test("every kind has a name in Spanish and in English, which a drawing with no title is called by", () => {
+  const r = random(1101);
+  for (const kind of Object.keys(kinds)) {
+    const names = LANGUAGES.map((language) => wordsIn(language, `session.board_kind_${kind}`));
+    if (names.some((name) => !name || name === kind)) fail(`no name for ${kind}: ${names}`, { kind });
+    const make = drawings[kind] ?? (() => ({ kind }));
+    for (let i = 0; i < 40; i++) {
+      const { title, ...visual } = make(r);
+      for (const [l, language] of LANGUAGES.entries()) {
+        const named = ariaLabel(renderVisual(visual, undefined, language));
+        if (named === kind || named === "") fail(`named "${named}"`, visual);
+        // A drawing that says nothing more about itself (these five do) is called by its kind's name.
+        if (named !== names[l] && !["number_line", "bar_model", "column_operation", "long_division", "clock"].includes(kind)) {
+          fail(`named "${named}", not "${names[l]}"`, visual);
+        }
+      }
+    }
   }
 });

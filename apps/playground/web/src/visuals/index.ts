@@ -60,7 +60,8 @@ export function renderVisual(visual: Visual, board?: RenderOptions, language = b
   const { title, top } = titled(heading);
   const boardTitle = board && wordsIn(board.language, "first.board_title");
   const content = draw(visual, { top, board, language });
-  const description = typeof content === "string" ? heading ?? boardTitle ?? visual.kind
+  // With no title, a drawing is named by what it is, in the session's language.
+  const description = typeof content === "string" ? heading ?? boardTitle ?? wordsIn(language, `session.board_kind_${visual.kind}`)
     : [heading, content.description].filter(Boolean).join(". ");
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="${board && typeof content === "string" ? "group" : "img"}" aria-label="${escape(description)}" lang="${language === "en" ? "en" : "es"}" font-family="${FONT}" fill="${INK}">` +
