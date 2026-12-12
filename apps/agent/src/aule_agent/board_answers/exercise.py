@@ -5,7 +5,10 @@ Perseus radio widget, single or with ``multipleSelect``.
 What was marked is right only when it is exactly the answer's set, as Perseus
 scores a multiple selection: no part of the credit for some of them. The
 options are the tutor's own words, which passed the gate on what it says
-before they were drawn, so the model may read them back.
+before they were drawn, so the model may read them back. So did the
+``rationales``, why each option is or is not right: the page gets them only
+once the answer is right (Perseus shows them in review), when they can no
+longer give it away.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ def _problems(visual: dict[str, Any]) -> list[str]:
     options, chosen = visual["options"], visual["answer"]["chosen"]
     if any(index >= len(options) for index in chosen):
         return [f"answer.chosen: there are {len(options)} options; count them from 0."]
+    if len(visual.get("rationales", options)) != len(options):
+        return ["rationales: give one for each option, in their order."]
     return []
 
 
@@ -49,5 +54,11 @@ def _score(visual: dict[str, Any], state: dict[str, Any]) -> Scored:
     return Scored(right, f"{verb} {_named(options, chosen)}", reported)
 
 
-CHOICE = Family(problems=_problems, score=_score)
-CHOICES = Family(problems=_problems, score=_score)
+def _review(visual: dict[str, Any], _: dict[str, Any], scored: Scored) -> dict[str, object]:
+    if scored.right is not True or "rationales" not in visual:
+        return {}
+    return {"rationales": list(visual["rationales"])}
+
+
+CHOICE = Family(problems=_problems, score=_score, review=_review)
+CHOICES = Family(problems=_problems, score=_score, review=_review)
