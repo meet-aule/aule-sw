@@ -5,6 +5,8 @@
 // answered by voice.
 
 import { mountExerciseChoice } from "./exercise-choice.ts";
+import { mountGradedGroup } from "./graded-group-choice.ts";
+import { mountLabelImage } from "./label-image-label.ts";
 import { mountNumberLinePoint } from "./number-line-point.ts";
 
 import type { MountWidget } from "../board-answer.ts";
@@ -13,4 +15,7 @@ export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
   "number_line.point": mountNumberLinePoint,
   "exercise.choice": mountExerciseChoice,
   "exercise.choices": mountExerciseChoice,
+  "graded_group.choice": mountGradedGroup,
+  "label_image.label": mountLabelImage,
+  "label_image.labels": mountLabelImage,
 });
