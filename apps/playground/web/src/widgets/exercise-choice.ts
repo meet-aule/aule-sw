@@ -4,7 +4,8 @@
 // unmarks the other); nothing is sent until «Listo», so a slip of the finger
 // is no answer. The options are the buttons the page already draws for
 // answers to tap (choices.ts, .choice-option), at least 56 pixels high; the
-// arrow keys move between them, Space marks and Enter sends. Once the answer
+// arrow keys move between them, Space marks and Enter sends (both kept from
+// the page's own keys: Space also holds the talk button). Once the answer
 // is right, the tutor's reply may bring why each option is or is not right
 // (Perseus's rationales, in review), shown under the options.
 
@@ -25,7 +26,7 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
   const group = document.createElement("div");
   group.className = "choices-options board-answer-options";
   group.setAttribute("role", "group");
-  group.setAttribute("aria-label", host.say(several ? "session.answer_choose_all" : "session.answer_choose_one"));
+  group.setAttribute("aria-label", host.say(several ? "session.answer_choose_all" : "session.answer_choose_single"));
   const buttons = options.map((option, i) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -38,7 +39,7 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
   group.append(...buttons);
   const note = document.createElement("p");
   note.className = "choices-note";
-  note.textContent = host.say(several ? "session.answer_several" : "session.answer_one");
+  note.textContent = host.say(several ? "session.answer_several" : "session.answer_single");
   const reasons = document.createElement("ul");
   reasons.className = "board-answer-rationales";
   reasons.hidden = true;
@@ -68,6 +69,9 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
     const moves: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
     if (event.key in moves) {
       buttons[(i + moves[event.key] + buttons.length) % buttons.length].focus();
+    } else if (event.key === " ") {
+      // Marked here, so the page's Space for talking does not take it.
+      mark(i);
     } else if (event.key === "Enter") {
       // Enter sends what is marked; Space, the button's own key, marks.
       host.submit();
