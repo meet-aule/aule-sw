@@ -134,7 +134,9 @@ def number_line(rng: random.Random) -> Visual:
         visual["labelTicks"] = rng.random() < 0.5
     if (ticks := whole_steps(visual)) is not None and rng.random() < 0.4:
         first, second = sorted(rng.sample(range(len(ticks)), 2))
-        visual["labelRange"] = [ticks[first], ticks[second]]
+        # At least a step apart: not the short last gap of a line that ends between steps.
+        if Fraction(ticks[second]) - Fraction(ticks[first]) >= Fraction(step) * (1 - 10**-9):
+            visual["labelRange"] = [ticks[first], ticks[second]]
     if visual.get("marks") and not visual.get("jumps") and rng.random() < 0.6:
         names = [rng.choice(("A", "B", "C", "", "3/4", text(rng, 1, 12))) for _ in visual["marks"]]
         visual["labels"] = names[: size(rng, 1, len(names))]

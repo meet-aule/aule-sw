@@ -311,6 +311,9 @@ def _label_range_problems(visual: dict[str, Any]) -> list[str]:
     left, right = visual["labelRange"]
     if not left < right:
         return ["labelRange: write the smaller number first."]
+    # The last gap of a line that ends between steps can be too short for two labels.
+    if _exact(right) - _exact(left) < step * (1 - TICK_TOLERANCE):
+        return ["labelRange: choose two ticks at least a step apart."]
     if (end - start) / step > DRAWN_STEPS:
         return [f"labelRange: needs a line of at most {DRAWN_STEPS} steps; use a larger step."]
     for index, value in enumerate(visual["labelRange"]):

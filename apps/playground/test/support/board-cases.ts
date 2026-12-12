@@ -130,9 +130,11 @@ export function numberLine(r: Random, exact = true): NumberLineCase {
   // Two ticks to label instead of the ends, on a line short enough that every tick is drawn.
   const ticks = Array.from({ length: count + 1 }, (_, k) => from + k * step);
   if (ticks[count] !== to) ticks.push(to);
+  // At least a step apart, as the agent asks: not the short last gap of a line that ends between steps.
   const first = own.int(0, ticks.length - 2);
-  const labelRange: [number, number] | undefined = count <= 20 && own.chance(0.4)
-    ? [ticks[first], ticks[own.int(first + 1, ticks.length - 1)]] : undefined;
+  const second = own.int(first + 1, ticks.length - 1);
+  const labelRange: [number, number] | undefined = count <= 20 && own.chance(0.4) && ticks[second] - ticks[first] >= step
+    ? [ticks[first], ticks[second]] : undefined;
   const visual: Visual<"number_line"> = {
     kind: "number_line",
     from: from / scale,
