@@ -74,6 +74,10 @@ def test_there_is_an_example_of_every_kind():
         {"kind": "clock", "hour": 13},
         {"kind": "clock", "hour": 3, "minute": 60},
         {"kind": "clock", "hour": 3, "focusHand": "second"},
+        {"kind": "definition", "lines": ["Lo que significa."]},
+        {"kind": "explanation", "prompt": "¿Por qué?"},
+        {"kind": "label_image", "shapes": [{"shape": "line", "points": [[0, 0], [9, 9]]}]},
+        {"kind": "graded_group", "hint": "Cuenta."},
         {"kind": "dot_array", "rows": 3, "columns": 2, "focusHand": "hour"},
         "fraction bars please",
         None,
@@ -284,18 +288,28 @@ OFF_SCREEN = [
     ({**LABELLED, "shapes": [{"shape": "text", "points": [[5, 5]]}]}, "shapes[0]"),
     ({**LABELLED, "shapes": [{"shape": "box", "points": [[5, 5], [5, 40]]}]}, "shapes[0]"),
     ({**LABELLED, "shapes": [{"shape": "stroke", "points": [[5, 5], [5, 5]]}]}, "shapes[0]"),
-    ({**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0], [9, 9]], "label": "a"}]}, "shapes[0]"),
     (
-        {**LABELLED, "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 55, "y": 58, "label": "b"}]},
+        {**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0], [9, 9]], "label": "a"}]},
+        "shapes[0]",
+    ),
+    (
+        {
+            **LABELLED,
+            "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 55, "y": 58, "label": "b"}],
+        },
         "markers[1]",
     ),
     ({**LABELLED, "choices": ["raíz", "raíz"]}, "choices"),
     ({**LABELLED, "questions": [{"text": "¿?", "options": ["a", "b"]}]}, "kind"),
-    ({"kind": "definition", "lines": ["Lo que significa."]}, "prompt"),
-    ({"kind": "explanation", "prompt": "¿Por qué?"}, "lines"),
     ({"kind": "exercise", "lines": ["2 + 2"], "prompt": "suma"}, "kind"),
-    ({"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a"]}]}, "questions[0].options"),
-    ({"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a", "b"]}] * 4}, "questions"),
+    (
+        {"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a"]}]},
+        "questions[0].options",
+    ),
+    (
+        {"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a", "b"]}] * 4},
+        "questions",
+    ),
 ]
 
 

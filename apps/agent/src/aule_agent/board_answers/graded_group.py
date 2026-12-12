@@ -30,7 +30,9 @@ def _problems(visual: dict[str, Any]) -> list[str]:
     for index, (pick, question) in enumerate(zip(picks, questions, strict=True)):
         if pick >= len(question["options"]):
             count = len(question["options"])
-            return [f"answer.picks[{index}]: question {index + 1} has {count} options; count from 0."]
+            return [
+                f"answer.picks[{index}]: question {index + 1} has {count} options; count from 0."
+            ]
     return []
 
 

@@ -165,14 +165,15 @@ def test_a_group_with_an_option_it_lacks_is_refused():
 
 
 @pytest.mark.parametrize("name", ["graded_group.choice", "label_image.label", "label_image.labels"])
-def test_the_contract_examples_are_read_and_scored(name):
+async def test_the_contract_examples_are_read_and_scored(name):
     example = json.loads((contracts_dir() / "board" / "answers" / f"{name}.json").read_text())
     visual = example["visual"]
     assert visuals.problems(visual) == []
     opened = Open(visual, REVISION)
     verdicts = []
     for response in example["responses"]:
-        scored = opened.score(opened.read({**response, "revision": REVISION}))
+        # Scored in code: neither family needs the platform.
+        scored = await opened.judged(opened.read({**response, "revision": REVISION}), None)
         assert scored.placed and scored.reported is None
         verdicts.append(scored.right)
     # The first response of each example is the right one, the next is not.
@@ -187,9 +188,9 @@ def test_random_responses_score_as_the_rules_say():
         markers = rng.randint(1, 8)
         choices = [f"nombre {i}" for i in range(rng.randint(2, 8))]
         several = rng.random() < 0.5
+        most = min(3, len(choices)) if several else 1
         answer = [
-            sorted(rng.sample(range(len(choices)), rng.randint(1, 3 if several else 1)))
-            for _ in range(markers)
+            sorted(rng.sample(range(len(choices)), rng.randint(1, most))) for _ in range(markers)
         ]
         visual = picture("labels" if several else "label", answer, choices)
         visual["markers"] = [
