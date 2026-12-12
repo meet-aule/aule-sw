@@ -610,15 +610,79 @@ async fn the_complaints_book_keeps_each_sheet_under_the_next_number_of_its_year(
             .unwrap();
     assert_eq!((fields, language.as_str()), (sheet(), "es"));
     // A new year starts at one again.
-    sqlx::query(
+    sqlx::raw_sql(
         "update complaints set year = year - 1,
-                               number = 'LR-' || (year - 1)::text || '-' || lpad(seq::text, 6, '0')",
+                               number = 'LR-' || (year - 1)::text || '-' || lpad(seq::text, 6, '0');
+         update complaint_years set year = year - 1;",
     )
     .execute(&app.state.pool)
     .await
     .unwrap();
     let (_, new_year) = file(STORE, complaint(Uuid::new_v4())).await;
     assert_eq!(new_year["number"], format!("LR-{year}-000001"));
+}
+// Regression: #570, a sheet deleted from the book had its number given again:
+// the next one was counted from the sheets left.
+#[sqlx::test(migrations = false)]
+async fn a_complaint_number_once_given_is_never_given_again(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, _) = configured(pool);
+    let file = async |id: Uuid| {
+        let (status, kept) =
+            app.call(Method::POST, "/v1/store/complaints", Some(STORE), Some(complaint(id))).await;
+        assert_eq!(status, StatusCode::CREATED, "{kept}");
+        kept["number"].as_str().unwrap().to_string()
+    };
+    let run = async |sql: &'static str| {
+        sqlx::raw_sql(sql).execute(&app.state.pool).await.unwrap();
+    };
+    let year = (aule_platform::when::now() + time::Duration::minutes(-300)).year();
+    let number = |seq: i32| format!("LR-{year}-{seq:06}");
+
+    // The store showed and mailed the first number; its sheet is deleted.
+    assert_eq!(file(Uuid::new_v4()).await, number(1));
+    run("delete from complaints").await;
+    assert_eq!(file(Uuid::new_v4()).await, number(2));
+
+    // A sheet the team filed to try the form is marked, not deleted: it keeps
+    // its number, and every new sheet is a customer's until marked.
+    let tried = Uuid::new_v4();
+    assert_eq!(file(tried).await, number(3));
+    sqlx::query("update complaints set test = true where id = $1")
+        .bind(tried)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(file(Uuid::new_v4()).await, number(4));
+    let book: Vec<(String, bool)> = sqlx::query_as("select number, test from complaints order by seq")
+        .fetch_all(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(book, [(number(2), false), (number(3), true), (number(4), false)]);
+
+    // Numbers given before the count existed are set by hand, with the
+    // statement in BILLING.md: the count goes on after the highest, and a
+    // lower one moves nothing.
+    for given in [41, 7] {
+        sqlx::query(
+            "insert into complaint_years (year, last_seq) values ($1, $2)
+             on conflict (year) do update
+                 set last_seq = greatest(complaint_years.last_seq, excluded.last_seq)",
+        )
+        .bind(year)
+        .bind(given)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    }
+    assert_eq!(file(Uuid::new_v4()).await, number(42));
+
+    // The count is never behind a sheet the year kept: not in a database
+    // from before it, nor when it was set lower by hand.
+    run("delete from complaint_years").await;
+    assert_eq!(file(Uuid::new_v4()).await, number(43));
+    run("update complaint_years set last_seq = 1").await;
+    assert_eq!(file(Uuid::new_v4()).await, number(44));
 }
 #[sqlx::test(migrations = false)]
 async fn billing_reconciliation_finds_a_payment_without_a_webhook(pool: PgPool) {

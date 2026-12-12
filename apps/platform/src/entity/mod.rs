@@ -8,6 +8,7 @@ pub mod billing_checkout;
 pub mod billing_payment;
 pub mod child;
 pub mod complaint;
+pub mod complaint_year;
 pub mod consent_record;
 pub mod correction;
 pub mod device;
@@ -83,6 +84,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(billing_checkout::Entity)
         .register(billing_payment::Entity)
         .register(complaint::Entity)
+        .register(complaint_year::Entity)
         .register(team_passkey::Entity)
         .register(team_alert::Entity)
         .register(method_gap::Entity)
