@@ -9,6 +9,7 @@
 // what is right. On the device, and in the team's ink preview, nothing here is
 // drawn: the child answers by voice.
 
+import { exerciseChoices } from "./choices.ts";
 import { WIDGETS } from "./widgets/index.ts";
 
 import type { Visual } from "./board-types.ts";
@@ -241,5 +242,93 @@ export class BoardAnswer {
       this.#controls.note.hidden = !this.#note;
     }
     if (changed) this.#changed();
+  }
+}
+
+/**
+ * The answer to the drawing up, for a session: `drawn` with each drawing the
+ * board puts up, `shown` each time the page draws a frame (the live drawing,
+ * or a step of the history, which takes no answer), `response` for the board
+ * view. `enabled` says whether this board takes answers: not one the session
+ * engine runs. `interactive` says whether widgets are drawn now: not in the
+ * team's ink preview of the device, which has nothing to answer on.
+ */
+type SessionOptions = {
+  enabled: () => boolean;
+  interactive: () => boolean;
+  language: () => string;
+  say: AnswerHost["say"];
+  revision: () => string;
+  send: (answer: AnswerEnvelope) => Promise<AnswerReply | null>;
+};
+
+export class BoardAnswers {
+  #current: BoardAnswer | null = null;
+  #drawn = "";
+  readonly #options: SessionOptions;
+
+  constructor(options: SessionOptions) {
+    this.#options = options;
+  }
+
+  get current() {
+    return this.#current;
+  }
+
+  /** A new drawing went up: its answer, when it takes one this page takes. */
+  drawn(visual: Visual | null) {
+    this.#current?.destroy();
+    this.#current = null;
+    this.#drawn = visual ? JSON.stringify(visual) : "";
+    const family = familyOf(visual);
+    if (!visual || !family || !this.#options.enabled()) return;
+    const { language, say, revision, send } = this.#options;
+    this.#current = new BoardAnswer(family, { visual, language: language(), say, revision, send });
+  }
+
+  /**
+   * The board drew `visual` in `element` (#board-drawing). The live drawing
+   * gets its widget: over the SVG, with its controls in a caption under it;
+   * an exercise as the card the board shows a question with options in
+   * (.board-question), its options the widget's. Any other frame has none.
+   */
+  shown(element: HTMLElement, visual: Visual, live: boolean) {
+    const answer = this.#current;
+    if (!answer) return;
+    if (!live || !this.#options.interactive() || JSON.stringify(visual) !== this.#drawn) return answer.detach();
+    const document = element.ownerDocument;
+    const language = this.#options.language();
+    if (visual.kind === "exercise") {
+      const card = document.createElement("section");
+      card.className = "board-question";
+      card.lang = language;
+      if (visual.title) {
+        const heading = document.createElement("h3");
+        heading.textContent = visual.title;
+        card.append(heading);
+      }
+      for (const line of exerciseChoices(visual)?.lines ?? visual.lines) {
+        const prompt = document.createElement("p");
+        prompt.textContent = line;
+        card.append(prompt);
+      }
+      element.replaceChildren(card);
+      answer.attach(null, card);
+      return;
+    }
+    const svg = element.querySelector("svg");
+    const panel = document.createElement("figcaption");
+    panel.className = "board-answer";
+    panel.lang = language;
+    element.append(panel);
+    answer.attach(svg, panel);
+  }
+
+  response() {
+    return this.#current?.response() ?? null;
+  }
+
+  refused(revision: string) {
+    this.#current?.refused(revision);
   }
 }
