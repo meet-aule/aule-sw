@@ -14,6 +14,7 @@
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { H, INK, W } from "./design.ts";
+import { boardTop } from "./index.ts";
 import { mountReveals } from "./reveal.ts";
 import { armMarkup, protractorMarkup, protractorPlace, protractorPoint, RULER_HEIGHT, rulerMarkup, rulerPlace } from "./measurer.ts";
 import type { ProtractorPlace, RulerPlace } from "./measurer.ts";
@@ -156,7 +157,8 @@ function mountRuler(svg: SVGSVGElement, group: SVGGElement, visual: Visual, star
       // The body, widened to a finger's band; a grip at each end turns it about the other.
       const band = (GRIP - RULER_HEIGHT) / 2;
       const corners = [along(0, -band), along(width, -band), along(width, RULER_HEIGHT + band), along(0, RULER_HEIGHT + band)];
-      const end = along(width, RULER_HEIGHT / 2), start = along(0, RULER_HEIGHT / 2);
+      // Just past each end, clear of the 0 and the last number.
+      const end = along(width + 18, RULER_HEIGHT / 2), start = along(-18, RULER_HEIGHT / 2);
       return [
         { name: "move", shape: "path", attributes: { d: `M ${corners.map((p) => `${p.x} ${p.y}`).join(" L ")} Z` } },
         { name: "turn", shape: "circle", attributes: { cx: end.x, cy: end.y, r: GRIP / 2 } },
@@ -295,16 +297,16 @@ function mountProtractor(svg: SVGSVGElement, group: SVGGElement, visual: Visual,
  * drawing must be the one renderVisual made of `visual`. Returns what takes
  * the controls off again; the tools stay drawn where they were left.
  */
-export function mountMeasuring(svg: SVGSVGElement, visual: Visual, say: Say) {
-  // As renderVisual leaves room for a title.
-  const top = visual.title ? 58 : 20;
+export function mountMeasuring(svg: SVGSVGElement, visual: Visual, say: Say, language?: string) {
+  // Where renderVisual started the drawing, under its title.
+  const frame = { top: boardTop(visual, language), language };
   const mounted: { destroy(): void }[] = [];
   const ruler = svg.querySelector<SVGGElement>('[data-tool="ruler"]');
-  const startRuler = ruler && rulerPlace(visual, top);
+  const startRuler = ruler && rulerPlace(visual, frame);
   const movedRuler = ruler && startRuler && mountRuler(svg, ruler, visual, startRuler, say);
   if (movedRuler) mounted.push(movedRuler);
   const protractor = svg.querySelector<SVGGElement>('[data-tool="protractor"]');
-  const startProtractor = protractor && protractorPlace(visual, top);
+  const startProtractor = protractor && protractorPlace(visual, frame);
   const movedProtractor = protractor && startProtractor && mountProtractor(svg, protractor, visual, startProtractor, say);
   if (movedProtractor) mounted.push(movedProtractor);
   // A drawing that is an image to a screen reader hides its controls; one with controls is a group.
@@ -321,7 +323,7 @@ export function mountMeasuring(svg: SVGSVGElement, visual: Visual, say: Say) {
  */
 export function mountControls(svg: SVGSVGElement, visual: Visual, { language, ask }: { language: string; ask: (question: string) => void }) {
   const say: Say = (key, values) => wordsIn(language, key, values);
-  const undo = [mountReveals(svg, visual, ask), mountMeasuring(svg, visual, say)];
+  const undo = [mountReveals(svg, visual, ask), mountMeasuring(svg, visual, say, language)];
   return () => {
     for (const step of undo) step();
   };

@@ -22,6 +22,7 @@ import { renderVisual } from "./visuals.ts";
 import { mountControls } from "./visuals/tools.ts";
 import { protractorPlace, rulerPlace } from "./visuals/measurer.ts";
 import { polygonLayout } from "./visuals/polygon.ts";
+import { boardTop } from "./visuals/index.ts";
 import { BoardAnswers } from "./board-answer.ts";
 import { wordsIn } from "./i18n.ts";
 window.sent = [];
@@ -45,8 +46,9 @@ window.screenAt = (x, y) => {
   const m = document.querySelector("svg").getScreenCTM();
   return { x: m.a * x + m.e, y: m.d * y + m.f };
 };
-window.place = (visual) => ({ ruler: rulerPlace(visual, visual.title ? 58 : 20), protractor: protractorPlace(visual, visual.title ? 58 : 20) });
-window.corners = (visual) => polygonLayout(visual, visual.title ? 58 : 20).at;
+const frameOf = (visual) => ({ top: boardTop(visual, "es"), language: "es" });
+window.place = (visual) => ({ ruler: rulerPlace(visual, frameOf(visual)), protractor: protractorPlace(visual, frameOf(visual)) });
+window.corners = (visual) => polygonLayout(visual, frameOf(visual)).at;
 window.mark = (i) => {
   const line = document.querySelector('[data-tool="ruler"] line[data-mark="' + i + '"]');
   return { x: +line.getAttribute("x1"), y: +line.getAttribute("y1") };

@@ -321,7 +321,7 @@ export const drawings: Record<string, (r: Random) => Visual> = {
   }),
   graded_group: (r) => ({
     kind: "graded_group", ...title(r),
-    questions: list(r, 1, 3, () => ({ text: words(r, 60), options: distinct(r, 2, 4, () => words(r, 20)) })),
+    questions: list(r, 1, 2, () => ({ text: words(r, 50), options: distinct(r, 2, 4, () => words(r, 12)) })),
     ...(r.chance(0.5) ? { hint: words(r, 120) } : {}),
   }),
   label_image: (r) => labelImage(r),
@@ -333,7 +333,7 @@ export function labelImage(r: Random): Visual<"label_image"> {
   const markers: { x: number; y: number; label: string }[] = [];
   for (let i = r.int(1, 8); i > 0; i--) {
     const [x, y] = point();
-    if (markers.every((m) => Math.hypot(m.x - x, m.y - y) >= 12)) markers.push({ x, y, label: words(r, 40) });
+    if (markers.every((m) => Math.hypot(m.x - x, m.y - y) >= 14)) markers.push({ x, y, label: words(r, 40) });
   }
   if (!markers.length) markers.push({ x: 50, y: 50, label: words(r, 40) });
   return {
@@ -406,6 +406,29 @@ export const readable: Record<string, (r: Random) => Visual> = {
     kind: "diagram",
     items: shuffle(r, ["d1", "d2", "d3", "d4"]).slice(0, r.int(1, 4)).map((part) => ({ part, shape: "text" as const, points: [[r.int(0, 100), r.int(0, 100)]], label: words(r, 20) })),
   }),
+  definition: (r) => ({ kind: "definition", ...shortTitle(r), prompt: r.pick(["vértice", "perímetro", "área", "fracción", "x"]), lines: list(r, 1, 3, () => words(r, 30)) }),
+  explanation: (r) => ({ kind: "explanation", ...shortTitle(r), lines: list(r, 1, 3, () => words(r, 30)), ...(r.chance(0.5) ? { prompt: words(r, 16) } : {}) }),
+  graded_group: (r) => ({
+    kind: "graded_group", ...shortTitle(r),
+    questions: list(r, 1, 2, () => ({ text: words(r, 24), options: distinct(r, 2, 4, () => short(r)) })),
+    ...(r.chance(0.5) ? { hint: words(r, 40) } : {}),
+  }),
+  label_image: (r) => {
+    const picture = labelImage(r);
+    const { title, ...rest } = picture;
+    return {
+      ...rest, ...shortTitle(r),
+      shapes: picture.shapes.map((shape) => (shape.label ? { ...shape, label: short(r) } : shape)),
+      choices: distinct(r, 2, 6, () => r.pick(["raíz", "tallo", "hoja", "flor", "centro", "radio", "lado", "vértice", "base", "río"])),
+    };
+  },
+  // A ruler and a protractor over a polygon and a clock, with readable numbers.
+  "polygon.measured": (r) => ({
+    kind: "polygon", points: [[0, 0], [r.int(3, 8), 0], [r.int(0, 4), r.int(2, 6)]], unit: "cm", labels: ["?", "", ""], ...shortTitle(r),
+    ruler: { length: r.int(8, 12), unit: "cm", ...(r.chance(0.5) ? { ticks: r.pick([1, 2, 4, 8, 10, 16] as const) } : {}) },
+    protractor: { corner: r.int(1, 3), ...(r.chance(0.5) ? { arm: r.int(0, 180) } : {}) },
+  }),
+  "clock.measured": (r) => ({ ...drawings.clock(r), title: undefined, ...shortTitle(r), protractor: { angle: r.int(0, 359), ...(r.chance(0.5) ? { arm: r.int(0, 180) } : {}) } }),
 };
 
 /** A text on the board, as much as `mustPart` needs of it: `title` for a line of the drawing's title. */

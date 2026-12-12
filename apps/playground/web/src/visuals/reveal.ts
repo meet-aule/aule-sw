@@ -7,7 +7,8 @@
 // Aule the question the tap stands for («¿Qué significa «vértice»?»), so that
 // Aule reads it aloud to a child who does not read yet.
 import type { Visual } from "../board-types.ts";
-import { escape, H, inlineMath, runWidth, runs, W } from "./design.ts";
+import { escape, H, SPACE } from "./design.ts";
+import { stack, statement } from "./exercise.ts";
 
 /** `toggle` opens `content`; `ask` is what the tap asks Aule, as the student's own words. */
 export function revealable(name: string, ask: string, toggle: string, content: string) {
@@ -15,17 +16,28 @@ export function revealable(name: string, ask: string, toggle: string, content: s
     `<g data-reveal="${escape(name)}">${content}</g>`;
 }
 
+// A finger's band: 98 of 800 drawing units is 44 CSS pixels on a 360-pixel phone.
+export const REACH = 98;
+
 /**
- * Lines of text with stacked fractions, centred between `top` and `bottom`,
- * all at one size: the largest up to `base` at which the widest line fits
- * the board and all of them fit that room, as an exercise's lines are.
+ * A transparent area round what a tap opens, at least a finger's band each
+ * way, so that a word or a button smaller than that is still easy to tap.
  */
-export function block(lines: readonly string[], top: number, bottom = H - 20, base = 34) {
-  const widest = Math.max(...lines.map((raw) => runs(raw).reduce((sum, run) => sum + runWidth(run, base), 0)), 1);
-  const size = Math.round(Math.min(base, (base * (W - 60)) / widest, (bottom - top) / (1.6 * lines.length)) * 10) / 10;
-  const gap = size * 1.6;
-  const first = top + (bottom - top - gap * (lines.length - 1)) / 2 + size * 0.35;
-  return lines.map((raw, i) => inlineMath(W / 2, first + i * gap, raw, size)).join("");
+export function reach(box: { x: number; y: number; width: number; height: number }, above = -Infinity) {
+  const width = Math.max(box.width, REACH), height = Math.max(box.height, REACH);
+  const y = Math.max(above, box.y + box.height / 2 - height / 2);
+  return `<rect class="board-hit" x="${box.x + box.width / 2 - width / 2}" y="${y}" width="${width}" height="${height}" fill="transparent"/>`;
+}
+
+/**
+ * Lines of text with stacked fractions from `top` down, all at one size: the
+ * largest at which they fit the room left, wrapped at their spaces, as an
+ * exercise's statement is (exercise.ts). Under what opens them, not centred
+ * in the board, so they read as its answer.
+ */
+export function block(lines: readonly string[], top: number, bottom = H - SPACE.edge) {
+  const { size, rows } = statement([...lines], bottom - top);
+  return stack(rows, size, top).body;
 }
 
 /** A caret that points at what a tap opens; the page turns it down once it is open. */

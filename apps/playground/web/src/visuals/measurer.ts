@@ -10,18 +10,22 @@
 // place, so their numbers stay upright, as they are easiest to read.
 import type { Protractor, Ruler, Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { clockFace } from "./clock.ts";
-import { GLYPH, H, INK, rounded, text, W } from "./design.ts";
+import { clockFace, PROTRACTOR_RIM } from "./clock.ts";
+import { H, INK, rounded, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import { labelGrid } from "./label-image.ts";
 import { drawnSide, polygonLayout } from "./polygon.ts";
 import type { Drawing, Frame } from "./types.ts";
 
-export const RULER_HEIGHT = 56;
-// Marks rise from the measuring edge into this much of the ruler; its numbers sit in the rest.
+// Marks rise from the measuring edge into TICK_ZONE of the ruler; its numbers,
+// at the smallest readable size, sit in the rest.
 export const TICK_ZONE = 30;
-export const RULER_LABEL = 16;
-// Perseus's protractor is 180 pixels across its radius.
-export const PROTRACTOR_RADIUS = 180;
+export const RULER_LABEL = TYPE.min;
+export const RULER_HEIGHT = TICK_ZONE + Math.round(RULER_LABEL * 1.4);
+// Perseus's protractor is 180 pixels across its radius; this one is a little
+// larger, so that its two scales' numbers are readable on a phone.
+export const PROTRACTOR_RADIUS = 200;
+// Where the protractor's numbers stand, in from its rim: the outer scale, then the inner.
+export const OUTER = 34, INNER = 70;
 // Marks nearer each other than this blur into grey: a ruler leaves out that level of them.
 export const FINEST = 3;
 const DEGREE = Math.PI / 180;
@@ -32,9 +36,18 @@ const DEGREE = Math.PI / 180;
  * `side` 1 when its body lies clockwise of that edge on the board, −1 when
  * anticlockwise; `unit` how many board units one of its units is.
  */
-export type RulerPlace = { x: number; y: number; angle: number; side: 1 | -1; unit: number };
-/** Where a protractor lies: its centre, where its 0 points, which way its degrees grow (1 clockwise on the board) and its radius. */
-export type ProtractorPlace = { x: number; y: number; angle: number; side: 1 | -1; radius: number };
+export type RulerPlace = { x: number; y: number; angle: number; side: 1 | -1; unit: number; top?: number };
+/**
+ * Where a protractor lies: its centre, where its 0 points, which way its
+ * degrees grow (1 clockwise on the board), its radius, and whether it has the
+ * inner scale too (from the other end) or only the outer one.
+ */
+export type ProtractorPlace = {
+  x: number; y: number; angle: number; side: 1 | -1; radius: number; inner?: boolean; top?: number;
+  // Where its arm's angle is written: by default between its 0 and the arm; on a
+  // clock, on a white tag over the centre, clear of the clock's numbers.
+  readout?: "centre";
+};
 export type Point = { x: number; y: number };
 
 /**
@@ -66,16 +79,18 @@ export function rulerMarks(ruler: Pick<Ruler, "length" | "ticks">, unit: number)
 }
 
 const point = (p: Point) => `${rounded(p.x)} ${rounded(p.y)}`;
-const inside = (box: { left: number; right: number; top: number; bottom: number }) =>
-  box.left >= 2 && box.right <= W - 2 && box.top >= 2 && box.bottom <= H - 2;
+// A tool's number is written only inside the drawing: not off the board, nor over the title above it (`top`).
+const inside = (box: { left: number; right: number; top: number; bottom: number }, top = 2) =>
+  box.left >= 2 && box.right <= W - 2 && box.top >= top && box.bottom <= H - 2;
 
 const hundredths = (n: number) => Math.round(n * 100) / 100;
 
 /** An upright label centred on `at`, as wide and tall as the board's text estimate makes it. */
 function upright(at: Point, value: string, size: number, weight = 600) {
-  const width = value.length * size * GLYPH;
+  const width = textWidth(value, size);
   return {
-    box: { left: at.x - width / 2, right: at.x + width / 2, top: at.y - size * 0.55, bottom: at.y + size * 0.55 },
+    // From its capitals' tops to its descenders, its baseline 0.35 of its size under `at`.
+    box: { left: at.x - width / 2, right: at.x + width / 2, top: at.y - size * 0.37, bottom: at.y + size * 0.55 },
     markup: text(hundredths(at.x), hundredths(at.y + size * 0.35), value, { size, weight, room: W }),
   };
 }
@@ -94,24 +109,27 @@ export function rulerMarkup(ruler: Ruler, place: RulerPlace) {
     const a = at(mark.along, 0), b = at(mark.along, mark.height);
     out += `<line data-mark="${mark.i}" x1="${rounded(a.x)}" y1="${rounded(a.y)}" x2="${rounded(b.x)}" y2="${rounded(b.y)}" stroke="${INK}" stroke-width="${mark.i % ticks === 0 ? 2 : 1.25}"/>`;
   }
-  // Whole units are numbered from 0, the unit beside the 0. An upright label
-  // reaches along the ruler by its width and its height as the ruler turns.
-  const reach = (value: string) => Math.abs(u.x) * value.length * RULER_LABEL * GLYPH + Math.abs(u.y) * RULER_LABEL * 1.1;
+  // Whole units are numbered from 0. Where they would meet at a readable size,
+  // the numbers between are thinned, as a number line's are: the ends always
+  // keep theirs. The unit stands beside the 0 when there is room for it. An
+  // upright label reaches along the ruler by its width and its height as the
+  // ruler turns.
+  const reach = (value: string) => Math.abs(u.x) * textWidth(value, RULER_LABEL) + Math.abs(u.y) * RULER_LABEL * 0.92;
   const middle = TICK_ZONE + (RULER_HEIGHT - TICK_ZONE) / 2;
-  const labels: { along: number; value: string }[] = [{ along: 0, value: "0" }];
-  if (ruler.unit) labels.push({ along: reach("0") / 2 + 8 + reach(ruler.unit) / 2, value: ruler.unit });
   const widest = reach(String(ruler.length));
-  const stride = Math.max(1, Math.ceil((widest + 8) / place.unit));
-  for (let k = stride; k <= ruler.length; k += stride) labels.push({ along: k * place.unit, value: String(k) });
-  let end = -Infinity;
-  for (const label of labels) {
+  const stride = Math.max(1, Math.ceil((widest + 10) / place.unit));
+  const wanted = [{ along: 0, value: "0" }, { along: ruler.length * place.unit, value: String(ruler.length) }];
+  if (ruler.unit) wanted.push({ along: reach("0") / 2 + 10 + reach(ruler.unit) / 2, value: ruler.unit });
+  for (let k = stride; k < ruler.length; k += stride) wanted.push({ along: k * place.unit, value: String(k) });
+  const kept: { from: number; to: number }[] = [];
+  for (const label of wanted) {
     const half = reach(label.value) / 2;
-    if (label.along - half < end + 6) continue;
+    if (kept.some((other) => label.along - half < other.to + 10 && label.along + half > other.from - 10)) continue;
     const drawn = upright(at(label.along, middle), label.value, RULER_LABEL, label.value === ruler.unit ? 700 : 600);
     // A label off the board is left out with the end of the ruler that runs off it.
-    if (!inside(drawn.box)) continue;
+    if (!inside(drawn.box, place.top)) continue;
     out += drawn.markup;
-    end = label.along + half;
+    kept.push({ from: label.along - half, to: label.along + half });
   }
   return out;
 }
@@ -122,12 +140,17 @@ export function protractorPoint(place: ProtractorPlace, degrees: number, radius:
   return { x: place.x + Math.cos(angle) * radius, y: place.y + Math.sin(angle) * radius };
 }
 
-/** How long the mark of each degree is: tens 14, fives 9, the rest 5, inward from the rim. */
-export const degreeMark = (degrees: number) => (degrees % 10 === 0 ? 14 : degrees % 5 === 0 ? 9 : 5);
+/** How long the mark of each degree is: tens 16, fives 10, the rest 6, inward from the rim. */
+export const degreeMark = (degrees: number) => (degrees % 10 === 0 ? 16 : degrees % 5 === 0 ? 10 : 6);
 
-/** The size its numbers are written at: three digits fit between two tens of the inner scale. */
-export function protractorLabelSize(radius: number) {
-  return Math.min(13, Math.round(((((radius - 46) * 10 * DEGREE) - 3) / (3 * GLYPH)) * 10) / 10);
+/**
+ * Every how many degrees the scales are numbered, at the smallest readable
+ * size: the fewest of 30, 45, 60 and 90 at which «180» keeps clear of its
+ * neighbour on the inner scale. 0 and 180, the ends, are always numbered.
+ */
+export function protractorStep(radius: number, inner = true) {
+  const room = textWidth("180", TYPE.min) + 12;
+  return [30, 45, 60, 90].find((step) => 2 * (radius - (inner ? INNER : OUTER)) * Math.sin((step * DEGREE) / 2) >= room) ?? 90;
 }
 
 /**
@@ -143,11 +166,13 @@ export function protractorMarkup(place: ProtractorPlace, arm?: number) {
   let out = `<path d="M ${point(at(0, r))} A ${r} ${r} 0 0 ${sweep} ${point(at(90, r))} A ${r} ${r} 0 0 ${sweep} ${point(at(180, r))} Z" fill="#fff" fill-opacity="0.72" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`;
   for (let d = 0; d <= 180; d++) {
     const a = at(d, r), b = at(d, r - degreeMark(d));
-    out += `<line data-degree="${d}" x1="${rounded(a.x)}" y1="${rounded(a.y)}" x2="${rounded(b.x)}" y2="${rounded(b.y)}" stroke="${INK}" stroke-width="${d % 10 === 0 ? 1.75 : 1}"/>`;
+    out += `<line data-degree="${d}" x1="${rounded(a.x)}" y1="${rounded(a.y)}" x2="${rounded(b.x)}" y2="${rounded(b.y)}" stroke="${INK}" stroke-width="${d % 10 === 0 ? STROKE.thin : 1.25}"/>`;
   }
-  const size = protractorLabelSize(r);
-  for (let d = 0; d <= 180; d += 10) {
-    for (const [radius, value] of [[r - 26, d], [r - 46, 180 - d]]) {
+  const size = TYPE.min;
+  const inner = place.inner !== false;
+  const step = protractorStep(r, inner);
+  for (let d = 0; d <= 180; d += step) {
+    for (const [radius, value] of inner ? [[r - OUTER, d], [r - INNER, 180 - d]] : [[r - OUTER, d]]) {
       const c = at(d, radius);
       // Along the rim, its top outwards, turned over where that would stand it on its head.
       let turn = (place.angle / DEGREE + place.side * d + 90) % 360;
@@ -155,9 +180,9 @@ export function protractorMarkup(place: ProtractorPlace, arm?: number) {
       if (turn <= -180) turn += 360;
       if (Math.abs(turn) > 90) turn -= Math.sign(turn) * 180;
       // A number off the board is left out with the part of the protractor that runs off it.
-      const half = (String(value).length * size * GLYPH) / 2 + size / 2;
-      if (c.x - half < 2 || c.x + half > W - 2 || c.y - half < 2 || c.y + half > H - 2) continue;
-      out += `<text data-scale="${radius === r - 26 ? "outer" : "inner"}" x="${rounded(c.x)}" y="${rounded(c.y + size * 0.35)}" font-size="${size}" font-weight="600" text-anchor="middle" transform="rotate(${rounded(turn)} ${rounded(c.x)} ${rounded(c.y)})">${value}</text>`;
+      const half = textWidth(String(value), size) / 2 + size / 2;
+      if (!inside({ left: c.x - half, right: c.x + half, top: c.y - half, bottom: c.y + half }, place.top)) continue;
+      out += `<text data-scale="${radius === r - OUTER ? "outer" : "inner"}" x="${rounded(c.x)}" y="${rounded(c.y + size * 0.35)}" font-size="${size}" font-weight="600" text-anchor="middle" transform="rotate(${rounded(turn)} ${rounded(c.x)} ${rounded(c.y)})">${value}</text>`;
     }
   }
   const [zero, end] = [at(0, r), at(180, r)];
@@ -170,56 +195,65 @@ export function protractorMarkup(place: ProtractorPlace, arm?: number) {
 /** The arm turned `degrees` from 0, and the angle it makes written inside the half disc, upright. */
 export function armMarkup(place: ProtractorPlace, degrees: number) {
   const tip = protractorPoint(place, degrees, place.radius + 16);
-  const inside = protractorPoint(place, Math.min(150, Math.max(30, degrees / 2)), place.radius * 0.42);
+  // Near the centre, between the 0 and the arm, clear of the scales.
+  const inside = place.readout === "centre" ? place : protractorPoint(place, Math.min(150, Math.max(30, degrees / 2)), place.radius * 0.22);
   // The angle is what the arm is for: where the protractor runs off the board, it is written at the board's edge.
-  const half = (`${degrees}°`.length * 24 * GLYPH) / 2;
-  const readout = { x: Math.max(half + 4, Math.min(W - half - 4, inside.x)), y: Math.max(12, Math.min(H - 16, inside.y)) };
-  return `<line data-arm="${degrees}" x1="${rounded(place.x)}" y1="${rounded(place.y)}" x2="${rounded(tip.x)}" y2="${rounded(tip.y)}" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>` +
-    `<circle cx="${rounded(tip.x)}" cy="${rounded(tip.y)}" r="6" fill="${INK}"/>` +
-    `<text data-readout="${degrees}" x="${rounded(readout.x)}" y="${rounded(readout.y + 24 * 0.35)}" font-size="24" font-weight="700" text-anchor="middle">${degrees}°</text>`;
+  const size = TYPE.label;
+  const half = textWidth(`${degrees}°`, size) / 2;
+  const readout = { x: Math.max(half + 4, Math.min(W - half - 4, inside.x)), y: Math.max((place.top ?? 0) + 0.4 * size + 4, Math.min(H - 0.6 * size - 4, inside.y)) };
+  return `<line data-arm="${degrees}" x1="${rounded(place.x)}" y1="${rounded(place.y)}" x2="${rounded(tip.x)}" y2="${rounded(tip.y)}" stroke="${INK}" stroke-width="${STROKE.regular}" stroke-linecap="round"/>` +
+    `<circle cx="${rounded(tip.x)}" cy="${rounded(tip.y)}" r="7" fill="${INK}"/>` +
+    (place.readout === "centre"
+      ? `<rect x="${rounded(readout.x - half - 8)}" y="${rounded(readout.y - 0.55 * size)}" width="${rounded(2 * half + 16)}" height="${rounded(1.1 * size)}" rx="8" fill="#fff" stroke="${INK}" stroke-width="${STROKE.thin}"/>`
+      : "") +
+    `<text data-readout="${degrees}" x="${rounded(readout.x)}" y="${rounded(readout.y + 0.35 * size)}" font-size="${size}" font-weight="700" text-anchor="middle">${degrees}°</text>`;
 }
 
 const anticlockwise = (degrees = 0) => -degrees * DEGREE;
 
 /** Where a drawing's ruler lies at first: along a polygon's side, or at a point of a label_image's grid. */
-export function rulerPlace(v: Visual, top: number): RulerPlace | null {
+export function rulerPlace(v: Visual, frame: Frame): RulerPlace | null {
+  const { top } = frame;
   if (v.kind === "polygon" && v.ruler) {
-    const { at, turn, unit } = polygonLayout(v, top);
+    const { at, turn, unit } = polygonLayout(v, frame);
     if (unit === null) throw new Error("ruler: a regular polygon needs its side to have units");
     const i = drawnSide(v, v.ruler.side ?? 1);
     if (!(i >= 0 && i < at.length)) throw new Error("ruler: the polygon has no such side");
     const a = at[i], b = at[(i + 1) % at.length];
     // Its body lies inside the shape, where no side's label is.
-    return { x: a.x, y: a.y, angle: Math.atan2(b.y - a.y, b.x - a.x), side: turn < 0 ? -1 : 1, unit };
+    return { x: a.x, y: a.y, angle: Math.atan2(b.y - a.y, b.x - a.x), side: turn < 0 ? -1 : 1, unit, top };
   }
   if (v.kind === "label_image" && v.ruler) {
     const grid = labelGrid(v, top);
     const unit = ((v.ruler.scale ?? 10) * grid.size) / 100;
     // At first along the foot of the picture, its body inside it.
     const [x, y] = v.ruler.at ? [grid.x(v.ruler.at[0]), grid.y(v.ruler.at[1])] : [grid.x(0), grid.y(100) - RULER_HEIGHT];
-    return { x, y, angle: anticlockwise(v.ruler.angle), side: 1, unit };
+    return { x, y, angle: anticlockwise(v.ruler.angle), side: 1, unit, top };
   }
   return null;
 }
 
 /** Where a drawing's protractor lies at first: on a polygon's corner, on a clock's centre, or at a point of a label_image's grid. */
-export function protractorPlace(v: Visual, top: number): ProtractorPlace | null {
+export function protractorPlace(v: Visual, frame: Frame): ProtractorPlace | null {
+  const { top } = frame;
   if (v.kind === "polygon" && v.protractor) {
-    const { at, turn } = polygonLayout(v, top);
+    const { at, turn } = polygonLayout(v, frame);
     const i = (v.protractor.corner ?? 1) - 1;
     if (!(i >= 0 && i < at.length)) throw new Error("protractor: the polygon has no such corner");
     const a = at[i], b = at[(i + 1) % at.length];
     // Its 0 along the side from that corner, its degrees growing into the shape.
-    return { x: a.x, y: a.y, angle: Math.atan2(b.y - a.y, b.x - a.x), side: turn < 0 ? -1 : 1, radius: PROTRACTOR_RADIUS };
+    return { x: a.x, y: a.y, angle: Math.atan2(b.y - a.y, b.x - a.x), side: turn < 0 ? -1 : 1, radius: PROTRACTOR_RADIUS, top };
   }
   if (v.kind === "clock" && v.protractor) {
     const { cx, cy, r } = clockFace(v, top);
-    return { x: cx, y: cy, angle: anticlockwise(v.protractor.angle), side: -1, radius: r - 20 };
+    // Its marks and numbers round the face, outside the clock's own; one scale,
+    // from where its 0 is turned to, is all a clock's angle needs.
+    return { x: cx, y: cy, angle: anticlockwise(v.protractor.angle), side: -1, radius: r + PROTRACTOR_RIM, inner: false, top, readout: "centre" };
   }
   if (v.kind === "label_image" && v.protractor) {
     const grid = labelGrid(v, top);
     const [gx, gy] = v.protractor.at ?? [50, 100];
-    return { x: grid.x(gx), y: grid.y(gy), angle: anticlockwise(v.protractor.angle), side: -1, radius: PROTRACTOR_RADIUS };
+    return { x: grid.x(gx), y: grid.y(gy), angle: anticlockwise(v.protractor.angle), side: -1, radius: PROTRACTOR_RADIUS, top };
   }
   return null;
 }
@@ -239,18 +273,19 @@ function protractorWords(v: Visual, protractor: Protractor, language?: string) {
 }
 
 /** The drawing with its ruler and protractor over it, when it has them, each in its own layer and said in words. */
-export function measured(v: Visual, { top, language }: Frame, drawing: Drawing): Drawing {
+export function measured(v: Visual, frame: Frame, drawing: Drawing): Drawing {
+  const { language } = frame;
   const ruler = "ruler" in v ? v.ruler : undefined;
   const protractor = "protractor" in v ? v.protractor : undefined;
   if (!ruler && !protractor) return drawing;
   let body = typeof drawing === "string" ? drawing : drawing.body;
   const said = typeof drawing === "string" ? [] : [drawing.description];
-  const atRuler = ruler && rulerPlace(v, top);
+  const atRuler = ruler && rulerPlace(v, frame);
   if (ruler && atRuler) {
     body += `<g data-tool="ruler">${rulerMarkup(ruler, atRuler)}</g>`;
     said.push(rulerWords(v, ruler, language));
   }
-  const atProtractor = protractor && protractorPlace(v, top);
+  const atProtractor = protractor && protractorPlace(v, frame);
   if (protractor && atProtractor) {
     body += `<g data-tool="protractor">${protractorMarkup(atProtractor, protractor.arm)}</g>`;
     said.push(protractorWords(v, protractor, language));

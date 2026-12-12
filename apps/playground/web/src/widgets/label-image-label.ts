@@ -7,7 +7,8 @@
 // the nearest one that way (LabelImage.navigateToMarkerIndex); Enter on a
 // marker goes to its choices, and Enter on a choice sends.
 
-import { GREY, INK } from "../board-svg.ts";
+import { GREY, INK, textWidth, TYPE } from "../board-svg.ts";
+import { boardTop } from "../visuals/index.ts";
 import { labelGrid, MARKER_RADIUS } from "../visuals/label-image.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
@@ -44,7 +45,7 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
   const { svg } = host;
   if (!svg) throw new Error("label_image.label needs the drawing");
   const several = visual.respond?.mode === "labels";
-  const grid = labelGrid(visual);
+  const grid = labelGrid(visual, boardTop(visual, host.language));
   const document = svg.ownerDocument;
   const labels: number[][] = visual.markers.map((_, i) => {
     const kept = Array.isArray(host.state?.labels) ? (host.state.labels as unknown[])[i] : undefined;
@@ -125,12 +126,12 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
       if (!labels[i].length) return;
       // What a marker was given, on a white tag beside it, on the side with more room.
       const words = labels[i].map((c) => visual.choices[c]).join(", ");
-      const size = 18, width = words.length * size * 0.58 + 16;
+      const size = TYPE.min, width = textWidth(words, size) + 20, height = Math.round(size * 1.35);
       const right = p.x + MARKER_RADIUS + 6 + width <= grid.left + grid.size + 4;
       const x = right ? p.x + MARKER_RADIUS + 6 : p.x - MARKER_RADIUS - 6 - width;
       names.append(
-        element("rect", { x, y: p.y - 15, width, height: 30, rx: 8, fill: "#fff", stroke: GREY, "stroke-width": 2 }),
-        Object.assign(element("text", { x: x + width / 2, y: p.y + 6, "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: INK }), { textContent: words }),
+        element("rect", { x, y: p.y - height / 2, width, height, rx: 10, fill: "#fff", stroke: GREY, "stroke-width": 3 }),
+        Object.assign(element("text", { x: x + width / 2, y: p.y + 0.35 * size, "font-size": size, "font-weight": 700, "text-anchor": "middle", fill: INK }), { textContent: words }),
       );
     });
     choiceRow.hidden = active === null;

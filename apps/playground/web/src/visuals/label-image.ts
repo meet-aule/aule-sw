@@ -6,27 +6,30 @@
 // tallo») where Perseus has only a dot to click.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { fitted, H, INK, inlineMath, runWidth, runs, text, W } from "./design.ts";
+import { fitted, H, INK, inlineMath, lineBox, mathWidth, SPACE, STROKE, text, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 // The list of choices beside the picture, and the air between them.
 const BANK = 300;
 const GAP = 28;
-export const MARKER_RADIUS = 17;
+// A marker's number is written at the smallest readable size, in a ring round it.
+export const MARKER_RADIUS = 22;
+const CHOICE_GAP = 6;
 
 /**
- * Where the picture's square grid is on the board: x and y from 0 to 100, y
- * down, the same size both ways so that its angles and lengths are true (a
+ * Where the picture's square grid is on the board, under the drawing's title
+ * (`top`, as renderVisual and boardTop give it): x and y from 0 to 100, y down,
+ * the same size both ways so that its angles and lengths are true (a
  * protractor or a ruler over it reads what the grid says). Beside it, when
  * the choices are shown, their list.
  */
-export function labelGrid(v: Pick<Visual<"label_image">, "hideChoices" | "title">, top = v.title ? 58 : 20) {
-  const size = Math.min(H - top - 24, v.hideChoices ? W - 48 : W - 48 - BANK - GAP);
-  const left = v.hideChoices ? (W - size) / 2 : 24;
-  const y0 = top + (H - top - size) / 2;
+export function labelGrid(v: Pick<Visual<"label_image">, "hideChoices">, top: number) {
+  const size = Math.min(H - top - SPACE.edge - 8, v.hideChoices ? W - 2 * SPACE.edge : W - 2 * SPACE.edge - BANK - GAP);
+  const left = v.hideChoices ? (W - size) / 2 : SPACE.edge + 8;
+  const y0 = top + (H - SPACE.edge - top - size) / 2;
   const x = (gx: number) => left + (gx * size) / 100;
   const y = (gy: number) => y0 + (gy * size) / 100;
-  return { left, top: y0, size, x, y, bank: { left: left + size + GAP, right: W - 24 } };
+  return { left, top: y0, size, x, y, bank: { left: left + size + GAP, right: W - SPACE.edge } };
 }
 
 function shapes(v: Visual<"label_image">, grid: ReturnType<typeof labelGrid>) {
@@ -35,15 +38,15 @@ function shapes(v: Visual<"label_image">, grid: ReturnType<typeof labelGrid>) {
     if (shape === "text") {
       if (at.length !== 1 || !label) throw new Error("label_image: a text takes one point and a label");
       const [x, y] = at[0];
-      const size = fitted(label, 24, grid.size);
-      const width = runs(label).reduce((sum, run) => sum + runWidth(run, size), 0);
-      // Kept inside the picture, as a diagram keeps its texts inside the board;
-      // a stacked fraction reaches a little further above and below.
+      const size = Math.max(TYPE.floor, Math.min(TYPE.label, Math.floor((grid.size / mathWidth(label, 1)) * 10) / 10));
+      const width = mathWidth(label, size);
+      const box = lineBox(label, size);
+      // Kept inside the picture, as a diagram keeps its texts inside the board.
       const centre = Math.max(grid.left + width / 2, Math.min(grid.left + grid.size - width / 2, x));
-      const baseline = Math.max(grid.top + size * 0.9, Math.min(grid.top + grid.size - size * 0.6, y + size * 0.35));
-      return inlineMath(centre, baseline, label, size);
+      const baseline = Math.max(grid.top + box.up, Math.min(grid.top + grid.size - box.down, y + (box.up - box.down) / 2));
+      return inlineMath(centre, Math.round(baseline * 10) / 10, label, size);
     }
-    const stroke = `fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"`;
+    const stroke = `fill="none" stroke="${INK}" stroke-width="${STROKE.regular}" stroke-linecap="round" stroke-linejoin="round"`;
     if (shape === "stroke") {
       if (at.length < 2) throw new Error("label_image: a stroke takes two points or more");
       return `<polyline points="${at.map((p) => p.join(",")).join(" ")}" ${stroke}/>`;
@@ -58,21 +61,22 @@ function shapes(v: Visual<"label_image">, grid: ReturnType<typeof labelGrid>) {
 
 /** A numbered marker: white inside, so it reads over any line of the picture. */
 export function marker(x: number, y: number, number: number) {
-  return `<circle cx="${x}" cy="${y}" r="${MARKER_RADIUS}" fill="#fff" stroke="${INK}" stroke-width="3"/>` +
-    `<text x="${x}" y="${y + 7}" font-size="20" font-weight="700" text-anchor="middle">${number}</text>`;
+  return `<circle cx="${x}" cy="${y}" r="${MARKER_RADIUS}" fill="#fff" stroke="${INK}" stroke-width="${STROKE.regular}"/>` +
+    `<text x="${x}" y="${Math.round((y + 0.35 * TYPE.min) * 10) / 10}" font-size="${TYPE.min}" font-weight="700" text-anchor="middle">${number}</text>`;
 }
 
-/** The choices' list, one under another, each as large as their room lets it be. */
+/** The choices' list, one under another, all at one size: the largest their boxes and the list's width hold. */
 function bank(v: Visual<"label_image">, grid: ReturnType<typeof labelGrid>) {
   const { left, right } = grid.bank;
   const room = right - left;
-  const height = Math.min(48, (grid.size - 8 * (v.choices.length - 1)) / v.choices.length);
-  const first = grid.top + (grid.size - v.choices.length * (height + 8) + 8) / 2;
-  const size = Math.min(...v.choices.map((choice) => fitted(choice, Math.min(26, height * 0.6), room - 24)));
+  const count = v.choices.length;
+  const height = Math.min(Math.round(TYPE.label * 1.6), (grid.size - CHOICE_GAP * (count - 1)) / count);
+  const first = grid.top + (grid.size - count * (height + CHOICE_GAP) + CHOICE_GAP) / 2;
+  const size = Math.min(...v.choices.map((choice) => fitted(choice, Math.min(TYPE.label, height / 1.25), room - 24, TYPE.floor)));
   return v.choices.map((choice, i) => {
-    const y = first + i * (height + 8);
-    return `<rect x="${left}" y="${y}" width="${room}" height="${height}" rx="10" fill="#fff" stroke="${INK}" stroke-width="2"/>` +
-      text(left + room / 2, y + height / 2 + size * 0.35, choice, { size, weight: 600, room: room - 24 });
+    const y = first + i * (height + CHOICE_GAP);
+    return `<rect x="${left}" y="${y}" width="${room}" height="${height}" rx="10" fill="#fff" stroke="${INK}" stroke-width="${STROKE.thin}"/>` +
+      text(left + room / 2, Math.round((y + height / 2 + 0.35 * size) * 10) / 10, choice, { size, weight: 600, room: room - 24 + 1, least: TYPE.floor });
   }).join("");
 }
 
