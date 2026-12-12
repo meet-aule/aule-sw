@@ -476,7 +476,7 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "choice", "choices"] },
+        "mode": { "enum": ["point", "choice", "choices", "label", "labels"] },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
@@ -498,6 +498,19 @@
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 0, "maximum": 3 },
           "description": "exercise: the right options' indexes, from 0."
+        },
+        "labels": {
+          "type": "array", "minItems": 1, "maxItems": 8,
+          "items": {
+            "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+            "items": { "type": "integer", "minimum": 0, "maximum": 7 }
+          },
+          "description": "label_image: for each marker, its right choices' indexes, from 0: one with {mode: label}, one or more with labels."
+        },
+        "picks": {
+          "type": "array", "minItems": 1, "maxItems": 3,
+          "items": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "description": "graded_group: each question's right option index, from 0."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -846,7 +859,7 @@
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "graded_group", "label_image"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
@@ -870,6 +883,28 @@
     {
       "if": { "properties": { "respond": { "properties": { "mode": { "const": "choice" } } } }, "required": ["respond"] },
       "then": { "properties": { "answer": { "properties": { "chosen": { "maxItems": 1 } } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "label_image" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "enum": ["label", "labels"] } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["labels"], "propertyNames": { "const": "labels" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "label" } } } }, "required": ["respond"] },
+      "then": { "properties": { "answer": { "properties": { "labels": { "items": { "maxItems": 1 } } } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "graded_group" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "choice" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["picks"], "propertyNames": { "const": "picks" } }
+        }
+      }
     }
   ]
 }
