@@ -47,7 +47,7 @@
         "minLength": 1,
         "maxLength": 60
       },
-      "description": "exercise: symbolic statement; code: literal source, one line per item with indentation; numeric_input, expression and matrix: the question above the answer box, as exercise writes it."
+      "description": "exercise: symbolic statement; code: literal source, one line per item with indentation."
     },
     "options": {
       "type": "array",
@@ -862,6 +862,7 @@
     {
       "if": { "properties": { "kind": { "const": "numeric_input" } }, "required": ["kind"] },
       "then": {
+        "required": ["lines"],
         "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "labelText", "size", "coefficient", "textAlign", "respond", "answer"] },
         "properties": {
           "respond": { "properties": { "mode": { "const": "typed" } }, "propertyNames": { "const": "mode" } },
@@ -872,6 +873,7 @@
     {
       "if": { "properties": { "kind": { "const": "expression" } }, "required": ["kind"] },
       "then": {
+        "required": ["lines"],
         "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "labelText", "buttonSets", "extraKeys", "times", "respond", "answer"] },
         "properties": {
           "respond": { "properties": { "mode": { "const": "typed" } }, "propertyNames": { "const": "mode" } },

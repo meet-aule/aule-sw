@@ -22,7 +22,7 @@ test('each drawing to type into validates with its own answer', () => {
     assert.ok(validate(visual), `${JSON.stringify(visual)}: ${JSON.stringify(validate.errors)}`);
   }
   // Drawn alone, they are a question to answer by voice.
-  for (const visual of [{ kind: 'numeric_input' }, { kind: 'expression', prefix: 'y =' }, { kind: 'matrix', matrixBoardSize: [1, 3] }]) {
+  for (const visual of [{ kind: 'numeric_input', lines: ['2 + 2'] }, { kind: 'expression', lines: ['2x + x'], prefix: 'y =' }, { kind: 'matrix', matrixBoardSize: [1, 3] }]) {
     assert.ok(validate(visual), JSON.stringify(validate.errors));
   }
 });
@@ -38,6 +38,8 @@ test('a field of one drawing to type into is refused on another, and its answer 
     { ...matrix, size: 'small' },
     { ...matrix, labelText: 'la suma' },
     { kind: 'matrix' },
+    { kind: 'numeric_input' },
+    { kind: 'expression', prefix: 'y =' },
     { ...matrix, matrixBoardSize: [7, 2] },
     { ...number, respond: { mode: 'cells' } },
     { ...number, answer: { forms: [{ value: 'x' }] } },
