@@ -158,32 +158,32 @@
       "maxItems": 3,
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" },
-      "description": "categorizer: the names of the boxes the student sorts the cards into, one line each."
+      "description": "categorizer: the names of the boxes to sort the cards into."
     },
     "cards": {
       "type": "array",
       "minItems": 2,
       "maxItems": 6,
       "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
-      "description": "sorter: the cards to put in order, as they are first shown: mixed, never already in order. orderer: the cards to build the answer from, each once; the answer may use one more than once and leave some out. categorizer: the cards to sort into bins. Each a short label (a number, a fraction such as 3/4, a word or two), drawn on two lines at most."
+      "description": "sorter: the cards to order, shown mixed. orderer: the cards to build a row from, each once. categorizer: the cards to sort. Short labels: a number, a fraction such as 3/4, a word or two."
     },
     "headings": {
       "type": "array",
       "minItems": 2,
       "maxItems": 2,
       "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
-      "description": "matcher: what the top row (left) and the bottom row (right) are, such as Fracción and Decimal."
+      "description": "matcher: what the top row (left) and the bottom row (right) are."
     },
     "layout": {
       "enum": ["horizontal", "vertical"],
-      "description": "sorter and orderer: cards side by side (horizontal, when left out) or one under another for longer text (vertical, at most 3 cards)."
+      "description": "sorter and orderer: side by side (horizontal, the default) or one under another for longer labels (vertical, 3 cards at most)."
     },
     "left": {
       "type": "array",
       "minItems": 2,
       "maxItems": 6,
       "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
-      "description": "matcher: one card of each pair, drawn in the top row; they stay in place unless orderMatters."
+      "description": "matcher: one card of each pair, in the top row; it stays in place unless orderMatters."
     },
     "legend": {
       "type": "object",
@@ -196,26 +196,26 @@
         "endCap": { "enum": ["arrow", "bar", "none"] },
         "position": { "enum": ["above", "below"] }
       },
-      "description": "sorter: the line along the cards that says which way the order goes, with startLabel at its first end (menor) and endLabel at its last (mayor). It ends in an arrow, and starts with nothing, unless startCap or endCap say otherwise; it is drawn below the cards unless position is above."
+      "description": "sorter: the line along the cards, with startLabel and endLabel at its ends (menor, mayor); an arrow at the end unless startCap or endCap say otherwise; below the cards unless position is above."
     },
     "orderMatters": {
       "type": "boolean",
-      "description": "matcher: the pairs must also be in order, as the steps of a proof, so the top row moves too."
+      "description": "matcher: the pairs must also be in order, as a proof's steps, so the top row moves too."
     },
     "right": {
       "type": "array",
       "minItems": 2,
       "maxItems": 6,
       "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
-      "description": "matcher: the other card of each pair, drawn in the bottom row as first shown: mixed, never already under its partner. As many as left."
+      "description": "matcher: the other card of each pair, in the bottom row, shown mixed; as many as left."
     },
     "shuffle": {
       "type": "boolean",
-      "description": "categorizer: show the cards in a mixed order, the same on every screen, instead of as written."
+      "description": "categorizer: show the cards mixed, the same on every screen."
     },
     "variant": {
       "enum": ["scale", "timeline"],
-      "description": "sorter: timeline draws the cards above and below a line, each joined to its place on it, for events in time; a row (scale) when left out."
+      "description": "sorter: timeline puts the cards above and below a line, for events in time; a row when left out."
     },
     "icon": {
       "enum": ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"],
@@ -479,14 +479,14 @@
           "minItems": 2,
           "maxItems": 3,
           "items": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } },
-          "description": "categorizer: the cards each bin holds, bin by bin in the order of bins."
+          "description": "categorizer: the cards of each bin, in the order of bins."
         },
         "cards": {
           "type": "array",
           "minItems": 1,
           "maxItems": 6,
           "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
-          "description": "sorter: every card, in the right order. orderer: the row to build, in order; a card may come more than once."
+          "description": "sorter: every card in the right order. orderer: the row to build; a card may repeat."
         },
         "left": {
           "type": "array",
@@ -500,7 +500,7 @@
           "minItems": 2,
           "maxItems": 6,
           "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
-          "description": "matcher: the bottom row in the right order, each card under its partner in left (answer.left with orderMatters)."
+          "description": "matcher: the bottom row in the right order, each card under its partner."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."

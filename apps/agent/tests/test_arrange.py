@@ -10,13 +10,19 @@ model the answer. All cards and words are invented.
 from __future__ import annotations
 
 import itertools
+import json
 from collections import Counter
 from typing import Any
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
+from test_tutor import ALLOW, ScriptedGates, Session, hear, tool
 
 from aule_agent import arrange, board_answers, visuals
 from aule_agent.board_answers import Refused
+from aule_agent.events import contracts_dir
+from aule_agent.tutor import SHOWN, Tutor
 
 Visual = dict[str, Any]
 
@@ -41,7 +47,8 @@ def test_the_widths_are_the_ones_the_page_draws() -> None:
     both = {"startLabel": "antes", "endLabel": "después"}
     assert [arrange.timeline_width(n, none) for n in range(2, 7)] == [240, 240, 240, 240, 210]
     assert [arrange.timeline_width(n, both) for n in range(2, 7)] == [240, 240, 240, 222, 175]
-    assert [arrange.timeline_width(n, {"startLabel": "a"}) for n in range(2, 7)] == [240, 240, 240, 236, 195]
+    one = {"startLabel": "a"}
+    assert [arrange.timeline_width(n, one) for n in range(2, 7)] == [240, 240, 240, 236, 195]
     assert arrange.orderer_width(None) == 115
     assert arrange.orderer_width("vertical") == 365
     assert [arrange.bin_holds(k) for k in (2, 3)] == [6, 4]
@@ -476,3 +483,42 @@ def test_the_answer_never_reaches_the_screen(visual: Visual) -> None:
     assert "answer" not in shown and shown["respond"] == ARRANGE
     # A screen that cannot take the answer draws the cards to answer by voice.
     assert "respond" not in board_answers.public(visual, frozenset())
+
+
+# --- Which screens get them ------------------------------------------------------
+
+
+def test_only_the_boards_tool_offers_cards_to_arrange() -> None:
+    plain, progressive = visuals.tool_schema(), visuals.tool_schema(progressive=True)
+    for kind, fields in arrange.FIELDS.items():
+        assert kind not in plain["parameters"]["properties"]["kind"]["enum"]
+        assert not set(fields) & set(plain["parameters"]["properties"])
+        assert kind in progressive["parameters"]["properties"]["kind"]["enum"]
+        assert set(fields) <= set(progressive["parameters"]["properties"])
+
+
+@pytest.mark.parametrize("kind", sorted(arrange.KINDS))
+@pytest.mark.parametrize("takes", [False, True])
+async def test_cards_go_only_to_a_board_that_takes_them_and_pass_the_output_gate(
+    kind: str, takes: bool
+) -> None:
+    visual = json.loads((contracts_dir() / "visuals" / "examples" / f"{kind}.json").read_text())
+    before, after = (str(uuid4()) for _ in range(2))
+
+    def acknowledge(revision: str, applied: bool) -> str:
+        view = {"revision": revision, "scene": None, "point": None}
+        named = [f"{kind}.arrange"] if takes else ["number_line.point"]
+        return json.dumps({"view": view, "answers": named, "applied": applied})
+
+    exchange = AsyncMock(side_effect=[acknowledge(before, False), acknowledge(after, True)])
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Otro ejemplo.")
+    told = await tool(tutor, "show")(visual)
+    if takes:
+        assert told == SHOWN
+        assert exchange.await_args.args[0] == {"expect": before, "replace": visual}
+        assert visuals.text_of(visual) in gates.spoken_texts
+    else:
+        assert "written exercise" in told
+        assert exchange.await_count == 1

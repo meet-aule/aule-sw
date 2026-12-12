@@ -35,10 +35,7 @@ DESCRIPTION = (
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
     "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
-    "focusHand (hour or minute) are optional. "
-    "To arrange cards with short labels: sorter needs cards, shown mixed (legend startLabel "
-    "and endLabel name the order's ends); orderer needs cards to build a row from; categorizer "
-    "needs cards and bins; matcher needs left and right, right mixed (headings optional)."
+    "focusHand (hour or minute) are optional."
 )
 
 
@@ -65,6 +62,17 @@ METHOD_HELP = (
     "long_division takes dividend and divisor. Omit worked for a new question, "
     "or count only columns the learner has already completed."
 )
+
+
+# Cards to arrange need a board that says it takes them: a screen draws a kind
+# only once its own renderer has it (the device's firmware among them).
+ARRANGE_HELP = (
+    " To arrange cards with short labels: sorter needs cards, shown mixed (legend startLabel "
+    "and endLabel name the order's ends); orderer needs cards to build a row from; categorizer "
+    "needs cards and bins; matcher needs left and right, right mixed (headings optional)."
+)
+# The kinds only the board's tool offers, and their fields.
+BOARD_ONLY = {**METHOD_FIELDS, **arrange.FIELDS}
 
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).
@@ -144,14 +152,14 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     whole = schema()
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
-        hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
+        hidden.update(field for fields in BOARD_ONLY.values() for field in fields)
         hidden.update(ANSWER_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
     kinds = [kind for kind in whole["properties"]["kind"]["enum"] if kind not in DRAWN_BY_THE_AGENT]
     if not progressive:
-        kinds = [kind for kind in kinds if kind not in METHOD_FIELDS]
+        kinds = [kind for kind in kinds if kind not in BOARD_ONLY]
     description = DESCRIPTION
     if progressive:
         from . import board
@@ -184,7 +192,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + ANSWER_HELP + board.TOOL_HELP
+        description += METHOD_HELP + ARRANGE_HELP + ANSWER_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value

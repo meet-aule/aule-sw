@@ -16,7 +16,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-KINDS = frozenset({"sorter", "orderer", "categorizer", "matcher"})
+# Each kind and the fields only it takes (visuals.BOARD_ONLY).
+FIELDS = {
+    "sorter": ("cards", "layout", "variant", "legend"),
+    "orderer": ("cards", "layout"),
+    "categorizer": ("cards", "bins", "shuffle"),
+    "matcher": ("left", "right", "headings", "orderMatters"),
+}
+KINDS = frozenset(FIELDS)
 
 # The page's board and card measures, in drawing units (visuals/arrange.ts).
 W = 800
