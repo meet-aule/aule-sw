@@ -11,6 +11,7 @@ import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
+import { mountControls } from "./visuals/tools.ts";
 import { setupBoardFocus } from "./board-focus.ts";
 import { BoardHistory } from "./board-history.ts";
 import { clearBoardPrint, printBoardSteps } from "./board-print.ts";
@@ -1569,8 +1570,10 @@ function updateBoardPlayback(repaint: boolean) {
   if (repaint) {
     progressiveBoard?.interrupt();
     const frame = selected ?? live;
-    if (frame) renderBoardFrame(frame, Boolean(selected));
-    else {
+    if (frame) {
+      renderBoardFrame(frame, Boolean(selected));
+      controlBoard(frame.visual);
+    } else {
       $("board-adjust").hidden = true;
       $("board-drawing").replaceChildren();
       $("board").hidden = true;
@@ -1605,7 +1608,10 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
   const drawing = renderVisual(visual, visual.kind === "perimeter" ? { language: sessionLanguage() } : options, sessionLanguage());
   prepareBoardQuestion(visual);
   boardShows = visual.kind;
-  if (!boardHistory.selected) renderBoardFrame({ visual, options }, false, drawing);
+  if (!boardHistory.selected) {
+    renderBoardFrame({ visual, options }, false, drawing);
+    controlBoard(visual);
+  }
   showStage();
 }
 
@@ -1643,6 +1649,15 @@ function prepareBoardQuestion(visual: Visual) {
   list.append(controls.item);
   card.append(list);
   boardQuestion = { key, offerKey, controls, card, current: true };
+}
+
+let boardControls: (() => void) | undefined;
+
+/** A definition's tap, a ruler to move: what the drawing on the board does on its own, apart from any answer. */
+function controlBoard(visual: Visual) {
+  boardControls?.();
+  const svg = $("board-drawing").querySelector("svg");
+  boardControls = svg ? mountControls(svg, visual, { language: sessionLanguage(), ask: (question) => void sendTyped(question, "you") }) : undefined;
 }
 
 function renderBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewing: boolean, drawing?: string) {

@@ -608,6 +608,15 @@
 .board [aria-pressed="true"] > .board-trace { stroke-dasharray: 8 4; }
 .board [data-part]:focus-visible > .board-trace { stroke-dasharray: 8 4; }
 
+/* What a drawing keeps behind a tap (visuals/reveal.ts), its ruler and protractor (visuals/tools.ts).
+   The device has no taps: its panel shows everything, and no grips. */
+.board [data-collapsed="true"] { display: none; }
+.board [data-reveal-toggle][role="button"] { cursor: pointer; }
+.board [data-reveal-toggle][aria-expanded="true"] .board-caret { transform: rotate(90deg); }
+.board :is([data-reveal-toggle], [data-tool], .board-arm):focus-visible { outline: 3px dashed #111; outline-offset: 4px; }
+.board.device [data-collapsed="true"] { display: inline; }
+.board.device :is(.board-grip, .board-arm) { display: none; }
+
 /* The drawing as the device shows it, for the team (D32): the panel's shape (800 x 480),
    its greys, and the flash it makes when it redraws. */
 .board.device {
