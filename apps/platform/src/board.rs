@@ -310,7 +310,9 @@ fn scored(said: &str, rubric: &Rubric, typed: bool, language: &str) -> Value {
             math_check::judge(answers, said, notation)
         }
         // A comma marks decimals in Spanish however the expression came.
-        Rubric::Expression { forms, keys } => math_check::judge_expression(forms, said, keys, language != "en"),
+        Rubric::Expression { forms, keys } => {
+            math_check::judge_expression(forms, said, keys, language != "en")
+        }
     };
     json!({
         "verdict": verdict(found),
