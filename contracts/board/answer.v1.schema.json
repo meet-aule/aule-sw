@@ -19,7 +19,22 @@
   "oneOf": [
     { "$ref": "#/$defs/number_line.point" },
     { "$ref": "#/$defs/exercise.choice" },
-    { "$ref": "#/$defs/exercise.choices" }
+    { "$ref": "#/$defs/exercise.choices" },
+    { "$ref": "#/$defs/coordinate_plane.point" },
+    { "$ref": "#/$defs/coordinate_plane.segment" },
+    { "$ref": "#/$defs/coordinate_plane.linear" },
+    { "$ref": "#/$defs/coordinate_plane.linear_system" },
+    { "$ref": "#/$defs/coordinate_plane.ray" },
+    { "$ref": "#/$defs/coordinate_plane.vector" },
+    { "$ref": "#/$defs/coordinate_plane.circle" },
+    { "$ref": "#/$defs/coordinate_plane.polygon" },
+    { "$ref": "#/$defs/coordinate_plane.angle" },
+    { "$ref": "#/$defs/coordinate_plane.quadratic" },
+    { "$ref": "#/$defs/coordinate_plane.sinusoid" },
+    { "$ref": "#/$defs/coordinate_plane.tangent" },
+    { "$ref": "#/$defs/coordinate_plane.exponential" },
+    { "$ref": "#/$defs/coordinate_plane.logarithm" },
+    { "$ref": "#/$defs/coordinate_plane.absolute_value" }
   ],
   "$defs": {
     "number_line.point": {
@@ -77,6 +92,170 @@
             }
           }
         }
+      }
+    },
+    "coordinate_plane.point": {
+      "description": "On a coordinate plane, points, each where it stands: Perseus's point graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "point" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.segment": {
+      "description": "On a coordinate plane, segments, their ends in pairs: Perseus's segment graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "segment" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.linear": {
+      "description": "On a coordinate plane, a line, two points on it: Perseus's linear graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "linear" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.linear_system": {
+      "description": "On a coordinate plane, two lines, two points of each in pairs: Perseus's linear-system graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "linear_system" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.ray": {
+      "description": "On a coordinate plane, a ray, its start then a point it passes: Perseus's ray graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "ray" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.vector": {
+      "description": "On a coordinate plane, a vector, its tail then its tip: Perseus's vector graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "vector" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.circle": {
+      "description": "On a coordinate plane, a circle, its centre then a point on it: Perseus's circle graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "circle" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.polygon": {
+      "description": "On a coordinate plane, a polygon, its corners in order: Perseus's polygon graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "polygon" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.angle": {
+      "description": "On a coordinate plane, an angle, a point of one side, the vertex, a point of the other: Perseus's angle graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "angle" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.quadratic": {
+      "description": "On a coordinate plane, a parabola, three points on it: Perseus's quadratic graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "quadratic" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.sinusoid": {
+      "description": "On a coordinate plane, a sinusoid, a point on its midline then the next peak or trough: Perseus's sinusoid graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "sinusoid" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.tangent": {
+      "description": "On a coordinate plane, a tangent curve, its centre point then the point a quarter period on: Perseus's tangent graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "tangent" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.exponential": {
+      "description": "On a coordinate plane, an exponential, two points on it, and its horizontal asymptote: Perseus's exponential graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "exponential" },
+        "state": { "$ref": "#/$defs/coordinate_plane.asymptote" }
+      }
+    },
+    "coordinate_plane.logarithm": {
+      "description": "On a coordinate plane, a logarithm, two points on it, and its vertical asymptote: Perseus's logarithm graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "logarithm" },
+        "state": { "$ref": "#/$defs/coordinate_plane.asymptote" }
+      }
+    },
+    "coordinate_plane.absolute_value": {
+      "description": "On a coordinate plane, an absolute value, its vertex then a point on it: Perseus's absolute-value graph.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "coordinate_plane" },
+        "mode": { "const": "absolute_value" },
+        "state": { "$ref": "#/$defs/coordinate_plane.points" }
+      }
+    },
+    "coordinate_plane.points": {
+      "description": "The points a student placed on a coordinate plane, each [x, y] where it stopped (multiples of the plane's snapStep inside its range), in the order its graph takes them, as Khan Academy's Perseus interactive graph keeps `coords`. Fewer than the graph needs is a graph not finished.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coords"],
+      "properties": {
+        "coords": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
+        }
+      }
+    },
+    "coordinate_plane.asymptote": {
+      "description": "As coordinate_plane.points, with the asymptote: y = asymptote for an exponential, x = asymptote for a logarithm, as Perseus keeps it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coords", "asymptote"],
+      "properties": {
+        "coords": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
+        },
+        "asymptote": { "type": "number" }
       }
     }
   }

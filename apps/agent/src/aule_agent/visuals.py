@@ -73,7 +73,11 @@ ANSWER_HELP = (
     "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
     "options takes {mode: choice}, or choices for all that apply, answer {chosen}, the "
     "option indexes from 0, and may take rationales, why each option is right or not, shown "
-    "once they get it right. The check of what they answer comes back to you."
+    "once they get it right. coordinate_plane takes respond {mode: a graph: point, segment, "
+    "linear, linear_system, ray, vector, circle, polygon, angle, quadratic, sinusoid, tangent, "
+    "exponential, logarithm, absolute_value} and answer {coords}, its points on plane.snapStep "
+    "(asymptote too for exponential and logarithm). The check of what they answer comes back "
+    "to you."
 )
 
 

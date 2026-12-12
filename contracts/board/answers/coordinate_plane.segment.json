@@ -1,0 +1,33 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja el segmento de (1; 1) a (4; 5)",
+    "figures": [],
+    "respond": {
+      "mode": "segment"
+    },
+    "answer": {
+      "coords": [[1, 1], [4, 5]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "segment",
+      "state": {
+        "coords": [[4, 5], [1, 1]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "segment",
+      "state": {
+        "coords": [[1, 1]]
+      },
+      "submitted": false
+    }
+  ]
+}

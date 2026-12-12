@@ -362,7 +362,9 @@
           "type": "object", "additionalProperties": false,
           "properties": { "xMin": { "type": "boolean" }, "xMax": { "type": "boolean" }, "yMin": { "type": "boolean" }, "yMax": { "type": "boolean" } }
         },
-        "showAxisTicks": { "type": "object", "additionalProperties": false, "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" } } }
+        "showAxisTicks": { "type": "object", "additionalProperties": false, "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" } } },
+        "snapStep": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 }, "description": "Where a moved point stops; gridStep." },
+        "showTooltips": { "type": "boolean", "description": "Write a moved point's coordinates by it." }
       }
     },
     "points": {
@@ -445,15 +447,23 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "choice", "choices"] },
+        "mode": {
+          "enum": ["point", "choice", "choices", "segment", "linear", "linear_system", "ray", "vector", "circle", "polygon", "angle", "quadratic", "sinusoid", "tangent", "exponential", "logarithm", "absolute_value"]
+        },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
           "maximum": 12,
           "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
-        }
+        },
+        "count": { "type": "integer", "minimum": 1, "maximum": 10, "description": "coordinate_plane: points, segments or polygon sides; 1, 1, 3." },
+        "unlimited": { "type": "boolean", "description": "coordinate_plane point or polygon: as many as placed." },
+        "match": { "enum": ["exact", "congruent", "similar", "approx"], "description": "coordinate_plane polygon, angle, vector: what else counts as right." },
+        "showAngles": { "type": "boolean" },
+        "showSides": { "type": "boolean" },
+        "allowReflexAngles": { "type": "boolean" }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply; coordinate_plane: {mode: a graph to draw}. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -467,7 +477,13 @@
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 0, "maximum": 3 },
           "description": "exercise: the right options' indexes, from 0."
-        }
+        },
+        "coords": {
+          "type": "array", "minItems": 1, "maxItems": 12,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+          "description": "coordinate_plane: the graph's points in its order; segments and two lines in pairs; circle centre, a point on it; angle side, vertex, side."
+        },
+        "asymptote": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "coordinate_plane exponential (y =) and logarithm (x =)." }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
     },
@@ -510,7 +526,7 @@
       "if": { "properties": { "kind": { "const": "coordinate_plane" } }, "required": ["kind"] },
       "then": {
         "required": ["figures"],
-        "propertyNames": { "enum": ["kind", "title", "plane", "figures"] },
+        "propertyNames": { "enum": ["kind", "title", "plane", "figures", "respond", "answer"] },
         "properties": {
           "figures": {
             "items": {
@@ -571,6 +587,39 @@
     },
     {
       "if": { "anyOf": [{ "required": ["plane"] }, { "required": ["figures"] }] },
+      "then": { "properties": { "kind": { "const": "coordinate_plane" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "coordinate_plane" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": {
+            "propertyNames": { "enum": ["mode", "count", "unlimited", "match", "showAngles", "showSides", "allowReflexAngles"] },
+            "properties": { "mode": { "enum": ["point", "segment", "linear", "linear_system", "ray", "vector", "circle", "polygon", "angle", "quadratic", "sinusoid", "tangent", "exponential", "logarithm", "absolute_value"] } },
+            "allOf": [
+              { "if": { "required": ["count"] }, "then": { "properties": { "mode": { "enum": ["point", "segment", "polygon"] } }, "not": { "required": ["unlimited"] } } },
+              { "if": { "properties": { "mode": { "const": "segment" } } }, "then": { "properties": { "count": { "maximum": 6 } } } },
+              { "if": { "properties": { "mode": { "const": "polygon" } } }, "then": { "properties": { "count": { "minimum": 3 } } } },
+              { "if": { "required": ["unlimited"] }, "then": { "properties": { "mode": { "enum": ["point", "polygon"] } } } },
+              { "if": { "required": ["match"] }, "then": { "properties": { "mode": { "enum": ["polygon", "angle", "vector"] } } } },
+              { "if": { "properties": { "mode": { "enum": ["angle", "vector"] } } }, "then": { "properties": { "match": { "enum": ["exact", "congruent"] } } } },
+              { "if": { "required": ["showSides"] }, "then": { "properties": { "mode": { "const": "polygon" } } } },
+              { "if": { "required": ["showAngles"] }, "then": { "properties": { "mode": { "enum": ["polygon", "angle"] } } } },
+              { "if": { "required": ["allowReflexAngles"] }, "then": { "properties": { "mode": { "const": "angle" } } } }
+            ]
+          }
+        },
+        "if": { "properties": { "respond": { "properties": { "mode": { "enum": ["exponential", "logarithm"] } } } } },
+        "then": { "properties": { "answer": { "required": ["coords", "asymptote"], "propertyNames": { "enum": ["coords", "asymptote"] } } } },
+        "else": { "properties": { "answer": { "required": ["coords"], "propertyNames": { "const": "coords" } } } }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "anyOf": [{ "required": ["count"] }, { "required": ["unlimited"] }, { "required": ["match"] }, { "required": ["showAngles"] }, { "required": ["showSides"] }, { "required": ["allowReflexAngles"] }] } }, "required": ["respond"] },
+      "then": { "properties": { "kind": { "const": "coordinate_plane" } } }
+    },
+    {
+      "if": { "properties": { "answer": { "anyOf": [{ "required": ["coords"] }, { "required": ["asymptote"] }] } }, "required": ["answer"] },
       "then": { "properties": { "kind": { "const": "coordinate_plane" } } }
     },
     {
@@ -834,7 +883,7 @@
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "coordinate_plane"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },

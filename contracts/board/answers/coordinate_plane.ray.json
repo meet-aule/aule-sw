@@ -1,0 +1,33 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja el rayo desde (1; 1) que pasa por (3; 3)",
+    "figures": [],
+    "respond": {
+      "mode": "ray"
+    },
+    "answer": {
+      "coords": [[1, 1], [3, 3]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "ray",
+      "state": {
+        "coords": [[1, 1], [5, 5]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "ray",
+      "state": {
+        "coords": [[1, 1], [0, 0]]
+      },
+      "submitted": false
+    }
+  ]
+}
