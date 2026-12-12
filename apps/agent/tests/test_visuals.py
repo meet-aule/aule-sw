@@ -1,4 +1,5 @@
 import json
+import math
 
 import pytest
 
@@ -221,3 +222,65 @@ def test_with_a_screen_each_exercise_and_example_is_shown_and_the_exercise_again
 )
 def test_invalid_worked_operations_are_rejected(visual):
     assert visuals.problems(visual)
+
+
+# Each is admitted by the contract, and a screen would leave part of it out, cut
+# it or fail to draw it while the tutor was told it was shown.
+LINE = {"kind": "number_line", "from": 0, "to": 20, "step": 2}
+OFF_SCREEN = [
+    ({**LINE, "marks": [8, 25]}, "marks[1]"),
+    ({**LINE, "jumps": [{"from": 18, "to": 24}]}, "jumps[0]"),
+    ({**LINE, "jumps": [{"from": -2, "to": 4}]}, "jumps[0]"),
+    ({**LINE, "step": 5e-324}, "step"),
+    ({**LINE, "step": 0.01}, "step"),
+    ({**LINE, "step": math.nan}, "step"),
+    ({**LINE, "to": 10**400}, "to"),
+    ({"kind": "rectangle", "width": math.inf, "height": 2}, "width"),
+    ({"kind": "table", "headers": ["Día"], "cells": [["1", "2"]]}, "cells[0]"),
+    ({"kind": "polygon", "points": [[0, 0], [4, 0], [4, 3], [0, 0]]}, "points"),
+    ({"kind": "polygon", "points": [[0, 0], [4, 4], [4, 0], [0, 4]]}, "points"),
+    ({"kind": "polygon", "points": [[0, 0], [8, 0], [8, 6], [4, 0], [0, 6]]}, "points"),
+    ({"kind": "polygon", "regular": 4, "labels": ["a", "b", "c", "d", "e"]}, "labels"),
+    (
+        {
+            "kind": "contour",
+            "count": 4,
+            "segments": [{"from": 2, "values": [0, 1, 2]}],
+            "expected": "rising",
+        },
+        "segments[0]",
+    ),
+    ({"kind": "clock", "hour": 13}, "hour"),
+]
+
+
+@pytest.mark.parametrize("visual,field", OFF_SCREEN)
+def test_what_a_screen_would_not_draw_whole_is_refused_naming_the_field(visual, field):
+    found = visuals.problems(visual)
+    assert found and found[0].startswith(f"{field}: ")
+
+
+@pytest.mark.parametrize(
+    "visual",
+    [
+        # The edges of those limits are still drawn whole.
+        {**LINE, "marks": [0, 20], "jumps": [{"from": 20, "to": 0}]},
+        {"kind": "number_line", "from": 0, "to": 1000, "step": 1},
+        {"kind": "number_line", "from": 0, "to": 100, "step": 0.1},
+        {"kind": "table", "headers": ["a", "b"], "cells": [["1", "2"], ["3"]]},
+        {"kind": "polygon", "points": [[0, 0], [2, 0], [4, 0], [4, 3], [0, 3]]},
+        {"kind": "polygon", "points": [[0, 0], [0.5, 0], [0.5, 0.5]], "labels": ["", "", "?"]},
+        {"kind": "polygon", "regular": 4, "labels": ["a", "b", "c", "d"]},
+    ],
+)
+def test_the_edges_of_what_a_screen_draws_are_still_drawn(visual):
+    assert visuals.problems(visual) == []
+
+
+async def test_the_tutor_reads_which_field_to_change():
+    gate, screen = Gate(), Screen()
+
+    told = await present({**LINE, "marks": [25]}, gate, screen)
+
+    assert told.startswith("Not shown: marks[0]: off the line")
+    assert screen.shown == [] and gate.asked == []

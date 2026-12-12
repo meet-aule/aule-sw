@@ -185,13 +185,15 @@ test("a long number line thins its ticks, and a backwards one is refused", () =>
   assert.throws(() => renderVisual({ kind: "number_line", from: 5, to: 5, step: 1 }), /greater than from/);
 });
 
-test("a number line with a step larger than its span draws its starting tick and rejects an unbounded tick count", () => {
+test("a number line with a step larger than its span labels both its ends and rejects an unbounded tick count", () => {
   const render = step => runInNewContext("renderVisual(visual)", {
     renderVisual, visual: { kind: "number_line", from: 2, to: 5, step },
   }, { timeout: 1000 });
   const svg = render(10);
-  assert.equal(count(svg, "text"), 1);
+  // As in Khan Academy's Perseus, the range's ends are always ticks and always labelled.
+  assert.equal(count(svg, "text"), 2);
   assert.match(svg, />2</);
+  assert.match(svg, />5</);
   for (const step of [0, -1, Number.MIN_VALUE]) assert.throws(() => render(step), /number_line: step/);
 });
 
