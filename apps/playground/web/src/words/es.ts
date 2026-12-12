@@ -851,6 +851,32 @@ export default {
     board_expanded: "Pizarra ampliada",
     board_shrink: "Volver a la tutoría",
     board_notes: "Apuntes de la pizarra",
+    // What the board's drawing is, as its accessible name says when it has no title (visuals/index.ts).
+    board_kind_bar_chart: "Gráfico de barras",
+    board_kind_bar_model: "Modelo de barras",
+    board_kind_clock: "Reloj",
+    board_kind_code: "Código",
+    board_kind_column_operation: "Operación en columna",
+    board_kind_contour: "Entonación de la frase",
+    board_kind_counters: "Fichas para contar",
+    board_kind_definition: "Definición",
+    board_kind_diagram: "Dibujo",
+    board_kind_dot_array: "Arreglo de puntos",
+    board_kind_exercise: "Ejercicio",
+    board_kind_explanation: "Explicación",
+    board_kind_fraction_bars: "Barras de fracciones",
+    board_kind_fraction_circle: "Círculos de fracciones",
+    board_kind_garden: "El huerto",
+    board_kind_graded_group: "Preguntas que se revisan juntas",
+    board_kind_label_image: "Dibujo para rotular",
+    board_kind_long_division: "División",
+    board_kind_number_line: "Recta numérica",
+    board_kind_perimeter: "Rectángulos del mismo perímetro",
+    board_kind_polygon: "Polígono",
+    board_kind_rectangle: "Rectángulo",
+    board_kind_table: "Tabla",
+    // Under a drawing whose thinnest side is drawn thicker than its true shape would be.
+    board_not_to_scale: "No está a escala",
     // A word's meaning, a «¿Por qué?» and a hint shown with a tap (visuals/reveal.ts): the
     // question the tap asks Aule, so it reads it aloud; the markers of a picture to label;
     // the ruler and the protractor over a drawing (visuals/measurer.ts) and their controls.

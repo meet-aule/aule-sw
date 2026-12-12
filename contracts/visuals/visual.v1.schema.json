@@ -140,6 +140,11 @@
         }
       }
     },
+    "labelStyle": {
+      "enum": ["decimal", "improper", "mixed", "non-reduced"],
+      "type": "string",
+      "description": "number_line: how its ticks are labelled: decimal (the default: 0.25, 1.5), improper (5/4), mixed (1 1/4) or non-reduced (every tick over the ticks' common denominator: 0/4, 2/4, 4/4). The fraction styles need every tick to be a fraction with a denominator up to 100."
+    },
     "rows": {
       "type": "integer",
       "minimum": 1,
@@ -527,6 +532,10 @@
     {
       "if": { "required": ["focusHand"] },
       "then": { "properties": { "kind": { "const": "clock" } } }
+    },
+    {
+      "if": { "required": ["labelStyle"] },
+      "then": { "properties": { "kind": { "const": "number_line" } } }
     },
     {
       "if": { "properties": { "kind": { "const": "bar_model" } } },

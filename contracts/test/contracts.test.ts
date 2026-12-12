@@ -115,13 +115,13 @@ test('every example has a schema', () => {
   assert.deepEqual(examples.sort(), [...types].sort());
 });
 
-// What the tutor shows on a screen: one schema, and one example per kind
-// (<kind>.json), with one more for each variant of a kind (<kind>.<variant>.json).
+// What the tutor shows on a screen: one schema, an example per kind (<kind>.json)
+// and one per variant of a kind (<kind>.<variant>.json).
 const visual = read<{ properties: { kind: { enum: string[] } } }>('visuals/visual.v1.schema.json');
 const validateVisual = new Ajv2020({ allErrors: true, strict: false }).compile(visual);
-const visualExamples = readdirSync(new URL('visuals/examples/', root)).map((file) => file.replace('.json', ''));
+const visualExamples = readdirSync(new URL('visuals/examples/', root)).map((file) => file.replace(/\.json$/, ''));
 
-test('every kind of visual has an example that validates', () => {
+test('every kind of visual has an example, and every example validates as its kind', () => {
   assert.deepEqual(visualExamples.filter((name) => !name.includes('.')).sort(), [...visual.properties.kind.enum].sort());
   for (const name of visualExamples) {
     const example = read<{ kind: string }>(`visuals/examples/${name}.json`);
@@ -136,6 +136,9 @@ test('a visual without what its kind needs, or with unknown fields, is rejected'
   assert.equal(validateVisual({ kind: 'dot_array', rows: 3, columns: 40 }), false);
   assert.equal(validateVisual({ kind: 'exercise', lines: ['2 + 2 = ?'], html: '<b>x</b>' }), false);
   assert.equal(validateVisual({ kind: 'hologram' }), false);
+  // A number line's label style is for a number line, and one of four.
+  assert.equal(validateVisual({ kind: 'number_line', from: 0, to: 1, step: 0.25, labelStyle: 'fraction' }), false);
+  assert.equal(validateVisual({ kind: 'dot_array', rows: 3, columns: 4, labelStyle: 'mixed' }), false);
 });
 
 test('method drawings reject ambiguous fields, excessive steps and invalid geometry', () => {
