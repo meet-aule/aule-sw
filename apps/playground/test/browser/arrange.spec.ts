@@ -3,8 +3,8 @@
 // card dragged to the front, an orderer's row built and taken apart, a
 // categorizer's cards put in boxes by tapping, a matcher's pairs swapped with
 // the keys, each sent with «Listo». The page's own modules are served to a
-// bare page, their types stripped. Once, in Chromium, on a board 360 pixels
-// wide. The drawings are invented.
+// bare page, their types stripped. Once, in Chromium, on a board drawn as small
+// as on the smallest phone (PHONE_SCALE). The drawings are invented.
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
@@ -16,7 +16,7 @@ const src = new URL("../../web/src/", import.meta.url);
 const HOST = "http://board.test/";
 const REVISION = "4b8e2f6a-1c3d-4e5f-9a7b-2c4d6e8f0a1b";
 const HARNESS = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<style>body { margin: 0 } #board-drawing { width: 360px } svg { display: block; width: 100%; height: auto }</style>
+<style>body { margin: 0 } #board-drawing { width: 317px } svg { display: block; width: 100%; height: auto }</style>
 <div id="board-drawing"></div>
 <script type="module">
 import { renderVisual } from "./visuals.ts";
@@ -83,7 +83,7 @@ async function done(page: Page) {
 
 test("a sorter's card dragged to the front takes the first place, and is sent", async ({ page }) => {
   await mount(page, { kind: "sorter", cards: ["3/4", "1/2", "5/8", "1/4"], legend: { startLabel: "menor", endLabel: "mayor" }, respond: ARRANGE });
-  // Every card is a finger's target on a 360-pixel board.
+  // Every card is a finger's target on the smallest phone's board.
   for (const box of await page.locator("[data-spot]").evaluateAll((all) => all.map((s) => s.getBoundingClientRect().toJSON()))) {
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }

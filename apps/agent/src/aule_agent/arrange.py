@@ -1,19 +1,22 @@
 """What a screen can draw of cards to arrange: Khan Academy's Perseus sorter,
 orderer, categorizer and matcher (``contracts/visuals``).
 
-The screen never shrinks a card's label to fit (a phone shows the board 360
-pixels wide, where a smaller text is not read): it wraps it on two lines at
-most, at ``SMALLEST`` or larger, in a card whose width depends on the kind and
-on how many cards there are. A label that would not fit is refused here, with
-its field, so the model shortens it. The widths and the rule mirror
-``apps/playground/web/src/visuals/arrange.ts`` (``fits``, ``rowWidth`` and the
-others); this side counts every character as wide as a plain one, so a label
-it takes never needs more room there, where a stacked fraction is narrower.
+The screen never draws a card's label smaller than the board's smallest
+readable size (``TYPE.min`` of the page's design system, 13 CSS pixels on a
+phone): it wraps a label on two lines at most, or keeps one with a stacked
+fraction on one, in a card whose width depends on the kind and on how many
+cards there are. A label that would not fit is refused here, with its field,
+so the model shortens it. The widths, the rule and the measure of a text (the
+width of each character of the page's font, ``ADVANCES``) are the page's own,
+``apps/playground/web/src/visuals/arrange.ts`` and ``design.ts``, computed in
+the same order so both sides reach the same verdict; the tests compare the
+tables.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 # Each kind and the fields only it takes (visuals.BOARD_ONLY).
@@ -25,14 +28,15 @@ FIELDS = {
 }
 KINDS = frozenset(FIELDS)
 
-# The page's board and card measures, in drawing units (visuals/arrange.ts).
+# The page's design system (visuals/design.ts) and its measures of cards
+# (visuals/arrange.ts), in drawing units.
 W = 800
-SIDE = 20
+SIDE = 16  # SPACE.edge
+GAP = 16  # SPACE.gap
 SPAN = W - 2 * SIDE
-GAP = 10
-PAD = 10
-GLYPH = 0.58
-SMALLEST = 30
+SMALLEST = 33  # TYPE.min
+LABEL = 33  # TYPE.label
+PAD = 6
 TARGET = 100
 WIDEST = 240
 UPRIGHT = 480
@@ -41,42 +45,89 @@ MOST_UPRIGHT = 3
 TRAY_PAD = 10
 BIN_CARD = 112
 BIN_PAD = 4
-TIMELINE_LABEL = 140
+TIMELINE_LABEL = 160
 TIMELINE_LABEL_ROOM = TIMELINE_LABEL - 12
 # A timeline's cards meet its line this far from its ends, clear of its caps.
 CAPS = 30
 LINES = 2
-# A float's last digit must not let a label through here that the page would wrap once more.
-SLACK = 1e-6
+UPRIGHT_LABEL = W - SIDE - UPRIGHT - 30 - 18 - SIDE
+
+# The width of each character of the page's font as a share of its size
+# (design.ts, ADVANCES); one not listed counts as one em.
+ADVANCES: tuple[tuple[str, float], ...] = (
+    (" ", 0.13), (" ", 0.17), ("ijlí", 0.27), ("I Í", 0.28), (".,:·", 0.33),
+    (";!¡'", 0.34), ("t", 0.37), ("()[]", 0.38), ("/", 0.39), ("f", 0.4), ("r", 0.41),
+    ("1", 0.43), ("°²", 0.46), ("-³", 0.47), ("–", 0.5), ('"', 0.55), ("s?¿", 0.56),
+    ("zL", 0.57), ("7akxJá", 0.58), ("cF", 0.59), ("evyé", 0.6), ("oEóÉ", 0.61),
+    ("5hnuúñü", 0.62), ("2bdgpq", 0.63), ("3689PS$", 0.65), ("BRZ", 0.66), ("0T", 0.67),
+    ("4−+×÷=<>€", 0.68), ("DK", 0.72), ("Y", 0.73), ("CUXÚ", 0.74), ("AGHVÁ", 0.75),
+    ("NÑ", 0.76), ("OÓ", 0.77), ("Q", 0.78), ("w", 0.85), ("m", 0.91), ("M", 0.93),
+    ("…—", 1), ("%", 1.02), ("W", 1.04),
+)  # fmt: skip
+_ADVANCE = {c: width for chars, width in ADVANCES for c in chars}
+# A tight a/b is a stacked fraction (design.ts, runs); JavaScript's \d is ASCII only.
+_FRACTION = re.compile(r"([0-9]+)/([0-9]+)")
+_DIGIT = 0.78
+_BAR = 0.12
+_SPACE_EM = 0.3
 
 
-def units(text: str) -> int:
-    """A text's length as the page counts it: in UTF-16 units, as JavaScript's ``length``."""
-    return len(text.encode("utf-16-le")) // 2
+def text_width(text: str, size: float) -> float:
+    """design.ts's ``textWidth``: added up character by character, as it does."""
+    ems = 0.0
+    for c in text:
+        ems += _ADVANCE.get(c, 1)
+    return ems * size
 
 
-def _wide(text: str) -> float:
-    return units(text) * SMALLEST * GLYPH
+def _digit_size(size: float) -> float:
+    # Math.round, not Python's round-half-even.
+    return math.floor(max(min(size, SMALLEST), size * _DIGIT) * 10 + 0.5) / 10
+
+
+def _runs(raw: str) -> list[str | tuple[str, str]]:
+    parts: list[str | tuple[str, str]] = []
+    last = 0
+    for match in _FRACTION.finditer(raw):
+        if match.start() > last:
+            parts.append(raw[last : match.start()])
+        parts.append((match[1], match[2]))
+        last = match.end()
+    if last < len(raw):
+        parts.append(raw[last:])
+    return parts or [raw]
+
+
+def math_width(raw: str, size: float) -> float:
+    """design.ts's ``mathWidth``: a line with its fractions stacked."""
+    total = 0.0
+    for run in _runs(raw):
+        if isinstance(run, str):
+            spaces = (run[:1].isspace()) + (run[-1:].isspace())
+            width = text_width(run.strip(), size) + spaces * _SPACE_EM * size
+        else:
+            small = _digit_size(size)
+            width = max(text_width(run[0], small), text_width(run[1], small)) + 2 * _BAR * size
+        total += width
+    return total
 
 
 def fits(text: str, width: float) -> bool:
-    """Whether a label wraps between words into two lines at most of a card ``width`` wide."""
-    room = width - 2 * PAD - SLACK
+    """Whether a label fits a card ``width`` wide at the smallest size: broken
+    between words into two lines at most, or on one line when it has a fraction."""
+    room = width - 2 * PAD
+    if _FRACTION.search(text):
+        return math_width(text, SMALLEST) <= room
     lines, current = 0, ""
     for word in (part for part in text.split(" ") if part):
-        if _wide(word) > room:
+        if math_width(word, SMALLEST) > room:
             return False
         joined = f"{current} {word}" if current else word
-        if current and _wide(joined) > room:
+        if current and math_width(joined, SMALLEST) > room:
             lines, current = lines + 1, word
         else:
             current = joined
     return lines + (1 if current else 0) <= LINES
-
-
-def per_line(width: float) -> int:
-    """How many plain characters a line of a card ``width`` wide holds, for the model."""
-    return math.floor((width - 2 * PAD - SLACK) / (SMALLEST * GLYPH))
 
 
 def row_width(count: int) -> float:
@@ -146,16 +197,13 @@ def problems(visual: dict[str, Any]) -> list[str]:
                 # Only a row's and a timeline's cards widen when there are fewer.
                 fewer = kind in ("sorter", "matcher") and visual.get("layout") != "vertical"
                 return [
-                    f"{field}[{index}]: too long for its card, which holds two lines of "
-                    f"{per_line(width)} characters here; shorten it"
+                    f"{field}[{index}]: too long for its card at the smallest size: two short "
+                    f"lines, or one with a fraction; shorten it"
                     f"{' or use fewer cards' if fewer else ''}."
                 ]
     for where, label, room in _single_lines(visual, width):
-        if _wide(label) > room - SLACK:
-            most = math.floor((room - SLACK) / (SMALLEST * GLYPH))
-            return [
-                f"{where}: too long for its place on the board; at most {most} characters here."
-            ]
+        if text_width(label, LABEL) > room:
+            return [f"{where}: too long for its place on the board; shorten it."]
     return []
 
 
@@ -170,7 +218,7 @@ def _single_lines(visual: dict[str, Any], width: float) -> list[tuple[str, str, 
         if visual.get("variant") == "timeline":
             room = TIMELINE_LABEL_ROOM
         elif visual.get("layout") == "vertical":
-            room = W - SIDE - UPRIGHT - 30 - 18 - SIDE
+            room = UPRIGHT_LABEL
         else:
             room = (count * width + (count - 1) * GAP) / 2 - 8
         found += [

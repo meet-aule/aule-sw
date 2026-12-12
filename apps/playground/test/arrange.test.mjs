@@ -8,13 +8,14 @@ import { test } from "node:test";
 
 import { Window } from "happy-dom";
 
-import { H, numericLabel, W } from "../web/src/board-svg.ts";
+import { H, numericLabel, textWidth, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import {
-  bankOrder, binHolds, categorizerScene, fits, matcherScene, ordererScene, ordererWidth, rowWidth, SMALLEST, sorterScene, TARGET,
+  bankOrder, binHolds, categorizerScene, fits, HIT, matcherScene, ordererScene, ordererWidth, rowWidth, SMALLEST, sorterScene, TARGET,
   timelineWidth,
 } from "../web/src/visuals/arrange.ts";
+import { PHONE_SCALE, TYPE } from "../web/src/visuals/design.ts";
 import { mountArrange } from "../web/src/widgets/arrange.ts";
 import { WIDGETS } from "../web/src/widgets/index.ts";
 import { categorizerCase, matcherCase, ordererCase, sorterCase } from "./support/arrange-cases.ts";
@@ -30,7 +31,7 @@ function texts(svg) {
   return [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
     const a = attributes(raw);
     const size = Number(a["font-size"]);
-    const width = unescape(value).length * size * 0.58;
+    const width = textWidth(unescape(value), size);
     const x = Number(a.x), y = Number(a.y);
     const left = a["text-anchor"] === "middle" ? x - width / 2 : a["text-anchor"] === "end" ? x - width : x;
     return { value: unescape(value), size, anchor: a["text-anchor"], left, right: left + width, top: y - size * 0.72, bottom: y + size * 0.2 };
@@ -42,8 +43,6 @@ const cards = (svg) => [...svg.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="([
 const inside = (t, c) => t.left >= c.x - 1 && t.right <= c.x + c.w + 1 && t.top >= c.y - 1 && t.bottom <= c.y + c.h + 1;
 const apart = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 1 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 1;
 const boxApart = (a, b) => a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01;
-// The digits of a stacked fraction are drawn at 78% of their line, as an exercise's are.
-const FRACTION_DIGIT = Math.round(SMALLEST * 0.78 * 10) / 10;
 
 /** What every drawing of cards keeps to, whatever its arrangement. */
 function checkScene(scene, input) {
@@ -55,7 +54,7 @@ function checkScene(scene, input) {
   const drawn = cards(body);
   for (const t of written) {
     if (t.left < -1 || t.right > W + 1 || t.top < -1 || t.bottom > H + 1) fail(`"${t.value}" leaves the board`, input);
-    if (t.size < SMALLEST && !(t.anchor === "middle" && t.size >= FRACTION_DIGIT)) fail(`"${t.value}" is drawn at ${t.size}`, input);
+    if (t.size < SMALLEST) fail(`"${t.value}" is drawn at ${t.size}, under TYPE.min`, input);
   }
   for (let i = 0; i < written.length; i++) {
     for (let j = i + 1; j < written.length; j++) {
@@ -85,20 +84,24 @@ function cardText(written, c) {
 
 // --- The widths both sides agree on ----------------------------------------------
 
-test("cards are as wide as the agent measures them", () => {
+test("cards are as wide as the agent measures them, and a finger's target on a phone", () => {
   // The same table is in apps/agent/tests/test_arrange.py.
-  assert.deepEqual([2, 3, 4, 5, 6].map((n) => Math.round(rowWidth(n) * 100) / 100), [240, 240, 182.5, 144, 118.33]);
-  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, {})), [240, 240, 240, 240, 210]);
-  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "antes", endLabel: "después" })), [240, 240, 240, 200, 158]);
-  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "a" })), [240, 240, 240, 228, 188]);
-  assert.equal(ordererWidth(), 115);
-  assert.equal(ordererWidth("vertical"), 365);
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => Math.round(rowWidth(n) * 100) / 100), [240, 240, 180, 140.8, 114.67]);
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, {})), [240, 240, 240, 240, 208]);
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "antes", endLabel: "después" })), [240, 240, 240, 178, 139]);
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => timelineWidth(n, { startLabel: "a" })), [240, 240, 240, 218, 179]);
+  assert.equal(Math.round(ordererWidth() * 100) / 100, 111.33);
+  assert.equal(ordererWidth("vertical"), 366);
   assert.deepEqual([2, 3].map(binHolds), [6, 4]);
   for (const [label, width, fit] of [
-    ["12345", 118.33, true], ["123456", 118.33, false], ["12345 12345", 118.33, true], ["123 456 789", 118.33, false],
-    ["3/4", 112, true], ["Sumo las decenas", 480, true], ["dos líneas de texto aquí y más todavía", 240, false],
-    ["🍎🍎🍎", 118.33, false], ["🍎🍎", 118.33, true],
+    ["12345", rowWidth(6), true], ["123456", rowWidth(6), false], ["mmmm", rowWidth(6), false], ["ab cd", rowWidth(6), true],
+    ["3/4", 112, true], ["12/25 kg", 112, true], ["pares", 112, true], ["impares", 112, false],
+    ["Sumo las decenas", 480, true], ["dos líneas de texto aquí y más todavía", 240, false],
+    ["🍎🍎🍎", rowWidth(6), true], ["🍎🍎🍎🍎", rowWidth(6), false],
   ]) assert.equal(fits(label, width), fit, label);
+  assert.equal(SMALLEST, TYPE.min);
+  // A card's touch area is HIT more than the card on each side: 44 CSS pixels where the board is drawn smallest.
+  assert.ok((TARGET + 2 * HIT) * PHONE_SCALE >= 44);
 });
 
 // --- Drawings ----------------------------------------------------------------------

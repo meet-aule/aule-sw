@@ -17,7 +17,7 @@
 
 import { GREY, INK } from "../board-svg.ts";
 import {
-  ARRANGED, bankOrder, binHolds, categorizerScene, firstOrder, matcherScene, MOST, MOST_UPRIGHT, ordererScene, sorterScene,
+  ARRANGED, bankOrder, binHolds, categorizerScene, firstOrder, HIT, matcherScene, MOST, MOST_UPRIGHT, ordererScene, sorterScene,
 } from "../visuals/arrange.ts";
 
 import type { AnswerHost, AnswerState, AnswerWidget } from "../board-answer.ts";
@@ -219,7 +219,7 @@ export function mountArrange(host: AnswerHost): AnswerWidget {
     const under = (spot: Spot) => spot.id === "bank" || spot.id[0] === "x";
     const ordered = [...spots.filter(under), ...spots.filter((spot) => !under(spot))];
     layer.innerHTML = scene.body + ordered.map((spot) => {
-      const ring = `x="${spot.x - 6}" y="${spot.y - 6}" width="${spot.w + 12}" height="${spot.h + 12}"`;
+      const ring = `x="${spot.x - HIT}" y="${spot.y - HIT}" width="${spot.w + 2 * HIT}" height="${spot.h + 2 * HIT}"`;
       return `<g role="button" tabindex="0" data-spot="${spot.id}" aria-pressed="${picked === spot.id}" aria-disabled="${locked}" style="touch-action: none; outline: none">` +
         `<rect class="board-hit" ${ring} fill="transparent"/>` +
         `<rect class="board-arrange-focus" ${ring} rx="14" fill="none" stroke="${INK}" stroke-width="3" stroke-dasharray="8 6" visibility="hidden" pointer-events="none"/>` +

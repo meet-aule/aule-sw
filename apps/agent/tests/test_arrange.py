@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
+import re
 from collections import Counter
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -42,38 +45,56 @@ def answered(visual: Visual, answer: dict[str, Any]) -> Visual:
 
 def test_the_widths_are_the_ones_the_page_draws() -> None:
     # The same table is in apps/playground/test/arrange.test.mjs, against visuals/arrange.ts.
-    assert [round(arrange.row_width(n), 2) for n in range(2, 7)] == [240, 240, 182.5, 144, 118.33]
+    assert [round(arrange.row_width(n), 2) for n in range(2, 7)] == [240, 240, 180, 140.8, 114.67]
     none: dict[str, str] = {}
     both = {"startLabel": "antes", "endLabel": "después"}
-    assert [arrange.timeline_width(n, none) for n in range(2, 7)] == [240, 240, 240, 240, 210]
-    assert [arrange.timeline_width(n, both) for n in range(2, 7)] == [240, 240, 240, 200, 158]
     one = {"startLabel": "a"}
-    assert [arrange.timeline_width(n, one) for n in range(2, 7)] == [240, 240, 240, 228, 188]
-    assert arrange.orderer_width(None) == 115
-    assert arrange.orderer_width("vertical") == 365
+    assert [arrange.timeline_width(n, none) for n in range(2, 7)] == [240, 240, 240, 240, 208]
+    assert [arrange.timeline_width(n, both) for n in range(2, 7)] == [240, 240, 240, 178, 139]
+    assert [arrange.timeline_width(n, one) for n in range(2, 7)] == [240, 240, 240, 218, 179]
+    assert round(arrange.orderer_width(None), 2) == 111.33
+    assert arrange.orderer_width("vertical") == 366
     assert [arrange.bin_holds(k) for k in (2, 3)] == [6, 4]
-    assert [arrange.per_line(w) for w in (240, 182.5, 144, 118.33, 112, 480)] == [
-        12,
-        9,
-        7,
-        5,
-        5,
-        26,
+
+
+DESIGN = (
+    Path(__file__).resolve().parents[2] / "playground" / "web" / "src" / "visuals" / "design.ts"
+)
+
+
+def test_a_text_is_measured_with_the_pages_own_widths() -> None:
+    # The page's table of character widths (design.ts, ADVANCES), read from its
+    # source: a change there that is not made here fails this test.
+    source = DESIGN.read_text(encoding="utf-8")
+    table = source[
+        source.index("const ADVANCES") : source.index("];", source.index("const ADVANCES"))
     ]
+    entries = re.findall(r"""\[(["'])(.*?)\1, ([0-9.]+)\]""", table)
+    page = [
+        (re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), chars), float(width))
+        for _, chars, width in entries
+    ]
+    assert page == [(chars, float(width)) for chars, width in arrange.ADVANCES]
+    assert "min: Math.ceil(READABLE_PX / PHONE_SCALE)" in source
+    assert math.ceil(13 / 0.396) == arrange.SMALLEST == arrange.LABEL
+    assert "gap: 16" in source and "edge: 16" in source
 
 
 @pytest.mark.parametrize(
     ("label", "width", "fits"),
     [
-        ("12345", 118.33, True),
-        ("123456", 118.33, False),
-        ("12345 12345", 118.33, True),
-        ("123 456 789", 118.33, False),
+        ("12345", arrange.row_width(6), True),
+        ("123456", arrange.row_width(6), False),
+        ("mmmm", arrange.row_width(6), False),
+        ("ab cd", arrange.row_width(6), True),
         ("3/4", 112, True),
+        ("12/25 kg", 112, True),
+        ("pares", 112, True),
+        ("impares", 112, False),
         ("Sumo las decenas", 480, True),
         ("dos líneas de texto aquí y más todavía", 240, False),
-        ("🍎🍎🍎", 118.33, False),
-        ("🍎🍎", 118.33, True),
+        ("🍎🍎🍎", arrange.row_width(6), True),
+        ("🍎🍎🍎🍎", arrange.row_width(6), False),
     ],
 )
 def test_a_label_fits_two_lines_of_its_card(label: str, width: float, fits: bool) -> None:
@@ -86,7 +107,7 @@ TOO_WIDE = [
     ({"kind": "sorter", "cards": ["1", "una tarjeta con muchas palabras"]}, "cards[1]"),
     ({"kind": "orderer", "cards": ["3", "multiplica"]}, "cards[1]"),
     ({"kind": "categorizer", "cards": ["14", "veintidós"], "bins": ["a", "b"]}, "cards[1]"),
-    ({"kind": "matcher", "left": SIX, "right": [*SIX[:5], "seis o seis"]}, "right[5]"),
+    ({"kind": "matcher", "left": SIX, "right": [*SIX[:5], "uno o dos o tres"]}, "right[5]"),
     ({"kind": "matcher", "left": ["1", "2"], "right": ["1"] * 3}, "right"),
     (
         {
@@ -98,7 +119,10 @@ TOO_WIDE = [
         "legend.endLabel",
     ),
     ({"kind": "sorter", "cards": ["a", "b"], "legend": {"endLabel": "🍎" * 12}}, "legend.endLabel"),
-    ({"kind": "categorizer", "cards": ["a", "b"], "bins": ["a", "b", "múltiplos de 3"]}, "bins[2]"),
+    (
+        {"kind": "categorizer", "cards": ["a", "b"], "bins": ["a", "b", "múltiplos de 10"]},
+        "bins[2]",
+    ),
     (
         {"kind": "matcher", "left": ["a", "b"], "right": ["c", "d"], "headings": ["🍎" * 24, "x"]},
         "headings[0]",

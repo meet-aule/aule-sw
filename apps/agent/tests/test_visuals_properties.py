@@ -288,20 +288,22 @@ def contour(rng: random.Random) -> Visual:
 
 
 def labels(rng: random.Random, count: int, width: float, most: int = 24) -> list[str]:
-    """Invented card labels, each cut to a line of its card when it would not fit."""
+    """Invented card labels, each cut until it fits its card."""
     found = []
     for _ in range(count):
         label = text(rng, 1, most)
-        if not arrange.fits(label, width):
-            label = label[: arrange.per_line(width)].strip() or "x"
+        while not arrange.fits(label, width):
+            label = label[:-1].strip() or "x"
         found.append(label)
     return found
 
 
 def short(rng: random.Random, room: float, most: int) -> str:
-    """An invented one-line label no wider than room at the smallest size."""
-    label = text(rng, 1, min(most, math.floor(room / (arrange.SMALLEST * arrange.GLYPH))))
-    return label.strip() or "x"
+    """An invented one-line label no wider than room at the size labels are drawn."""
+    label = text(rng, 1, most).strip() or "x"
+    while arrange.text_width(label, arrange.LABEL) > room:
+        label = label[:-1].strip() or "x"
+    return label
 
 
 def sorter(rng: random.Random) -> Visual:
@@ -316,7 +318,7 @@ def sorter(rng: random.Random) -> Visual:
     elif rng.random() < 0.3:
         visual["layout"] = "horizontal"
     if rng.random() < 0.6:
-        room = arrange.TIMELINE_LABEL_ROOM if shape == "timeline" else 208
+        room = arrange.TIMELINE_LABEL_ROOM if shape == "timeline" else arrange.UPRIGHT_LABEL
         legend: dict[str, Any] = {}
         for end in ("startLabel", "endLabel"):
             if rng.random() < 0.8:
@@ -372,7 +374,8 @@ def matcher(rng: random.Random) -> Visual:
         "right": labels(rng, count, width),
     }
     if rng.random() < 0.6:
-        visual["headings"] = [text(rng, 1, 24).strip() or "x" for _ in range(2)]
+        room = count * width + (count - 1) * arrange.GAP
+        visual["headings"] = [short(rng, room, 24) for _ in range(2)]
     if rng.random() < 0.4:
         visual["orderMatters"] = rng.random() < 0.5
     return titled(rng, visual)

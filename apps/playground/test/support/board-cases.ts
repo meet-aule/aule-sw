@@ -332,6 +332,7 @@ const shortTitle = (r: Random) => (r.chance(0.4) ? { title: words(r, 36) } : {})
  * large; the contract allows more, which then shrinks (see `drawings`).
  */
 export const readable: Record<string, (r: Random) => Visual> = {
+  ...arrangeDrawings,
   exercise: (r) => ({
     kind: "exercise", ...shortTitle(r),
     lines: list(r, 1, 3, () => words(r, 36)),
