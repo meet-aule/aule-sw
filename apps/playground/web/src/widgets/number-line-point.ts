@@ -19,7 +19,7 @@
 // the point, and said, as the student moves it.
 
 import { GREY, INK, W } from "../board-svg.ts";
-import { drawingTop } from "../visuals/index.ts";
+import { boardTop } from "../visuals/index.ts";
 import { inequality, nearestPlace, scale, snapPlaces } from "../visuals/number-line.ts";
 import { numericLabel, places as decimals, SPACE, textWidth, TYPE } from "../visuals/design.ts";
 
@@ -42,13 +42,13 @@ const RELS: readonly string[] = Object.keys(REVERSED);
 
 /**
  * Where visuals/number-line.ts draws the line, from the renderer's own layout
- * (`scale`) under the title as visuals/index.ts sets it, so the point stands
+ * (`scale`) under the title, at `boardTop` (visuals/index.ts), so the point stands
  * on the line however the title wraps and the ends are set in.
  * test/board-answer.test.mjs draws lines with renderVisual and checks every
  * tick against this.
  */
 export function lineGeometry(visual: Visual<"number_line">, language?: string) {
-  const { left, right, y, x, ticks } = scale(visual, { top: drawingTop(visual, language), language });
+  const { left, right, y, x, ticks } = scale(visual, { top: boardTop(visual, language), language });
   return { left, right, y, x, ticks: ticks.map((tick) => tick.n) };
 }
 
@@ -198,7 +198,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     // A step no short decimal writes, a third, labels only the two ends; every
     // tick still stands, and the readout and the tutor say its fraction.
     const labelled = decimals(line.step) <= 4 ? line : { ...line, labelTicks: false };
-    ticks.innerHTML = scale(labelled, { top: drawingTop(visual, host.language), language: host.language }).body;
+    ticks.innerHTML = scale(labelled, { top: boardTop(visual, host.language), language: host.language }).body;
   }
 
   function describe(k: number) {

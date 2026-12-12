@@ -50,17 +50,13 @@ function titled(heading: string | undefined) {
 }
 
 // A number line's free-text heading can repeat a decimal from the axis.
-function headingOf(visual: Visual, language?: string) {
-  return visual.kind === "number_line" && language !== "en"
-    ? visual.title?.replace(/(^|[^\p{L}\p{N}_.])(\d+\.\d+)(?![\p{L}\p{N}_]|\.\d)/gu,
-      (_, before: string, value: string) => before + numericLabel(value, language))
-    : visual.title;
-}
+const headingOf = (visual: Visual, language?: string) => visual.kind === "number_line" && language !== "en"
+  ? visual.title?.replace(/(^|[^\p{L}\p{N}_.])(\d+\.\d+)(?![\p{L}\p{N}_]|\.\d)/gu,
+    (_, before: string, value: string) => before + numericLabel(value, language))
+  : visual.title;
 
-/** Where a visual's drawing starts, under its title: what a widget on the drawing lays itself out by. */
-export function drawingTop(visual: Visual, language?: string) {
-  return titled(headingOf(visual, language)).top;
-}
+/** Where a drawing starts under its title, as renderVisual lays it out: what a control over the drawing places itself from. */
+export const boardTop = (visual: Visual, language?: string) => titled(headingOf(visual, language)).top;
 
 /** The visual as an SVG document. Throws on a kind it does not know. */
 export function renderVisual(visual: Visual, board?: RenderOptions, language = board?.language) {
