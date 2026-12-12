@@ -322,48 +322,45 @@
       "minItems": 1,
       "maxItems": 21,
       "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
-      "description": "plot: the names along the bottom, left to right. histogram: the edges of its bars, one more than values."
+      "description": "plot: names along the bottom, left to right; a histogram's are its bars' edges."
     },
-    "chart": {
-      "enum": ["bar", "line", "pic", "histogram", "dotplot"],
-      "description": "plot: bars, points joined by a line, a column of pictures, touching bars, or a stack of dots over each name."
-    },
+    "chart": { "enum": ["bar", "line", "pic", "histogram", "dotplot"] },
     "labelInterval": {
       "type": "integer",
       "minimum": 1,
       "maximum": 20,
-      "description": "plot: write every n-th category, and always the last; 1 when left out."
+      "description": "plot: name every n-th category and the last."
     },
     "maxY": {
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 1000000,
-      "description": "plot: the top of the scale, rounded up to a whole step; the largest value when left out."
+      "description": "plot: top of the scale; the largest value when left out."
     },
     "picture": {
       "enum": ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"],
-      "description": "plot with chart pic: the picture repeated in each column."
+      "description": "plot, pic: the picture."
     },
     "scaleY": {
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 1000000,
-      "description": "plot: the step between the scale's lines, and what one picture or dot stands for; a round step (1, 2, 5, 10...) when left out."
+      "description": "plot: step between lines, and what a picture or dot stands for; round when left out."
     },
     "values": {
       "type": "array",
       "minItems": 1,
       "maxItems": 21,
       "items": { "type": "number", "minimum": 0, "maximum": 1000000 },
-      "description": "plot: each category's amount, left to right. pic and dotplot: whole pictures or dots, multiples of scaleY."
+      "description": "plot: each category's amount; for pic and dotplot, multiples of scaleY."
     },
     "xLabel": {
       "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S",
-      "description": "plot: what the categories are, written under them."
+      "description": "plot: what the categories are."
     },
     "yLabel": {
       "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S",
-      "description": "plot: what the values count, written over the scale."
+      "description": "plot: what the values count."
     },
     "hour": {
       "type": "integer",

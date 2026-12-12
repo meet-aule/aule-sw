@@ -171,9 +171,10 @@ function checkPlot(visual, language) {
   } else {
     // A picture or a dot per scaleY, stacked from the axis up in equal tiles.
     const marks = visual.chart === "pic"
-      ? m.pictures.filter((p) => p.y > m.base - 1e9 && p.y + p.size / 2 > (plotTop ?? 0) - 1).map((p) => ({ x: p.x + p.size / 2, y: p.y + p.size / 2 }))
+      // The key's picture stands over the plot, beside the scale's name.
+      ? m.pictures.filter((p) => p.y + p.size / 2 > plotTop - 1).map((p) => ({ x: p.x + p.size / 2, y: p.y + p.size / 2 }))
       : m.dots.map((d) => ({ x: d.cx, y: d.cy }));
-    const mark = visual.chart === "pic" ? marks.slice(0, -0 || undefined) : marks;
+    const mark = marks;
     const columns = values.map((_, i) => mark.filter((p) => near(p.x, m.ticks[i], 1e-3)).map((p) => p.y).sort((a, b) => b - a));
     const placed = columns.reduce((sum, column) => sum + column.length, 0);
     if (placed !== mark.length) fail("a picture or dot stands off every category", visual);
@@ -190,7 +191,8 @@ function checkPlot(visual, language) {
 
   // The categories' names: every labelInterval-th and the last, under their ticks.
   const named = namedCategories(n, visual.labelInterval);
-  const names = m.texts.filter((t) => t.y > m.base && t.weight === "400").sort((a, b) => a.x - b.x);
+  // Under the axis, centred: the scale's numbers stand right-aligned beside it, its 0 a little below.
+  const names = m.texts.filter((t) => t.y > m.base && t.weight === "400" && t.anchor === "middle").sort((a, b) => a.x - b.x);
   if (names.length !== named.length) fail(`${names.length} names for ${named.length} named categories`, visual);
   names.forEach((t, k) => {
     if (!near(t.x, m.ticks[named[k]]) || t.value !== numericLabel(visual.categories[named[k]], language)) fail(`"${t.value}" is not under its tick`, visual);
@@ -247,7 +249,7 @@ test("a bar plot and today's bar_chart show the same values for the same bars", 
     assert.ok(!topWritten.startsWith("≈"), topWritten);
     const scaleTop = number(topWritten, language);
     const shownByPlot = m.bars.map((bar) => (bar.height / (m.base - topLine)) * scaleTop);
-    const namesByPlot = m.texts.filter((t) => t.y > m.base).sort((a, b) => a.x - b.x).map((t) => t.value);
+    const namesByPlot = m.texts.filter((t) => t.y > m.base && t.anchor === "middle").sort((a, b) => a.x - b.x).map((t) => t.value);
 
     assert.deepEqual(namesByPlot, namesByChart, JSON.stringify(chart));
     shownByPlot.forEach((value, k) => {
