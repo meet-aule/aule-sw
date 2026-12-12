@@ -13,6 +13,7 @@
       "enum": [
         "exercise",
         "code",
+        "coordinate_plane",
         "fraction_bars",
         "fraction_circle",
         "number_line",
@@ -53,6 +54,55 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" },
       "description": "Exercise only. Each label is one possible answer the student can tap."
+    },
+    "figures": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "coordinate_plane: fixed figures in the plane's own units, drawn in order; [] for an empty grid.",
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "additionalProperties": false,
+        "properties": {
+          "type": { "enum": ["point", "segment", "line", "ray", "vector", "polygon", "circle", "ellipse", "function", "label"] },
+          "coord": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 },
+            "description": "point and label: [x, y]."
+          },
+          "points": {
+            "type": "array", "minItems": 2, "maxItems": 12,
+            "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+            "description": "segment, line, ray: two points it passes through; vector: tail and tip; polygon: corners in order."
+          },
+          "center": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 }
+          },
+          "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+          "radii": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+            "description": "ellipse: [along its angle, across it]."
+          },
+          "angle": { "type": "number", "minimum": -360, "maximum": 360, "description": "ellipse: degrees anticlockwise from the x axis." },
+          "equation": {
+            "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S",
+            "description": "function: the right side in x, such as 2x + 1, x^2 - 3 or |x|; + - * / ^, pi, e, sin cos tan sqrt abs ln log exp."
+          },
+          "axis": { "enum": ["x", "y"], "description": "function: y draws x as a function of y." },
+          "domain": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 },
+            "description": "function: from and to along its axis; the whole plane when left out."
+          },
+          "label": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S", "description": "A name written next to the figure, such as A; for label, the text." },
+          "showCoords": { "type": "boolean", "description": "point: also write its coordinates." },
+          "filled": { "type": "boolean", "description": "point: false draws it open." },
+          "dots": { "type": "boolean", "description": "segment, line, ray, polygon: mark the given points." },
+          "style": { "enum": ["solid", "dashed", "none"], "description": "none only for a filled polygon, circle or ellipse." },
+          "weight": { "enum": ["thin", "medium", "thick"] },
+          "fill": { "enum": ["none", "white", "translucent", "solid"] },
+          "color": { "enum": ["black", "grey"] },
+          "size": { "enum": ["small", "medium", "large"] }
+        }
+      }
     },
     "fractions": {
       "type": "array",
@@ -302,6 +352,40 @@
       "exclusiveMinimum": 0,
       "description": "polygon, with regular: the length of each side, written next to the bottom one."
     },
+    "plane": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "coordinate_plane: axes and grid, named as in Khan Academy's Perseus graph. Left out: x and y from 0 to 10, a line every 1.",
+      "properties": {
+        "range": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+          "description": "[[xmin, xmax], [ymin, ymax]]."
+        },
+        "step": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+          "description": "[x, y] between numbered ticks; [1, 1]."
+        },
+        "gridStep": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+          "description": "[x, y] between grid lines; step."
+        },
+        "markings": { "enum": ["graph", "grid", "axes", "none"], "description": "graph: grid and axes." },
+        "labels": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string", "maxLength": 16 },
+          "description": "Axis names; [\"x\", \"y\"]."
+        },
+        "labelLocation": { "enum": ["onAxis", "alongEdge"] },
+        "showAxisArrows": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "xMin": { "type": "boolean" }, "xMax": { "type": "boolean" }, "yMin": { "type": "boolean" }, "yMax": { "type": "boolean" } }
+        },
+        "showAxisTicks": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" } }
+        }
+      }
+    },
     "points": {
       "type": "array",
       "minItems": 3,
@@ -404,6 +488,73 @@
         "required": ["operator", "operands"],
         "propertyNames": { "enum": ["kind", "title", "operator", "operands", "worked"] }
       }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "coordinate_plane" } }, "required": ["kind"] },
+      "then": {
+        "required": ["figures"],
+        "propertyNames": { "enum": ["kind", "title", "plane", "figures"] },
+        "properties": {
+          "figures": {
+            "items": {
+              "allOf": [
+                {
+                  "if": { "properties": { "type": { "const": "point" } } },
+                  "then": { "required": ["coord"], "propertyNames": { "enum": ["type", "coord", "label", "showCoords", "filled", "color"] } }
+                },
+                {
+                  "if": { "properties": { "type": { "enum": ["segment", "line", "ray"] } } },
+                  "then": {
+                    "required": ["points"],
+                    "properties": { "points": { "maxItems": 2 }, "style": { "enum": ["solid", "dashed"] } },
+                    "propertyNames": { "enum": ["type", "points", "label", "dots", "style", "weight", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "vector" } } },
+                  "then": {
+                    "required": ["points"],
+                    "properties": { "points": { "maxItems": 2 }, "style": { "enum": ["solid", "dashed"] } },
+                    "propertyNames": { "enum": ["type", "points", "label", "style", "weight", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "polygon" } } },
+                  "then": {
+                    "required": ["points"],
+                    "properties": { "points": { "minItems": 3 } },
+                    "propertyNames": { "enum": ["type", "points", "label", "dots", "style", "weight", "fill", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "circle" } } },
+                  "then": { "required": ["center", "radius"], "propertyNames": { "enum": ["type", "center", "radius", "label", "style", "weight", "fill", "color"] } }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "ellipse" } } },
+                  "then": { "required": ["center", "radii"], "propertyNames": { "enum": ["type", "center", "radii", "angle", "label", "style", "weight", "fill", "color"] } }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "function" } } },
+                  "then": {
+                    "required": ["equation"],
+                    "properties": { "style": { "enum": ["solid", "dashed"] } },
+                    "propertyNames": { "enum": ["type", "equation", "axis", "domain", "label", "style", "weight", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "label" } } },
+                  "then": { "required": ["coord", "label"], "propertyNames": { "enum": ["type", "coord", "label", "size", "color"] } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["plane"] }, { "required": ["figures"] }] },
+      "then": { "properties": { "kind": { "const": "coordinate_plane" } } }
     },
     {
       "if": { "properties": { "kind": { "const": "long_division" } } },

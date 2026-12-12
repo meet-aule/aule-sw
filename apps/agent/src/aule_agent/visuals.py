@@ -16,6 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from . import plane
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -34,7 +35,8 @@ DESCRIPTION = (
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
     "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
-    "focusHand (hour or minute) are optional."
+    "focusHand (hour or minute) are optional. coordinate_plane needs figures ([] for an empty "
+    "grid); its plane is x and y from 0 to 10 when left out."
 )
 
 
@@ -219,6 +221,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
                 return [f"cells[{index}]: more cells than headers; give one cell per header."]
     if kind == "polygon":
         return _polygon_problems(visual)
+    if kind == "coordinate_plane":
+        return plane.problems(visual)
     if kind == "contour":
         for index, segment in enumerate(visual["segments"]):
             if segment["from"] + len(segment["values"]) > visual["count"]:

@@ -8,6 +8,7 @@ export { barModel as bar_model, columnOperation as column_operation, longDivisio
 export { clock } from "./clock.ts";
 export { code } from "./code.ts";
 export { contour } from "./contour.ts";
+export { coordinatePlane as coordinate_plane } from "./coordinate-plane.ts";
 export { counters } from "./counters.ts";
 export { diagram } from "./diagram.ts";
 export { dotArray as dot_array } from "./dot-array.ts";
