@@ -796,8 +796,8 @@ test("every kind has a name in Spanish and in English, which a drawing with no t
       for (const [l, language] of LANGUAGES.entries()) {
         const named = ariaLabel(renderVisual(visual, undefined, language));
         if (named === kind || named === "") fail(`named "${named}"`, visual);
-        // A drawing that says nothing more about itself (these five do) is called by its kind's name.
-        if (named !== names[l] && !["number_line", "bar_model", "column_operation", "long_division", "clock"].includes(kind)) {
+        // A drawing that says nothing more about itself (these six do) is called by its kind's name.
+        if (named !== names[l] && !["number_line", "bar_model", "column_operation", "long_division", "clock", "coordinate_plane"].includes(kind)) {
           fail(`named "${named}", not "${names[l]}"`, visual);
         }
       }

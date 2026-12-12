@@ -876,6 +876,7 @@ export default {
     board_kind_code: "Código",
     board_kind_column_operation: "Operación en columna",
     board_kind_contour: "Entonación de la frase",
+    board_kind_coordinate_plane: "Plano cartesiano",
     board_kind_counters: "Fichas para contar",
     board_kind_diagram: "Dibujo",
     board_kind_dot_array: "Arreglo de puntos",

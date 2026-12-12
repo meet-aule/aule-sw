@@ -784,6 +784,7 @@ export default {
     board_kind_code: "Code",
     board_kind_column_operation: "Column operation",
     board_kind_contour: "Intonation of the sentence",
+    board_kind_coordinate_plane: "Coordinate plane",
     board_kind_counters: "Counters",
     board_kind_diagram: "Drawing",
     board_kind_dot_array: "Dot array",
