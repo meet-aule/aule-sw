@@ -70,12 +70,15 @@ export function bank(tiles: readonly string[], language?: string) {
 
 type Atom = { text: string } | { num: string; den: string } | { gap: number };
 
-function atoms(line: string): Atom[] {
+// A line's words, stacked fractions and gaps, left to right; a mark with no gap behind it is text.
+function atoms(line: string, gaps: number): Atom[] {
   const out: Atom[] = [];
   let last = 0;
   for (const match of line.matchAll(GAP)) {
+    const gap = Number(match[1]) - 1;
+    if (gap >= gaps) continue;
     if (match.index > last) out.push(...runs(line.slice(last, match.index)));
-    out.push({ gap: Number(match[1]) - 1 });
+    out.push({ gap });
     last = match.index + match[0].length;
   }
   if (last < line.length) out.push(...runs(line.slice(last)));
@@ -98,14 +101,14 @@ function measure(v: Exercise, size: number) {
   const blanks = v.blanks ?? [];
   const tiles = v.tiles ?? [];
   return v.lines.map((line) => {
-    const parts = atoms(line).map((atom) => {
+    const parts = atoms(line, blanks.length).map((atom) => {
       if (!("gap" in atom)) return { atom, width: "text" in atom ? width(atom.text, size) : runWidth(atom, size) };
       const blank = blanks[atom.gap];
       const scale = blank?.script ? SCRIPT : 1;
       // A drop-down's own spaces sit around its brackets, so it reads apart from the words.
-      return { atom, width: blank ? gapChars(blank, tiles) * size * scale * GLYPH : width("[[ ]]", size) };
+      return { atom, width: gapChars(blank, tiles) * size * scale * GLYPH };
     });
-    const labelled = atoms(line).some((atom) => "gap" in atom && blanks[atom.gap]?.label);
+    const labelled = parts.some(({ atom }) => "gap" in atom && blanks[atom.gap]?.label);
     return { parts, width: parts.reduce((sum, part) => sum + part.width, 0), labelled };
   });
 }
@@ -219,6 +222,43 @@ export function describeBlanks(v: Exercise, language?: string) {
   const shown = bank(v.tiles ?? [], language);
   const tiles = shown.length ? ` ${say(language, "board_tiles", { tiles: listed(shown.map((t) => numericLabel(t.text, language)), language) })}.` : "";
   return sentence + tiles;
+}
+
+/**
+ * A line of the statement for the page's own card (the live board shows an
+ * exercise answered on it as text that reflows at a phone's width): its words,
+ * and each gap as an element the answer widget fills in place, numbered while
+ * empty, a drop-down with its choices written in, as on the drawing.
+ */
+export function statementOf(document: Document, line: string, v: Exercise, language?: string): Node[] {
+  const blanks = v.blanks ?? [];
+  if (!blanks.length) return [document.createTextNode(line)];
+  const out: Node[] = [];
+  let last = 0;
+  for (const match of line.matchAll(GAP)) {
+    const index = Number(match[1]) - 1;
+    const blank = blanks[index];
+    if (match.index > last) out.push(document.createTextNode(line.slice(last, match.index)));
+    last = match.index + match[0].length;
+    // A mark with no gap behind it is only text, and stays as it was written.
+    if (!blank) {
+      out.push(document.createTextNode(match[0]));
+      continue;
+    }
+    const gap = document.createElement("span");
+    const kind = blankKind(blank);
+    gap.className = `board-answer-blank board-answer-blank-${kind}`;
+    gap.dataset.gap = String(index);
+    if (blank.script) gap.dataset.script = blank.script;
+    // As wide as the drawing makes it, whatever it holds.
+    gap.style.minWidth = `${gapChars(blank, v.tiles ?? []) * GLYPH}em`;
+    gap.textContent = kind === "choices"
+      ? `( ${(blank.choices ?? []).map((choice) => numericLabel(choice, language)).join(" / ")} )`
+      : String(index + 1);
+    out.push(gap);
+  }
+  if (last < line.length) out.push(document.createTextNode(line.slice(last)));
+  return out;
 }
 
 const label = (x: number, y: number, value: string, size: number, fill = INK, weight = 600) =>

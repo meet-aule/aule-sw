@@ -13,7 +13,8 @@ import { Window } from "happy-dom";
 import { GLYPH, H, W } from "../web/src/board-svg.ts";
 import { exerciseChoices } from "../web/src/choices.ts";
 import { wordsIn } from "../web/src/i18n.ts";
-import { bank, gapChars, layoutBlanks } from "../web/src/visuals/blanks.ts";
+import { BoardAnswers } from "../web/src/board-answer.ts";
+import { bank, gapChars, layoutBlanks, statementOf } from "../web/src/visuals/blanks.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { mountExerciseBlanks, restored } from "../web/src/widgets/exercise-blanks.ts";
 import { mountExerciseChoice } from "../web/src/widgets/exercise-choice.ts";
@@ -185,19 +186,46 @@ test("none of the above is offered last, in the session's language, where option
   assert.deepEqual(exerciseChoices({ ...visual, noneOfTheAbove: false }, "es").choices.options, visual.options);
 });
 
-// The widgets, against happy-dom.
+// The widgets, against happy-dom: an exercise on the live board is the page's
+// card (BoardAnswers.shown), which the widget is mounted on.
 
+const REVISION = "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f";
+
+/** The live board with `visual` up, as the page puts it: the card, its widget and «Listo». */
+function board(visual, { language = "es" } = {}) {
+  const window = new Window();
+  const document = window.document;
+  document.body.innerHTML = '<div id="board-drawing"></div>';
+  const element = document.querySelector("#board-drawing");
+  const sent = [];
+  const answers = new BoardAnswers({
+    enabled: () => true, interactive: () => true, language: () => language,
+    say: (key, values) => wordsIn(language, key, values),
+    revision: () => REVISION,
+    send: async (answer) => { sent.push(answer); return { accepted: true, open: true }; },
+  });
+  answers.drawn(visual);
+  element.innerHTML = renderVisual(visual, undefined, language);
+  answers.shown(element, visual, true);
+  return { window, document, element, answers, sent, state: () => answers.response()?.state ?? null };
+}
+
+/** A widget on a card of its own, for what the controller does not do: start from a state. */
 function host(visual, { state = null, language = "es" } = {}) {
   const window = new Window();
   const document = window.document;
-  document.body.innerHTML = `<div id="board">${renderVisual(visual, undefined, language)}</div><div id="panel"></div>`;
+  const panel = document.createElement("section");
+  for (const line of visual.lines) {
+    const prompt = document.createElement("p");
+    prompt.append(...statementOf(document, line, visual, language));
+    panel.append(prompt);
+  }
+  document.body.append(panel);
   const calls = { changed: 0, submit: 0 };
   return {
-    window, document, calls,
+    document, calls,
     host: {
-      visual, language, state,
-      svg: document.querySelector("svg"),
-      panel: document.querySelector("#panel"),
+      visual, language, state, svg: null, panel,
       say: (key, values) => wordsIn(language, key, values),
       changed: () => { calls.changed++; },
       submit: () => { calls.submit++; },
@@ -214,50 +242,108 @@ test("every family of choices has its widget, and none gets the answer", () => {
   assert.equal(WIDGETS["exercise.choices"], mountExerciseChoice);
 });
 
-test("the gaps are filled by choice, by writing and by tile, and the state is the contract's", () => {
-  const { document, host: h, calls } = host(GAPS);
-  const widget = mountExerciseBlanks(h);
-  assert.equal(widget.state(), null, "nothing done yet");
-  const [first, second, third] = document.querySelectorAll(".board-answer-gap");
-  first.querySelector('button[data-choice=">"]').click();
-  const input = second.querySelector("input");
+test("a card's line is text: markup, entities and a mark with no gap behind it are written as they are", () => {
+  const { document } = new Window();
+  const line = "<b>x</b> &amp; [[1]] y [[9]] <script>alert(1)</script>";
+  const visual = { kind: "exercise", lines: [line], blanks: [{ typed: "number" }], respond: { mode: "blanks" } };
+  const prompt = document.createElement("p");
+  prompt.append(...statementOf(document, line, visual, "es"));
+  assert.equal(prompt.textContent, "<b>x</b> &amp; 1 y [[9]] <script>alert(1)</script>");
+  assert.equal(prompt.querySelector("b, script"), null, "no element made of the tutor's words");
+  assert.deepEqual([...prompt.children].map((child) => child.className), ["board-answer-blank board-answer-blank-number"]);
+  assert.match(prompt.innerHTML, /&lt;b&gt;x&lt;\/b&gt; &amp;amp; <span/);
+  // Through the page's card, and with its widget on it, all the same.
+  const { element } = board(visual);
+  const shown = element.querySelector(".board-question p");
+  assert.match(shown.textContent, /^<b>x<\/b> &amp; {2}y \[\[9\]\] <script>alert\(1\)<\/script>$/);
+  assert.equal(shown.querySelector("b, script"), null);
+  assert.equal(shown.querySelectorAll("input").length, 1);
+});
+
+test("a card without gaps is written exactly as before: its lines as plain text", () => {
+  const { document } = new Window();
+  const lines = ["¿Cuál es igual a 1/2?", "<i>a</i> & b", "  dos  espacios ", "[[1]] sin huecos"];
+  for (const visual of [
+    { kind: "exercise", lines },
+    { kind: "exercise", lines, options: ["2/4", "3/5"], respond: { mode: "choice" } },
+    { kind: "exercise", lines, options: ["2/4", "3/5"], noneOfTheAbove: true, respond: { mode: "choices", choose: 2 } },
+  ]) {
+    for (const line of lines) {
+      const before = document.createElement("p");
+      before.textContent = line;
+      const now = document.createElement("p");
+      now.append(...statementOf(document, line, visual, "es"));
+      assert.equal(now.outerHTML, before.outerHTML, line);
+    }
+    if (!visual.respond) continue;
+    const { element } = board(visual);
+    const written = [...element.querySelectorAll(".board-question p:not(.choices-note, .board-answer-note)")].map((p) => p.outerHTML);
+    assert.deepEqual(written, lines.map((line) => {
+      const p = document.createElement("p");
+      p.textContent = line;
+      return p.outerHTML;
+    }));
+  }
+});
+
+test("every gap on the card is a control in the sentence, named in the session's language", () => {
+  for (const [language, gap] of [["es", "Espacio"], ["en", "Gap"]]) {
+    const { element } = board(GAPS, { language });
+    const card = element.querySelector(".board-question");
+    const pick = card.querySelector(".board-answer-pick");
+    assert.equal(pick.getAttribute("role"), "group");
+    assert.equal(pick.getAttribute("aria-label"), `${gap} 1`);
+    assert.deepEqual([...pick.querySelectorAll("button")].map((b) => b.textContent), ["<", ">", "="]);
+    assert.equal(card.querySelector("input").getAttribute("aria-label"), `${gap} 2`);
+    assert.match(card.querySelector(".board-answer-slot").getAttribute("aria-label"), new RegExp(`^${gap} 3: `));
+    // The sentence reads in one piece around them.
+    assert.match(card.querySelectorAll("p")[1].textContent, /^El doble de 6 es \.$/);
+    assert.equal(card.querySelector(".board-answer-blank"), null, "no placeholder is left");
+  }
+});
+
+test("the gaps are filled by choice, by writing and by tile, and «Listo» sends the contract's state", async () => {
+  const { document, element, state, sent, window } = board(GAPS);
+  assert.equal(state(), null, "nothing done yet");
+  element.querySelector('button[data-choice=">"]').click();
+  const input = element.querySelector("input");
   assert.equal(input.getAttribute("inputmode"), "decimal");
   input.value = "12";
-  input.dispatchEvent(new document.defaultView.Event("input"));
+  input.dispatchEvent(new window.Event("input"));
   // The bank in the drawing's order; a tap puts a tile in the gap marked next.
-  const tiles = [...document.querySelectorAll(".board-answer-tile")];
+  const tiles = [...element.querySelectorAll(".board-answer-tile")];
   assert.deepEqual(tiles.map((t) => t.textContent), ["cuatro", "dos", "tres"]);
-  assert.equal(third.querySelector(".board-answer-slot").getAttribute("aria-pressed"), "true");
+  const slot = element.querySelector(".board-answer-slot");
+  assert.equal(slot.getAttribute("aria-pressed"), "true");
   tiles[2].click();
-  assert.deepEqual(widget.state(), { filled: [">", "12", "tres"] });
-  assert.ok(calls.changed >= 3);
-  // The drawing writes what each gap holds over it.
-  const layer = document.querySelector(".board-answer-blanks");
-  assert.ok([...layer.querySelectorAll("text")].some((t) => t.textContent === "tres"));
+  assert.deepEqual(state(), { filled: [">", "12", "tres"] });
+  assert.equal(slot.textContent, "tres");
   // A choice tapped again is taken back; another tile replaces the one there and gives it back.
-  first.querySelector('button[data-choice=">"]').click();
+  element.querySelector('button[data-choice=">"]').click();
   tiles[1].click();
-  assert.deepEqual(widget.state(), { filled: ["", "12", "dos"] });
+  assert.deepEqual(state(), { filled: ["", "12", "dos"] });
   // A second tap on a marked gap gives its tile back.
-  third.querySelector(".board-answer-slot").click();
-  assert.deepEqual(widget.state(), { filled: ["", "12", ""] });
-  widget.destroy();
-  assert.equal(document.querySelector(".board-answer-blanks"), null);
-  assert.equal(document.querySelector("#panel").children.length, 0);
+  slot.click();
+  assert.deepEqual(state(), { filled: ["", "12", ""] });
+  slot.click();
+  tiles[0].click();
+  element.querySelector('button[data-choice="<"]').click();
+  [...document.querySelectorAll("button")].find((b) => b.textContent === "Listo").click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(sent, [{ revision: REVISION, kind: "exercise", mode: "blanks", state: { filled: ["<", "12", "cuatro"] }, submitted: true }]);
 });
 
 test("a tile fills as many gaps as it has copies, and the bank says how many are left", () => {
   const visual = { kind: "exercise", lines: ["3 [[1]] 4 y 5 [[2]] 2 y 1 [[3]] 1"], blanks: [{}, {}, {}], tiles: ["<", "<", ">", "="], respond: { mode: "blanks" } };
-  const { document, host: h } = host(visual);
-  const widget = mountExerciseBlanks(h);
-  const less = () => [...document.querySelectorAll(".board-answer-tile")].find((t) => t.dataset.tile === "<");
+  const { element, state } = board(visual);
+  const less = () => [...element.querySelectorAll(".board-answer-tile")].find((t) => t.dataset.tile === "<");
   assert.equal(less().textContent, "< ×2");
   less().click();
   less().click();
   assert.equal(less().textContent, "< ×0");
   assert.equal(less().disabled, true, "no copy left");
   less().click();
-  assert.deepEqual(widget.state(), { filled: ["<", "<", ""] });
+  assert.deepEqual(state(), { filled: ["<", "<", ""] });
   assert.match(less().getAttribute("aria-label"), /quedan 0/);
 });
 
@@ -272,6 +358,10 @@ test("a state that the drawing cannot hold is restored as empty gaps", () => {
   const widget = mountExerciseBlanks(h);
   assert.deepEqual(widget.state(), { filled: [">", "7", "dos"] });
   assert.equal(document.querySelector("input").value, "7");
+  // Taken off, the card reads as it was written.
+  widget.destroy();
+  assert.equal(document.querySelectorAll(".board-answer-blank").length, 3);
+  assert.equal(document.querySelector("input, button"), null);
 });
 
 test("while an answer is on its way nothing can be changed, and Enter sends from any control", () => {
@@ -282,16 +372,19 @@ test("while an answer is on its way nothing can be changed, and Enter sends from
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   document.querySelector(".board-answer-tile").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   assert.equal(calls.submit, 2);
-  // Space chooses with the button's own key and never reaches push-to-talk.
+  // Space chooses here and never reaches push-to-talk; in the box it is a space.
   let heard = 0;
   document.addEventListener("keydown", () => { heard++; });
-  document.querySelector(".choice-option").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  document.querySelector(".board-answer-choice").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  assert.deepEqual(widget.state(), { filled: ["<", "", ""] });
+  document.querySelector(".board-answer-tile").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  assert.deepEqual(widget.state(), { filled: ["<", "", "cuatro"] });
   input.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
   assert.equal(heard, 0);
   widget.lock(true);
-  for (const control of document.querySelectorAll("#panel button, #panel input")) assert.equal(control.disabled, true);
+  for (const control of document.querySelectorAll("button, input")) assert.equal(control.disabled, true);
   document.querySelector(".board-answer-tile").click();
-  assert.equal(widget.state(), null);
+  assert.deepEqual(widget.state(), { filled: ["<", "", "cuatro"] });
 });
 
 const QUESTION = { kind: "exercise", lines: ["¿Cuál es igual a 1/2?"], options: ["2/3", "3/4", "1/3"], noneOfTheAbove: true };
