@@ -133,7 +133,7 @@ test("a live exercise can offer structured or explicitly labelled choices withou
   const history = renderVisual({ kind: "exercise", lines, options });
   for (const label of [...lines, ...options]) assert.ok(history.includes(label), label);
   const full = renderVisual({kind: "exercise", title: "Quiz", lines: Array(6).fill("Question"), options: ["A", "B", "C", "D"]});
-  const baselines = [...full.matchAll(/<text x="[^"]+" y="([\d.]+)" font-size="([\d.]+)"/g)].slice(1);
+  const baselines = [...full.matchAll(/<text x="[^"]+" y="([\d.]+)" font-size="([\d.]+)"/g)];
   assert.equal(baselines.length, 10);
   assert.ok(baselines.every(([,y,size]) => Number(y) - Number(size) >= 48 && Number(y) + Number(size) * 0.3 < 480));
 });
