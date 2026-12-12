@@ -85,3 +85,21 @@ Not every turn in these cases reached the two checkers above before: the agent
 sent them only an answer written in digits or a plain request for help, and left
 the rest to the model. The cases say what the verdict should be once one checker
 reads the whole turn.
+
+## Expressions
+
+`expressions.json` holds the same kind of cases for an expression or an
+equation typed on the board's keypad, judged as Khan Academy's Perseus
+expression widget judges it: each case gives the exercise's answer forms
+(`value`, and `form`, `simplify`, `considered` and `message` when they are
+not the default), the letters the keypad offers (`keys`), whether a comma
+marks decimals in what was typed (`comma`), what was typed and the right
+verdict. Besides the verdicts above, `ungraded` means it counts neither way:
+it matched a form marked so, or it uses a letter the exercise does not, which
+`reason` names (`letter_case`, `other_letter`). `wrong_form` says why too:
+`other_form` for the right value not written as the form asks, and
+`not_simplified` for one not fully expanded and simplified.
+
+The `perseus-` cases are the tests of Perseus's `scoreExpression`, `kas-`
+those of KAS's comparison, and `school-` and `peru-` cases are written here.
+`engine/crates/math-check/tests/expressions.rs` runs them.
