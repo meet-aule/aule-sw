@@ -181,9 +181,12 @@ four random digits.
   of what it held.
 - The answer, `201` for a new sheet: `{ "id", "number", "created_at" }`, with
   `number` like `LR-2026-000001`: the sheet's place within its year, in the
-  configured local time. It is counted from the sheets kept, under a lock, in
-  the statement that stores the sheet: two at once never share a number and a
-  sheet that fails leaves no gap. The store shows and mails that number.
+  configured local time. It is the next of the year's count
+  (`complaint_years`), which moves only up, under a lock, in the statement
+  that stores the sheet: two at once never share a number, a sheet that fails
+  leaves no gap, and a number once given is never given again, even when its
+  sheet is deleted. The count is never behind the sheets the year kept. The
+  store shows and mails that number.
 - `401` without the store's token, `503` when the payments' settings, which
   hold that token, are not there. The body is 16 KiB at most.
 
@@ -192,12 +195,39 @@ family and are not touched when an account is erased; how long they are kept
 is the company's to decide, from what the regulation asks. The team reads
 them in the database for now: there is no page for them yet.
 
+A sheet the team files to try the form gets a number like any other, and the
+store mails it. Do not delete it: mark it, and it keeps its number.
+
+```sql
+update complaints set test = true where number = 'LR-2026-000003';
+```
+
+A sheet is filed with `test` false; the customers' sheets are those `where
+not test`.
+
 Migration 0032 creates the table, `complaints`; nothing is in it until the
 store files a sheet. An image from before it does not start on a database
-that has run it. To go back: export the sheets first (they are a record the
-company must keep), then, with the platform and the worker stopped, `drop
-table complaints` and `delete from _sqlx_migrations where version = 32` in
-one transaction.
+that has run it. The entities add `complaint_years` and `complaints.test`
+(false for the sheets already kept); an image from before them still starts,
+but numbers from the sheets kept again.
+
+A year with no count starts after the highest sheet it kept. A database whose
+sheets were deleted before the count existed does not know their numbers:
+once an image with the count has started, set the year's count to the highest
+number that year gave (each is in the platform's log, `a complaint sheet was
+stored`, and in the mail the store sent). For an invented `LR-2026-000007`:
+
+```sql
+insert into complaint_years (year, last_seq) values (2026, 7)
+on conflict (year) do update set last_seq = greatest(complaint_years.last_seq, excluded.last_seq);
+```
+
+A value lower than the count changes nothing.
+
+To go back: export the sheets first (they are a record the company must
+keep), then, with the platform and the worker stopped, `drop table
+complaint_years`, `drop table complaints` and `delete from _sqlx_migrations
+where version = 32` in one transaction.
 
 ## Activation
 

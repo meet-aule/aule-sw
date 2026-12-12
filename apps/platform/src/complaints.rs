@@ -6,6 +6,8 @@
 //! number and are kept. The shop mailed each sheet and kept none, under a
 //! number made of the date and four random digits. It now sends the sheet
 //! here first, with the token it sends orders with, and is given the number.
+//! A number once given is never given again (`entity::complaint_year`), so a
+//! sheet the team filed to try the form is marked `test`, not deleted.
 //!
 //! A sheet holds an adult's name, document, address and words. None of it is
 //! logged: the log has the sheet's number, and a refusal names a field.
@@ -102,10 +104,12 @@ fn answer(id: Uuid, number: &str, created_at: OffsetDateTime) -> Json<Value> {
     Json(json!({ "id": id, "number": number, "created_at": crate::when::json(created_at) }))
 }
 
-/// Keeps a sheet and answers with its number: the next of its year, counted
-/// from the sheets kept, under a lock, so two at once never share one and a
-/// sheet that fails leaves no gap. The same key again answers with the sheet
-/// it already kept, and stores nothing.
+/// Keeps a sheet and answers with its number: the next of its year's count,
+/// which only grows, so a number is never given twice even when its sheet was
+/// deleted. The count moves in the statement that stores the sheet, under a
+/// lock, so two at once never share one and a sheet that fails leaves no gap.
+/// The same key again answers with the sheet it already kept, and stores
+/// nothing.
 pub async fn store(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -131,12 +135,19 @@ pub async fn store(
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             // The year is the one where the company is, by the database's clock.
+            // Its count is never behind the sheets it kept, even those kept
+            // before the count existed or after it was set lower by hand.
             "with moment as (
                  select now() as at,
                         extract(year from (now() at time zone 'UTC') + make_interval(mins => $4))::int as year
              ), next as (
-                 select coalesce(max(complaints.seq), 0) + 1 as seq
-                 from moment left join complaints on complaints.year = moment.year
+                 insert into complaint_years (year, last_seq)
+                 select moment.year,
+                        coalesce((select max(seq) from complaints where complaints.year = moment.year), 0) + 1
+                 from moment
+                 on conflict (year) do update
+                     set last_seq = greatest(complaint_years.last_seq + 1, excluded.last_seq)
+                 returning last_seq as seq
              )
              insert into complaints (id, number, year, seq, language, sheet, created_at)
              select $1,
