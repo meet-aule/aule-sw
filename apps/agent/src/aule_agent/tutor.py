@@ -16,6 +16,8 @@ from collections.abc import (
     Awaitable,
     Callable,
     Coroutine,
+    Mapping,
+    Sequence,
 )
 from dataclasses import dataclass, replace
 from functools import partial
@@ -122,6 +124,10 @@ class Checker(Protocol):
     ) -> bool | None: ...
 
     async def read_homework(self, said: str) -> str | None: ...
+
+    async def check_board(
+        self, typed: bool, items: Sequence[Mapping[str, object]]
+    ) -> board_answers.checks.BoardCheck | None: ...
 
 
 class Reader(Protocol):

@@ -75,6 +75,22 @@ ANSWER_HELP = (
     "once they get it right. The check of what they answer comes back to you."
 )
 
+# Drawings the student types an answer into, offered with the progressive
+# board, whose screen takes their answers (board_answers).
+INPUT_FIELDS = {
+    "expression": ("buttonSets", "extraKeys", "times"),
+    "matrix": ("matrixBoardSize",),
+    "numeric_input": ("coefficient", "labelText", "prefix", "size", "suffix", "textAlign"),
+}
+INPUT_HELP = (
+    " To have them type: numeric_input (a number; answer {answers}, Perseus's list tried in "
+    "order: value as 3/4, -2.5 or 1 1/2, status correct, wrong with a message, or ungraded), "
+    "expression (answer {forms}: value as on a board, form to ask for that form, simplify "
+    "for fully expanded; extraKeys are the keypad's letters), matrix (matrixBoardSize, answer "
+    "{cells}), each with respond {mode: typed} (cells for matrix) and lines, prefix and "
+    "suffix around the box; a table's ? cells with respond {mode: cells}, answer {blanks}."
+)
+
 
 # Kinds the agent draws itself from a measurement, never the model: the tune
 # of the student's voice in a pronunciation drill.
@@ -140,13 +156,14 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
+        hidden.update(field for fields in INPUT_FIELDS.values() for field in fields)
         hidden.update(ANSWER_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
     kinds = [kind for kind in whole["properties"]["kind"]["enum"] if kind not in DRAWN_BY_THE_AGENT]
     if not progressive:
-        kinds = [kind for kind in kinds if kind not in METHOD_FIELDS]
+        kinds = [kind for kind in kinds if kind not in METHOD_FIELDS and kind not in INPUT_FIELDS]
     description = DESCRIPTION
     if progressive:
         from . import board
@@ -179,7 +196,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + ANSWER_HELP + board.TOOL_HELP
+        description += METHOD_HELP + ANSWER_HELP + INPUT_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
