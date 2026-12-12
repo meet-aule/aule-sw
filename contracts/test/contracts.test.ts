@@ -374,3 +374,40 @@ test('a drawing takes answers only with both respond and answer, each of its own
     { kind: 'clock', hour: 3, respond: { mode: 'point' }, answer: { value: 3 } },
   ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
 });
+
+// Choices on the board (Khan Academy's Perseus radio, dropdown and fill-in-the-blank).
+test('an exercise takes gaps or options, and its answer has the shape of its mode', () => {
+  const gaps = { kind: 'exercise', lines: ['3 [[1]] 4 y [[2]] + 1 = 3 y [[3]]'], blanks: [{ choices: ['<', '>'] }, { typed: 'number' }, {}], tiles: ['a', 'b'] };
+  const question = { kind: 'exercise', lines: ['¿Cuáles?'], options: ['1/2', '2/4', '1/3'] };
+  assert.ok(validateVisual({ ...gaps, respond: { mode: 'blanks' }, answer: { filled: ['<', '2', 'a'] } }));
+  assert.ok(validateVisual({ ...question, noneOfTheAbove: true, respond: { mode: 'choice' }, answer: { chosen: [3] } }));
+  assert.ok(validateVisual({ ...question, respond: { mode: 'choices', choose: 2 }, answer: { chosen: [0, 1] } }));
+  assert.ok(validateVisual({ ...question, rationales: ['Sí.', 'Sí.', ''] }));
+  for (const bad of [
+    { ...gaps, options: ['a', 'b'] },
+    { ...gaps, respond: { mode: 'blanks' }, answer: { chosen: [0] } },
+    { ...gaps, respond: { mode: 'blanks', choose: 2 }, answer: { filled: ['<', '2', 'a'] } },
+    { ...gaps, respond: { mode: 'choice' }, answer: { chosen: [0] } },
+    { ...gaps, respond: { mode: 'blanks' }, answer: { filled: ['<', '2', 'x'.repeat(25)] } },
+    { ...gaps, blanks: [{ choices: ['<', '<'] }] },
+    { ...gaps, blanks: [{ typed: 'fraction' }] },
+    { ...gaps, blanks: [{ choices: ['<', '>'], placeholder: 'elige' }] },
+    { ...gaps, tiles: ['a'] },
+    { kind: 'exercise', lines: ['x'], tiles: ['a', 'b'] },
+    { ...question, respond: { mode: 'blanks' }, answer: { filled: ['a'] } },
+    { ...question, respond: { mode: 'choice', choose: 2 }, answer: { chosen: [0] } },
+    { ...question, respond: { mode: 'choices', choose: 1 }, answer: { chosen: [0] } },
+    { ...question, options: ['a', 'b', 'c', 'd'], noneOfTheAbove: true },
+    { kind: 'exercise', lines: ['¿Cuál?'], noneOfTheAbove: true },
+    { kind: 'exercise', lines: ['¿Cuál?'], rationales: ['a', 'b'] },
+    { ...question, rationales: ['a'] },
+    { ...question, rationales: ['x'.repeat(61), 'b'] },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+  const { responses: [filled] } = read<AnswerExample>('board/answers/exercise.blanks.json');
+  for (const bad of [
+    { ...filled, state: { filled: [] } },
+    { ...filled, state: { filled: [1, 2, 3] } },
+    { ...filled, state: { filled: ['a'], chosen: [0] } },
+    { ...filled, state: { chosen: [0] } },
+  ]) assert.equal(validateAnswer(bad), false, JSON.stringify(bad));
+});

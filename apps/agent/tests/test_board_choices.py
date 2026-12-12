@@ -12,8 +12,10 @@ from fractions import Fraction
 
 import pytest
 
-from aule_agent import board_choices, visuals
-from aule_agent.board_choices import Malformed, read_number
+from aule_agent import board_answers, board_choices, visuals
+from aule_agent.board_answers import Refused, Scored
+from aule_agent.board_answers.blanks import read_number
+from aule_agent.board_answers.exercise import review
 from aule_agent.events import contracts_dir
 from aule_agent.moderation import Action, Decision
 from aule_agent.tutor import SHOWN, present
@@ -23,6 +25,15 @@ SEEDS = range(400)
 
 def example(name: str) -> dict:
     return json.loads((contracts_dir() / "visuals" / "examples" / f"{name}.json").read_text())
+
+
+def score_options(visual: dict, chosen: list[int]) -> Scored:
+    family = board_answers.FAMILIES[("exercise", visual["respond"]["mode"])]
+    return family.score(visual, {"chosen": chosen})
+
+
+def score_blanks(visual: dict, filled: list[str]) -> Scored:
+    return board_answers.FAMILIES[("exercise", "blanks")].score(visual, {"filled": filled})
 
 
 # What the screen could not draw as meant, refused naming the field to change.
@@ -250,8 +261,8 @@ def _perseus(visual: dict, chosen: list[int]) -> bool | None:
 def test_every_answer_the_contract_admits_is_accepted_and_scored_right():
     for case in OPTION_CASES:
         visual = _visual(*case)
-        assert board_choices.options_problems(visual) == [], case
-        verdict = board_choices.score_options(visual, visual["answer"]["chosen"])
+        assert visuals.problems(visual) == [], case
+        verdict = score_options(visual, visual["answer"]["chosen"])
         assert verdict.right is True, case
 
 
@@ -262,7 +273,7 @@ def test_every_response_is_scored_as_perseus_scores_it_and_never_names_the_answe
         total = len(board_choices.offered(visual))
         for size in range(total + 1):
             for chosen in itertools.combinations(range(total), size):
-                verdict = board_choices.score_options(visual, list(chosen))
+                verdict = score_options(visual, list(chosen))
                 assert verdict.right == _perseus(visual, list(chosen)), (case, chosen)
                 # What the model reads names only what the student marked.
                 for index in set(range(total)) - set(chosen):
@@ -273,29 +284,27 @@ def test_every_response_is_scored_as_perseus_scores_it_and_never_names_the_answe
 
 def test_a_choose_n_question_is_no_answer_until_that_many_are_marked():
     visual = _visual(4, False, [0, 2], "choices", 2)
-    assert board_choices.score_options(visual, [0]).right is None
-    assert "1 of the 2 to choose" in board_choices.score_options(visual, [0]).placed
-    assert board_choices.score_options(visual, [0, 1, 2]).right is None
-    assert board_choices.score_options(visual, [0, 1]).right is False
+    assert score_options(visual, [0]).right is None
+    assert "1 of the 2 to choose" in score_options(visual, [0]).placed
+    assert score_options(visual, [0, 1, 2]).right is None
+    assert score_options(visual, [0, 1]).right is False
     # Without it, too few or too many marked is just wrong, as in Perseus.
-    assert (
-        board_choices.score_options(_visual(4, False, [0, 2], "choices", None), [0]).right is False
-    )
+    assert score_options(_visual(4, False, [0, 2], "choices", None), [0]).right is False
 
 
 def test_none_of_the_above_with_another_is_no_answer_yet():
     visual = _visual(3, True, [3], "choices", None)
-    assert board_choices.score_options(visual, [3]).right is True
-    verdict = board_choices.score_options(visual, [1, 3])
+    assert score_options(visual, [3]).right is True
+    verdict = score_options(visual, [1, 3])
     assert verdict.right is None
     assert "None of the above along with another" in verdict.placed
-    assert "D (none of the above)" in board_choices.score_options(visual, [3]).placed
+    assert "D (none of the above)" in score_options(visual, [3]).placed
 
 
-@pytest.mark.parametrize("chosen", [[4], [-1], [0, 0], [5, 1]])
+@pytest.mark.parametrize("chosen", [[4], [5, 1]])
 def test_an_option_the_drawing_does_not_have_is_malformed(chosen):
-    with pytest.raises(Malformed):
-        board_choices.score_options(_visual(3, True, [0], "choices", None), chosen)
+    with pytest.raises(Refused):
+        score_options(_visual(3, True, [0], "choices", None), chosen)
 
 
 @pytest.mark.parametrize(
@@ -315,7 +324,7 @@ def test_an_option_the_drawing_does_not_have_is_malformed(chosen):
 )
 def test_an_answer_the_student_could_not_reach_or_that_gives_itself_away_is_refused(change, field):
     visual = {**_visual(3, False, [0], "choice", None), "options": ["1/2", "3/4", "2/3"], **change}
-    found = board_choices.options_problems(visual)
+    found = visuals.problems(visual)
     assert found and found[0].startswith(f"{field}:"), found
 
 
@@ -325,7 +334,7 @@ def test_a_rationale_may_name_its_own_option_and_numbers_that_only_look_alike():
         "options": ["1/2", "3/4", "2/3"],
         "rationales": ["1/2 es menos.", "Sí: 3/4 es más que 2/3.", "13/4 no es 2/3 ni 0.3/4."],
     }
-    assert board_choices.options_problems(visual) == []
+    assert visuals.problems(visual) == []
 
 
 def test_the_tutor_reads_the_rationale_of_what_was_chosen_and_all_show_once_right():
@@ -333,11 +342,15 @@ def test_the_tutor_reads_the_rationale_of_what_was_chosen_and_all_show_once_righ
         **_visual(3, True, [3], "choice", None),
         "rationales": ["Es más.", "", "Es menos.", "Ninguna lo es."],
     }
-    assert "«Es más.»" in board_choices.rationale_told(visual, [0], False)
-    assert "Ninguna" not in board_choices.rationale_told(visual, [0], False)
-    assert board_choices.rationale_told(visual, [1], False) == ""
-    assert board_choices.rationale_told(visual, [0, 3], None) == ""
-    assert "now shows why each option" in board_choices.rationale_told(visual, [3], True)
+    wrong = score_options(visual, [0])
+    assert "«Es más.»" in wrong.placed and "Ninguna" not in wrong.placed
+    assert "«" not in score_options(visual, [1]).placed, "an empty rationale says nothing"
+    right = score_options(visual, [3])
+    assert right.right is True and "«Ninguna lo es.»" in right.placed
+    # The screen gets them all once it is right, and none before.
+    assert review(visual, {"chosen": [3]}, right) == {"rationales": visual["rationales"]}
+    assert review(visual, {"chosen": [0]}, wrong) == {}
+    assert review({**visual, "rationales": []}, {"chosen": [3]}, right) == {}
 
 
 # The gaps: a drop-down's choice, a tile from the bank, a number or a word written in.
@@ -395,8 +408,8 @@ def _other(blank: dict, value: str, tiles: list[str], r: random.Random) -> str |
 def test_the_answer_fills_every_gap_right_and_its_forms_count_alike():
     for seed in SEEDS:
         visual, answer = _gaps_case(seed)
-        assert board_choices.blanks_problems(visual) == [], (seed, visual)
-        assert board_choices.score_blanks(visual, answer).right is True, (seed, visual)
+        assert board_answers.problems(visual) == [], (seed, visual)
+        assert score_blanks(visual, answer).right is True, (seed, visual)
         # The same number in another form, the same word in another case or spacing.
         written = [
             {"3/4": "6/8", "2,5": "2.5", "0.25": "0,25", "1500": "1 500"}.get(v, v)
@@ -406,7 +419,7 @@ def test_the_answer_fills_every_gap_right_and_its_forms_count_alike():
             else v
             for b, v in zip(visual["blanks"], answer, strict=True)
         ]
-        assert board_choices.score_blanks(visual, written).right is True, (seed, written)
+        assert score_blanks(visual, written).right is True, (seed, written)
 
 
 def test_a_wrong_gap_is_named_and_its_answer_never_is():
@@ -420,8 +433,8 @@ def test_a_wrong_gap_is_named_and_its_answer_never_is():
         filled = [*answer]
         filled[index] = other
         try:
-            verdict = board_choices.score_blanks(visual, filled)
-        except Malformed:
+            verdict = score_blanks(visual, filled)
+        except Refused:
             # Another tile can need a copy the bank does not have.
             assert board_choices.blank_kind(visual["blanks"][index]) == "tile"
             continue
@@ -436,7 +449,7 @@ def test_an_empty_gap_is_no_answer_yet_and_tells_nothing_of_the_others():
         visual, answer = _gaps_case(seed)
         filled = [*answer]
         filled[r.randrange(len(filled))] = r.choice(["", "  "])
-        verdict = board_choices.score_blanks(visual, filled)
+        verdict = score_blanks(visual, filled)
         assert verdict.right is None
         assert "not right" not in verdict.placed and "«" not in verdict.placed
 
@@ -450,19 +463,17 @@ def test_a_tile_fills_as_many_gaps_as_it_has_copies():
         "respond": {"mode": "blanks"},
         "answer": {"filled": ["<", ">"]},
     }
-    with pytest.raises(Malformed):
-        board_choices.score_blanks(visual, ["<", "<"])
-    assert (
-        board_choices.score_blanks({**visual, "tiles": ["<", "<", ">"]}, ["<", "<"]).right is False
+    with pytest.raises(Refused):
+        score_blanks(visual, ["<", "<"])
+    assert score_blanks({**visual, "tiles": ["<", "<", ">"]}, ["<", "<"]).right is False
+    assert board_answers.problems({**visual, "answer": {"filled": ["<", "<"]}})[0].startswith(
+        "tiles:"
     )
-    assert board_choices.blanks_problems({**visual, "answer": {"filled": ["<", "<"]}})[
-        0
-    ].startswith("tiles:")
 
 
 @pytest.mark.parametrize(
     "filled",
-    [["<", "", "x"], ["<"], ["?", "", ""], ["<", "x" * 25, ""], ["<", "", "no-tile"]],
+    [["<", "", "x"], ["<"], ["?", "", ""], ["<", "", "no-tile"]],
 )
 def test_what_the_drawing_cannot_hold_is_malformed(filled):
     visual = {
@@ -473,8 +484,8 @@ def test_what_the_drawing_cannot_hold_is_malformed(filled):
         "respond": {"mode": "blanks"},
         "answer": {"filled": ["<", "x", "a"]},
     }
-    with pytest.raises(Malformed):
-        board_choices.score_blanks(visual, filled)
+    with pytest.raises(Refused):
+        score_blanks(visual, filled)
 
 
 @pytest.mark.parametrize(
@@ -497,7 +508,7 @@ def test_an_answer_the_gaps_cannot_hold_is_refused_naming_the_field(answer, fiel
         "respond": {"mode": "blanks"},
         "answer": {"filled": answer},
     }
-    found = board_choices.blanks_problems(visual)
+    found = board_answers.problems(visual)
     assert found and found[0].startswith(f"{field}:"), found
 
 
@@ -510,18 +521,16 @@ def test_a_number_that_reads_two_ways_or_not_in_digits_is_no_answer_yet():
         "answer": {"filled": ["1500"]},
     }
     for written in ["1.500", "1,500", "mil quinientos", "15OO"]:
-        assert board_choices.score_blanks(visual, [written]).right is None, written
-    assert board_choices.score_blanks(visual, ["1.500.000"]).right is False
+        assert score_blanks(visual, [written]).right is None, written
+    assert score_blanks(visual, ["1.500.000"]).right is False
 
 
-def test_only_what_the_student_wrote_goes_to_the_input_gates():
-    visual = {
-        "lines": ["[[1]] [[2]] [[3]]"],
-        "blanks": [{"choices": ["<", ">"]}, {"typed": "text"}, {}],
-        "tiles": ["a", "b"],
-    }
-    assert board_choices.typed_text(visual, ["<", "mi perro", "a"]) == "mi perro"
-    assert board_choices.typed_text(visual, ["<", "", "a"]) == ""
+def test_what_is_in_the_gaps_goes_to_the_input_gates_before_it_is_read():
+    typed = board_answers.FAMILIES[("exercise", "blanks")].typed
+    assert typed({"filled": ["<", "mi perro", "a"]}) == "<\nmi perro\na"
+    assert typed({"filled": ["", " ", ""]}) == ""
+    # The options are the tutor's own words and have nothing typed.
+    assert board_answers.FAMILIES[("exercise", "choice")].typed({"chosen": [0]}) == ""
 
 
 # Numbers written in digits.

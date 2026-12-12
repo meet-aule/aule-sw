@@ -435,7 +435,13 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "choice", "choices"] },
+        "mode": { "enum": ["point", "choice", "choices", "blanks"] },
+        "choose": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4,
+          "description": "exercise with choices: tells the student how many to mark, as many as the answer has."
+        },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
@@ -443,7 +449,7 @@
           "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply; exercise with blanks: {mode: blanks}. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -456,7 +462,14 @@
           "maxItems": 4,
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 0, "maximum": 3 },
-          "description": "exercise: the right options' indexes, from 0."
+          "description": "exercise: the right options' indexes, from 0; None of the above, when offered, is the last."
+        },
+        "filled": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "maxLength": 24 },
+          "description": "exercise with blanks: what fills each gap, in order: a choice, a tile, or the number or word to write."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -779,13 +792,37 @@
     },
     {
       "if": { "properties": { "kind": { "const": "exercise" } }, "required": ["kind", "respond"] },
+      "then": { "properties": { "respond": { "properties": { "mode": { "enum": ["choice", "choices", "blanks"] } } } } }
+    },
+    {
+      "if": {
+        "properties": { "kind": { "const": "exercise" }, "respond": { "properties": { "mode": { "enum": ["choice", "choices"] } } } },
+        "required": ["kind", "respond"]
+      },
       "then": {
         "required": ["options"],
         "properties": {
-          "respond": { "properties": { "mode": { "enum": ["choice", "choices"] } }, "propertyNames": { "const": "mode" } },
+          "respond": { "propertyNames": { "enum": ["mode", "choose"] } },
           "answer": { "required": ["chosen"], "propertyNames": { "const": "chosen" } }
         }
       }
+    },
+    {
+      "if": {
+        "properties": { "kind": { "const": "exercise" }, "respond": { "properties": { "mode": { "const": "blanks" } } } },
+        "required": ["kind", "respond"]
+      },
+      "then": {
+        "required": ["blanks"],
+        "properties": {
+          "respond": { "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["filled"], "propertyNames": { "const": "filled" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "required": ["choose"] } }, "required": ["respond"] },
+      "then": { "properties": { "respond": { "properties": { "mode": { "const": "choices" } } } } }
     },
     {
       "if": { "properties": { "respond": { "properties": { "mode": { "const": "choice" } } } }, "required": ["respond"] },

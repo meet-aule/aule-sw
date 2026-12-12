@@ -1,0 +1,27 @@
+{
+  "visual": {
+    "kind": "exercise",
+    "title": "Completa",
+    "lines": ["3/4 [[1]] 2/3", "El doble de 6 es [[2]].", "Un triángulo tiene [[3]] lados."],
+    "blanks": [{ "choices": ["<", ">", "="] }, { "typed": "number" }, {}],
+    "tiles": ["dos", "tres", "cuatro"],
+    "respond": { "mode": "blanks" },
+    "answer": { "filled": [">", "12", "tres"] }
+  },
+  "responses": [
+    {
+      "revision": "b4c5d6e7-f8a9-4b0c-9d1e-2f3a4b5c6d7e",
+      "kind": "exercise",
+      "mode": "blanks",
+      "state": { "filled": [">", "12", "tres"] },
+      "submitted": true
+    },
+    {
+      "revision": "b4c5d6e7-f8a9-4b0c-9d1e-2f3a4b5c6d7e",
+      "kind": "exercise",
+      "mode": "blanks",
+      "state": { "filled": ["<", "", "dos"] },
+      "submitted": false
+    }
+  ]
+}
