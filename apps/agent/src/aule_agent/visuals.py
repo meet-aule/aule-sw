@@ -16,6 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from . import board_choices
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -26,7 +27,8 @@ DESCRIPTION = (
     "Never reveal the answer, even in a diagram (for 8 + 6 on a number line, mark 8 only). "
     "code needs lines of literal, indented source. For exercise, put the question in lines "
     "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
-    "lines. "
+    "lines. To fill in, write gaps [[1]], [[2]]… in lines and give each in blanks: choices, "
+    "typed, or neither to take one of tiles. "
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
     "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
@@ -209,6 +211,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
     if (where := _not_finite(visual, "")) is not None:
         return [f"{where}: write a finite number."]
     kind = visual["kind"]
+    if kind == "exercise":
+        return board_choices.drawing_problems(visual)
     if kind == "number_line":
         return _number_line_problems(visual)
     if kind == "table":

@@ -46,7 +46,11 @@ def test_every_example_of_the_contract_is_a_visual(path):
 
 
 def test_there_is_an_example_of_every_kind():
-    assert {path.stem for path in EXAMPLES} == set(visuals.schema()["properties"]["kind"]["enum"])
+    # <kind>.json for each kind, and <kind>.<variant>.json for more of its uses.
+    kinds = set(visuals.schema()["properties"]["kind"]["enum"])
+    assert {path.stem for path in EXAMPLES if "." not in path.stem} == kinds
+    for path in EXAMPLES:
+        assert json.loads(path.read_text(encoding="utf-8"))["kind"] == path.stem.split(".")[0]
 
 
 @pytest.mark.parametrize(

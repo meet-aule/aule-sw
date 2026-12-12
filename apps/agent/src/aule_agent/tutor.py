@@ -51,6 +51,7 @@ from . import (
     asking,
     backing,
     board,
+    board_choices,
     choices,
     claims,
     closing,
@@ -1127,6 +1128,7 @@ async def present(
     show: Callable[[dict[str, Any]], Awaitable[bool | None]],
     *,
     exercise_options: bool = False,
+    language: str = "es",
 ) -> str:
     """Puts a visual on the student's screen, if it can be drawn and may be read.
 
@@ -1141,12 +1143,17 @@ async def present(
     # What is read on the screen passes the same gate as what is spoken.
     if not (await gates.spoken(visuals.text_of(visual))).allowed:
         return "Not shown: that text cannot be put on the screen."
+    # The rationales are the tutor's until the student has answered (board_choices).
+    visual = {key: value for key, value in visual.items() if key != "rationales"}
     if "options" in visual and not exercise_options:
         # A screen that has not advertised buttons can still display every answer.
-        visual = visual.copy()
-        labels = [
-            f"{string.ascii_uppercase[i]}) {label}" for i, label in enumerate(visual.pop("options"))
-        ]
+        offered = visual.pop("options")
+        if visual.pop("noneOfTheAbove", False):
+            offered = [
+                *offered,
+                board_choices.NONE_OF_THE_ABOVE_SAID["en" if language == "en" else "es"],
+            ]
+        labels = [f"{string.ascii_uppercase[i]}) {label}" for i, label in enumerate(offered)]
         lines = [*visual["lines"], *labels]
         if len(lines) > visuals.schema()["properties"]["lines"]["maxItems"]:
             return "Not shown: shorten the question so its lines and options fit on this screen."
@@ -1347,7 +1354,13 @@ class Tutor(Agent):
                         return await show(visual)
 
                     send = guarded
-                told = await present(raw_arguments, gates, send, exercise_options=exercise_options)
+                told = await present(
+                    raw_arguments,
+                    gates,
+                    send,
+                    exercise_options=exercise_options,
+                    language=self._language,
+                )
                 self._drew = self._drew or told == SHOWN
                 if told == SHOWN:
                     self._showing = str(raw_arguments["kind"])
