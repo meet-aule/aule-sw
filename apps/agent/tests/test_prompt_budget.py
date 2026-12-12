@@ -14,7 +14,7 @@ from aule_agent.prompts import INSTRUCTIONS, response_language
 from aule_agent.tutor import Tutor
 
 # Characters of static policy in the most complete session, the final language
-# rule included: es 4,850 and en 4,841, with the analogy rule, the checking rule
+# rule included: es 5,195 and en 5,186, with the analogy rule, the checking rule
 # for answers checked in code, the reply-length rule (#225), the three rules of
 # the 2026-11-25 test session (every exercise and example is shown, each new one
 # has other numbers and a new setting, and the student explains an interest the
@@ -23,20 +23,28 @@ from aule_agent.tutor import Tutor
 # topic's own object, and only the student or the clock ends a session. Raised
 # on purpose: from 4,000 when the analogy and checking rules, approved together
 # on 2026-11-25, did not fit beside the length rule; from 4,100 for the three
-# rules of that test session; from 4,450 for the three of that pilot session.
-INSTRUCTIONS_BUDGET = 4_875
-# Characters of the tools' JSON: 16,151. Raised on purpose from 9,000
+# rules of that test session; from 4,450 for the three of that pilot session;
+# and from 4,875 for what a first session's tests showed (#573): the tutor uses
+# their name and their words, starts from a request at once, answers a direct
+# why before it asks, follows an interest up once and sets its examples in it,
+# guesses nobody's gender, meets thanks with a warm word, and calls end_session
+# when they ask to stop. All but the last replaced or extended a sentence that
+# was there; 322 characters more in all, and the rule for a greeting, which no
+# model writes, left.
+INSTRUCTIONS_BUDGET = 5_200
+# Characters of the tools' JSON: 16,501. Raised on purpose from 9,000
 # (8,971 then) for offer_choices, the answers a student can tap under a
 # question, whose description the owner approved; from 9,600 for the
 # contracts of pose_exercise and check_answer (when to call each, what each
 # argument means, what each returns), which were one line each and left
-# skill_id and form undescribed; and from 11,000 (10,978 then) for two
+# skill_id and form undescribed; from 11,000 (10,978 then) for two
 # drawings every screen can show, from Khan Academy's Perseus: the plot (its
 # chart, categories, values and scale, about 1,410 characters) and the
-# coordinate plane with its fixed figures (about 3,760). What only a board
-# draws, and every answer on it, is offered by the board's tool alone (below).
-# No sentence of the prompt was added.
-TOOLS_BUDGET = 16_200
+# coordinate plane with its fixed figures (about 3,760); and from 16,200 for
+# end_session (350 characters, #573), how a session ends when its student asks.
+# What only a board draws, and every answer on it, is offered by the board's
+# tool alone (below). No sentence of the prompt was added for the drawings.
+TOOLS_BUDGET = 16_550
 # Characters of the board's show tool, which a screen that takes the board gets
 # in place of the plain one: 39,656 with every family of the Perseus program
 # (number line, choices and gaps, arranging cards, plots, the coordinate plane
@@ -44,7 +52,7 @@ TOOLS_BUDGET = 16_200
 # cached prefix, so a turn pays it at the cache's price, but it still slows the
 # first word: offering the families a student's stage needs is the next step.
 BOARD_TOOL_BUDGET = 39_700
-# Characters of the school's-way rule (AUL-19), 357 and its line break: every
+# Characters of the school's-way rule (AUL-19), 355 and its line break: every
 # session carries it, with or without a screen. Counted as its own number, on
 # top of the budget above, so that each says what it pays for.
 SCHOOL_WAY_BUDGET = 360
@@ -132,10 +140,11 @@ def test_each_new_example_or_exercise_has_other_numbers_and_a_new_setting(langua
 def test_the_student_explains_an_interest_the_tutor_does_not_know_well(language):
     instructions = complete(language).instructions
     # In the test session of 2026-11-25 the tutor built its examples on an
-    # interest the student named, without knowing it well.
+    # interest the student named, without knowing it well. Since #573 it asks one
+    # more question about any interest they share, and its examples are set in it.
     rule = (
-        "- Ask them to explain any interest you don't know well; build examples on what they "
-        "say, not on guesses."
+        "- When they share an interest, ask one more question about it, truly curious; then "
+        "set your examples in it, built on what they say, not on guesses."
     )
     assert INSTRUCTIONS.count(rule) == 1 and instructions.count(rule) == 1
     assert (

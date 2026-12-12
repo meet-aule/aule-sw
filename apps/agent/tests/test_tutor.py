@@ -599,14 +599,15 @@ def test_the_checking_tools_exist_only_with_something_to_check_with():
     plain = Tutor(language="es", gates=ScriptedGates())
     checking = Tutor(language="es", gates=ScriptedGates(), checker=ScriptedChecker())
 
-    drill = ["pose_phrase", "check_phrase"]
-    assert [tool.info.name for tool in plain.tools] == ["compare_numbers", *drill]
+    # Pronunciation practice, and the end a student asks for: in every session.
+    always = ["pose_phrase", "check_phrase", "end_session"]
+    assert [tool.info.name for tool in plain.tools] == ["compare_numbers", *always]
     assert "pose_exercise" not in plain.instructions
     assert [tool.info.name for tool in checking.tools] == [
         "compare_numbers",
         "pose_exercise",
         "check_answer",
-        *drill,
+        *always,
     ]
     assert "pose_exercise" in checking.instructions
 
@@ -646,7 +647,7 @@ def test_no_tool_declares_a_nullable_argument_which_the_model_api_refuses_with_a
         language="es", gates=ScriptedGates(), checker=ScriptedChecker(), show=lambda visual: None
     )
 
-    assert len(tutor.tools) == 6
+    assert len(tutor.tools) == 7
     for each in tutor.tools:
         assert not nullable(each.info.raw_schema), each.info.name
 
@@ -947,8 +948,7 @@ async def test_the_session_opens_with_a_written_greeting_and_no_model():
     assert session.said == [
         (
             "¡Hola, Liam! Mi nombre es Aule. Soy tu tutor de inteligencia artificial. "
-            "Te ayudo a pensar tus tareas, y al final tu familia recibe "
-            "un resumen de lo que hicimos. Cuéntame, ¿cómo te fue hoy?",
+            "Tu familia recibe un resumen de lo que hacemos. Cuéntame, ¿cómo te fue hoy?",
             True,
             True,
         )
@@ -1013,20 +1013,17 @@ def test_greetings_are_taken_in_turn_carry_the_tutors_name_and_exist_in_every_la
 def test_the_first_session_says_the_tutor_is_an_ai_and_the_family_gets_a_summary():
     first = {language: greeting(language, "Luna", "Liam", 0) for language in ("es", "en")}
     assert "Soy tu tutor de inteligencia artificial" in first["es"]
-    assert "tu familia recibe un resumen" in first["es"]
+    assert "Tu familia recibe un resumen" in first["es"]
     assert "your artificial intelligence tutor" in first["en"]
-    assert "your family gets a summary" in first["en"]
+    assert "Your family gets a summary" in first["en"]
     assert all("Luna" in text and "Liam" in text and "{" not in text for text in first.values())
     # Only the first: later sessions open with the usual greetings.
     assert greeting("es", "Luna", "Liam", 1) != first["es"]
 
 
-async def test_a_session_zero_opens_saying_what_it_is_for_and_asking_what_they_like():
-    # AUL-11: nobody chose an activity, so the tutor says what today is and asks the first question.
-    for language, likes in (
-        ("es", "¿qué es lo que más te gusta hacer?"),
-        ("en", "what do you like doing most?"),
-    ):
+async def test_a_session_zero_opens_asking_what_they_like():
+    # AUL-11: nobody chose an activity, so the tutor asks the first question.
+    for language, likes in (("es", "¿Qué te gusta hacer?"), ("en", "What do you like doing?")):
         tutor = Tutor(
             language=language,
             gates=ScriptedGates(ALLOW),
@@ -1044,6 +1041,18 @@ async def test_a_session_zero_opens_saying_what_it_is_for_and_asking_what_they_l
         # Like every first session: an AI, and the family gets a summary.
         assert said.startswith(greeting(language, "Aule", "Liam", 0).rsplit(". ", 1)[0])
         assert not hasattr(session, "replies_to")
+
+
+# Regression: #573, a first session's greeting ran past sixty words. Heard, not
+# read: every greeting fits in about twenty-five words, and the first one still
+# says the tutor is an AI and that the family gets a summary.
+def test_every_greeting_is_short_enough_to_be_heard():
+    for language in ("es", "en"):
+        said = [
+            greeting(language, "Aule", "Liam", 0, session_zero=True),
+            *(greeting(language, "Aule", "Liam", number) for number in range(11)),
+        ]
+        assert max(len(text.split()) for text in said) <= 26, language
 
 
 async def test_a_name_the_gate_stops_is_left_out_of_a_session_zeros_greeting_too():

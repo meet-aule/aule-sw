@@ -44,21 +44,18 @@ GREETINGS: dict[str, tuple[str, ...]] = {
 }
 
 # A student's first session also says who sees it, in words a six-year-old follows
-# (ICO children's code, standard 11).
+# (ICO children's code, standard 11). One short sentence: a greeting is heard, not
+# read, and a first session's ran past sixty words.
 _FIRST_SESSION = {
-    "es": "Te ayudo a pensar tus tareas, y al final tu familia recibe un resumen "
-    "de lo que hicimos.",
-    "en": "I help you think through your homework, and afterwards your family gets a summary "
-    "of what we did.",
+    "es": "Tu familia recibe un resumen de lo que hacemos.",
+    "en": "Your family gets a summary of what we do.",
 }
 
-# On session zero nobody chose an activity, so the tutor introduces the guided session.
+# On session zero nobody chose an activity: the tutor asks its first question. It
+# does not say what the session is for, as no session announces its plan.
 _SESSION_ZERO = {
-    "es": "Hoy quiero conocerte: qué te gusta y cómo te va en el cole, y luego hacemos unos retos "
-    "para ver cómo vas. Para empezar, cuéntame: ¿qué es lo que más te gusta hacer?",
-    "en": "Today I want to get to know you: what you like and how school is going, "
-    "and then we'll try a few challenges to see how you're doing. "
-    "To start, tell me: what do you like doing most?",
+    "es": "¿Qué te gusta hacer?",
+    "en": "What do you like doing?",
 }
 
 
@@ -74,7 +71,7 @@ def greeting(
     With the number of the student's session they are taken in turn, so two
     sessions in a row never open the same way; without it, one at random. Every
     one says that the tutor is an AI; the first session (number 0) also says
-    that the family gets a summary, and a session zero what it is for.
+    that the family gets a summary, and a session zero asks what they like.
     """
     plain, named = _HELLO[language]
     hello = named.format(name=name) if name else plain

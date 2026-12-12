@@ -39,15 +39,16 @@ in order, are:
 3. Student context and the initial or late supervisor plan. In free conversation, a learner's
    explicit choice of schoolwork takes precedence over an earlier exercise or plan. In a
    session zero (a child's first session, asked for nothing) the platform adds after them how
-   the tutor leads it ([supervisor::SESSION_ZERO](../platform/src/supervisor.rs)): what they
-   like and their school first, then their level, with no activities to choose from.
+   the tutor leads it ([supervisor::SESSION_ZERO](../platform/src/supervisor.rs)): what the
+   child asks for at once; otherwise what they like, followed up once, and their school, then
+   their level, with no activities to choose from and no time to fill.
    Under each planned skill, when the content package has one, comes what MINEDU's teacher
    guides say of its likely doubts and how to explain them (`supervisor::EXPLANATION_LABEL`),
    quoted in Spanish as guidance to teach with, not to read out (AUL-15). It is per-session
    text, so it travels with the plan and leaves blocks 1–2 unchanged.
    The school's way (AUL-19) is told in the same places. Block 1 has one rule, the same for
    every student: what they told or showed of how their class does a thing comes first, then
-   the plan's "How their school teaches" lines; with neither, the tutor asks how their teacher
+   the plan's "How their school teaches" lines; with neither, the tutor asks how their class
    does it, or to see their notebook, before it shows how to do something, and follows that;
    it uses the class's words and offers another way only as a check after theirs. What is one
    student's comes from the platform with this block: their profile names the method their
@@ -121,9 +122,9 @@ In free talk, what a reply says is held to what the session holds
 pattern in Spanish and English and each with the state it needs. A request to
 look at, observe or point to something needs a matching drawing on the screen
 (a clock for the clock's hands); a goodbye, the day summed up or the session
-said to be over needs a session that is closing: the student says goodbye or
-asks to stop, or the clock said the end is near. Fixed lines say the goodbyes
-of the student, the clock and inactivity, and nothing here touches them. An
+said to be over needs the clock to have said the end is near. Fixed lines say
+the goodbyes of the student, the clock and inactivity, and nothing here
+touches them. An
 unbacked claim is resolved one way for all: when the reply stands without its
 sentences and still asks something, they are left out; otherwise the reply is
 not said and its step is asked again, with one note before the language rule
@@ -133,6 +134,23 @@ so never in a loop. The same is said in three sentences of the policy: draw
 what they are asked to look at, with its values (screen rules); an interest
 names an example's objects and never replaces the topic's own; only the
 student or the clock ends the session.
+
+A student ends a session by asking. A goodbye or a request to stop that is all
+of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
+answered with the fixed farewell, with no model. Inside a longer turn it goes
+to the model, which has `end_session` for it: a tool with no argument, since
+what backs an end is read in code from the student's turn, never told by the
+model. Their words say goodbye or ask to stop: the fixed farewell, and the
+session closes. They do not: nothing closes, and a fixed line asks once
+whether they want to stop for today; their answer backs the next call and no
+later one. Either way the call's result joins the conversation and asks for
+no reply, so the fixed line is all that is heard, with no line said while the
+tool works. A goodbye the model writes instead, or an offer to end in words
+of its own, is an unbacked claim, asked again with a note that names the tool.
+One sentence of the policy says when to call it, the break rule no longer
+tells the tutor to answer a request to stop with understanding alone, and in
+the turn whose words may say they are leaving, and in that turn alone, one
+note before the language rule says so (`tutor.MAY_BE_LEAVING`).
 
 The engine's [platform adapter](../platform/src/engine/mod.rs) separates its
 state/statement as JSON data from its English rules. Its fixed spoken lines are
@@ -165,14 +183,14 @@ changing blocks in either place and checks that the tools, the rules and the
 student's part are sent byte for byte the same while every update arrives with the
 language rule last.
 
-The 4,875-character limit of [test_prompt_budget.py](tests/test_prompt_budget.py)
+The 5,200-character limit of [test_prompt_budget.py](tests/test_prompt_budget.py)
 covers the complete static tutor policy, every optional block and the language rule
 included; profile, plan, persona, guidance, engine rules, the note after a caring line
 and conversation are additional dynamic context, not covered by that limit. Provider context limits and actual
 token usage are distinct from this local size guard.
 
 The school's-way rule (AUL-19) has a number of its own on top of that limit,
-`SCHOOL_WAY_BUDGET`: 360 characters, for a rule of 357 and its line break.
+`SCHOOL_WAY_BUDGET`: 360 characters, for a rule of 355 and its line break.
 [test_school_way.py](tests/test_school_way.py) checks that every session carries the rule
 once, among the teaching rules and with the language rule still last, that the rules are
 byte for byte the same for two students, and that a student's method and plan are in the
@@ -190,6 +208,11 @@ student part byte for byte, stays for the rest of the session and is in no other
 and that the tutor asks such a reply again once (with `show` chosen for a look), or leaves
 its unbacked sentences out, while the fixed lines of the student's goodbye and of the clock
 still play.
+[test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
+sessions through the worker: words that say goodbye close the session with the farewell and
+nothing else heard, any other call asks once and closes nothing, and only the answer to that
+question backs a second call; and that the note of a turn that may be leaving joins that
+turn's notes before the language rule and leaves the cached rules and student part as they are.
 
 Passing delivery tests proves which instructions were sent. Real-model synthetic
 evaluations are still needed to measure obedience, language, correct tool use and
