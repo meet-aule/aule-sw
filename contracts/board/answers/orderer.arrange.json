@@ -2,7 +2,7 @@
   "visual": {
     "kind": "orderer",
     "title": "Escribe tres por cuatro con las tarjetas",
-    "cards": ["3", "×", "4", "=", "12", "+"],
+    "cards": ["12", "×", "+", "3", "=", "4"],
     "respond": { "mode": "arrange" },
     "answer": { "cards": ["3", "×", "4", "=", "12"] }
   },
