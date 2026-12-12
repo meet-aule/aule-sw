@@ -241,7 +241,60 @@ export function polygon(r: Random): Visual<"polygon"> {
 }
 
 /** One random drawing of each kind the board draws, inside the contract. */
+// Gaps in an exercise's statement (visuals/blanks.ts) as the agent takes them
+// (board_choices.drawing_problems): [[1]], [[2]]… in order, a word bank when a
+// gap takes a tile, and no line over `line` characters with its gaps counted.
+const GAP_CHOICES = [["<", ">", "="], ["es", "son"], ["más", "menos"], ["cm", "m", "km"], ["1/2", "2/4", "3/4", "1/4"], ["sí", "no"]];
+const GAP_TILES = ["dos", "tres", "cuatro", "5", "12", "0.5", "<", ">", "=", "rojo", "Ñandú", "x²"];
+// The characters the agent counts a gap as (board_choices.drawn_length, gapChars
+// in visuals/blanks.ts; test/board-choices.test.mjs holds the two to each
+// other). Written here because this file imports no module of the page: the
+// browser specs load it beside the renderer, and a module loaded twice breaks.
+type GapCase = { choices?: string[]; typed?: "number" | "text"; label?: string; script?: "super" | "sub" };
+const gapCharsOf = (blank: GapCase, tiles: readonly string[]) =>
+  blank.choices ? blank.choices.reduce((sum, choice) => sum + choice.length, 0) + 3 * blank.choices.length + 1
+    : blank.typed ? { number: 5, text: 9 }[blank.typed]
+      : Math.max(1, ...tiles.map((tile) => tile.length)) + 2;
+
+export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: number; lines: number; line: number }): Visual<"exercise"> {
+  const blanks = Array.from({ length: r.int(1, gaps) }, () => {
+    const pick = r.int(0, 3);
+    return {
+      ...(pick === 0 ? { choices: r.pick(GAP_CHOICES) } : pick === 1 ? { typed: r.pick(["number", "text"] as const) } : {}),
+      ...(r.chance(0.15) ? { label: r.pick(["signo", "unidad", "x"]) } : {}),
+      ...(r.chance(0.1) ? { script: r.pick(["super", "sub"] as const) } : {}),
+    };
+  });
+  const tiles = blanks.some((blank) => !("choices" in blank) && !("typed" in blank))
+    ? distinct(r, 2, gaps > 3 ? 8 : 5, () => r.pick(GAP_TILES)) : undefined;
+  // A tile written twice fills two gaps.
+  if (tiles && r.chance(0.3)) tiles.push(tiles[0]);
+  const counted = (raw: string) => raw.replace(/\[\[(\d+)\]\]/g, (_, n) => "x".repeat(gapCharsOf(blanks[Number(n) - 1], tiles ?? []))).length;
+  const lines: string[] = [];
+  let current = "";
+  blanks.forEach((_, i) => {
+    const words = (n: number) => Array.from({ length: n }, () => r.pick(WORDS)).join(" ");
+    const piece = [words(r.int(0, 2)), `[[${i + 1}]]`].filter(Boolean).join(" ");
+    const next = current ? `${current} ${piece}` : piece;
+    if (current && (counted(next) > line || r.chance(0.4))) {
+      lines.push(current);
+      current = piece;
+    } else current = next;
+  });
+  const end = `${current} ${r.pick(["", ".", "lados", "y más", "= 7"])}`.trim();
+  lines.push(counted(end) <= line ? end : current);
+  // Words alone in a line of their own, while the board takes more lines.
+  while (lines.length < most && r.chance(0.3)) lines.unshift(r.pick(["Completa:", "Mira bien.", "¿Qué falta?"]));
+  const fits = lines.length <= most && lines.every((raw) => counted(raw) <= line);
+  return {
+    kind: "exercise", ...(gaps > 3 ? title(r) : shortTitle(r)),
+    lines: fits ? lines : blanks.map((_, i) => `[[${i + 1}]]`),
+    blanks, ...(tiles ? { tiles } : {}),
+  };
+}
+
 export const drawings: Record<string, (r: Random) => Visual> = {
+  "exercise.blanks": (r) => blanksExercise(r, { gaps: 6, lines: 6, line: 60 }),
   exercise: (r) => ({
     kind: "exercise", ...title(r),
     lines: list(r, 1, 6, () => words(r, 60)),
@@ -355,6 +408,7 @@ const shortTitle = (r: Random) => (r.chance(0.4) ? { title: words(r, 36) } : {})
  * large; the contract allows more, which then shrinks (see `drawings`).
  */
 export const readable: Record<string, (r: Random) => Visual> = {
+  "exercise.blanks": (r) => blanksExercise(r, { gaps: 3, lines: 3, line: 30 }),
   exercise: (r) => ({
     kind: "exercise", ...shortTitle(r),
     lines: list(r, 1, 3, () => words(r, 36)),

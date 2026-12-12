@@ -1,0 +1,7 @@
+{
+  "kind": "exercise",
+  "title": "Elige",
+  "lines": ["¿Cuál es igual a 1/2?"],
+  "options": ["2/3", "3/4", "1/3"],
+  "noneOfTheAbove": true
+}

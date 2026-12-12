@@ -54,6 +54,52 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" },
       "description": "Exercise only. Each label is one possible answer the student can tap."
     },
+    "blanks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+            "description": "A drop-down, written in the sentence as ( a / b / c ): what the student picks from."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16,
+            "pattern": "\\S",
+            "description": "A short name written over the gap, which is also what a screen reader calls it."
+          },
+          "typed": {
+            "enum": ["number", "text"],
+            "description": "The student writes a number or a word in it."
+          },
+          "script": {
+            "enum": ["super", "sub"],
+            "description": "A gap raised as an exponent or lowered as an index."
+          }
+        }
+      },
+      "description": "exercise: the gaps written [[1]], [[2]]… in lines, in that order. A gap with choices is a drop-down, one with typed is written in; one with neither takes a tile."
+    },
+    "noneOfTheAbove": {
+      "type": "boolean",
+      "description": "exercise with options: true adds a last option, «None of the above», in the student's language. Give at most 3 options of your own."
+    },
+    "tiles": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+      "description": "exercise with blanks: the word bank for the gaps with neither choices nor typed. A tile written twice fills two gaps."
+    },
     "fractions": {
       "type": "array",
       "minItems": 1,
@@ -414,7 +460,13 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "inequality", "choice", "choices"] },
+        "mode": { "enum": ["point", "inequality", "choice", "choices", "blanks"] },
+        "choose": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4,
+          "description": "exercise with choices: tells the student how many to mark, as many as the answer has."
+        },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
@@ -437,7 +489,7 @@
           "description": "number_line: true writes the point's number beside it while the student moves it. Not when that number is the question."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply; exercise with blanks: {mode: blanks}. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -451,7 +503,14 @@
           "maxItems": 4,
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 0, "maximum": 3 },
-          "description": "exercise: the right options' indexes, from 0."
+          "description": "exercise: the right options' indexes, from 0; None of the above, when offered, is the last."
+        },
+        "filled": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "maxLength": 24 },
+          "description": "exercise with blanks: what fills each gap, in order: a choice, a tile, or the number or word to write."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -461,7 +520,7 @@
       "minItems": 2,
       "maxItems": 4,
       "items": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
-      "description": "exercise with respond: why each option is or is not right, in order, as Khan Academy's Perseus radio choices have. Taken off the drawing; shown once the student has answered right."
+      "description": "exercise with respond: why each option is or is not right, in order, as Khan Academy's Perseus radio choices have; the last for None of the above when it is offered. Taken off the drawing; shown once the student has answered right."
     }
   },
   "allOf": [
@@ -530,6 +589,18 @@
     {
       "if": { "required": ["options"] },
       "then": { "properties": { "kind": { "const": "exercise" } } }
+    },
+    {
+      "if": { "required": ["blanks"] },
+      "then": { "properties": { "kind": { "const": "exercise" } }, "not": { "required": ["options"] } }
+    },
+    {
+      "if": { "required": ["noneOfTheAbove"] },
+      "then": { "required": ["options"], "properties": { "options": { "maxItems": 3 } } }
+    },
+    {
+      "if": { "required": ["tiles"] },
+      "then": { "required": ["blanks"] }
     },
     {
       "if": {
@@ -778,13 +849,34 @@
     },
     {
       "if": { "properties": { "kind": { "const": "exercise" } }, "required": ["kind", "respond"] },
+      "then": { "properties": { "respond": { "properties": { "mode": { "enum": ["choice", "choices", "blanks"] } } } } }
+    },
+    {
+      "if": {
+        "properties": { "kind": { "const": "exercise" }, "respond": { "properties": { "mode": { "enum": ["choice", "choices"] } } } },
+        "required": ["kind", "respond"]
+      },
       "then": {
         "required": ["options"],
         "properties": {
-          "respond": { "properties": { "mode": { "enum": ["choice", "choices"] } }, "propertyNames": { "const": "mode" } },
+          "respond": { "propertyNames": { "enum": ["mode", "choose"] } },
           "answer": { "required": ["chosen"], "propertyNames": { "const": "chosen" } }
         }
       }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "blanks" } } } }, "required": ["respond"] },
+      "then": {
+        "required": ["blanks"],
+        "properties": {
+          "respond": { "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["filled"], "propertyNames": { "const": "filled" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "required": ["choose"] } }, "required": ["respond"] },
+      "then": { "properties": { "respond": { "properties": { "mode": { "const": "choices" } } } } }
     },
     {
       "if": { "required": ["rationales"] },

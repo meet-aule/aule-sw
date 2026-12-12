@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from jsonschema import Draft202012Validator
 
 from ..events import contracts_dir
-from . import exercise, number_line
+from . import blanks, exercise, number_line
 from .family import Family, Refused, Scored
 
 if TYPE_CHECKING:
@@ -44,6 +44,7 @@ FAMILIES: dict[tuple[str, str], Family] = {
     ("number_line", "inequality"): number_line.INEQUALITY,
     ("exercise", "choice"): exercise.CHOICE,
     ("exercise", "choices"): exercise.CHOICES,
+    ("exercise", "blanks"): blanks.BLANKS,
 }
 # What only the tutor may know of a visual: never sent to a screen. The
 # rationales of an exercise's options reach the page in the RPC's reply,

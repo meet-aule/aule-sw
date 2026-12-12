@@ -52,6 +52,7 @@ from . import (
     backing,
     board,
     board_answers,
+    board_choices,
     choices,
     claims,
     closing,
@@ -1130,6 +1131,7 @@ async def present(
     show: Callable[[dict[str, Any]], Awaitable[bool | None]],
     *,
     exercise_options: bool = False,
+    language: str = "es",
     takes: frozenset[str] = frozenset(),
     checker: Checker | None = None,
 ) -> str:
@@ -1158,9 +1160,13 @@ async def present(
     if "options" in screen and not exercise_options:
         # A screen that has not advertised buttons can still display every answer.
         screen.pop("respond", None)
-        labels = [
-            f"{string.ascii_uppercase[i]}) {label}" for i, label in enumerate(screen.pop("options"))
-        ]
+        offered = screen.pop("options")
+        if screen.pop("noneOfTheAbove", False):
+            offered = [
+                *offered,
+                board_choices.NONE_OF_THE_ABOVE_SAID["en" if language == "en" else "es"],
+            ]
+        labels = [f"{string.ascii_uppercase[i]}) {label}" for i, label in enumerate(offered)]
         lines = [*screen["lines"], *labels]
         if len(lines) > visuals.schema()["properties"]["lines"]["maxItems"]:
             return "Not shown: shorten the question so its lines and options fit on this screen."
@@ -1373,6 +1379,7 @@ class Tutor(Agent):
                     gates,
                     send,
                     exercise_options=exercise_options,
+                    language=self._language,
                     takes=takes,
                     checker=self._checker,
                 )

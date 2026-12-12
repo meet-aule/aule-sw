@@ -16,7 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from . import board_answers
+from . import board_answers, board_choices
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -78,10 +78,20 @@ ANSWER_HELP = (
     " To have the student answer on the screen, add respond and answer, the right response, "
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
     "snapDivisions places between two, 2 by default) and answer {value}, or {mode: inequality} "
-    "and answer {value, rel}; an exercise with "
-    "options takes {mode: choice}, or choices for all that apply, answer {chosen}, the "
-    "option indexes from 0, and may take rationales, why each option is right or not, shown "
-    "once they get it right. The check of what they answer comes back to you."
+    "and answer {value, rel}; an exercise with options takes {mode: choice}, or choices for "
+    "all that apply (choose: how many), answer "
+    "{chosen}, the option indexes from 0, and may take rationales, why each option is right or "
+    "not, shown once they get it right; one with blanks takes {mode: blanks} and answer "
+    "{filled}, each gap's content. The check of what they answer comes back to you."
+)
+
+
+# Gaps to fill and «None of the above» are drawn by a board that takes answers
+# (board_choices); the ordinary tool leaves them out, as it does answers.
+CHOICE_FIELDS = ("blanks", "noneOfTheAbove", "tiles")
+CHOICE_HELP = (
+    " For an exercise to fill in, write gaps [[1]], [[2]]… in lines and give each in blanks: "
+    "choices, typed, or neither to take one of tiles. noneOfTheAbove adds a last option."
 )
 
 
@@ -150,6 +160,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
         hidden.update(ANSWER_FIELDS, NUMBER_LINE_FIELDS)
+        hidden.update(CHOICE_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -188,7 +199,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + NUMBER_LINE_HELP + ANSWER_HELP + board.TOOL_HELP
+        description += METHOD_HELP + NUMBER_LINE_HELP + ANSWER_HELP + CHOICE_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -239,6 +250,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
     if (where := _not_finite(visual, "")) is not None:
         return [f"{where}: write a finite number."]
     kind = visual["kind"]
+    if kind == "exercise":
+        return board_choices.drawing_problems(visual)
     if kind == "number_line":
         return _number_line_problems(visual)
     if kind == "table":

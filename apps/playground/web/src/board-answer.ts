@@ -10,6 +10,7 @@
 // drawn: the child answers by voice.
 
 import { exerciseChoices } from "./choices.ts";
+import { statementOf } from "./visuals/blanks.ts";
 import { WIDGETS } from "./widgets/index.ts";
 
 import type { Visual } from "./board-types.ts";
@@ -311,7 +312,8 @@ export class BoardAnswers {
       }
       for (const line of exerciseChoices(visual)?.lines ?? visual.lines) {
         const prompt = document.createElement("p");
-        prompt.textContent = line;
+        // Its words as text, and any gap a place its widget fills (visuals/blanks.ts).
+        prompt.append(...statementOf(document, line, visual, language));
         card.append(prompt);
       }
       element.replaceChildren(card);

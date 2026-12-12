@@ -571,6 +571,64 @@
   justify-self: start;
 }
 
+/* The gaps of a statement filled on the board (visuals/blanks.ts, widgets/exercise-blanks.ts):
+   each a control in the sentence, at least 44 px each way, then the word bank. A gap for a
+   tile is dashed until it holds one; the gap a tile goes to next is marked as an answer is. */
+.board-answer-blank {
+  display: inline-block;
+  padding: 0 6px;
+  border-bottom: 2px solid var(--device-ink);
+}
+.board-answer-pick {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.board-question .board-answer-choice,
+.board-question .board-answer-slot {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 2px;
+  padding: 4px 10px;
+  vertical-align: middle;
+}
+.board-answer-slot:not(.filled) {
+  border-style: dashed;
+}
+/* The gap a tile goes to next is outlined, never filled black: black would read as answered. */
+.board-question .board-answer-slot[aria-pressed="true"] {
+  padding: 2px 8px;
+  border-width: 4px;
+  background: var(--device-paper);
+  color: var(--device-ink);
+}
+.board-answer-input {
+  min-width: 5ch;
+  max-width: 100%;
+  min-height: 44px;
+  margin: 2px;
+  padding: 4px 10px;
+  border: 2px solid var(--device-ink);
+  border-radius: var(--device-radius);
+  background: var(--device-paper);
+  color: var(--device-ink);
+  font: 600 1rem/1.25 var(--sans);
+  text-align: center;
+  vertical-align: middle;
+}
+.board-answer-input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+:is(.board-answer-pick, .board-answer-slot, .board-answer-input)[data-script="super"] { vertical-align: super; }
+:is(.board-answer-pick, .board-answer-slot, .board-answer-input)[data-script="sub"] { vertical-align: sub; }
+.board-answer-tile {
+  touch-action: none;
+}
+
 /* What the tutor shows, on the stage: the drawing fits it and sits in its middle. */
 .board {
   display: grid;

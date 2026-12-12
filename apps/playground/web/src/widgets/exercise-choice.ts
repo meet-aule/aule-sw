@@ -1,11 +1,16 @@
 // An exercise's options marked on the board: one (respond {mode: "choice"})
 // or all that apply ({mode: "choices"}), as Khan Academy's Perseus radio
 // widget, single or with multipleSelect. A tap marks an option (and, for one,
-// unmarks the other); nothing is sent until «Listo», so a slip of the finger
-// is no answer. The options are the buttons the page already draws for
-// answers to tap (choices.ts, .choice-option), at least 56 pixels high; the
-// arrow keys move between them, Space marks and Enter sends (both kept from
-// the page's own keys: Space also holds the talk button). Once the answer
+// unmarks the other); a second tap on a marked one unmarks it, as Perseus's
+// radio lets a choice be taken back; nothing is sent until «Listo», so a slip
+// of the finger is no answer. «None of the above» comes last when the exercise
+// offers it (Perseus's moveNoneOfTheAboveToEnd), and marking it unmarks the
+// others and the other way round, since Perseus would refuse the pair; with
+// respond.choose the student is told how many to mark (countChoices). The
+// options are the buttons the page already draws for answers to tap
+// (choices.ts, .choice-option), at least 56 pixels high; the arrow keys move
+// between them, Space marks and Enter sends (both kept from the page's own
+// keys: Space also holds the talk button). Once the answer
 // is right, the tutor's reply may bring why each option is or is not right
 // (Perseus's rationales, in review), shown under the options.
 
@@ -14,8 +19,10 @@ import type { Visual } from "../board-types.ts";
 
 export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
   const visual = host.visual as Visual<"exercise">;
-  const options = visual.options ?? [];
+  const none = visual.noneOfTheAbove ? (visual.options ?? []).length : -1;
+  const options = [...(visual.options ?? []), ...(none >= 0 ? [host.say("session.answer_none_above")] : [])];
   const several = visual.respond?.mode === "choices";
+  const choose = several ? visual.respond?.choose : undefined;
   const document = host.panel.ownerDocument;
   const chosen = new Set<number>();
   if (Array.isArray(host.state?.chosen)) {
@@ -26,7 +33,8 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
   const group = document.createElement("div");
   group.className = "choices-options board-answer-options";
   group.setAttribute("role", "group");
-  group.setAttribute("aria-label", host.say(several ? "session.answer_choose_all" : "session.answer_choose_single"));
+  group.setAttribute("aria-label", choose ? host.say("session.answer_choose_n", { n: choose })
+    : host.say(several ? "session.answer_choose_all" : "session.answer_choose_single"));
   const buttons = options.map((option, i) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -39,7 +47,8 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
   group.append(...buttons);
   const note = document.createElement("p");
   note.className = "choices-note";
-  note.textContent = host.say(several ? "session.answer_several" : "session.answer_single");
+  note.textContent = choose ? host.say("session.answer_n", { n: choose })
+    : host.say(several ? "session.answer_several" : "session.answer_single");
   const reasons = document.createElement("ul");
   reasons.className = "board-answer-rationales";
   reasons.hidden = true;
@@ -55,11 +64,15 @@ export function mountExerciseChoice(host: AnswerHost): AnswerWidget {
   function mark(i: number) {
     if (locked) return;
     if (several) {
-      if (!chosen.delete(i)) chosen.add(i);
+      if (!chosen.delete(i)) {
+        if (i === none) chosen.clear();
+        else chosen.delete(none);
+        chosen.add(i);
+      }
     } else {
-      if (chosen.has(i)) return;
+      const had = chosen.has(i);
       chosen.clear();
-      chosen.add(i);
+      if (!had) chosen.add(i);
     }
     show();
     host.changed();

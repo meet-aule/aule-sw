@@ -918,6 +918,23 @@ export default {
     answer_choose_all: "Marca todas las que correspondan",
     answer_single: "Toca una y luego «Listo».",
     answer_several: "Toca todas las que correspondan y luego «Listo».",
+    // Choices on the board (widgets/exercise-choice.ts, exercise-blanks.ts, visuals/blanks.ts):
+    // «choose N» and «None of the above» as Perseus says them, and the gaps of a statement.
+    answer_choose_n: "Elige {n} respuestas",
+    answer_n: "Toca {n} y luego «Listo».",
+    answer_none_above: "Ninguna de las anteriores",
+    answer_gaps: "Completa los espacios",
+    answer_gaps_note: "Toca un espacio y luego lo que va en él, o arrastra una ficha. Luego «Listo».",
+    answer_gap: "Espacio {n}",
+    answer_gap_named: "Espacio {n}, {label}",
+    answer_gap_empty: "vacío",
+    answer_gap_clear: "Quitar la ficha del espacio {n}",
+    answer_tiles: "Fichas",
+    answer_tile_left: "{tile}, quedan {left}",
+    board_gap: "espacio {n}",
+    board_gap_choose: "espacio {n}: {choices}",
+    board_or: "o",
+    board_tiles: "Fichas: {tiles}",
   },
 
   cookies: {

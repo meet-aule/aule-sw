@@ -254,12 +254,16 @@ test("one option is chosen at a time and several can be marked, each state the c
   assert.deepEqual([...one.element.querySelectorAll(".board-question > p")].map((p) => p.textContent).slice(0, 1), ONE.lines);
   const buttons = one.options();
   assert.deepEqual(buttons.map((b) => b.textContent), ONE.options);
-  for (const order of [[0], [2], [1, 0], [2, 2]]) {
+  for (const order of [[0], [2], [1, 0]]) {
     for (const i of order) buttons[i].click();
     const last = order[order.length - 1];
     assert.deepEqual(valid(one.answers.response()).state, { chosen: [last] });
     assert.deepEqual(buttons.map((b) => b.getAttribute("aria-pressed")), buttons.map((_, i) => String(i === last)));
   }
+  // A second tap on the marked one takes it back, as Perseus's radio allows (deselectEnabled).
+  buttons[0].click();
+  assert.equal(one.answers.response(), null);
+  assert.ok(buttons.every((b) => b.getAttribute("aria-pressed") === "false"));
   const several = page(SEVERAL);
   const marks = several.options();
   // Every combination of marks, tapped in a seeded order.

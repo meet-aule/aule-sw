@@ -2,6 +2,7 @@
 // to answer it with when the tutor offers them.
 import { exerciseChoices } from "../choices.ts";
 import type { Visual } from "../board-types.ts";
+import { blanks } from "./blanks.ts";
 import { balance, digitSize, GREY, H, INK, inlineMath, lineBox, mathWidth, SPACE, STROKE, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
@@ -105,10 +106,12 @@ function fitting(lines: string[], choices: Choice[], room: number) {
   return last;
 }
 
-export function exercise(v: Visual<"exercise">, { top }: Frame) {
+export function exercise(v: Visual<"exercise">, frame: Frame) {
+  if (v.blanks) return blanks(v, frame);
+  const { top, language } = frame;
   // Printed and historical boards keep the choices on the board, as a block of
-  // lettered choices apart from the question.
-  const question = v.options && exerciseChoices(v);
+  // lettered choices apart from the question; «None of the above» last.
+  const question = v.options && exerciseChoices(v, language);
   const lines = question ? question.lines : v.lines;
   const choices = question ? question.choices.options.map((raw, i) => ({ letter: LETTERS[i], raw })) : [];
   const room = H - SPACE.edge - top;
