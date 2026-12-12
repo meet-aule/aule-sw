@@ -37,9 +37,11 @@ function shapes(v: Visual<"label_image">, grid: ReturnType<typeof labelGrid>) {
       const [x, y] = at[0];
       const size = fitted(label, 24, grid.size);
       const width = runs(label).reduce((sum, run) => sum + runWidth(run, size), 0);
-      // Kept inside the picture, as a diagram keeps its texts inside the board.
+      // Kept inside the picture, as a diagram keeps its texts inside the board;
+      // a stacked fraction reaches a little further above and below.
       const centre = Math.max(grid.left + width / 2, Math.min(grid.left + grid.size - width / 2, x));
-      return inlineMath(centre, y + size * 0.35, label, size);
+      const baseline = Math.max(grid.top + size * 0.9, Math.min(grid.top + grid.size - size * 0.6, y + size * 0.35));
+      return inlineMath(centre, baseline, label, size);
     }
     const stroke = `fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"`;
     if (shape === "stroke") {

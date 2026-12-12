@@ -170,7 +170,10 @@ export function protractorMarkup(place: ProtractorPlace, arm?: number) {
 /** The arm turned `degrees` from 0, and the angle it makes written inside the half disc, upright. */
 export function armMarkup(place: ProtractorPlace, degrees: number) {
   const tip = protractorPoint(place, degrees, place.radius + 16);
-  const readout = protractorPoint(place, Math.min(150, Math.max(30, degrees / 2)), place.radius * 0.42);
+  const inside = protractorPoint(place, Math.min(150, Math.max(30, degrees / 2)), place.radius * 0.42);
+  // The angle is what the arm is for: where the protractor runs off the board, it is written at the board's edge.
+  const half = (`${degrees}°`.length * 24 * GLYPH) / 2;
+  const readout = { x: Math.max(half + 4, Math.min(W - half - 4, inside.x)), y: Math.max(12, Math.min(H - 16, inside.y)) };
   return `<line data-arm="${degrees}" x1="${rounded(place.x)}" y1="${rounded(place.y)}" x2="${rounded(tip.x)}" y2="${rounded(tip.y)}" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>` +
     `<circle cx="${rounded(tip.x)}" cy="${rounded(tip.y)}" r="6" fill="${INK}"/>` +
     `<text data-readout="${degrees}" x="${rounded(readout.x)}" y="${rounded(readout.y + 24 * 0.35)}" font-size="24" font-weight="700" text-anchor="middle">${degrees}°</text>`;

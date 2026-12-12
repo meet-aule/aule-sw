@@ -12,7 +12,9 @@
 // device, in the team's ink preview and in printed notes they are not
 // mounted: there they lie where the tutor put them.
 import type { Visual } from "../board-types.ts";
+import { wordsIn } from "../i18n.ts";
 import { H, INK, W } from "./design.ts";
+import { mountReveals } from "./reveal.ts";
 import { armMarkup, protractorMarkup, protractorPlace, protractorPoint, RULER_HEIGHT, rulerMarkup, rulerPlace } from "./measurer.ts";
 import type { ProtractorPlace, RulerPlace } from "./measurer.ts";
 
@@ -23,6 +25,7 @@ const STEP = 4, LEAP = 20, TURN = Math.PI / 180;
 
 type Say = (key: string, values?: Record<string, string | number>) => string;
 type Grip = "move" | "turn" | "turn-back" | "arm";
+type GripShape = { name: Grip; shape: string; attributes: Record<string, string | number> };
 
 const degreesOf = (angle: number) => Math.round(((-angle / TURN) % 360 + 360) % 360);
 const clampX = (x: number) => Math.max(0, Math.min(W, x));
@@ -49,7 +52,7 @@ function boardPoint(svg: SVGSVGElement, event: PointerEvent) {
 /** One tool on the board: its ink drawn again at each place, and its grips and keys. */
 function mountTool(svg: SVGSVGElement, group: SVGGElement, options: {
   draw: () => string;
-  grips: () => { name: Grip; shape: string; attributes: Record<string, string | number> }[];
+  grips: () => GripShape[];
   drag: (grip: Grip, from: { x: number; y: number }, to: { x: number; y: number }) => void;
   key: (event: KeyboardEvent) => boolean;
   label: () => string;
@@ -72,7 +75,7 @@ function mountTool(svg: SVGSVGElement, group: SVGGElement, options: {
         element(document, shape, { ...attributes, "data-grip": name, class: "board-hit", fill: "transparent" })),
       // A grip that turns the tool shows as a ring where a finger takes it.
       ...made.filter(({ name }) => name !== "move").map(({ attributes }) => element(document, "circle", {
-        cx: attributes.cx, cy: attributes.cy, r: 10, fill: "#fff", stroke: INK, "stroke-width": 3, "pointer-events": "none",
+        class: "board-grip", cx: attributes.cx, cy: attributes.cy, r: 10, fill: "#fff", stroke: INK, "stroke-width": 3, "pointer-events": "none",
       })),
     );
     group.setAttribute("aria-label", options.label());
@@ -149,7 +152,7 @@ function mountRuler(svg: SVGSVGElement, group: SVGGElement, visual: Visual, star
   });
   return mountTool(svg, group, {
     draw: () => rulerMarkup(ruler, place),
-    grips: () => {
+    grips: (): GripShape[] => {
       // The body, widened to a finger's band; a grip at each end turns it about the other.
       const band = (GRIP - RULER_HEIGHT) / 2;
       const corners = [along(0, -band), along(width, -band), along(width, RULER_HEIGHT + band), along(0, RULER_HEIGHT + band)];
@@ -193,12 +196,12 @@ function mountProtractor(svg: SVGSVGElement, group: SVGGElement, visual: Visual,
   const document = svg.ownerDocument;
   // The arm is a slider of its own, after the protractor in the tab order.
   const slider = element(document, "g", {
-    role: "slider", tabindex: 0, "aria-valuemin": 0, "aria-valuemax": 180, "aria-orientation": "horizontal",
+    class: "board-arm", role: "slider", tabindex: 0, "aria-valuemin": 0, "aria-valuemax": 180, "aria-orientation": "horizontal",
     "aria-label": say("session.board_tool_arm"), style: "touch-action: none; cursor: grab",
   });
   const tool = mountTool(svg, group, {
     draw: () => protractorMarkup(place),
-    grips: () => {
+    grips: (): GripShape[] => {
       const rim = (degrees: number) => protractorPoint(place, degrees, place.radius);
       const turn = protractorPoint(place, 170, place.radius - GRIP / 2);
       const sweep = place.side === 1 ? 1 : 0, r = place.radius;
@@ -311,3 +314,15 @@ export function mountMeasuring(svg: SVGSVGElement, visual: Visual, say: Say) {
   };
 }
 
+/**
+ * What a drawing on the live board does on its own, apart from any answer:
+ * what it keeps behind a tap opens (reveal.ts), asking Aule as the student
+ * (`ask`), and its ruler and protractor move. Returns what takes it all off.
+ */
+export function mountControls(svg: SVGSVGElement, visual: Visual, { language, ask }: { language: string; ask: (question: string) => void }) {
+  const say: Say = (key, values) => wordsIn(language, key, values);
+  const undo = [mountReveals(svg, visual, ask), mountMeasuring(svg, visual, say)];
+  return () => {
+    for (const step of undo) step();
+  };
+}

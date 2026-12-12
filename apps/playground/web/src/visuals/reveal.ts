@@ -32,8 +32,6 @@ export function block(lines: readonly string[], top: number, bottom = H - 20, ba
 export const caret = (x: number, y: number, size: number) =>
   `<path class="board-caret" d="M ${x} ${y - size / 2} l ${size * 0.8} ${size / 2} l ${-size * 0.8} ${size / 2} z" style="transform-box: fill-box; transform-origin: center"/>`;
 
-const SVG_ROLE_LABEL = "aria-label";
-
 /**
  * Closes what a drawing keeps behind a tap and opens it again on a tap, Enter
  * or Space: each opener becomes a button that says whether it is open
@@ -46,13 +44,13 @@ export function mountReveals(svg: SVGSVGElement, visual: Visual, ask: (question:
   const asked = new Set<string>();
   const undo: (() => void)[] = [];
   // A drawing that is an image to a screen reader hides its buttons; one with buttons is a group.
-  const role = svg.getAttribute("role"), label = svg.getAttribute(SVG_ROLE_LABEL);
+  const role = svg.getAttribute("role"), label = svg.getAttribute("aria-label");
   svg.setAttribute("role", "group");
   // Its name says only what shows: what the taps open is read once it is open.
-  svg.setAttribute(SVG_ROLE_LABEL, visual.title ?? toggles.map((toggle) => toggle.textContent?.trim() ?? "").join(". "));
+  svg.setAttribute("aria-label", visual.title ?? toggles.map((toggle) => toggle.textContent?.trim() ?? "").join(". "));
   undo.push(() => {
     if (role) svg.setAttribute("role", role);
-    if (label) svg.setAttribute(SVG_ROLE_LABEL, label);
+    if (label) svg.setAttribute("aria-label", label);
   });
   for (const [index, toggle] of toggles.entries()) {
     const name = toggle.dataset.revealToggle ?? "";
@@ -66,7 +64,7 @@ export function mountReveals(svg: SVGSVGElement, visual: Visual, ask: (question:
     toggle.setAttribute("role", "button");
     toggle.setAttribute("tabindex", "0");
     toggle.setAttribute("aria-controls", content.id);
-    toggle.setAttribute(SVG_ROLE_LABEL, toggle.textContent?.trim() ?? name);
+    toggle.setAttribute("aria-label", toggle.textContent?.trim() ?? name);
     set(false);
     const flip = (event: Event) => {
       if (event.type === "keydown") {
@@ -89,7 +87,7 @@ export function mountReveals(svg: SVGSVGElement, visual: Visual, ask: (question:
     undo.push(() => {
       toggle.removeEventListener("click", flip);
       toggle.removeEventListener("keydown", flip);
-      for (const attribute of ["role", "tabindex", "aria-controls", "aria-expanded", SVG_ROLE_LABEL]) toggle.removeAttribute(attribute);
+      for (const attribute of ["role", "tabindex", "aria-controls", "aria-expanded", "aria-label"]) toggle.removeAttribute(attribute);
       delete content.dataset.collapsed;
     });
   }
