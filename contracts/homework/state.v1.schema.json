@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/homework/state.v1.schema.json",
+  "title": "homework.state.v1",
+  "description": "Where the reading of a photo of the homework stands, as the tutor tells a screen: in its answer to the RPC `homework` (`homework.request.v1`), and, for what takes longer than an answer may, on the text-stream topic `aule.homework`. A screen takes it only from the tutor. `revision` names the reading, and a sheet in a state carries the same one.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["state"],
+      "additionalProperties": false,
+      "description": "No photo of the homework is being read or was kept.",
+      "properties": {
+        "state": { "type": "string", "const": "none" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["state", "revision"],
+      "additionalProperties": false,
+      "description": "The photo passed the gate on what a student shows and is being read.",
+      "properties": {
+        "state": { "type": "string", "const": "reading" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 99 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["state", "revision", "sheet"],
+      "additionalProperties": false,
+      "description": "The homework as read, for the student to accept or to take another photo. Its words passed the gates before any screen got them.",
+      "properties": {
+        "state": { "type": "string", "const": "proposed" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 99 },
+        "sheet": { "$ref": "sheet.v1.schema.json" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["state", "revision"],
+      "additionalProperties": false,
+      "description": "The student accepted the reading and the tutor works on it. The sheet comes with it when a screen asked where things stand.",
+      "properties": {
+        "state": { "type": "string", "const": "approved" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 99 },
+        "sheet": { "$ref": "sheet.v1.schema.json" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["state", "revision"],
+      "additionalProperties": false,
+      "description": "The reading and its photo were dropped: the student asked for another photo, or never answered.",
+      "properties": {
+        "state": { "type": "string", "const": "discarded" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 99 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["state", "reason"],
+      "additionalProperties": false,
+      "description": "Nothing was read, or the request changed nothing. `revision` is there when a reading had begun.",
+      "properties": {
+        "state": { "type": "string", "const": "failed" },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 99 },
+        "reason": {
+          "type": "string",
+          "enum": ["no_photo", "busy", "limit", "declined", "unavailable", "unreadable", "no_homework", "stale"],
+          "description": "A fixed category, never words of the homework. no_photo: no such photo arrived; busy: another photo is being read; limit: the session has read as many as it may; declined: a gate set the photo or its words aside; unavailable: a gate or the reader gave no clear answer in time, which is never read as safe; unreadable: too blurry, dark or far, or nothing on it could be read; no_homework: no homework is in sight; stale: the request named a reading that is not the current one."
+        }
+      }
+    }
+  ]
+}
