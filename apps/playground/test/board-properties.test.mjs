@@ -887,3 +887,25 @@ test("a number line labelled as fractions writes each tick's exact value, improp
   assert.equal([...decimals.matchAll(/<line x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/g)].length, 1, "no fraction bar, only the axis");
   assert.ok(cases >= 2400);
 });
+
+// --- Rectangle -------------------------------------------------------------------------
+
+test("a rectangle keeps its true shape, or draws a side too thin to see thicker and says it is not to scale", () => {
+  const r = random(1301);
+  for (let i = 0; i < 3000; i++) {
+    const side = () => r.pick([r.int(1, 50), r.int(1, 200) / 10, r.int(1, 10_000)]);
+    const input = { kind: "rectangle", width: side(), height: side(), ...(r.chance(0.5) ? { unit: r.pick(["cm", "m"]) } : {}), ...(r.chance(0.3) ? { title: "Un terreno" } : {}) };
+    const language = r.pick(LANGUAGES);
+    const board = r.chance(0.3) ? { language, point: null } : undefined;
+    const svg = renderVisual(input, board, language);
+    checkLayout(svg, input);
+    const [, w, h] = svg.match(/<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)" fill="none"/).map(Number);
+    const note = texts(svg).find((t) => t.value === wordsIn(language, "session.board_not_to_scale"));
+    const thin = Math.min(w, h) <= 24 + 1e-9;
+    if (Math.min(w, h) < 24 - 1e-9) fail(`a side is drawn ${Math.min(w, h)} thick`, input);
+    // To scale unless a side is held at the thinnest, and then said.
+    if (!thin && Math.abs(w / h - input.width / input.height) > 0.01 * (input.width / input.height)) fail(`drawn ${w} × ${h} for ${input.width} × ${input.height}`, input);
+    if (thin && Math.abs(w / h - input.width / input.height) > 0.01 * (input.width / input.height) !== Boolean(note)) fail(`drawn ${w} × ${h}, note ${Boolean(note)}`, input);
+    if (note && !thin) fail("a rectangle drawn to scale says it is not", input);
+  }
+});

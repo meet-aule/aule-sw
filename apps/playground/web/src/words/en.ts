@@ -779,6 +779,8 @@ export default {
     board_kind_polygon: "Polygon",
     board_kind_rectangle: "Rectangle",
     board_kind_table: "Table",
+    // Under a drawing whose thinnest side is drawn thicker than its true shape would be.
+    board_not_to_scale: "Not to scale",
 
     tap_again: "Wait a moment and press the button again.",
     back: "Back",
