@@ -1,0 +1,14 @@
+{
+  "visual": {
+    "kind": "table",
+    "title": "Precio por kilo",
+    "headers": ["Kilos", "Precio (S/)"],
+    "cells": [["1", "4"], ["2", "?"], ["3", "?"]],
+    "respond": { "mode": "cells" },
+    "answer": { "blanks": ["8", "12"] }
+  },
+  "responses": [
+    { "revision": "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f", "kind": "table", "mode": "cells", "state": { "blanks": ["8", "12"] }, "submitted": true },
+    { "revision": "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f", "kind": "table", "mode": "cells", "state": { "blanks": ["8", ""] }, "submitted": false }
+  ]
+}

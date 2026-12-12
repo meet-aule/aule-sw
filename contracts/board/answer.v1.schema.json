@@ -107,6 +107,21 @@
     },
     {
       "$ref": "#/$defs/coordinate_plane.absolute_value"
+    },
+    {
+      "$ref": "#/$defs/expression.typed"
+    },
+    {
+      "$ref": "#/$defs/matrix.cells"
+    },
+    {
+      "$ref": "#/$defs/numeric_input.typed"
+    },
+    {
+      "$ref": "#/$defs/table.cells"
+    },
+    {
+      "$ref": "#/$defs/table.rows"
     }
   ],
   "$defs": {
@@ -196,6 +211,139 @@
                 "maximum": 3
               }
             }
+          }
+        }
+      }
+    },
+    "expression.typed": {
+      "description": "An expression or an equation typed on the board's keypad, as the student wrote it (Perseus's expression widget keeps it as text too). It is free text: it passes the input gate before it is judged.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "expression"
+        },
+        "mode": {
+          "const": "typed"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    },
+    "matrix.cells": {
+      "description": "What is written in each box of a matrix, row by row, with \"\" for an empty one: as many rows and columns as the board has (`matrixBoardSize`). The boxes filled from the top left make the student's matrix, as Perseus's matrix widget sizes the answer by them.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "matrix"
+        },
+        "mode": {
+          "const": "cells"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cells"
+          ],
+          "properties": {
+            "cells": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "items": {
+                  "type": "string",
+                  "maxLength": 20
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "numeric_input.typed": {
+      "description": "A number typed in the answer box, as the student wrote it: with the session's decimal mark, a fraction bar, a minus, a space before a fraction (1 1/2) or a percent sign. Perseus's numeric input keeps it as text too (`currentValue`).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "numeric_input"
+        },
+        "mode": {
+          "const": "typed"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 40
+            }
+          }
+        }
+      }
+    },
+    "table.cells": {
+      "description": "What is written in each ? cell of a table, row by row from the top left, with \"\" for one not filled yet.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "table"
+        },
+        "mode": {
+          "const": "cells"
+        },
+        "state": {
+          "$ref": "#/$defs/blanks"
+        }
+      }
+    },
+    "table.rows": {
+      "description": "What is written in each cell of a table whose cells are all ?, row by row: the rows may come in any order, as Perseus's table widget scores them.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "table"
+        },
+        "mode": {
+          "const": "rows"
+        },
+        "state": {
+          "$ref": "#/$defs/blanks"
+        }
+      }
+    },
+    "blanks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blanks"
+      ],
+      "properties": {
+        "blanks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "maxLength": 20
           }
         }
       }

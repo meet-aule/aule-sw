@@ -72,7 +72,9 @@ def test_every_example_validates_and_its_answer_is_a_state_of_its_variant():
             assert validate.is_valid(response), name
             # Each example response is one the drawing can hold.
             Open(visual, response["revision"]).read(response)
-        assert validate.is_valid({**example["responses"][0], "state": visual["answer"]}), name
+        # Perseus's rubrics (answers tried in order) are no state; visual.v1 validates them.
+        if name not in ("expression.typed", "numeric_input.typed"):
+            assert validate.is_valid({**example["responses"][0], "state": visual["answer"]}), name
 
 
 def test_a_view_with_a_malformed_answer_still_counts_and_keeps_it_apart():

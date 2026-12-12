@@ -15,6 +15,9 @@
 //!   try again. Perseus marks the second wrong.
 //! - Two reasons come from STACK's numerical tests: a decimal that cuts a
 //!   fraction with no end short, and the right digits in the wrong place.
+//! - A percentage is exact when it was typed with its sign, whatever the
+//!   forms: Perseus reads "50%" as 0.5 before the forms, so an answer that
+//!   takes only the percent form never matches it.
 //! - No numbers with pi, no TeX, no ratios: not primary school.
 
 use num_bigint::BigInt;
@@ -35,6 +38,9 @@ pub enum Form {
     Improper,
     /// A whole number and a fraction: 1 3/4.
     Mixed,
+    /// A percentage: 75% for 3/4. Never a default form: it is there to tell
+    /// a student who wrote 75 that the sign is missing.
+    Percent,
 }
 
 /// Every form; what an answer takes unless it is strict.
@@ -64,6 +70,9 @@ pub enum Status {
     Correct,
     /// A known wrong answer, with a message that names the mistake.
     Wrong,
+    /// An answer that counts neither way: its message is said and the student
+    /// tries again (`Verdict::Ungraded`).
+    Ungraded,
 }
 
 /// One answer of an exercise (Perseus `PerseusNumericInputAnswer`).
@@ -76,6 +85,9 @@ pub struct Answer {
     pub strict: bool,
     pub simplify: Simplify,
     pub message: Option<String>,
+    /// How far from `value` a number may be and still match it (Perseus
+    /// `maxError`): 2.3 and 2.6 match 2.45 within 0.15. None is exactly.
+    pub max_error: Option<Rational>,
 }
 
 impl Answer {
@@ -88,6 +100,16 @@ impl Answer {
             strict: false,
             simplify: Simplify::Optional,
             message: None,
+            max_error: None,
+        }
+    }
+
+    /// Whether a number matches this answer. Perseus adds 2^-42 to the
+    /// allowance against floating point; exact, the edge is in.
+    fn matches(&self, guess: &Rational) -> bool {
+        match &self.max_error {
+            None => *guess == self.value,
+            Some(error) => (guess.clone() + -self.value.clone()).abs() <= *error,
         }
     }
 }
@@ -142,7 +164,9 @@ fn mixed(text: &str) -> Vec<Transformed> {
     vec![Transformed { value, exact }]
 }
 
-fn transform(form: Form, text: &str) -> Vec<Transformed> {
+/// `percent` is whether the student wrote the sign; `text` has been scaled
+/// already when they did (`percent`).
+fn transform(form: Form, text: &str, percent: bool) -> Vec<Transformed> {
     let one = Rational::one();
     let exactly = |value: Option<Rational>| -> Vec<Transformed> {
         value
@@ -166,6 +190,16 @@ fn transform(form: Form, text: &str) -> Vec<Transformed> {
             .filter(|t| t.value.abs() >= one)
             .collect(),
         Form::Mixed => mixed(text),
+        // With the sign, `text` is the part it stands for; without it, the
+        // number read as a percentage is the right one written another way.
+        Form::Percent if percent => exactly(number::value(text)),
+        Form::Percent => decimal(text)
+            .map(|value| Transformed {
+                value: value / Rational::from_integer(BigInt::from(100u32)),
+                exact: false,
+            })
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -189,16 +223,24 @@ enum Outcome {
     Correct,
     /// The right value, not simplified, and it must be.
     NeedsSimplifying,
+    /// The right value as a percentage written without its sign.
+    NeedsPercent,
     NoMatch,
 }
 
 /// The predicate validator of Perseus, for one answer.
-fn validate(answer: &Answer, text: &str) -> Outcome {
-    let forms: Vec<Form> = if answer.strict && !answer.forms.is_empty() {
+fn validate(answer: &Answer, text: &str, percent: bool) -> Outcome {
+    let mut forms: Vec<Form> = if answer.strict && !answer.forms.is_empty() {
         answer.forms.clone()
     } else {
         answer.forms.iter().copied().chain(DEFAULT_FORMS).collect()
     };
+    // Last, as Perseus orders it: 0.75 is not a percentage missing its sign
+    // when the answer takes decimals.
+    if let Some(at) = forms.iter().position(|form| *form == Form::Percent) {
+        forms.remove(at);
+        forms.push(Form::Percent);
+    }
     // Only the right answers ask for a form; a known mistake is a mistake however written.
     let simplify = if answer.status == Status::Correct {
         answer.simplify
@@ -206,14 +248,17 @@ fn validate(answer: &Answer, text: &str) -> Outcome {
         Simplify::Optional
     };
     for form in forms {
-        for t in transform(form, text) {
-            if t.value != answer.value {
+        for t in transform(form, text, percent) {
+            if !answer.matches(&t.value) {
                 continue;
             }
-            return match (t.exact, simplify) {
-                (true, _) | (_, Simplify::Optional) => Outcome::Correct,
-                (false, Simplify::Required) => Outcome::NeedsSimplifying,
-                (false, Simplify::Enforced) => Outcome::NoMatch,
+            // In Perseus's order: an optional simplification takes a
+            // percentage without its sign too.
+            return match (t.exact, form, simplify) {
+                (true, ..) | (_, _, Simplify::Optional) => Outcome::Correct,
+                (false, Form::Percent, _) => Outcome::NeedsPercent,
+                (false, _, Simplify::Required) => Outcome::NeedsSimplifying,
+                (false, _, Simplify::Enforced) => Outcome::NoMatch,
             };
         }
     }
@@ -280,17 +325,24 @@ fn misplaced(guess: &Rational, answer: &Rational) -> bool {
 /// the answer it matched.
 pub(crate) fn score(answers: &[Answer], text: &str) -> (Verdict, Option<Reason>, Option<String>) {
     let scaled = percent(text, answers);
+    let percent = scaled.is_some();
     let text = scaled.as_deref().unwrap_or(text);
     for answer in answers {
-        match (validate(answer, text), answer.status) {
+        match (validate(answer, text, percent), answer.status) {
             (Outcome::Correct, Status::Correct) => {
                 return (Verdict::Correct, None, answer.message.clone())
             }
             (Outcome::Correct, Status::Wrong) => {
                 return (Verdict::Incorrect, None, answer.message.clone())
             }
+            (Outcome::Correct, Status::Ungraded) => {
+                return (Verdict::Ungraded, None, answer.message.clone())
+            }
             (Outcome::NeedsSimplifying, Status::Correct) => {
                 return (Verdict::WrongForm, Some(Reason::NotSimplified), None)
+            }
+            (Outcome::NeedsPercent, Status::Correct) => {
+                return (Verdict::WrongForm, Some(Reason::MissingPercent), None)
             }
             _ => {}
         }
@@ -303,7 +355,7 @@ pub(crate) fn score(answers: &[Answer], text: &str) -> (Verdict, Option<Reason>,
             .iter()
             .filter(|answer| answer.status == Status::Correct)
     };
-    if right().any(|answer| answer.value == guess && answer.simplify != Simplify::Enforced) {
+    if right().any(|answer| answer.matches(&guess) && answer.simplify != Simplify::Enforced) {
         return (Verdict::WrongForm, Some(Reason::OtherForm), None);
     }
     if right().any(|answer| approximates(text, &answer.value)) {
@@ -464,6 +516,88 @@ mod tests {
         assert_eq!(reason(&answer, "5"), None);
         assert_eq!(reason(&answer, "-25"), None);
         assert_eq!(reason(&[Answer::any(r(0, 1))], "10"), None);
+    }
+
+    // Perseus's numeric input options this port adds (`score-numeric-input.test.ts`).
+
+    #[test]
+    fn a_number_within_max_error_matches() {
+        let near = Answer {
+            strict: true,
+            max_error: Some(r(1, 5)),
+            ..Answer::any(r(1, 1))
+        };
+        assert_eq!(verdict(&[near.clone()], "1.12"), Verdict::Correct);
+        assert_eq!(verdict(&[near.clone()], "1.3"), Verdict::Incorrect);
+        // Exact, the edge is in: Perseus adds 2^-42 to reach it in floats.
+        assert_eq!(verdict(&[near.clone()], "1.2"), Verdict::Correct);
+        assert_eq!(verdict(&[near], "4/5"), Verdict::Correct);
+    }
+
+    #[test]
+    fn answers_are_tried_in_order() {
+        let four = Answer {
+            status: Status::Wrong,
+            ..Answer::any(r(4, 1))
+        };
+        let around_ten = Answer {
+            max_error: Some(r(10, 1)),
+            ..Answer::any(r(10, 1))
+        };
+        let answers = [four, around_ten];
+        assert_eq!(verdict(&answers, "4"), Verdict::Incorrect);
+        assert_eq!(verdict(&answers, "14"), Verdict::Correct);
+        assert_eq!(verdict(&answers, "21"), Verdict::Incorrect);
+    }
+
+    #[test]
+    fn an_ungraded_answer_counts_neither_way() {
+        let other_question = Answer {
+            status: Status::Ungraded,
+            message: Some("that is the perimeter; the question asks for the area".into()),
+            ..Answer::any(r(16, 1))
+        };
+        let answers = [Answer::any(r(15, 1)), other_question];
+        assert_eq!(
+            score(&answers, "16"),
+            (
+                Verdict::Ungraded,
+                None,
+                Some("that is the perimeter; the question asks for the area".into())
+            )
+        );
+        assert_eq!(verdict(&answers, "15"), Verdict::Correct);
+    }
+
+    #[test]
+    fn a_percentage_without_its_sign_is_asked_again() {
+        let percent = Answer {
+            forms: vec![Form::Percent],
+            simplify: Simplify::Required,
+            ..Answer::any(r(3, 4))
+        };
+        assert_eq!(
+            score(&[percent.clone()], "75"),
+            (Verdict::WrongForm, Some(Reason::MissingPercent), None)
+        );
+        assert_eq!(verdict(&[percent.clone()], "75%"), Verdict::Correct);
+        assert_eq!(verdict(&[percent.clone()], "0.75"), Verdict::Correct);
+        // Only a percentage, and written with its sign: Perseus misses it.
+        let strict = Answer {
+            strict: true,
+            ..percent
+        };
+        assert_eq!(verdict(&[strict.clone()], "75%"), Verdict::Correct);
+        assert_eq!(
+            score(&[strict], "0.75"),
+            (Verdict::WrongForm, Some(Reason::OtherForm), None)
+        );
+        // Perseus takes the number when simplifying is optional.
+        let optional = Answer {
+            forms: vec![Form::Percent],
+            ..Answer::any(r(3, 4))
+        };
+        assert_eq!(verdict(&[optional], "75"), Verdict::Correct);
     }
 
     #[test]

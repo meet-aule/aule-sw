@@ -448,6 +448,48 @@ def matcher(rng: random.Random) -> Visual:
     return titled(rng, visual)
 
 
+def typed(rng: random.Random, visual: Visual, *, question: bool) -> Visual:
+    """A drawing to write the answer in: its question, and text before and after the box."""
+    if question or rng.random() < 0.5:
+        visual["lines"] = [text(rng, 1, 60) for _ in range(size(rng, 1, 6))]
+    for field in ("prefix", "suffix"):
+        if rng.random() < 0.5:
+            visual[field] = text(rng, 1, 24)
+    return titled(rng, visual)
+
+
+def numeric_input(rng: random.Random) -> Visual:
+    visual: Visual = {"kind": "numeric_input"}
+    if rng.random() < 0.5:
+        visual["labelText"] = text(rng, 1, 60)
+    if rng.random() < 0.5:
+        visual["size"] = rng.choice(("normal", "small"))
+    if rng.random() < 0.5:
+        visual["coefficient"] = rng.random() < 0.5
+    if rng.random() < 0.5:
+        visual["textAlign"] = rng.choice(("left", "right", "center"))
+    return typed(rng, visual, question=True)
+
+
+def expression(rng: random.Random) -> Visual:
+    visual: Visual = {"kind": "expression"}
+    if rng.random() < 0.5:
+        visual["labelText"] = text(rng, 1, 60)
+    if rng.random() < 0.5:
+        sets = ["basic", "basic+div", "prealgebra", "basic relations", "advanced relations"]
+        visual["buttonSets"] = rng.sample(sets, size(rng, 1, 5))
+    if rng.random() < 0.5:
+        visual["extraKeys"] = rng.sample("abcmnpqtxyz", size(rng, 1, 4))
+    if rng.random() < 0.5:
+        visual["times"] = rng.random() < 0.5
+    return typed(rng, visual, question=True)
+
+
+def matrix(rng: random.Random) -> Visual:
+    visual: Visual = {"kind": "matrix", "matrixBoardSize": [size(rng, 1, 6), size(rng, 1, 6)]}
+    return typed(rng, visual, question=False)
+
+
 GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "exercise": exercise,
     "code": code,
@@ -471,6 +513,9 @@ GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "clock": clock,
     "contour": contour,
     "coordinate_plane": coordinate_plane,
+    "expression": expression,
+    "matrix": matrix,
+    "numeric_input": numeric_input,
 }
 
 

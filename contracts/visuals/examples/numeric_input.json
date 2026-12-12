@@ -1,0 +1,9 @@
+{
+  "kind": "numeric_input",
+  "title": "Área del terreno",
+  "lines": ["Un terreno mide 3/4 km de largo", "y 2/3 km de ancho."],
+  "prefix": "A =",
+  "suffix": "km²",
+  "labelText": "el área en kilómetros cuadrados",
+  "size": "small"
+}

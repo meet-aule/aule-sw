@@ -1,0 +1,9 @@
+{
+  "kind": "expression",
+  "title": "Desarrolla el producto",
+  "lines": ["(x + 1)(x + 2)"],
+  "prefix": "=",
+  "labelText": "el producto desarrollado",
+  "buttonSets": ["prealgebra"],
+  "extraKeys": ["x"]
+}

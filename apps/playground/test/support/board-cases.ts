@@ -389,6 +389,35 @@ export const drawings: Record<string, (r: Random) => Visual> = {
     const width = r.int(Math.max(1, sum - 50), Math.min(50, sum - 1));
     return { kind: "perimeter", startWidth, startHeight, width, height: sum - width, unit: r.pick(["cm", "m"] as const) };
   },
+  numeric_input: (r) => ({
+    kind: "numeric_input", ...title(r),
+    lines: list(r, 1, 6, () => words(r, 60)),
+    ...(r.chance(0.6) ? { prefix: words(r, 24) } : {}),
+    ...(r.chance(0.6) ? { suffix: words(r, 24) } : {}),
+    ...(r.chance(0.5) ? { size: r.pick(["normal", "small"] as const) } : {}),
+    ...(r.chance(0.5) ? { textAlign: r.pick(["left", "right", "center"] as const) } : {}),
+  }),
+  expression: (r) => ({
+    kind: "expression", ...title(r),
+    lines: list(r, 1, 6, () => words(r, 60)),
+    ...(r.chance(0.6) ? { prefix: words(r, 24) } : {}),
+    ...(r.chance(0.6) ? { suffix: words(r, 24) } : {}),
+  }),
+  matrix: (r) => ({
+    kind: "matrix", ...title(r),
+    ...(r.chance(0.6) ? { lines: list(r, 1, 6, () => words(r, 60)) } : {}),
+    ...(r.chance(0.6) ? { prefix: words(r, 24) } : {}),
+    ...(r.chance(0.6) ? { suffix: words(r, 24) } : {}),
+    matrixBoardSize: [r.int(1, 6), r.int(1, 6)],
+  }),
+  // A table the student fills: its ? cells are boxes.
+  table_cells: (r) => {
+    const headers = list(r, 1, 5, () => words(r, 24));
+    return {
+      kind: "table", ...title(r), headers, respond: { mode: "cells" },
+      cells: list(r, 1, 6, () => list(r, 1, headers.length, () => r.pick(["?", "?", words(r, 24)]))),
+    };
+  },
   diagram: (r) => {
     const point = (): [number, number] => [r.int(0, 100), r.int(0, 100)];
     const parts = shuffle(r, ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"]).slice(0, r.int(1, 8));
@@ -463,6 +492,31 @@ export const readable: Record<string, (r: Random) => Visual> = {
   clock: drawings.clock,
   perimeter: drawings.perimeter,
   plot: (r) => readablePlot(r),
+  numeric_input: (r) => ({
+    kind: "numeric_input", ...shortTitle(r),
+    lines: list(r, 1, 2, () => words(r, 30)),
+    ...(r.chance(0.6) ? { prefix: r.pick(["A =", "x =", "=", "Total:"]) } : {}),
+    ...(r.chance(0.6) ? { suffix: r.pick(["cm", "m²", "soles", "%"]) } : {}),
+    ...(r.chance(0.5) ? { size: r.pick(["normal", "small"] as const) } : {}),
+  }),
+  expression: (r) => ({
+    kind: "expression", ...shortTitle(r),
+    lines: list(r, 1, 2, () => r.pick(["(x + 1)(x + 2)", "3x + 2x - 4", "2(x - 3) = 10", "x^2 - 9", words(r, 30)])),
+    ...(r.chance(0.6) ? { prefix: r.pick(["=", "y =", "x ="]) } : {}),
+  }),
+  matrix: (r) => ({
+    kind: "matrix", ...shortTitle(r),
+    ...(r.chance(0.6) ? { lines: [r.pick(["[1 2; 0 1] + [3 0; 1 2]", "2 · [1 0; 3 4]", words(r, 30)])] } : {}),
+    ...(r.chance(0.6) ? { prefix: r.pick(["=", "A =", "A + B ="]) } : {}),
+    matrixBoardSize: [r.int(1, 3), r.int(1, 3)],
+  }),
+  table_cells: (r) => {
+    const columns = r.int(1, 4);
+    return {
+      kind: "table", ...shortTitle(r), headers: list(r, columns, columns, () => short(r)), respond: { mode: r.pick(["cells", "rows"]) },
+      cells: list(r, 1, 4, () => list(r, columns, columns, () => r.pick(["?", short(r)]))),
+    };
+  },
   diagram: (r) => ({
     kind: "diagram",
     items: shuffle(r, ["d1", "d2", "d3", "d4"]).slice(0, r.int(1, 4)).map((part) => ({ part, shape: "text" as const, points: [[r.int(0, 100), r.int(0, 100)]], label: words(r, 20) })),

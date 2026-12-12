@@ -1,6 +1,9 @@
-// A table with a row of headers.
+// A table with a row of headers. When the student fills it on the board
+// (respond), each ? cell is an empty box the widget writes in
+// (widgets/cells.ts), marked with its place among them; drawn without
+// respond, as on the device, it keeps its ? to be answered by voice.
 import type { Visual } from "../board-types.ts";
-import { balance, H, numericLabel, rect, SPACE, text, textWidth, TYPE, W } from "./design.ts";
+import { balance, H, INK, numericLabel, rect, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 const LARGEST = 36;
@@ -53,10 +56,17 @@ export function table(v: Visual<"table">, { top, language }: Frame) {
   const width = widths.reduce((sum, w) => sum + w, 0);
   let y = top + Math.max(0, (room - heights.reduce((sum, h) => sum + h, 0)) / 2);
   let out = "";
+  let blank = 0;
   lines.forEach((row, r) => {
     let x = (W - width) / 2;
     row.forEach((cellLines, c) => {
       out += rect(Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round(widths[c] * 100) / 100, Math.round(heights[r] * 100) / 100);
+      if (v.respond && r > 0 && rows[r][c].trim() === "?") {
+        const inset = 5;
+        out += `<rect x="${Math.round((x + inset) * 100) / 100}" y="${Math.round((y + inset) * 100) / 100}" width="${Math.round((widths[c] - 2 * inset) * 100) / 100}" height="${Math.round((heights[r] - 2 * inset) * 100) / 100}" rx="6" fill="#fff" stroke="${INK}" stroke-width="${STROKE.thin}" stroke-dasharray="6 4" data-input="cell" data-blank="${blank++}"/>`;
+        x += widths[c];
+        return;
+      }
       const first = y + heights[r] / 2 - ((cellLines.length - 1) * size * SPACE.leading) / 2 + 0.35 * size;
       cellLines.forEach((words, k) => {
         out += text(Math.round((x + widths[c] / 2) * 100) / 100, Math.round((first + k * size * SPACE.leading) * 10) / 10, words,

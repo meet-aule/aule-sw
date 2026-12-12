@@ -1665,9 +1665,10 @@ fn grade(key: &Clave, answer: &str, typed: bool) -> correccion::Lectura {
         // A decimal that cuts short a fraction with no end: 0,33 for 1/3.
         math_check::Verdict::WrongForm => Veredicto::FormaIncorrecta { pedida: key.forma },
         math_check::Verdict::Incorrect => Veredicto::Incorrecta,
-        math_check::Verdict::Unreadable | math_check::Verdict::DontKnow | math_check::Verdict::Ambiguous => {
-            Veredicto::Ilegible
-        }
+        math_check::Verdict::Unreadable
+        | math_check::Verdict::DontKnow
+        | math_check::Verdict::Ambiguous
+        | math_check::Verdict::Ungraded => Veredicto::Ilegible,
     };
     correccion::Lectura { leida: judgement.read, veredicto }
 }

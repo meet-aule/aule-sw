@@ -74,7 +74,6 @@ ARRANGE_HELP = (
     "needs cards and bins; matcher needs left and right, right mixed (headings optional)."
 )
 # The kinds only the board's tool offers, and their fields.
-BOARD_ONLY = {**METHOD_FIELDS, **arrange.FIELDS}
 
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).
@@ -113,6 +112,24 @@ CHOICE_HELP = (
     " For an exercise to fill in, write gaps [[1]], [[2]]… in lines and give each in blanks: "
     "choices, typed, or neither to take one of tiles. noneOfTheAbove adds a last option."
 )
+
+# Drawings the student types an answer into, offered with the progressive
+# board, whose screen takes their answers (board_answers).
+INPUT_FIELDS = {
+    "expression": ("buttonSets", "extraKeys", "times"),
+    "matrix": ("matrixBoardSize",),
+    "numeric_input": ("coefficient", "labelText", "prefix", "size", "suffix", "textAlign"),
+}
+INPUT_HELP = (
+    " To have them type: numeric_input (a number; answer {answers}, Perseus's list tried in "
+    "order: value as 3/4, -2.5 or 1 1/2, status correct, wrong with a message, or ungraded), "
+    "expression (answer {forms}: value as on a board, form to ask for that form, simplify "
+    "for fully expanded; extraKeys are the keypad's letters), matrix (matrixBoardSize, answer "
+    "{cells}), each with respond {mode: typed} (cells for matrix) and lines, prefix and "
+    "suffix around the box; a table's ? cells with respond {mode: cells}, answer {blanks}."
+)
+# Kinds and fields only a board draws: the ordinary tool leaves them out.
+BOARD_ONLY = {**METHOD_FIELDS, **arrange.FIELDS, **INPUT_FIELDS}
 
 
 # Kinds the agent draws itself from a measurement, never the model: the tune
@@ -220,7 +237,8 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
         }
         properties["change"]["properties"] = fields
         description += (
-            METHOD_HELP + ARRANGE_HELP + NUMBER_LINE_HELP + ANSWER_HELP + CHOICE_HELP + board.TOOL_HELP
+            METHOD_HELP + ARRANGE_HELP + NUMBER_LINE_HELP + ANSWER_HELP + CHOICE_HELP + INPUT_HELP
+            + board.TOOL_HELP
         )
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {

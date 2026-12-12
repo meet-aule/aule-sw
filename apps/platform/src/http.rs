@@ -14,7 +14,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::families::{self, child_for};
 use crate::learning::{self, NewAttempt, Skill, is_slug};
 use crate::state::AppState;
-use crate::{devices, engine, memory, notices, passkeys, practice, push, sessions, signin};
+use crate::{board, devices, engine, memory, notices, passkeys, practice, push, sessions, signin};
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -155,6 +155,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/agent/session/homework/verify", post(practice::verify_homework))
         .route("/v1/agent/session/homework/read", post(practice::read_homework))
         .route("/v1/agent/session/answers", post(practice::answer))
+        .route("/v1/agent/session/board/check", post(board::check))
         .route("/v1/agent/session/said", post(engine::said))
         .route("/v1/agent/session/homework", post(engine::homework))
         .with_state(state)
