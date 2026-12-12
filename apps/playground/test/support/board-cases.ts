@@ -351,23 +351,83 @@ export function labelImage(r: Random): Visual<"label_image"> {
   };
 }
 
-/** A text on the board, as much as `mustPart` needs of it. */
-export type Placed = { y: number; size: number; weight?: string | null };
+// Short words, as a child's board has them: a label of a few letters, a number.
+const SHORT = ["2", "5 cm", "1/2", "?", "rojas", "total", "Lunes", "x", "12,5", "3 m", "azul", "día 3", "100"];
+const short = (r: Random) => r.pick(SHORT);
+const shortTitle = (r: Random) => (r.chance(0.4) ? { title: words(r, 36) } : {});
+
+/**
+ * One random drawing of each kind with no more text than a board holds at the
+ * design system's smallest size (TYPE.min): a short title, a few short labels,
+ * statements of a few lines. Every text of these must be drawn at least that
+ * large; the contract allows more, which then shrinks (see `drawings`).
+ */
+export const readable: Record<string, (r: Random) => Visual> = {
+  exercise: (r) => ({
+    kind: "exercise", ...shortTitle(r),
+    lines: list(r, 1, 3, () => words(r, 36)),
+    ...(r.chance(0.4) ? { options: distinct(r, 2, 4, () => short(r)) } : {}),
+  }),
+  code: (r) => ({ kind: "code", ...shortTitle(r), lines: list(r, 1, 5, () => (" ".repeat(4 * r.int(0, 2)) + words(r, 24)).slice(0, 30)) }),
+  fraction_bars: (r) => ({ kind: "fraction_bars", ...shortTitle(r), fractions: list(r, 1, 4, () => ({ ...fraction(r), label: undefined })) }),
+  fraction_circle: (r) => ({ kind: "fraction_circle", ...shortTitle(r), fractions: list(r, 1, 3, () => ({ ...fraction(r), label: undefined })) }),
+  number_line: (r) => {
+    const { visual } = numberLine(r, true);
+    const jumps = (visual.jumps ?? []).slice(0, 2).map(({ from, to }) => ({ from, to, label: r.pick(["+2", "−3", "+10", "?"]) }));
+    return { ...visual, ...(jumps.length ? { jumps } : { jumps: undefined }), ...shortTitle(r) };
+  },
+  counters: (r) => ({
+    kind: "counters", ...shortTitle(r),
+    groups: list(r, 1, 3, () => ({ count: r.int(1, 12), ...(r.chance(0.6) ? { label: short(r) } : {}) })),
+  }),
+  table: (r) => {
+    const columns = r.int(1, 4);
+    return { kind: "table", ...shortTitle(r), headers: list(r, columns, columns, () => short(r)), cells: list(r, 1, 4, () => list(r, columns, columns, () => short(r))) };
+  },
+  bar_chart: (r) => ({ kind: "bar_chart", ...shortTitle(r), bars: list(r, 1, 8, () => ({ label: short(r), value: r.pick([r.int(0, 20), r.int(0, 100000)]) })) }),
+  bar_model: (r) => {
+    const model = r.pick(["part_whole", "comparison"] as const);
+    return { kind: "bar_model", model, bars: list(r, 2, model === "comparison" ? 2 : 3, () => ({ label: short(r), value: r.int(1, 50) })), relationLabel: short(r) };
+  },
+  column_operation: drawings.column_operation,
+  long_division: (r) => ({ ...drawings.long_division(r), title: undefined, ...shortTitle(r) }),
+  rectangle: (r) => ({ ...drawings.rectangle(r), title: undefined, ...shortTitle(r) }),
+  polygon: (r) => {
+    const unit = r.pick(["cm", "m"]);
+    const shape = r.int(0, 2);
+    if (shape === 0) return { kind: "polygon", regular: r.int(3, 8), side: r.int(1, 20), unit, ...shortTitle(r) };
+    if (shape === 1) return { kind: "polygon", sides: triangle(r), unit, ...shortTitle(r) };
+    const [w, h] = [r.int(2, 12), r.int(2, 12)];
+    return { kind: "polygon", points: [[0, 0], [w, 0], [w, h], [0, h]], labels: [`${w} ${unit}`, `${h} ${unit}`, "?", ""], ...shortTitle(r) };
+  },
+  clock: drawings.clock,
+  perimeter: drawings.perimeter,
+  diagram: (r) => ({
+    kind: "diagram",
+    items: shuffle(r, ["d1", "d2", "d3", "d4"]).slice(0, r.int(1, 4)).map((part) => ({ part, shape: "text" as const, points: [[r.int(0, 100), r.int(0, 100)]], label: words(r, 20) })),
+  }),
+};
+
+/** A text on the board, as much as `mustPart` needs of it: `title` for a line of the drawing's title. */
+export type Placed = { y: number; size: number; weight?: string | null; title?: boolean };
 
 /**
  * Whether two texts of a drawing must stay apart. A diagram's texts, and a
  * picture to label's, stand where the tutor put them (the list of a
- * label_image's choices is checked apart, in board-measure-and-label.test.mjs). The other exceptions are known limits, reported for the
+ * label_image's choices is checked apart, in board-measure-and-label.test.mjs).
+ * The other exceptions are known limits, reported for the
  * design pass rather than fixed: a text already shrunk to the smallest size (8)
  * can still run into its neighbour; labels of jumps that share a stretch of a
- * number line meet above it (a jump label is bold, as is a title, at y = 38);
- * and the labels of short sides of a free-form polygon meet by its corners.
+ * number line meet above it (a jump label is bold); and the labels of short
+ * sides of a free-form polygon meet by its corners. Nothing meets the title.
  */
 export function mustPart(visual: Visual) {
   return (a: Placed, b: Placed) => {
-    if (a.size <= 8 || b.size <= 8 || visual.kind === "diagram" || visual.kind === "label_image") return false;
-    if (visual.kind === "number_line") return !(a.weight === "600" && b.weight === "600" && a.y !== 38 && b.y !== 38);
-    if (visual.kind === "polygon") return !visual.points || a.y === 38 || b.y === 38;
+    if (a.size <= 8 || b.size <= 8 || visual.kind === "diagram") return false;
+    if (a.title || b.title) return true;
+    if (visual.kind === "label_image") return false;
+    if (visual.kind === "number_line") return !(a.weight === "600" && b.weight === "600");
+    if (visual.kind === "polygon") return !visual.points;
     return true;
   };
 }
