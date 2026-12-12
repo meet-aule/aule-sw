@@ -1,8 +1,13 @@
-// A number line with its ticks, marks and jumps.
+// A number line with its ticks, marks and jumps, and the set of numbers an
+// inequality names.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { GLYPH, H, INK, line, numericLabel, places, text, W } from "./design.ts";
+import { fitted, GLYPH, H, INK, line, numericLabel, places, text, W } from "./design.ts";
 import type { Frame } from "./types.ts";
+
+// A mark's name is written above its dot; names that would meet go a row higher.
+const NAME_SIZE = 22;
+const NAME_ROW = 26;
 
 export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
   const left = 50;
@@ -32,16 +37,28 @@ export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
   const last = ticks.length - 1;
   const distance = last ? ticks[1].x - ticks[0].x : right - left;
   const stride = Math.max(1, Math.ceil((widest + 8) / distance));
+  // Two ticks are labelled whatever else is, and in bold, as Perseus labels
+  // and highlights its labelRange: the ends, unless labelRange names others
+  // (the agent keeps those on ticks of a line short enough to draw them all).
+  const near = (a: number, b: number) => Math.abs(a - b) < v.step * every * 1e-8;
+  const anchors = ticks.filter(tick => (v.labelRange ?? [v.from, v.to]).some(n => near(n, tick.n)));
+  // Two anchors side by side share the room between them.
+  const anchorRoom = anchors.length > 1 ? anchors[anchors.length - 1].x - anchors[0].x - 8 : W;
+  const clear = (tick: { x: number }) => anchors.every(anchor => Math.abs(anchor.x - tick.x) >= widest + 8);
   const labels: string[] = [];
   const details: string[] = [];
   let out = line(left, y, right, y, 3);
   ticks.forEach((tick, i) => {
     out += line(tick.x, y - 9, tick.x, y + 9);
+    const anchor = anchors.includes(tick);
     // The last gap can be shorter than the rest, so room is measured to the end.
-    if (i === 0 || i === last || (i % stride === 0 && ticks[last].x - tick.x >= widest + 8)) {
+    const shown = anchor || v.labelTicks !== false && clear(tick) &&
+      (i === 0 || i === last || (i % stride === 0 && ticks[last].x - tick.x >= widest + 8));
+    if (shown) {
       labels.push(tick.label);
+      const room = 2 * Math.min(tick.x, W - tick.x) - 4;
       out += text(tick.x, y + labelSize + 16, tick.label, {
-        size: labelSize, room: 2 * Math.min(tick.x, W - tick.x) - 4,
+        size: labelSize, room: anchor ? Math.min(room, anchorRoom) : room, ...(anchor && v.labelRange ? { weight: 700 } : {}),
       });
     }
   });
@@ -52,11 +69,30 @@ export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
       ? wordsIn(language, "session.board_at_tick", { tick: on + 1 })
       : wordsIn(language, "session.board_after_tick", { tick: ticks.filter(tick => tick.n < value).length });
   };
-  for (const mark of v.marks ?? []) {
-    if (mark < v.from || mark > v.to) continue;
-    details.push(wordsIn(language, "session.board_mark", { place: place(mark) }));
-    out += `<circle cx="${x(mark)}" cy="${y}" r="8" fill="${INK}"/>`;
+  if (v.inequality) {
+    const { body, said } = inequality(v.inequality, x(v.inequality.value), y);
+    out += body;
+    details.push(wordsIn(language, said, { place: place(v.inequality.value) }));
   }
+  const rows: { left: number; right: number }[][] = [];
+  (v.marks ?? []).forEach((mark, i) => {
+    if (mark < v.from || mark > v.to) return;
+    const cx = x(mark);
+    out += `<circle cx="${cx}" cy="${y}" r="8" fill="${INK}"/>`;
+    const name = v.labels?.[i];
+    if (!name) {
+      details.push(wordsIn(language, "session.board_mark", { place: place(mark) }));
+      return;
+    }
+    details.push(wordsIn(language, "session.board_named_mark", { name, place: place(mark) }));
+    // Centred on its dot, so a name near an end has twice its distance to the edge.
+    const room = Math.min(160, 2 * Math.min(cx, W - cx) - 4);
+    const half = (fitted(name, NAME_SIZE, room) * name.length * GLYPH) / 2 + 4;
+    let row = 0;
+    while (rows[row]?.some(taken => cx - half < taken.right && cx + half > taken.left)) row++;
+    (rows[row] ??= []).push({ left: cx - half, right: cx + half });
+    out += text(cx, y - 18 - row * NAME_ROW, name, { size: NAME_SIZE, weight: 700, room });
+  });
   for (const jump of v.jumps ?? []) {
     const from = Math.max(v.from, Math.min(v.to, jump.from)), to = Math.max(v.from, Math.min(v.to, jump.to));
     const a = x(from), b = x(to);
@@ -70,4 +106,36 @@ export function numberLine(v: Visual<"number_line">, { top, language }: Frame) {
   }
   const description = wordsIn(language, "session.board_number_labels", { labels: labels.join("; ") });
   return { body: out, description: [description, ...details].join(". ") };
+}
+
+// The ray of an inequality is much thicker than the axis and its dot larger
+// than a mark's, so the set reads in four greys with no colour.
+const RAY = 8;
+const DOT = 12;
+const HEAD = 24;
+
+/**
+ * The numbers less than, at most, at least or greater than a value, drawn as
+ * Khan Academy's Perseus number line draws its inequality: a dot at the value,
+ * open when the value itself is left out (lt, gt) and filled when it is in
+ * (le, ge), and a ray from it that goes on past the end of the line.
+ */
+export function inequality({ rel }: { rel: "lt" | "le" | "ge" | "gt" }, at: number, y: number) {
+  const open = rel === "lt" || rel === "gt";
+  const toward = rel === "gt" || rel === "ge" ? 1 : -1;
+  const tip = toward > 0 ? W - 12 : 12;
+  const base = tip - toward * HEAD;
+  const start = at + toward * DOT;
+  const ray = (toward > 0 ? base > start : base < start)
+    ? `<path d="M ${start} ${y} L ${base} ${y}" fill="none" stroke="${INK}" stroke-width="${RAY}"/>`
+    : "";
+  const head = `<path d="M ${tip} ${y} L ${base} ${y - HEAD * 0.6} L ${base} ${y + HEAD * 0.6} Z" fill="${INK}"/>`;
+  // Drawn last, so an open dot stays empty where the ray meets it.
+  const dot = open
+    ? `<circle cx="${at}" cy="${y}" r="${DOT - 2}" fill="#fff" stroke="${INK}" stroke-width="4"/>`
+    : `<circle cx="${at}" cy="${y}" r="${DOT}" fill="${INK}"/>`;
+  const said = open
+    ? toward > 0 ? "session.board_ray_open_right" : "session.board_ray_open_left"
+    : toward > 0 ? "session.board_ray_closed_right" : "session.board_ray_closed_left";
+  return { body: ray + head + dot, said };
 }

@@ -136,6 +136,27 @@
         }
       }
     },
+    "inequality": {
+      "type": "object",
+      "required": ["value", "rel"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "number" },
+        "rel": { "enum": ["lt", "le", "ge", "gt"] }
+      },
+      "description": "number_line: the numbers less than (lt), at most (le), at least (ge) or greater than (gt) value, drawn as a dot at value, open for lt and gt, filled for le and ge, with a thick arrow from it to that side: x > 3 is {value: 3, rel: gt}."
+    },
+    "labelRange": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number" },
+      "description": "number_line: the two ticks always labelled, in bold, instead of from and to, such as [0, 1] on a line from -1 to 2."
+    },
+    "labelTicks": {
+      "type": "boolean",
+      "description": "number_line: false labels only from and to, or labelRange; left out, every tick there is room for."
+    },
     "rows": {
       "type": "integer",
       "minimum": 1,
@@ -289,7 +310,7 @@
         "type": "string",
         "maxLength": 12
       },
-      "description": "polygon: what to write next to each side, in order, instead of its length: \"?\" for the side you are asking for, a name such as \"a\", or \"\" for nothing. With sides the order is base, left, right; with regular it starts at the bottom side and goes round; with points, side 1 joins the first two corners."
+      "description": "polygon: what to write next to each side, in order, instead of its length: \"?\" for the side you are asking for, a name such as \"a\", or \"\" for nothing. With sides the order is base, left, right; with regular it starts at the bottom side and goes round; with points, side 1 joins the first two corners. number_line: a name for each mark, in order, written above its dot (A, B), so marks can be compared."
     },
     "regular": {
       "type": "integer",
@@ -432,6 +453,10 @@
     {
       "if": { "required": ["icon"] },
       "then": { "properties": { "kind": { "const": "counters" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["inequality"] }, { "required": ["labelRange"] }, { "required": ["labelTicks"] }] },
+      "then": { "properties": { "kind": { "const": "number_line" } } }
     },
     {
       "if": { "required": ["options"] },

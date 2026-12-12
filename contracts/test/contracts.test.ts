@@ -114,16 +114,17 @@ test('every example has a schema', () => {
   assert.deepEqual(examples.sort(), [...types].sort());
 });
 
-// What the tutor shows on a screen: one schema, and one example per kind.
+// What the tutor shows on a screen: one schema, and one example per kind,
+// named after it, with one more for each variant of a kind (<kind>.<variant>).
 const visual = read<{ properties: { kind: { enum: string[] } } }>('visuals/visual.v1.schema.json');
 const validateVisual = new Ajv2020({ allErrors: true, strict: false }).compile(visual);
 const visualExamples = readdirSync(new URL('visuals/examples/', root)).map((file) => file.replace('.json', ''));
 
 test('every kind of visual has an example that validates', () => {
-  assert.deepEqual(visualExamples.sort(), [...visual.properties.kind.enum].sort());
+  assert.deepEqual(visualExamples.filter((name) => !name.includes('.')).sort(), [...visual.properties.kind.enum].sort());
   for (const name of visualExamples) {
     const example = read<{ kind: string }>(`visuals/examples/${name}.json`);
-    assert.equal(example.kind, name);
+    assert.equal(example.kind, name.split('.')[0]);
     assert.ok(validateVisual(example), `${name}: ${JSON.stringify(validateVisual.errors)}`);
   }
 });

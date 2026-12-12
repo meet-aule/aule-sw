@@ -23,7 +23,10 @@ type VisualData = {
   code: { lines: string[] };
   fraction_bars: { fractions: Fraction[] };
   fraction_circle: { fractions: Fraction[] };
-  number_line: { from: number; to: number; step: number; marks?: number[]; jumps?: { from: number; to: number; label?: string }[] };
+  number_line: {
+    from: number; to: number; step: number; marks?: number[]; labels?: string[]; jumps?: { from: number; to: number; label?: string }[];
+    inequality?: { value: number; rel: "lt" | "le" | "ge" | "gt" }; labelRange?: [number, number]; labelTicks?: boolean;
+  };
   dot_array: { rows: number; columns: number };
   counters: { icon?: string; groups: { count: number; fill?: "solid" | "open"; label?: string }[] };
   table: { headers: string[]; cells: string[][] };

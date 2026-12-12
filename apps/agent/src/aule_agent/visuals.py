@@ -28,7 +28,8 @@ DESCRIPTION = (
     "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
     "lines. "
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
-    "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
+    "(optional: marks named by labels, jumps, inequality, labelRange, labelTicks); "
+    "dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
     "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
@@ -181,6 +182,13 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
 # the steps asked for, so the line no longer shows its step; a step small
 # enough makes the count infinite and the drawing fails.
 MAX_STEPS = 1000
+# Up to this many steps the screen draws every tick, so a tick named by its
+# number (labelRange) is one the student sees.
+DRAWN_STEPS = 20
+# How near a whole number of steps a number must be to sit on a tick: the
+# tolerance of Khan Academy's Perseus (kmath's DEFAULT_TOLERANCE), for a step
+# such as a third that no decimal writes exactly.
+TICK_TOLERANCE = Fraction(1, 10**9)
 
 
 def problems(visual: object) -> list[str]:
@@ -272,6 +280,33 @@ def _number_line_problems(visual: dict[str, Any]) -> list[str]:
     for index, jump in enumerate(visual.get("jumps", [])):
         if not (start <= jump["from"] <= end and start <= jump["to"] <= end):
             return [f"jumps[{index}]: off the line; keep both ends between from and to."]
+    if "inequality" in visual and not start <= visual["inequality"]["value"] <= end:
+        return ["inequality.value: off the line; put the dot between from and to."]
+    if "labelRange" in visual and (found := _label_range_problems(visual)):
+        return found
+    if "labels" in visual:
+        if len(visual["labels"]) > len(visual.get("marks", [])):
+            return ["labels: more names than marks; give at most one per mark."]
+        if visual.get("jumps"):
+            # A name sits above its dot, where the arcs of jumps start and end.
+            return ["labels: name marks only on a line without jumps."]
+    return []
+
+
+def _label_range_problems(visual: dict[str, Any]) -> list[str]:
+    start, end, step = (_exact(visual[field]) for field in ("from", "to", "step"))
+    left, right = visual["labelRange"]
+    if not left < right:
+        return ["labelRange: write the smaller number first."]
+    if (end - start) / step > DRAWN_STEPS:
+        return [f"labelRange: needs a line of at most {DRAWN_STEPS} steps; use a larger step."]
+    for index, value in enumerate(visual["labelRange"]):
+        steps = (_exact(value) - start) / step
+        # Khan Academy's Perseus asks its authors to keep these on ticks; here
+        # one off a tick is refused, so the line keeps even ticks.
+        on_tick = abs(steps - round(steps)) < TICK_TOLERANCE or _exact(value) == end
+        if not (start <= _exact(value) <= end and on_tick):
+            return [f"labelRange[{index}]: not on a tick; use from plus whole steps, or to."]
     return []
 
 

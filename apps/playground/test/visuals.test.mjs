@@ -197,6 +197,34 @@ test("a number line with a step larger than its span labels both its ends and re
   for (const step of [0, -1, Number.MIN_VALUE]) assert.throws(() => render(step), /number_line: step/);
 });
 
+test("an inequality is an open or filled dot on its number with a thick ray to its side, told without its number", () => {
+  const svg = renderVisual(example("number_line.inequality"), undefined, "es");
+  // x > 3 on a line from -2 to 8: the sixth tick, at 50 + 700 · 5/10.
+  assert.match(svg, /<circle cx="400" cy="[^"]+" r="10" fill="#fff" stroke="#111" stroke-width="4"\/>/);
+  assert.match(svg, /<path d="M 412 (\S+) L 764 \1" fill="none" stroke="#111" stroke-width="8"\/>/);
+  assert.match(svg, /<path d="M 788 \S+ L 764 \S+ L 764 \S+ Z" fill="#111"\/>/);
+  assert.match(svg, /aria-label="x &gt; 3\. Recta numérica con etiquetas [^"]*\. Punto vacío en la marca 6 desde la izquierda, con una flecha gruesa hacia la derecha"/);
+  const filled = renderVisual({ ...example("number_line.inequality"), inequality: { value: 3, rel: "le" } }, undefined, "en");
+  assert.match(filled, /<circle cx="400" cy="[^"]+" r="12" fill="#111"\/>/);
+  assert.match(filled, /<path d="M 388 (\S+) L 36 \1" fill="none"/);
+  assert.match(filled, /Filled dot on tick 6 from the left, with a thick arrow to the left"/);
+});
+
+test("a line labelled only at two ticks names its marks above their dots for comparing", () => {
+  const svg = renderVisual(example("number_line.compare"), undefined, "es");
+  // Only 0 and 1 are written, in bold, and not the ends -1 and 2.
+  const below = [...svg.matchAll(/<text [^>]*font-weight="(\d+)"[^>]*>([^<]*)<\/text>/g)].map(([, weight, value]) => [value, weight]);
+  assert.deepEqual(below.filter(([value]) => !["A", "B"].includes(value) && !value.startsWith("¿")), [["0", "700"], ["1", "700"]]);
+  for (const [name, at] of [["A", 50 + ((0.5 + 1) / 3) * 700], ["B", 50 + ((0.75 + 1) / 3) * 700]]) {
+    assert.match(svg, new RegExp(`<text x="${at}" y="[^"]+" font-size="22" font-weight="700" text-anchor="middle">${name}</text>`), name);
+  }
+  assert.match(svg, /Recta numérica con etiquetas 0; 1\. Punto A en la marca 7 desde la izquierda\. Punto B en la marca 8 desde la izquierda"/);
+  // A name is also kept apart from a name on a mark close by.
+  const close = renderVisual({ kind: "number_line", from: 0, to: 1, step: 0.1, marks: [0.5, 0.5, 0.6], labels: ["ABCD", "EFGH", "IJKLMNOP"] });
+  const ys = [...close.matchAll(/<text x="[^"]+" y="([^"]+)" font-size="22" font-weight="700"/g)].map(([, y]) => Number(y));
+  assert.equal(new Set(ys).size, 3, "three rows: the same place twice, and a long name beside them");
+});
+
 test("a table keeps its columns even when a row is short", () => {
   const svg = renderVisual({ kind: "table", headers: ["a", "b", "c"], cells: [["1"], ["2", "3", "4", "5"]] });
 

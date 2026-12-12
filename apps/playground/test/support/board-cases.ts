@@ -88,6 +88,10 @@ export type NumberLineCase = {
   step: number;
   marks: number[];
   jumps: { from: number; to: number; label?: string }[];
+  names: string[];
+  inequality?: { value: number; rel: "lt" | "le" | "ge" | "gt" };
+  labelRange?: [number, number];
+  labelTicks?: boolean;
 };
 
 const STEPS = [[1, 1, 2, 5, 10, 25, 100], [1, 2, 5], [1, 5, 25], [1, 5]];
@@ -95,7 +99,9 @@ const STEPS = [[1, 1, 2, 5, 10, 25, 100], [1, 2, 5], [1, 5, 25], [1, 5]];
 /**
  * A line the agent accepts: from below to, at most a thousand steps, and marks
  * and jumps inside it. `exact` makes the span a whole number of steps; a line
- * that is not ends between two steps, written with one more decimal.
+ * that is not ends between two steps, written with one more decimal. Its
+ * names of marks, inequality and labelled ticks are drawn from a generator of
+ * their own, seeded by the line, so that every other case of `r` stays as it was.
  */
 export function numberLine(r: Random, exact = true): NumberLineCase {
   const kind = r.pick([0, 0, 0, 1, 1, 2, 3]);
@@ -113,15 +119,33 @@ export function numberLine(r: Random, exact = true): NumberLineCase {
     const label = r.pick([undefined, `${b < a ? "−" : "+"}${size}`, words(r, 12)]);
     return label ? { from: a, to: b, label } : { from: a, to: b };
   });
+  const own = random(((from * 31 + to) * 31 + count) * 31 + marks.length * 7 + jumps.length);
+  // The agent refuses names with jumps: a name sits above its dot, where an arc starts.
+  const names = marks.length && !jumps.length && own.chance(0.4)
+    ? list(own, 1, marks.length, () => own.pick(["A", "B", "C", "", "3/4", words(own, 12)])) : [];
+  const inequality = own.chance(0.3)
+    ? { value: own.chance(0.5) ? from + own.int(0, count) * step : own.int(from, to), rel: own.pick(["lt", "le", "ge", "gt"] as const) }
+    : undefined;
+  const labelTicks = own.chance(0.3) ? own.chance(0.5) : undefined;
+  // Two ticks to label instead of the ends, on a line short enough that every tick is drawn.
+  const ticks = Array.from({ length: count + 1 }, (_, k) => from + k * step);
+  if (ticks[count] !== to) ticks.push(to);
+  const first = own.int(0, ticks.length - 2);
+  const labelRange: [number, number] | undefined = count <= 20 && own.chance(0.4)
+    ? [ticks[first], ticks[own.int(first + 1, ticks.length - 1)]] : undefined;
   const visual: Visual<"number_line"> = {
     kind: "number_line",
     from: from / scale,
     to: to / scale,
     step: step / scale,
     ...(marks.length ? { marks: marks.map((n) => n / scale) } : {}),
+    ...(names.length ? { labels: names } : {}),
     ...(jumps.length ? { jumps: jumps.map((j) => ({ ...j, from: j.from / scale, to: j.to / scale })) } : {}),
+    ...(inequality ? { inequality: { ...inequality, value: inequality.value / scale } } : {}),
+    ...(labelRange ? { labelRange: [labelRange[0] / scale, labelRange[1] / scale] as [number, number] } : {}),
+    ...(labelTicks === undefined ? {} : { labelTicks }),
   };
-  return { visual, places, from, to, step, marks, jumps };
+  return { visual, places, from, to, step, marks, jumps, names, inequality, labelRange, labelTicks };
 }
 
 /** A column operand as the contract writes it: up to five whole digits and two decimals. */
