@@ -6,7 +6,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 |---|---|---|
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`. It passes the console and the device bridge their own env files once they are there |
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
-| `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 7880, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
+| `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
 | `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 10 newest backups and deletes the rest ([Retention](#retention)) |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
@@ -40,14 +40,17 @@ this repository's `main` as it is then.
 ### After a deploy
 
 ```sh
-sudo -u aule-admin bash /opt/aule-sw/infra/server/aule-smoke.sh '<a name that must be refused>'
+sudo -u aule-admin env AULE_LIVEKIT_PROBE_URL='https://<project>/' \
+  bash /opt/aule-sw/infra/server/aule-smoke.sh '<a name that must be refused>'
 ```
 
 `aule-smoke.sh` says, a line for each, that the platform answers with its model, LiveKit and
 embeddings, that the worker runs the platform's image, that the session page, the team's
 console, the voice agent, LiveKit, the device bridge, the database and the public page answer,
-and that the readers of a child's name read a name. A service that has just started gets a
-minute. It exits 0 only when no line says `FAIL`.
+and that the readers of a child's name read a name. LiveKit is probed at
+`AULE_LIVEKIT_PROBE_URL`, the HTTPS origin of the project the platform uses
+([LiveKit Cloud](#using-livekit-cloud-for-rooms)); without it that line fails. A service that
+has just started gets a minute. It exits 0 only when no line says `FAIL`.
 
 It only reads: it starts nothing, makes no profile and mails nobody, so it can be run at any
 time, with sessions open. The name is read by the platform's own code in its container
@@ -107,18 +110,18 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   it listens on loopback. With the secret, the console gives every request
   without it the same 404, except `/healthz` from this machine, and it does not
   start on a public address without one.
-- **The origin firewall.** The console (8092), the playground (8090) and
-  LiveKit's signalling (7880) are reached through the Cloudflare Tunnel alone
-  (`infra/edge/README.md`, «The way to the server»): its connectors on this
-  machine hand what they carry to those ports on the loopback address, so
-  nothing from outside has a reason to arrive at them. `aule-origin-guard.sh`
-  gives each port one jump from raw `PREROUTING` to `AULE_LOCAL`, a chain of its
-  own that lets in this machine and drops everything else, for IPv4 and IPv6.
+- **The origin firewall.** The console (8092) and the playground (8090) are
+  reached through the Cloudflare Tunnel alone (`infra/edge/README.md`, «The
+  way to the server»): its connectors on this machine hand what they carry to
+  those ports on the loopback address, so nothing from outside has a reason
+  to arrive at them. `aule-origin-guard.sh` gives each port one jump from raw
+  `PREROUTING` to `AULE_LOCAL`, a chain of its own that lets in this machine
+  and drops everything else, for IPv4 and IPv6.
   `aule-origin-guard.service` runs it at boot before Docker, so each port is
   closed before anything listens there. It can run any number of times. From
   outside, `curl -m 5 http://<server>:8092/healthz` must time out, and so must
-  8090 and 7880, from a Cloudflare address too; the outside watch asks all
-  three, and the store's 8080, every five minutes (`infra/watch`).
+  8090, from a Cloudflare address too; the outside watch asks both, and the
+  store's 8080, every five minutes (`infra/watch`).
 - **Who owns what there.** Since 2026-11-30 the store keeps nothing in the
   firewall: its `deploy/origin-firewall.sh` is gone from its repository, its
   unit and its weekly `aule-origin-firewall.timer` from this server (the two
@@ -127,7 +130,7 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   has no rule for it: the store listens on the host's network, so ufw's
   default, deny incoming, covers it, and this machine's own address, where the
   tunnel's connectors call, is always let in. The guard never names that
-  port; the outside watch asks it with the other three.
+  port; the outside watch asks it with the other two.
 - **Cloudflare's ranges.** The chain `AULE_ORIGIN` and the two ipsets it lets
   in (`cf4`, `cf6`) are the guard's own and are for the way back alone.
   Nothing else makes or refreshes them, and a reboot takes them away: at boot
@@ -143,12 +146,11 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   reads it and never changes it. In tunnel-only running ufw's rules for these
   ports decide nothing, since the raw table has already dropped everything
   from outside; in the way back they are the second door. ufw has a rule for
-  each of Cloudflare's ranges on 8090 and on 7880, and since 2026-11-30 none
-  for 8092: the one it had let anyone in, behind the raw chain, and was taken
-  out. So as the server stands, the way back reaches the page and LiveKit and
-  not the team's console, and the guard says so. To have the console in it
-  too, give 8092 what the other two have, for Cloudflare's ranges and nobody
-  else:
+  each of Cloudflare's ranges on 8090, and since 2026-11-30 none for 8092: the
+  one it had let anyone in, behind the raw chain, and was taken out. So as the
+  server stands, the way back reaches the page and not the team's console, and
+  the guard says so. To have the console in it too, give 8092 what 8090 has,
+  for Cloudflare's ranges and nobody else:
 
   ```sh
   for list in ips-v4 ips-v6; do
@@ -162,10 +164,9 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
   that stood between the port and everyone, and it is not there until the
   guard has run. Keep the rules for as long as the way back is kept; to take
   them out, `sudo ufw status numbered`, then `sudo ufw delete <number>` from
-  the highest down. LiveKit's media ports (7881/tcp, 7882/udp) and ssh are not
-  the guard's and stay as they are.
+  the highest down. ssh is not the guard's and stays as it is.
 - **The way back.** `sudo /etc/aule/aule-origin-guard.sh --cloudflare` lets
-  Cloudflare's addresses reach the three ports as before the tunnel, on a
+  Cloudflare's addresses reach both ports as before the tunnel, on a
   machine that has just booted too; it lasts until the guard is run without
   the argument, or the next boot. It is the server's half of going back to the
   earlier way when the tunnel fails; the Workers' half is in
@@ -173,9 +174,8 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
 
   ```
   origin guard: Cloudflare's ranges: 15 IPv4 and 7 IPv6, from the network
-  origin guard: raw table: tcp 8090 7880 8092 let in this machine and those ranges, for IPv4 and IPv6, until the next run without --cloudflare or the next boot
+  origin guard: raw table: tcp 8090 8092 let in this machine and those ranges, for IPv4 and IPv6, until the next run without --cloudflare or the next boot
   origin guard: 8090: ufw has a rule for 22 of the 22 ranges: open to Cloudflare
-  origin guard: 7880: ufw has a rule for 22 of the 22 ranges: open to Cloudflare
   origin guard: 8092: ufw has a rule for 0 of the 22 ranges: still closed to Cloudflare (README.md, «What ufw has to let in»)
   ```
 
@@ -196,14 +196,14 @@ https://admin.meetaule.com through its Cloudflare Worker (`infra/edge`), on port
 
   ```sh
   sudo /etc/aule/aule-origin-guard.sh --cloudflare    # the lines above
-  sudo iptables -t raw -S PREROUTING | grep AULE_     # three jumps to AULE_ORIGIN, none to AULE_LOCAL (ip6tables too)
+  sudo iptables -t raw -S PREROUTING | grep AULE_     # two jumps to AULE_ORIGIN, none to AULE_LOCAL (ip6tables too)
   sudo iptables -t raw -S AULE_ORIGIN                 # the cf4 set and 127.0.0.0/8 return, then DROP
   sudo ipset list cf4 | grep -c /                     # 15 (cf6: 7)
   sudo ipset test cf4 173.245.48.1                    # is in set: an address of Cloudflare's
   sudo ipset test cf4 <the address you come from>     # is NOT in set
-  curl -m 5 http://<server>:8090/session/healthz      # from outside: still times out, and so do 7880 and 8092
+  curl -m 5 http://<server>:8090/session/healthz      # from outside: still times out, and so does 8092
   sudo /etc/aule/aule-origin-guard.sh                 # «tunnel only»
-  sudo iptables -t raw -S PREROUTING | grep AULE_     # three jumps to AULE_LOCAL, none to AULE_ORIGIN
+  sudo iptables -t raw -S PREROUTING | grep AULE_     # two jumps to AULE_LOCAL, none to AULE_ORIGIN
   ```
 
   The pages, a session and the console answer throughout, and the outside
@@ -514,6 +514,7 @@ python3 -m unittest discover -s infra/server -p 'test_*.py' -v
 SHELL=/bin/sh
 PATH=/usr/local/bin:/usr/bin:/bin
 25 */6 * * * umask 077; /usr/bin/flock -n /home/aule-admin/.local/state/aule/aule-backup.lock /etc/aule/aule-backup.sh >> /home/aule-admin/.local/state/aule/aule-backup.log 2>&1
+AULE_LIVEKIT_PROBE_URL=https://<project>/
 */5 * * * * /usr/bin/flock -n /home/aule-admin/.local/state/aule/watch.lock /etc/aule/aule-watch.sh 2>&1 | /usr/bin/logger -t aule-watch
 17 * * * * /opt/aule/infra/scripts/prune-docker-cache.sh 2>&1 | /usr/bin/logger -t aule-docker-cache
 ```
@@ -524,4 +525,4 @@ The tutor, its speech providers, and the platform can stay on the Aule server. S
 
 Put `AULE_DISPATCH_KEY` (32 random bytes encoded as 64 hex characters) in `/etc/aule/dispatch.env`, readable only by the deployment account. Compose passes this separate file to the platform, its worker and the tutor agent. Keep this key independent of the LiveKit credentials. Enable background noise suppression with `AULE_KRISP_NOISE_CANCELLATION=1` on the agent. Disable Agent observability in the Cloud project before creating rooms. Aule also passes `record=False` for each agent session.
 
-Set `AULE_LIVEKIT_PROBE_URL` in the smoke command and both monitoring jobs to the HTTPS origin of the selected project. A healthy probe confirms reachability. Verify room creation, the tutor joining, two-way audio, a device connection and room closure in a synthetic session. Check the project's session insights for the absence of recordings and transcripts. Switch production between sessions. Keep the previous image digests and endpoint/credential set together for rollback.
+Set `AULE_LIVEKIT_PROBE_URL` in the smoke command and both monitoring jobs to the HTTPS origin of the selected project. It has no default, since no LiveKit runs on the server: without it each of them reports the LiveKit check as failed. A healthy probe confirms reachability. Verify room creation, the tutor joining, two-way audio, a device connection and room closure in a synthetic session. Check the project's session insights for the absence of recordings and transcripts. Switch production between sessions. Keep the previous image digests and endpoint/credential set together for rollback.

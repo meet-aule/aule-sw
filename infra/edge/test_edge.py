@@ -1,8 +1,7 @@
 """The Workers' settings, read as wrangler reads them: no line per request in
-Cloudflare's logs, and no traces. LiveKit's address carries a room token, and a
-sign-in's way back carries its code. The code each one deploys takes the
-analytics cookies out the same way, and the team's console is reached only at
-its own address."""
+Cloudflare's logs, and no traces. A sign-in's way back carries its code. The
+code each one deploys takes the analytics cookies out the same way, and the
+team's console is reached only at its own address."""
 
 import json
 import unittest
@@ -59,7 +58,6 @@ class EdgeLogsTests(unittest.TestCase):
             [
                 "wrangler.admin.jsonc",
                 "wrangler.device.jsonc",
-                "wrangler.livekit.jsonc",
                 "wrangler.ota.jsonc",
                 "wrangler.playground.jsonc",
             ],
@@ -106,9 +104,7 @@ class EdgeHttpsTests(unittest.TestCase):
         return {name: (HERE / config(name)["main"]).read_text() for name in names}
 
     def test_every_forwarding_worker_says_https_only_the_same_way(self) -> None:
-        sources = self.sources(
-            "wrangler.admin.jsonc", "wrangler.livekit.jsonc", "wrangler.playground.jsonc"
-        )
+        sources = self.sources("wrangler.admin.jsonc", "wrangler.playground.jsonc")
         functions = {self.function(source, "withTransportSecurity") for source in sources.values()}
         self.assertEqual(len(functions), 1)
         (function,) = functions
@@ -124,13 +120,10 @@ class EdgeHttpsTests(unittest.TestCase):
                 self.assertGreaterEqual(source.count("withTransportSecurity("), 2)
 
     def test_plain_http_is_answered_at_the_edge(self) -> None:
-        sources = self.sources("wrangler.livekit.jsonc", "wrangler.playground.jsonc")
-        self.assertEqual(len({self.function(source, "toHttps") for source in sources.values()}), 1)
-        for name, source in sources.items():
-            with self.subTest(name):
-                self.assertIn('if (url.protocol !== "https:")', source)
-                self.assertIn("toHttps(url)", source)
-                self.assertIn("status: 301", self.function(source, "toHttps"))
+        source = (HERE / config("wrangler.playground.jsonc")["main"]).read_text()
+        self.assertIn('if (url.protocol !== "https:")', source)
+        self.assertIn("toHttps(url)", source)
+        self.assertIn("status: 301", self.function(source, "toHttps"))
         # The updater and the console refuse plain http themselves, with no redirect.
         ota = (HERE / "src" / "ota.ts").read_text()
         self.assertIn('if (url.protocol !== "https:") return json(426', ota)
@@ -138,16 +131,14 @@ class EdgeHttpsTests(unittest.TestCase):
 
 
 class EdgeTunnelTests(unittest.TestCase):
-    """The page's, the console's and LiveKit's Workers reach the server through
-    the Cloudflare Tunnel that runs there (a Workers VPC service bound as
-    ORIGIN) and by no other way; apps/playground/test/edge.test.mjs runs them."""
+    """The page's and the console's Workers reach the server through the
+    Cloudflare Tunnel that runs there (a Workers VPC service bound as ORIGIN)
+    and by no other way; apps/playground/test/edge.test.mjs runs them."""
 
     # Each Worker's service, and the port it leads to on the server itself.
     SERVICES = {
         "wrangler.playground.jsonc": ("01a22d16-9160-7431-b11e-d180427bcbcf", 8090),
         "wrangler.admin.jsonc": ("01a22d1b-3fe9-7600-aff3-534ae67cc77b", 8092),
-        # LiveKit's requests are sockets too, and go as Requests of their own.
-        "wrangler.livekit.jsonc": ("01a22dcb-bb13-7713-8d54-75c118742962", 7880),
     }
 
     @staticmethod
@@ -184,15 +175,6 @@ class EdgeTunnelTests(unittest.TestCase):
         self.assertIn('redirect: "manual"', function)
         self.assertIn("body: request.body", function)
         self.assertNotIn("request.url", function)
-
-    def test_livekit_sends_a_request_built_from_the_browsers(self) -> None:
-        source = (HERE / config("wrangler.livekit.jsonc")["main"]).read_text()
-        function = self.to_server(source)
-        # A Request built from the incoming one is what carries a socket's upgrade.
-        self.assertIn("new Request(target.toString(), request)", function)
-        self.assertIn("return origin.fetch(forwarded);", function)
-        # The socket's answer goes back as it came (EdgeHttpsTests holds the function to that).
-        self.assertIn("return withTransportSecurity(await toServer(request, url, env.ORIGIN));", source)
 
     def test_the_updater_reaches_no_server(self) -> None:
         settings = config("wrangler.ota.jsonc")
@@ -264,7 +246,7 @@ class SignInLimitTests(unittest.TestCase):
 
     def test_no_other_worker_counts_sign_ins(self) -> None:
         # The console keeps its own limits, by the client address its Worker passes on.
-        for name in ("wrangler.admin.jsonc", "wrangler.livekit.jsonc", "wrangler.ota.jsonc"):
+        for name in ("wrangler.admin.jsonc", "wrangler.ota.jsonc"):
             with self.subTest(name):
                 self.assertNotIn("ratelimits", config(name))
 

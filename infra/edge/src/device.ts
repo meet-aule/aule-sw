@@ -92,8 +92,8 @@ export default {
 // way, to `inside`: a host and port on that machine, which only name the Host
 // the server sees, since the binding itself fixes where it leads. What goes is
 // a Request built from the incoming one, which is what carries a socket's
-// upgrade, as LiveKit's Worker sends its own; a device has no cookies, so any
-// go, and the Worker's secret is set over whatever the request carried.
+// upgrade; a device has no cookies, so any go, and the Worker's secret is set
+// over whatever the request carried.
 function toServer(request: Request, url: URL, binding: FetchBinding, secret: string, route: Route) {
   const target = new URL(route.inside);
   target.pathname = url.pathname;

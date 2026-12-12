@@ -35,10 +35,9 @@ backup_ok() {
 }
 
 # A port of the server that must not answer from here: the team's console, the
-# session page, LiveKit's signalling, and the shop and the landing are reached
-# through the Cloudflare Tunnel alone, and the server's firewall lets nobody
-# else in: aule-origin-guard for the first three, and ufw, with no rule for it,
-# for the shop's.
+# session page, and the shop and the landing are reached through the Cloudflare
+# Tunnel alone, and the server's firewall lets nobody else in: aule-origin-guard
+# for the first two, and ufw, with no rule for it, for the shop's.
 port_closed() { # port, an address it would answer, what let it through (the origin guard's rule, unless said)
   local origin
   origin=$(tr -d '[:space:]' < "$ORIGIN_FILE")
@@ -66,28 +65,26 @@ mail() { # subject, body
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba del vigía externo" "El vigía externo de Aule está activo ($when, desde el servidor de casa). Cada 5 minutos abre la página de sesión, LiveKit y la tienda desde fuera, y comprueba que los puertos de la consola del equipo, la página, LiveKit y la tienda no responden desde fuera; si el servidor entero se cae, llega un correo."
+  mail "Aule: prueba del vigía externo" "El vigía externo de Aule está activo ($when, desde el servidor de casa). Cada 5 minutos abre la página de sesión, LiveKit y la tienda desde fuera, y comprueba que los puertos de la consola del equipo, la página y la tienda no responden desde fuera; si el servidor entero se cae, llega un correo."
   exit $?
 fi
 
 # Keep the outside watch's longer window for transient network failures.
 check "página de sesión (playground.meetaule.com)" http https://playground.meetaule.com/session/healthz 15 20
-livekit_url=${AULE_LIVEKIT_PROBE_URL:-https://livekit.meetaule.com/}
-# The label is also the persisted incident identity. Keep the original host
-# on existing installs and name the actual origin after a switch.
+livekit_url=${AULE_LIVEKIT_PROBE_URL:-}
+# The label is also the persisted incident identity: it names the origin probed.
 livekit_label="audio (LiveKit)"
 livekit_help="Comprueba el origen HTTPS configurado en AULE_LIVEKIT_PROBE_URL."
 if [[ "$livekit_url" =~ ^https://([a-zA-Z0-9.-]+)(:[0-9]+)?/?$ ]]; then
   livekit_label="audio (${BASH_REMATCH[1]})"
   livekit_help="curl -I --max-time 15 $livekit_url"
 fi
-check "$livekit_label" http "$livekit_url" 15 20
+check "$livekit_label" livekit_ok 15 20
 check "tienda (shop.meetaule.com)" http https://shop.meetaule.com/ 15 20
 check "respaldo externo (falló o no se verificó en 26 h)" backup_ok
 if [ -r "$ORIGIN_FILE" ]; then
   check "consola cerrada fuera de Cloudflare (puerto 8092)" port_closed 8092 /healthz
   check "página de sesión cerrada desde fuera (puerto 8090)" port_closed 8090 /session/healthz
-  check "LiveKit cerrado desde fuera (puerto 7880)" port_closed 7880 /
   check "tienda y portada cerradas desde fuera (puerto 8080)" port_closed 8080 / "ufw lo deja pasar y no debe tener regla para él"
 fi
 

@@ -32,6 +32,15 @@ http() {
   return 1
 }
 
+# LiveKit at the HTTPS origin of the project the platform uses, given to the
+# cron job as AULE_LIVEKIT_PROBE_URL. No default: LiveKit does not run on the
+# server, and an address nobody connects to would pass or fail for nothing.
+livekit_ok() { # the same timeout and retry delay as http
+  CHECK_DETAIL="AULE_LIVEKIT_PROBE_URL no está configurada en el cron de este monitor"
+  [ -n "${AULE_LIVEKIT_PROBE_URL:-}" ] || return 1
+  http "$AULE_LIVEKIT_PROBE_URL" "$@"
+}
+
 check() {
   local name=$1
   shift

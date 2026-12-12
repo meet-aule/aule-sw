@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Keeps the ports Cloudflare's Workers used to forward to away from everyone but
-# this machine: the playground (8090), LiveKit's signalling (7880) and the
-# team's console (8092). They are reached through the Cloudflare Tunnel, whose
-# connector runs here and hands what it carries to the loopback address
-# (infra/edge), so nothing from outside has a reason to arrive at them.
+# this machine: the playground (8090) and the team's console (8092). They are
+# reached through the Cloudflare Tunnel, whose connector runs here and hands
+# what it carries to the loopback address (infra/edge), so nothing from outside
+# has a reason to arrive at them.
 #
 #   aule-origin-guard.sh               this machine only (what runs at boot)
 #   aule-origin-guard.sh --cloudflare  the way back: Cloudflare's addresses too,
@@ -34,7 +34,7 @@
 # hand when installed. A failure exits non-zero.
 set -euo pipefail
 
-PORTS=(8090 7880 8092)
+PORTS=(8090 8092)
 # Where Cloudflare publishes its ranges, one network a line (ips-v4, ips-v6),
 # and what those lists held on the day written here, for when they cannot be
 # had. Change the day with the lists.
