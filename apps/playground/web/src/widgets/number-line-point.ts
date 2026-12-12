@@ -157,7 +157,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     );
   }
   const set = element("g", { "pointer-events": "none" });
-  const number = element("text", { "font-size": 24, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" });
+  const number = element("text", { "font-size": 30, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" });
   layer.append(band, focus, set, point, number);
   svg.append(layer);
 
@@ -192,7 +192,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
 
   function group(key: string, ...members: HTMLElement[]) {
     const made = page.createElement("div");
-    made.className = "choices-options board-answer-options";
+    made.className = "choices-options board-answer-options number-line-controls";
     made.setAttribute("role", "group");
     made.setAttribute("aria-label", host.say(key));
     made.append(...members);
@@ -245,8 +245,8 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
         // Beside the point, above the line, where the tick labels are not.
         const written = readout(places[place], host.language);
         number.textContent = written;
-        number.setAttribute("x", String(Math.min(Math.max(at, 40), W - 40)));
-        number.setAttribute("y", String(y - 34));
+        number.setAttribute("x", String(Math.min(Math.max(at, 48), W - 48)));
+        number.setAttribute("y", String(y - 36));
         said = `${written}, ${said}`;
       }
       if (drawsInequality) {

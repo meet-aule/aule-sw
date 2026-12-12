@@ -216,12 +216,12 @@ test("a line labelled only at two ticks names its marks above their dots for com
   const below = [...svg.matchAll(/<text [^>]*font-weight="(\d+)"[^>]*>([^<]*)<\/text>/g)].map(([, weight, value]) => [value, weight]);
   assert.deepEqual(below.filter(([value]) => !["A", "B"].includes(value) && !value.startsWith("¿")), [["0", "700"], ["1", "700"]]);
   for (const [name, at] of [["A", 50 + ((0.5 + 1) / 3) * 700], ["B", 50 + ((0.75 + 1) / 3) * 700]]) {
-    assert.match(svg, new RegExp(`<text x="${at}" y="[^"]+" font-size="22" font-weight="700" text-anchor="middle">${name}</text>`), name);
+    assert.match(svg, new RegExp(`<text x="${at}" y="[^"]+" font-size="28" font-weight="700" text-anchor="middle">${name}</text>`), name);
   }
   assert.match(svg, /Recta numérica con etiquetas 0; 1\. Punto A en la marca 7 desde la izquierda\. Punto B en la marca 8 desde la izquierda"/);
   // A name is also kept apart from a name on a mark close by.
   const close = renderVisual({ kind: "number_line", from: 0, to: 1, step: 0.1, marks: [0.5, 0.5, 0.6], names: ["ABCD", "EFGH", "IJKLMNOP"] });
-  const ys = [...close.matchAll(/<text x="[^"]+" y="([^"]+)" font-size="22" font-weight="700"/g)].map(([, y]) => Number(y));
+  const ys = [...close.matchAll(/<text x="[^"]+" y="([^"]+)" font-size="[\d.]+" font-weight="700"/g)].map(([, y]) => Number(y));
   assert.equal(new Set(ys).size, 3, "three rows: the same place twice, and a long name beside them");
 });
 

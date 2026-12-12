@@ -6,8 +6,9 @@ import { fitted, GLYPH, H, INK, line, numericLabel, places, text, W } from "./de
 import type { Frame } from "./types.ts";
 
 // A mark's name is written above its dot; names that would meet go a row higher.
-const NAME_SIZE = 22;
-const NAME_ROW = 26;
+// 28 of 800 is 12.6 CSS pixels on a 360-pixel phone; eight rows still clear a title.
+const NAME_SIZE = 28;
+const NAME_ROW = 32;
 const LEFT = 50;
 const RIGHT = W - 50;
 
