@@ -1,6 +1,8 @@
 // Polygons: regular, a triangle from its three sides, or free corners.
 import type { Visual } from "../board-types.ts";
-import { GLYPH, H, INK, numericLabel, text, W } from "./design.ts";
+import { fitted, H, INK, numericLabel, SPACE, text, textWidth, TYPE, W } from "./design.ts";
+
+const LABEL = TYPE.label;
 import type { Frame } from "./types.ts";
 
 // A polygon is described by how to build it, never by pixels: a number of equal
@@ -40,16 +42,37 @@ function sideLabel(v: Visual<"polygon">, i: number, language?: string) {
   return v.regular && v.side && i === 0 ? `${numericLabel(v.side, language)}${unit}` : "";
 }
 
-export function polygon(v: Visual<"polygon">, { top, language }: Frame) {
+export function polygon(v: Visual<"polygon">, frame: Frame) {
+  // The labels at the largest size at which no two meet: on a shape of many
+  // short sides, the labels of neighbouring sides come down together, and the
+  // shape grows into the room they leave.
+  // A label lifted over a steep side can reach past the board: then the shape
+  // is drawn smaller before the labels are.
+  const fits = (placed: Placed[]) => !clash(placed) && placed.every((p) =>
+    p.left >= SPACE.edge / 2 && p.right <= W - SPACE.edge / 2 && p.y - 0.72 * p.size >= frame.top - 4 && p.y + 0.2 * p.size <= H - 2);
+  let drawn = drawing(v, frame, LABEL, 1);
+  search: for (let size = LABEL; size >= TYPE.floor; size--) {
+    for (const fill of [1, 0.85, 0.7, 0.55]) {
+      drawn = drawing(v, frame, size, fill);
+      if (fits(drawn.placed)) break search;
+    }
+  }
+  return drawn.out + drawn.placed.map(({ x, y, label, size, anchor }) => text(x, y, label, { size, anchor, weight: 600, room: Infinity })).join("");
+}
+
+function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: number, fill: number) {
   const shape = corners(v);
   const xs = shape.map(([x]) => x);
   const ys = shape.map(([, y]) => y);
   const span = { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
   if (!(span.w > 0 && span.h > 0)) throw new Error("those corners do not make a shape");
-  const room = { w: W - 320, h: H - top - 110 };
-  const scale = Math.min(room.w / span.w, room.h / span.h);
+  // Room for the shape is what the labels leave: as wide as the widest beside it,
+  // and a line of text above it and under it.
+  const widest = Math.max(0, ...shape.map((_, i) => textWidth(sideLabel(v, i, language), labelSize)));
+  const room = { w: Math.max(W / 3, W - 2 * (widest + 14 + SPACE.edge)), h: H - top - SPACE.edge - 2 * (labelSize + 14) };
+  const scale = Math.min(room.w / span.w, room.h / span.h) * fill;
   const left = (W - span.w * scale) / 2;
-  const bottom = top + (H - top + span.h * scale) / 2 - 12;
+  const bottom = top + (H - top - SPACE.edge + span.h * scale) / 2;
   const at = shape.map(([x, y]) => ({
     x: left + (x - Math.min(...xs)) * scale,
     y: bottom - (y - Math.min(...ys)) * scale,
@@ -64,6 +87,7 @@ export function polygon(v: Visual<"polygon">, { top, language }: Frame) {
   };
 
   let out = `<path d="M ${at.map((p) => `${p.x} ${p.y}`).join(" L ")} Z" fill="none" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`;
+  const labelled: { label: string; mid: { x: number; y: number }; out: { x: number; y: number } }[] = [];
   for (let i = 0; i < n; i++) {
     const here = at[i];
     const next = at[(i + 1) % n];
@@ -76,18 +100,31 @@ export function polygon(v: Visual<"polygon">, { top, language }: Frame) {
       out += `<path d="M ${here.x + u.x} ${here.y + u.y} l ${w.x} ${w.y} l ${-u.x} ${-u.y}" fill="none" stroke="${INK}" stroke-width="1.5"/>`;
     }
     const label = sideLabel(v, i, language);
-    if (!label) continue;
-    // Outside the shape, level with the middle of its side.
-    const mid = { x: (here.x + next.x) / 2, y: (here.y + next.y) / 2 };
-    const out2 = { x: (turn * u.y) / 16, y: (-turn * u.x) / 16 };
-    const anchor = out2.x > 0.35 ? "start" : out2.x < -0.35 ? "end" : "middle";
-    const x = mid.x + out2.x * 14;
+    if (label) labelled.push({ label, mid: { x: (here.x + next.x) / 2, y: (here.y + next.y) / 2 }, out: { x: (turn * u.y) / 16, y: (-turn * u.x) / 16 } });
+  }
+  return { out, placed: place(labelled, labelSize) };
+}
+
+type Placed = { x: number; y: number; label: string; size: number; anchor: "start" | "middle" | "end"; left: number; right: number };
+
+// Each label outside the shape, level with the middle of its side, at `size`
+// or smaller where the board's edge leaves it less room.
+function place(labelled: { label: string; mid: { x: number; y: number }; out: { x: number; y: number } }[], largest: number): Placed[] {
+  return labelled.map(({ label, mid, out }) => {
+    const anchor = out.x > 0.35 ? "start" : out.x < -0.35 ? "end" : "middle";
+    const x = mid.x + out.x * 14;
+    const space = anchor === "start" ? W - x - SPACE.edge : anchor === "end" ? x - SPACE.edge : W - 2 * SPACE.edge;
+    const size = fitted(label, largest, space);
+    const width = textWidth(label, size);
     // A centred label on a tilted side is lifted by as much as the side rises
     // under half of it, so the label never runs across its own side.
-    const lift = anchor === "middle" ? (Math.abs(out2.x / out2.y) * label.length * 20 * GLYPH) / 2 : 0;
-    const y = mid.y + out2.y * 14 + (out2.y > 0.35 ? 16 + lift : out2.y < -0.35 ? -4 - lift : 7);
-    const space = anchor === "start" ? W - x - 12 : anchor === "end" ? x - 12 : W - 40;
-    out += text(x, y, label, { size: 20, anchor, weight: 600, room: space });
-  }
-  return out;
+    const lift = anchor === "middle" ? (Math.abs(out.x / out.y) * width) / 2 : 0;
+    const y = Math.round((mid.y + out.y * 14 + (out.y > 0.35 ? 0.8 * size + lift : out.y < -0.35 ? -0.2 * size - lift : 0.35 * size)) * 100) / 100;
+    const left = anchor === "start" ? x : anchor === "end" ? x - width : x - width / 2;
+    return { x, y, label, size, anchor, left, right: left + width };
+  });
 }
+
+const clash = (placed: Placed[]) => placed.some((a, i) => placed.slice(i + 1).some((b) =>
+  Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 &&
+  Math.min(a.y + 0.2 * a.size, b.y + 0.2 * b.size) - Math.max(a.y - 0.72 * a.size, b.y - 0.72 * b.size) > 0));

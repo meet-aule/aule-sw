@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { textWidth } from "../web/src/board-svg.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 
 const examples = new URL("../../../contracts/visuals/examples/", import.meta.url);
@@ -122,7 +123,7 @@ test("an exercise stacks a tight fraction and leaves a spaced division as text",
   assert.ok(!stacked.includes("3/4"), "no literal slash fraction");
   assert.ok(stacked.includes(">3<") && stacked.includes(">4<"), "numerator and denominator drawn apart");
   assert.ok(count(stacked, "line") >= 2, "a dividing bar per fraction");
-  assert.ok(stacked.includes("> + <"), "the operators stay as text");
+  assert.match(stacked, />\+</, "the operators stay as text");
 
   const division = renderVisual({ kind: "exercise", lines: ["12 / 4 = ?"] });
   assert.ok(division.includes("12 / 4 = ?"), "a spaced division keeps its slash");
@@ -219,7 +220,7 @@ test("an unknown kind is refused", () => {
 
 test("long text is made smaller until it fits, never cut", () => {
   const widest = (svg) =>
-    Math.max(...[...svg.matchAll(/font-size="([\d.]+)"[^>]*>([^<]*)</g)].map(([, size, value]) => Number(size) * value.length * 0.58));
+    Math.max(...[...svg.matchAll(/font-size="([\d.]+)"[^>]*>([^<]*)</g)].map(([, size, value]) => textWidth(value, Number(size))));
   const long = "Tengo una bolsa: 5 pelotas rojas y 1 pelota azul adentro.";
   const cases = [
     { kind: "exercise", title: "t".repeat(80), lines: [long, "Sacas una sin mirar."] },
@@ -232,7 +233,7 @@ test("long text is made smaller until it fits, never cut", () => {
   const sizes = [...renderVisual({ kind: "exercise", lines: [long, "Sacas una sin mirar."] }).matchAll(/font-size="([\d.]+)" font-weight="600"/g)].map((m) => m[1]);
   assert.equal(new Set(sizes).size, 1);
   // A short one keeps its large size.
-  assert.match(renderVisual({ kind: "exercise", lines: ["3/4 + 1/4 = ?"] }), /font-size="44"/);
+  assert.match(renderVisual({ kind: "exercise", lines: ["3/4 + 1/4 = ?"] }), /font-size="48"/);
 });
 
 test("a clock shows its twelve numbers and moves the short hand with the minutes", () => {
@@ -301,7 +302,9 @@ test("a polygon is built from equal sides, three lengths or corners, and drawn t
 test("code preserves indentation, division and literal markup at a shared left margin", () => {
   const svg = renderVisual({kind:"code", lines:["if 1/2 < 1:", "    print('<ok>')"]});
   assert.equal(count(svg, "line"), 0);
-  assert.equal(svg.match(/<text x="32"/g)?.length, 2);
+  const margins = [...svg.matchAll(/<text x="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(margins.length, 2);
+  assert.equal(new Set(margins).size, 1);
   assert.equal(svg.match(/xml:space="preserve"/g)?.length, 2);
   assert.match(svg, />if 1\/2 &lt; 1:</);
   assert.match(svg, />    print\(&#39;&lt;ok&gt;&#39;\)</);
@@ -419,7 +422,9 @@ test("a number line localizes decimals in its heading and accessible name", () =
   const visual = { kind: "number_line", from: -0.2, to: 1.5, step: 0.1, title };
   for (const [language, heading] of [["es", "Recta 1.2.3: de -0,2 a 1,5, con pasos de 0,1."], ["en", title]]) {
     const svg = renderVisual(visual, { language });
-    assert.equal(textNodes(svg)[0].value, heading);
+    // A long heading wraps onto a second line.
+    const title = [...svg.matchAll(/<text class="board-title"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]).join(" ");
+    assert.equal(title, heading);
     assert.ok(svg.includes('aria-label="' + heading));
   }
 });

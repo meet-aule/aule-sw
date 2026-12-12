@@ -1,7 +1,7 @@
 // Each diagram exposes precisely the work already completed, including in its accessible name.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { H, W, line, numericLabel, rect, text } from "./design.ts";
+import { fitLines, H, W, line, numericLabel, rect, SPACE, text, TYPE } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 export function barModel(v: Visual<"bar_model">, { top, language }: Frame) {
@@ -38,7 +38,13 @@ export function barModel(v: Visual<"bar_model">, { top, language }: Frame) {
       const labelX = left + (i + 0.5) * width / bars.length;
       body += rect(x, middle - 15, length, 54);
       body += line(x + length / 2, middle - 16, labelX, middle - 55);
-      body += text(labelX, middle - 66, labels[i], { size: 36, room: width / bars.length - 12 });
+      // A label longer than its part's share of the width takes two lines, the
+      // second where one would stand, and the first above it.
+      const room = width / bars.length - 12;
+      const { size, lines } = fitLines(labels[i], { size: 36, room, most: 2, least: TYPE.floor });
+      lines.forEach((words, k) => {
+        body += text(labelX, middle - 66 - (lines.length - 1 - k) * size * SPACE.leading, words, { size, room });
+      });
       x += length;
     });
   }
@@ -144,8 +150,8 @@ export function longDivision(v: Visual<"long_division">, { top, language }: Fram
   workedColumns(worked, quotient.length);
   const firstEnd = digits.length - quotient.length;
   let partial = Number(digits.slice(0, firstEnd + 1));
-  const row = Math.min(72, (H - top - 20) / (worked * 2 + 1));
-  const size = Math.min(60, row * 0.78), pitch = Math.max(42, size * 0.83);
+  const row = Math.min(72, (H - top - SPACE.edge) / (worked * 2 + 1));
+  const size = Math.min(60, row * 0.8), pitch = Math.max(42, size * 0.83);
   const rightPlaces = Math.max(String(divisor).length, quotient.length);
   const corner = (W + (digits.length - rightPlaces) * pitch) / 2;
   const start = corner - pitch * (digits.length + 0.05);
