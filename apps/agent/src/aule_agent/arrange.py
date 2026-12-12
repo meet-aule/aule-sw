@@ -144,7 +144,9 @@ def problems(visual: dict[str, Any]) -> list[str]:
     for where, label, room in _single_lines(visual, width):
         if _wide(label) > room - SLACK:
             most = math.floor((room - SLACK) / (SMALLEST * GLYPH))
-            return [f"{where}: too long for its place on the board; at most {most} characters here."]
+            return [
+                f"{where}: too long for its place on the board; at most {most} characters here."
+            ]
     return []
 
 
@@ -162,12 +164,16 @@ def _single_lines(visual: dict[str, Any], width: float) -> list[tuple[str, str, 
             room = W - SIDE - UPRIGHT - 30 - 18 - SIDE
         else:
             room = (count * width + (count - 1) * GAP) / 2 - 8
-        found += [(f"legend.{f}", legend[f], room) for f in ("startLabel", "endLabel") if f in legend]
+        found += [
+            (f"legend.{f}", legend[f], room) for f in ("startLabel", "endLabel") if f in legend
+        ]
     elif kind == "categorizer":
         room = bin_width(len(visual["bins"])) - 2 * PAD
         found += [(f"bins[{i}]", name, room) for i, name in enumerate(visual["bins"])]
     elif kind == "matcher":
         count = len(visual["left"])
         room = count * width + (count - 1) * GAP
-        found += [(f"headings[{i}]", name, room) for i, name in enumerate(visual.get("headings", []))]
+        found += [
+            (f"headings[{i}]", name, room) for i, name in enumerate(visual.get("headings", []))
+        ]
     return found

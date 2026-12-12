@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
-from aule_agent import visuals
+from aule_agent import arrange, visuals
 
 Visual = dict[str, Any]
 Point = tuple[int | float, int | float]
@@ -287,6 +287,97 @@ def contour(rng: random.Random) -> Visual:
     )
 
 
+def labels(rng: random.Random, count: int, width: float, most: int = 24) -> list[str]:
+    """Invented card labels, each cut to a line of its card when it would not fit."""
+    found = []
+    for _ in range(count):
+        label = text(rng, 1, most)
+        if not arrange.fits(label, width):
+            label = label[: arrange.per_line(width)].strip() or "x"
+        found.append(label)
+    return found
+
+
+def short(rng: random.Random, room: float, most: int) -> str:
+    """An invented one-line label no wider than room at the smallest size."""
+    label = text(rng, 1, min(most, math.floor(room / (arrange.SMALLEST * arrange.GLYPH))))
+    return label.strip() or "x"
+
+
+def sorter(rng: random.Random) -> Visual:
+    count = size(rng, 2, 6)
+    visual: Visual = {"kind": "sorter", "cards": []}
+    shape = rng.choice(("row", "row", "vertical", "timeline"))
+    if shape == "vertical":
+        count = min(count, 3)
+        visual["layout"] = "vertical"
+    elif shape == "timeline":
+        visual["variant"] = "timeline"
+    elif rng.random() < 0.3:
+        visual["layout"] = "horizontal"
+    if rng.random() < 0.6:
+        room = arrange.TIMELINE_LABEL_ROOM if shape == "timeline" else 208
+        legend: dict[str, Any] = {}
+        for end in ("startLabel", "endLabel"):
+            if rng.random() < 0.8:
+                legend[end] = short(rng, room, 12)
+        for cap in ("startCap", "endCap"):
+            if rng.random() < 0.3:
+                legend[cap] = rng.choice(("arrow", "bar", "none"))
+        if rng.random() < 0.3:
+            legend["position"] = rng.choice(("above", "below"))
+        visual["legend"] = legend or {"endCap": "arrow"}
+    visual["cards"] = labels(rng, count, arrange.card_width({**visual, "cards": [""] * count}))
+    return titled(rng, visual)
+
+
+def orderer(rng: random.Random) -> Visual:
+    visual: Visual = {"kind": "orderer"}
+    count = size(rng, 2, 6)
+    if rng.random() < 0.3:
+        visual["layout"] = "vertical"
+        count = min(count, 3)
+    width = arrange.orderer_width(visual.get("layout"))
+    cards: list[str] = []
+    while len(cards) < count:
+        (card,) = labels(rng, 1, width)
+        if card not in cards:
+            cards.append(card)
+    visual["cards"] = cards
+    return titled(rng, visual)
+
+
+def categorizer(rng: random.Random) -> Visual:
+    bins: list[str] = []
+    wanted = size(rng, 2, 3)
+    while len(bins) < wanted:
+        if (name := short(rng, arrange.bin_width(wanted) - 2 * arrange.PAD, 20)) not in bins:
+            bins.append(name)
+    visual: Visual = {
+        "kind": "categorizer",
+        "cards": labels(rng, size(rng, 2, 6), arrange.BIN_CARD),
+        "bins": bins,
+    }
+    if rng.random() < 0.4:
+        visual["shuffle"] = rng.random() < 0.5
+    return titled(rng, visual)
+
+
+def matcher(rng: random.Random) -> Visual:
+    count = size(rng, 2, 6)
+    width = arrange.row_width(count)
+    visual: Visual = {
+        "kind": "matcher",
+        "left": labels(rng, count, width),
+        "right": labels(rng, count, width),
+    }
+    if rng.random() < 0.6:
+        visual["headings"] = [text(rng, 1, 24).strip() or "x" for _ in range(2)]
+    if rng.random() < 0.4:
+        visual["orderMatters"] = rng.random() < 0.5
+    return titled(rng, visual)
+
+
 GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "exercise": exercise,
     "code": code,
@@ -295,13 +386,17 @@ GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "number_line": number_line,
     "dot_array": dot_array,
     "counters": counters,
+    "sorter": sorter,
     "table": table,
     "bar_chart": bar_chart,
     "bar_model": bar_model,
     "column_operation": column_operation,
     "long_division": long_division,
+    "matcher": matcher,
+    "orderer": orderer,
     "rectangle": rectangle,
     "polygon": polygon,
+    "categorizer": categorizer,
     "clock": clock,
     "contour": contour,
 }

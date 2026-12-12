@@ -79,6 +79,9 @@ def _orderer_score(visual: dict[str, Any], state: dict[str, Any]) -> Scored:
     row = state["cards"]
     if len(row) > _orderer_most(visual) or any(card not in visual["cards"] for card in row):
         raise Refused("malformed")
+    if not row:
+        # Perseus's orderer takes no answer from an empty row.
+        return Scored(None, "has not put any card in the row")
     # As Perseus's orderer: the row is right when it is the answer, card by card.
     right = row == visual["answer"]["cards"]
     return Scored(right, f"built the row {_listed(row)}")
@@ -112,7 +115,9 @@ def _categorizer_score(visual: dict[str, Any], state: dict[str, Any]) -> Scored:
     left_out.subtract(placed)
     if any(count < 0 for count in left_out.values()):
         raise Refused("malformed")
-    sorted_ = "; ".join(f"{name}: {_listed(box) or 'nothing'}" for name, box in zip(names, boxes, strict=True))
+    sorted_ = "; ".join(
+        f"{name}: {_listed(box) or 'nothing'}" for name, box in zip(names, boxes, strict=True)
+    )
     missing = sorted(left_out.elements())
     if missing:
         # Perseus's categorizer takes no answer while an item has no category.
