@@ -41,20 +41,43 @@ function stride(needed: number) {
   }
 }
 
-/** Texts placed so far, so that none is written over another. */
+type Stroke = [Coordinates, Coordinates];
+
+/** Whether the segment from a to b passes through the box. */
+function crosses([[ax, ay], [bx, by]]: Stroke, box: Box) {
+  let [lo, hi] = [0, 1];
+  for (const [p, d, min, max] of [[ax, bx - ax, box.left, box.right], [ay, by - ay, box.top, box.bottom]]) {
+    if (d === 0) {
+      if (p < min || p > max) return false;
+      continue;
+    }
+    const [t1, t2] = [(min - p) / d, (max - p) / d];
+    lo = Math.max(lo, Math.min(t1, t2));
+    hi = Math.min(hi, Math.max(t1, t2));
+  }
+  return hi >= lo;
+}
+
+/** Texts placed so far, so that none is written over another, and the figures' strokes. */
 class Room {
   placed: Box[] = [];
+  strokes: Stroke[] = [];
   readonly bounds: Box;
   constructor(bounds: Box) {
     this.bounds = bounds;
   }
-  fits(box: Box) {
+  fits(box: Box, clearOfStrokes = false) {
     const b = this.bounds;
     return box.left >= b.left && box.right <= b.right && box.top >= b.top && box.bottom <= b.bottom &&
-      !this.placed.some((other) => overlaps(other, box));
+      !this.placed.some((other) => overlaps(other, box)) && !(clearOfStrokes && this.strokes.some((s) => crosses(s, box)));
   }
   take(box: Box) {
     this.placed.push(box);
+  }
+  /** A figure's outline, as board points in order: names keep off it where they can. */
+  stroke(points: Coordinates[], closed = false) {
+    for (let i = 0; i + 1 < points.length; i++) this.strokes.push([points[i], points[i + 1]]);
+    if (closed && points.length > 2) this.strokes.push([points[points.length - 1], points[0]]);
   }
 }
 
@@ -65,37 +88,36 @@ const AROUND: Coordinates[] = [[1, -1], [-1, -1], [1, 1], [-1, 1], [1, 0], [-1, 
 function besides(room: Room, x: number, y: number, value: string, size: number, gap: number, order: Coordinates[] = AROUND) {
   const width = value.length * size * GLYPH;
   const height = size * 0.92;
-  for (const reach of [gap, gap + 10, gap + 24]) {
-    for (const [dx, dy] of order) {
-      const left = dx > 0 ? x + reach : dx < 0 ? x - reach - width : x - width / 2;
-      const top = dy > 0 ? y + reach : dy < 0 ? y - reach - height : y - height / 2;
-      const box = textBox(left, top + size * 0.72, value, size);
-      const shifted = { ...box, left, right: left + width };
-      if (room.fits(shifted)) {
-        room.take(shifted);
-        return { x: left, y: top + size * 0.72 };
+  const at = (box: Box) => {
+    room.take(box);
+    return { x: box.left, y: box.top + size * 0.72 };
+  };
+  // Right beside it, clear of every stroke; then over a stroke, which its
+  // white edge keeps readable; only then further out, where it is clear.
+  for (const clear of [true, false]) {
+    for (const reach of [gap, gap + 10, gap + 24]) {
+      for (const [dx, dy] of order) {
+        const left = dx > 0 ? x + reach : dx < 0 ? x - reach - width : x - width / 2;
+        const top = dy > 0 ? y + reach : dy < 0 ? y - reach - height : y - height / 2;
+        const box = { left, right: left + width, top, bottom: top + height };
+        if (room.fits(box, clear)) return at(box);
       }
     }
   }
-  // Nothing clear right beside it: the nearest clear place further out.
   for (let reach = 40; reach <= 320; reach += 20) {
     for (let k = 0; k < 16; k++) {
       const turn = (k / 16) * 2 * Math.PI;
       const left = x + reach * Math.cos(turn) - width / 2;
       const top = y - reach * Math.sin(turn) - height / 2;
       const box = { left, right: left + width, top, bottom: top + height };
-      if (room.fits(box)) {
-        room.take(box);
-        return { x: left, y: top + size * 0.72 };
-      }
+      if (room.fits(box)) return at(box);
     }
   }
   // Nowhere clear: where it was asked first, kept on the board.
   const [dx, dy] = order[0];
   const left = Math.max(room.bounds.left, Math.min(room.bounds.right - width, dx > 0 ? x + gap : dx < 0 ? x - gap - width : x - width / 2));
   const top = Math.max(room.bounds.top, Math.min(room.bounds.bottom - height, dy > 0 ? y + gap : dy < 0 ? y - gap - height : y - height / 2));
-  room.take({ left, right: left + width, top, bottom: top + height });
-  return { x: left, y: top + size * 0.72 };
+  return at({ left, right: left + width, top, bottom: top + height });
 }
 
 /** Where a straight figure through p and q is in view, as two ends on the board. */
@@ -130,7 +152,7 @@ function curve(g: Geometry, f: (n: number) => number, axis: "x" | "y", domain: C
   const across = g.settings.range[1 - index];
   const start = Math.max(domain?.[0] ?? -Infinity, along[0]);
   const end = Math.min(domain?.[1] ?? Infinity, along[1]);
-  if (!(end > start)) return { d: "", last: null };
+  if (!(end > start)) return { d: "", last: null, pieces: [] };
   const scale = axis === "x" ? g.sx : g.sy;
   const n = Math.min(1600, Math.max(2, Math.ceil((end - start) * scale)));
   const span = across[1] - across[0];
@@ -140,6 +162,9 @@ function curve(g: Geometry, f: (n: number) => number, axis: "x" | "y", domain: C
   let pen = false;
   let before: { t: number; v: number } | null = null;
   let last: Coordinates | null = null;
+  // What of it is in view, piece by piece, for the names to keep off.
+  const pieces: Coordinates[][] = [];
+  let inView = false;
   for (let i = 0; i <= n; i++) {
     const t = start + ((end - start) * i) / n;
     const v = f(t);
@@ -155,23 +180,28 @@ function curve(g: Geometry, f: (n: number) => number, axis: "x" | "y", domain: C
     const held = Math.max(lo, Math.min(hi, v));
     const [px, py] = axis === "x" ? [g.x(t), g.y(held)] : [g.x(held), g.y(t)];
     d += `${pen ? " L" : " M"} ${r(px)} ${r(py)}`;
-    if (off(v) === 0) last = [px, py];
+    if (off(v) === 0) {
+      if (!pen || !inView) pieces.push([]);
+      pieces[pieces.length - 1].push([px, py]);
+      last = [px, py];
+    }
+    inView = off(v) === 0;
     pen = true;
     before = { t, v };
   }
-  return { d: d.trim(), last };
+  return { d: d.trim(), last, pieces };
 }
 
 /** The outline of an ellipse in the plane, turned `angle` degrees, as board points. */
-function ellipse(g: Geometry, [cx, cy]: Coordinates, [a, b]: Coordinates, angle: number) {
+function ellipse(g: Geometry, [cx, cy]: Coordinates, [a, b]: Coordinates, angle: number): Coordinates[] {
   const turn = (angle * Math.PI) / 180;
-  const points: string[] = [];
+  const points: Coordinates[] = [];
   for (let i = 0; i < 96; i++) {
     const t = (i / 96) * 2 * Math.PI;
     const [u, v] = [a * Math.cos(t), b * Math.sin(t)];
-    points.push(`${r(g.x(cx + u * Math.cos(turn) - v * Math.sin(turn)))} ${r(g.y(cy + u * Math.sin(turn) + v * Math.cos(turn)))}`);
+    points.push([g.x(cx + u * Math.cos(turn) - v * Math.sin(turn)), g.y(cy + u * Math.sin(turn) + v * Math.cos(turn))]);
   }
-  return `M ${points.join(" L ")} Z`;
+  return points;
 }
 
 function fillOf(f: { fill?: "none" | "white" | "translucent" | "solid"; color?: "black" | "grey" }) {
@@ -282,7 +312,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
   const shown: [string[], string[]] = [[], []];
   if (marked && s.ticks.x) {
     const widest = Math.max(...g.ticks[0].map((n) => written(n, language).length * SIZE.tick * GLYPH));
-    const every = stride((widest + 10) / (g.sx * s.step[0]));
+    const every = stride((widest + 6) / (g.sx * s.step[0]));
     for (const n of g.ticks[0]) {
       marks += `M ${r(g.x(n))} ${r(g.numbers.x.y - TICK)} V ${r(g.numbers.x.y + TICK)} `;
       if ((origin && n === 0) || Math.round(n / s.step[0]) % every !== 0) continue;
@@ -309,7 +339,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
     }
   }
   if (marks) axes += `<path class="plane-ticks" d="${marks.trim()}" stroke="${INK}" stroke-width="2"/>`;
-  // The figures, in the order given; then their points, then their names on top.
+  // The figures, in the order given, under the axes' numbers; then their points and names on top.
   const clip = `plane-${r(plot.left)}-${r(plot.top)}-${r(plot.right)}-${r(plot.bottom)}`.replace(/\./g, "_");
   let figures = "";
   let dots = "";
@@ -357,6 +387,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
       const [ex, ey] = arrowed ? [bx - (bx - ax) * trim, by - (by - ay) * trim] : [bx, by];
       const [sx, sy] = f.type === "line" ? [ax + (bx - ax) * trim, ay + (by - ay) * trim] : [ax, ay];
       figures += `<line x1="${r(sx)}" y1="${r(sy)}" x2="${r(ex)}" y2="${r(ey)}"${strokeOf(f)} stroke-linecap="round"/>`;
+      room.stroke([[ax, ay], [bx, by]]);
       if (arrowed) figures += head(bx, by, bx - ax, by - ay, colour);
       if (f.type === "line") figures += head(ax, ay, ax - bx, ay - by, colour);
       if (f.type !== "vector" && (f.dots ?? f.type === "segment")) {
@@ -375,6 +406,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
     } else if (f.type === "polygon") {
       const corners = f.points.map(([px, py]): Coordinates => [g.x(px), g.y(py)]);
       figures += `<path d="M ${corners.map(([px, py]) => `${r(px)} ${r(py)}`).join(" L ")} Z"${fillOf(f)}${strokeOf(f)}/>`;
+      room.stroke(corners, true);
       if (f.dots) {
         for (const [px, py] of corners) {
           dots += `<circle cx="${r(px)}" cy="${r(py)}" r="${DOT}" fill="${colour}"/>`;
@@ -397,7 +429,9 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
     } else if (f.type === "circle" || f.type === "ellipse") {
       const radii: Coordinates = f.type === "circle" ? [f.radius, f.radius] : f.radii;
       const angle = f.type === "ellipse" ? f.angle ?? 0 : 0;
-      figures += `<path d="${ellipse(g, f.coord, radii, angle)}"${fillOf(f)}${strokeOf(f)} clip-path="url(#${clip})"/>`;
+      const outline = ellipse(g, f.coord, radii, angle);
+      figures += `<path d="M ${outline.map(([px, py]) => `${r(px)} ${r(py)}`).join(" L ")} Z"${fillOf(f)}${strokeOf(f)} clip-path="url(#${clip})"/>`;
+      room.stroke(outline, true);
       if (f.label) {
         // On its rim, up and right, or the first other way round that is on the grid.
         const rims = [45, 135, -45, -135, 90, 0, 180, -90].map((degrees): Coordinates => {
@@ -413,7 +447,9 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
       describe(say(f.type), f.label, [say("center", { place: where(f.coord) })]);
     } else if (f.type === "function") {
       const axis = f.axis ?? "x";
-      const { d, last } = curve(g, equation(f.equation, axis), axis, f.domain);
+      const { d, last, pieces } = curve(g, equation(f.equation, axis), axis, f.domain);
+      // Every fourth point is near enough for a name to keep off the curve.
+      for (const piece of pieces) room.stroke(piece.filter((_, i) => i % 4 === 0 || i === piece.length - 1));
       if (d) figures += `<path d="${d}" fill="none"${strokeOf(f)} stroke-linecap="round" clip-path="url(#${clip})"/>`;
       if (f.label && last) names.push({ anchor: last, value: numericLabel(f.label, language), fill: colour, gap: 8, size: SIZE.medium });
       describe(say("function"), f.label, []);
@@ -437,7 +473,7 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
   });
   const numbers = marked ? [shown[0].length ? say("numbers", { axis: xName || "x", numbers: shown[0].join("; ") }) : "", shown[1].length ? say("numbers", { axis: yName || "y", numbers: shown[1].join("; ") }) : ""] : [];
   return {
-    body: defs + back + axes + words + figures + dots + labels,
+    body: defs + back + axes + figures + words + dots + labels,
     description: [heading, ...numbers.filter(Boolean), ...details].join(". "),
   };
 }
