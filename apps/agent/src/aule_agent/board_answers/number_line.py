@@ -174,11 +174,30 @@ def verdict(
     return False
 
 
-def told(placed: Placed, *, inequality: bool) -> str:
+# A line labelled with fractions (labelStyle) is read back in fractions, so
+# the tutor says the number as the student sees it: 3/4, not 0.75.
+FRACTION_STYLES = ("improper", "mixed", "non-reduced")
+
+
+def shown(value: Fraction, style: str | None) -> str:
+    """A place as the line's labels write it: said() for decimal labels,
+    else the place as a fraction, mixed when the labels are mixed."""
+    if style not in FRACTION_STYLES or value.denominator == 1:
+        return said(value)
+    simple = value.limit_denominator(DENOMINATOR)
+    if abs(simple - value) >= TOLERANCE:
+        return said(value)
+    whole, part = divmod(simple.numerator, simple.denominator)
+    if style == "mixed" and whole and part:
+        return f"{whole} {part}/{simple.denominator}"
+    return f"{simple.numerator}/{simple.denominator}"
+
+
+def told(placed: Placed, *, inequality: bool, style: str | None = None) -> str:
     """What the student did, in English, for the model, never the answer:
     «cut the line into 4 equal parts and drew x > 0.75: an open dot at 0.75
-    with the arrow to the right»."""
-    where = said(placed.value)
+    with the arrow to the right», in the line's own notation."""
+    where = shown(placed.value, style)
     if inequality:
         dot = "an open dot" if placed.rel in OPEN else "a filled dot"
         side = "left" if placed.rel in LEFT else "right"
@@ -269,7 +288,7 @@ def _score(visual: dict[str, Any], state: dict[str, Any], *, inequality: bool) -
         start=_start(visual, inequality=inequality),
         division_range=(division_range[0], division_range[1]) if division_range else None,
     )
-    did = told(placed, inequality=inequality)
+    did = told(placed, inequality=inequality, style=visual.get("labelStyle"))
     if right is None:
         return Scored(None, f"{did}, where it started")
     # The answer as the expression, what they placed as what they gave for it,
