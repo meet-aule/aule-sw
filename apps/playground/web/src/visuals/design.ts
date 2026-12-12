@@ -150,12 +150,29 @@ export function fitLines(value: string, { size, room, most, least = TYPE.min }: 
 
 // --- Numbers ---------------------------------------------------------------------
 
-// Translate numeric labels only. Pixel coordinates and literal code keep their spelling.
+// Between groups of three digits in Spanish, a thin space (U+2009), as the RAE
+// and Peru's MINEDU write "120 000"; the board's wrapping never breaks at it.
+const THIN = "\u2009";
+
+function grouped(digits: string, language: string | undefined) {
+  if (language === "en") return digits.length >= 4 ? digits.replace(/\B(?=(\d{3})+$)/g, ",") : digits;
+  // In Spanish a four-digit number stays whole ("1250"); from five digits on it is grouped.
+  return digits.length >= 5 ? digits.replace(/\B(?=(\d{3})+$)/g, THIN) : digits;
+}
+
+/**
+ * A label that is a number (a sign, decimals, and a unit or a percent sign
+ * after it) written as the session's language writes numbers: a decimal comma
+ * and thin-space thousands in Spanish ("12 345,5 m"), a decimal point and comma
+ * thousands in English ("12,345.5 m"). Any other label (words, a fraction, a
+ * price written out) and pixel coordinates or code keep their spelling.
+ */
 export function numericLabel(value: string | number, language?: string) {
   const raw = String(value);
-  if (language === "en") return raw;
-  const match = raw.match(/^([+−-]?\d+)\.(\d+)(\s*(?:%|[A-Za-z²³]+))?$/);
-  return match ? match[1] + "," + match[2] + (match[3] ?? "") : raw;
+  const match = raw.match(/^([+−-]?)(\d+)(?:\.(\d+))?(\s*(?:%|[A-Za-z²³]+))?$/);
+  if (!match) return raw;
+  const [, sign, whole, decimals, unit = ""] = match;
+  return sign + grouped(whole, language) + (decimals === undefined ? "" : (language === "en" ? "." : ",") + decimals) + unit;
 }
 
 // --- Shapes ----------------------------------------------------------------------

@@ -436,11 +436,24 @@ test("long division: each product is the quotient digit times the divisor under 
 
 // --- Number line --------------------------------------------------------------
 
-/** A count of 10^-places written as a person writes it: no trailing zeros, the session's decimal mark. */
+/**
+ * A count of 10^-places written as a person writes it: no trailing zeros, the
+ * session's decimal mark, and its thousands apart (from five digits on, by a
+ * thin space in Spanish; from four on, by a comma in English).
+ */
 function decimal(n, places, language) {
   const all = String(Math.abs(n)).padStart(places + 1, "0");
   const decimals = all.slice(all.length - places).replace(/0+$/, "");
-  return (n < 0 ? "-" : "") + all.slice(0, all.length - places) + (decimals ? (language === "en" ? "." : ",") + decimals : "");
+  let whole = all.slice(0, all.length - places);
+  const groups = [];
+  if (whole.length >= (language === "en" ? 4 : 5)) {
+    while (whole.length > 3) {
+      groups.unshift(whole.slice(-3));
+      whole = whole.slice(0, -3);
+    }
+  }
+  whole = [whole, ...groups].join(language === "en" ? "," : "\u2009");
+  return (n < 0 ? "-" : "") + whole + (decimals ? (language === "en" ? "." : ",") + decimals : "");
 }
 
 function checkNumberLine(line, language) {
@@ -742,5 +755,29 @@ test("an exercise's choices are lettered A to D in order, in circles, under a ru
     for (const option of options.filter((o) => !o.includes("/"))) {
       if (!below.some((t) => t.value === option)) fail(`"${option}" is not written among the choices`, input);
     }
+  }
+});
+
+// --- Numbers ---------------------------------------------------------------------------
+
+test("numbers are written as each language writes them: thin-space thousands from five digits in Spanish, commas in English", () => {
+  const cases = [
+    ["1250", "1250", "1,250"], ["12345", "12\u2009345", "12,345"], ["120000", "120\u2009000", "120,000"], [1000000, "1\u2009000\u2009000", "1,000,000"],
+    ["-12345.75", "-12\u2009345,75", "-12,345.75"], ["+1000", "+1000", "+1,000"], ["1000 m", "1000 m", "1,000 m"], ["25000 km", "25\u2009000 km", "25,000 km"],
+    ["0.25", "0,25", "0.25"], ["99999.99", "99\u2009999,99", "99,999.99"], ["50%", "50%", "50%"],
+    // Words, fractions, prices written out and codes keep their spelling.
+    ["día 12345", "día 12345", "día 12345"], ["3/4", "3/4", "3/4"], ["S/ 12,50", "S/ 12,50", "S/ 12,50"], ["1.2.3", "1.2.3", "1.2.3"],
+  ];
+  for (const [value, es, en] of cases) {
+    assert.equal(numericLabel(value, "es"), es, `${value} in Spanish`);
+    assert.equal(numericLabel(value, "en"), en, `${value} in English`);
+  }
+  // Drawn so too: a bar's value, a table's cell, a rectangle's side.
+  for (const [language, written] of [["es", "120\u2009000"], ["en", "120,000"]]) {
+    for (const visual of [
+      { kind: "bar_chart", bars: [{ label: "a", value: 120000 }] },
+      { kind: "table", headers: ["n"], cells: [["120000"]] },
+      { kind: "rectangle", width: 120000, height: 2 },
+    ]) assert.ok(texts(renderVisual(visual, undefined, language)).some((t) => t.value === written), `${visual.kind} in ${language}`);
   }
 });
