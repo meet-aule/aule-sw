@@ -75,14 +75,12 @@ BOARD_FIELDS = {
 }
 MEASURING_FIELDS = ("ruler", "protractor")
 BOARD_HELP = (
-    " definition: prompt is a word and lines what it means, shown when the student taps it; "
-    "explanation: lines, shown when they tap prompt («¿Por qué?» if left out); read them aloud "
-    "when asked. graded_group: questions (text, 2–4 options) checked together, an optional hint; "
-    "respond {mode: choice}, answer {picks}, each question's option index. label_image: shapes on "
-    "a 0–100 grid and numbered markers {x, y, label} the student names from choices; respond "
-    "{mode: label}, or labels for several names each, answer {labels}, each marker's choice "
-    "indexes. polygon and label_image take a ruler {length, unit}, polygon, clock and label_image "
-    "a protractor; on a polygon both use its own units and corners."
+    " definition: prompt (a word) and lines (its meaning, shown when tapped); explanation: lines, "
+    "shown when prompt is tapped; read them aloud when asked. graded_group: questions (text, 2–4 "
+    "options), an optional hint; respond {mode: choice}, answer {picks}. label_image: shapes on a "
+    "0–100 grid, numbered markers {x, y, label} named from choices; respond {mode: label}, or "
+    "labels for several each, answer {labels}. A ruler {length, unit} goes on a polygon or "
+    "label_image, a protractor also on a clock; on a polygon both take its units and corners."
 )
 # Markers nearer than this on the grid would cover each other's number.
 MARKERS_APART = 14
