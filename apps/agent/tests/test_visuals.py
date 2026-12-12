@@ -46,7 +46,7 @@ def test_every_example_of_the_contract_is_a_visual(path):
 
 
 def test_there_is_an_example_of_every_kind():
-    # <kind>.json for each kind, and <kind>.<variant>.json for more of its uses.
+    # <kind>.json, and <kind>.<variant>.json for a variant of a kind.
     kinds = set(visuals.schema()["properties"]["kind"]["enum"])
     assert {path.stem for path in EXAMPLES if "." not in path.stem} == kinds
     for path in EXAMPLES:
@@ -291,3 +291,40 @@ async def test_the_tutor_reads_which_field_to_change():
 
     assert told.startswith("Not shown: marks[0]: off the line")
     assert screen.shown == [] and gate.asked == []
+
+
+# A number line's ticks labelled as fractions (labelStyle): the line is drawn
+# only when every tick is a fraction with a small denominator.
+FRACTION_LINE = {"kind": "number_line", "from": 0, "to": 2, "step": 0.25, "labelStyle": "mixed"}
+
+
+@pytest.mark.parametrize(
+    "visual",
+    [
+        FRACTION_LINE,
+        {**FRACTION_LINE, "labelStyle": "improper", "from": -1, "to": 1},
+        {**FRACTION_LINE, "labelStyle": "non-reduced", "step": 1 / 3, "to": 2},
+        {**FRACTION_LINE, "labelStyle": "decimal", "step": 0.137},
+        {**FRACTION_LINE, "from": 1 / 6, "step": 1 / 4, "to": 1 / 6 + 7 / 4},
+    ],
+)
+def test_a_number_line_of_fraction_ticks_can_be_labelled_with_fractions(visual):
+    assert visuals.problems(visual) == []
+
+
+@pytest.mark.parametrize(
+    "visual,field",
+    [
+        ({**FRACTION_LINE, "step": 0.333}, "step"),
+        ({**FRACTION_LINE, "from": 0.01 / 3}, "from"),
+        ({**FRACTION_LINE, "to": math.pi}, "to"),
+        ({**FRACTION_LINE, "from": 1 / 97, "step": 1 / 89, "to": 1}, "labelStyle"),
+        ({**FRACTION_LINE, "labelStyle": "fraction"}, "labelStyle"),
+        ({"kind": "dot_array", "rows": 2, "columns": 3, "labelStyle": "mixed"}, "kind"),
+    ],
+)
+def test_fraction_labels_on_ticks_that_are_not_fractions_are_refused_naming_the_field(
+    visual, field
+):
+    found = visuals.problems(visual)
+    assert found and found[0].startswith(f"{field}: "), found
