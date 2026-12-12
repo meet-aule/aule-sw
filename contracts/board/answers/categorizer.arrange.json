@@ -1,0 +1,26 @@
+{
+  "visual": {
+    "kind": "categorizer",
+    "title": "¿Par o impar?",
+    "cards": ["14", "7", "20", "33", "8"],
+    "bins": ["pares", "impares"],
+    "respond": { "mode": "arrange" },
+    "answer": { "bins": [["14", "20", "8"], ["7", "33"]] }
+  },
+  "responses": [
+    {
+      "revision": "c2e4a6b8-0d1f-4c3e-a5b7-9d1f3a5c7e9b",
+      "kind": "categorizer",
+      "mode": "arrange",
+      "state": { "bins": [["8", "14", "20"], ["33", "7"]] },
+      "submitted": true
+    },
+    {
+      "revision": "c2e4a6b8-0d1f-4c3e-a5b7-9d1f3a5c7e9b",
+      "kind": "categorizer",
+      "mode": "arrange",
+      "state": { "bins": [["14"], ["7", "33"]] },
+      "submitted": false
+    }
+  ]
+}

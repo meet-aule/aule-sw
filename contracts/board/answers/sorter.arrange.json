@@ -1,0 +1,26 @@
+{
+  "visual": {
+    "kind": "sorter",
+    "title": "Ordena de menor a mayor",
+    "cards": ["3/4", "1/2", "5/8", "1/4"],
+    "legend": { "startLabel": "menor", "endLabel": "mayor" },
+    "respond": { "mode": "arrange" },
+    "answer": { "cards": ["1/4", "1/2", "5/8", "3/4"] }
+  },
+  "responses": [
+    {
+      "revision": "4b8e2f6a-1c3d-4e5f-9a7b-2c4d6e8f0a1b",
+      "kind": "sorter",
+      "mode": "arrange",
+      "state": { "cards": ["1/4", "1/2", "5/8", "3/4"] },
+      "submitted": true
+    },
+    {
+      "revision": "4b8e2f6a-1c3d-4e5f-9a7b-2c4d6e8f0a1b",
+      "kind": "sorter",
+      "mode": "arrange",
+      "state": { "cards": ["1/2", "1/4", "5/8", "3/4"] },
+      "submitted": false
+    }
+  ]
+}

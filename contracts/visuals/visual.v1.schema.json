@@ -451,7 +451,7 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "choice", "choices"] },
+        "mode": { "enum": ["arrange", "point", "choice", "choices"] },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
@@ -459,7 +459,7 @@
           "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply; sorter, orderer, categorizer and matcher: {mode: arrange}. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -473,6 +473,34 @@
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 0, "maximum": 3 },
           "description": "exercise: the right options' indexes, from 0."
+        },
+        "bins": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } },
+          "description": "categorizer: the cards each bin holds, bin by bin in the order of bins."
+        },
+        "cards": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "sorter: every card, in the right order. orderer: the row to build, in order; a card may come more than once."
+        },
+        "left": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "matcher with orderMatters: the top row in the right order."
+        },
+        "right": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "matcher: the bottom row in the right order, each card under its partner in left (answer.left with orderMatters)."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -561,7 +589,11 @@
       "if": { "properties": { "kind": { "const": "sorter" } }, "required": ["kind"] },
       "then": {
         "required": ["cards"],
-        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "variant", "legend"] },
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "variant", "legend", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cards"], "propertyNames": { "const": "cards" }, "properties": { "cards": { "minItems": 2 } } }
+        },
         "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
         "then": {
           "properties": { "cards": { "maxItems": 3 } },
@@ -573,24 +605,39 @@
       "if": { "properties": { "kind": { "const": "orderer" } }, "required": ["kind"] },
       "then": {
         "required": ["cards"],
-        "propertyNames": { "enum": ["kind", "title", "cards", "layout"] },
-        "properties": { "cards": { "uniqueItems": true } },
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "respond", "answer"] },
+        "properties": {
+          "cards": { "uniqueItems": true },
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cards"], "propertyNames": { "const": "cards" } }
+        },
         "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
-        "then": { "properties": { "cards": { "maxItems": 3 } } }
+        "then": { "properties": { "cards": { "maxItems": 3 }, "answer": { "properties": { "cards": { "maxItems": 3 } } } } }
       }
     },
     {
       "if": { "properties": { "kind": { "const": "categorizer" } }, "required": ["kind"] },
       "then": {
         "required": ["cards", "bins"],
-        "propertyNames": { "enum": ["kind", "title", "cards", "bins", "shuffle"] }
+        "propertyNames": { "enum": ["kind", "title", "cards", "bins", "shuffle", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["bins"], "propertyNames": { "const": "bins" } }
+        }
       }
     },
     {
       "if": { "properties": { "kind": { "const": "matcher" } }, "required": ["kind"] },
       "then": {
         "required": ["left", "right"],
-        "propertyNames": { "enum": ["kind", "title", "left", "right", "headings", "orderMatters"] }
+        "propertyNames": { "enum": ["kind", "title", "left", "right", "headings", "orderMatters", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["right"], "propertyNames": { "enum": ["left", "right"] } }
+        },
+        "if": { "properties": { "orderMatters": { "const": true } }, "required": ["orderMatters"] },
+        "then": { "properties": { "answer": { "required": ["left"] } } },
+        "else": { "properties": { "answer": { "propertyNames": { "const": "right" } } } }
       }
     },
     {
@@ -822,7 +869,7 @@
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "categorizer", "matcher", "orderer", "sorter"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },

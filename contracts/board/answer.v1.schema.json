@@ -19,9 +19,74 @@
   "oneOf": [
     { "$ref": "#/$defs/number_line.point" },
     { "$ref": "#/$defs/exercise.choice" },
-    { "$ref": "#/$defs/exercise.choices" }
+    { "$ref": "#/$defs/exercise.choices" },
+    { "$ref": "#/$defs/categorizer.arrange" },
+    { "$ref": "#/$defs/matcher.arrange" },
+    { "$ref": "#/$defs/orderer.arrange" },
+    { "$ref": "#/$defs/sorter.arrange" }
   ],
   "$defs": {
+    "categorizer.arrange": {
+      "description": "The cards in each box, box by box in the order of the drawing's bins: a card not in any yet is in none, as Khan Academy's Perseus categorizer keeps a category, or none, for each item.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "categorizer" },
+        "mode": { "const": "arrange" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bins"],
+          "properties": {
+            "bins": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } } }
+          }
+        }
+      }
+    },
+    "matcher.arrange": {
+      "description": "The bottom row as the student left it, card by card under the top row, and the top row too when the drawing's orderMatters lets it move, as Perseus's matcher keeps both columns.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "matcher" },
+        "mode": { "const": "arrange" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["right"],
+          "properties": {
+            "left": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } },
+            "right": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } }
+          }
+        }
+      }
+    },
+    "orderer.arrange": {
+      "description": "The row the student built from the bank, left to right, a card as often as they used it, as Perseus's orderer keeps `current`.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "orderer" },
+        "mode": { "const": "arrange" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cards"],
+          "properties": { "cards": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } } }
+        }
+      }
+    },
+    "sorter.arrange": {
+      "description": "Every card in the order the student put them, as Perseus's sorter keeps `options`.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "sorter" },
+        "mode": { "const": "arrange" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cards"],
+          "properties": { "cards": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } } }
+        }
+      }
+    },
     "number_line.point": {
       "description": "One point on a number line. `value` is where it stands: a tick, or a place between two ticks where it snaps (`respond.snapDivisions`), as Khan Academy's Perseus number line keeps `numLinePosition`.",
       "type": "object",
