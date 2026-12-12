@@ -5,7 +5,8 @@ import type { Frame } from "./types.ts";
 
 // The outline and interior strokes share a 24-unit square. Using paths keeps
 // the object recognizable in print and on screens without an emoji font.
-const counterIcons = new Map([
+// A pictograph (./plot.ts) draws the same pictures.
+export const counterIcons = new Map([
   ["🦕", ["M1 11Q5 14 8 12Q10 8 15 10L16 5Q16 1 20 1H21Q24 1 23 4L20 5L19 12Q19 15 17 17V22H14L13 18Q11 19 9 18L8 22H5.5L6 17Q2 16 1 11Z", "M20 3h.4M8.5 13.5l1 .3m2-1.3 1 .3"]],
   ["⚽", ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Z", "m12 8 4 3-1.5 4.5h-5L8 11Zm0 0V3m4 8 5-2m-6.5 6.5 3.5 4m-8.5-4-3.5 4M8 11 3 9"]],
   ["✏️", ["M3 21l1-6L17 2q1-1 2 0l3 3q1 1 0 2L9 20Z", "m4 15 5 5M15 4l5 5M7 17 17 7"]],

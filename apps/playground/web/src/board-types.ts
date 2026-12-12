@@ -33,6 +33,17 @@ type VisualData = {
   long_division: { dividend: number; divisor: number; worked?: number };
   rectangle: Dimensions & { unit?: string };
   garden: object;
+  plot: {
+    chart: "bar" | "line" | "pic" | "histogram" | "dotplot";
+    categories: string[];
+    values: number[];
+    maxY?: number;
+    scaleY?: number;
+    labelInterval?: number;
+    xLabel?: string;
+    yLabel?: string;
+    picture?: string;
+  };
   polygon: Polygon;
   clock: { hour: number; minute?: number; focusHand?: "hour" | "minute" };
   contour: { count: number; segments: { from: number; values: number[] }[]; expected: "rising" | "falling" };
