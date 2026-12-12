@@ -27,8 +27,7 @@ DESCRIPTION = (
     "Never reveal the answer, even in a diagram (for 8 + 6 on a number line, mark 8 only). "
     "code needs lines of literal, indented source. For exercise, put the question in lines "
     "and single-choice answers in options for tapping. Do not repeat them in offer_choices or "
-    "lines. To fill in, write gaps [[1]], [[2]]… in lines and give each in blanks: choices, "
-    "typed, or neither to take one of tiles. "
+    "lines. "
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
     "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
@@ -75,6 +74,15 @@ ANSWER_HELP = (
     "{chosen}, the option indexes from 0, and may take rationales, why each option is right or "
     "not, shown once they get it right; one with blanks takes {mode: blanks} and answer "
     "{filled}, each gap's content. The check of what they answer comes back to you."
+)
+
+
+# Gaps to fill and «None of the above» are drawn by a board that takes answers
+# (board_choices); the ordinary tool leaves them out, as it does answers.
+CHOICE_FIELDS = ("blanks", "noneOfTheAbove", "tiles")
+CHOICE_HELP = (
+    " For an exercise to fill in, write gaps [[1]], [[2]]… in lines and give each in blanks: "
+    "choices, typed, or neither to take one of tiles. noneOfTheAbove adds a last option."
 )
 
 
@@ -143,6 +151,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
         hidden.update(ANSWER_FIELDS)
+        hidden.update(CHOICE_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -181,7 +190,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + ANSWER_HELP + board.TOOL_HELP
+        description += METHOD_HELP + ANSWER_HELP + CHOICE_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value

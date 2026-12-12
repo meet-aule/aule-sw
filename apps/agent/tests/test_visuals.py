@@ -93,6 +93,7 @@ def test_the_tool_is_the_contract():
     hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
     # An answer on the drawing needs the board, where a screen says which it takes.
     hidden.update(visuals.ANSWER_FIELDS)
+    hidden.update(visuals.CHOICE_FIELDS)
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]

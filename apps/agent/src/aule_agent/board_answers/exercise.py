@@ -11,9 +11,9 @@ for some of them; nothing marked, None of the above with another, or a count
 other than the one the student was told is no answer yet, which Perseus calls
 "invalid". The options are the tutor's own words, which passed the gate on
 what it says before they were drawn, so the model may read them back, and so
-are the rationales: the model reads the one of what the student chose, and
-the screen shows them all once the answer is right, as Perseus shows them
-when an item is answered.
+are the rationales: the model is told the one of what the student chose
+(``Scored.told``), and the screen shows them all once the answer is right, as
+Perseus shows them when an item is answered.
 """
 
 from __future__ import annotations
@@ -88,12 +88,11 @@ def _score(visual: dict[str, Any], state: dict[str, Any]) -> Scored:
         expected, given = shown[answer[0]].strip(), shown[chosen[0]].strip()
         if LITERAL.fullmatch(expected) and LITERAL.fullmatch(given):
             reported = {"expression": expected, "said": given, "right": right}
+    # The exercise's own words on why what they chose is or is not right, as
+    # Perseus's rationale: the tutor may read them, and they name no other option.
     rationales = visual.get("rationales", [])
-    said = [f"«{rationales[i]}»" for i in sorted(chosen) if i < len(rationales) and rationales[i]]
-    if said:
-        # The exercise's own words on what they chose, for the tutor to read them.
-        placed += f", of which the exercise says {' '.join(said)},"
-    return Scored(right, placed, reported)
+    said = " ".join(f"«{rationales[i]}»" for i in sorted(chosen) if i < len(rationales))
+    return Scored(right, placed, reported, told=said or None)
 
 
 def _review(visual: dict[str, Any], _: dict[str, Any], scored: Scored) -> dict[str, object]:

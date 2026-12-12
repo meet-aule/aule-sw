@@ -17,7 +17,7 @@ from aule_agent.board_answers import Refused, Scored
 from aule_agent.board_answers.blanks import read_number
 from aule_agent.events import contracts_dir
 from aule_agent.moderation import Action, Decision
-from aule_agent.tutor import SHOWN, present
+from aule_agent.tutor import ANSWER_BY_VOICE, SHOWN, present
 
 SEEDS = range(400)
 
@@ -150,12 +150,17 @@ def _keys(value: object) -> set[str]:
     return set()
 
 
-def test_the_tool_offers_gaps_with_nothing_the_model_s_api_refuses():
-    properties = visuals.tool_schema()["parameters"]["properties"]
-    for field in ("blanks", "noneOfTheAbove", "rationales", "tiles"):
+def test_the_board_s_tool_offers_gaps_with_nothing_the_model_s_api_refuses():
+    tool = visuals.tool_schema(progressive=True)
+    properties = tool["parameters"]["properties"]
+    for field in (*visuals.CHOICE_FIELDS, "rationales"):
         assert not {"anyOf", "oneOf", "allOf", "if"} & _keys(properties[field]), field
         assert '"null"' not in json.dumps(properties[field]), field
-    assert "[[1]]" in visuals.tool_schema()["description"]
+    assert "[[1]]" in tool["description"]
+    # The ordinary tool, paid on every turn of every session, has none of them.
+    ordinary = visuals.tool_schema()
+    assert not set(visuals.CHOICE_FIELDS) & set(ordinary["parameters"]["properties"])
+    assert "[[1]]" not in ordinary["description"]
 
 
 # What reaches a screen.
@@ -179,8 +184,11 @@ class Gate:
         return Decision(Action.ALLOW)
 
 
-@pytest.mark.parametrize("exercise_options", [False, True])
-async def test_the_rationales_pass_the_gate_but_never_reach_a_screen(exercise_options):
+@pytest.mark.parametrize(
+    ("exercise_options", "takes", "told"),
+    [(False, frozenset(), ANSWER_BY_VOICE), (True, frozenset({"exercise.choice"}), SHOWN)],
+)
+async def test_the_rationales_pass_the_gate_but_never_reach_a_screen(exercise_options, takes, told):
     screen, gate = Screen(), Gate()
     visual = {
         **example("exercise.none_of_the_above"),
@@ -188,7 +196,9 @@ async def test_the_rationales_pass_the_gate_but_never_reach_a_screen(exercise_op
         "respond": {"mode": "choice"},
         "answer": {"chosen": [3]},
     }
-    assert await present(visual, gate, screen, exercise_options=exercise_options) == SHOWN
+    assert (
+        await present(visual, gate, screen, exercise_options=exercise_options, takes=takes) == told
+    )
     assert all(rationale in gate.asked[0] for rationale in visual["rationales"])
     assert "rationales" not in screen.shown[0]
     assert "rationales" in visual, "the tutor's own copy keeps them"
@@ -354,13 +364,15 @@ def test_the_tutor_reads_the_rationale_of_what_was_chosen_and_all_show_once_righ
         "rationales": ["Es más.", "Es igual a 1.", "Es menos.", "Ninguna lo es."],
     }
     wrong = score_options(visual, [0])
-    assert "«Es más.»" in wrong.placed and "Ninguna" not in wrong.placed
+    assert wrong.told == "«Es más.»" and "«" not in wrong.placed
+    assert board_answers.told(wrong, submitted=True).endswith("Tell them: «Es más.»")
     right = score_options(visual, [3])
-    assert right.right is True and "«Ninguna lo es.»" in right.placed
+    assert right.right is True and right.told == "«Ninguna lo es.»"
+    assert score_options(visual, [0, 3]).told is None, "no answer yet, nothing to read"
     # The screen gets them all once it is right, and none before.
     assert FAMILY_REVIEW(visual, {"chosen": [3]}, right) == {"rationales": visual["rationales"]}
     assert FAMILY_REVIEW(visual, {"chosen": [0]}, wrong) == {}
-    assert FAMILY_REVIEW({**visual, "rationales": []}, {"chosen": [3]}, right) == {}
+    assert FAMILY_REVIEW({k: v for k, v in visual.items() if k != "rationales"}, {}, right) == {}
 
 
 # The gaps: a drop-down's choice, a tile from the bank, a number or a word written in.
