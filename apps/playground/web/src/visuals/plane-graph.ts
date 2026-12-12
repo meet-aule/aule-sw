@@ -204,10 +204,16 @@ export function drawGraph(g: Geometry, respond: GraphRespond, points: Coordinate
     // Closed, it is lightly filled: on the panel that is its grey, and the grid shows through on the web.
     out += `<path d="${pathOf(corners, closed)}"${PEN}${closed ? ` fill="${INK}" fill-opacity="0.3"` : ' fill="none"'}/>`;
     if (closed && respond.showSides) {
+      // Just outside each side, away from the middle of the shape.
+      const [cx, cy] = [corners.reduce((sum, [x]) => sum + x, 0) / corners.length, corners.reduce((sum, [, y]) => sum + y, 0) / corners.length];
       points.forEach((p, i) => {
         const q = points[(i + 1) % points.length];
-        const [mx, my] = px([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
-        out += writing(mx, my + SIZE.small * 0.3, measured(Math.hypot(q[0] - p[0], q[1] - p[1]), language), SIZE.small, { anchor: "middle", fill: GREY });
+        const [ax, ay] = px(p), [bx, by] = px(q);
+        const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
+        const length = Math.hypot(bx - ax, by - ay) || 1;
+        let [nx, ny] = [-(by - ay) / length, (bx - ax) / length];
+        if (nx * (mx - cx) + ny * (my - cy) < 0) [nx, ny] = [-nx, -ny];
+        out += writing(mx + nx * SIZE.small * 0.75, my + ny * SIZE.small * 0.75 + SIZE.small * 0.3, measured(Math.hypot(q[0] - p[0], q[1] - p[1]), language), SIZE.small, { anchor: "middle", fill: GREY });
       });
     }
     if (closed && respond.showAngles) {
