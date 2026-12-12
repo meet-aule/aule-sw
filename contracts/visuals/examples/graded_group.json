@@ -1,0 +1,9 @@
+{
+  "kind": "graded_group",
+  "title": "Fracciones equivalentes",
+  "questions": [
+    { "text": "¿Qué fracción es igual a 1/2?", "options": ["2/4", "2/3", "1/4"] },
+    { "text": "¿Qué fracción es igual a 2/3?", "options": ["3/4", "4/6", "2/6"] }
+  ],
+  "hint": "Multiplica arriba y abajo por el mismo número."
+}

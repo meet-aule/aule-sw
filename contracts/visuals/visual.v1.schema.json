@@ -26,7 +26,11 @@
         "rectangle",
         "polygon",
         "clock",
-        "contour"
+        "contour",
+        "definition",
+        "explanation",
+        "graded_group",
+        "label_image"
       ]
     },
     "title": {
@@ -376,6 +380,96 @@
         "falling"
       ],
       "description": "contour: which way the end of the sentence should go."
+    },
+    "choices": {
+      "type": "array", "minItems": 2, "maxItems": 8, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" },
+      "description": "label_image: the names the student labels the markers with."
+    },
+    "hideChoices": {
+      "type": "boolean",
+      "description": "label_image: true leaves the list of choices off the drawing, so the student recalls them."
+    },
+    "hint": {
+      "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S",
+      "description": "graded_group: a hint the student opens with a tap."
+    },
+    "markers": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": {
+        "type": "object", "required": ["x", "y", "label"], "additionalProperties": false,
+        "properties": {
+          "x": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "y": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "label": {
+            "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S",
+            "description": "What it points at, for a screen reader; never written on the drawing."
+          }
+        }
+      },
+      "description": "label_image: numbered points on the grid for the student to name from choices."
+    },
+    "prompt": {
+      "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S",
+      "description": "definition: the word, tapped to show what it means (lines). explanation: what is tapped to show lines; «¿Por qué?» when left out."
+    },
+    "protractor": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "corner": { "type": "integer", "minimum": 1, "maximum": 12, "description": "polygon: the corner it is centred on, its 0 along the side from that corner; 1 when left out." },
+        "at": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "description": "label_image: its centre on the grid."
+        },
+        "angle": { "type": "integer", "minimum": 0, "maximum": 359, "description": "clock and label_image: degrees its 0 is turned anticlockwise from pointing right." },
+        "arm": { "type": "integer", "minimum": 0, "maximum": 180, "description": "Draws its arm turned this many degrees from 0, with the angle written." }
+      },
+      "description": "polygon, clock and label_image: a protractor over the drawing, which the student moves and turns."
+    },
+    "questions": {
+      "type": "array", "minItems": 1, "maxItems": 3,
+      "items": {
+        "type": "object", "required": ["text", "options"], "additionalProperties": false,
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S" },
+          "options": {
+            "type": "array", "minItems": 2, "maxItems": 4, "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" }
+          }
+        }
+      },
+      "description": "graded_group: questions checked together, each with the options it is answered with."
+    },
+    "ruler": {
+      "type": "object", "required": ["length"], "additionalProperties": false,
+      "properties": {
+        "length": { "type": "integer", "minimum": 1, "maximum": 30, "description": "How many units it measures." },
+        "unit": { "enum": ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"], "description": "Written by its 0." },
+        "ticks": { "enum": [1, 2, 4, 8, 10, 16], "description": "Marks in each unit; 10 when left out." },
+        "side": { "type": "integer", "minimum": 1, "maximum": 12, "description": "polygon: the side it lies along, its 0 at that side's first corner; 1 when left out." },
+        "at": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "description": "label_image: where its 0 is on the grid."
+        },
+        "angle": { "type": "integer", "minimum": 0, "maximum": 359, "description": "label_image: degrees it is turned anticlockwise." },
+        "scale": { "type": "number", "minimum": 1, "maximum": 100, "description": "label_image: grid steps in one unit; 10 when left out." }
+      },
+      "description": "polygon and label_image: a ruler over the drawing, in a polygon's own units, which the student moves and turns."
+    },
+    "shapes": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": {
+        "type": "object", "required": ["shape", "points"], "additionalProperties": false,
+        "properties": {
+          "shape": { "enum": ["text", "line", "arrow", "box", "ellipse", "stroke"] },
+          "points": {
+            "type": "array", "minItems": 1, "maxItems": 12,
+            "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 } }
+          },
+          "label": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" }
+        }
+      },
+      "description": "label_image: the drawing on a square grid, x and y from 0 to 100, y down. text: one point and a label; line, arrow, box and ellipse: two points; stroke: two or more."
     }
   },
   "allOf": [
@@ -661,6 +755,61 @@
           "expected"
         ]
       }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "definition" } }, "required": ["kind"] },
+      "then": { "required": ["prompt", "lines"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "explanation" } }, "required": ["kind"] },
+      "then": { "required": ["lines"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "graded_group" } }, "required": ["kind"] },
+      "then": { "required": ["questions"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "label_image" } }, "required": ["kind"] },
+      "then": {
+        "required": ["shapes", "markers", "choices"],
+        "properties": {
+          "ruler": { "propertyNames": { "enum": ["length", "unit", "ticks", "at", "angle", "scale"] } },
+          "protractor": { "propertyNames": { "enum": ["at", "angle", "arm"] } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "polygon" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "ruler": { "propertyNames": { "enum": ["length", "unit", "ticks", "side"] } },
+          "protractor": { "propertyNames": { "enum": ["corner", "arm"] } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "clock" } }, "required": ["kind"] },
+      "then": { "properties": { "protractor": { "propertyNames": { "enum": ["angle", "arm"] } } } }
+    },
+    {
+      "if": { "required": ["prompt"] },
+      "then": { "properties": { "kind": { "enum": ["definition", "explanation"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["questions"] }, { "required": ["hint"] }] },
+      "then": { "properties": { "kind": { "const": "graded_group" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["shapes"] }, { "required": ["markers"] }, { "required": ["choices"] }, { "required": ["hideChoices"] }] },
+      "then": { "properties": { "kind": { "const": "label_image" } } }
+    },
+    {
+      "if": { "required": ["ruler"] },
+      "then": { "properties": { "kind": { "enum": ["polygon", "label_image"] } } }
+    },
+    {
+      "if": { "required": ["protractor"] },
+      "then": { "properties": { "kind": { "enum": ["polygon", "clock", "label_image"] } } }
     }
   ]
 }
