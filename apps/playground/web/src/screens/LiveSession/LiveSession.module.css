@@ -598,6 +598,13 @@
 .board-answer-slot:not(.filled) {
   border-style: dashed;
 }
+/* The gap a tile goes to next is outlined, never filled black: black would read as answered. */
+.board-question .board-answer-slot[aria-pressed="true"] {
+  padding: 2px 8px;
+  border-width: 4px;
+  background: var(--device-paper);
+  color: var(--device-ink);
+}
 .board-answer-input {
   min-width: 5ch;
   max-width: 100%;

@@ -269,16 +269,28 @@ export function blanks(v: Exercise, { top, language }: Frame) {
   const blanks = v.blanks ?? [];
   let out = "";
   for (const row of rows) {
-    for (const { atom, x, width: w } of row.placed) {
-      if ("gap" in atom) continue;
-      if ("text" in atom) {
-        // SVG drops a text's leading spaces: start it where its first letter falls.
-        const lead = atom.text.length - atom.text.trimStart().length;
-        if (atom.text.trim()) out += `<text x="${x + lead * row.size * GLYPH}" y="${row.baseline}" font-size="${row.size}" font-weight="600" text-anchor="start">${escape(atom.text.trim())}</text>`;
-      } else {
+    row.placed.forEach(({ atom, x, width: w }, i) => {
+      if ("gap" in atom) return;
+      if (!("text" in atom)) {
         out += inlineMath(x + w / 2, row.baseline, `${atom.num}/${atom.den}`, row.size);
+        return;
       }
-    }
+      const words = atom.text.trim();
+      if (!words) return;
+      // The width estimate is generous, so a word is set against the gap beside it, where a
+      // hole would show: its end before a gap, its start after one, its middle between two.
+      // A real space is about a third of the size: what SVG drops of the run's own spaces.
+      const space = row.size * 0.3;
+      const before = "gap" in (row.placed[i - 1]?.atom ?? {});
+      const after = "gap" in (row.placed[i + 1]?.atom ?? {});
+      const lead = (atom.text.length - atom.text.trimStart().length) * space;
+      const trail = (atom.text.length - atom.text.trimEnd().length) * space;
+      const [at, anchor] = after && !before ? [x + w - trail, "end"]
+        : after && before ? [x + (w + lead - trail) / 2, "middle"]
+        : before ? [x + lead, "start"]
+        : [x + (atom.text.length - atom.text.trimStart().length) * row.size * GLYPH, "start"];
+      out += `<text x="${at}" y="${row.baseline}" font-size="${row.size}" font-weight="600" text-anchor="${anchor}">${escape(words)}</text>`;
+    });
   }
   for (const box of gaps) {
     const blank = blanks[box.gap];
@@ -286,12 +298,14 @@ export function blanks(v: Exercise, { top, language }: Frame) {
     if (box.kind === "choices") {
       const choices = blank.choices ?? [];
       const words = `( ${choices.map((choice) => numericLabel(choice, language)).join(" / ")} )`;
-      out += `<text x="${box.x}" y="${middle}" font-size="${box.size}" font-weight="600" text-anchor="start" data-gap="${box.gap}">${escape(words)}</text>`;
+      out += `<text x="${box.x + box.width / 2}" y="${middle}" font-size="${box.size}" font-weight="600" text-anchor="middle" data-gap="${box.gap}">${escape(words)}</text>`;
     } else {
       // A tile goes in a dashed box, as a gap on a worksheet; what is written, in a plain one.
       const dash = box.kind === "tile" ? ' stroke-dasharray="7 5"' : "";
       out += `<rect x="${box.x + 3}" y="${box.y}" width="${box.width - 6}" height="${box.height}" rx="6" fill="none" stroke="${INK}" stroke-width="2"${dash} data-gap="${box.gap}"/>`;
-      out += label(box.x + box.width / 2, middle - box.size * 0.12, String(box.gap + 1), box.size * 0.6, GREY);
+      // Its number, small but never under 14, the smallest the board writes a label.
+      const number = Math.min(Math.max(14, box.size * 0.6), box.height * 0.8);
+      out += label(box.x + box.width / 2, box.y + box.height / 2 + number * 0.36, String(box.gap + 1), number, GREY);
     }
     if (blank.label) out += label(box.x + box.width / 2, box.y - 5, blank.label, Math.max(14, box.size * 0.45), INK, 400);
   }
