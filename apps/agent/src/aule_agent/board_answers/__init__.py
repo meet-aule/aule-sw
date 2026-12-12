@@ -25,7 +25,7 @@ from typing import Any, Literal
 from jsonschema import Draft202012Validator
 
 from ..events import contracts_dir
-from . import exercise, number_line
+from . import exercise, number_line, plot
 from .family import Family, Refused, Scored
 
 __all__ = ["FAMILIES", "Family", "Open", "Refused", "Response", "Scored"]
@@ -39,6 +39,7 @@ FAMILIES: dict[tuple[str, str], Family] = {
     ("number_line", "point"): number_line.POINT,
     ("exercise", "choice"): exercise.CHOICE,
     ("exercise", "choices"): exercise.CHOICES,
+    ("plot", "values"): plot.VALUES,
 }
 # What only the tutor may know of a visual: never sent to a screen.
 PRIVATE = ("answer",)

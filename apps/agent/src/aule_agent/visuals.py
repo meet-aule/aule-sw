@@ -73,7 +73,9 @@ ANSWER_HELP = (
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
     "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
     "options takes {mode: choice}, or choices for all that apply, and answer {chosen}, the "
-    "option indexes from 0. The check of what they answer comes back to you."
+    "option indexes from 0; a plot takes {mode: values} (bars and points stop at snapsPerLine "
+    "places between two lines, 2 by default) and answer {values}. The check of what they "
+    "answer comes back to you."
 )
 
 

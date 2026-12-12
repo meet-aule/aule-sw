@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from aule_agent import plot, visuals
+from aule_agent import board_answers, plot, visuals
 from aule_agent.events import contracts_dir
 
 SCALES = json.loads((contracts_dir() / "visuals" / "plot-scales.json").read_text(encoding="utf-8"))
@@ -21,7 +21,13 @@ DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie"]
 
 
 def bars(values: list[float], **fields: Any) -> dict[str, Any]:
-    return {"kind": "plot", "chart": "bar", "categories": DAYS[: len(values)], "values": values, **fields}
+    return {
+        "kind": "plot",
+        "chart": "bar",
+        "categories": DAYS[: len(values)],
+        "values": values,
+        **fields,
+    }
 
 
 @pytest.mark.parametrize("case", SCALES["cases"], ids=lambda case: json.dumps(case["plot"]))
@@ -62,13 +68,18 @@ def test_a_round_scale_reaches_the_top_in_ten_lines_and_counts_are_never_halved(
         ({**bars([2, 4]), "chart": "pic", "picture": "🍎", "maxY": 30}, "values[0]"),
         ({**bars([2, 4]), "chart": "pic"}, "picture"),
         ({**bars([2, 4]), "picture": "🍎"}, "chart"),
-        ({"kind": "plot", "chart": "bar", "categories": ["a"] * 9, "values": [1] * 9}, "categories"),
+        (
+            {"kind": "plot", "chart": "bar", "categories": ["a"] * 9, "values": [1] * 9},
+            "categories",
+        ),
         ({"kind": "bar_chart", "bars": [{"label": "a", "value": 1}], "chart": "bar"}, "kind"),
         ({**bars([1, 2]), "chart": "pie"}, "chart"),
         ({**bars([1, 2]), "xLabel": " "}, "xLabel"),
     ],
 )
-def test_what_a_screen_cannot_draw_is_refused_naming_the_field(visual: dict[str, Any], field: str) -> None:
+def test_what_a_screen_cannot_draw_is_refused_naming_the_field(
+    visual: dict[str, Any], field: str
+) -> None:
     found = visuals.problems(visual)
     assert found, visual
     assert field in found[0], found
@@ -123,8 +134,16 @@ def test_a_plot_the_contract_admits_is_drawable_when_its_values_are_on_its_scale
     for case in range(4000):
         chart = rng.choice(("bar", "line", "pic", "histogram", "dotplot"))
         count = rng.randint(2, 8)
-        values = [rng.choice((rng.randint(0, 12), rng.randint(0, 40) / 4)) for _ in range(count - (chart == "histogram"))]
-        visual: dict[str, Any] = {"kind": "plot", "chart": chart, "categories": ["c"] * count, "values": values}
+        values = [
+            rng.choice((rng.randint(0, 12), rng.randint(0, 40) / 4))
+            for _ in range(count - (chart == "histogram"))
+        ]
+        visual: dict[str, Any] = {
+            "kind": "plot",
+            "chart": chart,
+            "categories": ["c"] * count,
+            "values": values,
+        }
         if rng.random() < 0.6:
             visual["maxY"] = rng.choice((1, 5, 10, 12, 7.5))
         if rng.random() < 0.6:
@@ -137,6 +156,116 @@ def test_a_plot_the_contract_admits_is_drawable_when_its_values_are_on_its_scale
         drawable = (
             lines <= (plot.MOST_TILES if tiled else plot.MOST_LINES)
             and all(Fraction(repr(float(v))) <= top for v in values)
-            and (not tiled or all((Fraction(repr(float(v))) / step).denominator == 1 for v in values))
+            and (
+                not tiled or all((Fraction(repr(float(v))) / step).denominator == 1 for v in values)
+            )
         )
         assert (visuals.problems(visual) == []) == drawable, (case, visual)
+
+
+# --- Answered on the board: respond {"mode": "values"} ---------------------------
+
+ASKED = json.loads(
+    (contracts_dir() / "board" / "answers" / "plot.values.json").read_text(encoding="utf-8")
+)["visual"]
+
+
+def asked(**fields: Any) -> dict[str, Any]:
+    return {**ASKED, **fields}
+
+
+def test_the_example_to_answer_is_a_plot_a_screen_draws_and_the_student_can_set() -> None:
+    assert visuals.problems(ASKED) == []
+    assert board_answers.key(ASKED) == ("plot", "values")
+    shown = board_answers.public(ASKED, frozenset({"plot.values"}))
+    assert "answer" not in shown and shown["respond"] == ASKED["respond"]
+    assert "respond" not in board_answers.public(ASKED, frozenset({"number_line.point"}))
+
+
+@pytest.mark.parametrize(
+    ("visual", "field"),
+    [
+        (asked(answer={"values": [3, 6]}), "answer.values"),
+        (asked(answer={"values": [3, 6, 2.5]}), "answer.values[2]"),
+        (asked(answer={"values": [3, 6, 9]}), "answer.values[2]"),
+        (asked(answer={"values": [0, 0, 0]}), "answer.values"),
+        (asked(values=[0, 0.5, 0]), "values[1]"),
+        (
+            asked(respond={"mode": "values", "snapsPerLine": 3}, answer={"values": [3, 6, 2]}),
+            "answer.values[0]",
+        ),
+        ({**asked(), "chart": "dotplot", "answer": {"values": [2, 4, 3]}}, "answer.values[2]"),
+        (asked(respond={"mode": "point"}), "respond"),
+        (asked(respond={"mode": "values", "snapDivisions": 2}), "respond"),
+        (
+            {
+                "kind": "number_line",
+                "from": 0,
+                "to": 1,
+                "step": 0.5,
+                "respond": {"mode": "point", "snapsPerLine": 2},
+                "answer": {"value": 0.5},
+            },
+            "kind",
+        ),
+        (asked(answer={"value": 3}), "answer"),
+        ({k: v for k, v in ASKED.items() if k != "answer"}, "answer"),
+    ],
+)
+def test_a_plot_the_student_could_not_answer_is_refused_naming_the_field(
+    visual: dict[str, Any], field: str
+) -> None:
+    found = visuals.problems(visual)
+    assert found, visual
+    assert field in found[0], found
+
+
+def test_the_student_can_set_every_place_and_only_those() -> None:
+    family = board_answers.FAMILIES[("plot", "values")]
+    for snaps in (1, 2, 4):
+        visual = asked(respond={"mode": "values", "snapsPerLine": snaps})
+        # The scale has a line every 2 up to 8: places 2 / snaps apart.
+        places = [Fraction(2 * k, snaps) for k in range(4 * snaps + 1)]
+        for value in places:
+            assert family.score(visual, {"values": [float(value), 6, 0]}).right is False
+        for off in (Fraction(1, 3 * snaps), Fraction(17, 2), Fraction(-1, 2)):
+            with pytest.raises(board_answers.Refused):
+                family.score(visual, {"values": [float(off), 6, 0]})
+    with pytest.raises(board_answers.Refused):
+        family.score(ASKED, {"values": [3, 6]})
+
+
+def test_a_set_plot_is_scored_as_perseus_and_told_without_the_answer() -> None:
+    family = board_answers.FAMILIES[("plot", "values")]
+    right = family.score(ASKED, {"values": [3, 6, 2]})
+    assert right.right is True and right.placed == "set the plot to Mon: 3, Tue: 6, Wed: 2"
+    assert right.reported is None
+    wrong = family.score(ASKED, {"values": [3, 5, 2]})
+    assert wrong.right is False and wrong.placed == "set the plot to Mon: 3, Tue: 5, Wed: 2"
+    # Left as it started, the plot is no answer yet (validatePlotter).
+    assert family.score(ASKED, {"values": [0, 0, 0]}).right is None
+    # Floats as the page sends them: 0.1 × 3 is 0.30000000000000004.
+    tenths = asked(maxY=1, scaleY=0.1, answer={"values": [0.3, 0.5, 0.2]})
+    assert visuals.problems(tenths) == []
+    assert family.score(tenths, {"values": [0.1 * 3, 0.5, 0.2]}).right is True
+    told = board_answers.told(wrong, submitted=True)
+    assert "Tue: 6" not in told and "Tue: 5" in told
+
+
+def test_a_histograms_bars_are_named_by_their_edges() -> None:
+    family = board_answers.FAMILIES[("plot", "values")]
+    visual = asked(chart="histogram", categories=["0", "10", "20", "30"])
+    assert visuals.problems(visual) == []
+    assert family.score(visual, {"values": [1, 0, 0]}).placed == (
+        "set the plot to 0 to 10: 1, 10 to 20: 0, 20 to 30: 0"
+    )
+
+
+def test_a_pictograph_is_set_a_picture_at_a_time() -> None:
+    family = board_answers.FAMILIES[("plot", "values")]
+    visual = asked(chart="pic", picture="🍎", answer={"values": [4, 6, 2]})
+    assert visuals.problems(visual) == []
+    assert family.score(visual, {"values": [4, 6, 2]}).right is True
+    with pytest.raises(board_answers.Refused):
+        family.score(visual, {"values": [3, 6, 2]})
+    assert "one at a time" in visuals.problems(asked(chart="pic", picture="🍎"))[0]

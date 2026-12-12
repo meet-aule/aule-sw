@@ -92,7 +92,9 @@ def problems(visual: dict[str, Any]) -> list[str]:
             "make each stand for more (scaleY) or lower maxY."
         ]
     if lines > MOST_LINES:
-        return [f"{field}: the scale has {lines} lines; use a larger scaleY for {MOST_LINES} at most."]
+        return [
+            f"{field}: the scale has {lines} lines; use a larger scaleY for {MOST_LINES} at most."
+        ]
     top = lines * step
     for index, value in enumerate(visual["values"]):
         # Perseus clamps a value to the scale; a screen that clips one hides it.
@@ -129,7 +131,9 @@ def same(left: Sequence[float], right: Sequence[float]) -> bool:
     )
 
 
-def verdict(set_to: Sequence[float], starting: Sequence[float], correct: Sequence[float]) -> bool | None:
+def verdict(
+    set_to: Sequence[float], starting: Sequence[float], correct: Sequence[float]
+) -> bool | None:
     """Right or wrong, or None while the plot is as it started.
 
     As perseus-score does: ``validatePlotter`` takes a plot left as it started

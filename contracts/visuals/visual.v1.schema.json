@@ -431,15 +431,21 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "choice", "choices"] },
+        "mode": { "enum": ["point", "choice", "choices", "values"] },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
           "maximum": 12,
           "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
+        },
+        "snapsPerLine": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "plot: how many equal places between two lines of the scale a bar or point stops at; 2 when left out. Pictures and dots go one at a time."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply; plot: {mode: values}. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -453,6 +459,13 @@
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 0, "maximum": 3 },
           "description": "exercise: the right options' indexes, from 0."
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 21,
+          "items": { "type": "number", "minimum": 0, "maximum": 1000000 },
+          "description": "plot: the right value of each category, left to right."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -680,7 +693,11 @@
       "then": {
         "required": ["chart", "categories", "values"],
         "propertyNames": {
-          "enum": ["kind", "title", "chart", "categories", "values", "maxY", "scaleY", "labelInterval", "xLabel", "yLabel", "picture"]
+          "enum": ["kind", "title", "chart", "categories", "values", "maxY", "scaleY", "labelInterval", "xLabel", "yLabel", "picture", "respond", "answer"]
+        },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "values" } }, "propertyNames": { "enum": ["mode", "snapsPerLine"] } },
+          "answer": { "required": ["values"], "propertyNames": { "const": "values" } }
         },
         "allOf": [
           {
@@ -780,10 +797,14 @@
       }
     },
     { "if": { "required": ["respond"] }, "then": { "required": ["answer"] } },
+    {
+      "if": { "properties": { "respond": { "required": ["snapsPerLine"] } }, "required": ["respond"] },
+      "then": { "properties": { "kind": { "const": "plot" } } }
+    },
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "plot"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
