@@ -155,8 +155,10 @@ export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
 
   let out = "";
   if (!tiled) {
-    // Perseus's horizontal lines, one per step, behind everything.
-    for (let k = 1; k <= lines; k++) out += `<line x1="${left}" y1="${y(k * step)}" x2="${right}" y2="${y(k * step)}" stroke="${GREY}" stroke-width="1"/>`;
+    // Perseus's horizontal lines, one per step, behind everything. Crisp, so a
+    // line between two of the e-ink panel's pixels stays grey and is not
+    // smoothed into a paler one that its four greys turn white.
+    for (let k = 1; k <= lines; k++) out += `<line x1="${left}" y1="${y(k * step)}" x2="${right}" y2="${y(k * step)}" stroke="${GREY}" stroke-width="1" shape-rendering="crispEdges"/>`;
     // Every number of the scale that fits, from 0, and always the top, as Perseus keeps the last label.
     const every = Math.ceil((NUMBER * 1.4) / tile);
     const labelled = Array.from({ length: lines + 1 }, (_, k) => k).filter((k) => k % every === 0 || k === lines);

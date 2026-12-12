@@ -20,9 +20,6 @@ const example = JSON.parse(readFileSync(new URL("../../../contracts/board/answer
 // What a screen gets: never the answer.
 const { answer, ...asked } = example.visual;
 
-// The pointer's place in the drawing's own units: the stand-in SVG is drawn at 800 × 480.
-globalThis.DOMPoint ??= class { constructor(x, y) { this.x = x; this.y = y; } matrixTransform() { return { x: this.x, y: this.y }; } };
-
 function mount(visual, { state = null, language = "es" } = {}) {
   const window = new Window();
   const { document } = window;
@@ -31,7 +28,8 @@ function mount(visual, { state = null, language = "es" } = {}) {
   const panel = document.createElement("div");
   document.body.append(holder, panel);
   const svg = holder.querySelector("svg");
-  svg.getScreenCTM = () => ({ inverse: () => null });
+  // The pointer's place in the drawing's units: the stand-in SVG is drawn at 800 × 480.
+  svg.getScreenCTM = () => ({ inverse: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) });
   const seen = { changes: 0, submits: 0 };
   const widget = mountPlotValues({
     visual, svg, panel, state, language,

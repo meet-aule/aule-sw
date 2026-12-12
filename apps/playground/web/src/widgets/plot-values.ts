@@ -138,13 +138,15 @@ export function mountPlotValues(host: AnswerHost): AnswerWidget {
 
   // The pointer's place on the plot, in the drawing's units, through the SVG's own transform.
   function pointed(event: PointerEvent) {
-    const matrix = svg?.getScreenCTM();
-    if (!matrix) return null;
-    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    const column = Math.max(0, Math.min(columns - 1, Math.floor((p.x - left - (histogram ? slot / 2 : 0)) / slot)));
+    const screen = svg?.getScreenCTM();
+    if (!screen) return null;
+    const { a, b, c, d, e, f } = screen.inverse();
+    const x = a * event.clientX + c * event.clientY + e;
+    const y = b * event.clientX + d * event.clientY + f;
+    const column = Math.max(0, Math.min(columns - 1, Math.floor((x - left - (histogram ? slot / 2 : 0)) / slot)));
     // A tile sets its column's height to it, as Perseus's tiles; under the axis, none.
-    const k = tiled ? (p.y >= base ? 0 : Math.floor((base - p.y) / tile) + 1)
-      : Math.round(((base - p.y) / (base - plotTop)) * places.last);
+    const k = tiled ? (y >= base ? 0 : Math.floor((base - y) / tile) + 1)
+      : Math.round(((base - y) / (base - plotTop)) * places.last);
     return { column, k };
   }
 
@@ -185,7 +187,12 @@ export function mountPlotValues(host: AnswerHost): AnswerWidget {
       pointer.preventDefault();
       // Perseus keeps a drag on the bar it started on.
       dragging = { pointer: pointer.pointerId, column: hit.column };
-      layer.setPointerCapture?.(pointer.pointerId);
+      try {
+        // The drag goes on when the finger leaves the band.
+        layer.setPointerCapture(pointer.pointerId);
+      } catch {
+        // A pointer the browser no longer has: the tap still sets the value.
+      }
       (sliders[hit.column].slider as SVGGElement).focus?.({ preventScroll: true });
       set(hit.column, hit.k);
     }],

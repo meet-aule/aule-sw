@@ -1,118 +1,149 @@
-// Values set on a plot (web/src/widgets/plot-values.ts) in real browsers, on a
-// board 360 CSS pixels wide, as on a phone: a finger or a mouse sets the bar
-// under it and drags it along its own column, the keyboard moves a place at a
-// time and sends with Enter, and every target is at least 44 pixels. The page
-// is test/support/plot-harness.ts, bundled here by Vite as the page's own
-// scripts are. The plot is invented.
-import { fileURLToPath } from "node:url";
+// Setting a plot's values on the board in a real browser, on a board 360 CSS
+// pixels wide as on a phone: a bar tapped and dragged along its own column,
+// bars moved with the keys and the buttons under the board, a pictograph's
+// column tapped and emptied, each sent with «Listo». The page's own modules
+// (board-answer.ts, its widgets and the renderer) are served to a bare page,
+// their types stripped, as test/browser/board-answers.spec.ts serves them;
+// test/plot-values.test.mjs covers the rest. Once, in Chromium. The plots are
+// invented.
+import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
 
-import { expect, test, type Page } from "@playwright/test";
-import { build } from "vite";
+import { expect, test } from "@playwright/test";
 
-const harness = fileURLToPath(new URL("../support/plot-harness.ts", import.meta.url));
-let script = "";
+import type { Page } from "@playwright/test";
 
-test.beforeAll(async () => {
-  const built = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, minify: false, lib: { entry: harness, formats: ["iife"], name: "harness" } },
+const src = new URL("../../web/src/", import.meta.url);
+const HOST = "http://board.test/";
+const REVISION = "3c9e5b1a-7d2f-4e8a-b6c0-1f2e3d4c5b6a";
+const HARNESS = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>body { margin: 0 } #board-drawing { width: 360px } svg { display: block; width: 100%; height: auto }
+.choices-options { display: flex; flex-wrap: wrap; gap: 10px } .choice-option { min-height: 56px; padding: 10px 20px; font: 600 20px/1.25 sans-serif }
+.ink-button { min-height: 56px }</style>
+<div id="board-drawing"></div>
+<script type="module">
+import { renderVisual } from "./visuals.ts";
+import { BoardAnswers } from "./board-answer.ts";
+import { plotLayout } from "./visuals/plot.ts";
+import { wordsIn } from "./i18n.ts";
+window.sent = [];
+window.mount = (visual) => {
+  const element = document.getElementById("board-drawing");
+  const answers = new BoardAnswers({
+    enabled: () => true, interactive: () => true, language: () => "es",
+    say: (key, values) => wordsIn("es", key, values),
+    revision: () => "${REVISION}",
+    send: async (answer) => { window.sent.push(answer); return { accepted: true, open: true }; },
   });
-  const [result] = Array.isArray(built) ? built : [built];
-  script = "output" in result ? result.output[0].code : "";
-  expect(script).toContain("mountPlotValues");
-});
+  answers.drawn(visual);
+  element.innerHTML = renderVisual(visual, undefined, "es");
+  answers.shown(element, visual, true);
+  window.answers = answers;
+  window.visual = visual;
+};
+// Where a point of the plot (category i, at value, or at the tile from the axis) is on the screen.
+window.screenAt = (i, value, tile) => {
+  const visual = window.visual;
+  const layout = plotLayout(visual, { top: visual.title ? 58 : 20, language: "es" });
+  const x = layout.at(i) + (visual.chart === "histogram" ? layout.slot / 2 : 0);
+  const y = tile === undefined ? layout.y(value) : layout.base - (tile + 0.5) * layout.tile;
+  const m = document.querySelector("svg").getScreenCTM();
+  return { x: m.a * x + m.e, y: m.d * y + m.f };
+};
+window.ready = true;
+</script>`;
 
-const ASKED = {
+const BARS = {
   kind: "plot", title: "Libros leídos", chart: "bar", categories: ["Lun", "Mar", "Mié"], values: [0, 0, 0],
   maxY: 8, scaleY: 2, xLabel: "Día", yLabel: "Libros", respond: { mode: "values" },
 };
 
-async function open(page: Page, visual: object = ASKED) {
-  await page.setContent('<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><main style="width:360px"></main>');
-  await page.addScriptTag({ content: script });
-  await page.evaluate((v) => (window as unknown as { harness: { mount(v: unknown): void } }).harness.mount(v), visual);
-}
+test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile, "once, in Chromium");
 
-const state = (page: Page) => page.evaluate(() => (window as unknown as { plot: { widget: { state(): unknown } } }).plot.widget.state());
-const at = (page: Page, x: number, y: number) =>
-  page.evaluate(([px, py]) => (window as unknown as { plot: { onPage(x: number, y: number): { x: number; y: number } } }).plot.onPage(px, py), [x, y]);
-
-// Where the harness's plot is drawn (visuals/plot.ts, plotLayout): a title and
-// a scale's name over it, 4 lines of 2 up to 8, and the categories' slots.
-async function geometry(page: Page) {
-  return page.evaluate(() => {
-    const ticks = [...document.querySelectorAll("g.plot line")]
-      .filter((l) => l.getAttribute("stroke-width") === "2" && l.getAttribute("x1") === l.getAttribute("x2"))
-      .map((l) => Number(l.getAttribute("x1")));
-    const grid = [...document.querySelectorAll('g.plot line[stroke="#8a8a8a"]')].map((l) => Number(l.getAttribute("y1")));
-    const axis = [...document.querySelectorAll('g.plot line[stroke-width="3"]')].find((l) => l.getAttribute("y1") === l.getAttribute("y2"))!;
-    return { ticks, top: Math.min(...grid), base: Number(axis.getAttribute("y1")) };
+test.beforeEach(async ({ page }) => {
+  await page.route(`${HOST}**`, async (route) => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "index.html") return route.fulfill({ contentType: "text/html", body: HARNESS });
+    if (!/^[\w/-]+\.ts$/.test(path)) return route.fulfill({ status: 404, body: "" });
+    const code = stripTypeScriptTypes(await readFile(new URL(path, src), "utf8"));
+    return route.fulfill({ contentType: "text/javascript", body: code });
   });
-}
-
-test("a tap sets the bar under it and a drag keeps to that bar", async ({ page, isMobile }) => {
-  await open(page);
-  const { ticks, top, base } = await geometry(page);
-  const level = (value: number) => base - (value / 8) * (base - top);
-  const start = await at(page, ticks[1], level(4));
-  if (isMobile) await page.touchscreen.tap(start.x, start.y);
-  else await page.mouse.click(start.x, start.y);
-  expect(await state(page)).toEqual({ values: [0, 4, 0] });
-  // Dragged up and across, onto the next bar: the same bar rises, and stops at the top.
-  const from = await at(page, ticks[1], level(4));
-  const to = await at(page, ticks[2], level(9));
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 6 });
-  await page.mouse.up();
-  expect(await state(page)).toEqual({ values: [0, 8, 0] });
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.goto(`${HOST}index.html`);
+  await page.waitForFunction(() => (window as unknown as { ready?: boolean }).ready === true);
 });
 
-test("the keyboard sets a place at a time, goes from bar to bar, and Enter sends", async ({ page }) => {
-  await open(page);
-  await page.locator('[role="slider"]').first().focus();
-  for (const key of ["ArrowUp", "ArrowUp", "ArrowUp", "ArrowRight", "End", "PageDown", "ArrowRight", "ArrowUp"]) await page.keyboard.press(key);
-  expect(await state(page)).toEqual({ values: [3, 6, 1] });
-  await expect(page.locator('[role="slider"]').nth(2)).toBeFocused();
-  await expect(page.locator('[role="slider"]').nth(2)).toHaveAttribute("aria-valuetext", "Mié: 1");
-  await page.keyboard.press("Enter");
-  expect(await page.evaluate(() => (window as unknown as { plot: { seen: { submits: number } } }).plot.seen.submits)).toBe(1);
-});
+// What the harness puts on the page's window.
+type Harness = {
+  mount(visual: object): void;
+  answers: { response(): { state: unknown } | null };
+  sent: { state: unknown }[];
+  screenAt(i: number, value: number, tile?: number): { x: number; y: number };
+};
+const mount = (page: Page, visual: object) => page.evaluate((v) => (window as unknown as Harness).mount(v), visual);
+const state = (page: Page) => page.evaluate(() => (window as unknown as Harness).answers.response()?.state ?? null);
+const sent = (page: Page) => page.evaluate(() => (window as unknown as Harness).sent);
+const at = (page: Page, i: number, value: number, tile?: number) =>
+  page.evaluate(([i, v, t]) => (window as unknown as Harness).screenAt(i, v, t ?? undefined), [i, value, tile ?? null] as const);
 
-test("every target is at least 44 pixels on a 360-pixel board", async ({ page }) => {
-  await open(page);
-  const band = await page.locator(".board-hit").boundingBox();
-  expect(band!.width).toBeGreaterThanOrEqual(44);
-  expect(band!.height).toBeGreaterThanOrEqual(44);
-  for (const button of await page.locator("button").all()) {
+test("a bar is tapped to a height, dragged along its own column and sent", async ({ page }) => {
+  await mount(page, BARS);
+  // The plot is one band for a finger, and every button under it is one too.
+  const band = await page.locator(".board-answer-plot .board-hit").boundingBox();
+  expect(Math.min(band!.width, band!.height)).toBeGreaterThanOrEqual(44);
+  for (const button of await page.locator("#board-drawing button").all()) {
     const box = await button.boundingBox();
     expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
   }
-  await page.getByRole("button", { name: "Subir" }).click();
-  await page.getByRole("button", { name: "Siguiente" }).click();
-  await page.getByRole("button", { name: "Subir" }).click();
-  expect(await state(page)).toEqual({ values: [1, 1, 0] });
+  expect(await state(page)).toBeNull();
+
+  const start = await at(page, 1, 4);
+  await page.mouse.click(start.x, start.y);
+  expect(await state(page)).toEqual({ values: [0, 4, 0] });
+  // Up and across onto the next bar, and off the top: the same bar, at the top.
+  const from = await at(page, 1, 4), over = await at(page, 2, 9);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(over.x, over.y - 60, { steps: 8 });
+  await page.mouse.up();
+  expect(await state(page)).toEqual({ values: [0, 8, 0] });
+
+  const done = page.getByRole("button", { name: "Listo" });
+  await done.click();
+  expect(await sent(page)).toEqual([{ revision: REVISION, kind: "plot", mode: "values", state: { values: [0, 8, 0] }, submitted: true }]);
+  await expect(done).toBeDisabled();
 });
 
-test("a pictograph grows to the tile tapped and empties under its axis", async ({ page, isMobile }) => {
-  await open(page, { ...ASKED, chart: "pic", picture: "🍎" });
-  const { ticks, base, top } = await page.evaluate(() => {
-    const ticks = [...document.querySelectorAll("g.plot line")]
-      .filter((l) => l.getAttribute("stroke-width") === "2" && l.getAttribute("x1") === l.getAttribute("x2"))
-      .map((l) => Number(l.getAttribute("x1")));
-    const axis = [...document.querySelectorAll('g.plot line[stroke-width="3"]')].find((l) => l.getAttribute("y1") === l.getAttribute("y2"))!;
-    const upright = [...document.querySelectorAll('g.plot line[stroke-width="3"]')].find((l) => l.getAttribute("x1") === l.getAttribute("x2"))!;
-    return { ticks, base: Number(axis.getAttribute("y1")), top: Number(upright.getAttribute("y1")) + 4 };
+test("the keys and the buttons under the board set the bars, and Enter sends", async ({ page }) => {
+  await mount(page, BARS);
+  await page.getByRole("slider").first().focus();
+  for (const key of ["ArrowUp", "ArrowUp", "ArrowUp", "ArrowRight", "End", "PageDown", "ArrowRight", "ArrowUp"]) await page.keyboard.press(key);
+  expect(await state(page)).toEqual({ values: [3, 6, 1] });
+  await expect(page.getByRole("slider").nth(2)).toBeFocused();
+  await expect(page.getByRole("slider").nth(2)).toHaveAttribute("aria-valuetext", "Mié: 1");
+  await page.getByRole("button", { name: "Subir" }).click();
+  await page.getByRole("button", { name: "Anterior" }).click();
+  await page.getByRole("button", { name: "Bajar" }).click();
+  expect(await state(page)).toEqual({ values: [3, 5, 2] });
+  await page.getByRole("slider").nth(1).focus();
+  await page.keyboard.press("Enter");
+  expect((await sent(page)).map((answer) => answer.state)).toEqual([{ values: [3, 5, 2] }]);
+});
+
+test.describe("by touch", () => {
+  test.use({ hasTouch: true });
+
+  test("a pictograph's column grows to the picture tapped and empties under its axis", async ({ page }) => {
+    await mount(page, { ...BARS, chart: "pic", picture: "🍎" });
+    const third = await at(page, 0, 0, 2);
+    await page.touchscreen.tap(third.x, third.y);
+    expect(await state(page)).toEqual({ values: [6, 0, 0] });
+    // Just under the axis: a tenth of a tile below it.
+    const under = await at(page, 0, 0, -0.6);
+    await page.touchscreen.tap(under.x, under.y);
+    expect(await state(page)).toEqual({ values: [0, 0, 0] });
+    await page.touchscreen.tap(third.x, third.y);
+    await page.getByRole("button", { name: "Listo" }).tap();
+    expect((await sent(page)).map((answer) => answer.state)).toEqual([{ values: [6, 0, 0] }]);
   });
-  const tap = async (x: number, y: number) => {
-    const p = await at(page, x, y);
-    if (isMobile) await page.touchscreen.tap(p.x, p.y);
-    else await page.mouse.click(p.x, p.y);
-  };
-  // Four tiles of 2 up to 8, from the axis to the top of its upright line.
-  const tile = (base - top) / 4;
-  await tap(ticks[0], base - 2.5 * tile);
-  expect(await state(page)).toEqual({ values: [6, 0, 0] });
-  await tap(ticks[0], base + 10);
-  expect(await state(page)).toEqual({ values: [0, 0, 0] });
 });
