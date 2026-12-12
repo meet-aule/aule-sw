@@ -17,6 +17,8 @@ from .family import Family, Refused, Scored
 if TYPE_CHECKING:
     from ..tutor import Checker
 
+# Rows of boxes and lines of question the board holds at a readable size.
+MOST_ROWS_AND_LINES = 8
 NO_PLATFORM = "nothing can check what is typed in this session; ask for the answer by voice."
 
 
@@ -34,6 +36,10 @@ def size(cells: list[list[str]]) -> tuple[int, int]:
 
 def _problems(visual: dict[str, Any]) -> list[str]:
     rows, columns = visual["matrixBoardSize"]
+    # The screen fits rows and lines of question together (visuals/inputs.ts).
+    if rows + len(visual.get("lines", [])) > MOST_ROWS_AND_LINES:
+        most = MOST_ROWS_AND_LINES - rows
+        return [f"lines: a matrix of {rows} rows leaves room for {most} lines; say the rest."]
     answer = visual["answer"]["cells"]
     if len({len(row) for row in answer}) != 1:
         return ["answer.cells: give every row the same number of columns."]

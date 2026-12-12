@@ -13,7 +13,7 @@ import { test } from "node:test";
 import { Window } from "happy-dom";
 
 import { BoardAnswers, TAKES } from "../web/src/board-answer.ts";
-import { GLYPH, H, W } from "../web/src/board-svg.ts";
+import { H, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { cleaned, keysOf, markOf } from "../web/src/keypad.ts";
 import { renderVisual } from "../web/src/visuals.ts";
@@ -40,7 +40,7 @@ function shapes(svg) {
   const texts = [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, content]) => {
     const a = attributes(raw);
     const size = Number(a["font-size"]);
-    const width = content.length * size * GLYPH;
+    const width = textWidth(content, size);
     const x = Number(a.x);
     const left = a["text-anchor"] === "start" ? x : a["text-anchor"] === "end" ? x - width : x - width / 2;
     return { kind: "text", content, size, left, right: left + width, top: Number(a.y) - size * 0.8, bottom: Number(a.y) + size * 0.2 };
@@ -106,8 +106,11 @@ test("random questions with long texts around the box stay on the board, apart f
     if (kind === "matrix") visual.matrixBoardSize = [r.int(1, 6), r.int(1, 6)];
     const svg = renderVisual(visual, undefined, r.int(0, 1) ? "es" : "en");
     const { texts, boxes } = inside(svg, JSON.stringify(visual));
-    for (const text of texts) assert.ok(text.size >= 12, `${JSON.stringify(visual)}: text at ${text.size}`);
-    for (const box of boxes) assert.ok(Number(box.width) >= 24 && Number(box.height) >= 24, JSON.stringify(visual));
+    for (const text of texts) assert.ok(text.size >= TYPE.floor, `${JSON.stringify(visual)}: text at ${text.size}`);
+    // A matrix with more rows and lines than the board holds is refused by the agent
+    // (board_answers/matrix.py); drawn anyway, its boxes may be smaller.
+    const holds = kind !== "matrix" || visual.matrixBoardSize[0] + (visual.lines?.length ?? 0) <= 8;
+    if (holds) for (const box of boxes) assert.ok(Number(box.width) >= 24 && Number(box.height) >= 24, JSON.stringify(visual));
   }
 });
 

@@ -8,7 +8,7 @@
 // the answer: the tutor has the platform judge what was sent.
 
 import { attachField, mountKeys, shown, type KeypadOptions } from "../keypad.ts";
-import { GLYPH, INK } from "../board-svg.ts";
+import { INK, textWidth, TYPE } from "../board-svg.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
 import type { Visual } from "../board-types.ts";
@@ -27,7 +27,8 @@ export function written(layer: SVGGElement, box: SVGRectElement, text: string) {
   const x = Number(box.getAttribute("x")), y = Number(box.getAttribute("y"));
   const width = Number(box.getAttribute("width")), height = Number(box.getAttribute("height"));
   const align = box.getAttribute("data-align") ?? "center";
-  const size = Math.max(14, Math.min(height * 0.58, (width - 20) / (Math.max(text.length, 1) * GLYPH)));
+  // As large as the box holds, a long answer down to the board's floor size.
+  const size = Math.max(TYPE.floor, Math.min(height * 0.58, (height * 0.58 * (width - 20)) / Math.max(textWidth(text, height * 0.58), 1)));
   const label = document.createElementNS(SVG, "text");
   const at = align === "left" ? x + 10 : align === "right" ? x + width - 10 : x + width / 2;
   label.setAttribute("x", String(at));

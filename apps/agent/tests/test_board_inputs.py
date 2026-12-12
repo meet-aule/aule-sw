@@ -320,6 +320,12 @@ async def test_a_matrix_box_with_the_right_amount_unsimplified_asks_again():
     assert scored.right is None and "simplest form" in scored.told
 
 
+def test_a_matrix_with_more_rows_and_lines_than_the_board_holds_is_refused():
+    tall = {**MATRIX, "matrixBoardSize": [6, 2], "lines": ["uno", "dos", "tres"]}
+    assert visuals.problems(tall)[0].startswith("lines: a matrix of 6 rows leaves room for 2 lines")
+    assert visuals.problems({**tall, "lines": ["uno", "dos"]}) == []
+
+
 def test_a_matrix_answer_larger_than_its_boxes_or_ragged_is_refused():
     assert visuals.problems({**MATRIX, "matrixBoardSize": [1, 2]})[0].startswith("answer.cells:")
     ragged = {**MATRIX, "answer": {"cells": [["1", "2"], ["3"]]}}
