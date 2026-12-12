@@ -90,6 +90,31 @@ another copy of `public/`, for a before and after. Look at the pictures before s
 works: the numbers do not see a control that is ugly, only one that is out of
 reach.
 
+## The board gallery: every kind of drawing, looked at
+
+`gallery.mjs` draws every case of `gallery-cases.mjs` (invented drawings of
+every kind: the ordinary ones and the ones that strain a layout) with the
+page's own renderer, three ways side by side: as a child sees it on a phone
+(the board at the 0.396 of its size that a 360 × 740 phone gives it, as
+`session-layout.mjs` measures), on a laptop (800 px), and as the device's
+e-ink panel shows it, through the page's four-greys filter at half its size.
+The look is the page's own: its built stylesheet and filter are read from
+`public/`, so build the page first. `gallery-shot.mjs` then takes a picture of
+each kind. Nothing leaves the machine and no model is called.
+
+```sh
+pnpm --filter @aule/playground build
+node gallery.mjs --out <file.html>            # --kind <kind> keeps one kind
+AULE_EVAL_BROWSER=<chromium> node gallery-shot.mjs <file.html> <folder>
+```
+
+For a before and after, run the same two commands in a checkout of the other
+version (or pass `--public <folder>` for another build's stylesheet). A new
+kind adds its cases to `gallery-cases.mjs` in a block of its own. Look at
+every kind at the phone's size before saying it reads well: the property
+tests check that text stays on the board and apart, not that a drawing is
+clear.
+
 ## The board's words, drawing and voice, judged from a picture
 
 `node run.mjs --board-image --live` asks for boards of named things and, after

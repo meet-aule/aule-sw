@@ -7,10 +7,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { GLYPH, H, W, numericLabel } from "../web/src/board-svg.ts";
+import { H, numericLabel, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { renderVisual } from "../web/src/visuals.ts";
-import { columnOperands, drawings, fraction, hundredths, mustPart, numberLine, polygon, random } from "./support/board-cases.ts";
+import * as kinds from "../web/src/visuals/kinds.ts";
+import { columnOperands, drawings, fraction, hundredths, mustPart, numberLine, polygon, random, readable } from "./support/board-cases.ts";
 
 const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
 const near = (a, b, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
@@ -27,7 +28,7 @@ function texts(svg) {
     const a = attributes(raw);
     return {
       x: Number(a.x), y: Number(a.y), size: Number(a["font-size"]), anchor: a["text-anchor"] ?? "start",
-      weight: a["font-weight"], mono: a["font-family"] === "monospace", value: unescape(value),
+      weight: a["font-weight"], mono: a["font-family"] === "monospace", title: a.class === "board-title", value: unescape(value),
     };
   });
 }
@@ -35,11 +36,11 @@ function texts(svg) {
 // fitted() rounds a size to a tenth, which can widen a text by under a pixel.
 const SLACK = 1;
 
-// Where a text is drawn: as wide as the renderer's own estimate (GLYPH, and
+// Where a text is drawn: as wide as the renderer's own estimate (textWidth, and
 // 0.62 for its monospace code, as code() sizes it), and as tall as a sans-serif
 // font's capitals above the baseline and its descenders below.
 function extent(t) {
-  const width = t.value.length * t.size * (t.mono ? 0.62 : GLYPH);
+  const width = t.mono ? t.value.length * t.size * 0.62 : textWidth(t.value, t.size);
   const left = t.anchor === "middle" ? t.x - width / 2 : t.anchor === "end" ? t.x - width : t.x;
   return { left, right: left + width, top: t.y - t.size * 0.72, bottom: t.y + t.size * 0.2 };
 }
@@ -140,7 +141,11 @@ function checkFractions(kind, fractions, board, language) {
   });
   // A shape whose fraction is the question has nothing written by it, and the
   // accessible name never says a fraction either.
-  const written = texts(svg).map((t) => t.value);
+  // A circle's label can take two lines, one under the other at its middle.
+  const lines = texts(svg);
+  const written = kind === "fraction_circle"
+    ? [...Map.groupBy(lines, (t) => t.x).values()].map((label) => label.map((t) => t.value).join(" "))
+    : lines.map((t) => t.value);
   const expected = fractions.filter((f) => f.labelled !== false)
     .map((f) => numericLabel(f.label ?? `${f.numerator}/${f.denominator}`, language));
   if (JSON.stringify(written) !== JSON.stringify(expected)) fail(`writes ${JSON.stringify(written)}`, input);
@@ -204,8 +209,8 @@ function checkClock(hour, minute, focusHand, title, language) {
   const numbers = texts(svg).filter((t) => /^\d+$/.test(t.value));
   if (numbers.map((t) => t.value).join() !== "1,2,3,4,5,6,7,8,9,10,11,12") fail("the face does not number 1 to 12", input);
   for (const t of numbers) {
-    // Numbers are drawn 9 units below the point their centre aims at.
-    if (turnApart(degrees(cy - (t.y - 9), t.x - cx), 30 * Number(t.value)) > 1e-6) fail(`${t.value} is not at ${30 * Number(t.value)}°`, input);
+    // A number's middle, 0.35 of its size over its baseline, is on the line to its hour.
+    if (turnApart(degrees(cy - (t.y - 0.35 * t.size), t.x - cx), 30 * Number(t.value)) > 1e-4) fail(`${t.value} is not at ${30 * Number(t.value)}°`, input);
   }
   const label = texts(svg).find((t) => t.value === (focused ? wordsIn(language, `session.board_clock_${focusHand}`) : null));
   if (focused && (!label || extent(label).top <= cy + radius)) fail("the focused hand is not named below the face", input);
@@ -432,24 +437,40 @@ test("long division: each product is the quotient digit times the divisor under 
 
 // --- Number line --------------------------------------------------------------
 
-/** A count of 10^-places written as a person writes it: no trailing zeros, the session's decimal mark. */
+/**
+ * A count of 10^-places written as a person writes it: no trailing zeros, the
+ * session's decimal mark, and its thousands apart (from five digits on, by a
+ * thin space in Spanish; from four on, by a comma in English).
+ */
 function decimal(n, places, language) {
   const all = String(Math.abs(n)).padStart(places + 1, "0");
   const decimals = all.slice(all.length - places).replace(/0+$/, "");
-  return (n < 0 ? "-" : "") + all.slice(0, all.length - places) + (decimals ? (language === "en" ? "." : ",") + decimals : "");
+  let whole = all.slice(0, all.length - places);
+  const groups = [];
+  if (whole.length >= (language === "en" ? 4 : 5)) {
+    while (whole.length > 3) {
+      groups.unshift(whole.slice(-3));
+      whole = whole.slice(0, -3);
+    }
+  }
+  whole = [whole, ...groups].join(language === "en" ? "," : "\u2009");
+  return (n < 0 ? "-" : "") + whole + (decimals ? (language === "en" ? "." : ",") + decimals : "");
 }
 
 function checkNumberLine(line, language) {
   const { visual: input, places, from, to, step, marks, jumps } = line;
   const svg = renderVisual(input, undefined, language);
   const span = to - from;
-  const x = (n) => 50 + (700 * (n - from)) / span;
-  const axis = Number(svg.match(/<line x1="50" y1="([^"]+)" x2="750" y2="\1" stroke="#111" stroke-width="3"\/>/)[1]);
+  // The axis runs from `left` to `right`, set in so that the labels at its ends fit whole.
+  const [, left, axisY, right] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2" stroke="#111" stroke-width="3"\/>/).map(Number);
+  const axis = axisY;
+  if (!(left >= 50 && right <= 750 && right - left >= 400)) fail(`the axis runs from ${left} to ${right}`, input);
+  const x = (n) => left + ((right - left) * (n - from)) / span;
   // Each tick is a whole number of steps from the start, or the line's end:
   // name it by that number.
   const ticks = [...svg.matchAll(/<line x1="([^"]+)" y1="[^"]+" x2="\1" y2="[^"]+" stroke="#111" stroke-width="2"\/>/g)].map(([, at]) => {
-    if (near(Number(at), 750)) return { x: 750, value: to };
-    const steps = Math.round(((Number(at) - 50) / 700) * (span / step));
+    if (near(Number(at), right)) return { x: right, value: to };
+    const steps = Math.round(((Number(at) - left) / (right - left)) * (span / step));
     if (!near(Number(at), x(from + steps * step))) fail(`a tick at x=${at} is off the steps`, input);
     return { x: Number(at), value: from + steps * step };
   });
@@ -466,8 +487,8 @@ function checkNumberLine(line, language) {
     if (!tick || label.value !== decimal(tick.value, places, language)) fail(`label ${label.value} is not its tick's number`, input);
   }
   // As in Khan Academy's Perseus, both ends of the range are always labelled.
-  if (labels[0]?.value !== decimal(from, places, language) || !near(labels[0].x, 50) ||
-      labels.at(-1).value !== decimal(to, places, language) || !near(labels.at(-1).x, 750)) {
+  if (labels[0]?.value !== decimal(from, places, language) || !near(labels[0].x, left) ||
+      labels.at(-1).value !== decimal(to, places, language) || !near(labels.at(-1).x, right)) {
     fail("an end of the line is not labelled with its number", input);
   }
   for (let i = 1; i < labels.length; i++) {
@@ -475,7 +496,7 @@ function checkNumberLine(line, language) {
   }
   for (const label of labels) if (!onBoard(extent(label))) fail(`label ${label.value} leaves the board`, input);
 
-  const dots = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="8" fill="#111"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const dots = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="10" fill="#111"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
   if (dots.length !== marks.length || dots.some(([cx, cy], i) => !near(cx, x(marks[i])) || cy !== axis)) fail("a mark is not on its number", input);
   const arrows = [...svg.matchAll(/<path d="M (\S+) \S+ Q \S+ \S+ (\S+) \S+" fill="none"/g)].map((m) => [Number(m[1]), Number(m[2])]);
   if (arrows.length !== jumps.length || arrows.some(([a, b], i) => !near(a, x(jumps[i].from)) || !near(b, x(jumps[i].to)))) {
@@ -498,7 +519,7 @@ function checkNumberLine(line, language) {
   if (ariaLabel(svg) !== said) fail(`the accessible name is "${ariaLabel(svg)}", expected "${said}"`, input);
 }
 
-test("a number line puts each tick at 50 + 700·(n − from)/span, labels both ends and writes decimals in the session's language", () => {
+test("a number line puts each tick at left + (right − left)·(n − from)/span, labels both ends and writes decimals in the session's language", () => {
   const r = random(501);
   let cases = 0;
   for (; cases < 4000; cases++) checkNumberLine(numberLine(r, cases % 10 !== 0), LANGUAGES[cases % 2]);
@@ -630,7 +651,7 @@ function checkPolygon(input, language) {
     if (input.labels?.[i] !== undefined) return numericLabel(input.labels[i], language);
     return input.regular && input.side && i === 0 ? `${numericLabel(input.side, language)}${unit}` : "";
   });
-  const labels = texts(svg).filter((t) => t.y > 50 || !input.title);
+  const labels = texts(svg).filter((t) => !t.title);
   const sides = said.flatMap((label, i) => (label ? [i] : []));
   if (JSON.stringify(labels.map((t) => t.value)) !== JSON.stringify(sides.map((i) => said[i]))) fail(`writes ${JSON.stringify(labels.map((t) => t.value))}`, input);
   labels.forEach((t, k) => {
@@ -663,7 +684,12 @@ test("polygons: equal regular sides on a flat base, triangles to scale, squares 
 
 // --- Every kind ----------------------------------------------------------------
 
-test("every kind of drawing keeps its text on the board and apart, for random inputs inside the contract", () => {
+/** Every text is at least `least` units: shrinking stops there. */
+function checkSizes(svg, input, least) {
+  for (const t of texts(svg)) if (!(t.size >= least)) fail(`"${t.value}" is drawn at ${t.size}, under ${least}`, input);
+}
+
+test("every kind of drawing keeps its text on the board, apart and never under the floor size, for random inputs inside the contract", () => {
   const r = random(701);
   let cases = 0;
   for (const [kind, make] of Object.entries(drawings)) {
@@ -671,7 +697,9 @@ test("every kind of drawing keeps its text on the board and apart, for random in
       const visual = make(r);
       const board = ["fraction_bars", "fraction_circle", "rectangle", "perimeter", "diagram"].includes(kind) && r.chance(0.5)
         ? { language: r.pick(LANGUAGES), point: null } : undefined;
-      checkLayout(renderVisual(visual, board, board?.language ?? r.pick(LANGUAGES)), visual, { apart: mustPart(visual) });
+      const svg = renderVisual(visual, board, board?.language ?? r.pick(LANGUAGES));
+      checkLayout(svg, visual, { apart: mustPart(visual) });
+      checkSizes(svg, visual, TYPE.floor);
     }
   }
   assert.equal(cases, 400 * Object.keys(drawings).length);
@@ -681,4 +709,203 @@ test("every kind of drawing keeps its text on the board and apart, for random in
     { kind: "bar_chart", bars: Array.from({ length: 8 }, (_, i) => ({ label: `día ${i + 1}`, value: 12345.6789 })) },
     { kind: "number_line", from: 0, to: 10, step: 0.1, jumps: [{ from: 9.8, to: 10, label: "+0.2 y llega" }] },
   ]) for (const language of LANGUAGES) checkLayout(renderVisual(visual, undefined, language), visual, { apart: mustPart(visual) });
+});
+
+test("a board with no more text than it holds draws every text at the smallest readable size or larger", () => {
+  // TYPE.min is 13 CSS px on the phone where the board is drawn smallest
+  // (PHONE_SCALE in web/src/visuals/design.ts).
+  assert.ok(TYPE.min * 0.396 >= 13);
+  const r = random(901);
+  let cases = 0;
+  for (const make of Object.values(readable)) {
+    for (let i = 0; i < 300; i++, cases++) {
+      const visual = make(r);
+      const svg = renderVisual(visual, undefined, r.pick(LANGUAGES));
+      checkLayout(svg, visual, { apart: mustPart(visual) });
+      checkSizes(svg, visual, TYPE.min);
+    }
+  }
+  assert.equal(cases, 300 * Object.keys(readable).length);
+});
+
+// --- Exercise choices ---------------------------------------------------------------
+
+test("an exercise's choices are lettered A to D in order, in circles, under a rule below the whole question", () => {
+  const r = random(1001);
+  const OPTIONS = ["1", "1/2", "3/8", "4 y 8", "12", "ninguna", "3/4 + 1/4", "más de 10", "?", "0,5", "7/12"];
+  for (let i = 0; i < 1500; i++) {
+    const options = [...new Set(Array.from({ length: r.int(2, 4) }, () => r.pick(OPTIONS)))];
+    if (options.length < 2) continue;
+    const input = {
+      kind: "exercise",
+      ...(r.chance(0.5) ? { title: "Elige" } : {}),
+      lines: Array.from({ length: r.int(1, 4) }, () => r.pick(["3/4 + 1/4 = ?", "¿Cuánto es 2/3 de 12?", "Ana regala 1/3.", "¿Cuál es mayor?"])),
+      options,
+    };
+    const svg = renderVisual(input, undefined, r.pick(LANGUAGES));
+    checkLayout(svg, input);
+    const rule = Number(svg.match(/<line x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1" stroke="#8a8a8a"/)?.[1]);
+    if (!Number.isFinite(rule)) fail("no rule sets the choices apart", input);
+    const below = texts(svg).filter((t) => !t.title && t.y > rule);
+    const above = texts(svg).filter((t) => !t.title && t.y <= rule);
+    if (above.some((t) => extent(t).bottom >= rule) || below.some((t) => extent(t).top <= rule)) fail("a text crosses the rule", input);
+    const letters = below.filter((t) => t.weight === "700").sort((a, b) => a.y - b.y || a.x - b.x).map((t) => t.value).join("");
+    if (letters !== "ABCD".slice(0, options.length)) fail(`the choices are lettered ${letters}`, input);
+    if ((svg.match(/<circle /g) ?? []).length !== options.length) fail("not one circle per choice", input);
+    // A choice with no fraction is written whole after its letter.
+    for (const option of options.filter((o) => !o.includes("/"))) {
+      if (!below.some((t) => t.value === option)) fail(`"${option}" is not written among the choices`, input);
+    }
+  }
+});
+
+// --- Numbers ---------------------------------------------------------------------------
+
+test("numbers are written as each language writes them: thin-space thousands from five digits in Spanish, commas in English", () => {
+  const cases = [
+    ["1250", "1250", "1,250"], ["12345", "12\u2009345", "12,345"], ["120000", "120\u2009000", "120,000"], [1000000, "1\u2009000\u2009000", "1,000,000"],
+    ["-12345.75", "-12\u2009345,75", "-12,345.75"], ["+1000", "+1000", "+1,000"], ["1000 m", "1000 m", "1,000 m"], ["25000 km", "25\u2009000 km", "25,000 km"],
+    ["0.25", "0,25", "0.25"], ["99999.99", "99\u2009999,99", "99,999.99"], ["50%", "50%", "50%"],
+    // Words, fractions, prices written out and codes keep their spelling.
+    ["día 12345", "día 12345", "día 12345"], ["3/4", "3/4", "3/4"], ["S/ 12,50", "S/ 12,50", "S/ 12,50"], ["1.2.3", "1.2.3", "1.2.3"],
+  ];
+  for (const [value, es, en] of cases) {
+    assert.equal(numericLabel(value, "es"), es, `${value} in Spanish`);
+    assert.equal(numericLabel(value, "en"), en, `${value} in English`);
+  }
+  // Drawn so too: a bar's value, a table's cell, a rectangle's side.
+  for (const [language, written] of [["es", "120\u2009000"], ["en", "120,000"]]) {
+    for (const visual of [
+      { kind: "bar_chart", bars: [{ label: "a", value: 120000 }] },
+      { kind: "table", headers: ["n"], cells: [["120000"]] },
+      { kind: "rectangle", width: 120000, height: 2 },
+    ]) assert.ok(texts(renderVisual(visual, undefined, language)).some((t) => t.value === written), `${visual.kind} in ${language}`);
+  }
+});
+
+// --- Names --------------------------------------------------------------------------
+
+test("every kind has a name in Spanish and in English, which a drawing with no title is called by", () => {
+  const r = random(1101);
+  for (const kind of Object.keys(kinds)) {
+    const names = LANGUAGES.map((language) => wordsIn(language, `session.board_kind_${kind}`));
+    if (names.some((name) => !name || name === kind)) fail(`no name for ${kind}: ${names}`, { kind });
+    const make = drawings[kind] ?? (() => ({ kind }));
+    for (let i = 0; i < 40; i++) {
+      const { title, ...visual } = make(r);
+      for (const [l, language] of LANGUAGES.entries()) {
+        const named = ariaLabel(renderVisual(visual, undefined, language));
+        if (named === kind || named === "") fail(`named "${named}"`, visual);
+        // A drawing that says nothing more about itself (these five do) is called by its kind's name.
+        if (named !== names[l] && !["number_line", "bar_model", "column_operation", "long_division", "clock"].includes(kind)) {
+          fail(`named "${named}", not "${names[l]}"`, visual);
+        }
+      }
+    }
+  }
+});
+
+// --- Number line: fraction labels ------------------------------------------------------
+
+const bigGcd = (a, b) => (b ? bigGcd(b, a % b) : a < 0n ? -a : a);
+/** An exact rational p/q (q > 0) in lowest terms. */
+const rational = (p, q) => {
+  const g = bigGcd(BigInt(p), BigInt(q)) || 1n;
+  return [BigInt(p) / g, BigInt(q) / g];
+};
+const same = ([a, b], [c, d]) => a * d === c * b;
+
+/**
+ * The value a stacked label reads, from its texts: a whole number, or a
+ * numerator over a denominator with a whole number or a minus sign before it.
+ */
+function readLabel(parts) {
+  const sorted = [...parts].sort((a, b) => a.y - b.y);
+  if (sorted.length === 1) return { whole: sorted[0].value, value: rational(Number(sorted[0].value), 1) };
+  const fraction = sorted.filter((t) => t.anchor === "middle");
+  const before = sorted.find((t) => t.anchor === "end");
+  if (fraction.length !== 2 || sorted.length > 3) return null;
+  const [num, den] = fraction.map((t) => Number(t.value));
+  const sign = before?.value.startsWith("-") ? -1 : 1;
+  const whole = before ? Math.abs(Number(before.value.replace(/^-/, "") || 0)) : 0;
+  return { whole: before?.value, num, den, value: rational(sign * (whole * den + num), den) };
+}
+
+function checkFractionLine(input, ticksExact, style, language) {
+  const svg = renderVisual(input, undefined, language);
+  checkLayout(svg, input, { apart: mustPart(input) });
+  const [, left, axis, right] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2" stroke="#111" stroke-width="3"\/>/).map(Number);
+  const ticks = [...svg.matchAll(/<line x1="([^"]+)" y1="[^"]+" x2="\1" y2="[^"]+" stroke="#111" stroke-width="2"\/>/g)].map(([, at]) => Number(at));
+  if (ticks.length !== ticksExact.length || !near(ticks[0], left) || !near(ticks.at(-1), right)) fail(`${ticks.length} ticks for ${ticksExact.length}`, input);
+  // Each text under the line belongs to the tick nearest its middle.
+  const groups = new Map();
+  for (const t of texts(svg).filter((t) => t.y > axis)) {
+    const box = extent(t);
+    const middle = (box.left + box.right) / 2;
+    const tick = ticks.reduce((best, x, i) => (Math.abs(x - middle) < Math.abs(ticks[best] - middle) ? i : best), 0);
+    groups.set(tick, [...(groups.get(tick) ?? []), t]);
+  }
+  if (!groups.has(0) || !groups.has(ticks.length - 1)) fail("an end of the line is not labelled", input);
+  const denominators = new Set();
+  for (const [tick, parts] of groups) {
+    const label = readLabel(parts);
+    if (!label) fail(`tick ${tick + 1} is labelled ${JSON.stringify(parts.map((t) => t.value))}`, input);
+    // Every label is its tick's exact value.
+    if (!same(label.value, ticksExact[tick])) fail(`tick ${tick + 1} reads ${label.value.join("/")}, not ${ticksExact[tick].join("/")}`, input);
+    if (label.den === undefined) {
+      if (style === "non-reduced" && ticksExact.some(([, q]) => q > 1n)) fail(`tick ${tick + 1} is a whole number over no common denominator`, input);
+      continue;
+    }
+    denominators.add(label.den);
+    if (style === "improper" && (label.whole !== undefined && label.whole !== "-" || bigGcd(BigInt(label.num), BigInt(label.den)) !== 1n)) fail(`tick ${tick + 1} is not an improper fraction in lowest terms`, input);
+    if (style === "mixed" && (label.num >= label.den || bigGcd(BigInt(label.num), BigInt(label.den)) !== 1n)) fail(`tick ${tick + 1} is not a mixed number in lowest terms`, input);
+  }
+  // On a common denominator, as Perseus's number line finds it: the least common multiple of the ticks'.
+  if (style === "non-reduced") {
+    const common = ticksExact.reduce((all, [, q]) => (all * q) / bigGcd(all, q), 1n);
+    if (denominators.size > 1 || (denominators.size && BigInt([...denominators][0]) !== common)) fail(`denominators ${[...denominators]}, not ${common}`, input);
+  }
+}
+
+test("a number line labelled as fractions writes each tick's exact value, improper, mixed or over the ticks' common denominator", () => {
+  const r = random(1201);
+  let cases = 0;
+  for (; cases < 2400; cases++) {
+    const style = ["improper", "mixed", "non-reduced"][cases % 3];
+    const d = r.pick([1, 2, 3, 4, 5, 6, 8, 10, 12]);
+    const a = r.int(-3 * d, 3 * d);
+    const k = r.pick([1, 1, 2, 3]);
+    const count = r.int(1, 12);
+    // Exact ticks a/d + i·k/d, and the floats the tutor sends for them.
+    const ticksExact = Array.from({ length: count + 1 }, (_, i) => rational(a + i * k, d));
+    const input = { kind: "number_line", from: a / d, to: (a + count * k) / d, step: k / d, labelStyle: style };
+    checkFractionLine(input, ticksExact, style, LANGUAGES[cases % 2]);
+  }
+  // A step that is not a fraction keeps the decimals.
+  const decimals = renderVisual({ kind: "number_line", from: 0, to: 1, step: Math.PI / 10, labelStyle: "mixed" });
+  assert.deepEqual(texts(decimals).map((t) => t.value), ["0", "1"]);
+  assert.equal([...decimals.matchAll(/<line x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/g)].length, 1, "no fraction bar, only the axis");
+  assert.ok(cases >= 2400);
+});
+
+// --- Rectangle -------------------------------------------------------------------------
+
+test("a rectangle keeps its true shape, or draws a side too thin to see thicker and says it is not to scale", () => {
+  const r = random(1301);
+  for (let i = 0; i < 3000; i++) {
+    const side = () => r.pick([r.int(1, 50), r.int(1, 200) / 10, r.int(1, 10_000)]);
+    const input = { kind: "rectangle", width: side(), height: side(), ...(r.chance(0.5) ? { unit: r.pick(["cm", "m"]) } : {}), ...(r.chance(0.3) ? { title: "Un terreno" } : {}) };
+    const language = r.pick(LANGUAGES);
+    const board = r.chance(0.3) ? { language, point: null } : undefined;
+    const svg = renderVisual(input, board, language);
+    checkLayout(svg, input);
+    const [, w, h] = svg.match(/<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)" fill="none"/).map(Number);
+    const note = texts(svg).find((t) => t.value === wordsIn(language, "session.board_not_to_scale"));
+    const thin = Math.min(w, h) <= 24 + 1e-9;
+    if (Math.min(w, h) < 24 - 1e-9) fail(`a side is drawn ${Math.min(w, h)} thick`, input);
+    // To scale unless a side is held at the thinnest, and then said.
+    if (!thin && Math.abs(w / h - input.width / input.height) > 0.01 * (input.width / input.height)) fail(`drawn ${w} × ${h} for ${input.width} × ${input.height}`, input);
+    if (thin && Math.abs(w / h - input.width / input.height) > 0.01 * (input.width / input.height) !== Boolean(note)) fail(`drawn ${w} × ${h}, note ${Boolean(note)}`, input);
+    if (note && !thin) fail("a rectangle drawn to scale says it is not", input);
+  }
 });

@@ -63,6 +63,14 @@ METHOD_HELP = (
 )
 
 
+# Fields only the progressive board's tool offers. A screen without the board
+# draws without them: a number line's ticks in decimals.
+BOARD_FIELDS = ("labelStyle",)
+BOARD_HELP = (
+    " number_line's labelStyle (improper, mixed, non-reduced) labels its ticks as fractions."
+)
+
+
 # Kinds the agent draws itself from a measurement, never the model: the tune
 # of the student's voice in a pronunciation drill.
 DRAWN_BY_THE_AGENT = {"contour": ("count", "segments", "expected")}
@@ -127,6 +135,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
+        hidden.update(BOARD_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -165,7 +174,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + board.TOOL_HELP
+        description += METHOD_HELP + BOARD_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -272,6 +281,39 @@ def _number_line_problems(visual: dict[str, Any]) -> list[str]:
     for index, jump in enumerate(visual.get("jumps", [])):
         if not (start <= jump["from"] <= end and start <= jump["to"] <= end):
             return [f"jumps[{index}]: off the line; keep both ends between from and to."]
+    if visual.get("labelStyle", "decimal") != "decimal":
+        return _fraction_ticks_problems(visual)
+    return []
+
+
+# A fraction label needs every tick to be a fraction a child reads; the screen
+# finds it as Khan Academy's Perseus does, within 2^-42 of the number sent.
+FRACTION_DENOMINATOR = 100
+
+
+def _as_fraction(value: float) -> Fraction | None:
+    fraction = Fraction(value).limit_denominator(FRACTION_DENOMINATOR)
+    return fraction if abs(float(fraction) - value) <= 2**-42 * max(1.0, abs(value)) else None
+
+
+def _fraction_ticks_problems(visual: dict[str, Any]) -> list[str]:
+    """Why a line's ticks cannot be labelled as fractions: from, step and to are
+    fractions with a small denominator, and so then is every tick between them."""
+    found = {}
+    for field in ("from", "step", "to"):
+        fraction = _as_fraction(visual[field])
+        if fraction is None:
+            return [
+                f"{field}: not a fraction with a denominator up to {FRACTION_DENOMINATOR}; "
+                "write it in full (a third as 0.3333333333333333) or use labelStyle decimal."
+            ]
+        found[field] = fraction
+    common = math.lcm(*(fraction.denominator for fraction in found.values()))
+    if common > FRACTION_DENOMINATOR:
+        return [
+            f"labelStyle: the ticks' common denominator is {common}, over "
+            f"{FRACTION_DENOMINATOR}; choose from, step and to with a smaller one."
+        ]
     return []
 
 
