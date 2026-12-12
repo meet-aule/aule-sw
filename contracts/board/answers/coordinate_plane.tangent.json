@@ -1,0 +1,36 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja y = tan(πx/4)",
+    "plane": {
+      "range": [[-5, 5], [-5, 5]]
+    },
+    "figures": [],
+    "respond": {
+      "mode": "tangent"
+    },
+    "answer": {
+      "coords": [[0, 0], [1, 1]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "tangent",
+      "state": {
+        "coords": [[4, 0], [5, 1]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "tangent",
+      "state": {
+        "coords": [[0, 0], [2, 1]]
+      },
+      "submitted": false
+    }
+  ]
+}

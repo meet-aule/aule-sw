@@ -1,5 +1,7 @@
 // Drawing data shared by the room, the renderer and the session history.
 // The wire formats are documented in contracts/visuals and contracts/board.
+import type { CoordinatePlane } from "./visuals/plane.ts";
+
 export type Fraction = { numerator: number; denominator: number; label?: string; labelled?: boolean };
 type Coordinates = [number, number];
 type DiagramItem = {
@@ -65,6 +67,7 @@ type VisualData = {
   polygon: Polygon;
   categorizer: { cards: string[]; bins: string[]; shuffle?: boolean };
   clock: { hour: number; minute?: number; focusHand?: "hour" | "minute" };
+  coordinate_plane: CoordinatePlane;
   contour: { count: number; segments: { from: number; values: number[] }[]; expected: "rising" | "falling" };
 };
 

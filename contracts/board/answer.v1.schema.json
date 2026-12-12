@@ -5,148 +5,164 @@
   "description": "What a student has answered on an interactive drawing (a visual that carries `respond`): the screen keeps it, puts it in every board view, and sends it with the RPC `board_answer` when the student taps «Listo». `revision` is the board revision at which that drawing was put up, so an answer to an earlier drawing is told apart. `kind` and `mode` repeat the drawing's kind and `respond.mode`, and pick the variant of `state` below: one per kind and mode, registered in `oneOf`. `state` is shaped like the drawing's hidden `answer`, which is the right state. `submitted` is true once «Listo» sent it and until the student changes it again. A new family of answers adds its variant to `$defs` and one line to `oneOf`; the envelope stays as it is.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["revision", "kind", "mode", "state", "submitted"],
+  "required": [
+    "revision",
+    "kind",
+    "mode",
+    "state",
+    "submitted"
+  ],
   "properties": {
     "revision": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
-    "kind": { "type": "string", "pattern": "^[a-z][a-z_]{0,31}$" },
-    "mode": { "type": "string", "pattern": "^[a-z][a-z_]{0,31}$" },
-    "state": { "type": "object" },
-    "submitted": { "type": "boolean" }
+    "kind": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]{0,31}$"
+    },
+    "mode": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]{0,31}$"
+    },
+    "state": {
+      "type": "object"
+    },
+    "submitted": {
+      "type": "boolean"
+    }
   },
   "oneOf": [
-    { "$ref": "#/$defs/number_line.point" },
-    { "$ref": "#/$defs/number_line.inequality" },
-    { "$ref": "#/$defs/exercise.choice" },
-    { "$ref": "#/$defs/exercise.choices" },
-    { "$ref": "#/$defs/exercise.blanks" },
-    { "$ref": "#/$defs/categorizer.arrange" },
-    { "$ref": "#/$defs/matcher.arrange" },
-    { "$ref": "#/$defs/orderer.arrange" },
-    { "$ref": "#/$defs/sorter.arrange" },
-    { "$ref": "#/$defs/plot.values" }
+    {
+      "$ref": "#/$defs/number_line.point"
+    },
+    {
+      "$ref": "#/$defs/number_line.inequality"
+    },
+    {
+      "$ref": "#/$defs/exercise.choice"
+    },
+    {
+      "$ref": "#/$defs/exercise.choices"
+    },
+    {
+      "$ref": "#/$defs/exercise.blanks"
+    },
+    {
+      "$ref": "#/$defs/categorizer.arrange"
+    },
+    {
+      "$ref": "#/$defs/matcher.arrange"
+    },
+    {
+      "$ref": "#/$defs/orderer.arrange"
+    },
+    {
+      "$ref": "#/$defs/sorter.arrange"
+    },
+    {
+      "$ref": "#/$defs/plot.values"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.point"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.segment"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.linear"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.linear_system"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.ray"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.vector"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.circle"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.polygon"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.angle"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.quadratic"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.sinusoid"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.tangent"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.exponential"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.logarithm"
+    },
+    {
+      "$ref": "#/$defs/coordinate_plane.absolute_value"
+    }
   ],
   "$defs": {
-    "categorizer.arrange": {
-      "description": "The cards in each box, box by box in the order of the drawing's bins: a card not in any yet is in none, as Khan Academy's Perseus categorizer keeps a category, or none, for each item.",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "categorizer" },
-        "mode": { "const": "arrange" },
-        "state": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["bins"],
-          "properties": {
-            "bins": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } } }
-          }
-        }
-      }
-    },
-    "matcher.arrange": {
-      "description": "The bottom row as the student left it, card by card under the top row, and the top row too when the drawing's orderMatters lets it move, as Perseus's matcher keeps both columns.",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "matcher" },
-        "mode": { "const": "arrange" },
-        "state": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["right"],
-          "properties": {
-            "left": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } },
-            "right": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } }
-          }
-        }
-      }
-    },
-    "orderer.arrange": {
-      "description": "The row the student built from the bank, left to right, a card as often as they used it, as Perseus's orderer keeps `current`.",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "orderer" },
-        "mode": { "const": "arrange" },
-        "state": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["cards"],
-          "properties": { "cards": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } } }
-        }
-      }
-    },
-    "sorter.arrange": {
-      "description": "Every card in the order the student put them, as Perseus's sorter keeps `options`.",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "sorter" },
-        "mode": { "const": "arrange" },
-        "state": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["cards"],
-          "properties": { "cards": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } } }
-        }
-      }
-    },
     "number_line.point": {
       "description": "One point on a number line. `value` is where it stands: a tick, or a place between two ticks where it snaps (`respond.snapDivisions`), as Khan Academy's Perseus number line keeps `numLinePosition`.",
       "type": "object",
       "properties": {
-        "kind": { "const": "number_line" },
-        "mode": { "const": "point" },
+        "kind": {
+          "const": "number_line"
+        },
+        "mode": {
+          "const": "point"
+        },
         "state": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["value"],
+          "required": [
+            "value"
+          ],
           "properties": {
-            "value": { "type": "number" },
-            "divisions": { "$ref": "#/$defs/divisions" }
+            "value": {
+              "type": "number"
+            },
+            "divisions": {
+              "$ref": "#/$defs/divisions"
+            }
           }
         }
       }
-    },
-    "number_line.inequality": {
-      "description": "An inequality drawn on a number line, as Khan Academy's Perseus number line keeps it: `value` is where the dot stands, as for a point, and `rel` the side its ray goes to and whether the dot is open (lt, gt) or filled (le, ge).",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "number_line" },
-        "mode": { "const": "inequality" },
-        "state": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["value", "rel"],
-          "properties": {
-            "value": { "type": "number" },
-            "rel": { "enum": ["lt", "le", "ge", "gt"] },
-            "divisions": { "$ref": "#/$defs/divisions" }
-          }
-        }
-      }
-    },
-    "divisions": {
-      "description": "How many equal parts the student cut the line into, on a line whose `respond.divisionRange` lets them choose, as Perseus's `numDivisions`; absent on any other line.",
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 20
     },
     "exercise.choice": {
       "description": "One option of an exercise marked: `chosen` holds its index in `options`, from 0, as Perseus's radio widget keeps one selected choice.",
       "type": "object",
       "properties": {
-        "kind": { "const": "exercise" },
-        "mode": { "const": "choice" },
+        "kind": {
+          "const": "exercise"
+        },
+        "mode": {
+          "const": "choice"
+        },
         "state": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["chosen"],
+          "required": [
+            "chosen"
+          ],
           "properties": {
             "chosen": {
               "type": "array",
               "minItems": 1,
               "maxItems": 1,
-              "items": { "type": "integer", "minimum": 0, "maximum": 3 }
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3
+              }
             }
           }
         }
@@ -156,23 +172,493 @@
       "description": "All that apply: the indexes of every option marked, from 0, in the order they are offered, as Perseus's radio widget with `multipleSelect`.",
       "type": "object",
       "properties": {
-        "kind": { "const": "exercise" },
-        "mode": { "const": "choices" },
+        "kind": {
+          "const": "exercise"
+        },
+        "mode": {
+          "const": "choices"
+        },
         "state": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["chosen"],
+          "required": [
+            "chosen"
+          ],
           "properties": {
             "chosen": {
               "type": "array",
               "minItems": 1,
               "maxItems": 4,
               "uniqueItems": true,
-              "items": { "type": "integer", "minimum": 0, "maximum": 3 }
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3
+              }
             }
           }
         }
       }
+    },
+    "coordinate_plane.point": {
+      "description": "On a coordinate plane, points, each where it stands: Perseus's point graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "point"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.segment": {
+      "description": "On a coordinate plane, segments, their ends in pairs: Perseus's segment graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "segment"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.linear": {
+      "description": "On a coordinate plane, a line, two points on it: Perseus's linear graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "linear"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.linear_system": {
+      "description": "On a coordinate plane, two lines, two points of each in pairs: Perseus's linear-system graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "linear_system"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.ray": {
+      "description": "On a coordinate plane, a ray, its start then a point it passes: Perseus's ray graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "ray"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.vector": {
+      "description": "On a coordinate plane, a vector, its tail then its tip: Perseus's vector graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "vector"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.circle": {
+      "description": "On a coordinate plane, a circle, its centre then a point on it: Perseus's circle graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "circle"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.polygon": {
+      "description": "On a coordinate plane, a polygon, its corners in order: Perseus's polygon graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "polygon"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.angle": {
+      "description": "On a coordinate plane, an angle, a point of one side, the vertex, a point of the other: Perseus's angle graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "angle"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.quadratic": {
+      "description": "On a coordinate plane, a parabola, three points on it: Perseus's quadratic graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "quadratic"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.sinusoid": {
+      "description": "On a coordinate plane, a sinusoid, a point on its midline then the next peak or trough: Perseus's sinusoid graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "sinusoid"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.tangent": {
+      "description": "On a coordinate plane, a tangent curve, its centre point then the point a quarter period on: Perseus's tangent graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "tangent"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.exponential": {
+      "description": "On a coordinate plane, an exponential, two points on it, and its horizontal asymptote: Perseus's exponential graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "exponential"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.asymptote"
+        }
+      }
+    },
+    "coordinate_plane.logarithm": {
+      "description": "On a coordinate plane, a logarithm, two points on it, and its vertical asymptote: Perseus's logarithm graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "logarithm"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.asymptote"
+        }
+      }
+    },
+    "coordinate_plane.absolute_value": {
+      "description": "On a coordinate plane, an absolute value, its vertex then a point on it: Perseus's absolute-value graph.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "coordinate_plane"
+        },
+        "mode": {
+          "const": "absolute_value"
+        },
+        "state": {
+          "$ref": "#/$defs/coordinate_plane.points"
+        }
+      }
+    },
+    "coordinate_plane.points": {
+      "description": "The points a student placed on a coordinate plane, each [x, y] where it stopped (multiples of the plane's snapStep inside its range), in the order its graph takes them, as Khan Academy's Perseus interactive graph keeps `coords`. Fewer than the graph needs is a graph not finished.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coords"
+      ],
+      "properties": {
+        "coords": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "coordinate_plane.asymptote": {
+      "description": "As coordinate_plane.points, with the asymptote: y = asymptote for an exponential, x = asymptote for a logarithm, as Perseus keeps it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coords",
+        "asymptote"
+      ],
+      "properties": {
+        "coords": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "asymptote": {
+          "type": "number"
+        }
+      }
+    },
+    "categorizer.arrange": {
+      "description": "The cards in each box, box by box in the order of the drawing's bins: a card not in any yet is in none, as Khan Academy's Perseus categorizer keeps a category, or none, for each item.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "categorizer"
+        },
+        "mode": {
+          "const": "arrange"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bins"
+          ],
+          "properties": {
+            "bins": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 3,
+              "items": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24,
+                  "pattern": "\\S"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "matcher.arrange": {
+      "description": "The bottom row as the student left it, card by card under the top row, and the top row too when the drawing's orderMatters lets it move, as Perseus's matcher keeps both columns.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "matcher"
+        },
+        "mode": {
+          "const": "arrange"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "right"
+          ],
+          "properties": {
+            "left": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24,
+                "pattern": "\\S"
+              }
+            },
+            "right": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24,
+                "pattern": "\\S"
+              }
+            }
+          }
+        }
+      }
+    },
+    "orderer.arrange": {
+      "description": "The row the student built from the bank, left to right, a card as often as they used it, as Perseus's orderer keeps `current`.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "orderer"
+        },
+        "mode": {
+          "const": "arrange"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cards"
+          ],
+          "properties": {
+            "cards": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24,
+                "pattern": "\\S"
+              }
+            }
+          }
+        }
+      }
+    },
+    "sorter.arrange": {
+      "description": "Every card in the order the student put them, as Perseus's sorter keeps `options`.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "sorter"
+        },
+        "mode": {
+          "const": "arrange"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cards"
+          ],
+          "properties": {
+            "cards": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24,
+                "pattern": "\\S"
+              }
+            }
+          }
+        }
+      }
+    },
+    "number_line.inequality": {
+      "description": "An inequality drawn on a number line, as Khan Academy's Perseus number line keeps it: `value` is where the dot stands, as for a point, and `rel` the side its ray goes to and whether the dot is open (lt, gt) or filled (le, ge).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "number_line"
+        },
+        "mode": {
+          "const": "inequality"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "rel"
+          ],
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "rel": {
+              "enum": [
+                "lt",
+                "le",
+                "ge",
+                "gt"
+              ]
+            },
+            "divisions": {
+              "$ref": "#/$defs/divisions"
+            }
+          }
+        }
+      }
+    },
+    "divisions": {
+      "description": "How many equal parts the student cut the line into, on a line whose `respond.divisionRange` lets them choose, as Perseus's `numDivisions`; absent on any other line.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
     },
     "exercise.blanks": {
       "description": "The gaps of an exercise's statement, in order: `filled` holds what is in each, \"\" for one still empty. A drop-down's choice, a tile from the word bank (as Perseus's fill-in-the-blank places tiles in blanks) or what the student wrote, which the tutor passes through its input gates before reading it.",
@@ -208,18 +694,28 @@
       "description": "The values the student set on a plot, one per category left to right (one fewer in a histogram): a bar's or a point's height, or how many pictures or dots stand in a column times what each stands for, as Khan Academy's Perseus plotter keeps its values.",
       "type": "object",
       "properties": {
-        "kind": { "const": "plot" },
-        "mode": { "const": "values" },
+        "kind": {
+          "const": "plot"
+        },
+        "mode": {
+          "const": "values"
+        },
         "state": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["values"],
+          "required": [
+            "values"
+          ],
           "properties": {
             "values": {
               "type": "array",
               "minItems": 1,
               "maxItems": 21,
-              "items": { "type": "number", "minimum": 0, "maximum": 1000000 }
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000
+              }
             }
           }
         }

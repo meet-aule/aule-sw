@@ -1,0 +1,34 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja un vector de 3 a la derecha y 4 hacia arriba",
+    "figures": [],
+    "respond": {
+      "mode": "vector",
+      "match": "congruent"
+    },
+    "answer": {
+      "coords": [[0, 0], [3, 4]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "vector",
+      "state": {
+        "coords": [[2, 1], [5, 5]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "vector",
+      "state": {
+        "coords": [[0, 0], [4, 3]]
+      },
+      "submitted": false
+    }
+  ]
+}

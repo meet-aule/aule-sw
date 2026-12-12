@@ -101,6 +101,8 @@ dimensions when the student asks a follow-up.
 
 `visuals/visual.v1.schema.json` describes what the tutor can put on the student's screen: the statement of an exercise, fraction bars, a number line, an array of dots, a table, a bar chart or a rectangle with its sides. It is a description, not a picture. The agent's `show` tool takes exactly this shape, checks it and sends it to the room on the text-stream topic `aule.visual`; each screen draws it itself, in black on white, so it costs nothing to render and works on e-ink. A bar or a circle has its fraction written next to it unless the fraction says `labelled: false`, for when the fraction is what the student has to find. A new kind needs its example here, a drawing in every screen that shows visuals, and a line in the tool's description.
 
+A `coordinate_plane` is a grid with axes (`plane`, named as Khan Academy's Perseus graph names them; the first quadrant from 0 to 10 when left out) and fixed `figures`. A function's `equation` is read by a grammar of its own on each side, never run as code; `visuals/equation-cases.json` holds the equations both the page and the agent must read alike, and the ones both refuse. With `respond`, the student draws one of Perseus's graphs on it (contracts/board/answers/coordinate_plane.*.json).
+
 Screens advertise `methodVisuals: true` through the board RPC to receive `bar_model`,
 `column_operation` and `long_division`. The examples for these kinds use synthetic
 numbers. A model joins two to four parts or compares two lengths from a common

@@ -16,7 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from . import arrange, board_answers, board_choices, plot
+from . import arrange, board_answers, board_choices, plane, plot
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -36,7 +36,8 @@ DESCRIPTION = (
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
     "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
-    "focusHand (hour or minute) are optional."
+    "focusHand (hour or minute) are optional. coordinate_plane needs figures ([] for an empty "
+    "grid); its plane is x and y from 0 to 10 when left out."
 )
 
 
@@ -98,7 +99,10 @@ ANSWER_HELP = (
     "and answer as their cards: cards in order, bins as a list for each, right (and left with "
     "orderMatters) as the rows should end; a plot takes {mode: values} (bars and points stop "
     "at snapsPerLine places between two lines, 2 by default) and answer {values}. The check of "
-    "what they answer comes back to you."
+    "what they answer comes back to you. coordinate_plane takes respond {mode: a graph: point, "
+    "segment, linear, linear_system, ray, vector, circle, polygon, angle, quadratic, sinusoid, "
+    "tangent, exponential, logarithm, absolute_value} and answer {coords}, its points on "
+    "plane.snapStep (asymptote too for exponential and logarithm)."
 )
 
 
@@ -284,6 +288,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
         return plot.problems(visual)
     if kind == "polygon":
         return _polygon_problems(visual)
+    if kind == "coordinate_plane":
+        return plane.problems(visual)
     if kind == "contour":
         for index, segment in enumerate(visual["segments"]):
             if segment["from"] + len(segment["values"]) > visual["count"]:

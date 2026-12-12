@@ -1,0 +1,33 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja la circunferencia de centro (5; 5) y radio 3",
+    "figures": [],
+    "respond": {
+      "mode": "circle"
+    },
+    "answer": {
+      "coords": [[5, 5], [8, 5]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "circle",
+      "state": {
+        "coords": [[5, 5], [5, 8]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "circle",
+      "state": {
+        "coords": [[5, 5], [7, 7]]
+      },
+      "submitted": false
+    }
+  ]
+}

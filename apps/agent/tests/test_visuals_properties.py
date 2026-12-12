@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+from plane_cases import coordinate_plane
 
 from aule_agent import arrange, visuals
 from aule_agent.plot import TILED, round_step
@@ -469,6 +470,7 @@ GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "categorizer": categorizer,
     "clock": clock,
     "contour": contour,
+    "coordinate_plane": coordinate_plane,
 }
 
 

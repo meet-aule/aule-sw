@@ -1,0 +1,33 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Ubica el punto (3; 2)",
+    "figures": [],
+    "respond": {
+      "mode": "point"
+    },
+    "answer": {
+      "coords": [[3, 2]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "point",
+      "state": {
+        "coords": [[3, 2]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "point",
+      "state": {
+        "coords": [[2, 3]]
+      },
+      "submitted": false
+    }
+  ]
+}

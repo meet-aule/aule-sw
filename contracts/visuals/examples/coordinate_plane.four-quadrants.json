@@ -1,0 +1,20 @@
+{
+  "kind": "coordinate_plane",
+  "title": "Figuras en los cuatro cuadrantes",
+  "plane": {
+    "range": [[-6, 6], [-6, 6]],
+    "step": [2, 2],
+    "gridStep": [1, 1],
+    "labels": ["x", "y"],
+    "showTooltips": true
+  },
+  "figures": [
+    { "type": "function", "equation": "0.5x^2 - 4", "color": "grey", "label": "f" },
+    { "type": "circle", "coord": [3, 3], "radius": 2, "fill": "translucent" },
+    { "type": "ellipse", "coord": [-3, -3], "radii": [2, 1], "angle": 30, "style": "dashed" },
+    { "type": "vector", "points": [[-5, 1], [-2, 4]], "label": "v" },
+    { "type": "ray", "points": [[1, -5], [3, -3]], "weight": "thick" },
+    { "type": "point", "coord": [5, -1], "filled": false, "label": "P", "showCoords": true },
+    { "type": "label", "coord": [-4, 5], "label": "II", "size": "large" }
+  ]
+}
