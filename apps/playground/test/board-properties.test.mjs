@@ -7,10 +7,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { GLYPH, H, W, numericLabel } from "../web/src/board-svg.ts";
+import { H, numericLabel, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { renderVisual } from "../web/src/visuals.ts";
-import { columnOperands, drawings, fraction, hundredths, mustPart, numberLine, polygon, random } from "./support/board-cases.ts";
+import { columnOperands, drawings, fraction, hundredths, mustPart, numberLine, polygon, random, readable } from "./support/board-cases.ts";
 
 const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
 const near = (a, b, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
@@ -27,7 +27,7 @@ function texts(svg) {
     const a = attributes(raw);
     return {
       x: Number(a.x), y: Number(a.y), size: Number(a["font-size"]), anchor: a["text-anchor"] ?? "start",
-      weight: a["font-weight"], mono: a["font-family"] === "monospace", value: unescape(value),
+      weight: a["font-weight"], mono: a["font-family"] === "monospace", title: a.class === "board-title", value: unescape(value),
     };
   });
 }
@@ -35,11 +35,11 @@ function texts(svg) {
 // fitted() rounds a size to a tenth, which can widen a text by under a pixel.
 const SLACK = 1;
 
-// Where a text is drawn: as wide as the renderer's own estimate (GLYPH, and
+// Where a text is drawn: as wide as the renderer's own estimate (textWidth, and
 // 0.62 for its monospace code, as code() sizes it), and as tall as a sans-serif
 // font's capitals above the baseline and its descenders below.
 function extent(t) {
-  const width = t.value.length * t.size * (t.mono ? 0.62 : GLYPH);
+  const width = t.mono ? t.value.length * t.size * 0.62 : textWidth(t.value, t.size);
   const left = t.anchor === "middle" ? t.x - width / 2 : t.anchor === "end" ? t.x - width : t.x;
   return { left, right: left + width, top: t.y - t.size * 0.72, bottom: t.y + t.size * 0.2 };
 }
@@ -140,7 +140,11 @@ function checkFractions(kind, fractions, board, language) {
   });
   // A shape whose fraction is the question has nothing written by it, and the
   // accessible name never says a fraction either.
-  const written = texts(svg).map((t) => t.value);
+  // A circle's label can take two lines, one under the other at its middle.
+  const lines = texts(svg);
+  const written = kind === "fraction_circle"
+    ? [...Map.groupBy(lines, (t) => t.x).values()].map((label) => label.map((t) => t.value).join(" "))
+    : lines.map((t) => t.value);
   const expected = fractions.filter((f) => f.labelled !== false)
     .map((f) => numericLabel(f.label ?? `${f.numerator}/${f.denominator}`, language));
   if (JSON.stringify(written) !== JSON.stringify(expected)) fail(`writes ${JSON.stringify(written)}`, input);
@@ -204,8 +208,8 @@ function checkClock(hour, minute, focusHand, title, language) {
   const numbers = texts(svg).filter((t) => /^\d+$/.test(t.value));
   if (numbers.map((t) => t.value).join() !== "1,2,3,4,5,6,7,8,9,10,11,12") fail("the face does not number 1 to 12", input);
   for (const t of numbers) {
-    // Numbers are drawn 9 units below the point their centre aims at.
-    if (turnApart(degrees(cy - (t.y - 9), t.x - cx), 30 * Number(t.value)) > 1e-6) fail(`${t.value} is not at ${30 * Number(t.value)}°`, input);
+    // A number's middle, 0.35 of its size over its baseline, is on the line to its hour.
+    if (turnApart(degrees(cy - (t.y - 0.35 * t.size), t.x - cx), 30 * Number(t.value)) > 1e-4) fail(`${t.value} is not at ${30 * Number(t.value)}°`, input);
   }
   const label = texts(svg).find((t) => t.value === (focused ? wordsIn(language, `session.board_clock_${focusHand}`) : null));
   if (focused && (!label || extent(label).top <= cy + radius)) fail("the focused hand is not named below the face", input);
@@ -443,13 +447,16 @@ function checkNumberLine(line, language) {
   const { visual: input, places, from, to, step, marks, jumps } = line;
   const svg = renderVisual(input, undefined, language);
   const span = to - from;
-  const x = (n) => 50 + (700 * (n - from)) / span;
-  const axis = Number(svg.match(/<line x1="50" y1="([^"]+)" x2="750" y2="\1" stroke="#111" stroke-width="3"\/>/)[1]);
+  // The axis runs from `left` to `right`, set in so that the labels at its ends fit whole.
+  const [, left, axisY, right] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2" stroke="#111" stroke-width="3"\/>/).map(Number);
+  const axis = axisY;
+  if (!(left >= 50 && right <= 750 && right - left >= 400)) fail(`the axis runs from ${left} to ${right}`, input);
+  const x = (n) => left + ((right - left) * (n - from)) / span;
   // Each tick is a whole number of steps from the start, or the line's end:
   // name it by that number.
   const ticks = [...svg.matchAll(/<line x1="([^"]+)" y1="[^"]+" x2="\1" y2="[^"]+" stroke="#111" stroke-width="2"\/>/g)].map(([, at]) => {
-    if (near(Number(at), 750)) return { x: 750, value: to };
-    const steps = Math.round(((Number(at) - 50) / 700) * (span / step));
+    if (near(Number(at), right)) return { x: right, value: to };
+    const steps = Math.round(((Number(at) - left) / (right - left)) * (span / step));
     if (!near(Number(at), x(from + steps * step))) fail(`a tick at x=${at} is off the steps`, input);
     return { x: Number(at), value: from + steps * step };
   });
@@ -466,8 +473,8 @@ function checkNumberLine(line, language) {
     if (!tick || label.value !== decimal(tick.value, places, language)) fail(`label ${label.value} is not its tick's number`, input);
   }
   // As in Khan Academy's Perseus, both ends of the range are always labelled.
-  if (labels[0]?.value !== decimal(from, places, language) || !near(labels[0].x, 50) ||
-      labels.at(-1).value !== decimal(to, places, language) || !near(labels.at(-1).x, 750)) {
+  if (labels[0]?.value !== decimal(from, places, language) || !near(labels[0].x, left) ||
+      labels.at(-1).value !== decimal(to, places, language) || !near(labels.at(-1).x, right)) {
     fail("an end of the line is not labelled with its number", input);
   }
   for (let i = 1; i < labels.length; i++) {
@@ -475,7 +482,7 @@ function checkNumberLine(line, language) {
   }
   for (const label of labels) if (!onBoard(extent(label))) fail(`label ${label.value} leaves the board`, input);
 
-  const dots = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="8" fill="#111"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const dots = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="10" fill="#111"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
   if (dots.length !== marks.length || dots.some(([cx, cy], i) => !near(cx, x(marks[i])) || cy !== axis)) fail("a mark is not on its number", input);
   const arrows = [...svg.matchAll(/<path d="M (\S+) \S+ Q \S+ \S+ (\S+) \S+" fill="none"/g)].map((m) => [Number(m[1]), Number(m[2])]);
   if (arrows.length !== jumps.length || arrows.some(([a, b], i) => !near(a, x(jumps[i].from)) || !near(b, x(jumps[i].to)))) {
@@ -498,7 +505,7 @@ function checkNumberLine(line, language) {
   if (ariaLabel(svg) !== said) fail(`the accessible name is "${ariaLabel(svg)}", expected "${said}"`, input);
 }
 
-test("a number line puts each tick at 50 + 700·(n − from)/span, labels both ends and writes decimals in the session's language", () => {
+test("a number line puts each tick at left + (right − left)·(n − from)/span, labels both ends and writes decimals in the session's language", () => {
   const r = random(501);
   let cases = 0;
   for (; cases < 4000; cases++) checkNumberLine(numberLine(r, cases % 10 !== 0), LANGUAGES[cases % 2]);
@@ -630,7 +637,7 @@ function checkPolygon(input, language) {
     if (input.labels?.[i] !== undefined) return numericLabel(input.labels[i], language);
     return input.regular && input.side && i === 0 ? `${numericLabel(input.side, language)}${unit}` : "";
   });
-  const labels = texts(svg).filter((t) => t.y > 50 || !input.title);
+  const labels = texts(svg).filter((t) => !t.title);
   const sides = said.flatMap((label, i) => (label ? [i] : []));
   if (JSON.stringify(labels.map((t) => t.value)) !== JSON.stringify(sides.map((i) => said[i]))) fail(`writes ${JSON.stringify(labels.map((t) => t.value))}`, input);
   labels.forEach((t, k) => {
@@ -663,7 +670,12 @@ test("polygons: equal regular sides on a flat base, triangles to scale, squares 
 
 // --- Every kind ----------------------------------------------------------------
 
-test("every kind of drawing keeps its text on the board and apart, for random inputs inside the contract", () => {
+/** Every text is at least `least` units: shrinking stops there. */
+function checkSizes(svg, input, least) {
+  for (const t of texts(svg)) if (!(t.size >= least)) fail(`"${t.value}" is drawn at ${t.size}, under ${least}`, input);
+}
+
+test("every kind of drawing keeps its text on the board, apart and never under the floor size, for random inputs inside the contract", () => {
   const r = random(701);
   let cases = 0;
   for (const [kind, make] of Object.entries(drawings)) {
@@ -671,7 +683,9 @@ test("every kind of drawing keeps its text on the board and apart, for random in
       const visual = make(r);
       const board = ["fraction_bars", "fraction_circle", "rectangle", "perimeter", "diagram"].includes(kind) && r.chance(0.5)
         ? { language: r.pick(LANGUAGES), point: null } : undefined;
-      checkLayout(renderVisual(visual, board, board?.language ?? r.pick(LANGUAGES)), visual, { apart: mustPart(visual) });
+      const svg = renderVisual(visual, board, board?.language ?? r.pick(LANGUAGES));
+      checkLayout(svg, visual, { apart: mustPart(visual) });
+      checkSizes(svg, visual, TYPE.floor);
     }
   }
   assert.equal(cases, 400 * Object.keys(drawings).length);
@@ -681,4 +695,21 @@ test("every kind of drawing keeps its text on the board and apart, for random in
     { kind: "bar_chart", bars: Array.from({ length: 8 }, (_, i) => ({ label: `día ${i + 1}`, value: 12345.6789 })) },
     { kind: "number_line", from: 0, to: 10, step: 0.1, jumps: [{ from: 9.8, to: 10, label: "+0.2 y llega" }] },
   ]) for (const language of LANGUAGES) checkLayout(renderVisual(visual, undefined, language), visual, { apart: mustPart(visual) });
+});
+
+test("a board with no more text than it holds draws every text at the smallest readable size or larger", () => {
+  // TYPE.min is 13 CSS px on the phone where the board is drawn smallest
+  // (PHONE_SCALE in web/src/visuals/design.ts).
+  assert.ok(TYPE.min * 0.396 >= 13);
+  const r = random(901);
+  let cases = 0;
+  for (const make of Object.values(readable)) {
+    for (let i = 0; i < 300; i++, cases++) {
+      const visual = make(r);
+      const svg = renderVisual(visual, undefined, r.pick(LANGUAGES));
+      checkLayout(svg, visual, { apart: mustPart(visual) });
+      checkSizes(svg, visual, TYPE.min);
+    }
+  }
+  assert.equal(cases, 300 * Object.keys(readable).length);
 });

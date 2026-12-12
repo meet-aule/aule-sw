@@ -9,7 +9,7 @@ export function perimeter(v: Visual<"perimeter">, { top, language }: Frame) {
   const { startWidth, startHeight, width, height, unit } = v;
   if (!validPerimeter(v)) throw new Error("Invalid equal-perimeter comparison");
   const bottom = H - 100;
-  const sideRoom = 112;
+  const sideRoom = 130;
   const scale = Math.min((W / 2 - 40 - sideRoom) / Math.max(startWidth, width), (bottom - top - 84) / Math.max(startHeight, height));
   function drawing(columns: number, rows: number, centre: number, key: string) {
     const caption = wordsIn(language, `session.board_${key}_rectangle`);
@@ -24,7 +24,7 @@ export function perimeter(v: Visual<"perimeter">, { top, language }: Frame) {
       rect(x, y, w, h) + `<g opacity=".3">${grid}</g>` +
       text(x + w / 2, bottom + 39, `${columns} ${unit}`, { size: 34, weight: 600 }) +
       text(x + w + 10, y + h / 2 + 10, `${rows} ${unit}`, { size: 34, anchor: "start", room: sideRoom - 10 }) +
-      text(centre, H - 13, caption, { size: 32, weight: 600, room: W / 2 - 38 }) + "</g>";
+      text(centre, H - 13, caption, { size: 34, weight: 600, room: W / 2 - 38 }) + "</g>";
   }
   return text(W / 2, top + 35, `P = ${2 * (startWidth + startHeight)} ${unit}`, { size: 34, weight: 600 }) +
     drawing(startWidth, startHeight, W / 4, "original") + drawing(width, height, 3 * W / 4, "current");

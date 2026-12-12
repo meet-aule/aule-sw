@@ -1,16 +1,18 @@
 // An analogue clock.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { GREY, H, INK, line, text, W } from "./design.ts";
+import { GREY, H, INK, line, SPACE, text, TYPE, W } from "./design.ts";
+
+const NUMBER = TYPE.label + 3;
 import type { Frame } from "./types.ts";
 
 // A clock face with its two hands. The short hand moves with the minutes, as
 // on a real clock: at 3:30 it is halfway between the 3 and the 4.
 export function clock(v: Visual<"clock">, { top, language }: Frame) {
   const cx = W / 2;
-  const faceHeight = H - top - (v.focusHand ? 50 : 0);
+  const faceHeight = H - top - SPACE.edge - (v.focusHand ? 52 : 0);
   const cy = top + faceHeight / 2;
-  const r = Math.min(faceHeight / 2 - 14, 190);
+  const r = Math.min(faceHeight / 2 - 4, 210);
   const at = (turn: number, length: number) => [cx + Math.sin(turn * 2 * Math.PI) * length, cy - Math.cos(turn * 2 * Math.PI) * length];
   const minute = v.minute ?? 0;
   let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="${INK}" stroke-width="4"/>`;
@@ -19,9 +21,11 @@ export function clock(v: Visual<"clock">, { top, language }: Frame) {
     const [x2, y2] = at(tick / 60, r - 2);
     out += line(x1, y1, x2, y2, tick % 5 === 0 ? 3 : 1);
   }
+  // The numbers stand inside the ticks, their middle (0.35 of their size over
+  // the baseline) on the circle where the hour is.
   for (let n = 1; n <= 12; n += 1) {
-    const [x, y] = at(n / 12, r - 36);
-    out += text(x, y + 9, n, { size: 26, weight: 600, room: 60 });
+    const [x, y] = at(n / 12, r - 0.5 * NUMBER - 20);
+    out += text(x, Math.round((y + 0.35 * NUMBER) * 1000) / 1000, n, { size: NUMBER, weight: 600, room: 80 });
   }
   const hand = (name: "hour" | "minute", turn: number, length: number, width: number) => {
     const [x, y] = at(turn, length);
@@ -37,6 +41,6 @@ export function clock(v: Visual<"clock">, { top, language }: Frame) {
   if (!v.focusHand) return out;
   const key = v.focusHand === "hour" ? "session.board_clock_hour" : "session.board_clock_minute";
   const handLabel = wordsIn(language, key);
-  out += text(cx, H - 14, handLabel, { size: 36, weight: 600 });
+  out += text(cx, H - SPACE.edge - 6, handLabel, { size: 36, weight: 600 });
   return { body: out, description: wordsIn(language, "session.board_clock_focus", { hand: handLabel }) };
 }
