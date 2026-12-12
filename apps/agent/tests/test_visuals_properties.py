@@ -357,8 +357,8 @@ def distinct(rng: random.Random, low: int, high: int, longest: int) -> list[str]
 
 def graded_group(rng: random.Random) -> Visual:
     questions = [
-        {"text": text(rng, 1, 60), "options": distinct(rng, 2, 4, 20)}
-        for _ in range(size(rng, 1, 3))
+        {"text": text(rng, 1, 50), "options": distinct(rng, 2, 4, 12)}
+        for _ in range(size(rng, 1, 2))
     ]
     visual: Visual = {"kind": "graded_group", "questions": questions}
     if rng.random() < 0.5:

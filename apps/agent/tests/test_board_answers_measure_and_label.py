@@ -131,18 +131,22 @@ def test_an_answer_the_student_could_not_give_is_refused_naming_the_field(visual
 @pytest.mark.parametrize(
     "picks,right,told",
     [
-        ([1, 1, 2], True, "answered 1 B (4), 2 B (9), 3 C (6)"),
-        ([1, 0, 2], False, "2 of 3 right, question 2 not"),
-        ([0, 0, 0], False, "0 of 3 right, question 1, 2, 3 not"),
-        ([1, None, 2], None, "not yet question 2"),
-        ([None, None, None], None, "answered no question"),
+        ([1, 1], True, "answered 1 B (4), 2 B (9)"),
+        ([1, 0], False, "1 of 2 right, question 2 not"),
+        ([0, 0], False, "0 of 2 right, question 1, 2 not"),
+        ([1, None], None, "not yet question 2"),
+        ([None, None], None, "answered no question"),
     ],
 )
 def test_a_group_is_right_only_when_every_question_is(picks, right, told):
-    scored = graded_group.CHOICE.score(group([1, 1, 2]), {"picks": picks})
+    visual = group([1, 1])
+    assert visuals.problems(visual) == []
+    scored = graded_group.CHOICE.score(visual, {"picks": picks})
     assert scored.right is right and told in scored.placed
-    # The right option of a wrong question is never told.
-    assert "C (5)" not in scored.placed
+    # The right option of a question answered wrong is never told.
+    for k, (pick, question) in enumerate(zip(picks, visual["questions"], strict=True)):
+        if pick is not None and pick != 1:
+            assert f"B ({question['options'][1]})" not in scored.placed, k
 
 
 def test_a_group_adds_its_points_as_perseus_flattens_them():

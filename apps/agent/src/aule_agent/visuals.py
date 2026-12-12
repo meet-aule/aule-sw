@@ -85,7 +85,7 @@ BOARD_HELP = (
     "a protractor; on a polygon both use its own units and corners."
 )
 # Markers nearer than this on the grid would cover each other's number.
-MARKERS_APART = 12
+MARKERS_APART = 14
 
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).

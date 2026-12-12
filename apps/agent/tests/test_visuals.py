@@ -307,7 +307,7 @@ OFF_SCREEN = [
         "questions[0].options",
     ),
     (
-        {"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a", "b"]}] * 4},
+        {"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a", "b"]}] * 3},
         "questions",
     ),
 ]
@@ -337,7 +337,7 @@ def test_what_a_screen_would_not_draw_whole_is_refused_naming_the_field(visual, 
         {"kind": "clock", "hour": 3, "protractor": {"angle": 359, "arm": 0}},
         {
             **LABELLED,
-            "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 62, "y": 50, "label": "b"}],
+            "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 64, "y": 50, "label": "b"}],
             "shapes": [{"shape": "stroke", "points": [[0, 0], [100, 100], [0, 0]]}],
             "ruler": {"length": 30, "at": [100, 100], "angle": 359, "scale": 100},
             "protractor": {"at": [0, 100], "angle": 0, "arm": 180},
