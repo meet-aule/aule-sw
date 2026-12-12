@@ -4,6 +4,8 @@
 // inside what the contract and the agent accept. The words are made up.
 import type { Visual } from "../../web/src/board-types.ts";
 
+import { arrangeDrawings } from "./arrange-cases.ts";
+
 export type Random = {
   next(): number;
   int(lo: number, hi: number): number;
@@ -216,6 +218,7 @@ export function polygon(r: Random): Visual<"polygon"> {
 
 /** One random drawing of each kind the board draws, inside the contract. */
 export const drawings: Record<string, (r: Random) => Visual> = {
+  ...arrangeDrawings,
   exercise: (r) => ({
     kind: "exercise", ...title(r),
     lines: list(r, 1, 6, () => words(r, 60)),
