@@ -16,7 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from . import board_answers
+from . import arrange, board_answers
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -35,7 +35,10 @@ DESCRIPTION = (
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
     "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
-    "focusHand (hour or minute) are optional."
+    "focusHand (hour or minute) are optional. "
+    "To arrange cards with short labels: sorter needs cards, shown mixed (legend startLabel "
+    "and endLabel name the order's ends); orderer needs cards to build a row from; categorizer "
+    "needs cards and bins; matcher needs left and right, right mixed (headings optional)."
 )
 
 
@@ -71,7 +74,9 @@ ANSWER_HELP = (
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
     "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
     "options takes {mode: choice}, or choices for all that apply, and answer {chosen}, the "
-    "option indexes from 0. The check of what they answer comes back to you."
+    "option indexes from 0. sorter, orderer, categorizer and matcher take {mode: arrange} and "
+    "answer as their cards: cards in order, bins as a list for each, right (and left with "
+    "orderMatters) as the rows should end. The check of what they answer comes back to you."
 )
 
 
@@ -222,6 +227,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
     if (where := _not_finite(visual, "")) is not None:
         return [f"{where}: write a finite number."]
     kind = visual["kind"]
+    if kind in arrange.KINDS:
+        return arrange.problems(visual)
     if kind == "number_line":
         return _number_line_problems(visual)
     if kind == "table":

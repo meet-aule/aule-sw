@@ -25,7 +25,7 @@ from typing import Any, Literal
 from jsonschema import Draft202012Validator
 
 from ..events import contracts_dir
-from . import exercise, number_line
+from . import arrange, exercise, number_line
 from .family import Family, Refused, Scored
 
 __all__ = ["FAMILIES", "Family", "Open", "Refused", "Response", "Scored"]
@@ -36,6 +36,10 @@ RPC = "board_answer"
 MOST_CHARS = 4096
 
 FAMILIES: dict[tuple[str, str], Family] = {
+    ("categorizer", "arrange"): arrange.CATEGORIZER,
+    ("matcher", "arrange"): arrange.MATCHER,
+    ("orderer", "arrange"): arrange.ORDERER,
+    ("sorter", "arrange"): arrange.SORTER,
     ("number_line", "point"): number_line.POINT,
     ("exercise", "choice"): exercise.CHOICE,
     ("exercise", "choices"): exercise.CHOICES,
