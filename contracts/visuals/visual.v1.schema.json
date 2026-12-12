@@ -403,21 +403,37 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "choice", "choices"] },
+        "mode": { "enum": ["point", "inequality", "choice", "choices"] },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
           "maximum": 12,
           "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
+        },
+        "divisionRange": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 1, "maximum": 20 },
+          "description": "number_line: the student chooses how many equal parts the line has, from the first number to the second; it starts with the parts its step makes."
+        },
+        "initialX": {
+          "type": "number",
+          "description": "number_line: where the point starts; left out, there is no point until the student puts one."
+        },
+        "showTooltips": {
+          "type": "boolean",
+          "description": "number_line: true writes the point's number beside it while the student moves it. Not when that number is the question."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
     },
     "answer": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "value": { "type": "number", "description": "number_line: where the point must go." },
+        "rel": { "enum": ["lt", "le", "ge", "gt"], "description": "number_line, inequality: the relation of the numbers to value, as in inequality." },
         "chosen": {
           "type": "array",
           "minItems": 1,
@@ -728,10 +744,15 @@
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
       "then": {
         "properties": {
-          "respond": { "properties": { "mode": { "const": "point" } } },
-          "answer": { "required": ["value"], "propertyNames": { "const": "value" } }
+          "respond": { "properties": { "mode": { "enum": ["point", "inequality"] } } },
+          "answer": { "required": ["value"], "propertyNames": { "enum": ["value", "rel"] } }
         }
       }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "inequality" } }, "required": ["mode"] } }, "required": ["respond"] },
+      "then": { "properties": { "answer": { "required": ["rel"] } } },
+      "else": { "properties": { "answer": { "propertyNames": { "not": { "const": "rel" } } } } }
     },
     {
       "if": { "properties": { "kind": { "const": "exercise" } }, "required": ["kind", "respond"] },

@@ -18,6 +18,7 @@
   },
   "oneOf": [
     { "$ref": "#/$defs/number_line.point" },
+    { "$ref": "#/$defs/number_line.inequality" },
     { "$ref": "#/$defs/exercise.choice" },
     { "$ref": "#/$defs/exercise.choices" }
   ],
@@ -32,9 +33,36 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["value"],
-          "properties": { "value": { "type": "number" } }
+          "properties": {
+            "value": { "type": "number" },
+            "divisions": { "$ref": "#/$defs/divisions" }
+          }
         }
       }
+    },
+    "number_line.inequality": {
+      "description": "An inequality drawn on a number line, as Khan Academy's Perseus number line keeps it: `value` is where the dot stands, as for a point, and `rel` the side its ray goes to and whether the dot is open (lt, gt) or filled (le, ge).",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "number_line" },
+        "mode": { "const": "inequality" },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "rel"],
+          "properties": {
+            "value": { "type": "number" },
+            "rel": { "enum": ["lt", "le", "ge", "gt"] },
+            "divisions": { "$ref": "#/$defs/divisions" }
+          }
+        }
+      }
+    },
+    "divisions": {
+      "description": "How many equal parts the student cut the line into, on a line whose `respond.divisionRange` lets them choose, as Perseus's `numDivisions`; absent on any other line.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
     },
     "exercise.choice": {
       "description": "One option of an exercise marked: `chosen` holds its index in `options`, from 0, as Perseus's radio widget keeps one selected choice.",
