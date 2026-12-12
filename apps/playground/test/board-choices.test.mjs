@@ -10,16 +10,16 @@ import { test } from "node:test";
 
 import { Window } from "happy-dom";
 
-import { GLYPH, H, W } from "../web/src/board-svg.ts";
+import { H, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { exerciseChoices } from "../web/src/choices.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { BoardAnswers } from "../web/src/board-answer.ts";
-import { bank, gapChars, layoutBlanks, statementOf } from "../web/src/visuals/blanks.ts";
+import { bank, gapChars, gapWidth, layoutBlanks, statementOf } from "../web/src/visuals/blanks.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { mountExerciseBlanks, restored } from "../web/src/widgets/exercise-blanks.ts";
 import { mountExerciseChoice } from "../web/src/widgets/exercise-choice.ts";
 import { WIDGETS } from "../web/src/widgets/index.ts";
-import { random } from "./support/board-cases.ts";
+import { blanksExercise, random } from "./support/board-cases.ts";
 
 const example = (path) => JSON.parse(readFileSync(new URL(`../../../contracts/${path}.json`, import.meta.url), "utf8"));
 const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
@@ -34,8 +34,8 @@ const ariaLabel = (svg) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/
 function texts(svg) {
   return [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
     const a = attributes(raw);
-    const t = { x: Number(a.x), y: Number(a.y), size: Number(a["font-size"]), anchor: a["text-anchor"] ?? "start", value: unescape(value) };
-    const width = t.value.length * t.size * GLYPH;
+    const t = { x: Number(a.x), y: Number(a.y), size: Number(a["font-size"]), anchor: a["text-anchor"] ?? "start", value: unescape(value), raw };
+    const width = textWidth(t.value, t.size);
     const left = t.anchor === "middle" ? t.x - width / 2 : t.anchor === "end" ? t.x - width : t.x;
     return { ...t, box: { left, right: left + width, top: t.y - t.size * 0.72, bottom: t.y + t.size * 0.2 } };
   });
@@ -47,52 +47,9 @@ const overlap = (a, b) =>
 const boxOf = (r) => ({ left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height });
 const inside = (t, b) => t.left >= b.left - SLACK && t.right <= b.right + SLACK && t.top >= b.top - SLACK && t.bottom <= b.bottom + SLACK;
 
-// Invented gaps, inside what the contract and the agent accept (board_choices.drawing_problems).
-const WORDS = ["El", "gato", "es", "más", "que", "Lima", "tiene", "3/4", "lados", "y", "=", "+", "12", "Árbol", "suma", "doble"];
-const CHOICES = [["<", ">", "="], ["es", "son"], ["más", "menos"], ["cm", "m", "km"], ["1/2", "2/4", "3/4", "1/4"], ["sí", "no"]];
-const TILES = ["dos", "tres", "cuatro", "5", "12", "0.5", "<", ">", "=", "rojo", "Ñandú", "x²"];
-
-function gapsCase(r) {
-  const count = r.int(1, 4);
-  const blanks = Array.from({ length: count }, () => {
-    const pick = r.int(0, 3);
-    const blank = pick === 0 ? { choices: r.pick(CHOICES) } : pick === 1 ? { typed: r.pick(["number", "text"]) } : {};
-    if (r.chance(0.15)) blank.label = r.pick(["signo", "unidad", "x"]);
-    if (r.chance(0.1)) blank.script = r.pick(["super", "sub"]);
-    return blank;
-  });
-  const takes = blanks.some((blank) => !blank.choices && !blank.typed);
-  const tiles = takes ? Array.from({ length: r.int(2, 6) }, () => r.pick(TILES)) : undefined;
-  if (tiles && new Set(tiles).size < 2) tiles.push("otro");
-  const visual = { kind: "exercise", blanks, ...(tiles ? { tiles } : {}), ...(r.chance(0.5) ? { title: "Completa" } : {}) };
-  // Each gap in its own line or two to a line, with words around them, all in order.
-  const lines = [];
-  let line = [];
-  blanks.forEach((_, i) => {
-    line.push(...Array.from({ length: r.int(0, 2) }, () => r.pick(WORDS)), `[[${i + 1}]]`);
-    if (r.chance(0.5) || i === blanks.length - 1) {
-      line.push(...Array.from({ length: r.int(0, 2) }, () => r.pick(WORDS)));
-      lines.push(line.join(" "));
-      line = [];
-    }
-  });
-  if (r.chance(0.3) && lines.length < 6) lines.unshift(r.pick(["Completa:", "Mira bien.", "¿Qué falta?"]));
-  visual.lines = lines;
-  return visual;
-}
-
-/** The agent's width of a drawn line (board_choices.drawn_length): no line passes 60 characters. */
-const drawnLength = (line, visual) =>
-  line.replace(/\[\[(\d+)\]\]/g, (_, n) => "x".repeat(gapChars(visual.blanks[Number(n) - 1], visual.tiles ?? []))).length;
-
-function cases(seed, many) {
+function cases(seed, many, shape = { gaps: 6, lines: 6, line: 60 }) {
   const r = random(seed);
-  const out = [];
-  while (out.length < many) {
-    const visual = gapsCase(r);
-    if (visual.lines.every((line) => drawnLength(line, visual) <= 60)) out.push(visual);
-  }
-  return out;
+  return Array.from({ length: many }, () => blanksExercise(r, shape));
 }
 
 test("the contract's examples of gaps and of none of the above are drawn in both languages", () => {
@@ -105,16 +62,19 @@ test("the contract's examples of gaps and of none of the above are drawn in both
   }
 });
 
-test("a statement with gaps keeps every text and box on the board and apart, at any size it is shrunk to", () => {
-  for (const visual of cases(1201, 600)) {
+test("a statement with gaps keeps every text and box on the board and apart, never under the floor, and readable when it fits", () => {
+  for (const [least, list] of [[TYPE.floor, cases(1201, 600)], [TYPE.min, cases(1204, 300, { gaps: 3, lines: 3, line: 30 })]]) for (const visual of list) {
     for (const language of LANGUAGES) {
       const svg = renderVisual(visual, undefined, language);
       if (/NaN|undefined|Infinity/.test(svg)) fail("a number is not finite", visual);
-      const top = visual.title ? 58 : 20;
-      const { gaps, tiles, size } = layoutBlanks(visual, top, language);
-      if (size < 12) fail(`text shrunk to ${size}`, visual);
       const drawn = texts(svg);
-      const boxes = [...gaps.filter((g) => g.kind !== "choices").map(boxOf), ...tiles.map(boxOf)];
+      for (const t of drawn) if (t.size < least) fail(`"${t.value}" is drawn at ${t.size}, under ${least}`, visual);
+      // The boxes of the gaps for a tile or to write in, and of the tiles, as drawn.
+      const boxes = [...svg.matchAll(/<rect ([^>]*data-(?:gap|tile)="[^"]*"[^>]*)\/>/g)].map(([, raw]) => {
+        const a = attributes(raw);
+        return boxOf({ x: Number(a.x), y: Number(a.y), width: Number(a.width), height: Number(a.height) });
+      });
+      if (boxes.length !== visual.blanks.filter((b) => !b.choices).length + bank(visual.tiles ?? []).length) fail("a gap or a tile is not drawn", visual);
       for (const t of drawn) if (!onBoard(t.box)) fail(`"${t.value}" leaves the board`, visual);
       for (const b of boxes) if (!onBoard(b)) fail("a gap or a tile leaves the board", visual);
       for (let i = 0; i < boxes.length; i++) {
@@ -139,12 +99,11 @@ test("a gap is as wide as what it may hold and never as its answer", () => {
     const { gaps } = layoutBlanks(visual, 20, "es");
     // Every tile gap the same width (the widest tile), every typed gap of a kind the same.
     for (const kind of ["tile", "number", "text"]) {
-      const widths = new Set(gaps.filter((g) => g.kind === kind && !visual.blanks[g.gap].script).map((g) => Math.round(g.width / g.size * 100)));
+      const widths = new Set(gaps.filter((g) => g.kind === kind).map((g) => Math.round(g.width / g.size * 100)));
       if (widths.size > 1) fail(`${kind} gaps of different widths`, visual);
     }
     for (const g of gaps) {
-      const chars = gapChars(visual.blanks[g.gap], visual.tiles ?? []);
-      if (Math.abs(g.width - chars * g.size * GLYPH) > 1e-6) fail("a gap's width is not its characters'", visual);
+      if (Math.abs(g.width - gapWidth(visual.blanks[g.gap], visual.tiles ?? [], g.size, "es")) > 1e-6) fail("a gap's width is not what it may hold", visual);
     }
   }
   // The agent counts «( < / > / = )» as 13 characters (test_board_choices.py).
@@ -152,6 +111,8 @@ test("a gap is as wide as what it may hold and never as its answer", () => {
   assert.equal(gapChars({}, ["dos", "cuatro"]), 8);
   assert.deepEqual([gapChars({ typed: "number" }, []), gapChars({ typed: "text" }, [])], [5, 9]);
 });
+
+const TILES = ["dos", "tres", "cuatro", "5", "12", "0.5", "<", ">", "=", "rojo", "Ñandú", "x²"];
 
 test("the word bank is in one order whatever order it was written in, numbers by value first, copies counted", () => {
   const r = random(1203);
