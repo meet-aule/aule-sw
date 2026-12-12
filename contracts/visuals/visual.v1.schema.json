@@ -54,6 +54,59 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" },
       "description": "Exercise only. Each label is one possible answer the student can tap."
     },
+    "blanks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+            "description": "A drop-down, written in the sentence as ( a / b / c ): what the student picks from."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16,
+            "pattern": "\\S",
+            "description": "A short name written over the gap, which is also what a screen reader calls it."
+          },
+          "typed": {
+            "enum": ["number", "text"],
+            "description": "The student writes a number or a word in it."
+          },
+          "script": {
+            "enum": ["super", "sub"],
+            "description": "A gap raised as an exponent or lowered as an index."
+          }
+        }
+      },
+      "description": "exercise: the gaps written [[1]], [[2]]… in lines, in that order. A gap with choices is a drop-down, one with typed is written in; one with neither takes a tile."
+    },
+    "noneOfTheAbove": {
+      "type": "boolean",
+      "description": "exercise with options: true adds a last option, «None of the above», in the student's language. Give at most 3 options of your own."
+    },
+    "rationales": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": { "type": "string", "maxLength": 60 },
+      "description": "exercise with options: why each option is right or not, in their order, the last for None of the above when it is offered; \"\" for one with nothing to say. Hidden until the student has answered."
+    },
+    "tiles": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+      "description": "exercise with blanks: the word bank for the gaps with neither choices nor typed. A tile written twice fills two gaps."
+    },
     "fractions": {
       "type": "array",
       "minItems": 1,
@@ -436,6 +489,22 @@
     {
       "if": { "required": ["options"] },
       "then": { "properties": { "kind": { "const": "exercise" } } }
+    },
+    {
+      "if": { "required": ["blanks"] },
+      "then": { "properties": { "kind": { "const": "exercise" } }, "not": { "required": ["options"] } }
+    },
+    {
+      "if": { "required": ["noneOfTheAbove"] },
+      "then": { "required": ["options"], "properties": { "options": { "maxItems": 3 } } }
+    },
+    {
+      "if": { "required": ["rationales"] },
+      "then": { "required": ["options"] }
+    },
+    {
+      "if": { "required": ["tiles"] },
+      "then": { "required": ["blanks"] }
     },
     {
       "if": {
