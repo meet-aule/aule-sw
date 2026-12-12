@@ -184,7 +184,8 @@ const FRACTION = /(\d+)\/(\d+)/g;
 
 // A line split into runs: plain text, and {num, den} fractions, left to right.
 export type Run = { text: string } | { num: string; den: string };
-export function runs(raw: string): Run[] {
+export function runs(raw: string, stacked = true): Run[] {
+  if (!stacked) return [{ text: raw }];
   const parts: Run[] = [];
   let last = 0;
   for (const match of raw.matchAll(FRACTION)) {
@@ -200,7 +201,8 @@ export function runs(raw: string): Run[] {
 // but never under the smallest size: a fraction in a line at the smallest size
 // is written in digits as large as the line's.
 const DIGIT = 0.78;
-export const digitSize = (size: number) => Math.round(Math.max(Math.min(size, TYPE.min), size * DIGIT) * 10) / 10;
+export const digitSize = (size: number) =>
+  Math.round(Math.max(Math.min(size, size >= TYPE.min ? TYPE.min : TYPE.floor), size * DIGIT) * 10) / 10;
 
 // The air on each side of a fraction's bar, and a space between a fraction and a word.
 const PAD = 0.12;
@@ -220,23 +222,26 @@ export function runWidth(run: Run, size: number) {
 }
 
 /** How far a line of `raw` at `size` reaches above its baseline and below it. */
-export function lineBox(raw: string, size: number) {
-  if (!runs(raw).some((run) => "num" in run)) return { up: 0.72 * size, down: 0.2 * size };
+export function lineBox(raw: string, size: number, stacked = true) {
+  if (!runs(raw, stacked).some((run) => "num" in run)) return { up: 0.72 * size, down: 0.2 * size };
   const small = digitSize(size);
   return { up: 0.42 * size + 0.72 * small, down: 1.15 * small - 0.3 * size };
 }
 
-export const mathWidth = (raw: string, size: number) => runs(raw).reduce((sum, run) => sum + runWidth(run, size), 0);
+export const mathWidth = (raw: string, size: number, stacked = true) => runs(raw, stacked).reduce((sum, run) => sum + runWidth(run, size), 0);
 
 /**
  * Draws a line of text with any a/b written as a stacked fraction, placed by
  * `anchor` at x with its text baseline at y. Words are hung on the fraction
  * beside them (the words before one end where it starts), so a mistake in the
  * width estimate moves the ends of the line, never the gap between a fraction
- * and its words: «regala 1/3.» keeps its full stop by the fraction.
+ * and its words: «regala 1/3.» keeps its full stop by the fraction. With
+ * `stacked: false` the line is written as it comes, a/b and all, for a board
+ * too full for fractions two lines tall.
  */
-export function inlineMath(x: number, y: number, raw: string, size: number, { anchor = "middle", weight = 600 }: { anchor?: "start" | "middle" | "end"; weight?: number } = {}) {
-  const parts = runs(raw);
+export function inlineMath(x: number, y: number, raw: string, size: number,
+  { anchor = "middle", weight = 600, stacked = true }: { anchor?: "start" | "middle" | "end"; weight?: number; stacked?: boolean } = {}) {
+  const parts = runs(raw, stacked);
   const total = parts.reduce((sum, run) => sum + runWidth(run, size), 0);
   let left = anchor === "start" ? x : anchor === "end" ? x - total : x - total / 2;
   let out = "";

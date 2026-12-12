@@ -134,7 +134,9 @@ test("a live exercise can offer structured or explicitly labelled choices withou
   for (const label of [...lines, ...options]) assert.ok(history.includes(label), label);
   const full = renderVisual({kind: "exercise", title: "Quiz", lines: Array(6).fill("Question"), options: ["A", "B", "C", "D"]});
   const baselines = [...full.matchAll(/<text x="[^"]+" y="([\d.]+)" font-size="([\d.]+)"/g)];
-  assert.equal(baselines.length, 10);
+  // Six lines, and four choices, each a letter in a circle and its words.
+  assert.equal(baselines.length, 6 + 2 * 4);
+  assert.equal(full.match(/<circle /g)?.length, 4);
   assert.ok(baselines.every(([,y,size]) => Number(y) - Number(size) >= 48 && Number(y) + Number(size) * 0.3 < 480));
 });
 

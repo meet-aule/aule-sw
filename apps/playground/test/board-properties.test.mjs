@@ -713,3 +713,34 @@ test("a board with no more text than it holds draws every text at the smallest r
   }
   assert.equal(cases, 300 * Object.keys(readable).length);
 });
+
+// --- Exercise choices ---------------------------------------------------------------
+
+test("an exercise's choices are lettered A to D in order, in circles, under a rule below the whole question", () => {
+  const r = random(1001);
+  const OPTIONS = ["1", "1/2", "3/8", "4 y 8", "12", "ninguna", "3/4 + 1/4", "más de 10", "?", "0,5", "7/12"];
+  for (let i = 0; i < 1500; i++) {
+    const options = [...new Set(Array.from({ length: r.int(2, 4) }, () => r.pick(OPTIONS)))];
+    if (options.length < 2) continue;
+    const input = {
+      kind: "exercise",
+      ...(r.chance(0.5) ? { title: "Elige" } : {}),
+      lines: Array.from({ length: r.int(1, 4) }, () => r.pick(["3/4 + 1/4 = ?", "¿Cuánto es 2/3 de 12?", "Ana regala 1/3.", "¿Cuál es mayor?"])),
+      options,
+    };
+    const svg = renderVisual(input, undefined, r.pick(LANGUAGES));
+    checkLayout(svg, input);
+    const rule = Number(svg.match(/<line x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1" stroke="#8a8a8a"/)?.[1]);
+    if (!Number.isFinite(rule)) fail("no rule sets the choices apart", input);
+    const below = texts(svg).filter((t) => !t.title && t.y > rule);
+    const above = texts(svg).filter((t) => !t.title && t.y <= rule);
+    if (above.some((t) => extent(t).bottom >= rule) || below.some((t) => extent(t).top <= rule)) fail("a text crosses the rule", input);
+    const letters = below.filter((t) => t.weight === "700").sort((a, b) => a.y - b.y || a.x - b.x).map((t) => t.value).join("");
+    if (letters !== "ABCD".slice(0, options.length)) fail(`the choices are lettered ${letters}`, input);
+    if ((svg.match(/<circle /g) ?? []).length !== options.length) fail("not one circle per choice", input);
+    // A choice with no fraction is written whole after its letter.
+    for (const option of options.filter((o) => !o.includes("/"))) {
+      if (!below.some((t) => t.value === option)) fail(`"${option}" is not written among the choices`, input);
+    }
+  }
+});
