@@ -603,6 +603,22 @@ async def test_the_client_tells_that_a_tool_call_began_before_its_arguments_are_
     ]
 
 
+async def test_the_call_that_ends_a_session_is_not_told_so_no_line_is_said_before_the_farewell(
+    world,
+):
+    world.plans["me tengo que ir"] = TurnPlan(reply="", tool="end_session")
+    model = build_llm(Settings.from_env(ENV))
+    told = []
+
+    chunks = await written(model, "ya me tengo que ir", lambda: told.append("began"))
+
+    # The call is handed over as any other; only the early word of it is left out.
+    assert told == []
+    assert [c.delta.tool_calls[0].name for c in chunks if c.delta and c.delta.tool_calls] == [
+        "end_session"
+    ]
+
+
 async def test_a_reply_without_a_tool_tells_nothing_and_nothing_else_changes(world):
     world.plans["muéstrame"] = TurnPlan(reply="", tool="show", tool_tokens=40)
     model = build_llm(Settings.from_env(ENV))

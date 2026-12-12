@@ -120,6 +120,12 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "Se nos acabó el tiempo por hoy. ¡Buen trabajo! Hasta la próxima.",
         "en": "That is all our time for today. Good work! See you next time.",
     },
+    # Asked once, when the tutor's model wants to end the session and the
+    # student's words did not ask for it: only their answer ends it then.
+    "stop_for_today": {
+        "es": "¿Quieres que paremos por hoy?",
+        "en": "Do you want to stop for today?",
+    },
     # An active break: one short thing to do away from the work, then back. A
     # break can come a minute into a session, when the student says they are
     # tired, so no line says how long the work has gone on.

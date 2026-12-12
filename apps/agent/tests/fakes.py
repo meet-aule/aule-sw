@@ -1124,6 +1124,7 @@ TOOL_ARGUMENTS = {
         {"kind": "exercise", "title": "Suma", "lines": ["3/4 + 1/8 = ?"]}, tokens
     ),
     "offer_choices": lambda tokens: _padded({"options": ["Sí", "No"], "multiple": False}, tokens),
+    "end_session": lambda tokens: _padded({}, tokens),
 }
 
 

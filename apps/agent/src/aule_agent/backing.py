@@ -49,9 +49,9 @@ class State:
     # with its values. None when nothing was drawn.
     drawn: Mapping[str, object] | None = None
     screen: bool = False
-    # Whether the session may close now: the student says goodbye or asks to
-    # stop, or the clock said the end is near. Otherwise only they close it,
-    # and fixed lines say goodbye.
+    # Whether the tutor may say goodbye now: the clock said the end is near.
+    # Otherwise only the student closes the session, with a goodbye of their
+    # own or through the model's end_session, and fixed lines say goodbye.
     closing: bool = False
     # The tools the model can be made to call now, to make a claim true.
     tools: frozenset[str] = frozenset()
@@ -378,7 +378,8 @@ def _redraw(sentences: tuple[str, ...], state: State) -> str:
 
 
 STILL_OPEN = (
-    "Your reply closed the session, which only the student or the clock does. Do not say "
+    "Your reply closed the session, which only the student or the clock does. If they asked "
+    "to stop or have to leave, call end_session and write nothing. Otherwise do not say "
     "goodbye or sum up the day: keep going. Go further into their topic, practise what was "
     "hard, or ask what else they are learning in class."
 )

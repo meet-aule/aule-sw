@@ -89,6 +89,9 @@ WARMING: contextvars.ContextVar[bool] = contextvars.ContextVar("aule_warming", d
 TOOL_STARTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar(
     "aule_tool_started", default=None
 )
+# The tools whose call is not told so: no line is said while one works, since
+# what follows it at once is a fixed line (the farewell after ``end_session``).
+SILENT_TOOLS = frozenset({"end_session"})
 # Told, for the request being made, when the model declines it
 # (``stop_reason: "refusal"``), with the decline's category ("none" when it
 # names none). The plugin drops the stop reason, so whatever text came before
@@ -289,7 +292,7 @@ class _ToolStartTap:
     async def __anext__(self) -> Any:
         event = await self._stream.__anext__()
         if event.type == "content_block_start" and event.content_block.type == "tool_use":
-            if self._tool_started is not None:
+            if self._tool_started is not None and event.content_block.name not in SILENT_TOOLS:
                 self._tool_started()
         elif event.type == "message_delta" and self._declined is not None:
             delta = event.delta

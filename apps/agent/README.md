@@ -25,6 +25,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `camera` | The latest camera frame, held in memory and never stored |
 | `asking` | The questions a model asks of its own while a question of the session engine's is open ("now it's your turn: how much is…"), left out of its replies, and the engine's open question, said after them |
 | `closing` | The sentences with which a model closes a session (a goodbye, "that's all for today", the day summed up), left out of its replies while the session engine is still running the session |
+| `farewell` | A student's own goodbye or request to end the session, read by rule: said alone it closes the session with a fixed farewell; inside a longer turn it lets the model's `end_session` close it without asking first |
 | `homework` | What a photo of the homework shows, read by a model for the session engine; nothing it writes is said, and the photo is never kept |
 | `prosody` | Whether the voice went up or down at the end of an utterance, measured from the audio by rule, for pronunciation drills |
 | `providers` | Builds the speech and language models from the settings, and says which speech recognition provider hears a session: the worker's own or [the family's](#a-familys-hearing) |
@@ -171,6 +172,8 @@ The platform sets every session's length when it opens the room, and sends it in
 For pupils in grades P1–P6, the team sets the planned minutes and optional extra minutes in the admin panel. The platform sends the two deadlines when it opens the room. These settings apply to new sessions. The agent respects its own `AULE_SESSION_MAX_MINUTES` ceiling as well.
 
 When extra time is available, the tutor offers it two minutes before the planned stop, or halfway through a plan shorter than four minutes. A pupil can say or type “seguir un poco” or “keep going” to finish the exercise. Silence ends the session at the planned time. Setting extra time to zero disables the offer. The Playground clock counts down the plan and shows extra elapsed time with a plus sign.
+
+A student ends a session whenever they ask, with time left or not. A goodbye or a request to stop said on its own («chau», “I want to end the session”) closes it with a fixed farewell, and the model is not asked. Said inside a longer turn, the turn goes to the model, which calls `end_session`: code reads the student's words, and when they say goodbye or ask to stop the same farewell is said and the session closes. When they do not (tired of a topic, a short break), the call closes nothing: the student is asked once, with a fixed line, whether they want to stop for today, and only their answer, read by the model, lets a second call close it. The model never ends a session on its own judgement, and a goodbye it writes by itself is not said.
 
 ## When the model fails
 

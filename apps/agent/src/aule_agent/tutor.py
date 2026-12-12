@@ -34,6 +34,7 @@ from livekit.agents import (
     ModelSettings,
     RunContext,
     StopResponse,
+    ToolResult,
     function_tool,
     llm,
     stt,
@@ -71,7 +72,16 @@ from .homework import Reading
 from .observability import TURN, new_turn
 from .pace import requests_extension
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
-from .providers import DECLINED, EARLY, REQUEST, TOOL_STARTED, WARMING, Early, Prompt
+from .providers import (
+    DECLINED,
+    EARLY,
+    REQUEST,
+    SILENT_TOOLS,
+    TOOL_STARTED,
+    WARMING,
+    Early,
+    Prompt,
+)
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
 from .safety import AFTER_A_CARING_LINE, Gates
 from .script import Awaits, Engine, Line, Reply
@@ -232,6 +242,18 @@ CHECK_ANSWER: dict[str, Any] = {
         "required": ["said"],
     },
 }
+# How the model ends a session the student asked to end. It takes nothing: what
+# the student said is read in code (``Tutor._end_asked``), never told by the model.
+END_SESSION: dict[str, Any] = {
+    "name": "end_session",
+    "description": (
+        "End the session because the student asked to stop for today or has to leave. It says "
+        "goodbye and closes, or asks them first when their words were not clear: say and ask "
+        "nothing yourself. Not for a short break or for being tired of a topic, and never on "
+        "your own."
+    ),
+    "parameters": {"type": "object", "properties": {}},
+}
 
 # What the model reads when an exercise or an answer could not be checked:
 # refused, unreachable or nothing registered. It is never a verdict: on
@@ -240,6 +262,22 @@ CHECK_ANSWER: dict[str, Any] = {
 UNCHECKED = (
     "Not verifiable: nothing could check this, so it is no verdict. Never tell them it is "
     'wrong or "not yet" unless you have worked it through with them step by step.'
+)
+# What the model reads of its end_session, kept in the conversation with no
+# reply asked for it: the fixed line that follows is all the student hears.
+SESSION_CLOSING = "The session is closing: the goodbye is said for you."
+STOP_ASKED = (
+    "Not ended: they did not clearly ask for it, so they are being asked whether they want to "
+    "stop for today. If they answer yes, call end_session again; otherwise carry on."
+)
+# And when it ends nothing: no session to close here, or already answered this turn.
+SESSION_GOES_ON = "The session goes on: carry on with the work."
+# What the model reads, among the notes of that turn alone, when the student's
+# words may say they are leaving or answer whether to stop: in a pilot session
+# such a turn was answered with understanding, and the session stayed open.
+MAY_BE_LEAVING = (
+    "The student's last words may say they are leaving or want to stop. If they do, call "
+    "end_session now and write nothing; if they do not, carry on."
 )
 # How many of the last messages name the operations at hand (``claims``).
 WORK_AT_HAND_MESSAGES = 12
@@ -305,6 +343,11 @@ class _Turn:
     right_told: bool = False
     # Whether a reply to it was asked again (``Tutor._backed``): once a turn.
     asked_again: bool = False
+    # Whether its words say goodbye or ask to end the session, or answer the
+    # tutor's question whether to stop: the model may then end the session.
+    leaving: bool = False
+    # Whether the model's end_session was answered in it: once a turn.
+    end_asked: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -828,7 +871,8 @@ async def checked(
     one short fixed line, so the student is not left in silence while the tool
     works, or nothing when the turn already had its line. It is said as soon
     as ``tool_began`` says the model has begun the call, without waiting for
-    the call's arguments, and on its own, so the voice says it at once.
+    the call's arguments, and on its own, so the voice says it at once. A step
+    whose only calls are ``SILENT_TOOLS`` gets no line: a fixed one follows it.
 
     Any other step is the reply, also one whose call began but never came,
     when its request was tried again and answered in words. Nothing of it
@@ -894,7 +938,8 @@ async def checked(
                 logger.info(
                     "nothing of the model's said in a step with a tool", extra={"chars": left_out}
                 )
-            if not line_said:
+            silent = all(call.name in SILENT_TOOLS for chunk in chunks for call in _calls_of(chunk))
+            if not line_said and not silent:
                 line = meanwhile() if meanwhile is not None else ""
                 if line:
                     yield line
@@ -1469,7 +1514,11 @@ class Tutor(Agent):
                 self._open_answer = None
             return said
 
-        tools += [pose_phrase, check_phrase]
+        @function_tool(raw_schema=END_SESSION)
+        async def end_session(raw_arguments: dict[str, object]) -> ToolResult | str:
+            return self._end_asked()
+
+        tools += [pose_phrase, check_phrase, end_session]
         # Tone is subordinate by explicit policy, not by its position in the prompt.
         self._rules = instructions
         self._context = context
@@ -1578,9 +1627,61 @@ class Tutor(Agent):
         self.on_goodbye()
         return True
 
-    async def _session_choice(self, text: str) -> bool:
+    def _end_asked(self) -> ToolResult | str:
+        """The model's end_session: the session closes with the fixed farewell
+        when the student's own words back it, and otherwise they are asked
+        once, with a fixed line, whether they want to stop.
+
+        The model never ends a session by itself: in a pilot session it signed
+        off minutes into a long one (``backing``). What backs an end is read in
+        code from the student's turn (``_Turn.leaving``): words that say
+        goodbye or ask to stop (``farewell.mentions_leaving``), or their answer
+        to that question, which the model reads as a yes before it calls this
+        again. Either way the fixed line is all that is said: the call's
+        result joins the conversation and asks for no reply.
+
+        In a session the engine runs nothing is asked: only the engine asks
+        there, and it reads every answer as one to its own question."""
+        turn = self._turn_answered()
+        if self.on_goodbye is None or turn.end_asked:
+            return SESSION_GOES_ON
+        turn.end_asked = True
+        # Whether their words backed it only: never what they said.
+        logger.info("the model asked to end the session", extra={"backed": turn.leaving})
+        if turn.leaving:
+            self.on_goodbye()
+            return ToolResult(SESSION_CLOSING, reply_required=False)
+        if self._engine is not None:
+            return SESSION_GOES_ON
+        self._in_background(self._ask_whether_to_stop())
+        return ToolResult(STOP_ASKED, reply_required=False)
+
+    async def _ask_whether_to_stop(self) -> None:
+        try:
+            await self.session.say(
+                reply("stop_for_today", self._language),
+                add_to_chat_ctx=True,
+                allow_interruptions=True,
+            )
+        except Exception as error:
+            # Nothing was closed: the session goes on, and they can ask again.
+            logger.warning(
+                "the question whether to stop was not said", extra={"error": type(error).__name__}
+            )
+
+    def _answers_whether_to_stop(self) -> bool:
+        """Whether the tutor's last line asked the student whether to stop."""
+        asked = reply("stop_for_today", self._language)
+        for item in reversed(self.chat_ctx.items):
+            if item.type == "message" and item.role == "assistant":
+                return (item.text_content or "").strip() == asked
+        return False
+
+    async def _session_choice(self, turn: _Turn, text: str) -> bool:
         if self._goodbye(text):
             return True
+        # For the model's own end_session, should it call it for this turn.
+        turn.leaving = farewell.mentions_leaving(text) or self._answers_whether_to_stop()
         if self.accept_extension is None or not self.accept_extension(text):
             return False
         await self.session.say(
@@ -2317,8 +2418,9 @@ class Tutor(Agent):
         the last instruction of every request, after any update. ``note`` is
         one request's own, before that rule: why its reply is asked again."""
         board_note = ""
+        answered = self._turn_answered()
         if self._board:
-            turn = self._turn_answered()
+            turn = answered
             if turn.view and turn.board_help == "explain":
                 board_note = turn.view.note
             elif turn.view and turn.board_help == "identify":
@@ -2349,6 +2451,7 @@ class Tutor(Agent):
                     else ""
                 ),
                 note,
+                MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
                 response_language(self._language),
             ),
         )
@@ -2627,7 +2730,7 @@ class Tutor(Agent):
             if self._given_up:
                 # The model cannot answer any more and the session is closing.
                 raise StopResponse()
-            if await self._session_choice(new_message.text_content or ""):
+            if await self._session_choice(turn, new_message.text_content or ""):
                 raise StopResponse()
             await self._read_board(turn)
             if await self._scripted(new_message.text_content or ""):
@@ -2686,7 +2789,7 @@ class Tutor(Agent):
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
             return None
-        if await self._session_choice(text):
+        if await self._session_choice(turn, text):
             return None
         await self._read_board(turn)
         if await self._scripted(text):
@@ -3447,13 +3550,15 @@ class Tutor(Agent):
         return line
 
     def _closing(self, chat_ctx: llm.ChatContext) -> bool:
-        """Whether the session may close now: the student's last turn says
-        goodbye or asks to stop, or the clock said the end is near."""
-        messages = [item for item in chat_ctx.items if item.type == "message"]
-        said = next((item.text_content or "" for item in messages[::-1] if item.role == "user"), "")
-        return farewell.mentions_leaving(said) or any(
-            item.role == "assistant" and (item.text_content or "").strip() in self._end_near
-            for item in messages
+        """Whether the tutor may sum up the day and say goodbye now: the clock
+        said the end is near. A student who says goodbye or asks to stop is
+        answered by ``end_session`` and its fixed farewell, which close the
+        session; a goodbye of the model's own would leave it open."""
+        return any(
+            item.type == "message"
+            and item.role == "assistant"
+            and (item.text_content or "").strip() in self._end_near
+            for item in chat_ctx.items
         )
 
     def _backed(self, turn: _Turn, state: backing.State, written: str) -> str:

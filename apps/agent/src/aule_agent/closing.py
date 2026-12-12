@@ -48,6 +48,10 @@ _CLOSES = re.compile(
             r"\b(la sesion|la clase) "
             r"(termina|termino|acaba|acabo|se acaba|se acabo|ha terminado)\b",
             r"\b(terminamos|cerramos|acabamos|lo dejamos) (aqui|la sesion|la clase)\b",
+            # Offered or asked: «¿quieres que cerremos la sesión?». Only the
+            # fixed line asks it, once the model called end_session.
+            r"\b(terminemos|cerremos|acabemos|dejemoslo|terminar|cerrar|acabar|parar|dejarlo) "
+            r"(aqui|la sesion)\b",
             # Put off to another day.
             r"\bproxima (sesion|clase)\b",
             r"\b(para|hasta|en) la proxima vez\b",
@@ -70,11 +74,12 @@ _CLOSES = re.compile(
             r"\b(we are|we're) (done|finished)\b",
             r"\b(the|our) (session|lesson|class) (is over|is finished|ends|has ended)\b",
             r"\b(stop|finish|end|leave it) here\b",
+            r"\b(end|stop|finish|close) (the|our|this) (session|lesson)\b",
             # Put off to another day.
             r"\bnext (session|lesson|class)\b",
             r"\bnext time we\b",
-            r"\b(continue|carry on|pick (it|this) up|keep going)\b"
-            r"[^.!?]*\b(next time|tomorrow|another day)\b",
+            r"\b(continue|carry on|pick (it |this )?up|keep going)\b"
+            r"[^.!?]*\b(next time|tomorrow|another (day|time))\b",
             r"\bwhen(ever)? you (are ready|come back|want)\b[^.!?]*\b(continue|carry on|go on)\b",
             r"\b(continue|carry on|go on)\b[^.!?]*\bwhen(ever)? you (are ready|come back|want)\b",
         )

@@ -89,6 +89,22 @@ CLOSED = [
         "Right, five sixths.",
     ),
     ("What we did today was compare fractions. Keep practising!", ""),
+    # Regression: #573, invented after what typed sessions with the model
+    # showed: asked to stop, it offered the end in words of its own, which
+    # closed nothing. Only the fixed line asks whether to stop (end_session).
+    (
+        "Entiendo que te llaman a cenar. ¿Quieres que cerremos la sesión?",
+        "Entiendo que te llaman a cenar.",
+    ),
+    ("Te entiendo. Podemos terminar aquí si quieres.", "Te entiendo."),
+    (
+        "I see, dinner comes first. Do you want to end our session now?",
+        "I see, dinner comes first.",
+    ),
+    (
+        "Of course, dinner comes first! We can pick up the sevens another time.",
+        "Of course, dinner comes first!",
+    ),
 ]
 
 # Sentences that share a word with a goodbye and are none.
@@ -99,6 +115,8 @@ GOES_ON = [
     "¿Seguimos? Mira la barra: tiene 5 partes iguales y 3 están pintadas.",
     "Vemos que 2/4 y 1/2 pintan lo mismo. ¿Por qué crees que pasa?",
     "Para terminar esta etapa, dime con tus palabras qué es el denominador.",
+    "Para terminar la suma, junta los cuartos. ¿Cuántos son?",
+    "To finish this one, pick up the pencil and count the parts another way.",
     "Si estás cansado, dímelo. ¿Quieres descansar?",
     "I see you counted five. For today's exercise, look at the bar.",
     "Take the next step: which number goes below?",

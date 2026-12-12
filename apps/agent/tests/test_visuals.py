@@ -199,8 +199,9 @@ def test_the_tutor_only_talks_about_a_screen_when_there_is_one():
     without = Tutor(language="es", gates=Gate())
     with_screen = Tutor(language="es", gates=Gate(), show=Screen(), context="Plan: fracciones")
 
-    # Comparison and pronunciation tools are independent of a screen.
-    always = ["compare_numbers", "pose_phrase", "check_phrase"]
+    # Comparison and pronunciation tools, and the end a student asks for, are
+    # independent of a screen.
+    always = ["compare_numbers", "pose_phrase", "check_phrase", "end_session"]
     assert [tool.info.name for tool in without.tools] == always
     assert SCREEN not in without.instructions
     assert [tool.info.name for tool in with_screen.tools] == [
@@ -208,6 +209,7 @@ def test_the_tutor_only_talks_about_a_screen_when_there_is_one():
         "show",
         "pose_phrase",
         "check_phrase",
+        "end_session",
     ]
     assert SCREEN in with_screen.instructions
     assert "Plan: fracciones" in with_screen.instructions

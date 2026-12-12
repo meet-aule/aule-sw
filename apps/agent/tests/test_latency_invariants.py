@@ -1369,8 +1369,11 @@ VERDICTS = {
     # child can call alone, and which lines are the caring ones is pinned.
     # Changed on purpose: a line for a reply the tutor's model declined or left
     # without a word ("declined"); no other line changed.
+    # Changed on purpose: a line that asks whether to stop for today
+    # ("stop_for_today"), said when the tutor's model wants to end a session its
+    # student did not ask to end in so many words; no other line changed.
     "replies": (
-        "0097c0e044195da4d216f4483cf20d8dbd522f4f48c8add954daba685bd5c44f",
+        "db1cb68a1588e0541a96441f02bc3f73724a059e7b797a15260d667f745b47e8",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,
@@ -1519,8 +1522,10 @@ EVALS = {
     # before moving on, and the evaluation's copy of it follows.
     # Changed on purpose: the platform's directives that ask a next exercise
     # now say to call pose_exercise before asking it, and the copies follow.
+    # Changed on purpose: the platform's directive after a missed question that
+    # finds the level names no Spanish word to say, and the copy follows.
     "evals/pedagogy/own_homework.py": (
-        "d470d815216ba08c81987507c7bd40ff50c1e6f9f1f3cb9d46d8a6dc36eb3535"
+        "0df09dea238d311b299bd8acd2e4f50f323322beab11a1bfe36500a7c98cd7e5"
     ),
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"
