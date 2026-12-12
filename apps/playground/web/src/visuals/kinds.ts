@@ -5,6 +5,7 @@
 // has no line. Kept in the kinds' alphabetical order.
 export { barChart as bar_chart } from "./bar-chart.ts";
 export { barModel as bar_model, columnOperation as column_operation, longDivision as long_division } from "./methods.ts";
+export { categorizer, matcher, orderer, sorter } from "./arrange.ts";
 export { clock } from "./clock.ts";
 export { code } from "./code.ts";
 export { contour } from "./contour.ts";

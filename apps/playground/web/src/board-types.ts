@@ -16,6 +16,15 @@ type Polygon = { unit?: string; labels?: string[]; side?: number } & (
   | { points: Coordinates[]; regular?: never; sides?: never }
 );
 
+// A sorter's line: its labels, its ends' caps and its side (contracts/visuals).
+export type Legend = {
+  startLabel?: string;
+  endLabel?: string;
+  startCap?: "arrow" | "bar" | "none";
+  endCap?: "arrow" | "bar" | "none";
+  position?: "above" | "below";
+};
+
 type VisualData = {
   diagram: { items: DiagramItem[]; mark?: string };
   perimeter: Perimeter;
@@ -26,14 +35,18 @@ type VisualData = {
   number_line: { from: number; to: number; step: number; marks?: number[]; jumps?: { from: number; to: number; label?: string }[] };
   dot_array: { rows: number; columns: number };
   counters: { icon?: string; groups: { count: number; fill?: "solid" | "open"; label?: string }[] };
+  sorter: { cards: string[]; layout?: "horizontal" | "vertical"; variant?: "scale" | "timeline"; legend?: Legend };
   table: { headers: string[]; cells: string[][] };
   bar_chart: { bars: { label: string; value: number }[] };
   bar_model: { model: "part_whole" | "comparison"; bars: { label: string; value: number }[]; relationLabel: string };
   column_operation: { operator: "+" | "-"; operands: [string, string]; worked?: number };
   long_division: { dividend: number; divisor: number; worked?: number };
+  matcher: { left: string[]; right: string[]; headings?: [string, string]; orderMatters?: boolean };
+  orderer: { cards: string[]; layout?: "horizontal" | "vertical" };
   rectangle: Dimensions & { unit?: string };
   garden: object;
   polygon: Polygon;
+  categorizer: { cards: string[]; bins: string[]; shuffle?: boolean };
   clock: { hour: number; minute?: number; focusHand?: "hour" | "minute" };
   contour: { count: number; segments: { from: number; values: number[] }[]; expected: "rising" | "falling" };
 };

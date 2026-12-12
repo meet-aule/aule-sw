@@ -851,6 +851,28 @@ export default {
     board_expanded: "Pizarra ampliada",
     board_shrink: "Volver a la tutoría",
     board_notes: "Apuntes de la pizarra",
+    // Cards to arrange (visuals/arrange.ts): what a screen reader hears of the
+    // drawing, of each card or place, and of each box.
+    board_cards: "Tarjetas: {cards}",
+    board_order: "Ponlas en orden",
+    board_order_ends: "Ponlas en orden de {start} a {end}",
+    board_place: "Lugar {place} de {total}: {card}",
+    board_bank: "Tarjetas para usar: {cards}",
+    board_bank_card: "Tarjeta {card}",
+    board_row: "Tu fila: {cards}",
+    board_row_empty: "Tu fila está vacía",
+    board_row_next: "Lugar {place} de tu fila, vacío",
+    board_loose_card: "Tarjeta {card}, sin caja",
+    board_bank_area: "Tarjetas sin caja",
+    board_card_in: "Tarjeta {card}, en {bin}",
+    board_bins: "Cajas: {bins}",
+    board_bin: "{bin}: {cards}",
+    board_bin_empty: "{bin}: vacía",
+    board_top_row: "Fila de arriba",
+    board_bottom_row: "Fila de abajo",
+    board_row_of: "{row}: {cards}",
+    board_pair_top: "{row}, lugar {place}: {card}",
+    board_pair_bottom: "{row}, lugar {place}: {card}, debajo de {partner}",
 
     tap_again: "Espera un momento y vuelve a pulsar el botón.",
     back: "Volver",
@@ -884,6 +906,14 @@ export default {
     answer_choose_all: "Marca todas las que correspondan",
     answer_one: "Toca una y luego «Listo».",
     answer_several: "Toca todas las que correspondan y luego «Listo».",
+    // Arranging cards on the board (widgets/arrange.ts): how, for each kind, and the keys.
+    arrange_group: "Tarjetas para mover",
+    arrange_keys: "Las flechas pasan de un lugar a otro, Espacio toma o deja una tarjeta, Suprimir la saca y Enter envía.",
+    arrange_order: "Toca una tarjeta y luego el lugar donde va, o arrástrala.",
+    arrange_build: "Toca una tarjeta y luego un lugar de tu fila, o arrástrala. Para sacarla, llévala arriba.",
+    arrange_sort: "Toca una tarjeta y luego su caja, o arrástrala.",
+    arrange_match: "Toca una tarjeta de abajo y luego otra para cambiarlas de lugar, o arrástrala.",
+    arrange_full: "Esa caja ya está llena. Saca una tarjeta primero.",
   },
 
   cookies: {

@@ -4,12 +4,17 @@
 // the board's acknowledgement (board-rpc.ts), and draws the rest to be
 // answered by voice.
 
+import { mountArrange } from "./arrange.ts";
 import { mountExerciseChoice } from "./exercise-choice.ts";
 import { mountNumberLinePoint } from "./number-line-point.ts";
 
 import type { MountWidget } from "../board-answer.ts";
 
 export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
+  "categorizer.arrange": mountArrange,
+  "matcher.arrange": mountArrange,
+  "orderer.arrange": mountArrange,
+  "sorter.arrange": mountArrange,
   "number_line.point": mountNumberLinePoint,
   "exercise.choice": mountExerciseChoice,
   "exercise.choices": mountExerciseChoice,
