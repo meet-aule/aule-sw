@@ -1,0 +1,15 @@
+{
+  "visual": {
+    "kind": "matrix",
+    "title": "Suma de matrices",
+    "lines": ["[1 2; 0 1] + [3 0; 1 2]"],
+    "prefix": "=",
+    "matrixBoardSize": [3, 3],
+    "respond": { "mode": "cells" },
+    "answer": { "cells": [["4", "2"], ["1", "3"]] }
+  },
+  "responses": [
+    { "revision": "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f", "kind": "matrix", "mode": "cells", "state": { "cells": [["4", "2", ""], ["1", "3", ""], ["", "", ""]] }, "submitted": true },
+    { "revision": "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f", "kind": "matrix", "mode": "cells", "state": { "cells": [["4", "2", ""], ["1", "", ""], ["", "", ""]] }, "submitted": false }
+  ]
+}

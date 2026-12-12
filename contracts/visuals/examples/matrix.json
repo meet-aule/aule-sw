@@ -1,0 +1,7 @@
+{
+  "kind": "matrix",
+  "title": "Suma de matrices",
+  "lines": ["Suma fila por fila y columna por columna."],
+  "prefix": "A + B =",
+  "matrixBoardSize": [3, 3]
+}

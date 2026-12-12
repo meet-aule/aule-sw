@@ -19,6 +19,9 @@
         "dot_array",
         "counters",
         "table",
+        "expression",
+        "matrix",
+        "numeric_input",
         "bar_chart",
         "bar_model",
         "column_operation",
@@ -44,7 +47,7 @@
         "minLength": 1,
         "maxLength": 60
       },
-      "description": "exercise: symbolic statement; code: literal source, one line per item with indentation."
+      "description": "exercise: symbolic statement; code: literal source, one line per item with indentation; numeric_input, expression and matrix: the question above the answer box, as exercise writes it."
     },
     "options": {
       "type": "array",
@@ -209,6 +212,57 @@
           "maxLength": 24
         }
       }
+    },
+    "buttonSets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": { "enum": ["basic", "basic+div", "prealgebra", "basic relations", "advanced relations"] },
+      "description": "expression: the keys besides digits, letters, + − × and brackets, as Khan Academy's Perseus names them: basic+div adds ÷ and the fraction bar, prealgebra the power, basic relations = < >, advanced relations ≤ ≥ ≠. basic+div and prealgebra when left out."
+    },
+    "coefficient": {
+      "type": "boolean",
+      "description": "numeric_input: the box holds a coefficient, so left empty it is 1 and a lone minus is -1 (as in _x + 3 = 0)."
+    },
+    "extraKeys": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z]$" },
+      "description": "expression: the letters on the keypad. The letters of the answer when left out."
+    },
+    "labelText": {
+      "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S",
+      "description": "numeric_input and expression: what the answer box is, read out by screen readers: «el área en cm²». Never the answer."
+    },
+    "matrixBoardSize": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "integer", "minimum": 1, "maximum": 6 },
+      "description": "matrix: the rows and columns of boxes, [rows, columns]."
+    },
+    "prefix": {
+      "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S",
+      "description": "numeric_input, expression and matrix: text before the answer box on its line, such as x = or A =."
+    },
+    "size": {
+      "enum": ["normal", "small"],
+      "description": "numeric_input: a box for a long number (normal) or a short one (small)."
+    },
+    "suffix": {
+      "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S",
+      "description": "numeric_input, expression and matrix: text after the answer box, such as cm or soles."
+    },
+    "textAlign": {
+      "enum": ["left", "right", "center"],
+      "description": "numeric_input: where in the box the number is written; right for a column of numbers."
+    },
+    "times": {
+      "type": "boolean",
+      "description": "expression: write multiplication as × (true) or · (false, as Perseus does when left out)."
     },
     "bars": {
       "type": "array",
@@ -382,7 +436,7 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "choice", "choices"] },
+        "mode": { "enum": ["point", "choice", "choices", "cells", "rows", "typed"] },
         "snapDivisions": {
           "type": "integer",
           "minimum": 1,
@@ -390,7 +444,7 @@
           "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}; exercise with options: {mode: choice} for one, choices for all that apply; numeric_input and expression: typed; matrix: cells; table: cells to fill its ? cells, or rows when every cell is ? and the rows may come in any order. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -404,6 +458,62 @@
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 0, "maximum": 3 },
           "description": "exercise: the right options' indexes, from 0."
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "numeric_input: the answers, tried in order as Khan Academy's Perseus numeric input does; the first one matched decides. At least one is correct.",
+          "items": {
+            "type": "object",
+            "required": ["value"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$", "description": "3/4, -2.5 or 1 1/2." },
+              "status": { "enum": ["correct", "wrong", "ungraded"], "description": "correct when left out; wrong names a known mistake; ungraded counts neither way." },
+              "message": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S", "description": "What to tell the student when this one is matched. Never the right answer in a wrong one's." },
+              "simplify": { "enum": ["required", "optional", "enforced"], "description": "A fraction not in lowest terms: asked again (required, when left out), taken (optional) or wrong (enforced)." },
+              "strict": { "type": "boolean", "description": "Take only the forms in answerForms." },
+              "maxError": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$", "description": "How far from value still matches: 0.1." },
+              "answerForms": {
+                "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true,
+                "items": { "enum": ["integer", "decimal", "proper", "improper", "mixed", "percent"] },
+                "description": "Forms to take besides the usual ones, or the only ones with strict."
+              }
+            }
+          }
+        },
+        "forms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "expression: the answer forms, tried in order as Khan Academy's Perseus expression widget does; the first one matched decides. At least one is correct.",
+          "items": {
+            "type": "object",
+            "required": ["value"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S", "description": "As on a board: 2x + 3, (x + 1)(x - 2), y = 2x + 1, x > 3." },
+              "form": { "type": "boolean", "description": "Written the same way: the factors of a product in any order." },
+              "simplify": { "type": "boolean", "description": "Fully expanded and simplified." },
+              "considered": { "enum": ["correct", "wrong", "ungraded"], "description": "correct when left out." },
+              "message": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S", "description": "What to tell the student when this one is matched." }
+            }
+          }
+        },
+        "cells": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$" } },
+          "description": "matrix: the right number in each box, row by row; as many rows and columns as the answer has, within matrixBoardSize."
+        },
+        "blanks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$" },
+          "description": "table: the right number for each ? cell, row by row from the top left."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -704,7 +814,7 @@
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "expression", "matrix", "numeric_input", "table"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
@@ -732,6 +842,62 @@
     {
       "if": { "properties": { "respond": { "properties": { "mode": { "const": "choice" } } } }, "required": ["respond"] },
       "then": { "properties": { "answer": { "properties": { "chosen": { "maxItems": 1 } } } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["prefix"] }, { "required": ["suffix"] }] },
+      "then": { "properties": { "kind": { "enum": ["expression", "matrix", "numeric_input"] } } }
+    },
+    {
+      "if": { "required": ["labelText"] },
+      "then": { "properties": { "kind": { "enum": ["expression", "numeric_input"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["coefficient"] }, { "required": ["size"] }, { "required": ["textAlign"] }] },
+      "then": { "properties": { "kind": { "const": "numeric_input" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["buttonSets"] }, { "required": ["extraKeys"] }, { "required": ["times"] }] },
+      "then": { "properties": { "kind": { "const": "expression" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "numeric_input" } }, "required": ["kind"] },
+      "then": {
+        "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "labelText", "size", "coefficient", "textAlign", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "typed" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["answers"], "propertyNames": { "const": "answers" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "expression" } }, "required": ["kind"] },
+      "then": {
+        "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "labelText", "buttonSets", "extraKeys", "times", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "typed" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["forms"], "propertyNames": { "const": "forms" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "matrix" } }, "required": ["kind"] },
+      "then": {
+        "required": ["matrixBoardSize"],
+        "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "matrixBoardSize", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "cells" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cells"], "propertyNames": { "const": "cells" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "table" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "enum": ["cells", "rows"] } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["blanks"], "propertyNames": { "const": "blanks" } }
+        }
+      }
     }
   ]
 }
