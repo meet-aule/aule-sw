@@ -11,7 +11,8 @@ from fractions import Fraction
 from functools import cache
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
+from jsonschema.protocols import Validator
 from referencing import Registry, Resource
 
 from . import answers, asking
@@ -170,11 +171,23 @@ def schema(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# JSON Schema counts 2.0 as an integer, and both the model's arguments and a
+# screen's reply can carry one; the board's numbers become a Fraction and words.
+_Integers = validators.extend(
+    Draft202012Validator,
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer", lambda _, value: isinstance(value, int) and not isinstance(value, bool)
+    ),
+)
+
+
 @cache
-def validator(name: str) -> Draft202012Validator:
-    item = schema("diagram-item")
-    registry = Registry().with_resource(item["$id"], Resource.from_contents(item))
-    return Draft202012Validator(schema(name), registry=registry)
+def validator(name: str) -> Validator:
+    registry = Registry().with_resources(
+        (part["$id"], Resource.from_contents(part))
+        for part in (schema("diagram-item"), schema("answer"))
+    )
+    return _Integers(schema(name), registry=registry)
 
 
 def has_part(scene: dict | None, part: str) -> bool:
@@ -202,9 +215,16 @@ class View:
     exercise_options: bool = False
     counter_icons: bool = False
     method_visuals: bool = False
+    # The families of answers on the board the screen takes («number_line.point»),
+    # and what the student has answered on the drawing up, as the screen sent it:
+    # read against that drawing only (``board_answers.Open.read``).
+    answers: frozenset[str] = frozenset()
+    answer: object = None
 
     @classmethod
     def acknowledged(cls, result: dict, *, labels: tuple[tuple[str, str], ...] = ()) -> View | None:
+        named = result.get("answers")
+        taken = named if isinstance(named, list) and len(named) <= 64 else []
         return cls.read(
             result.get("view"),
             diagrams=result.get("diagrams") is True,
@@ -212,6 +232,7 @@ class View:
             exercise_options=result.get("exerciseOptions") is True,
             counter_icons=result.get("counterIcons") is True,
             method_visuals=result.get("methodVisuals") is True,
+            answers=frozenset(name for name in taken if isinstance(name, str) and len(name) <= 64),
             labels=labels,
         )
 
@@ -225,8 +246,13 @@ class View:
         exercise_options: bool = False,
         counter_icons: bool = False,
         method_visuals: bool = False,
+        answers: frozenset[str] = frozenset(),
         labels: tuple[tuple[str, str], ...] = (),
     ) -> View | None:
+        # A malformed answer is refused on its own, and the view still counts.
+        answer = raw.get("answer") if isinstance(raw, dict) else None
+        if isinstance(raw, dict) and "answer" in raw:
+            raw = {key: value for key, value in raw.items() if key != "answer"}
         if not isinstance(raw, dict) or not validator("view").is_valid(raw):
             return None
         scene, point = raw["scene"], raw["point"]
@@ -261,6 +287,8 @@ class View:
             exercise_options,
             counter_icons,
             method_visuals,
+            answers,
+            answer,
         )
 
     @property
@@ -511,7 +539,7 @@ class View:
             return {}
         next_index = len(current) if current and rows[: len(current)] == current else 0
         n, d = rows[next_index]
-        if n > d or d > 12:
+        if not all(isinstance(k, int) for k in (n, d)) or n > d or d > 12:
             return None
         return {"action": "add_bar" if current else "start_bars", "numerator": n, "denominator": d}
 

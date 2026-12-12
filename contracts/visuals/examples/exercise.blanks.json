@@ -1,0 +1,7 @@
+{
+  "kind": "exercise",
+  "title": "Completa",
+  "lines": ["3/4 [[1]] 2/3", "El doble de 6 es [[2]].", "Un triángulo tiene [[3]] lados."],
+  "blanks": [{ "choices": ["<", ">", "="], "label": "signo" }, { "typed": "number" }, {}],
+  "tiles": ["dos", "tres", "cuatro"]
+}

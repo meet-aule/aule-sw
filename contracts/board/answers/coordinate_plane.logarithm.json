@@ -1,0 +1,36 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja y = log₂ x",
+    "figures": [],
+    "respond": {
+      "mode": "logarithm"
+    },
+    "answer": {
+      "coords": [[1, 0], [2, 1]],
+      "asymptote": 0
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "logarithm",
+      "state": {
+        "coords": [[4, 2], [8, 3]],
+        "asymptote": 0
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "logarithm",
+      "state": {
+        "coords": [[1, 0], [3, 1]],
+        "asymptote": 0
+      },
+      "submitted": false
+    }
+  ]
+}

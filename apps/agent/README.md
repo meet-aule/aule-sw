@@ -21,6 +21,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `visuals` | What the tutor can show on the student's screen, checked against the shared contract before it is sent |
 | `choices` | Answers the student can tap under the tutor's question, checked against the shared contract and sent once the question has been heard |
 | `right_answer` | The message that tells a screen an answer was checked and found right, sent before the tutor says so: an id and nothing of what was said |
+| `board_answers` | Answers a student gives on the board, one family per kind and mode: whether a drawing can be answered as it says, and the verdict on what was answered, in code |
 | `camera` | The latest camera frame, held in memory and never stored |
 | `asking` | The questions a model asks of its own while a question of the session engine's is open ("now it's your turn: how much is…"), left out of its replies, and the engine's open question, said after them |
 | `closing` | The sentences with which a model closes a session (a goodbye, "that's all for today", the day summed up), left out of its replies while the session engine is still running the session |
@@ -127,6 +128,39 @@ are timed only when the tutor uses its reply; `early_calls_dropped` and
 unused.
 
 Each call to the model is laid out for that cache just before it is sent (`providers.layout`, around the plugin's own client). The cache is a prefix match over tools, system prompt and messages, in that order, so the system prompt is two marked blocks, the rules (the same for every session of their kind) and the student's part (what is known of them, the plan and the tone, the same all session but for a late plan), and the history, which only grows, is marked where the newest turn ends and where the previous request ended. What changes between turns, the supervisor's guidance and the engine's rules for talk, is read for each request and sent last with the output-language rule after it, unmarked and not kept: at the end of the system prompt, or after the history with `AULE_NOTES_AFTER_HISTORY`. Either way the language rule is the last instruction of every request ([PROMPTS.md](PROMPTS.md)). The tutor still holds the whole prompt as its instructions, updated on every change; a reply is asked with them as they are when it is asked, so a turn whose rules the engine has just changed is answered within them. `tool_choice` is the same on every call, since a change of it drops the cached history.
+
+## How a child answers on the board
+
+With the progressive board, `show` takes `respond` and `answer`: what the
+student can do on the drawing, and the right response, shaped as their
+answer (`contracts/board/answer.v1.schema.json`). `board_answers` holds a
+`Family` per kind and mode: a point on a number line, and one or all the
+options of an exercise. Each family says whether the drawing can be answered
+as it says (the answer is a place the point stops at, and no mark or jump
+gives it away) and judges what was answered, exactly. A family that needs
+the platform's checker awaits a `judge` instead and may `vet` the answer
+when the drawing goes up. The screen never gets the answer
+(`board_answers.public`, in `tutor.present`). A screen that does not take
+that family, a session without the checker and one the engine runs all get
+the drawing to answer by voice, and the model is told so.
+
+The tutor holds the drawing it put up with the revision the screen
+confirmed it at. The page's RPC `board_answer` («Listo») and the answer in
+the board view, read with every turn («ya lo puse», said), are taken only
+for that drawing at that revision. Anything else is refused: the RPC says
+why, and the page is told when it was read from the view. A number line's
+point is matched to a place within the tolerance Khan Academy's Perseus
+uses (1e-9), and places are compared as integers. Options are compared as
+sets, with no partial credit, as Perseus scores them. The verdict joins
+the conversation as the model's own `check_answer` and its output (it says
+what the student did, and right or not; never the answer when it is not).
+LiveKit drops a call of a tool the agent does not have, which is why the
+checker is needed. A right answer marks the screen (`right_answer`) and
+closes the drawing. A number given for a number goes with the turn for the
+session's review, where the platform works it out again. Free text a
+future family takes passes the input gates before it is judged
+(`Family.typed`). Logs carry the reason a response was refused and whether
+it was sent, never the answer or the verdict.
 
 ## When a session ends
 

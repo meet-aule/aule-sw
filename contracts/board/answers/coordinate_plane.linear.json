@@ -1,0 +1,36 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja la recta y = x + 1",
+    "plane": {
+      "range": [[-5, 5], [-5, 5]]
+    },
+    "figures": [],
+    "respond": {
+      "mode": "linear"
+    },
+    "answer": {
+      "coords": [[0, 1], [2, 3]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "linear",
+      "state": {
+        "coords": [[-1, 0], [3, 4]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "linear",
+      "state": {
+        "coords": [[0, 1], [1, 3]]
+      },
+      "submitted": false
+    }
+  ]
+}

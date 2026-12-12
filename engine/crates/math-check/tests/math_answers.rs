@@ -49,6 +49,7 @@ fn verdict(verdict: Verdict) -> &'static str {
         Verdict::Unreadable => "unreadable",
         Verdict::DontKnow => "dont_know",
         Verdict::Ambiguous => "ambiguous",
+        Verdict::Ungraded => "ungraded",
     }
 }
 

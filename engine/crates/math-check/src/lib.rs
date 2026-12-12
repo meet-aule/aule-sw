@@ -1,20 +1,25 @@
-//! Judges a student's answer to a number exercise.
+//! Judges a student's answer to a number exercise, or an expression they
+//! typed.
 //!
 //! What the student said is read into the one number they gave for an answer
 //! (`read`), written with digits (`number`), and scored against the
 //! exercise's answers the way Khan Academy's Perseus scores its numeric input
-//! (`perseus`), with exact rationals instead of floating point. The shared
-//! cases in `contracts/math-answers` say what the verdict should be.
+//! (`perseus`), with exact rationals instead of floating point. An expression
+//! or an equation typed on the board is scored as Perseus's expression widget
+//! does (`expression`), by its value at many exact values of its letters. The
+//! shared cases in `contracts/math-answers` say what the verdict should be.
 //!
 //! No IO, no model and nothing that fails on what a student can say: a turn
 //! that cannot be judged is `Unreadable`, and the tutor asks again.
 
+mod expression;
 mod help;
 mod number;
 mod perseus;
 mod read;
 pub mod say;
 
+pub use expression::{AnswerProblem, Considered, Expression, ExpressionAnswer, Relation};
 pub use number::{Mark, Notation};
 pub use perseus::{Answer, Form, Simplify, Status};
 pub use read::{hear, hear_result, Heard};
@@ -37,6 +42,10 @@ pub enum Verdict {
     /// when it is not known whether the point groups thousands or marks the
     /// decimals. Ask which was meant, it does not count.
     Ambiguous,
+    /// It matched an answer that counts neither way, or it uses a letter the
+    /// exercise does not: its message or `Reason` is told and the student
+    /// tries again (Perseus scores it "invalid").
+    Ungraded,
 }
 
 /// Why a verdict was given, when there is something to tell the student.
@@ -53,6 +62,13 @@ pub enum Reason {
     /// The right digits with the decimal mark or the zeros in the wrong
     /// place: ten, a hundred or a thousand times off.
     PlaceValue,
+    /// The right percentage written without its sign: 75 for 75%.
+    MissingPercent,
+    /// An expression with a capital where the answer has the small letter: 2X.
+    LetterCase,
+    /// An expression with a letter the answer does not have and the keypad
+    /// does not offer.
+    OtherLetter,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,8 +120,55 @@ pub fn judge(answers: &[Answer], said: &str, notation: Notation) -> Judgement {
     }
 }
 
+/// Judges an expression or an equation the student typed against the
+/// exercise's answer forms. `keys` are the letters the keypad offered;
+/// `decimal_comma`, that a comma marks decimals in what they typed. `read` is
+/// what was understood, written plainly: "2x + 3".
+pub fn judge_expression(
+    answers: &[ExpressionAnswer],
+    typed: &str,
+    keys: &[char],
+    decimal_comma: bool,
+) -> Judgement {
+    let (read, verdict, reason, message) = expression::score(answers, typed, keys, decimal_comma);
+    Judgement {
+        read,
+        other: None,
+        verdict,
+        reason,
+        message,
+    }
+}
+
+/// What a student typed in a box for a coefficient, as Perseus's numeric
+/// input with `coefficient` reads it: an empty box is 1 and a lone minus -1.
+pub fn coefficient(typed: &str) -> &str {
+    match typed.trim() {
+        "" => "1",
+        "-" | "−" => "-1",
+        _ => typed,
+    }
+}
+
 /// Reads an exercise's answer as it is written in content: `8`, `-7/4`,
 /// `2 1/4`, `2.5`.
 pub fn parse_rational(text: &str) -> Option<Rational> {
     number::value(text.trim())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_coefficient_is_one_and_a_lone_minus_is_minus_one() {
+        assert_eq!(coefficient(""), "1");
+        assert_eq!(coefficient("  "), "1");
+        assert_eq!(coefficient("-"), "-1");
+        assert_eq!(coefficient("−"), "-1");
+        assert_eq!(coefficient("-3"), "-3");
+        let answers = [Answer::any(parse_rational("-1").unwrap())];
+        let judged = judge(&answers, coefficient("-"), Notation::DECIMAL_POINT);
+        assert_eq!(judged.verdict, Verdict::Correct);
+    }
 }

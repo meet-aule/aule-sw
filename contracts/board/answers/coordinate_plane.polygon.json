@@ -1,0 +1,36 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja un rectángulo de 4 por 2",
+    "figures": [],
+    "respond": {
+      "mode": "polygon",
+      "count": 4,
+      "match": "congruent",
+      "showSides": true
+    },
+    "answer": {
+      "coords": [[1, 1], [5, 1], [5, 3], [1, 3]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "polygon",
+      "state": {
+        "coords": [[2, 4], [2, 6], [6, 6], [6, 4]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "polygon",
+      "state": {
+        "coords": [[2, 4], [2, 6], [6, 6]]
+      },
+      "submitted": false
+    }
+  ]
+}

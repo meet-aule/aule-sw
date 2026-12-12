@@ -13,13 +13,15 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 import aiohttp
 
 from ._version import __version__
+from .board_answers import checks
+from .board_answers.checks import BoardCheck
 from .config import build_commit, dispatched
 from .homework import Course, Reading, course_from
 from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES, TEAM_ONLY
@@ -337,6 +339,23 @@ class Platform:
         )
         read = (result or {}).get("read")
         return read if isinstance(read, str) and read else None
+
+    async def check_board(
+        self, typed: bool, items: Sequence[Mapping[str, object]]
+    ) -> BoardCheck | None:
+        """Has the platform score what the student wrote on the board: each
+        item is what they gave in one box and the drawing's answers for it,
+        numbers or an expression (``board_answers.checks``). With nothing
+        written, it checks the answers alone. ``typed`` says it was typed on
+        the board, in its keypad's notation, rather than said aloud. None when
+        the platform could not be asked or its answer was no verdict."""
+        answer = await self._call(
+            "POST",
+            "/v1/agent/session/board/check",
+            {"typed": typed, "items": [dict(item) for item in items]},
+            CHECK_TIMEOUT_SECONDS,
+        )
+        return checks.from_reply(answer, len(items))
 
     async def pose(
         self, expression: str, skill_id: str | None, form: str | None, *, brought: bool = False

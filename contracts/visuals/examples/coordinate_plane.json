@@ -1,0 +1,11 @@
+{
+  "kind": "coordinate_plane",
+  "title": "Simetría respecto de la recta x = 5",
+  "figures": [
+    { "type": "line", "points": [[5, 0], [5, 10]], "style": "dashed", "label": "eje" },
+    { "type": "polygon", "points": [[1, 2], [4, 2], [3, 6]], "fill": "translucent", "dots": true },
+    { "type": "polygon", "points": [[9, 2], [6, 2], [7, 6]], "color": "grey", "dots": true },
+    { "type": "point", "coord": [3, 6], "label": "A", "showCoords": true },
+    { "type": "point", "coord": [7, 6], "label": "A'" }
+  ]
+}

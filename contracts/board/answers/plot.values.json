@@ -1,0 +1,31 @@
+{
+  "visual": {
+    "kind": "plot",
+    "title": "Draw the books read each day",
+    "chart": "bar",
+    "categories": ["Mon", "Tue", "Wed"],
+    "values": [0, 0, 0],
+    "maxY": 8,
+    "scaleY": 2,
+    "xLabel": "Day",
+    "yLabel": "Books",
+    "respond": { "mode": "values", "snapsPerLine": 2 },
+    "answer": { "values": [3, 6, 2] }
+  },
+  "responses": [
+    {
+      "revision": "3c9e5b1a-7d2f-4e8a-b6c0-1f2e3d4c5b6a",
+      "kind": "plot",
+      "mode": "values",
+      "state": { "values": [3, 6, 2] },
+      "submitted": true
+    },
+    {
+      "revision": "3c9e5b1a-7d2f-4e8a-b6c0-1f2e3d4c5b6a",
+      "kind": "plot",
+      "mode": "values",
+      "state": { "values": [3, 5, 0] },
+      "submitted": false
+    }
+  ]
+}

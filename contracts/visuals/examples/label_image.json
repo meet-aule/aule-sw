@@ -1,0 +1,15 @@
+{
+  "kind": "label_image",
+  "title": "Nombra las partes del círculo",
+  "shapes": [
+    { "shape": "ellipse", "points": [[15, 15], [85, 85]] },
+    { "shape": "line", "points": [[50, 50], [85, 50]] },
+    { "shape": "line", "points": [[50, 15], [50, 85]] }
+  ],
+  "markers": [
+    { "x": 50, "y": 50, "label": "el punto del medio" },
+    { "x": 70, "y": 50, "label": "la línea que va del medio al borde" },
+    { "x": 50, "y": 28, "label": "la línea que cruza todo el círculo" }
+  ],
+  "choices": ["centro", "radio", "diámetro", "cuerda"]
+}

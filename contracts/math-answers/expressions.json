@@ -1,0 +1,132 @@
+{
+  "description": "How an expression or an equation a student typed on the board should be judged against an exercise's answer forms, as Khan Academy's Perseus expression widget scores it (each form: value, form, simplify, considered) with the changes engine/crates/math-check/src/expression.rs names. `keys` are the letters the keypad offers (Perseus `extraKeys`); `comma` says a comma marks decimals in what was typed, as the keypad writes them in Spanish. `reason` says why the student is asked again, and `message` is the matched form's message. Every case is invented.",
+  "verdicts": ["correct", "wrong_form", "incorrect", "unreadable", "ungraded"],
+  "reasons": ["other_form", "not_simplified", "letter_case", "other_letter"],
+  "cases": [
+    {
+      "id": "perseus-ungraded-form",
+      "forms": [
+        { "value": "x+1", "considered": "ungraded" },
+        { "value": "y+1", "considered": "wrong" },
+        { "value": "z+1" },
+        { "value": "a+1" },
+        { "value": "z/3" }
+      ],
+      "keys": ["x", "y", "z", "a"],
+      "typed": "x+1",
+      "verdict": "ungraded"
+    },
+    {
+      "id": "perseus-listed-wrong",
+      "forms": [{ "value": "x+1", "considered": "ungraded" }, { "value": "y+1", "considered": "wrong" }, { "value": "z+1" }],
+      "keys": ["x", "y", "z"],
+      "typed": "y+1",
+      "verdict": "incorrect"
+    },
+    {
+      "id": "perseus-unlisted-wrong",
+      "forms": [{ "value": "z+1" }, { "value": "a+1" }],
+      "keys": ["z", "a"],
+      "typed": "2+2",
+      "verdict": "incorrect"
+    },
+    { "id": "perseus-correct", "forms": [{ "value": "z+1" }, { "value": "a+1" }], "keys": ["z", "a"], "typed": "a+1", "verdict": "correct" },
+    { "id": "perseus-decimal-point", "forms": [{ "value": "z+1" }], "keys": ["z"], "typed": "z+1.0", "verdict": "correct" },
+    { "id": "perseus-decimal-comma", "forms": [{ "value": "z+1" }], "keys": ["z"], "comma": true, "typed": "z+1,0", "verdict": "correct" },
+    { "id": "perseus-comma-in-english", "forms": [{ "value": "z+1" }], "keys": ["z"], "typed": "z+1,0", "verdict": "unreadable" },
+    { "id": "perseus-slash-divides", "forms": [{ "value": "z/3" }], "keys": ["z"], "typed": "z/3", "verdict": "correct" },
+    { "id": "perseus-division-sign", "forms": [{ "value": "z/3" }], "keys": ["z"], "typed": "z÷3", "verdict": "correct" },
+    { "id": "peru-colon-divides", "forms": [{ "value": "z/3" }], "keys": ["z"], "comma": true, "typed": "z:3", "verdict": "correct" },
+    { "id": "perseus-stray-caret", "forms": [{ "value": "x+1" }], "keys": ["x"], "typed": "x+^1", "verdict": "unreadable" },
+    { "id": "perseus-unknown-symbols", "forms": [{ "value": "x+1" }], "keys": ["x"], "typed": "33```", "verdict": "unreadable" },
+    {
+      "id": "perseus-offered-letter-is-wrong",
+      "forms": [{ "value": "8" }, { "value": "8d", "considered": "wrong" }],
+      "keys": ["d"],
+      "typed": "8d",
+      "verdict": "incorrect"
+    },
+    { "id": "perseus-unexpected-letter", "forms": [{ "value": "8" }], "keys": [], "typed": "8d", "verdict": "ungraded", "reason": "other_letter" },
+    { "id": "perseus-letter-case", "forms": [{ "value": "8x" }], "keys": ["x"], "typed": "8X", "verdict": "ungraded", "reason": "letter_case" },
+    { "id": "perseus-letter-before-case", "forms": [{ "value": "8x" }], "keys": ["x"], "typed": "8Xd", "verdict": "ungraded", "reason": "other_letter" },
+    { "id": "perseus-letter-left-out", "forms": [{ "value": "8d" }], "keys": ["d"], "typed": "8", "verdict": "incorrect" },
+    {
+      "id": "perseus-later-form-matches",
+      "forms": [{ "value": "x + 1" }, { "value": "y + 1" }],
+      "keys": ["x", "y"],
+      "typed": "y + 1",
+      "verdict": "correct"
+    },
+    {
+      "id": "perseus-undefined-at-zero",
+      "forms": [{ "value": "(x + 3)/x^2" }],
+      "keys": ["x"],
+      "typed": "(x^2 + 3x)/x^3",
+      "verdict": "correct"
+    },
+    { "id": "kas-commuted", "forms": [{ "value": "2x + 3" }], "keys": ["x"], "typed": "3 + x·2", "verdict": "correct" },
+    { "id": "kas-expanded-equals-product", "forms": [{ "value": "x^2 - x - 2" }], "keys": ["x"], "typed": "(x + 1)(x - 2)", "verdict": "correct" },
+    { "id": "kas-square-is-not-sum-of-squares", "forms": [{ "value": "(x + 1)^2" }], "keys": ["x"], "typed": "x^2 + 1", "verdict": "incorrect" },
+    {
+      "id": "school-factored-in-any-order",
+      "forms": [{ "value": "(x + 1)(x + 2)", "form": true }],
+      "keys": ["x"],
+      "typed": "(x + 2)(x + 1)",
+      "verdict": "correct"
+    },
+    {
+      "id": "school-factored-asked-expanded-given",
+      "forms": [{ "value": "(x + 1)(x + 2)", "form": true }],
+      "keys": ["x"],
+      "typed": "x^2 + 3x + 2",
+      "verdict": "wrong_form",
+      "reason": "other_form"
+    },
+    {
+      "id": "school-expanded-asked-product-given",
+      "forms": [{ "value": "x^2 + 3x + 2", "simplify": true }],
+      "keys": ["x"],
+      "typed": "(x + 1)(x + 2)",
+      "verdict": "wrong_form",
+      "reason": "not_simplified"
+    },
+    {
+      "id": "school-like-terms-left",
+      "forms": [{ "value": "x^2 + 3x + 2", "simplify": true }],
+      "keys": ["x"],
+      "typed": "x^2 + 2x + x + 2",
+      "verdict": "wrong_form",
+      "reason": "not_simplified"
+    },
+    { "id": "school-expanded-in-any-order", "forms": [{ "value": "x^2 + 3x + 2", "simplify": true }], "keys": ["x"], "typed": "2 + 3x + x^2", "verdict": "correct" },
+    { "id": "school-equation-rearranged", "forms": [{ "value": "y = 2x + 1" }], "keys": ["x", "y"], "typed": "y - 1 = 2x", "verdict": "correct" },
+    {
+      "id": "school-equation-not-divided-through",
+      "forms": [{ "value": "y = 2x + 1", "simplify": true }],
+      "keys": ["x", "y"],
+      "typed": "2y = 4x + 2",
+      "verdict": "wrong_form",
+      "reason": "not_simplified"
+    },
+    { "id": "school-inequality-turned-round", "forms": [{ "value": "x > 3" }], "keys": ["x"], "typed": "3 < x", "verdict": "correct" },
+    { "id": "school-inequality-times-minus-one", "forms": [{ "value": "x > 3" }], "keys": ["x"], "typed": "-x < -3", "verdict": "correct" },
+    { "id": "school-inequality-not-strict", "forms": [{ "value": "x > 3" }], "keys": ["x"], "typed": "x ≥ 3", "verdict": "incorrect" },
+    { "id": "school-solution-without-letter", "forms": [{ "value": "x = 4" }], "keys": ["x"], "typed": "4", "verdict": "incorrect" },
+    { "id": "school-factor-dropped", "forms": [{ "value": "x(x - 2) = 0" }], "keys": ["x"], "typed": "x - 2 = 0", "verdict": "incorrect" },
+    { "id": "school-decimal-comma-coefficient", "forms": [{ "value": "0.5x + 1" }], "keys": ["x"], "comma": true, "typed": "0,5x + 1", "verdict": "correct" },
+    { "id": "school-half-as-fraction", "forms": [{ "value": "0.5x + 1" }], "keys": ["x"], "comma": true, "typed": "1/2x + 1", "verdict": "correct" },
+    { "id": "school-fraction-over", "forms": [{ "value": "3/4x" }], "keys": ["x"], "typed": "(3x)/4", "verdict": "correct" },
+    { "id": "school-sign-of-a-term", "forms": [{ "value": "x^2 - 1" }], "keys": ["x"], "typed": "x^2 + 1", "verdict": "incorrect" },
+    { "id": "school-unfinished", "forms": [{ "value": "2x + 1" }], "keys": ["x"], "typed": "2x +", "verdict": "unreadable" },
+    { "id": "school-empty", "forms": [{ "value": "2x + 1" }], "keys": ["x"], "typed": "", "verdict": "unreadable" },
+    {
+      "id": "school-named-mistake",
+      "forms": [{ "value": "2x + 1", "considered": "wrong", "message": "Only the first term was multiplied by 2." }, { "value": "2x + 2" }],
+      "keys": ["x"],
+      "typed": "1 + 2x",
+      "verdict": "incorrect",
+      "message": "Only the first term was multiplied by 2."
+    },
+    { "id": "school-keyboard-square", "forms": [{ "value": "x^2 + 1" }], "keys": ["x"], "typed": "x² + 1", "verdict": "correct" }
+  ]
+}

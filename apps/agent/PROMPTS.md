@@ -100,6 +100,14 @@ student states of their own arithmetic is verified in code the same way
 never a result they did not give. A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
+An answer the student gives on the board (`board_answers`), sent with
+«Listo» or read with the board at a turn, is checked in code the same way
+and joins the conversation as the same `check_answer` pair: what they did
+on the drawing and whether it is right, never the answer when it is not.
+The `show` tool's description has one sentence on `respond` and `answer`
+(`visuals.ANSWER_HELP`), and only with the progressive board. No sentence
+of the policy was added.
+
 A computation a reply asks plainly (`answers.asked_computation`: "¿Cuánto es
 siete por seis?", not a story, not one it proposes or works out itself), with
 nothing open, no pose of the model's in that step and no problem of the

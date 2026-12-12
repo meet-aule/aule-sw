@@ -9356,3 +9356,103 @@ async fn guardian_can_reach_older_memory_groups_after_the_cursor_row_is_deleted(
     assert!(second["next"].is_string(), "the deleted root's related observation is now individually visible");
     assert_eq!(app.admin(Method::GET, &format!("{path}&before=bad"), None).await.0, StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_board_checks_what_was_typed_against_the_drawings_answers(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let (_, token) = app.session(&child).await;
+    let agent = Some(token.as_str());
+    let check = |credential, body: Value| {
+        app.call(Method::POST, "/v1/agent/session/board/check", credential, Some(body))
+    };
+    let three_quarters = json!({ "answers": [
+        { "value": "3/4" },
+        { "value": "4/3", "status": "wrong", "message": "That is the fraction turned over." },
+        { "value": "1/2", "status": "ungraded", "message": "That is the shaded part of the other bar." },
+    ] });
+    let typed =
+        |said: &str| json!({ "typed": true, "items": [{ "said": said, "numbers": three_quarters.clone() }] });
+
+    assert_eq!(check(Some(ADMIN), typed("3/4")).await.0, StatusCode::UNAUTHORIZED);
+    let item = |reply: (StatusCode, Value)| {
+        assert_eq!(reply.0, StatusCode::OK, "{}", reply.1);
+        reply.1["items"][0].clone()
+    };
+    // Typed on the keypad in Spanish, a comma marks the decimals.
+    let right = item(check(agent, typed("0,75")).await);
+    assert_eq!((right["verdict"].as_str(), right["read"].as_str()), (Some("correct"), Some("0.75")));
+    assert_eq!(item(check(agent, typed("3/4")).await)["verdict"], "correct");
+    let unsimplified = item(check(agent, typed("6/8")).await);
+    assert_eq!(
+        (unsimplified["verdict"].as_str(), unsimplified["reason"].as_str()),
+        (Some("wrong_form"), Some("not_simplified"))
+    );
+    let turned = item(check(agent, typed("4/3")).await);
+    assert_eq!(turned["verdict"], "incorrect");
+    assert_eq!(turned["message"], "That is the fraction turned over.");
+    let other = item(check(agent, typed("1/2")).await);
+    assert_eq!(
+        (other["verdict"].as_str(), other["message"].as_str()),
+        (Some("ungraded"), Some("That is the shaded part of the other bar."))
+    );
+    assert_eq!(item(check(agent, typed("")).await)["verdict"], "unreadable");
+
+    // A matrix's cells in one call, each with its own answer; a coefficient box.
+    let cells = json!({ "typed": true, "items": [
+        { "said": "2", "numbers": { "answers": [{ "value": "2" }] } },
+        { "said": "-1,5", "numbers": { "answers": [{ "value": "-3/2" }] } },
+        { "said": "", "numbers": { "answers": [{ "value": "1" }], "coefficient": true } },
+        { "said": "1.3", "numbers": { "answers": [{ "value": "1", "max_error": "0.2", "simplify": "optional" }] } },
+    ] });
+    let (status, checked) = check(agent, cells).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    let verdicts: Vec<&str> =
+        checked["items"].as_array().unwrap().iter().map(|item| item["verdict"].as_str().unwrap()).collect();
+    assert_eq!(verdicts, ["correct", "correct", "correct", "incorrect"]);
+
+    // An expression typed on the keypad, against a form that asks for a product.
+    let factored = |said: &str| {
+        json!({ "typed": true, "items": [{ "said": said, "expression": {
+        "forms": [{ "value": "(x + 1)(x + 2)", "form": true }], "keys": ["x"],
+    } }] })
+    };
+    let product = item(check(agent, factored("(x+2)(x+1)")).await);
+    assert_eq!(
+        (product["verdict"].as_str(), product["read"].as_str()),
+        (Some("correct"), Some("(x + 2)(x + 1)"))
+    );
+    let expanded = item(check(agent, factored("x^2+3x+2")).await);
+    assert_eq!(
+        (expanded["verdict"].as_str(), expanded["reason"].as_str()),
+        (Some("wrong_form"), Some("other_form"))
+    );
+    assert_eq!(item(check(agent, factored("x^2+3x+1")).await)["verdict"], "incorrect");
+
+    // Answers no student could match are told before anything is scored, naming the field.
+    let (status, refused) = check(
+        agent,
+        json!({ "typed": true, "items": [
+        { "said": "", "expression": { "forms": [{ "value": "2(x + 1)", "simplify": true }] } },
+    ] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(refused.get("items").is_none(), "{refused}");
+    assert!(
+        refused["problems"][0].as_str().unwrap().starts_with("items[0].expression.forms[0].value:"),
+        "{refused}"
+    );
+    let (_, fine) = check(agent, factored("")).await;
+    assert_eq!(fine["items"][0]["verdict"], "unreadable", "{fine}");
+    assert!(fine.get("problems").is_none(), "{fine}");
+    let (status, _) = check(agent, json!({ "typed": true, "items": [] })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let many: Vec<Value> =
+        (0..37).map(|_| json!({ "said": "1", "numbers": { "answers": [{ "value": "1" }] } })).collect();
+    assert_eq!(check(agent, json!({ "typed": true, "items": many })).await.0, StatusCode::BAD_REQUEST);
+    let long = "1".repeat(201);
+    assert_eq!(check(agent, typed(&long)).await.0, StatusCode::BAD_REQUEST);
+}

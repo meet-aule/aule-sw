@@ -6,6 +6,7 @@ pub mod alerts;
 pub mod algebra;
 pub mod auth;
 pub mod billing;
+pub mod board;
 pub mod complaints;
 pub mod config;
 pub mod devices;

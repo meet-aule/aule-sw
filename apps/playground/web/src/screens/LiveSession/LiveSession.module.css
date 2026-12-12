@@ -571,6 +571,64 @@
   justify-self: start;
 }
 
+/* The gaps of a statement filled on the board (visuals/blanks.ts, widgets/exercise-blanks.ts):
+   each a control in the sentence, at least 44 px each way, then the word bank. A gap for a
+   tile is dashed until it holds one; the gap a tile goes to next is marked as an answer is. */
+.board-answer-blank {
+  display: inline-block;
+  padding: 0 6px;
+  border-bottom: 2px solid var(--device-ink);
+}
+.board-answer-pick {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.board-question .board-answer-choice,
+.board-question .board-answer-slot {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 2px;
+  padding: 4px 10px;
+  vertical-align: middle;
+}
+.board-answer-slot:not(.filled) {
+  border-style: dashed;
+}
+/* The gap a tile goes to next is outlined, never filled black: black would read as answered. */
+.board-question .board-answer-slot[aria-pressed="true"] {
+  padding: 2px 8px;
+  border-width: 4px;
+  background: var(--device-paper);
+  color: var(--device-ink);
+}
+.board-answer-input {
+  min-width: 5ch;
+  max-width: 100%;
+  min-height: 44px;
+  margin: 2px;
+  padding: 4px 10px;
+  border: 2px solid var(--device-ink);
+  border-radius: var(--device-radius);
+  background: var(--device-paper);
+  color: var(--device-ink);
+  font: 600 1rem/1.25 var(--sans);
+  text-align: center;
+  vertical-align: middle;
+}
+.board-answer-input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+:is(.board-answer-pick, .board-answer-slot, .board-answer-input)[data-script="super"] { vertical-align: super; }
+:is(.board-answer-pick, .board-answer-slot, .board-answer-input)[data-script="sub"] { vertical-align: sub; }
+.board-answer-tile {
+  touch-action: none;
+}
+
 /* What the tutor shows, on the stage: the drawing fits it and sits in its middle. */
 .board {
   display: grid;
@@ -607,6 +665,15 @@
 }
 .board [aria-pressed="true"] > .board-trace { stroke-dasharray: 8 4; }
 .board [data-part]:focus-visible > .board-trace { stroke-dasharray: 8 4; }
+
+/* What a drawing keeps behind a tap (visuals/reveal.ts), its ruler and protractor (visuals/tools.ts).
+   The device has no taps: its panel shows everything, and no grips. */
+.board [data-collapsed="true"] { display: none; }
+.board [data-reveal-toggle][role="button"] { cursor: pointer; }
+.board [data-reveal-toggle][aria-expanded="true"] .board-caret { transform: rotate(90deg); }
+.board :is([data-reveal-toggle], [data-tool], .board-arm):focus-visible { outline: 3px dashed #111; outline-offset: 4px; }
+.board.device [data-collapsed="true"] { display: inline; }
+.board.device :is(.board-grip, .board-arm) { display: none; }
 
 /* The drawing as the device shows it, for the team (D32): the panel's shape (800 x 480),
    its greys, and the flash it makes when it redraws. */
@@ -1166,6 +1233,19 @@ main.push-to-talk .session-actions #cam .icon {
     flex: none;
     height: min(calc((100vw - 36px) * 0.6 + 68px), max(240px, 36vh));
     max-height: none;
+  }
+
+  /* The hint under a live drawing («Toca una parte…») gets a row of its own on top
+     of that, one line of 13 px on a 360 px phone: taken from the drawing, it left
+     the board at 0.31 of its size, and its smallest words near 10 px instead of the
+     13 the board's sizes count on (PHONE_SCALE, visuals/design.ts). */
+  .work > .stage[data-shows="drawing"]:has(.board figcaption) {
+    height: min(calc((100vw - 36px) * 0.6 + 68px + 26px), calc(max(240px, 36vh) + 26px));
+  }
+
+  .work > .stage[data-shows="drawing"] .board figcaption {
+    padding: 2px 6px 6px;
+    font-size: 13px;
   }
 
   /* The camera takes what the screen leaves above «Listo» and the shelf (D31), up to a

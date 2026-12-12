@@ -1,9 +1,10 @@
 // Each diagram exposes precisely the work already completed, including in its accessible name.
-import { H, W, line, numericLabel, rect, text } from "./board-svg.ts";
-import type { Visual } from "./board-types.ts";
-import { wordsIn } from "./i18n.ts";
+import type { Visual } from "../board-types.ts";
+import { wordsIn } from "../i18n.ts";
+import { fitLines, H, W, line, numericLabel, rect, SPACE, text, TYPE } from "./design.ts";
+import type { Frame } from "./types.ts";
 
-export function barModel(v: Visual<"bar_model">, top: number, language?: string) {
+export function barModel(v: Visual<"bar_model">, { top, language }: Frame) {
   const { bars, model } = v;
   const comparing = model === "comparison";
   if ((!comparing && model !== "part_whole") || !Array.isArray(bars) ||
@@ -37,7 +38,13 @@ export function barModel(v: Visual<"bar_model">, top: number, language?: string)
       const labelX = left + (i + 0.5) * width / bars.length;
       body += rect(x, middle - 15, length, 54);
       body += line(x + length / 2, middle - 16, labelX, middle - 55);
-      body += text(labelX, middle - 66, labels[i], { size: 36, room: width / bars.length - 12 });
+      // A label longer than its part's share of the width takes two lines, the
+      // second where one would stand, and the first above it.
+      const room = width / bars.length - 12;
+      const { size, lines } = fitLines(labels[i], { size: 36, room, most: 2, least: TYPE.floor });
+      lines.forEach((words, k) => {
+        body += text(labelX, middle - 66 - (lines.length - 1 - k) * size * SPACE.leading, words, { size, room });
+      });
       x += length;
     });
   }
@@ -54,7 +61,7 @@ function workedColumns(worked: number, columns: number) {
   if (!Number.isInteger(worked) || worked < 0 || worked > columns) throw new Error("Invalid number of worked columns");
 }
 
-export function columnOperation(v: Visual<"column_operation">, top: number, language?: string) {
+export function columnOperation(v: Visual<"column_operation">, { top, language }: Frame) {
   const { operands, operator, worked = 0 } = v;
   if (!Array.isArray(operands) || operands.length !== 2 || !["+", "-"].includes(operator) ||
       operands.some(n => typeof n !== "string" || !/^(0|[1-9]\d{0,4})(\.\d{1,2})?$/.test(n))) {
@@ -134,7 +141,7 @@ export function columnOperation(v: Visual<"column_operation">, top: number, lang
   return { body, description: description.join(". ") };
 }
 
-export function longDivision(v: Visual<"long_division">, top: number, language?: string) {
+export function longDivision(v: Visual<"long_division">, { top, language }: Frame) {
   const { dividend, divisor, worked = 0 } = v;
   if (!Number.isInteger(dividend) || dividend < 0 || dividend > 9999 ||
       !Number.isInteger(divisor) || divisor < 1 || divisor > 999) throw new Error("Invalid long division");
@@ -143,8 +150,8 @@ export function longDivision(v: Visual<"long_division">, top: number, language?:
   workedColumns(worked, quotient.length);
   const firstEnd = digits.length - quotient.length;
   let partial = Number(digits.slice(0, firstEnd + 1));
-  const row = Math.min(72, (H - top - 20) / (worked * 2 + 1));
-  const size = Math.min(60, row * 0.78), pitch = Math.max(42, size * 0.83);
+  const row = Math.min(72, (H - top - SPACE.edge) / (worked * 2 + 1));
+  const size = Math.min(60, row * 0.8), pitch = Math.max(42, size * 0.83);
   const rightPlaces = Math.max(String(divisor).length, quotient.length);
   const corner = (W + (digits.length - rightPlaces) * pitch) / 2;
   const start = corner - pitch * (digits.length + 0.05);

@@ -1,0 +1,36 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja y = 2 sen(πx/2)",
+    "plane": {
+      "range": [[-5, 5], [-5, 5]]
+    },
+    "figures": [],
+    "respond": {
+      "mode": "sinusoid"
+    },
+    "answer": {
+      "coords": [[0, 0], [1, 2]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "sinusoid",
+      "state": {
+        "coords": [[4, 0], [5, 2]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "sinusoid",
+      "state": {
+        "coords": [[0, 0], [2, 2]]
+      },
+      "submitted": false
+    }
+  ]
+}

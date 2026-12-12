@@ -16,6 +16,8 @@ from collections.abc import (
     Awaitable,
     Callable,
     Coroutine,
+    Mapping,
+    Sequence,
 )
 from dataclasses import dataclass, replace
 from functools import partial
@@ -48,9 +50,12 @@ from livekit.agents.voice.generation import (
 
 from . import (
     answers,
+    arrange,
     asking,
     backing,
     board,
+    board_answers,
+    board_choices,
     choices,
     claims,
     closing,
@@ -121,6 +126,10 @@ class Checker(Protocol):
     ) -> bool | None: ...
 
     async def read_homework(self, said: str) -> str | None: ...
+
+    async def check_board(
+        self, typed: bool, items: Sequence[Mapping[str, object]]
+    ) -> board_answers.checks.BoardCheck | None: ...
 
 
 class Reader(Protocol):
@@ -415,6 +424,8 @@ FRAME_SIDE = 1024
 
 # What the model reads after a visual went up.
 SHOWN = "It is on the screen. Respond to the learner's last answer or request using the drawing."
+# A drawing to answer on, put up on a screen that cannot take that answer.
+ANSWER_BY_VOICE = SHOWN + " This screen cannot take the answer on it: ask for it by voice."
 
 
 # The camera is looked at only when work is being shown: an image on every
@@ -1127,33 +1138,49 @@ async def present(
     show: Callable[[dict[str, Any]], Awaitable[bool | None]],
     *,
     exercise_options: bool = False,
+    language: str = "es",
+    takes: frozenset[str] = frozenset(),
+    checker: Checker | None = None,
 ) -> str:
     """Puts a visual on the student's screen, if it can be drawn and may be read.
 
     Returns what the model is told next. The model tends to call the tool
     without saying anything, so a shown visual asks it for the sentence that
     goes with it; one that was not shown says why, so the model can correct it.
+    The screen never gets a visual's answer (``board_answers.public``), and
+    gets ``respond`` only when it takes that answer (``takes``), once what
+    only the platform (``checker``) can tell of that answer was asked.
     """
     found = visuals.problems(visual)
     if found:
         return f"Not shown: {found[0]}"
     assert isinstance(visual, dict)
+    pair = board_answers.key(visual)
+    if pair is not None and board_answers.named(pair) in takes:
+        found = await board_answers.vetted(visual, checker)
+        if found:
+            return f"Not shown: {found[0]}"
     # What is read on the screen passes the same gate as what is spoken.
     if not (await gates.spoken(visuals.text_of(visual))).allowed:
         return "Not shown: that text cannot be put on the screen."
-    if "options" in visual and not exercise_options:
+    screen = board_answers.public(visual, takes)
+    if "options" in screen and not exercise_options:
         # A screen that has not advertised buttons can still display every answer.
-        visual = visual.copy()
-        labels = [
-            f"{string.ascii_uppercase[i]}) {label}" for i, label in enumerate(visual.pop("options"))
-        ]
-        lines = [*visual["lines"], *labels]
+        screen.pop("respond", None)
+        offered = screen.pop("options")
+        if screen.pop("noneOfTheAbove", False):
+            offered = [
+                *offered,
+                board_choices.NONE_OF_THE_ABOVE_SAID["en" if language == "en" else "es"],
+            ]
+        labels = [f"{string.ascii_uppercase[i]}) {label}" for i, label in enumerate(offered)]
+        lines = [*screen["lines"], *labels]
         if len(lines) > visuals.schema()["properties"]["lines"]["maxItems"]:
             return "Not shown: shorten the question so its lines and options fit on this screen."
-        visual["lines"] = lines
-    if await show(visual) is False:
+        screen["lines"] = lines
+    if await show(screen) is False:
         return "Screen did not confirm the drawing. Continue from the last confirmed view."
-    return SHOWN
+    return ANSWER_BY_VOICE if "respond" in visual and "respond" not in screen else SHOWN
 
 
 class Tutor(Agent):
@@ -1241,6 +1268,7 @@ class Tutor(Agent):
             async def show_tool(raw_arguments: dict[str, object]) -> str:
                 send = show
                 exercise_options = False
+                takes: frozenset[str] = frozenset()
                 if "icon" in raw_arguments and raw_arguments.get("kind") != "count_objects":
                     return (
                         "For a pictured count, use count_objects with just icon and count "
@@ -1253,11 +1281,22 @@ class Tutor(Agent):
                         return "This screen cannot draw that method. Use a written exercise."
                     if turn.board_help != "explain":
                         return "Keep the current drawing. The session engine owns its hints."
+                if isinstance(kind, str) and kind in arrange.KINDS:
+                    # A board that takes cards arranged on it draws them; any other may not.
+                    turn = self._turn_answered()
+                    if not turn.view or f"{kind}.arrange" not in turn.view.answers:
+                        return "This screen cannot draw cards to arrange. Use a written exercise."
                 if raw_arguments.get("kind") == "code":
                     logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:
                     turn = self._turn_answered()
                     exercise_options = bool(turn.view and turn.view.exercise_options)
+                    # An answer on the board is checked as an answer to a computation is,
+                    # and joins the conversation as a check_answer (``_checked_on_the_board``):
+                    # without the checker, and in a session the engine runs, which owns its
+                    # exercises, the student answers by voice.
+                    if turn.view and self._checker is not None and self._engine is None:
+                        takes = turn.view.answers
                     if raw_arguments.get("kind") == "board_step":
                         return await self._board_step(turn, raw_arguments)
                     if turn.board_interrupted or turn.board_used or turn is not self._turn:
@@ -1347,11 +1386,25 @@ class Tutor(Agent):
                         return await show(visual)
 
                     send = guarded
-                told = await present(raw_arguments, gates, send, exercise_options=exercise_options)
-                self._drew = self._drew or told == SHOWN
-                if told == SHOWN:
+                told = await present(
+                    raw_arguments,
+                    gates,
+                    send,
+                    exercise_options=exercise_options,
+                    language=self._language,
+                    takes=takes,
+                    checker=self._checker,
+                )
+                shown = told in (SHOWN, ANSWER_BY_VOICE)
+                self._drew = self._drew or shown
+                if shown:
                     self._showing = str(raw_arguments["kind"])
                     self._drawn = dict(raw_arguments)
+                if told == SHOWN and "respond" in raw_arguments and self._board:
+                    view = self._turn_answered().view
+                    # The screen confirmed it at this revision; its answer is read against it.
+                    if view is not None:
+                        self._open_answer = board_answers.Open(dict(raw_arguments), view.revision)
                 return told
 
             tools.append(show_tool)
@@ -1413,6 +1466,7 @@ class Tutor(Agent):
             if contour is not None and expected is not None and show is not None:
                 await show(drill.visual(contour, expected, language))
                 self._showing, self._drawn = "contour", None
+                self._open_answer = None
             return said
 
         tools += [pose_phrase, check_phrase]
@@ -1448,6 +1502,8 @@ class Tutor(Agent):
         self._drew = False
         self._showing: str | None = None
         self._drawn: dict[str, object] | None = None
+        # The drawing up that takes an answer on the board, with its answer.
+        self._open_answer: board_answers.Open | None = None
         self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
         # The frame taken when the student pressed the button, until it is used.
         self._shown: rtc.VideoFrame | None = None
@@ -1578,6 +1634,9 @@ class Tutor(Agent):
         result = await board.exchange(self._board, {"expect": revision, "replace": visual})
         turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
         applied = result.get("applied") is True and turn.view is not None
+        if applied:
+            # Whatever was up is gone, and with it any answer to it.
+            self._open_answer = None
         if code:
             applied = applied and turn.view is not None and turn.view.revision != revision
             logger.info(
@@ -1642,6 +1701,7 @@ class Tutor(Agent):
             turn.view = replace(turn.view, confirmed_labels=self._diagram_labels)
         self._drew = True
         self._showing, self._drawn = scene["kind"], scene
+        self._open_answer = None
         return f"{turn.view.note} {wait}"
 
     def _after_a_fixed_line(self) -> bool:
@@ -1707,7 +1767,7 @@ class Tutor(Agent):
                     turn.board_used = True
                     return await self._replace_board(turn, visual)
 
-                if await present(givens, self._gates, display) == SHOWN:
+                if await present(givens, self._gates, display) in (SHOWN, ANSWER_BY_VOICE):
                     self._showing, self._drawn = "exercise", givens
                     turn.board_reply = (
                         "¿Qué cantidad necesitas encontrar con estos datos?"
@@ -2575,6 +2635,7 @@ class Tutor(Agent):
                 await self._keep(new_message)
                 raise StopResponse()
             checked = await self._check_after_the_gates(turn, new_message.text_content or "")
+            checked += await self._answered_on_the_board(turn)
             self._note_reported(turn, new_message.id)
             if checked:
                 # A reply asked before the check cannot hold it: it is dropped
@@ -2632,6 +2693,7 @@ class Tutor(Agent):
             await self._keep(message)
             return None
         await self._check_after_the_gates(turn, text)
+        await self._answered_on_the_board(turn)
         # The message the gates judged, under an id of its own: as with a reply
         # asked with the text, the gates' history keeps theirs and the
         # conversation another. Made before the gates, it goes before the check.
@@ -2672,6 +2734,117 @@ class Tutor(Agent):
         if self.on_unavailable is not None:
             self.on_unavailable()
         return False
+
+    async def board_answer(self, payload: str) -> str:
+        """The student tapped «Listo» on a drawing that takes an answer
+        (``board_answers``): the page's RPC, with the answer as the contract
+        has it. It is read against the drawing up and the revision it went up
+        with, scored in code, and joins the conversation as a check; then the
+        tutor answers, as for the button that shows work. Returns the RPC's
+        reply: refused (malformed, stale or closed) and nothing else happens,
+        or taken, and whether the drawing still takes another answer."""
+        opened = self._open_answer
+        try:
+            if opened is None:
+                raise board_answers.Refused("stale")
+            if len(payload) > board_answers.MOST_CHARS:
+                raise board_answers.Refused("malformed")
+            try:
+                raw = json.loads(payload)
+            except ValueError:
+                raise board_answers.Refused("malformed") from None
+            response = opened.read(raw)
+            if not response.submitted:
+                raise board_answers.Refused("malformed")
+        except board_answers.Refused as refused:
+            # The reason only: nothing of what was answered.
+            logger.info("board answer refused", extra={"reason": refused.reason, "by": "rpc"})
+            still = opened is not None and not opened.closed
+            return board_answers.reply(accepted=False, open_=still, reason=refused.reason)
+        new_turn()
+        if self.on_heard is not None:
+            self.on_heard()
+        self._meanwhile_due = self._hold_on_due = True
+        self._drew = False
+        # A turn of its own, with no words to check: a button is never stopped.
+        turn = self._starts_a_turn(passed=True)
+        await self._interrupt(wait=UNCUT_WAIT_SECONDS)
+        # Made before the check, so it goes before it in the conversation.
+        message = llm.ChatMessage(role="user", content=[board_answers.SENT[self._language]])
+        opened.tell(response)
+        if not await self._may_type(opened.typed(response)):
+            return board_answers.reply(accepted=False, open_=not opened.closed)
+        _, scored = await self._checked_on_the_board(turn, opened, response)
+        self._note_reported(turn, message.id)
+        self._in_background(self._reply_to_the_board(turn, message))
+        return board_answers.reply(
+            accepted=True, open_=not opened.closed, review=opened.review(response, scored)
+        )
+
+    async def _reply_to_the_board(self, turn: _Turn, message: llm.ChatMessage) -> None:
+        # The board is read for the reply, which may draw the next exercise.
+        await self._read_board(turn)
+        self.session.generate_reply(user_input=message)
+
+    async def _answered_on_the_board(self, turn: _Turn) -> list[llm.ChatItem]:
+        """What the student has done on the drawing up, read with the board at
+        a turn: «ya lo puse», said, needs no «Listo». Told once for each new
+        state; a response that is not of this drawing is refused, and the page
+        is told so it can send again."""
+        opened, view = self._open_answer, turn.view
+        if (
+            opened is None
+            or opened.closed
+            or view is None
+            or view.answer is None
+            or not self._board
+        ):
+            return []
+        try:
+            response = opened.read(view.answer)
+        except board_answers.Refused as refused:
+            logger.info("board answer refused", extra={"reason": refused.reason, "by": "view"})
+            await board.exchange(
+                self._board, {"refused": {"revision": opened.revision, "reason": refused.reason}}
+            )
+            return []
+        if not opened.tell(response) or not await self._may_type(opened.typed(response)):
+            return []
+        checked, _ = await self._checked_on_the_board(turn, opened, response)
+        return checked
+
+    async def _may_type(self, text: str) -> bool:
+        """Whether free text the student typed in an answer on the board may
+        be read: it passes the input gates as anything typed does, and one
+        they stop is answered with their fixed line. True with no text."""
+        if not text:
+            return True
+        message = llm.ChatMessage(role="user", content=[text[:MAX_TYPED_CHARS]])
+        return await self._may_answer(self.chat_ctx.copy(), message)
+
+    async def _checked_on_the_board(
+        self, turn: _Turn, opened: board_answers.Open, response: board_answers.Response
+    ) -> tuple[list[llm.ChatItem], board_answers.Scored]:
+        """Judges a response in code and puts the verdict in the conversation
+        as the model's own check (``_check_pair``), with the fact for the
+        session's review. Right closes the drawing and marks the screen."""
+        scored = await opened.judged(response, self._checker)
+        if scored.right:
+            opened.closed = True
+        if scored.reported is not None:
+            turn.reported = (*turn.reported, scored.reported)
+        checked = _check_pair(
+            f"on the board: {scored.placed}",
+            board_answers.told(scored, submitted=response.submitted),
+        )
+        context = self.chat_ctx.copy()
+        context.insert(checked)
+        await self.update_chat_ctx(context)
+        # Whether it was sent, never the answer or the verdict.
+        logger.info("board answer checked", extra={"submitted": response.submitted})
+        if scored.right:
+            await self._found_right(turn, "board")
+        return checked, scored
 
     async def show_work(self, photo: rtc.VideoFrame | None = None) -> bool:
         """The student pressed the button that shows their work: the tutor

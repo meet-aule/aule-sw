@@ -13,20 +13,33 @@
       "enum": [
         "exercise",
         "code",
+        "coordinate_plane",
         "fraction_bars",
         "fraction_circle",
         "number_line",
         "dot_array",
         "counters",
+        "sorter",
         "table",
+        "expression",
+        "matrix",
+        "numeric_input",
         "bar_chart",
         "bar_model",
         "column_operation",
         "long_division",
+        "matcher",
+        "orderer",
         "rectangle",
+        "plot",
         "polygon",
+        "categorizer",
         "clock",
-        "contour"
+        "contour",
+        "definition",
+        "explanation",
+        "graded_group",
+        "label_image"
       ]
     },
     "title": {
@@ -53,6 +66,92 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" },
       "description": "Exercise only. Each label is one possible answer the student can tap."
+    },
+    "blanks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+            "description": "A drop-down, written in the sentence as ( a / b / c ): what the student picks from."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16,
+            "pattern": "\\S",
+            "description": "A short name written over the gap, which is also what a screen reader calls it."
+          },
+          "typed": {
+            "enum": ["number", "text"],
+            "description": "The student writes a number or a word in it."
+          },
+          "script": {
+            "enum": ["super", "sub"],
+            "description": "A gap raised as an exponent or lowered as an index."
+          }
+        }
+      },
+      "description": "exercise: the gaps written [[1]], [[2]]… in lines, in that order. A gap with choices is a drop-down, one with typed is written in; one with neither takes a tile."
+    },
+    "noneOfTheAbove": {
+      "type": "boolean",
+      "description": "exercise with options: true adds a last option, «None of the above», in the student's language. Give at most 3 options of your own."
+    },
+    "tiles": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+      "description": "exercise with blanks: the word bank for the gaps with neither choices nor typed. A tile written twice fills two gaps."
+    },
+    "figures": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "coordinate_plane: fixed figures in the plane's units, drawn in order; [] for none.",
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "additionalProperties": false,
+        "properties": {
+          "type": { "enum": ["point", "segment", "line", "ray", "vector", "polygon", "circle", "ellipse", "function", "label"] },
+          "coord": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 },
+            "description": "[x, y] of a point or label; centre of a circle or ellipse."
+          },
+          "points": {
+            "type": "array", "minItems": 2, "maxItems": 12,
+            "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+            "description": "Two for segment, line, ray (through both), vector (tail, tip); polygon corners in order."
+          },
+          "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+          "radii": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 } },
+          "angle": { "type": "number", "minimum": -360, "maximum": 360, "description": "ellipse: degrees its first radius turns from the x axis." },
+          "equation": {
+            "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S",
+            "description": "function: right side, e.g. 2x + 1, x^2 - 3, |x|; + - * / ^ pi e sin cos tan sqrt abs ln log exp."
+          },
+          "axis": { "enum": ["x", "y"], "description": "function: y draws x as a function of y." },
+          "domain": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+          "label": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S", "description": "Name written by the figure; a label's text." },
+          "showCoords": { "type": "boolean" },
+          "filled": { "type": "boolean" },
+          "dots": { "type": "boolean" },
+          "style": { "enum": ["solid", "dashed", "none"] },
+          "weight": { "enum": ["thin", "medium", "thick"] },
+          "fill": { "enum": ["none", "white", "translucent", "solid"] },
+          "color": { "enum": ["black", "grey"] },
+          "size": { "enum": ["small", "medium", "large"] }
+        }
+      }
     },
     "fractions": {
       "type": "array",
@@ -136,6 +235,38 @@
         }
       }
     },
+    "names": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "maxLength": 12 },
+      "description": "number_line: a name for each mark, in order, written above its dot (A, B), so marks can be compared; \"\" for none."
+    },
+    "inequality": {
+      "type": "object",
+      "required": ["value", "rel"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "number" },
+        "rel": { "enum": ["lt", "le", "ge", "gt"] }
+      },
+      "description": "number_line: the numbers less than (lt), at most (le), at least (ge) or greater than (gt) value, drawn as a dot at value, open for lt and gt, filled for le and ge, with a thick arrow from it to that side: x > 3 is {value: 3, rel: gt}."
+    },
+    "labelRange": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number" },
+      "description": "number_line: the two ticks always labelled, in bold, instead of from and to, such as [0, 1] on a line from -1 to 2."
+    },
+    "labelTicks": {
+      "type": "boolean",
+      "description": "number_line: false labels only from and to, or labelRange; left out, every tick there is room for."
+    },
+    "labelStyle": {
+      "enum": ["decimal", "improper", "mixed", "non-reduced"],
+      "type": "string",
+      "description": "number_line tick labels: decimal (default), improper (5/4), mixed (1 1/4) or non-reduced (over the ticks' common denominator: 2/4). Fractions need from, step and to with denominators up to 100."
+    },
     "rows": {
       "type": "integer",
       "minimum": 1,
@@ -147,6 +278,71 @@
       "minimum": 1,
       "maximum": 12,
       "description": "dot_array: dots in each row."
+    },
+    "bins": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" },
+      "description": "categorizer: the names of the boxes to sort the cards into."
+    },
+    "cards": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "sorter: the cards to order, shown mixed. orderer: the cards to build a row from, each once. categorizer: the cards to sort. Short labels: a number, a fraction such as 3/4, a word or two."
+    },
+    "headings": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: what the top row (left) and the bottom row (right) are."
+    },
+    "layout": {
+      "enum": ["horizontal", "vertical"],
+      "description": "sorter and orderer: side by side (horizontal, the default) or one under another for longer labels (vertical, 3 cards at most)."
+    },
+    "left": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: one card of each pair, in the top row; it stays in place unless orderMatters."
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "startLabel": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" },
+        "endLabel": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" },
+        "startCap": { "enum": ["arrow", "bar", "none"] },
+        "endCap": { "enum": ["arrow", "bar", "none"] },
+        "position": { "enum": ["above", "below"] }
+      },
+      "description": "sorter: the line along the cards, with startLabel and endLabel at its ends (menor, mayor); an arrow at the end unless startCap or endCap say otherwise; below the cards unless position is above."
+    },
+    "orderMatters": {
+      "type": "boolean",
+      "description": "matcher: the pairs must also be in order, as a proof's steps, so the top row moves too."
+    },
+    "right": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: the other card of each pair, in the bottom row, shown mixed; as many as left."
+    },
+    "shuffle": {
+      "type": "boolean",
+      "description": "categorizer: show the cards mixed, the same on every screen."
+    },
+    "variant": {
+      "enum": ["scale", "timeline"],
+      "description": "sorter: timeline puts the cards above and below a line, for events in time; a row when left out."
     },
     "icon": {
       "enum": ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"],
@@ -209,6 +405,57 @@
           "maxLength": 24
         }
       }
+    },
+    "buttonSets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": { "enum": ["basic", "basic+div", "prealgebra", "basic relations", "advanced relations"] },
+      "description": "expression: the keys besides digits, letters, + − × and brackets, as Khan Academy's Perseus names them: basic+div adds ÷ and the fraction bar, prealgebra the power, basic relations = < >, advanced relations ≤ ≥ ≠. basic+div and prealgebra when left out."
+    },
+    "coefficient": {
+      "type": "boolean",
+      "description": "numeric_input: the box holds a coefficient, so left empty it is 1 and a lone minus is -1 (as in _x + 3 = 0)."
+    },
+    "extraKeys": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z]$" },
+      "description": "expression: the letters on the keypad. The letters of the answer when left out."
+    },
+    "labelText": {
+      "type": "string", "minLength": 1, "maxLength": 60, "pattern": "\\S",
+      "description": "numeric_input and expression: what the answer box is, read out by screen readers: «el área en cm²». Never the answer."
+    },
+    "matrixBoardSize": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "integer", "minimum": 1, "maximum": 6 },
+      "description": "matrix: the rows and columns of boxes, [rows, columns]."
+    },
+    "prefix": {
+      "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S",
+      "description": "numeric_input, expression and matrix: text before the answer box on its line, such as x = or A =."
+    },
+    "size": {
+      "enum": ["normal", "small"],
+      "description": "numeric_input: a box for a long number (normal) or a short one (small)."
+    },
+    "suffix": {
+      "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S",
+      "description": "numeric_input, expression and matrix: text after the answer box, such as cm or soles."
+    },
+    "textAlign": {
+      "enum": ["left", "right", "center"],
+      "description": "numeric_input: where in the box the number is written; right for a column of numbers."
+    },
+    "times": {
+      "type": "boolean",
+      "description": "expression: write multiplication as × (true) or · (false, as Perseus does when left out)."
     },
     "bars": {
       "type": "array",
@@ -302,6 +549,30 @@
       "exclusiveMinimum": 0,
       "description": "polygon, with regular: the length of each side, written next to the bottom one."
     },
+    "plane": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "coordinate_plane: axes and grid, as Perseus's graph; pairs are [x, y].",
+      "properties": {
+        "range": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+          "description": "[[xmin, xmax], [ymin, ymax]]; [[0, 10], [0, 10]]."
+        },
+        "step": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 }, "description": "Between numbered ticks; [1, 1]." },
+        "gridStep": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 } },
+        "markings": { "enum": ["graph", "grid", "axes", "none"] },
+        "labels": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string", "maxLength": 16 } },
+        "labelLocation": { "enum": ["onAxis", "alongEdge"] },
+        "showAxisArrows": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "xMin": { "type": "boolean" }, "xMax": { "type": "boolean" }, "yMin": { "type": "boolean" }, "yMax": { "type": "boolean" } }
+        },
+        "showAxisTicks": { "type": "object", "additionalProperties": false, "properties": { "x": { "type": "boolean" }, "y": { "type": "boolean" } } },
+        "snapStep": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 }, "description": "Where a moved point stops; gridStep." },
+        "showTooltips": { "type": "boolean", "description": "Write a moved point's coordinates by it." }
+      }
+    },
     "points": {
       "type": "array",
       "minItems": 3,
@@ -315,6 +586,51 @@
         }
       },
       "description": "polygon: any other shape (a trapezoid, a parallelogram, an L), as its corners in order around it, each [x, y] in the shape's own units with y upwards. Drawn to scale."
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 21,
+      "items": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "\\S" },
+      "description": "plot: names along the bottom, left to right; a histogram's are its bars' edges."
+    },
+    "chart": { "enum": ["bar", "line", "pic", "histogram", "dotplot"] },
+    "labelInterval": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "plot: name every n-th category and the last."
+    },
+    "maxY": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000,
+      "description": "plot: top of the scale; the largest value when left out."
+    },
+    "picture": {
+      "enum": ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"],
+      "description": "plot, pic: the picture."
+    },
+    "scaleY": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000,
+      "description": "plot: step between lines, and what a picture or dot stands for; round when left out."
+    },
+    "values": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 21,
+      "items": { "type": "number", "minimum": 0, "maximum": 1000000 },
+      "description": "plot: each category's amount; for pic and dotplot, multiples of scaleY."
+    },
+    "xLabel": {
+      "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S",
+      "description": "plot: what the categories are."
+    },
+    "yLabel": {
+      "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S",
+      "description": "plot: what the values count."
     },
     "hour": {
       "type": "integer",
@@ -376,12 +692,295 @@
         "falling"
       ],
       "description": "contour: which way the end of the sentence should go."
+    },
+    "choices": {
+      "type": "array", "minItems": 2, "maxItems": 8, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" },
+      "description": "label_image: names for the markers."
+    },
+    "hideChoices": {
+      "type": "boolean",
+      "description": "label_image: true hides the list of choices."
+    },
+    "hint": {
+      "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S",
+      "description": "graded_group: opened with a tap."
+    },
+    "markers": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": {
+        "type": "object", "required": ["x", "y", "label"], "additionalProperties": false,
+        "properties": {
+          "x": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "y": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "label": {
+            "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S",
+            "description": "What it points at, for a screen reader only."
+          }
+        }
+      },
+      "description": "label_image: numbered points to name."
+    },
+    "prompt": {
+      "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S",
+      "description": "definition: the word; explanation: the button, «¿Por qué?» if left out."
+    },
+    "protractor": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "corner": { "type": "integer", "minimum": 1, "maximum": 12, "description": "polygon: its centre, 0 along the next side; 1 if left out." },
+        "at": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "description": "label_image: its centre."
+        },
+        "angle": { "type": "integer", "minimum": 0, "maximum": 359, "description": "Degrees its 0 turns anticlockwise from right." },
+        "arm": { "type": "integer", "minimum": 0, "maximum": 180, "description": "An arm at this angle, written." }
+      },
+      "description": "polygon, clock, label_image: a protractor the student moves."
+    },
+    "questions": {
+      "type": "array", "minItems": 1, "maxItems": 2,
+      "items": {
+        "type": "object", "required": ["text", "options"], "additionalProperties": false,
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S" },
+          "options": {
+            "type": "array", "minItems": 2, "maxItems": 4, "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" }
+          }
+        }
+      },
+      "description": "graded_group: checked together."
+    },
+    "ruler": {
+      "type": "object", "required": ["length"], "additionalProperties": false,
+      "properties": {
+        "length": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "unit": { "enum": ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"] },
+        "ticks": { "enum": [1, 2, 4, 8, 10, 16], "description": "Per unit; 10 if left out." },
+        "side": { "type": "integer", "minimum": 1, "maximum": 12, "description": "polygon: the side it lies on, 0 at its first corner; 1 if left out." },
+        "at": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "description": "label_image: its 0."
+        },
+        "angle": { "type": "integer", "minimum": 0, "maximum": 359, "description": "label_image: degrees anticlockwise." },
+        "scale": { "type": "number", "minimum": 1, "maximum": 100, "description": "label_image: grid steps a unit; 10 if left out." }
+      },
+      "description": "polygon, label_image: a ruler the student moves; a polygon's in its own units."
+    },
+    "shapes": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": {
+        "type": "object", "required": ["shape", "points"], "additionalProperties": false,
+        "properties": {
+          "shape": { "enum": ["text", "line", "arrow", "box", "ellipse", "stroke"] },
+          "points": {
+            "type": "array", "minItems": 1, "maxItems": 12,
+            "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 } }
+          },
+          "label": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" }
+        }
+      },
+      "description": "label_image: the drawing, x and y 0 to 100, y down. text: one point and a label; line, arrow, box, ellipse: two points; stroke: two or more."
+    },
+    "respond": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["arrange", "point", "inequality", "choice", "choices", "blanks", "values", "segment", "linear", "linear_system", "ray", "vector", "circle", "polygon", "angle", "quadratic", "sinusoid", "tangent", "exponential", "logarithm", "absolute_value", "cells", "rows", "typed", "label", "labels"] },
+        "choose": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4,
+          "description": "exercise with choices: tells the student how many to mark, as many as the answer has."
+        },
+        "snapDivisions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "number_line: how many equal places between two ticks the point stops at; 2 (ticks and halves) when left out."
+        },
+        "divisionRange": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 1, "maximum": 20 },
+          "description": "number_line: the student chooses how many equal parts the line has, from the first number to the second; it starts with the parts its step makes."
+        },
+        "initialX": {
+          "type": "number",
+          "description": "number_line: where the point starts; left out, there is no point until the student puts one."
+        },
+        "showTooltips": {
+          "type": "boolean",
+          "description": "number_line: true writes the point's number beside it while the student moves it. Not when that number is the question."
+        },
+        "snapsPerLine": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "plot: how many equal places between two lines of the scale a bar or point stops at; 2 when left out. Pictures and dots go one at a time."
+        },
+        "count": { "type": "integer", "minimum": 1, "maximum": 10, "description": "coordinate_plane: points, segments or polygon sides; 1, 1, 3." },
+        "unlimited": { "type": "boolean", "description": "coordinate_plane point or polygon: as many as placed." },
+        "match": { "enum": ["exact", "congruent", "similar", "approx"], "description": "coordinate_plane polygon, angle, vector: what else counts as right." },
+        "showAngles": { "type": "boolean" },
+        "showSides": { "type": "boolean" },
+        "allowReflexAngles": { "type": "boolean" }
+      },
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply; exercise with blanks: {mode: blanks}; sorter, orderer, categorizer and matcher: {mode: arrange}; plot: {mode: values}; coordinate_plane: {mode: a graph to draw}; numeric_input and expression: typed; matrix: cells; table: cells to fill its ? cells, or rows when every cell is ? and the rows may come in any order. Needs answer."
+    },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "number", "description": "number_line: where the point must go." },
+        "rel": { "enum": ["lt", "le", "ge", "gt"], "description": "number_line, inequality: the relation of the numbers to value, as in inequality." },
+        "chosen": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "description": "exercise: the right options' indexes, from 0; None of the above, when offered, is the last."
+        },
+        "filled": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "maxLength": 24 },
+          "description": "exercise with blanks: what fills each gap, in order: a choice, a tile, or the number or word to write."
+        },
+        "bins": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } },
+          "description": "categorizer: the cards of each bin, in the order of bins."
+        },
+        "cards": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "sorter: every card in the right order. orderer: the row to build; a card may repeat."
+        },
+        "left": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "matcher with orderMatters: the top row in the right order."
+        },
+        "right": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "matcher: the bottom row in the right order, each card under its partner."
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 21,
+          "items": { "type": "number", "minimum": 0, "maximum": 1000000 },
+          "description": "plot: the right value of each category, left to right."
+        },
+        "coords": {
+          "type": "array", "minItems": 1, "maxItems": 12,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+          "description": "coordinate_plane: the graph's points in its order; segments and two lines in pairs; circle centre, a point on it; angle side, vertex, side."
+        },
+        "asymptote": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "coordinate_plane exponential (y =) and logarithm (x =)." },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "numeric_input: the answers, tried in order as Khan Academy's Perseus numeric input does; the first one matched decides. At least one is correct.",
+          "items": {
+            "type": "object",
+            "required": ["value"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$", "description": "3/4, -2.5 or 1 1/2." },
+              "status": { "enum": ["correct", "wrong", "ungraded"], "description": "correct when left out; wrong names a known mistake; ungraded counts neither way." },
+              "message": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S", "description": "What to tell the student when this one is matched. Never the right answer in a wrong one's." },
+              "simplify": { "enum": ["required", "optional", "enforced"], "description": "A fraction not in lowest terms: asked again (required, when left out), taken (optional) or wrong (enforced)." },
+              "strict": { "type": "boolean", "description": "Take only the forms in answerForms." },
+              "maxError": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$", "description": "How far from value still matches: 0.1." },
+              "answerForms": {
+                "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true,
+                "items": { "enum": ["integer", "decimal", "proper", "improper", "mixed", "percent"] },
+                "description": "Forms to take besides the usual ones, or the only ones with strict."
+              }
+            }
+          }
+        },
+        "forms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "expression: the answer forms, tried in order as Khan Academy's Perseus expression widget does; the first one matched decides. At least one is correct.",
+          "items": {
+            "type": "object",
+            "required": ["value"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S", "description": "As on a board: 2x + 3, (x + 1)(x - 2), y = 2x + 1, x > 3." },
+              "form": { "type": "boolean", "description": "Written the same way: the factors of a product in any order." },
+              "simplify": { "type": "boolean", "description": "Fully expanded and simplified." },
+              "considered": { "enum": ["correct", "wrong", "ungraded"], "description": "correct when left out." },
+              "message": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S", "description": "What to tell the student when this one is matched." }
+            }
+          }
+        },
+        "cells": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$" } },
+          "description": "matrix: the right number in each box, row by row; as many rows and columns as the answer has, within matrixBoardSize."
+        },
+        "blanks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$" },
+          "description": "table: the right number for each ? cell, row by row from the top left."
+        },
+        "labels": {
+          "type": "array", "minItems": 1, "maxItems": 8,
+          "items": {
+            "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+            "items": { "type": "integer", "minimum": 0, "maximum": 7 }
+          },
+          "description": "label_image: each marker's right choice indexes."
+        },
+        "picks": {
+          "type": "array", "minItems": 1, "maxItems": 2,
+          "items": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "description": "graded_group: each question's right option index."
+        }
+      },
+      "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
+    },
+    "rationales": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
+      "description": "exercise with respond: why each option is or is not right, in order, as Khan Academy's Perseus radio choices have; the last for None of the above when it is offered. Taken off the drawing; shown once the student has answered right."
     }
   },
   "allOf": [
     {
       "if": { "required": ["focusHand"] },
       "then": { "properties": { "kind": { "const": "clock" } } }
+    },
+    {
+      "if": { "required": ["labelStyle"] },
+      "then": { "properties": { "kind": { "const": "number_line" } } }
     },
     {
       "if": { "properties": { "kind": { "const": "bar_model" } } },
@@ -404,6 +1003,106 @@
         "required": ["operator", "operands"],
         "propertyNames": { "enum": ["kind", "title", "operator", "operands", "worked"] }
       }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "coordinate_plane" } }, "required": ["kind"] },
+      "then": {
+        "required": ["figures"],
+        "propertyNames": { "enum": ["kind", "title", "plane", "figures", "respond", "answer"] },
+        "properties": {
+          "figures": {
+            "items": {
+              "allOf": [
+                {
+                  "if": { "properties": { "type": { "const": "point" } } },
+                  "then": { "required": ["coord"], "propertyNames": { "enum": ["type", "coord", "label", "showCoords", "filled", "color"] } }
+                },
+                {
+                  "if": { "properties": { "type": { "enum": ["segment", "line", "ray"] } } },
+                  "then": {
+                    "required": ["points"],
+                    "properties": { "points": { "maxItems": 2 }, "style": { "enum": ["solid", "dashed"] } },
+                    "propertyNames": { "enum": ["type", "points", "label", "dots", "style", "weight", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "vector" } } },
+                  "then": {
+                    "required": ["points"],
+                    "properties": { "points": { "maxItems": 2 }, "style": { "enum": ["solid", "dashed"] } },
+                    "propertyNames": { "enum": ["type", "points", "label", "style", "weight", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "polygon" } } },
+                  "then": {
+                    "required": ["points"],
+                    "properties": { "points": { "minItems": 3 } },
+                    "propertyNames": { "enum": ["type", "points", "label", "dots", "style", "weight", "fill", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "circle" } } },
+                  "then": { "required": ["coord", "radius"], "propertyNames": { "enum": ["type", "coord", "radius", "label", "style", "weight", "fill", "color"] } }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "ellipse" } } },
+                  "then": { "required": ["coord", "radii"], "propertyNames": { "enum": ["type", "coord", "radii", "angle", "label", "style", "weight", "fill", "color"] } }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "function" } } },
+                  "then": {
+                    "required": ["equation"],
+                    "properties": { "style": { "enum": ["solid", "dashed"] } },
+                    "propertyNames": { "enum": ["type", "equation", "axis", "domain", "label", "style", "weight", "color"] }
+                  }
+                },
+                {
+                  "if": { "properties": { "type": { "const": "label" } } },
+                  "then": { "required": ["coord", "label"], "propertyNames": { "enum": ["type", "coord", "label", "size", "color"] } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["plane"] }, { "required": ["figures"] }] },
+      "then": { "properties": { "kind": { "const": "coordinate_plane" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "coordinate_plane" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": {
+            "propertyNames": { "enum": ["mode", "count", "unlimited", "match", "showAngles", "showSides", "allowReflexAngles"] },
+            "properties": { "mode": { "enum": ["point", "segment", "linear", "linear_system", "ray", "vector", "circle", "polygon", "angle", "quadratic", "sinusoid", "tangent", "exponential", "logarithm", "absolute_value"] } },
+            "allOf": [
+              { "if": { "required": ["count"] }, "then": { "properties": { "mode": { "enum": ["point", "segment", "polygon"] } }, "not": { "required": ["unlimited"] } } },
+              { "if": { "properties": { "mode": { "const": "segment" } } }, "then": { "properties": { "count": { "maximum": 6 } } } },
+              { "if": { "properties": { "mode": { "const": "polygon" } } }, "then": { "properties": { "count": { "minimum": 3 } } } },
+              { "if": { "required": ["unlimited"] }, "then": { "properties": { "mode": { "enum": ["point", "polygon"] } } } },
+              { "if": { "required": ["match"] }, "then": { "properties": { "mode": { "enum": ["polygon", "angle", "vector"] } } } },
+              { "if": { "properties": { "mode": { "enum": ["angle", "vector"] } } }, "then": { "properties": { "match": { "enum": ["exact", "congruent"] } } } },
+              { "if": { "required": ["showSides"] }, "then": { "properties": { "mode": { "const": "polygon" } } } },
+              { "if": { "required": ["showAngles"] }, "then": { "properties": { "mode": { "enum": ["polygon", "angle"] } } } },
+              { "if": { "required": ["allowReflexAngles"] }, "then": { "properties": { "mode": { "const": "angle" } } } }
+            ]
+          }
+        },
+        "if": { "properties": { "respond": { "properties": { "mode": { "enum": ["exponential", "logarithm"] } } } } },
+        "then": { "properties": { "answer": { "required": ["coords", "asymptote"], "propertyNames": { "enum": ["coords", "asymptote"] } } } },
+        "else": { "properties": { "answer": { "required": ["coords"], "propertyNames": { "const": "coords" } } } }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "anyOf": [{ "required": ["count"] }, { "required": ["unlimited"] }, { "required": ["match"] }, { "required": ["showAngles"] }, { "required": ["showSides"] }, { "required": ["allowReflexAngles"] }] } }, "required": ["respond"] },
+      "then": { "properties": { "kind": { "const": "coordinate_plane" } } }
+    },
+    {
+      "if": { "properties": { "answer": { "anyOf": [{ "required": ["coords"] }, { "required": ["asymptote"] }] } }, "required": ["answer"] },
+      "then": { "properties": { "kind": { "const": "coordinate_plane" } } }
     },
     {
       "if": { "properties": { "kind": { "const": "long_division" } } },
@@ -434,8 +1133,99 @@
       "then": { "properties": { "kind": { "const": "counters" } } }
     },
     {
+      "if": { "anyOf": [{ "required": ["inequality"] }, { "required": ["labelRange"] }, { "required": ["labelTicks"] }, { "required": ["names"] }] },
+      "then": { "properties": { "kind": { "const": "number_line" } } }
+    },
+    {
       "if": { "required": ["options"] },
       "then": { "properties": { "kind": { "const": "exercise" } } }
+    },
+    {
+      "if": { "required": ["blanks"] },
+      "then": { "properties": { "kind": { "const": "exercise" } }, "not": { "required": ["options"] } }
+    },
+    {
+      "if": { "required": ["noneOfTheAbove"] },
+      "then": { "required": ["options"], "properties": { "options": { "maxItems": 3 } } }
+    },
+    {
+      "if": { "required": ["tiles"] },
+      "then": { "required": ["blanks"] }
+    },
+    {
+      "if": { "required": ["cards"] },
+      "then": { "properties": { "kind": { "enum": ["sorter", "orderer", "categorizer"] } } }
+    },
+    {
+      "if": { "required": ["layout"] },
+      "then": { "properties": { "kind": { "enum": ["sorter", "orderer"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["variant"] }, { "required": ["legend"] }] },
+      "then": { "properties": { "kind": { "const": "sorter" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["bins"] }, { "required": ["shuffle"] }] },
+      "then": { "properties": { "kind": { "const": "categorizer" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["left"] }, { "required": ["right"] }, { "required": ["headings"] }, { "required": ["orderMatters"] }] },
+      "then": { "properties": { "kind": { "const": "matcher" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "sorter" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "variant", "legend", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cards"], "propertyNames": { "const": "cards" }, "properties": { "cards": { "minItems": 2 } } }
+        },
+        "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
+        "then": {
+          "properties": { "cards": { "maxItems": 3 } },
+          "not": { "properties": { "variant": { "const": "timeline" } }, "required": ["variant"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "orderer" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "respond", "answer"] },
+        "properties": {
+          "cards": { "uniqueItems": true },
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cards"], "propertyNames": { "const": "cards" } }
+        },
+        "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
+        "then": { "properties": { "cards": { "maxItems": 3 }, "answer": { "properties": { "cards": { "maxItems": 3 } } } } }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "categorizer" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards", "bins"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "bins", "shuffle", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["bins"], "propertyNames": { "const": "bins" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "matcher" } }, "required": ["kind"] },
+      "then": {
+        "required": ["left", "right"],
+        "propertyNames": { "enum": ["kind", "title", "left", "right", "headings", "orderMatters", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["right"], "propertyNames": { "enum": ["left", "right"] } }
+        },
+        "if": { "properties": { "orderMatters": { "const": true } }, "required": ["orderMatters"] },
+        "then": { "properties": { "answer": { "required": ["left"] } } },
+        "else": { "properties": { "answer": { "propertyNames": { "const": "right" } } } }
+      }
     },
     {
       "if": {
@@ -596,6 +1386,47 @@
       }
     },
     {
+      "if": { "properties": { "kind": { "const": "plot" } }, "required": ["kind"] },
+      "then": {
+        "required": ["chart", "categories", "values"],
+        "propertyNames": {
+          "enum": ["kind", "title", "chart", "categories", "values", "maxY", "scaleY", "labelInterval", "xLabel", "yLabel", "picture", "respond", "answer"]
+        },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "values" } }, "propertyNames": { "enum": ["mode", "snapsPerLine"] } },
+          "answer": { "required": ["values"], "propertyNames": { "const": "values" } }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "chart": { "const": "pic" } } },
+            "then": { "required": ["picture"] }
+          },
+          {
+            "if": { "required": ["picture"] },
+            "then": { "properties": { "chart": { "const": "pic" } } }
+          },
+          {
+            "if": { "properties": { "chart": { "enum": ["bar", "line", "pic"] } } },
+            "then": { "properties": { "categories": { "maxItems": 8 }, "values": { "maxItems": 8 } } }
+          },
+          {
+            "if": { "properties": { "chart": { "const": "histogram" } } },
+            "then": { "properties": { "categories": { "minItems": 2, "maxItems": 9 } } }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["chart"] }, { "required": ["categories"] }, { "required": ["values"] },
+          { "required": ["maxY"] }, { "required": ["scaleY"] }, { "required": ["labelInterval"] },
+          { "required": ["xLabel"] }, { "required": ["yLabel"] }, { "required": ["picture"] }
+        ]
+      },
+      "then": { "properties": { "kind": { "const": "plot" } } }
+    },
+    {
       "if": {
         "properties": {
           "kind": {
@@ -660,6 +1491,204 @@
           "segments",
           "expected"
         ]
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "definition" } }, "required": ["kind"] },
+      "then": { "required": ["prompt", "lines"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "explanation" } }, "required": ["kind"] },
+      "then": { "required": ["lines"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "graded_group" } }, "required": ["kind"] },
+      "then": { "required": ["questions"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "label_image" } }, "required": ["kind"] },
+      "then": {
+        "required": ["shapes", "markers", "choices"],
+        "properties": {
+          "ruler": { "propertyNames": { "enum": ["length", "unit", "ticks", "at", "angle", "scale"] } },
+          "protractor": { "propertyNames": { "enum": ["at", "angle", "arm"] } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "polygon" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "ruler": { "propertyNames": { "enum": ["length", "unit", "ticks", "side"] } },
+          "protractor": { "propertyNames": { "enum": ["corner", "arm"] } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "clock" } }, "required": ["kind"] },
+      "then": { "properties": { "protractor": { "propertyNames": { "enum": ["angle", "arm"] } } } }
+    },
+    {
+      "if": { "required": ["prompt"] },
+      "then": { "properties": { "kind": { "enum": ["definition", "explanation"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["questions"] }, { "required": ["hint"] }] },
+      "then": { "properties": { "kind": { "const": "graded_group" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["shapes"] }, { "required": ["markers"] }, { "required": ["choices"] }, { "required": ["hideChoices"] }] },
+      "then": { "properties": { "kind": { "const": "label_image" } } }
+    },
+    {
+      "if": { "required": ["ruler"] },
+      "then": { "properties": { "kind": { "enum": ["polygon", "label_image"] } } }
+    },
+    {
+      "if": { "required": ["protractor"] },
+      "then": { "properties": { "kind": { "enum": ["polygon", "clock", "label_image"] } } }
+    },
+    { "if": { "required": ["respond"] }, "then": { "required": ["answer"] } },
+    {
+      "if": { "properties": { "respond": { "required": ["snapsPerLine"] } }, "required": ["respond"] },
+      "then": { "properties": { "kind": { "const": "plot" } } }
+    },
+    { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
+    {
+      "if": { "required": ["respond"] },
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "categorizer", "matcher", "orderer", "sorter", "plot", "coordinate_plane", "expression", "matrix", "numeric_input", "table", "graded_group", "label_image"] } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "enum": ["point", "inequality"] } } },
+          "answer": { "required": ["value"], "propertyNames": { "enum": ["value", "rel"] } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "inequality" } }, "required": ["mode"] } }, "required": ["respond"] },
+      "then": { "properties": { "answer": { "required": ["rel"] } } },
+      "else": { "properties": { "answer": { "propertyNames": { "not": { "const": "rel" } } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "exercise" } }, "required": ["kind", "respond"] },
+      "then": { "properties": { "respond": { "properties": { "mode": { "enum": ["choice", "choices", "blanks"] } } } } }
+    },
+    {
+      "if": {
+        "properties": { "kind": { "const": "exercise" }, "respond": { "properties": { "mode": { "enum": ["choice", "choices"] } } } },
+        "required": ["kind", "respond"]
+      },
+      "then": {
+        "required": ["options"],
+        "properties": {
+          "respond": { "propertyNames": { "enum": ["mode", "choose"] } },
+          "answer": { "required": ["chosen"], "propertyNames": { "const": "chosen" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "blanks" } } } }, "required": ["respond"] },
+      "then": {
+        "required": ["blanks"],
+        "properties": {
+          "respond": { "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["filled"], "propertyNames": { "const": "filled" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "required": ["choose"] } }, "required": ["respond"] },
+      "then": { "properties": { "respond": { "properties": { "mode": { "const": "choices" } } } } }
+    },
+    {
+      "if": { "required": ["rationales"] },
+      "then": { "required": ["respond", "options"], "properties": { "kind": { "const": "exercise" } } }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "choice" } } } }, "required": ["respond"] },
+      "then": { "properties": { "answer": { "properties": { "chosen": { "maxItems": 1 } } } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["prefix"] }, { "required": ["suffix"] }] },
+      "then": { "properties": { "kind": { "enum": ["expression", "matrix", "numeric_input"] } } }
+    },
+    {
+      "if": { "required": ["labelText"] },
+      "then": { "properties": { "kind": { "enum": ["expression", "numeric_input"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["coefficient"] }, { "required": ["size"] }, { "required": ["textAlign"] }] },
+      "then": { "properties": { "kind": { "const": "numeric_input" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["buttonSets"] }, { "required": ["extraKeys"] }, { "required": ["times"] }] },
+      "then": { "properties": { "kind": { "const": "expression" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "numeric_input" } }, "required": ["kind"] },
+      "then": {
+        "required": ["lines"],
+        "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "labelText", "size", "coefficient", "textAlign", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "typed" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["answers"], "propertyNames": { "const": "answers" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "expression" } }, "required": ["kind"] },
+      "then": {
+        "required": ["lines"],
+        "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "labelText", "buttonSets", "extraKeys", "times", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "typed" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["forms"], "propertyNames": { "const": "forms" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "matrix" } }, "required": ["kind"] },
+      "then": {
+        "required": ["matrixBoardSize"],
+        "propertyNames": { "enum": ["kind", "title", "lines", "prefix", "suffix", "matrixBoardSize", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "cells" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cells"], "propertyNames": { "const": "cells" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "table" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "enum": ["cells", "rows"] } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["blanks"], "propertyNames": { "const": "blanks" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "label_image" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "enum": ["label", "labels"] } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["labels"], "propertyNames": { "const": "labels" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "label" } } } }, "required": ["respond"] },
+      "then": { "properties": { "answer": { "properties": { "labels": { "items": { "maxItems": 1 } } } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "graded_group" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "choice" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["picks"], "propertyNames": { "const": "picks" } }
+        }
       }
     }
   ]

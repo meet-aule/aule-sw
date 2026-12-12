@@ -1,0 +1,14 @@
+{
+  "visual": {
+    "kind": "table",
+    "title": "y = 2x + 1 para x = 1 y x = 2",
+    "headers": ["x", "y"],
+    "cells": [["?", "?"], ["?", "?"]],
+    "respond": { "mode": "rows" },
+    "answer": { "blanks": ["1", "3", "2", "5"] }
+  },
+  "responses": [
+    { "revision": "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f", "kind": "table", "mode": "rows", "state": { "blanks": ["2", "5", "1", "3"] }, "submitted": true },
+    { "revision": "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f", "kind": "table", "mode": "rows", "state": { "blanks": ["2", "5", "1", "4"] }, "submitted": true }
+  ]
+}

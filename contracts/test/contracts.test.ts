@@ -71,6 +71,7 @@ test('every math answer case names a known form, verdict and checker, once', () 
 
 test('progressive steps and acknowledged views match the shared lesson examples', () => {
   ajv.addSchema(schema('board/diagram-item.v1.schema.json'));
+  ajv.addSchema(schema('board/answer.v1.schema.json'));
   const step = ajv.compile(schema('board/step.v1.schema.json'));
   const view = ajv.compile(schema('board/view.v1.schema.json'));
   const revision = 'bb5afa6e-ce3c-482e-8512-b7e8c79fb60f';
@@ -114,16 +115,17 @@ test('every example has a schema', () => {
   assert.deepEqual(examples.sort(), [...types].sort());
 });
 
-// What the tutor shows on a screen: one schema, and one example per kind.
+// What the tutor shows on a screen: one schema, an example per kind (<kind>.json)
+// and one per variant of a kind (<kind>.<variant>.json).
 const visual = read<{ properties: { kind: { enum: string[] } } }>('visuals/visual.v1.schema.json');
 const validateVisual = new Ajv2020({ allErrors: true, strict: false }).compile(visual);
-const visualExamples = readdirSync(new URL('visuals/examples/', root)).map((file) => file.replace('.json', ''));
+const visualExamples = readdirSync(new URL('visuals/examples/', root)).map((file) => file.replace(/\.json$/, ''));
 
-test('every kind of visual has an example that validates', () => {
-  assert.deepEqual(visualExamples.sort(), [...visual.properties.kind.enum].sort());
+test('every kind of visual has an example, and every example validates as its kind', () => {
+  assert.deepEqual(visualExamples.filter((name) => !name.includes('.')).sort(), [...visual.properties.kind.enum].sort());
   for (const name of visualExamples) {
     const example = read<{ kind: string }>(`visuals/examples/${name}.json`);
-    assert.equal(example.kind, name);
+    assert.equal(example.kind, name.split('.')[0]);
     assert.ok(validateVisual(example), `${name}: ${JSON.stringify(validateVisual.errors)}`);
   }
 });
@@ -134,6 +136,9 @@ test('a visual without what its kind needs, or with unknown fields, is rejected'
   assert.equal(validateVisual({ kind: 'dot_array', rows: 3, columns: 40 }), false);
   assert.equal(validateVisual({ kind: 'exercise', lines: ['2 + 2 = ?'], html: '<b>x</b>' }), false);
   assert.equal(validateVisual({ kind: 'hologram' }), false);
+  // A number line's label style is for a number line, and one of four.
+  assert.equal(validateVisual({ kind: 'number_line', from: 0, to: 1, step: 0.25, labelStyle: 'fraction' }), false);
+  assert.equal(validateVisual({ kind: 'dot_array', rows: 3, columns: 4, labelStyle: 'mixed' }), false);
 });
 
 test('method drawings reject ambiguous fields, excessive steps and invalid geometry', () => {
@@ -293,4 +298,164 @@ test('a device request without its signature, with a timestamp as text or a bad 
   assert.equal(device['activate.request']({ ...activate, serial_number: 'a b' }), false);
   assert.equal(device['activate.request']({ ...activate, algorithm: 'md5' }), false);
   assert.equal(device['session.response']({ ...read('device/examples/session.response.json'), token: 'x' }), false);
+});
+
+// How a student answers on the board: one envelope, a variant of `state` for
+// each kind and mode, and for each variant an example drawing with responses.
+type AnswerExample = {
+  visual: { kind: string; respond: { mode: string }; answer: Record<string, unknown> };
+  responses: { revision: string; kind: string; mode: string; state: Record<string, unknown>; submitted: boolean }[];
+};
+const answerSchema = read<{ oneOf: { $ref: string }[] } & Record<string, unknown>>('board/answer.v1.schema.json');
+const validateAnswer = new Ajv2020({ allErrors: true, strict: true }).compile(answerSchema);
+const answerVariants = answerSchema.oneOf.map(({ $ref }) => $ref.replace('#/$defs/', ''));
+// These answers are Perseus's rubric (answers tried in order, with statuses and
+// messages), not a state the child could send; visual.v1 validates them.
+const RUBRICS = ['expression.typed', 'numeric_input.typed'];
+
+test('every kind of answer on the board has an example drawing and responses that validate', () => {
+  const files = readdirSync(new URL('board/answers/', root)).map((file) => file.replace('.json', ''));
+  assert.deepEqual(files.sort(), [...answerVariants].sort());
+  for (const name of answerVariants) {
+    const [kind, mode] = name.split('.');
+    const { visual, responses } = read<AnswerExample>(`board/answers/${name}.json`);
+    assert.ok(validateVisual(visual), `${name}: ${JSON.stringify(validateVisual.errors)}`);
+    assert.deepEqual([visual.kind, visual.respond.mode], [kind, mode]);
+    assert.ok(responses.length > 0, name);
+    for (const response of responses) {
+      assert.ok(validateAnswer(response), `${name}: ${JSON.stringify(validateAnswer.errors)}`);
+      assert.deepEqual([response.kind, response.mode], [kind, mode]);
+    }
+    // The hidden answer is shaped as the state that is right.
+    if (!RUBRICS.includes(name)) assert.ok(validateAnswer({ ...responses[0], state: visual.answer }), `${name}: the answer is no state`);
+  }
+});
+
+test('an answer of another variant, with unknown fields, no revision or an unknown mode is rejected', () => {
+  const { responses: [line] } = read<AnswerExample>('board/answers/number_line.point.json');
+  const { responses: [choice] } = read<AnswerExample>('board/answers/exercise.choice.json');
+  for (const bad of [
+    { ...line, state: { chosen: [1] } },
+    { ...choice, state: { value: 1 } },
+    { ...choice, state: { chosen: [0, 1] } },
+    { ...choice, state: { chosen: [] } },
+    { ...choice, state: { chosen: [4] } },
+    { ...choice, mode: 'choices', state: { chosen: [1, 1] } },
+    { ...line, state: { value: '3/4' } },
+    { ...line, state: { value: 0.5, words: 'aquí' } },
+    { ...line, said: 'ya lo puse' },
+    { ...line, revision: 'r1' },
+    { ...line, mode: 'points' },
+    { ...line, kind: 'clock' },
+    { ...line, submitted: 'yes' },
+  ]) assert.equal(validateAnswer(bad), false, JSON.stringify(bad));
+  const view = new Ajv2020({ allErrors: true, strict: true })
+    .addSchema(schema('board/diagram-item.v1.schema.json'))
+    .addSchema(answerSchema)
+    .compile(schema('board/view.v1.schema.json'));
+  const seen = { revision: line.revision, scene: null, point: null };
+  assert.ok(view({ ...seen, answer: line }), JSON.stringify(view.errors));
+  assert.ok(view({ ...seen, answer: null }));
+  assert.equal(view({ ...seen, answer: { ...line, state: {} } }), false);
+});
+
+test('a drawing takes answers only with both respond and answer, each of its own kind', () => {
+  const line = { kind: 'number_line', from: 0, to: 1, step: 0.25 };
+  const question = { kind: 'exercise', lines: ['¿Cuál es mayor?'], options: ['1/2', '1/3'] };
+  assert.ok(validateVisual({ ...line, respond: { mode: 'point' }, answer: { value: 0.5 } }));
+  assert.ok(validateVisual({ ...question, respond: { mode: 'choices' }, answer: { chosen: [0, 1] } }));
+  for (const bad of [
+    { ...line, respond: { mode: 'point' } },
+    { ...line, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'choice' }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point' }, answer: { chosen: [0] } },
+    { ...line, respond: { mode: 'point' }, answer: { value: 0.5, chosen: [0] } },
+    { ...line, respond: { mode: 'point', snapDivisions: 0 }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point', snapDivisions: 13 }, answer: { value: 0.5 } },
+    { ...question, respond: { mode: 'point' }, answer: { chosen: [0] } },
+    { ...question, respond: { mode: 'choice', snapDivisions: 2 }, answer: { chosen: [0] } },
+    { ...question, respond: { mode: 'choice' }, answer: { chosen: [0, 1] } },
+    { ...question, respond: { mode: 'choice' }, answer: { value: 1 } },
+    { kind: 'exercise', lines: ['2 + 2'], respond: { mode: 'choice' }, answer: { chosen: [0] } },
+    { kind: 'clock', hour: 3, respond: { mode: 'point' }, answer: { value: 3 } },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+  // Why each option is right or not, kept by the tutor until the answer is right.
+  const answered = { ...question, respond: { mode: 'choice' }, answer: { chosen: [0] } };
+  assert.ok(validateVisual({ ...answered, rationales: ['Half is more.', 'A third is less.'] }));
+  for (const bad of [
+    { ...question, rationales: ['Half is more.', 'A third is less.'] },
+    { ...line, respond: { mode: 'point' }, answer: { value: 0.5 }, rationales: ['a', 'b'] },
+    { ...answered, rationales: ['Only one.'] },
+    { ...answered, rationales: ['Half is more.', ' '] },
+    { ...answered, rationales: ['Half is more.', 'x'.repeat(121)] },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+});
+
+test('a number line takes an inequality and a tick controller, each only where it belongs', () => {
+  const line = { kind: 'number_line', from: 0, to: 2, step: 1 };
+  for (const good of [
+    { ...line, respond: { mode: 'inequality' }, answer: { value: 0.5, rel: 'le' } },
+    { ...line, respond: { mode: 'point', divisionRange: [1, 8], initialX: 1, showTooltips: true }, answer: { value: 0.75 } },
+    { ...line, inequality: { value: 1, rel: 'gt' }, labelRange: [0, 1], labelTicks: false },
+  ]) assert.ok(validateVisual(good), `${JSON.stringify(good)}: ${JSON.stringify(validateVisual.errors)}`);
+  for (const bad of [
+    { ...line, respond: { mode: 'inequality' }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'inequality' }, answer: { value: 0.5, rel: 'eq' } },
+    { ...line, respond: { mode: 'point' }, answer: { value: 0.5, rel: 'gt' } },
+    { ...line, respond: { mode: 'point', divisionRange: [0, 4] }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point', divisionRange: [2, 21] }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point', divisionRange: [2] }, answer: { value: 0.5 } },
+    { ...line, inequality: { value: 1, rel: 'eq' } },
+    { kind: 'exercise', lines: ['1 < 2'], options: ['sí', 'no'], respond: { mode: 'choice', initialX: 1 }, answer: { chosen: [0] } },
+    { kind: 'exercise', lines: ['1 < 2'], options: ['sí', 'no'], respond: { mode: 'inequality' }, answer: { chosen: [0] } },
+    { kind: 'clock', hour: 3, labelTicks: false },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+  const { responses: [drawn] } = read<AnswerExample>('board/answers/number_line.inequality.json');
+  for (const bad of [
+    { ...drawn, state: { value: 0.75 } },
+    { ...drawn, state: { value: 0.75, rel: 'eq' } },
+    { ...drawn, state: { value: 0.75, rel: 'gt', divisions: 0 } },
+    { ...drawn, state: { value: 0.75, rel: 'gt', divisions: 2.5 } },
+    { ...drawn, mode: 'point' },
+  ]) assert.equal(validateAnswer(bad), false, JSON.stringify(bad));
+});
+
+// Choices on the board (Khan Academy's Perseus radio, dropdown and fill-in-the-blank).
+test('an exercise takes gaps or options, and its answer has the shape of its mode', () => {
+  const gaps = { kind: 'exercise', lines: ['3 [[1]] 4 y [[2]] + 1 = 3 y [[3]]'], blanks: [{ choices: ['<', '>'] }, { typed: 'number' }, {}], tiles: ['a', 'b'] };
+  const question = { kind: 'exercise', lines: ['¿Cuáles?'], options: ['1/2', '2/4', '1/3'] };
+  assert.ok(validateVisual({ ...gaps, respond: { mode: 'blanks' }, answer: { filled: ['<', '2', 'a'] } }));
+  assert.ok(validateVisual({ ...question, noneOfTheAbove: true, respond: { mode: 'choice' }, answer: { chosen: [3] } }));
+  assert.ok(validateVisual({ ...question, respond: { mode: 'choices', choose: 2 }, answer: { chosen: [0, 1] } }));
+  assert.ok(validateVisual({
+    ...question, noneOfTheAbove: true, rationales: ['Es igual.', 'Es igual.', 'Es menos.', 'Hay dos iguales.'],
+    respond: { mode: 'choices', choose: 2 }, answer: { chosen: [0, 1] },
+  }));
+  for (const bad of [
+    { ...gaps, options: ['a', 'b'] },
+    { ...gaps, respond: { mode: 'blanks' }, answer: { chosen: [0] } },
+    { ...gaps, respond: { mode: 'blanks', choose: 2 }, answer: { filled: ['<', '2', 'a'] } },
+    { ...gaps, respond: { mode: 'choice' }, answer: { chosen: [0] } },
+    { ...gaps, respond: { mode: 'blanks' }, answer: { filled: ['<', '2', 'x'.repeat(25)] } },
+    { ...gaps, blanks: [{ choices: ['<', '<'] }] },
+    { ...gaps, blanks: [{ typed: 'fraction' }] },
+    { ...gaps, blanks: [{ choices: ['<', '>'], placeholder: 'elige' }] },
+    { ...gaps, tiles: ['a'] },
+    { kind: 'exercise', lines: ['x'], tiles: ['a', 'b'] },
+    { ...question, respond: { mode: 'blanks' }, answer: { filled: ['a'] } },
+    { ...question, respond: { mode: 'choice', choose: 2 }, answer: { chosen: [0] } },
+    { ...question, respond: { mode: 'choices', choose: 1 }, answer: { chosen: [0] } },
+    { ...question, options: ['a', 'b', 'c', 'd'], noneOfTheAbove: true },
+    { kind: 'exercise', lines: ['¿Cuál?'], noneOfTheAbove: true },
+    { kind: 'exercise', lines: ['¿Cuál?'], rationales: ['a', 'b'] },
+    { ...question, rationales: ['a', 'b', 'c'] },
+    { ...question, rationales: ['a', '', 'c'], respond: { mode: 'choice' }, answer: { chosen: [0] } },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+  const { responses: [filled] } = read<AnswerExample>('board/answers/exercise.blanks.json');
+  for (const bad of [
+    { ...filled, state: { filled: [] } },
+    { ...filled, state: { filled: [1, 2, 3] } },
+    { ...filled, state: { filled: ['a'], chosen: [0] } },
+    { ...filled, state: { chosen: [0] } },
+  ]) assert.equal(validateAnswer(bad), false, JSON.stringify(bad));
 });

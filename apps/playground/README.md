@@ -27,6 +27,31 @@ cleaned name or topic, and reports invalid names by the field. The platform
 validates again and the page translates `name_invalid` and `name_refused`.
 `test/typed.test.mjs` checks the shared examples and generated strings.
 
+### How a child answers on the board
+
+A drawing the tutor sends with `respond` takes an answer on the board
+([contract](../../contracts/README.md#answers-on-the-board)); its right
+answer stays with the tutor. `web/src/board-answer.ts` is the controller,
+and `web/src/widgets/` holds one widget per kind and mode, named in
+`widgets/index.ts`. A widget adds its own layer to the drawing (or its
+controls to the exercise card), keeps the state in the contract's shape,
+moves by pointer and by keyboard, and leaves a target at least 44 CSS pixels
+high on a 360-pixel phone. The controller gives every widget the same
+«Listo»; it sends the answer with the tutor's RPC `board_answer` and keeps it
+in the board view, so the tutor reads it at every turn and «ya lo puse», said
+aloud, works without the button. A number line's point is dragged or tapped,
+and the arrow keys move it a place (Page Up and Page Down a tick, Home and
+End to the ends). It stops where the agent counts places, as Khan Academy's
+Perseus snaps it (`snapDivisions`). An exercise's options are marked, one or
+all that apply, in the board's question card. Enter sends; Space marks an
+option without starting the talk button. Reviewing the history takes the
+widget off and keeps the answer, the ink preview draws none (the device has
+nothing to answer on), and a session's end forgets it. A new family is a
+file in `widgets/` and a line in its index. `test/board-answer.test.mjs`
+pins the widget's line to the one `visuals.ts` draws and checks every state
+against the contract. `test/browser/board-answers.spec.ts` drags and taps in
+Chromium.
+
 ## Browsers
 
 Support starts at Safari and iOS/iPadOS 15, Chrome and Edge 100, and Firefox 115.

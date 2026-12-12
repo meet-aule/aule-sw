@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from aule_agent import visuals
 from aule_agent.prompts import INSTRUCTIONS, response_language
 from aule_agent.tutor import Tutor
 
@@ -24,13 +25,25 @@ from aule_agent.tutor import Tutor
 # on 2026-11-25, did not fit beside the length rule; from 4,100 for the three
 # rules of that test session; from 4,450 for the three of that pilot session.
 INSTRUCTIONS_BUDGET = 4_875
-# Characters of the tools' JSON: 10,631. Raised on purpose from 9,000
+# Characters of the tools' JSON: 16,151. Raised on purpose from 9,000
 # (8,971 then) for offer_choices, the answers a student can tap under a
-# question, whose description the owner approved; and from 9,600 for the
+# question, whose description the owner approved; from 9,600 for the
 # contracts of pose_exercise and check_answer (when to call each, what each
 # argument means, what each returns), which were one line each and left
-# skill_id and form undescribed; no sentence of the prompt was added.
-TOOLS_BUDGET = 11_000
+# skill_id and form undescribed; and from 11,000 (10,978 then) for two
+# drawings every screen can show, from Khan Academy's Perseus: the plot (its
+# chart, categories, values and scale, about 1,410 characters) and the
+# coordinate plane with its fixed figures (about 3,760). What only a board
+# draws, and every answer on it, is offered by the board's tool alone (below).
+# No sentence of the prompt was added.
+TOOLS_BUDGET = 16_200
+# Characters of the board's show tool, which a screen that takes the board gets
+# in place of the plain one: 39,656 with every family of the Perseus program
+# (number line, choices and gaps, arranging cards, plots, the coordinate plane
+# and its graphs, typed answers, measuring and labelling). It is the request's
+# cached prefix, so a turn pays it at the cache's price, but it still slows the
+# first word: offering the families a student's stage needs is the next step.
+BOARD_TOOL_BUDGET = 39_700
 # Characters of the school's-way rule (AUL-19), 357 and its line break: every
 # session carries it, with or without a screen. Counted as its own number, on
 # top of the budget above, so that each says what it pays for.
@@ -71,6 +84,11 @@ def test_the_tools_stay_within_their_budget():
     tools = complete("es").tools
     size = sum(len(json.dumps(tool.info.raw_schema, ensure_ascii=False)) for tool in tools)
     assert size <= TOOLS_BUDGET, size
+
+
+def test_the_board_tool_stays_within_its_budget():
+    size = len(json.dumps(visuals.tool_schema(progressive=True), ensure_ascii=False))
+    assert size <= BOARD_TOOL_BUDGET, size
 
 
 @pytest.mark.parametrize("language", ["es", "en"])

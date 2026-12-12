@@ -1,4 +1,5 @@
 import json
+import math
 
 import pytest
 
@@ -45,7 +46,11 @@ def test_every_example_of_the_contract_is_a_visual(path):
 
 
 def test_there_is_an_example_of_every_kind():
-    assert {path.stem for path in EXAMPLES} == set(visuals.schema()["properties"]["kind"]["enum"])
+    # <kind>.json, and <kind>.<variant>.json for a variant of a kind.
+    kinds = set(visuals.schema()["properties"]["kind"]["enum"])
+    assert {path.stem for path in EXAMPLES if "." not in path.stem} == kinds
+    for path in EXAMPLES:
+        assert json.loads(path.read_text(encoding="utf-8"))["kind"] == path.stem.split(".")[0]
 
 
 @pytest.mark.parametrize(
@@ -60,6 +65,15 @@ def test_there_is_an_example_of_every_kind():
         {"kind": "counters", "groups": [{"count": 2, "fill": "striped"}]},
         {"kind": "exercise", "lines": ["2 + 2 = ?"], "html": "<b>x</b>"},
         {"kind": "number_line", "from": 10, "to": 0, "step": 1},
+        {
+            "kind": "number_line",
+            "from": 0,
+            "to": 9,
+            "step": 1,
+            "inequality": {"value": 3, "rel": "eq"},
+        },
+        {"kind": "number_line", "from": 0, "to": 9, "step": 1, "labelRange": [0]},
+        {"kind": "clock", "hour": 3, "labelTicks": False},
         {"kind": "polygon"},
         {"kind": "polygon", "regular": 6, "sides": [3, 4, 5]},
         {"kind": "polygon", "regular": 40},
@@ -69,6 +83,10 @@ def test_there_is_an_example_of_every_kind():
         {"kind": "clock", "hour": 13},
         {"kind": "clock", "hour": 3, "minute": 60},
         {"kind": "clock", "hour": 3, "focusHand": "second"},
+        {"kind": "definition", "lines": ["Lo que significa."]},
+        {"kind": "explanation", "prompt": "¿Por qué?"},
+        {"kind": "label_image", "shapes": [{"shape": "line", "points": [[0, 0], [9, 9]]}]},
+        {"kind": "graded_group", "hint": "Cuenta."},
         {"kind": "dot_array", "rows": 3, "columns": 2, "focusHand": "hour"},
         "fraction bars please",
         None,
@@ -83,22 +101,27 @@ def test_the_tool_is_the_contract():
 
     assert tool["name"] == "show"
     contract = visuals.schema()["properties"]
-    # The ordinary tool omits agent measurements and icons that need a capable board.
+    # The ordinary tool omits agent measurements, and icons and fields that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
-    hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
+    hidden.update(field for fields in visuals.BOARD_ONLY.values() for field in fields)
+    # An answer on the drawing needs the board, where a screen says which it takes,
+    # and so does a number line's inequality, labelled ticks or named marks.
+    hidden.update(visuals.ANSWER_FIELDS, visuals.NUMBER_LINE_FIELDS)
+    hidden.update(visuals.CHOICE_FIELDS)
+    hidden.update(visuals.MEASURING_FIELDS)
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
     assert "garden" not in kinds
     assert set(kinds) == set(contract["kind"]["enum"]) - set(visuals.DRAWN_BY_THE_AGENT) - set(
-        visuals.METHOD_FIELDS
+        visuals.BOARD_ONLY
     )
     assert tool["parameters"]["required"] == ["kind"]
     # The model's API refuses these at the top of a tool's schema.
     assert not any(key.startswith("$") for key in tool["parameters"])
     assert not {"allOf", "anyOf", "oneOf"} & set(tool["parameters"])
     for kind in visuals.schema()["properties"]["kind"]["enum"]:
-        if kind in visuals.METHOD_FIELDS:
+        if kind in visuals.BOARD_ONLY:
             assert kind in visuals.tool_schema(progressive=True)["description"]
             continue
         if kind in visuals.DRAWN_BY_THE_AGENT:
@@ -221,3 +244,186 @@ def test_with_a_screen_each_exercise_and_example_is_shown_and_the_exercise_again
 )
 def test_invalid_worked_operations_are_rejected(visual):
     assert visuals.problems(visual)
+
+
+# Each is admitted by the contract, and a screen would leave part of it out, cut
+# it or fail to draw it while the tutor was told it was shown.
+LINE = {"kind": "number_line", "from": 0, "to": 20, "step": 2}
+# Its sides are numbered as its labels: base 6, left 5, right 4.
+TRIANGLE = {"kind": "polygon", "sides": [6, 5, 4], "unit": "cm"}
+LABELLED = {
+    "kind": "label_image",
+    "shapes": [{"shape": "ellipse", "points": [[10, 10], [90, 90]]}],
+    "markers": [{"x": 50, "y": 50, "label": "el centro"}],
+    "choices": ["centro", "radio"],
+}
+OFF_SCREEN = [
+    ({**LINE, "marks": [8, 25]}, "marks[1]"),
+    ({**LINE, "jumps": [{"from": 18, "to": 24}]}, "jumps[0]"),
+    ({**LINE, "jumps": [{"from": -2, "to": 4}]}, "jumps[0]"),
+    ({**LINE, "step": 5e-324}, "step"),
+    ({**LINE, "step": 0.01}, "step"),
+    ({**LINE, "step": math.nan}, "step"),
+    ({**LINE, "to": 10**400}, "to"),
+    ({**LINE, "inequality": {"value": 21, "rel": "gt"}}, "inequality.value"),
+    ({**LINE, "labelRange": [4, 2]}, "labelRange"),
+    ({**LINE, "labelRange": [2, 5]}, "labelRange[1]"),
+    ({**LINE, "labelRange": [0, 20], "step": 0.5}, "labelRange"),
+    ({**LINE, "to": 20.5, "labelRange": [20, 20.5]}, "labelRange"),
+    ({**LINE, "marks": [2], "names": ["A", "B"]}, "names"),
+    ({**LINE, "marks": [2, 4], "names": ["A"], "jumps": [{"from": 2, "to": 4}]}, "names"),
+    ({"kind": "rectangle", "width": math.inf, "height": 2}, "width"),
+    ({"kind": "table", "headers": ["Día"], "cells": [["1", "2"]]}, "cells[0]"),
+    ({"kind": "polygon", "points": [[0, 0], [4, 0], [4, 3], [0, 0]]}, "points"),
+    ({"kind": "polygon", "points": [[0, 0], [4, 4], [4, 0], [0, 4]]}, "points"),
+    ({"kind": "polygon", "points": [[0, 0], [8, 0], [8, 6], [4, 0], [0, 6]]}, "points"),
+    ({"kind": "polygon", "regular": 4, "labels": ["a", "b", "c", "d", "e"]}, "labels"),
+    (
+        {
+            "kind": "contour",
+            "count": 4,
+            "segments": [{"from": 2, "values": [0, 1, 2]}],
+            "expected": "rising",
+        },
+        "segments[0]",
+    ),
+    ({"kind": "clock", "hour": 13}, "hour"),
+    # A ruler and a protractor find the side and the corner they are put on.
+    ({**TRIANGLE, "ruler": {"length": 6, "side": 4}}, "ruler.side"),
+    ({**TRIANGLE, "ruler": {"length": 5, "side": 1}}, "ruler.length"),
+    ({**TRIANGLE, "ruler": {"length": 4, "side": 2}}, "ruler.length"),
+    ({**TRIANGLE, "protractor": {"corner": 4}}, "protractor.corner"),
+    ({"kind": "polygon", "regular": 5, "ruler": {"length": 10}}, "ruler"),
+    ({"kind": "polygon", "regular": 5, "side": 2.5, "ruler": {"length": 2}}, "ruler.length"),
+    ({**TRIANGLE, "ruler": {"length": 6, "at": [0, 0]}}, "ruler"),
+    ({"kind": "clock", "hour": 3, "ruler": {"length": 6}}, "kind"),
+    ({"kind": "rectangle", "width": 3, "height": 2, "protractor": {}}, "kind"),
+    ({"kind": "clock", "hour": 3, "protractor": {"corner": 1}}, "protractor"),
+    # A label_image's drawing and its markers.
+    ({**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0]]}]}, "shapes[0]"),
+    ({**LABELLED, "shapes": [{"shape": "text", "points": [[5, 5]]}]}, "shapes[0]"),
+    ({**LABELLED, "shapes": [{"shape": "box", "points": [[5, 5], [5, 40]]}]}, "shapes[0]"),
+    ({**LABELLED, "shapes": [{"shape": "stroke", "points": [[5, 5], [5, 5]]}]}, "shapes[0]"),
+    (
+        {**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0], [9, 9]], "label": "a"}]},
+        "shapes[0]",
+    ),
+    (
+        {
+            **LABELLED,
+            "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 55, "y": 58, "label": "b"}],
+        },
+        "markers[1]",
+    ),
+    ({**LABELLED, "choices": ["raíz", "raíz"]}, "choices"),
+    ({**LABELLED, "questions": [{"text": "¿?", "options": ["a", "b"]}]}, "kind"),
+    ({"kind": "exercise", "lines": ["2 + 2"], "prompt": "suma"}, "kind"),
+    (
+        {"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a"]}]},
+        "questions[0].options",
+    ),
+    (
+        {"kind": "graded_group", "questions": [{"text": "¿?", "options": ["a", "b"]}] * 3},
+        "questions",
+    ),
+]
+
+
+@pytest.mark.parametrize("visual,field", OFF_SCREEN)
+def test_what_a_screen_would_not_draw_whole_is_refused_naming_the_field(visual, field):
+    found = visuals.problems(visual)
+    assert found and found[0].startswith(f"{field}: ")
+
+
+@pytest.mark.parametrize(
+    "visual",
+    [
+        # The edges of those limits are still drawn whole.
+        {**LINE, "marks": [0, 20], "jumps": [{"from": 20, "to": 0}]},
+        {
+            **LINE,
+            "inequality": {"value": 20, "rel": "gt"},
+            "labelRange": [0, 20],
+            "labelTicks": False,
+        },
+        {**LINE, "marks": [2, 4], "names": ["A", ""]},
+        # A third no decimal writes is on its tick within Perseus's tolerance.
+        {"kind": "number_line", "from": 0, "to": 1, "step": 1 / 3, "labelRange": [1 / 3, 2 / 3]},
+        {"kind": "number_line", "from": 0, "to": 10.5, "step": 1, "labelRange": [9, 10.5]},
+        {"kind": "number_line", "from": 0, "to": 1000, "step": 1},
+        {"kind": "number_line", "from": 0, "to": 100, "step": 0.1},
+        {"kind": "table", "headers": ["a", "b"], "cells": [["1", "2"], ["3"]]},
+        {"kind": "polygon", "points": [[0, 0], [2, 0], [4, 0], [4, 3], [0, 3]]},
+        {"kind": "polygon", "points": [[0, 0], [0.5, 0], [0.5, 0.5]], "labels": ["", "", "?"]},
+        {"kind": "polygon", "regular": 4, "labels": ["a", "b", "c", "d"]},
+        {**TRIANGLE, "ruler": {"length": 5, "side": 2}, "protractor": {"corner": 3, "arm": 180}},
+        {**TRIANGLE, "ruler": {"length": 6}, "protractor": {}},
+        {"kind": "polygon", "regular": 5, "side": 2.5, "ruler": {"length": 3, "side": 5}},
+        {"kind": "polygon", "points": [[0, 0], [3, 0], [3, 4]], "ruler": {"length": 5, "side": 3}},
+        {"kind": "clock", "hour": 3, "protractor": {"angle": 359, "arm": 0}},
+        {
+            **LABELLED,
+            "markers": [{"x": 50, "y": 50, "label": "a"}, {"x": 64, "y": 50, "label": "b"}],
+            "shapes": [{"shape": "stroke", "points": [[0, 0], [100, 100], [0, 0]]}],
+            "ruler": {"length": 30, "at": [100, 100], "angle": 359, "scale": 100},
+            "protractor": {"at": [0, 100], "angle": 0, "arm": 180},
+            "hideChoices": True,
+        },
+    ],
+)
+def test_the_edges_of_what_a_screen_draws_are_still_drawn(visual):
+    assert visuals.problems(visual) == []
+
+
+async def test_the_tutor_reads_which_field_to_change():
+    gate, screen = Gate(), Screen()
+
+    told = await present({**LINE, "marks": [25]}, gate, screen)
+
+    assert told.startswith("Not shown: marks[0]: off the line")
+    assert screen.shown == [] and gate.asked == []
+
+
+# A number line's ticks labelled as fractions (labelStyle): the line is drawn
+# only when every tick is a fraction with a small denominator.
+FRACTION_LINE = {"kind": "number_line", "from": 0, "to": 2, "step": 0.25, "labelStyle": "mixed"}
+
+
+@pytest.mark.parametrize(
+    "visual",
+    [
+        FRACTION_LINE,
+        {**FRACTION_LINE, "labelStyle": "improper", "from": -1, "to": 1},
+        {**FRACTION_LINE, "labelStyle": "non-reduced", "step": 1 / 3, "to": 2},
+        {**FRACTION_LINE, "labelStyle": "decimal", "step": 0.137},
+        {**FRACTION_LINE, "from": 1 / 6, "step": 1 / 4, "to": 1 / 6 + 7 / 4},
+    ],
+)
+def test_a_number_line_of_fraction_ticks_can_be_labelled_with_fractions(visual):
+    assert visuals.problems(visual) == []
+
+
+@pytest.mark.parametrize(
+    "visual,field",
+    [
+        ({**FRACTION_LINE, "step": 0.333}, "step"),
+        ({**FRACTION_LINE, "from": 0.01 / 3}, "from"),
+        ({**FRACTION_LINE, "to": math.pi}, "to"),
+        ({**FRACTION_LINE, "from": 1 / 97, "step": 1 / 89, "to": 1}, "labelStyle"),
+        ({**FRACTION_LINE, "labelStyle": "fraction"}, "labelStyle"),
+        ({"kind": "dot_array", "rows": 2, "columns": 3, "labelStyle": "mixed"}, "kind"),
+    ],
+)
+def test_fraction_labels_on_ticks_that_are_not_fractions_are_refused_naming_the_field(
+    visual, field
+):
+    found = visuals.problems(visual)
+    assert found and found[0].startswith(f"{field}: "), found
+
+
+def test_only_the_board_tool_offers_fraction_labels_on_a_number_line():
+    # A screen without the progressive board draws a number line's ticks in decimals.
+    assert "labelStyle" not in visuals.tool_schema()["parameters"]["properties"]
+    board_tool = visuals.tool_schema(progressive=True)
+    assert "labelStyle" in board_tool["parameters"]["properties"]
+    assert "labelStyle" in board_tool["description"]

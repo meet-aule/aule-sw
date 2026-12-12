@@ -8,12 +8,15 @@ tutor's ``show`` tool: the model can only ask for what a screen can draw.
 """
 
 import json
+import math
 from decimal import Decimal
+from fractions import Fraction
 from functools import cache
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
+from . import arrange, board_answers, board_choices, plane, plot
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -28,11 +31,13 @@ DESCRIPTION = (
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
     "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
-    "table needs headers and cells; bar_chart needs bars; rectangle needs width and height; "
+    "table needs headers and cells; bar_chart needs bars; plot needs chart, categories and "
+    "values, and pic a picture; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
     "Labels may replace a length with ? or a name. clock needs hour (1–12); minute and "
-    "focusHand (hour or minute) are optional."
+    "focusHand (hour or minute) are optional. coordinate_plane needs figures ([] for an empty "
+    "grid); its plane is x and y from 0 to 10 when left out."
 )
 
 
@@ -59,6 +64,92 @@ METHOD_HELP = (
     "long_division takes dividend and divisor. Omit worked for a new question, "
     "or count only columns the learner has already completed."
 )
+
+
+# Cards to arrange need a board that says it takes them: a screen draws a kind
+# only once its own renderer has it (the device's firmware among them).
+ARRANGE_HELP = (
+    " To arrange cards with short labels: sorter needs cards, shown mixed (legend startLabel "
+    "and endLabel name the order's ends); orderer needs cards to build a row from; categorizer "
+    "needs cards and bins; matcher needs left and right, right mixed (headings optional)."
+)
+# The kinds only the board's tool offers, and their fields.
+# Drawings only the progressive board's screen takes, each kind with its own
+# fields: the plain tool leaves them out, as it does the method drawings. A
+# ruler and a protractor go over a polygon, a clock or a label_image.
+BOARD_FIELDS = {
+    "definition": ("prompt",),
+    "explanation": ("prompt",),
+    "graded_group": ("questions", "hint"),
+    "label_image": ("shapes", "markers", "choices", "hideChoices"),
+}
+MEASURING_FIELDS = ("ruler", "protractor")
+BOARD_HELP = (
+    " definition: prompt (a word) and lines (its meaning, shown when tapped); explanation: lines, "
+    "shown when prompt is tapped; read them aloud when asked. graded_group: questions (text, 2–4 "
+    "options), an optional hint; respond {mode: choice}, answer {picks}. label_image: shapes on a "
+    "0–100 grid, numbered markers {x, y, label} named from choices; respond {mode: label}, or "
+    "labels for several each, answer {labels}. A ruler {length, unit} goes on a polygon or "
+    "label_image, a protractor also on a clock; on a polygon both take its units and corners."
+)
+# Markers nearer than this on the grid would cover each other's number.
+MARKERS_APART = 14
+
+
+# An answer on the drawing needs a screen that says which it takes (board_answers).
+ANSWER_FIELDS = ("respond", "answer", "rationales")
+# A number line's fraction labels, inequality, labelled ticks and named marks
+# need a page as new as the board's: a screen without the board would draw the
+# line without them, in decimals, while the tutor was told they were shown.
+NUMBER_LINE_FIELDS = ("labelStyle", "inequality", "labelRange", "labelTicks", "names")
+NUMBER_LINE_HELP = (
+    " number_line may also take labelStyle (improper, mixed or non-reduced label ticks as "
+    "fractions)."
+)
+ANSWER_HELP = (
+    " To have the student answer on the screen, add respond and answer, the right response, "
+    "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
+    "snapDivisions places between two, 2 by default) and answer {value}, or {mode: inequality} "
+    "and answer {value, rel}; an exercise with options takes {mode: choice}, or choices for "
+    "all that apply (choose: how many), answer "
+    "{chosen}, the option indexes from 0, and may take rationales, why each option is right or "
+    "not, shown once they get it right; one with blanks takes {mode: blanks} and answer "
+    "{filled}, each gap's content. sorter, orderer, categorizer and matcher take {mode: arrange} "
+    "and answer as their cards: cards in order, bins as a list for each, right (and left with "
+    "orderMatters) as the rows should end; a plot takes {mode: values} (bars and points stop "
+    "at snapsPerLine places between two lines, 2 by default) and answer {values}. The check of "
+    "what they answer comes back to you. coordinate_plane takes respond {mode: a graph: point, "
+    "segment, linear, linear_system, ray, vector, circle, polygon, angle, quadratic, sinusoid, "
+    "tangent, exponential, logarithm, absolute_value} and answer {coords}, its points on "
+    "plane.snapStep (asymptote too for exponential and logarithm)."
+)
+
+
+# Gaps to fill and «None of the above» are drawn by a board that takes answers
+# (board_choices); the ordinary tool leaves them out, as it does answers.
+CHOICE_FIELDS = ("blanks", "noneOfTheAbove", "tiles")
+CHOICE_HELP = (
+    " For an exercise to fill in, write gaps [[1]], [[2]]… in lines and give each in blanks: "
+    "choices, typed, or neither to take one of tiles. noneOfTheAbove adds a last option."
+)
+
+# Drawings the student types an answer into, offered with the progressive
+# board, whose screen takes their answers (board_answers).
+INPUT_FIELDS = {
+    "expression": ("buttonSets", "extraKeys", "times"),
+    "matrix": ("matrixBoardSize",),
+    "numeric_input": ("coefficient", "labelText", "prefix", "size", "suffix", "textAlign"),
+}
+INPUT_HELP = (
+    " To have them type: numeric_input (a number; answer {answers}, Perseus's list tried in "
+    "order: value as 3/4, -2.5 or 1 1/2, status correct, wrong with a message, or ungraded), "
+    "expression (answer {forms}: value as on a board, form to ask for that form, simplify "
+    "for fully expanded; extraKeys are the keypad's letters), matrix (matrixBoardSize, answer "
+    "{cells}), each with respond {mode: typed} (cells for matrix) and lines, prefix and "
+    "suffix around the box; a table's ? cells with respond {mode: cells}, answer {blanks}."
+)
+# Kinds and fields only a board draws: the ordinary tool leaves them out.
+BOARD_ONLY = {**METHOD_FIELDS, **arrange.FIELDS, **INPUT_FIELDS, **BOARD_FIELDS}
 
 
 # Kinds the agent draws itself from a measurement, never the model: the tune
@@ -124,13 +215,16 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     whole = schema()
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
-        hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
+        hidden.update(field for fields in BOARD_ONLY.values() for field in fields)
+        hidden.update(ANSWER_FIELDS, NUMBER_LINE_FIELDS)
+        hidden.update(CHOICE_FIELDS)
+        hidden.update(MEASURING_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
     kinds = [kind for kind in whole["properties"]["kind"]["enum"] if kind not in DRAWN_BY_THE_AGENT]
     if not progressive:
-        kinds = [kind for kind in kinds if kind not in METHOD_FIELDS]
+        kinds = [kind for kind in kinds if kind not in BOARD_ONLY]
     description = DESCRIPTION
     if progressive:
         from . import board
@@ -163,7 +257,16 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + board.TOOL_HELP
+        description += (
+            METHOD_HELP
+            + ARRANGE_HELP
+            + NUMBER_LINE_HELP
+            + ANSWER_HELP
+            + CHOICE_HELP
+            + INPUT_HELP
+            + BOARD_HELP
+            + board.TOOL_HELP
+        )
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -174,31 +277,183 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     return {"name": "show", "description": description, "parameters": parameters}
 
 
+# The screen draws at most 21 ticks of a number line, every ceil(steps / 20)-th
+# one (visuals.ts). Past 1000 steps each drawn tick stands for more than 50 of
+# the steps asked for, so the line no longer shows its step; a step small
+# enough makes the count infinite and the drawing fails.
+MAX_STEPS = 1000
+# Up to this many steps the screen draws every tick, so a tick named by its
+# number (labelRange) is one the student sees.
+DRAWN_STEPS = 20
+# How near a whole number of steps a number must be to sit on a tick: the
+# tolerance of Khan Academy's Perseus (kmath's DEFAULT_TOLERANCE), for a step
+# such as a third that no decimal writes exactly.
+TICK_TOLERANCE = Fraction(1, 10**9)
+
+
 def problems(visual: object) -> list[str]:
-    """Why this is not a visual a screen can draw. Empty when it is one."""
-    found = [error.message for error in _validator().iter_errors(visual)]
-    if not found and isinstance(visual, dict) and visual.get("kind") == "number_line":
-        if not visual["to"] > visual["from"]:
-            found.append("to must be greater than from")
-    if not found and isinstance(visual, dict) and visual.get("kind") == "polygon":
-        found += _polygon_problems(visual)
-    if not found and isinstance(visual, dict):
-        kind = visual.get("kind")
-        if kind == "column_operation":
-            a, b = visual["operands"]
-            if visual["operator"] == "-" and Decimal(a) < Decimal(b):
-                return ["The first operand must be at least the second for subtraction."]
-            digits = [operand.partition(".") for operand in (a, b)]
-            columns = max(len(integer) for integer, _, _ in digits) + max(
-                len(fraction) for _, _, fraction in digits
-            )
-            if visual.get("worked", 0) > columns:
-                return ["worked exceeds the number of operand columns."]
-        if kind == "long_division":
-            columns = len(str(int(visual["dividend"]) // int(visual["divisor"])))
-            if visual.get("worked", 0) > columns:
-                return ["worked exceeds the number of quotient digits."]
-    return found
+    """Why this is not a visual a screen can draw. Empty when it is one.
+
+    The model reads only the first, so each one names the field to change.
+    """
+    found = [_located(error) for error in _validator().iter_errors(visual)]
+    if found or not isinstance(visual, dict):
+        return found
+    return _drawing_problems(visual) or board_answers.problems(visual)
+
+
+def _located(error: ValidationError) -> str:
+    """The contract's message after the field it is about: «hour: 13 is greater…»."""
+    where = "".join(
+        f"[{key}]" if isinstance(key, int) else f".{key}" for key in error.absolute_path
+    )
+    return f"{where.removeprefix('.')}: {error.message}" if where else error.message
+
+
+def _drawing_problems(visual: dict[str, Any]) -> list[str]:
+    """What the contract admits and the screen would drop, clamp or fail on."""
+    # The model's arguments are parsed with NaN, Infinity and 1e400 allowed; the
+    # contract's bounds let NaN through, and the screen cannot parse either.
+    if (where := _not_finite(visual, "")) is not None:
+        return [f"{where}: write a finite number."]
+    kind = visual["kind"]
+    if kind == "exercise":
+        return board_choices.drawing_problems(visual)
+    if kind in arrange.KINDS:
+        return arrange.problems(visual)
+    if kind == "number_line":
+        return _number_line_problems(visual)
+    if kind == "table":
+        columns = len(visual["headers"])
+        for index, row in enumerate(visual["cells"]):
+            if len(row) > columns:
+                # The screen cuts a row at the last header.
+                return [f"cells[{index}]: more cells than headers; give one cell per header."]
+    if kind == "plot":
+        return plot.problems(visual)
+    if kind == "polygon":
+        return _polygon_problems(visual) or _measuring_problems(visual)
+    if kind == "coordinate_plane":
+        return plane.problems(visual)
+    if kind == "label_image":
+        return _label_image_problems(visual)
+    if kind == "contour":
+        for index, segment in enumerate(visual["segments"]):
+            if segment["from"] + len(segment["values"]) > visual["count"]:
+                return [f"segments[{index}]: runs past count."]
+    if kind == "column_operation":
+        a, b = visual["operands"]
+        if visual["operator"] == "-" and Decimal(a) < Decimal(b):
+            return ["The first operand must be at least the second for subtraction."]
+        digits = [operand.partition(".") for operand in (a, b)]
+        columns = max(len(integer) for integer, _, _ in digits) + max(
+            len(fraction) for _, _, fraction in digits
+        )
+        if visual.get("worked", 0) > columns:
+            return ["worked exceeds the number of operand columns."]
+    if kind == "long_division":
+        columns = len(str(int(visual["dividend"]) // int(visual["divisor"])))
+        if visual.get("worked", 0) > columns:
+            return ["worked exceeds the number of quotient digits."]
+    return []
+
+
+def _not_finite(value: object, where: str) -> str | None:
+    """Where the first number a screen cannot hold is, or None."""
+    if isinstance(value, dict):
+        found = (_not_finite(item, f"{where}.{key}") for key, item in value.items())
+    elif isinstance(value, list):
+        found = (_not_finite(item, f"{where}[{index}]") for index, item in enumerate(value))
+    elif isinstance(value, int | float) and not isinstance(value, bool):
+        try:
+            return None if math.isfinite(value) else where.removeprefix(".")
+        except OverflowError:
+            # An integer past the largest double, which a screen reads as Infinity.
+            return where.removeprefix(".")
+    else:
+        return None
+    return next((place for place in found if place is not None), None)
+
+
+def _number_line_problems(visual: dict[str, Any]) -> list[str]:
+    start, end, step = visual["from"], visual["to"], visual["step"]
+    if not end > start:
+        return ["to must be greater than from"]
+    # Whole steps, as the screen counts them, forgiving a float's rounding (100 by
+    # 0.1); in floats, so that a span past the largest double has infinitely many.
+    if (float(end) - float(start)) / step + 1e-9 >= MAX_STEPS + 1:
+        return [f"step: too small, the line would need over {MAX_STEPS} steps; use a larger step."]
+    # The screen leaves out a mark off the line and cuts a jump at its ends.
+    for index, mark in enumerate(visual.get("marks", [])):
+        if not start <= mark <= end:
+            return [f"marks[{index}]: off the line; mark only numbers between from and to."]
+    for index, jump in enumerate(visual.get("jumps", [])):
+        if not (start <= jump["from"] <= end and start <= jump["to"] <= end):
+            return [f"jumps[{index}]: off the line; keep both ends between from and to."]
+    if "inequality" in visual and not start <= visual["inequality"]["value"] <= end:
+        return ["inequality.value: off the line; put the dot between from and to."]
+    if "labelRange" in visual and (found := _label_range_problems(visual)):
+        return found
+    if "names" in visual:
+        if len(visual["names"]) > len(visual.get("marks", [])):
+            return ["names: more names than marks; give at most one per mark."]
+        if visual.get("jumps"):
+            # A name sits above its dot, where the arcs of jumps start and end.
+            return ["names: name marks only on a line without jumps."]
+    if visual.get("labelStyle", "decimal") != "decimal":
+        return _fraction_ticks_problems(visual)
+    return []
+
+
+def _label_range_problems(visual: dict[str, Any]) -> list[str]:
+    start, end, step = (_exact(visual[field]) for field in ("from", "to", "step"))
+    left, right = visual["labelRange"]
+    if not left < right:
+        return ["labelRange: write the smaller number first."]
+    # The last gap of a line that ends between steps can be too short for two labels.
+    if _exact(right) - _exact(left) < step * (1 - TICK_TOLERANCE):
+        return ["labelRange: choose two ticks at least a step apart."]
+    if (end - start) / step > DRAWN_STEPS:
+        return [f"labelRange: needs a line of at most {DRAWN_STEPS} steps; use a larger step."]
+    for index, value in enumerate(visual["labelRange"]):
+        steps = (_exact(value) - start) / step
+        # Khan Academy's Perseus asks its authors to keep these on ticks; here
+        # one off a tick is refused, so the line keeps even ticks.
+        on_tick = abs(steps - round(steps)) < TICK_TOLERANCE or _exact(value) == end
+        if not (start <= _exact(value) <= end and on_tick):
+            return [f"labelRange[{index}]: not on a tick; use from plus whole steps, or to."]
+    return []
+
+
+# A fraction label needs every tick to be a fraction a child reads; the screen
+# finds it as Khan Academy's Perseus does, within 2^-42 of the number sent.
+FRACTION_DENOMINATOR = 100
+
+
+def _as_fraction(value: float) -> Fraction | None:
+    fraction = Fraction(value).limit_denominator(FRACTION_DENOMINATOR)
+    return fraction if abs(float(fraction) - value) <= 2**-42 * max(1.0, abs(value)) else None
+
+
+def _fraction_ticks_problems(visual: dict[str, Any]) -> list[str]:
+    """Why a line's ticks cannot be labelled as fractions: from, step and to are
+    fractions with a small denominator, and so then is every tick between them."""
+    found = {}
+    for field in ("from", "step", "to"):
+        fraction = _as_fraction(visual[field])
+        if fraction is None:
+            return [
+                f"{field}: not a fraction with a denominator up to {FRACTION_DENOMINATOR}; "
+                "write it in full (a third as 0.3333333333333333) or use labelStyle decimal."
+            ]
+        found[field] = fraction
+    common = math.lcm(*(fraction.denominator for fraction in found.values()))
+    if common > FRACTION_DENOMINATOR:
+        return [
+            f"labelStyle: the ticks' common denominator is {common}, over "
+            f"{FRACTION_DENOMINATOR}; choose from, step and to with a smaller one."
+        ]
+    return []
 
 
 def _polygon_problems(visual: dict[str, Any]) -> list[str]:
@@ -209,6 +464,14 @@ def _polygon_problems(visual: dict[str, Any]) -> list[str]:
             return ["those sides do not make a triangle: the longest is too long"]
     if "points" in visual:
         points = visual["points"]
+        if len({tuple(point) for point in points}) < len(points):
+            # Often the first corner again at the end, which draws a side of no length.
+            return ["points: a corner is repeated; list each corner once, without closing."]
+        exact = [(_exact(x), _exact(y)) for x, y in points]
+        if all(_turn(exact[0], exact[1], corner) == 0 for corner in exact[2:]):
+            return ["those points do not make a shape: they are in a line"]
+        if _crosses(exact):
+            return ["points: the sides cross; list the corners in order around the shape."]
         # Twice the area, by the shoelace rule: zero when the corners are in a line.
         doubled = sum(
             x1 * y2 - x2 * y1
@@ -216,7 +479,129 @@ def _polygon_problems(visual: dict[str, Any]) -> list[str]:
         )
         if abs(doubled) < 1e-9:
             return ["those points do not make a shape: they are in a line"]
+    sides = visual.get("regular") or len(visual.get("sides") or visual["points"])
+    if len(visual.get("labels", [])) > sides:
+        # The screen writes one label per side and leaves the rest out.
+        return [f"labels: more labels than the {sides} sides; give at most one per side."]
     return []
+
+
+def _side_lengths(visual: dict[str, Any]) -> list[float] | None:
+    """A polygon's sides in its own units, numbered as its labels are; None
+    when it has no units: a regular one drawn without the length of its side."""
+    if "sides" in visual:
+        return [float(side) for side in visual["sides"]]
+    if "points" in visual:
+        points = visual["points"]
+        return [math.dist(a, b) for a, b in zip(points, points[1:] + points[:1], strict=True)]
+    return [float(visual["side"])] * visual["regular"] if "side" in visual else None
+
+
+def _measuring_problems(visual: dict[str, Any]) -> list[str]:
+    """A ruler or a protractor on a polygon must find the side or corner it is put on."""
+    ruler, protractor = visual.get("ruler"), visual.get("protractor")
+    lengths = _side_lengths(visual)
+    count = visual.get("regular") or len(visual.get("sides") or visual["points"])
+    if ruler is not None:
+        side = ruler.get("side", 1)
+        if lengths is None:
+            # A regular polygon is drawn to fit the board; only its side gives it units.
+            return ["ruler: give the polygon its side, so the ruler has its units."]
+        if side > count:
+            return [f"ruler.side: the polygon has {count} sides."]
+        if ruler["length"] < lengths[side - 1] - 1e-9:
+            # Too short to measure the side it lies along.
+            return [
+                f"ruler.length: shorter than side {side}; make it at least "
+                f"{math.ceil(lengths[side - 1] - 1e-9)}."
+            ]
+    if protractor is not None and protractor.get("corner", 1) > count:
+        return [f"protractor.corner: the polygon has {count} corners."]
+    return []
+
+
+def _label_image_problems(visual: dict[str, Any]) -> list[str]:
+    """Shapes the screen can draw, and markers it can number apart."""
+    for index, item in enumerate(visual["shapes"]):
+        shape, points = item["shape"], item["points"]
+        if shape == "text":
+            if len(points) != 1 or "label" not in item:
+                return [f"shapes[{index}]: a text takes one point and a label."]
+            continue
+        if "label" in item:
+            return [f"shapes[{index}]: only a text takes a label; write it as a text."]
+        if shape == "stroke" and len(points) < 2:
+            return [f"shapes[{index}]: a stroke takes two points or more."]
+        if shape != "stroke" and len(points) != 2:
+            return [f"shapes[{index}]: a {shape} takes two points."]
+        if shape in ("box", "ellipse") and (
+            points[0][0] == points[1][0] or points[0][1] == points[1][1]
+        ):
+            # Opposite corners on one line draw a box or an ellipse of no size.
+            return [f"shapes[{index}]: points are opposite corners; give them another x and y."]
+        if len({tuple(point) for point in points}) < 2:
+            return [f"shapes[{index}]: the points are all the same."]
+    markers = visual["markers"]
+    for index, marker in enumerate(markers):
+        for other in range(index):
+            near = markers[other]
+            if math.dist((marker["x"], marker["y"]), (near["x"], near["y"])) < MARKERS_APART:
+                return [
+                    f"markers[{index}]: too near marker {other + 1}; keep markers "
+                    f"{MARKERS_APART} apart."
+                ]
+    return []
+
+
+Exact = int | Fraction
+
+
+def _exact(coordinate: float) -> Exact:
+    # A float is a binary fraction, so this is its exact value: a corner that
+    # lies on another side is found however the coordinates are written.
+    if isinstance(coordinate, int) or coordinate.is_integer():
+        return int(coordinate)
+    return Fraction(coordinate)
+
+
+def _turn(a: tuple[Exact, Exact], b: tuple[Exact, Exact], c: tuple[Exact, Exact]) -> int:
+    """Which way a → b → c turns: 1 left, -1 right, 0 straight on or back."""
+    cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    return (cross > 0) - (cross < 0)
+
+
+def _crosses(corners: list[tuple[Exact, Exact]]) -> bool:
+    """Whether the outline touches itself anywhere but where one side meets the next."""
+    n = len(corners)
+    sides = [(corners[i], corners[(i + 1) % n]) for i in range(n)]
+    for i, (a, b) in enumerate(sides):
+        c = sides[(i + 1) % n][1]
+        # The next side goes straight back along this one.
+        back = (a[0] - b[0]) * (c[0] - b[0]) + (a[1] - b[1]) * (c[1] - b[1]) > 0
+        if back and _turn(a, b, c) == 0:
+            return True
+        for j in range(i + 2, n - (i == 0)):
+            if _meet(a, b, *sides[j]):
+                return True
+    return False
+
+
+def _meet(
+    p: tuple[Exact, Exact], q: tuple[Exact, Exact], r: tuple[Exact, Exact], s: tuple[Exact, Exact]
+) -> bool:
+    """Whether the segments pq and rs share a point, their ends included."""
+    d1, d2, d3, d4 = _turn(r, s, p), _turn(r, s, q), _turn(p, q, r), _turn(p, q, s)
+    if d1 * d2 < 0 and d3 * d4 < 0:
+        return True
+    return any(
+        turn == 0 and _between(start, end, point)
+        for turn, start, end, point in ((d1, r, s, p), (d2, r, s, q), (d3, p, q, r), (d4, p, q, s))
+    )
+
+
+def _between(a: tuple[Exact, Exact], b: tuple[Exact, Exact], c: tuple[Exact, Exact]) -> bool:
+    """Whether c, in line with a and b, lies on the segment between them."""
+    return min(a[0], b[0]) <= c[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= c[1] <= max(a[1], b[1])
 
 
 def text_of(visual: dict[str, Any]) -> str:

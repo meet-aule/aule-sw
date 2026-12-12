@@ -6,7 +6,7 @@ The events Aule's components send each other, as JSON Schema. This folder is the
 envelope.schema.json   the envelope every event uses (CloudEvents 1.0, structured JSON)
 events/                one schema per event type and version, for the envelope's `data`
 examples/              one valid example per event type, used by the tests of both sides
-visuals/               what the tutor shows on a screen: one schema and an example per kind
+visuals/               what the tutor shows on a screen: one schema, an example per kind and per variant (<kind>.<variant>.json)
 choices/               answers the student can tap under the tutor's question, with examples
 right-answer/          the tutor telling a screen that an answer was checked and found right
 speech/                regional Deepgram recognition locales and the countries that suggest them,
@@ -101,6 +101,8 @@ dimensions when the student asks a follow-up.
 
 `visuals/visual.v1.schema.json` describes what the tutor can put on the student's screen: the statement of an exercise, fraction bars, a number line, an array of dots, a table, a bar chart or a rectangle with its sides. It is a description, not a picture. The agent's `show` tool takes exactly this shape, checks it and sends it to the room on the text-stream topic `aule.visual`; each screen draws it itself, in black on white, so it costs nothing to render and works on e-ink. A bar or a circle has its fraction written next to it unless the fraction says `labelled: false`, for when the fraction is what the student has to find. A new kind needs its example here, a drawing in every screen that shows visuals, and a line in the tool's description.
 
+A `coordinate_plane` is a grid with axes (`plane`, named as Khan Academy's Perseus graph names them; the first quadrant from 0 to 10 when left out) and fixed `figures`. A function's `equation` is read by a grammar of its own on each side, never run as code; `visuals/equation-cases.json` holds the equations both the page and the agent must read alike, and the ones both refuse. With `respond`, the student draws one of Perseus's graphs on it (contracts/board/answers/coordinate_plane.*.json).
+
 Screens advertise `methodVisuals: true` through the board RPC to receive `bar_model`,
 `column_operation` and `long_division`. The examples for these kinds use synthetic
 numbers. A model joins two to four parts or compares two lengths from a common
@@ -114,6 +116,31 @@ The screen derives carries, borrows and intermediate subtractions from the opera
 An `exercise` visual can carry one question in `lines` and two to four single-answer labels in `options`. A Playground that supports buttons advertises `exerciseOptions: true` in the board acknowledgement. Tapping a label sends its text as one learner turn through the same input path as the chat. On an older screen, the agent includes the labels in the exercise lines so the learner can still read and answer them.
 
 `choices/choices.v1.schema.json` describes the answers a student can tap under the question the tutor has just asked: one to four short options, and `multiple` when several may be marked and sent together. The session engine offers its own (its questions with known answers, and an exercise's options); the tutor's model offers them with its `offer_choices` tool, which takes two to four, and they pass the gate on what the tutor says before any screen gets them. The agent sends them to the room on the text-stream topic `aule.choices` once the question has been said, and the screen draws them under that line. A tapped option is the student's turn: the screen sends its words as a typed message, so it passes the input gates like anything typed; several marked go as one turn, joined by commas («1/2, 2/4»).
+
+## Answers on the board
+
+A visual may carry `respond`, what the student can do on the drawing to
+answer it, and `answer`, the right response, shaped as the student's answer.
+Today these are a point on a number line (`{"mode": "point"}`, with
+`snapDivisions` equal places between two ticks, 2 by default, as Khan
+Academy's Perseus number line snaps it) and the options of an exercise, one
+(`{"mode": "choice"}`) or all that apply (`"choices"`), with `rationales`
+for why each is right or not. The tutor keeps `answer` and `rationales`:
+they never reach a screen. A screen that takes answers says which families
+in the board acknowledgement (`answers`); the tutor draws any other to be
+answered by voice.
+
+`board/answer.v1.schema.json` is what the student has answered: the board
+revision the drawing went up with, its `kind`, the `mode` and a `state`, one
+variant per kind and mode, and `submitted` once «Listo» sent it. The board
+view carries it, so the tutor reads it at every turn, and the screen sends it
+with the RPC `board_answer`. The tutor answers with whether it took it and
+whether the drawing still takes another; once the answer is right, the reply
+may bring the rationales. `board/answers/` has, for each variant, a drawing
+and responses to it.
+A new family adds its `respond` mode and `answer` field to the visual,
+its `state` to `$defs` with one line in `oneOf`, and an example; the envelope
+stays as it is.
 
 ## Right answers
 

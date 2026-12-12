@@ -11,12 +11,14 @@ import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
+import { mountControls } from "./visuals/tools.ts";
 import { setupBoardFocus } from "./board-focus.ts";
 import { BoardHistory } from "./board-history.ts";
 import { clearBoardPrint, printBoardSteps } from "./board-print.ts";
 import { Board } from "./board.ts";
 import { changedDiagramParts, perimeterWidths } from "./board-scene.ts";
 import { BOARD_RPC, registerBoard } from "./board-rpc.ts";
+import { BoardAnswers, RPC as ANSWER_RPC, replyOf } from "./board-answer.ts";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.ts";
 import { hearRightAnswers } from "./right-answer.ts";
 import { TutorGone } from "./tutor-gone.ts";
@@ -1523,6 +1525,23 @@ let progressiveBoard: Board | null = null;
 let engineBoard = false;
 const boardFocus = setupBoardFocus($, sessionLanguage);
 const boardHistory = new BoardHistory(updateBoardPlayback);
+// What the student answers on the drawing up (board-answer.ts): the tutor checks it in code.
+const boardAnswers = new BoardAnswers({
+  enabled: () => progressiveBoard !== null && !engineBoard,
+  interactive: () => !inkMode,
+  language: sessionLanguage,
+  say: (key, values) => wordsIn(sessionLanguage(), key, values),
+  revision: () => progressiveBoard?.drawn ?? "",
+  send: async (answer) => {
+    if (!room || !tutorIdentity) return null;
+    try {
+      const reply = await room.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method: ANSWER_RPC, payload: JSON.stringify(answer) });
+      return replyOf(reply);
+    } catch {
+      return null;
+    }
+  },
+});
 $("board-width").addEventListener("input", () => {
   if (!engineBoard) progressiveBoard?.adjustWidth(Number($("board-width").value));
 });
@@ -1569,7 +1588,7 @@ function updateBoardPlayback(repaint: boolean) {
   if (repaint) {
     progressiveBoard?.interrupt();
     const frame = selected ?? live;
-    if (frame) renderBoardFrame(frame, Boolean(selected));
+    if (frame) drawBoardFrame(frame, Boolean(selected));
     else {
       $("board-adjust").hidden = true;
       $("board-drawing").replaceChildren();
@@ -1603,15 +1622,20 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
   // Validate even while reviewing. Incoming drawings advance live history,
   // independently of the historical frame the student is reading.
   const drawing = renderVisual(visual, visual.kind === "perimeter" ? { language: sessionLanguage() } : options, sessionLanguage());
-  prepareBoardQuestion(visual);
+  boardAnswers.drawn(visual);
+  // An exercise answered on the board has its own card (board-answer.ts), its options the widget's.
+  if (boardAnswers.current) {
+    boardQuestion?.controls.close();
+    boardQuestion = null;
+  } else prepareBoardQuestion(visual);
   boardShows = visual.kind;
-  if (!boardHistory.selected) renderBoardFrame({ visual, options }, false, drawing);
+  if (!boardHistory.selected) drawBoardFrame({ visual, options }, false, drawing);
   showStage();
 }
 
 /** Mount a single set of native buttons for a live tutor question. Graded cards keep their answer form. */
 function prepareBoardQuestion(visual: Visual) {
-  const question = !engineBoard && room && exerciseChoices(visual);
+  const question = !engineBoard && room && exerciseChoices(visual, sessionLanguage());
   const key = question ? JSON.stringify(visual) : "";
   if (boardQuestion?.current && boardQuestion.key === key) return;
   boardQuestion?.controls.close();
@@ -1643,6 +1667,22 @@ function prepareBoardQuestion(visual: Visual) {
   list.append(controls.item);
   card.append(list);
   boardQuestion = { key, offerKey, controls, card, current: true };
+}
+
+let boardControls: (() => void) | undefined;
+
+/** A definition's tap, a ruler to move: what the drawing on the board does on its own, apart from any answer. */
+function controlBoard(visual: Visual) {
+  boardControls?.();
+  const svg = $("board-drawing").querySelector("svg");
+  boardControls = svg ? mountControls(svg, visual, { language: sessionLanguage(), ask: (question) => void sendTyped(question, "you") }) : undefined;
+}
+
+/** A frame on the board, and on the live drawing the widget to answer it (board-answer.ts). */
+function drawBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewing: boolean, drawing?: string) {
+  renderBoardFrame(frame, reviewing, drawing);
+  controlBoard(frame.visual);
+  boardAnswers.shown($("board-drawing"), frame.visual, !reviewing);
 }
 
 function renderBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewing: boolean, drawing?: string) {
@@ -2367,6 +2407,8 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
       paintBoard(frame.visual, frame.options);
     },
     canApply: () => !talking && (manualTurns || !connectedRoom.localParticipant.isSpeaking),
+    answer: () => boardAnswers.response(),
+    refused: revision => boardAnswers.refused(revision),
     visible: () => room === connectedRoom && !connectionLost && !document.hidden &&
       current() === "session" && $("camera-view").hidden,
   });
@@ -3011,6 +3053,7 @@ function forgetWords() {
   $("transcript").replaceChildren();
   boardQuestion?.controls.close();
   boardQuestion = null;
+  boardAnswers.drawn(null);
   answeredChatOffer = null;
   choicesNow = null;
   choicesDrawn = "";
@@ -3393,6 +3436,9 @@ $("device").addEventListener("click", () => {
   inkMode = !inkMode;
   $("board").classList.toggle("device", inkMode);
   setToggle($("device"), "ink", inkMode);
+  // The device has nothing to answer on: the widget comes off the live drawing, and back after.
+  const answering = boardAnswers.current;
+  if (answering && !boardHistory.selected && !$("board").hidden) drawBoardFrame({ visual: answering.visual }, false);
   if (inkMode) return showInk();
   // Back to the page's own board: not the card's words next to the card. An exercise on the
   // board is the last one shown (onVisual, boardToCard, showInk); another one stays.

@@ -1,0 +1,13 @@
+{
+  "kind": "label_image",
+  "title": "Mide los dos lados del ángulo",
+  "shapes": [
+    { "shape": "line", "points": [[10, 80], [90, 80]] },
+    { "shape": "line", "points": [[10, 80], [60, 20]] }
+  ],
+  "markers": [{ "x": 10, "y": 80, "label": "la esquina donde se juntan las líneas" }],
+  "choices": ["vértice", "lado"],
+  "hideChoices": true,
+  "ruler": { "length": 8, "unit": "cm", "at": [10, 80], "scale": 10 },
+  "protractor": { "at": [10, 80], "arm": 30 }
+}

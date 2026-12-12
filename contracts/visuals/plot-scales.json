@@ -1,0 +1,24 @@
+{
+  "description": "The scale a plot (visual.v1, kind plot) is drawn on: the step between its lines and how many lines stand above 0. The agent (apps/agent/src/aule_agent/plot.py) and the screen (apps/playground/web/src/visuals/plot.ts) each work it out, and the tests of both hold them to this table. As Khan Academy's Perseus plotter, the top is maxY rounded up to a whole step; a scale left out is the smallest of 1, 2 or 5 times a power of ten that draws the plot in 10 lines, and at least 1 when every number is whole.",
+  "cases": [
+    { "plot": { "values": [4, 7, 2, 5, 6], "maxY": 8, "scaleY": 1 }, "step": "1", "lines": 8 },
+    { "plot": { "values": [26, 27, 25, 22, 19, 17], "maxY": 30, "scaleY": 5 }, "step": "5", "lines": 6 },
+    { "plot": { "values": [3, 5, 2] }, "step": "1", "lines": 5 },
+    { "plot": { "values": [120, 340, 75] }, "step": "50", "lines": 7 },
+    { "plot": { "values": [0.25, 0.5, 1.5] }, "step": "0.2", "lines": 8 },
+    { "plot": { "values": [0, 0, 0] }, "step": "1", "lines": 1 },
+    { "plot": { "values": [0, 0], "maxY": 10 }, "step": "1", "lines": 10 },
+    { "plot": { "values": [12345.5, 20000] }, "step": "2000", "lines": 10 },
+    { "plot": { "values": [0.1, 0.2], "maxY": 0.3, "scaleY": 0.1 }, "step": "0.1", "lines": 3 },
+    { "plot": { "values": [1.1], "maxY": 1.1, "scaleY": 0.1 }, "step": "0.1", "lines": 11 },
+    { "plot": { "values": [0.7], "maxY": 0.7 }, "step": "0.1", "lines": 7 },
+    { "plot": { "values": [999999] }, "step": "100000", "lines": 10 },
+    { "plot": { "values": [3], "maxY": 2.6, "scaleY": 0.25 }, "step": "0.25", "lines": 11 },
+    { "plot": { "values": [10, 20, 30], "maxY": 30 }, "step": "5", "lines": 6 },
+    { "plot": { "values": [1, 1, 1], "maxY": 1 }, "step": "1", "lines": 1 },
+    { "plot": { "values": [0.07] }, "step": "0.01", "lines": 7 },
+    { "plot": { "values": [6, 10, 4], "scaleY": 2 }, "step": "2", "lines": 5 },
+    { "plot": { "values": [1000000] }, "step": "100000", "lines": 10 },
+    { "plot": { "values": [2.5, 4] }, "step": "0.5", "lines": 8 }
+  ]
+}

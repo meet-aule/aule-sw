@@ -1,0 +1,34 @@
+{
+  "visual": {
+    "kind": "coordinate_plane",
+    "title": "Dibuja un ángulo recto con vértice en (1; 1)",
+    "figures": [],
+    "respond": {
+      "mode": "angle",
+      "showAngles": true
+    },
+    "answer": {
+      "coords": [[5, 1], [1, 1], [1, 5]]
+    }
+  },
+  "responses": [
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "angle",
+      "state": {
+        "coords": [[1, 6], [1, 1], [3, 1]]
+      },
+      "submitted": true
+    },
+    {
+      "revision": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
+      "kind": "coordinate_plane",
+      "mode": "angle",
+      "state": {
+        "coords": [[3, 3], [1, 1], [3, 1]]
+      },
+      "submitted": false
+    }
+  ]
+}

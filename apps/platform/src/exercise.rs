@@ -1004,6 +1004,8 @@ pub fn check(exercise: &Exercise, form: Form, said: &str, language: &str) -> Rea
         math_check::Verdict::Unreadable => Verdict::Unreadable,
         math_check::Verdict::DontKnow => Verdict::DontKnow,
         math_check::Verdict::Ambiguous => Verdict::Ambiguous,
+        // The tutor's exercises have no answer that counts neither way.
+        math_check::Verdict::Ungraded => Verdict::Unreadable,
     };
     // The number read comes written with digits and a point: "2 1/4", "2.5", "50%".
     let misconception = if verdict == Verdict::Incorrect {

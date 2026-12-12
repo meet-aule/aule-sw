@@ -133,8 +133,10 @@ test("a live exercise can offer structured or explicitly labelled choices withou
   const history = renderVisual({ kind: "exercise", lines, options });
   for (const label of [...lines, ...options]) assert.ok(history.includes(label), label);
   const full = renderVisual({kind: "exercise", title: "Quiz", lines: Array(6).fill("Question"), options: ["A", "B", "C", "D"]});
-  const baselines = [...full.matchAll(/<text x="[^"]+" y="([\d.]+)" font-size="([\d.]+)"/g)].slice(1);
-  assert.equal(baselines.length, 10);
+  const baselines = [...full.matchAll(/<text x="[^"]+" y="([\d.]+)" font-size="([\d.]+)"/g)];
+  // Six lines, and four choices, each a letter in a circle and its words.
+  assert.equal(baselines.length, 6 + 2 * 4);
+  assert.equal(full.match(/<circle /g)?.length, 4);
   assert.ok(baselines.every(([,y,size]) => Number(y) - Number(size) >= 48 && Number(y) + Number(size) * 0.3 < 480));
 });
 
@@ -587,6 +589,7 @@ test("the step is asked for its answers to tap on every look, and a session's en
     choicesNow: { item: {} }, choicesDrawn: "Sí|No", stepChoices: { key: "Sí|No", looks: 3 },
     boardQuestion: null, answeredChatOffer: {}, lines: new Map([["a", {}]]), heldLines: [{}],
     boardFocus: { close() {} }, boardHistory: { reset() {} }, updateBoardPlayback() {}, clearBoardPrint() {},
+    boardAnswers: { drawn() {} },
     $: (id) => {
       if (!elements.has(id)) elements.set(id, { id, value: "x", min: "1", textContent: "x", hidden: false, replaceChildren() {}, removeAttribute() {} });
       return elements.get(id);

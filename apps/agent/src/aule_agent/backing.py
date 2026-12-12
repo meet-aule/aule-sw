@@ -154,12 +154,19 @@ _SUBJECTS = tuple(
             {"column_operation"},
         ),
         ("long_division", r"division larga|long division", "long division", {"long_division"}),
-        ("bar_chart", r"graficos?|graficas?|charts?|graphs?", "a bar chart", {"bar_chart"}),
+        (
+            "plot",
+            r"pictogramas?|histogramas?|diagramas? de puntos|(?:graficos?|graficas?) de lineas?"
+            r"|pictographs?|histograms?|dot plots?|line (?:graphs?|charts?|plots?)",
+            "a plot",
+            {"plot"},
+        ),
+        ("bar_chart", r"graficos?|graficas?|charts?|graphs?", "a bar chart", {"bar_chart", "plot"}),
         (
             "fraction_bars",
             r"barras?|tiras?|bars?|strips?",
             "fraction bars",
-            {"fraction_bars", "bars", "bar_chart", "bar_model"},
+            {"fraction_bars", "bars", "bar_chart", "bar_model", "plot"},
         ),
         (
             "fraction_circle",
