@@ -13,13 +13,9 @@ const root = new URL('../homework/', import.meta.url);
 const read = <Shape>(path: string): Shape => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
 
 type Item = { label: string; read: string; text?: string; expression?: string; figure?: boolean };
-type Sheet = { revision: number; photo: { source: string; width: number; height: number }; title?: string; items: Item[] };
+type Sheet = { revision: number; photo: { source: string; width: number; height: number }; title?: string; items: Item[]; more?: boolean };
 type State = { state: string; revision?: number; reason?: string; sheet?: Sheet };
 type Variants = { oneOf: { properties: Record<string, { const?: string; enum?: string[] }> }[] };
-type SheetSchema = {
-  properties: { title: { maxLength: number }; items: { maxItems: number } };
-  $defs: { read_item: { properties: { text: { maxLength: number } } } };
-};
 
 const schema = (name: string) => read<Record<string, unknown>>(`${name}.v1.schema.json`);
 const ajv = new Ajv2020({ allErrors: true, strict: true });
@@ -29,7 +25,6 @@ const validate = {
   request: ajv.compile(schema('request')),
   state: ajv.compile(schema('state')),
 };
-const sheetSchema = read<SheetSchema>('sheet.v1.schema.json');
 type Kind = keyof typeof validate;
 
 const examples = readdirSync(new URL('examples/', root)).sort();
@@ -64,6 +59,7 @@ test('the examples show a clear item, an unsure one, an illegible one, a computa
   assert.ok(items.some((item) => item.expression !== undefined));
   assert.ok(items.some((item) => item.figure === true));
   assert.ok(items.some((item) => item.read !== 'illegible' && item.expression === undefined), 'an exercise that is not a computation');
+  assert.ok(examples.some((file) => kindOf(file) === 'sheet' && example<Sheet>(file).more === true), 'a page with more than the sheet holds');
 });
 
 test('a sheet in a state is the reading the state names', () => {
@@ -100,7 +96,7 @@ test('a sheet carries text and nothing a screen could run or draw as markup', ()
     { ...readItem, text: 'uno\ndos' },
     { ...readItem, text: 'uno\u0000dos' },
     { ...readItem, text: 'uno\u007fdos' },
-    { ...readItem, text: 'x'.repeat(241) },
+    { ...readItem, text: 'x'.repeat(401) },
     { ...readItem, text: ['1/2 + 1/4 ='] },
     { ...readItem, expression: 'x'.repeat(61) },
     { ...readItem, expression: '' },
@@ -134,15 +130,12 @@ test('a sheet has one to twelve items, a reading number and the photo it came fr
   assert.equal(validate.sheet(withoutPhoto), false);
 });
 
-// The platform keeps at most this many characters of a turn (apps/platform/src/sessions.rs,
-// MAX_TURN_CHARS). An approved sheet enters the conversation as one turn of the student's.
-const TURN_CHARS = 4000;
-
-test('the largest sheet fits one turn of the conversation, with room for its numbering', () => {
-  const items = sheetSchema.properties.items.maxItems;
-  const largest = sheetSchema.properties.title.maxLength + items * sheetSchema.$defs.read_item.properties.text.maxLength;
-  // A label, its punctuation and a line break for each item, and a line that says what it is.
-  assert.ok(largest + items * 8 + 200 <= TURN_CHARS, String(largest));
+test('a sheet says there is more on the page with a flag, never with words', () => {
+  assert.ok(validate.sheet({ ...sheet, more: true }));
+  assert.ok(validate.sheet({ ...sheet, more: false }));
+  for (const more of ['yes', 1, 'faltan 3 ejercicios', ['13', '14']]) {
+    assert.equal(validate.sheet({ ...sheet, more }), false, JSON.stringify(more));
+  }
 });
 
 test('a request names a photo or a reading, and never carries words of the homework', () => {

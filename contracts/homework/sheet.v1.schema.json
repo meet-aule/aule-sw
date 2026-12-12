@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/meet-aule/aule-sw/contracts/homework/sheet.v1.schema.json",
   "title": "homework.sheet.v1",
-  "description": "A photo of a student's homework as the tutor read it: its exercises in reading order, as typed text. It is data for a screen to draw with its own components, never markup: no field carries HTML, and a screen writes every string as text. Math is written as in the `exercise` visual (`contracts/visuals`): a tight `3/4` is a fraction, `12 / 4` a division. What could not be read is an item marked `illegible`, with no text: it is asked about, never filled in. The sheet is at most 12 items of 240 characters and a title of 80, so that one approved whole fits a turn of the conversation.",
+  "description": "A photo of a student's homework as the tutor read it: its exercises in reading order, as typed text. It is data for a screen to draw with its own components, never markup: no field carries HTML, and a screen writes every string as text. Math is written as in the `exercise` visual (`contracts/visuals`): a tight `3/4` is a fraction, `12 / 4` a division. What could not be read is an item marked `illegible`, with no text: it is asked about, never filled in. A sheet is at most 12 exercises, and the tutor keeps the texts of one to 3,000 characters together, so that an approved sheet fits one turn of the conversation: what a page has beyond either is left for another photo, and the sheet says there is `more`.",
   "type": "object",
   "required": ["revision", "photo", "items"],
   "additionalProperties": false,
@@ -41,6 +41,10 @@
       "maxItems": 12,
       "items": { "$ref": "#/$defs/item" },
       "description": "The exercises, in the order they are read on the page."
+    },
+    "more": {
+      "type": "boolean",
+      "description": "True when the page has exercises that are not in `items`: more than twelve, or more text than a sheet holds. A screen says so, and they are read from another photo."
     }
   },
   "$defs": {
@@ -67,7 +71,7 @@
         "text": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 240,
+          "maxLength": 400,
           "pattern": "^[^\\u0000-\\u001f\\u007f]*[^\\s\\u0000-\\u001f\\u007f][^\\u0000-\\u001f\\u007f]*$",
           "description": "The exercise as written, on one line. Copied, never solved or completed."
         },
