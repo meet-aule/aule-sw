@@ -16,6 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from . import board_answers
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -68,6 +69,16 @@ METHOD_HELP = (
 BOARD_FIELDS = ("labelStyle",)
 BOARD_HELP = (
     " number_line's labelStyle (improper, mixed, non-reduced) labels its ticks as fractions."
+)
+# An answer on the drawing needs a screen that says which it takes (board_answers).
+ANSWER_FIELDS = ("respond", "answer", "rationales")
+ANSWER_HELP = (
+    " To have the student answer on the screen, add respond and answer, the right response, "
+    "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
+    "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
+    "options takes {mode: choice}, or choices for all that apply, answer {chosen}, the "
+    "option indexes from 0, and may take rationales, why each option is right or not, shown "
+    "once they get it right. The check of what they answer comes back to you."
 )
 
 
@@ -136,6 +147,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
         hidden.update(BOARD_FIELDS)
+        hidden.update(ANSWER_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -174,7 +186,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + BOARD_HELP + board.TOOL_HELP
+        description += METHOD_HELP + BOARD_HELP + ANSWER_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -200,7 +212,7 @@ def problems(visual: object) -> list[str]:
     found = [_located(error) for error in _validator().iter_errors(visual)]
     if found or not isinstance(visual, dict):
         return found
-    return _drawing_problems(visual)
+    return _drawing_problems(visual) or board_answers.problems(visual)
 
 
 def _located(error: ValidationError) -> str:

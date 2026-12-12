@@ -71,6 +71,7 @@ test('every math answer case names a known form, verdict and checker, once', () 
 
 test('progressive steps and acknowledged views match the shared lesson examples', () => {
   ajv.addSchema(schema('board/diagram-item.v1.schema.json'));
+  ajv.addSchema(schema('board/answer.v1.schema.json'));
   const step = ajv.compile(schema('board/step.v1.schema.json'));
   const view = ajv.compile(schema('board/view.v1.schema.json'));
   const revision = 'bb5afa6e-ce3c-482e-8512-b7e8c79fb60f';
@@ -297,4 +298,92 @@ test('a device request without its signature, with a timestamp as text or a bad 
   assert.equal(device['activate.request']({ ...activate, serial_number: 'a b' }), false);
   assert.equal(device['activate.request']({ ...activate, algorithm: 'md5' }), false);
   assert.equal(device['session.response']({ ...read('device/examples/session.response.json'), token: 'x' }), false);
+});
+
+// How a student answers on the board: one envelope, a variant of `state` for
+// each kind and mode, and for each variant an example drawing with responses.
+type AnswerExample = {
+  visual: { kind: string; respond: { mode: string }; answer: Record<string, unknown> };
+  responses: { revision: string; kind: string; mode: string; state: Record<string, unknown>; submitted: boolean }[];
+};
+const answerSchema = read<{ oneOf: { $ref: string }[] } & Record<string, unknown>>('board/answer.v1.schema.json');
+const validateAnswer = new Ajv2020({ allErrors: true, strict: true }).compile(answerSchema);
+const answerVariants = answerSchema.oneOf.map(({ $ref }) => $ref.replace('#/$defs/', ''));
+
+test('every kind of answer on the board has an example drawing and responses that validate', () => {
+  const files = readdirSync(new URL('board/answers/', root)).map((file) => file.replace('.json', ''));
+  assert.deepEqual(files.sort(), [...answerVariants].sort());
+  for (const name of answerVariants) {
+    const [kind, mode] = name.split('.');
+    const { visual, responses } = read<AnswerExample>(`board/answers/${name}.json`);
+    assert.ok(validateVisual(visual), `${name}: ${JSON.stringify(validateVisual.errors)}`);
+    assert.deepEqual([visual.kind, visual.respond.mode], [kind, mode]);
+    assert.ok(responses.length > 0, name);
+    for (const response of responses) {
+      assert.ok(validateAnswer(response), `${name}: ${JSON.stringify(validateAnswer.errors)}`);
+      assert.deepEqual([response.kind, response.mode], [kind, mode]);
+    }
+    // The hidden answer is shaped as the state that is right.
+    assert.ok(validateAnswer({ ...responses[0], state: visual.answer }), `${name}: the answer is no state`);
+  }
+});
+
+test('an answer of another variant, with unknown fields, no revision or an unknown mode is rejected', () => {
+  const { responses: [line] } = read<AnswerExample>('board/answers/number_line.point.json');
+  const { responses: [choice] } = read<AnswerExample>('board/answers/exercise.choice.json');
+  for (const bad of [
+    { ...line, state: { chosen: [1] } },
+    { ...choice, state: { value: 1 } },
+    { ...choice, state: { chosen: [0, 1] } },
+    { ...choice, state: { chosen: [] } },
+    { ...choice, state: { chosen: [4] } },
+    { ...choice, mode: 'choices', state: { chosen: [1, 1] } },
+    { ...line, state: { value: '3/4' } },
+    { ...line, state: { value: 0.5, words: 'aquí' } },
+    { ...line, said: 'ya lo puse' },
+    { ...line, revision: 'r1' },
+    { ...line, mode: 'points' },
+    { ...line, kind: 'clock' },
+    { ...line, submitted: 'yes' },
+  ]) assert.equal(validateAnswer(bad), false, JSON.stringify(bad));
+  const view = new Ajv2020({ allErrors: true, strict: true })
+    .addSchema(schema('board/diagram-item.v1.schema.json'))
+    .addSchema(answerSchema)
+    .compile(schema('board/view.v1.schema.json'));
+  const seen = { revision: line.revision, scene: null, point: null };
+  assert.ok(view({ ...seen, answer: line }), JSON.stringify(view.errors));
+  assert.ok(view({ ...seen, answer: null }));
+  assert.equal(view({ ...seen, answer: { ...line, state: {} } }), false);
+});
+
+test('a drawing takes answers only with both respond and answer, each of its own kind', () => {
+  const line = { kind: 'number_line', from: 0, to: 1, step: 0.25 };
+  const question = { kind: 'exercise', lines: ['¿Cuál es mayor?'], options: ['1/2', '1/3'] };
+  assert.ok(validateVisual({ ...line, respond: { mode: 'point' }, answer: { value: 0.5 } }));
+  assert.ok(validateVisual({ ...question, respond: { mode: 'choices' }, answer: { chosen: [0, 1] } }));
+  for (const bad of [
+    { ...line, respond: { mode: 'point' } },
+    { ...line, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'choice' }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point' }, answer: { chosen: [0] } },
+    { ...line, respond: { mode: 'point' }, answer: { value: 0.5, chosen: [0] } },
+    { ...line, respond: { mode: 'point', snapDivisions: 0 }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point', snapDivisions: 13 }, answer: { value: 0.5 } },
+    { ...question, respond: { mode: 'point' }, answer: { chosen: [0] } },
+    { ...question, respond: { mode: 'choice', snapDivisions: 2 }, answer: { chosen: [0] } },
+    { ...question, respond: { mode: 'choice' }, answer: { chosen: [0, 1] } },
+    { ...question, respond: { mode: 'choice' }, answer: { value: 1 } },
+    { kind: 'exercise', lines: ['2 + 2'], respond: { mode: 'choice' }, answer: { chosen: [0] } },
+    { kind: 'clock', hour: 3, respond: { mode: 'point' }, answer: { value: 3 } },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+  // Why each option is right or not, kept by the tutor until the answer is right.
+  const answered = { ...question, respond: { mode: 'choice' }, answer: { chosen: [0] } };
+  assert.ok(validateVisual({ ...answered, rationales: ['Half is more.', 'A third is less.'] }));
+  for (const bad of [
+    { ...question, rationales: ['Half is more.', 'A third is less.'] },
+    { ...line, respond: { mode: 'point' }, answer: { value: 0.5 }, rationales: ['a', 'b'] },
+    { ...answered, rationales: ['Only one.'] },
+    { ...answered, rationales: ['Half is more.', ' '] },
+    { ...answered, rationales: ['Half is more.', 'x'.repeat(121)] },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
 });

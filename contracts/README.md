@@ -115,6 +115,31 @@ An `exercise` visual can carry one question in `lines` and two to four single-an
 
 `choices/choices.v1.schema.json` describes the answers a student can tap under the question the tutor has just asked: one to four short options, and `multiple` when several may be marked and sent together. The session engine offers its own (its questions with known answers, and an exercise's options); the tutor's model offers them with its `offer_choices` tool, which takes two to four, and they pass the gate on what the tutor says before any screen gets them. The agent sends them to the room on the text-stream topic `aule.choices` once the question has been said, and the screen draws them under that line. A tapped option is the student's turn: the screen sends its words as a typed message, so it passes the input gates like anything typed; several marked go as one turn, joined by commas («1/2, 2/4»).
 
+## Answers on the board
+
+A visual may carry `respond`, what the student can do on the drawing to
+answer it, and `answer`, the right response, shaped as the student's answer.
+Today these are a point on a number line (`{"mode": "point"}`, with
+`snapDivisions` equal places between two ticks, 2 by default, as Khan
+Academy's Perseus number line snaps it) and the options of an exercise, one
+(`{"mode": "choice"}`) or all that apply (`"choices"`), with `rationales`
+for why each is right or not. The tutor keeps `answer` and `rationales`:
+they never reach a screen. A screen that takes answers says which families
+in the board acknowledgement (`answers`); the tutor draws any other to be
+answered by voice.
+
+`board/answer.v1.schema.json` is what the student has answered: the board
+revision the drawing went up with, its `kind`, the `mode` and a `state`, one
+variant per kind and mode, and `submitted` once «Listo» sent it. The board
+view carries it, so the tutor reads it at every turn, and the screen sends it
+with the RPC `board_answer`. The tutor answers with whether it took it and
+whether the drawing still takes another; once the answer is right, the reply
+may bring the rationales. `board/answers/` has, for each variant, a drawing
+and responses to it.
+A new family adds its `respond` mode and `answer` field to the visual,
+its `state` to `$defs` with one line in `oneOf`, and an example; the envelope
+stays as it is.
+
 ## Right answers
 
 `right-answer/right-answer.v1.schema.json` is what the tutor sends a screen when the answer the student has just given was checked in code and found right: an `id`, unique to that answer within the session, and nothing else. The agent sends it to the room on the text-stream topic `aule.right_answer`, after the input gates and before it says so in words, so a screen can mark the moment first (the Playground plays a short sound) and the voice follows. A screen takes it only from the tutor, and does nothing with an `id` it already has.
