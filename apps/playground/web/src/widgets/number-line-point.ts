@@ -124,10 +124,11 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
 
   // The pointer's place on the line: its x in the drawing's units, through the SVG's own transform.
   function placeAt(event: PointerEvent) {
-    const matrix = svg?.getScreenCTM();
-    if (!matrix) return null;
-    const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    const value = visual.from + ((at.x - left) / (right - left)) * (visual.to - visual.from);
+    const screen = svg?.getScreenCTM();
+    if (!screen) return null;
+    const { a, c, e } = screen.inverse();
+    const at = a * event.clientX + c * event.clientY + e;
+    const value = visual.from + ((at - left) / (right - left)) * (visual.to - visual.from);
     return nearestPlace(places, value);
   }
 
@@ -137,7 +138,12 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
       if (locked || (pointer.pointerType === "mouse" && pointer.button !== 0)) return;
       pointer.preventDefault();
       dragging = pointer.pointerId;
-      layer.setPointerCapture?.(pointer.pointerId);
+      try {
+        // The drag goes on when the finger leaves the band.
+        layer.setPointerCapture(pointer.pointerId);
+      } catch {
+        // A pointer the browser no longer has: the tap still places the point.
+      }
       (layer as SVGGElement).focus?.({ preventScroll: true });
       const k = placeAt(pointer);
       if (k !== null) move(k);
