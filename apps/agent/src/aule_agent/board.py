@@ -11,7 +11,8 @@ from fractions import Fraction
 from functools import cache
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
+from jsonschema.protocols import Validator
 from referencing import Registry, Resource
 
 from . import answers, asking
@@ -170,11 +171,21 @@ def schema(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# JSON Schema counts 2.0 as an integer, and both the model's arguments and a
+# screen's reply can carry one; the board's numbers become a Fraction and words.
+_Integers = validators.extend(
+    Draft202012Validator,
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer", lambda _, value: isinstance(value, int) and not isinstance(value, bool)
+    ),
+)
+
+
 @cache
-def validator(name: str) -> Draft202012Validator:
+def validator(name: str) -> Validator:
     item = schema("diagram-item")
     registry = Registry().with_resource(item["$id"], Resource.from_contents(item))
-    return Draft202012Validator(schema(name), registry=registry)
+    return _Integers(schema(name), registry=registry)
 
 
 def has_part(scene: dict | None, part: str) -> bool:
@@ -511,7 +522,7 @@ class View:
             return {}
         next_index = len(current) if current and rows[: len(current)] == current else 0
         n, d = rows[next_index]
-        if n > d or d > 12:
+        if not all(isinstance(k, int) for k in (n, d)) or n > d or d > 12:
             return None
         return {"action": "add_bar" if current else "start_bars", "numerator": n, "denominator": d}
 

@@ -8,11 +8,13 @@ tutor's ``show`` tool: the model can only ask for what a screen can draw.
 """
 
 import json
+import math
 from decimal import Decimal
+from fractions import Fraction
 from functools import cache
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 from .events import contracts_dir
 
@@ -174,31 +176,103 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     return {"name": "show", "description": description, "parameters": parameters}
 
 
+# The screen draws at most 21 ticks of a number line, every ceil(steps / 20)-th
+# one (visuals.ts). Past 1000 steps each drawn tick stands for more than 50 of
+# the steps asked for, so the line no longer shows its step; a step small
+# enough makes the count infinite and the drawing fails.
+MAX_STEPS = 1000
+
+
 def problems(visual: object) -> list[str]:
-    """Why this is not a visual a screen can draw. Empty when it is one."""
-    found = [error.message for error in _validator().iter_errors(visual)]
-    if not found and isinstance(visual, dict) and visual.get("kind") == "number_line":
-        if not visual["to"] > visual["from"]:
-            found.append("to must be greater than from")
-    if not found and isinstance(visual, dict) and visual.get("kind") == "polygon":
-        found += _polygon_problems(visual)
-    if not found and isinstance(visual, dict):
-        kind = visual.get("kind")
-        if kind == "column_operation":
-            a, b = visual["operands"]
-            if visual["operator"] == "-" and Decimal(a) < Decimal(b):
-                return ["The first operand must be at least the second for subtraction."]
-            digits = [operand.partition(".") for operand in (a, b)]
-            columns = max(len(integer) for integer, _, _ in digits) + max(
-                len(fraction) for _, _, fraction in digits
-            )
-            if visual.get("worked", 0) > columns:
-                return ["worked exceeds the number of operand columns."]
-        if kind == "long_division":
-            columns = len(str(int(visual["dividend"]) // int(visual["divisor"])))
-            if visual.get("worked", 0) > columns:
-                return ["worked exceeds the number of quotient digits."]
-    return found
+    """Why this is not a visual a screen can draw. Empty when it is one.
+
+    The model reads only the first, so each one names the field to change.
+    """
+    found = [_located(error) for error in _validator().iter_errors(visual)]
+    if found or not isinstance(visual, dict):
+        return found
+    return _drawing_problems(visual)
+
+
+def _located(error: ValidationError) -> str:
+    """The contract's message after the field it is about: «hour: 13 is greater…»."""
+    where = "".join(
+        f"[{key}]" if isinstance(key, int) else f".{key}" for key in error.absolute_path
+    )
+    return f"{where.removeprefix('.')}: {error.message}" if where else error.message
+
+
+def _drawing_problems(visual: dict[str, Any]) -> list[str]:
+    """What the contract admits and the screen would drop, clamp or fail on."""
+    # The model's arguments are parsed with NaN, Infinity and 1e400 allowed; the
+    # contract's bounds let NaN through, and the screen cannot parse either.
+    if (where := _not_finite(visual, "")) is not None:
+        return [f"{where}: write a finite number."]
+    kind = visual["kind"]
+    if kind == "number_line":
+        return _number_line_problems(visual)
+    if kind == "table":
+        columns = len(visual["headers"])
+        for index, row in enumerate(visual["cells"]):
+            if len(row) > columns:
+                # The screen cuts a row at the last header.
+                return [f"cells[{index}]: more cells than headers; give one cell per header."]
+    if kind == "polygon":
+        return _polygon_problems(visual)
+    if kind == "contour":
+        for index, segment in enumerate(visual["segments"]):
+            if segment["from"] + len(segment["values"]) > visual["count"]:
+                return [f"segments[{index}]: runs past count."]
+    if kind == "column_operation":
+        a, b = visual["operands"]
+        if visual["operator"] == "-" and Decimal(a) < Decimal(b):
+            return ["The first operand must be at least the second for subtraction."]
+        digits = [operand.partition(".") for operand in (a, b)]
+        columns = max(len(integer) for integer, _, _ in digits) + max(
+            len(fraction) for _, _, fraction in digits
+        )
+        if visual.get("worked", 0) > columns:
+            return ["worked exceeds the number of operand columns."]
+    if kind == "long_division":
+        columns = len(str(int(visual["dividend"]) // int(visual["divisor"])))
+        if visual.get("worked", 0) > columns:
+            return ["worked exceeds the number of quotient digits."]
+    return []
+
+
+def _not_finite(value: object, where: str) -> str | None:
+    """Where the first number a screen cannot hold is, or None."""
+    if isinstance(value, dict):
+        found = (_not_finite(item, f"{where}.{key}") for key, item in value.items())
+    elif isinstance(value, list):
+        found = (_not_finite(item, f"{where}[{index}]") for index, item in enumerate(value))
+    elif isinstance(value, int | float) and not isinstance(value, bool):
+        try:
+            return None if math.isfinite(value) else where.removeprefix(".")
+        except OverflowError:
+            # An integer past the largest double, which a screen reads as Infinity.
+            return where.removeprefix(".")
+    else:
+        return None
+    return next((place for place in found if place is not None), None)
+
+
+def _number_line_problems(visual: dict[str, Any]) -> list[str]:
+    start, end, step = visual["from"], visual["to"], visual["step"]
+    if not end > start:
+        return ["to must be greater than from"]
+    # Whole steps, as the screen counts them, forgiving a float's rounding (100 by
+    # 0.1); in floats, so that a span past the largest double has infinitely many.
+    if (float(end) - float(start)) / step + 1e-9 >= MAX_STEPS + 1:
+        return [f"step: too small, the line would need over {MAX_STEPS} steps; use a larger step."]
+    # The screen leaves out a mark off the line and cuts a jump at its ends.
+    for index, mark in enumerate(visual.get("marks", [])):
+        if not start <= mark <= end:
+            return [f"marks[{index}]: off the line; mark only numbers between from and to."]
+    for index, jump in enumerate(visual.get("jumps", [])):
+        if not (start <= jump["from"] <= end and start <= jump["to"] <= end):
+            return [f"jumps[{index}]: off the line; keep both ends between from and to."]
+    return []
 
 
 def _polygon_problems(visual: dict[str, Any]) -> list[str]:
@@ -209,6 +283,14 @@ def _polygon_problems(visual: dict[str, Any]) -> list[str]:
             return ["those sides do not make a triangle: the longest is too long"]
     if "points" in visual:
         points = visual["points"]
+        if len({tuple(point) for point in points}) < len(points):
+            # Often the first corner again at the end, which draws a side of no length.
+            return ["points: a corner is repeated; list each corner once, without closing."]
+        exact = [(_exact(x), _exact(y)) for x, y in points]
+        if all(_turn(exact[0], exact[1], corner) == 0 for corner in exact[2:]):
+            return ["those points do not make a shape: they are in a line"]
+        if _crosses(exact):
+            return ["points: the sides cross; list the corners in order around the shape."]
         # Twice the area, by the shoelace rule: zero when the corners are in a line.
         doubled = sum(
             x1 * y2 - x2 * y1
@@ -216,7 +298,62 @@ def _polygon_problems(visual: dict[str, Any]) -> list[str]:
         )
         if abs(doubled) < 1e-9:
             return ["those points do not make a shape: they are in a line"]
+    sides = visual.get("regular") or len(visual.get("sides") or visual["points"])
+    if len(visual.get("labels", [])) > sides:
+        # The screen writes one label per side and leaves the rest out.
+        return [f"labels: more labels than the {sides} sides; give at most one per side."]
     return []
+
+
+Exact = int | Fraction
+
+
+def _exact(coordinate: float) -> Exact:
+    # A float is a binary fraction, so this is its exact value: a corner that
+    # lies on another side is found however the coordinates are written.
+    if isinstance(coordinate, int) or coordinate.is_integer():
+        return int(coordinate)
+    return Fraction(coordinate)
+
+
+def _turn(a: tuple[Exact, Exact], b: tuple[Exact, Exact], c: tuple[Exact, Exact]) -> int:
+    """Which way a → b → c turns: 1 left, -1 right, 0 straight on or back."""
+    cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    return (cross > 0) - (cross < 0)
+
+
+def _crosses(corners: list[tuple[Exact, Exact]]) -> bool:
+    """Whether the outline touches itself anywhere but where one side meets the next."""
+    n = len(corners)
+    sides = [(corners[i], corners[(i + 1) % n]) for i in range(n)]
+    for i, (a, b) in enumerate(sides):
+        c = sides[(i + 1) % n][1]
+        # The next side goes straight back along this one.
+        back = (a[0] - b[0]) * (c[0] - b[0]) + (a[1] - b[1]) * (c[1] - b[1]) > 0
+        if back and _turn(a, b, c) == 0:
+            return True
+        for j in range(i + 2, n - (i == 0)):
+            if _meet(a, b, *sides[j]):
+                return True
+    return False
+
+
+def _meet(
+    p: tuple[Exact, Exact], q: tuple[Exact, Exact], r: tuple[Exact, Exact], s: tuple[Exact, Exact]
+) -> bool:
+    """Whether the segments pq and rs share a point, their ends included."""
+    d1, d2, d3, d4 = _turn(r, s, p), _turn(r, s, q), _turn(p, q, r), _turn(p, q, s)
+    if d1 * d2 < 0 and d3 * d4 < 0:
+        return True
+    return any(
+        turn == 0 and _between(start, end, point)
+        for turn, start, end, point in ((d1, r, s, p), (d2, r, s, q), (d3, p, q, r), (d4, p, q, s))
+    )
+
+
+def _between(a: tuple[Exact, Exact], b: tuple[Exact, Exact], c: tuple[Exact, Exact]) -> bool:
+    """Whether c, in line with a and b, lies on the segment between them."""
+    return min(a[0], b[0]) <= c[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= c[1] <= max(a[1], b[1])
 
 
 def text_of(visual: dict[str, Any]) -> str:
