@@ -5,9 +5,11 @@
 #
 # It only reads. It starts nothing, changes nothing, makes no profile and mails
 # nobody: aule-watch.sh goes on watching afterwards. It holds no secret and
-# prints none, nor the names it is given. As aule-admin, on the server:
+# prints none, nor the names it is given. As aule-admin, on the server, with
+# the HTTPS origin of the LiveKit project the platform uses:
 #
-#   bash /opt/aule-sw/infra/server/aule-smoke.sh [a name that must be refused]
+#   AULE_LIVEKIT_PROBE_URL=https://<project>/ \
+#     bash /opt/aule-sw/infra/server/aule-smoke.sh [a name that must be refused]
 #
 # A service that has just started gets a minute to answer (AULE_SMOKE_WAIT, in
 # seconds). One line for each check; the exit code is 0 only when none failed.
@@ -115,7 +117,13 @@ check "worker on the platform's image" same_image
 check "session page" answers http://127.0.0.1:8090/session/healthz
 check "team console" answers http://127.0.0.1:8092/healthz
 check "tutor (voice agent)" answers http://127.0.0.1:8081/
-check "LiveKit" answers "${AULE_LIVEKIT_PROBE_URL:-http://127.0.0.1:7880/}"
+# No default: an address the platform does not use would pass or fail for nothing.
+if [ -n "${AULE_LIVEKIT_PROBE_URL:-}" ]; then
+  check "LiveKit" answers "$AULE_LIVEKIT_PROBE_URL"
+else
+  echo "FAIL  LiveKit: AULE_LIVEKIT_PROBE_URL is not set: give it the HTTPS origin of the LiveKit project the platform uses"
+  failed=1
+fi
 check "device bridge" healthy aule-sw-device-bridge-1
 check "database" healthy aule-sw-postgres-1
 check "public session page" answers https://playground.meetaule.com/session/

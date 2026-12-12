@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 GUARD = Path(__file__).with_name("aule-origin-guard.sh")
-PORTS = ["8090", "7880", "8092"]
+PORTS = ["8090", "8092"]
 SOURCE = GUARD.read_text()
 
 
@@ -163,10 +163,10 @@ class OriginGuardTests(unittest.TestCase):
         return [["-s", loopback, "-j", "RETURN"], ["-m", "set", "--match-set", cloudflare, "src", "-j", "RETURN"], ["-j", "DROP"]]
 
     def as_on_the_server_now(self) -> None:
-        """The server as read on 2026-11-30: the three ports jump to the guard's own chain; the
-        chain with Cloudflare's ranges is there with nothing jumping to it, and its sets hold
-        the ranges; ufw lets those ranges reach 8090 and 7880 and has no rule for 8092; no
-        rule anywhere names the store's port (8080)."""
+        """The server as read on 2026-11-30, without LiveKit's port, which went with LiveKit:
+        both ports jump to the guard's own chain; the chain with Cloudflare's ranges is there
+        with nothing jumping to it, and its sets hold the ranges; ufw lets those ranges reach
+        8090 and has no rule for 8092; no rule anywhere names the store's port (8080)."""
         for command, loopback, cloudflare, ufw, ranges in self.FAMILIES:
             self.write_chains(
                 command,
@@ -178,22 +178,22 @@ class OriginGuardTests(unittest.TestCase):
                 },
             )
             self.write_set(cloudflare, "inet" if command == "iptables" else "inet6", ranges)
-            self.ufw_lets_in(command, ufw, {"8090": ranges, "7880": ranges})
+            self.ufw_lets_in(command, ufw, {"8090": ranges})
 
     def ufw_lets_in(self, command: str, chain: str, ports: dict[str, list[str]], anyone: tuple[str, ...] = ()) -> None:
-        """ufw's own chain of the filter table: a port's rules, a range each, and LiveKit's
-        media over TCP, which anyone may reach."""
+        """ufw's own chain of the filter table: a port's rules, a range each, and ssh,
+        which anyone may reach."""
         rules = [["-s", network, "-p", "tcp", "--dport", port, "-j", "ACCEPT"] for port, ranges in ports.items() for network in ranges]
-        rules += [["-p", "tcp", "--dport", port, "-j", "ACCEPT"] for port in ("7881", *anyone)]
+        rules += [["-p", "tcp", "--dport", port, "-j", "ACCEPT"] for port in ("22", *anyone)]
         self.write_chains(command, "filter", {chain: rules})
 
-    def test_the_three_ports_answer_this_machine_only_however_often_it_runs(self) -> None:
+    def test_the_ports_answer_this_machine_only_however_often_it_runs(self) -> None:
         self.as_on_the_server_now()
         before = {command: self.chains(command) for command, *_ in self.FAMILIES}
         for _ in range(3):
             run = self.run_guard()
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertEqual(run.stdout, "origin guard: tunnel only: tcp 8090 7880 8092 answer this machine only, for IPv4 and IPv6\n")
+            self.assertEqual(run.stdout, "origin guard: tunnel only: tcp 8090 8092 answer this machine only, for IPv4 and IPv6\n")
         for command, loopback, *_ in self.FAMILIES:
             # A chain of the guard's own: this machine, and nobody else.
             self.assertEqual(self.chains(command)["AULE_LOCAL"], [["-s", loopback, "-j", "RETURN"], ["-j", "DROP"]], command)
@@ -235,7 +235,7 @@ class OriginGuardTests(unittest.TestCase):
             self.assertEqual(self.jumps(command, "AULE_ORIGIN"), sorted(PORTS), command)
             self.assertEqual(self.jumps(command, "AULE_LOCAL"), [], command)
         self.assertIn("origin guard: Cloudflare's ranges: 3 IPv4 and 2 IPv6, from the network\n", back.stdout)
-        self.assertIn("raw table: tcp 8090 7880 8092 let in this machine and those ranges, for IPv4 and IPv6", back.stdout)
+        self.assertIn("raw table: tcp 8090 8092 let in this machine and those ranges, for IPv4 and IPv6", back.stdout)
         # Asked of Cloudflare over https, and of nobody else.
         fetched = [call.split()[-1] for call in self.calls() if call.startswith("curl")]
         self.assertEqual(fetched, ["https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6"])
@@ -432,9 +432,8 @@ class OriginGuardTests(unittest.TestCase):
         filter_before = {command: self.chains(command, "filter") for command, *_ in self.FAMILIES}
         back = self.run_guard("--cloudflare")
         self.assertEqual(back.returncode, 0, back.stderr)
-        # As the server is: the page and LiveKit are let in by both tables, and the console by the raw table alone.
+        # As the server is: the page is let in by both tables, and the console by the raw table alone.
         self.assertIn("origin guard: 8090: ufw has a rule for 22 of the 22 ranges: open to Cloudflare\n", back.stdout)
-        self.assertIn("origin guard: 7880: ufw has a rule for 22 of the 22 ranges: open to Cloudflare\n", back.stdout)
         self.assertIn("origin guard: 8092: ufw has a rule for 0 of the 22 ranges: still closed to Cloudflare (README.md, «What ufw has to let in»)\n", back.stdout)
         self.assertNotIn("8092: ufw has a rule for 22", back.stdout)
         # Read through iptables, never asked of ufw, and nothing in the filter table is changed.
@@ -442,14 +441,14 @@ class OriginGuardTests(unittest.TestCase):
         self.assertFalse([call for call in self.calls() if call.startswith("ufw")])
         self.assertFalse([call for call in self.calls() if " -t raw " not in call and "iptables" in call and " -C " not in call and " -S " not in call])
 
-        # With ufw's rules for the console too, all three are open to Cloudflare.
+        # With ufw's rules for the console too, both are open to Cloudflare.
         for command, _, _, ufw, ranges in self.FAMILIES:
             self.ufw_lets_in(command, ufw, {port: ranges for port in PORTS})
         self.assertIn("8092: ufw has a rule for 22 of the 22 ranges: open to Cloudflare\n", self.run_guard("--cloudflare").stdout)
 
         # A range ufw has no rule for is counted out, in either family.
-        self.ufw_lets_in("ip6tables", "ufw6-user-input", {"8090": KEPT_6, "7880": KEPT_6[1:], "8092": KEPT_6})
-        self.assertIn("7880: ufw has a rule for 21 of the 22 ranges: open to those only", self.run_guard("--cloudflare").stdout)
+        self.ufw_lets_in("ip6tables", "ufw6-user-input", {"8090": KEPT_6[1:], "8092": KEPT_6})
+        self.assertIn("8090: ufw has a rule for 21 of the 22 ranges: open to those only", self.run_guard("--cloudflare").stdout)
 
         # A rule that names no source is said as what it is.
         self.ufw_lets_in("iptables", "ufw-user-input", {port: KEPT_4 for port in PORTS}, anyone=("8092",))

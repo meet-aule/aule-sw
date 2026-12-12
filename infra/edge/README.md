@@ -1,6 +1,6 @@
 # Edge
 
-Five Cloudflare Workers run from strict TypeScript in [`src/`](src/). Each has
+Four Cloudflare Workers run from strict TypeScript in [`src/`](src/). Each has
 its own `wrangler.<name>.jsonc`. The shop and landing page are deployed from
 [aule-store](https://github.com/meet-aule/aule-store).
 
@@ -8,19 +8,20 @@ its own `wrangler.<name>.jsonc`. The shop and landing page are deployed from
 | --- | --- | --- |
 | Playground | `playground.meetaule.com` | Tunnel binding `ORIGIN` to the browser server. The mobile API has its own HTTPS origin. |
 | Admin | `admin.meetaule.com` | Tunnel binding `ORIGIN` to the team console. |
-| LiveKit | `livekit.meetaule.com` | Tunnel binding `ORIGIN` to self-hosted signalling. LiveKit Cloud sessions connect directly to the selected project. |
 | Device | `device.meetaule.com` | Tunnel bindings `PLATFORM` and `BRIDGE`. |
 | OTA | `ota.meetaule.com` | Static firmware assets. |
 
 ## The way to the server
 
 The tunnel connectors run on the server and reach playground (8090), admin
-(8092), self-hosted LiveKit signalling (7880), platform (8091) and the device
-bridge (8095) on loopback. A missing or failing binding stops the request at
-the edge. For self-hosted rooms the tunnel carries signalling, and the media
-uses LiveKit's own ports. See [server operations](../server/README.md) for the
-firewall and [LiveKit Cloud](../server/README.md#using-livekit-cloud-for-rooms)
-for the hosted endpoint, credentials and probes.
+(8092), platform (8091) and the device bridge (8095) on loopback. A missing or
+failing binding stops the request at the edge. See [server
+operations](../server/README.md) for the firewall.
+
+No Worker carries LiveKit: browsers, the device bridge and the tutor connect
+to the LiveKit Cloud project directly. See [LiveKit
+Cloud](../server/README.md#using-livekit-cloud-for-rooms) for the endpoint,
+credentials and probes.
 
 The console and device Workers overwrite `X-Edge-Secret` with their own
 `EDGE_SECRET`. The matching origin settings are `ADMIN_EDGE_SECRET` and
@@ -52,14 +53,12 @@ node --test apps/playground/test/edge.test.mjs apps/playground/test/device-edge.
 For each reviewed Worker, run `wrangler deploy --dry-run -c
 infra/edge/wrangler.<name>.jsonc` against the approved inputs. Record the
 currently active version, then deploy and verify one Worker at a time.
-Keep live tutoring rooms idle before updating self-hosted signalling.
 Use synthetic requests for smoke tests.
 
 | Worker | Public smoke test |
 | --- | --- |
 | Playground | GET `/session/healthz` returns 200 with HSTS. An anonymous GET `/session/api/v1/me` returns the platform's 401 JSON. |
 | Admin | GET `/healthz` returns 200. |
-| LiveKit | GET `/` returns 200 from self-hosted signalling and GET `/rtc/validate` without a token returns 401. For a voice-path change, test a synthetic room, two-way audio and recovery. |
 | Device | GET `/healthz` reaches the bridge and returns 200. A GET `/v1/` without an upgrade returns 426. POST `{}` as JSON to `/ota/` reaches the platform check-in. |
 | OTA | [Check the version and downloaded asset](#publish-a-reviewed-release). |
 
@@ -69,8 +68,8 @@ If a code change fails its smoke test, roll back to the recorded Worker
 version with `wrangler rollback <version-id> -c infra/edge/wrangler.<name>.jsonc`.
 For a tunnel outage, restore the connectors first. The [server firewall
 runbook](../server/README.md) covers the historical direct-origin fallback
-for the playground, console and self-hosted signalling. Only use the fallback
-with an approved network change and the corresponding older Worker versions.
+for the playground and console. Only use the fallback with an approved
+network change and the corresponding older Worker versions.
 
 ## Family mobile API
 

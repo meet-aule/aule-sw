@@ -76,7 +76,7 @@ if command == "curl":
         counts = json.loads(counts_file.read_text()) if counts_file.exists() else {}
         counts[endpoint] = counts.get(endpoint, 0) + 1
         counts_file.write_text(json.dumps(counts))
-        for port in ("8092", "8090", "7880", "8080"):
+        for port in ("8092", "8090", "8080"):
             if ":" + port + "/" in endpoint and "127.0.0.1" not in endpoint:
                 # One of the server's own ports, from outside: closed unless a test opens it.
                 sys.exit(0 if int(port) in settings.get("open_ports", []) else 7)
@@ -204,6 +204,8 @@ class WatchHarness:
             **os.environ,
             "WATCH_TEST_ROOT": str(root),
             "PATH": str(fake_bin) + os.pathsep + os.environ["PATH"],
+            # The LiveKit project's HTTPS origin, as both cron jobs give it; invented.
+            "AULE_LIVEKIT_PROBE_URL": "https://rooms.example.invalid/",
         }
         # Relocate only constants; run the real delivery and state-transition code.
         text = (Path(__file__).parent / watch).read_text()
@@ -289,7 +291,7 @@ class WatchTests(unittest.TestCase):
                 self.assertIn("- túnel de Cloudflare (entrada pública): ", alert["body"])
                 self.assertIn(words, alert["body"])
                 # What it is the way in for, and how to look at it without changing anything.
-                self.assertIn("la única entrada de las páginas, la consola del equipo y la señalización de LiveKit", alert["body"])
+                self.assertIn("la única entrada de las páginas, la consola del equipo y los dispositivos", alert["body"])
                 self.assertIn("docker ps --all --filter name=tunnel", alert["body"])
                 self.assertIn("docker logs --since 15m --tail 80 aule-family-mobile-tunnel", alert["body"])
                 self.assertNotIn("synthetic", alert["body"])
@@ -584,23 +586,34 @@ class WatchTests(unittest.TestCase):
                 self.assertIn("Lo más probable es que esté apagado o sin conexión", alert["body"])
                 self.assertNotIn("garbled", alert["body"])
 
-    def test_outside_livekit_probe_keeps_the_existing_incident_and_follows_a_new_origin(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            harness = WatchHarness(Path(directory), "aule-watch-outside.sh")
-            harness.environ.pop("AULE_LIVEKIT_PROBE_URL", None)
-            harness.state.write_text("audio (livekit.meetaule.com)\n")
-            harness.last_mail.write_text(str(harness.settings["now"]))
-            harness.settings["failed_endpoint"] = "https://livekit.meetaule.com/"
-            self.assertEqual(harness.run().returncode, 0)
-            self.assertEqual(harness.deliveries(), [])
+    def test_livekit_is_probed_at_the_origin_the_cron_job_gives(self) -> None:
+        cloud_url = "https://project.example.invalid/"
+        for watch, name in (("aule-watch.sh", "LiveKit (audio)"), ("aule-watch-outside.sh", "audio (project.example.invalid)")):
+            with self.subTest(watch=watch), tempfile.TemporaryDirectory() as directory:
+                harness = WatchHarness(Path(directory), watch)
+                harness.environ["AULE_LIVEKIT_PROBE_URL"] = cloud_url
+                harness.settings["failed_endpoint"] = cloud_url
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), name)
+                [alert] = harness.deliveries()
+                self.assertIn(f"- {name}: HTTP 503", alert["body"])
+                if "outside" in watch:
+                    # The outside watch's subject names the origin, and its help asks it from another connection.
+                    self.assertIn(name, alert["subject"])
+                    self.assertIn(f"curl -I --max-time 15 {cloud_url}", alert["body"])
 
-            cloud_url = "https://project.example.invalid/"
-            harness.environ["AULE_LIVEKIT_PROBE_URL"] = cloud_url
-            harness.settings["failed_endpoint"] = cloud_url
-            self.assertEqual(harness.run().returncode, 0)
-            [alert] = harness.deliveries()
-            self.assertIn("audio (project.example.invalid)", alert["subject"])
-            self.assertIn(cloud_url, alert["body"])
+    def test_without_an_origin_to_probe_livekit_alerts_and_nothing_stands_in(self) -> None:
+        # LiveKit does not run on the server: no address of its own, nor the edge's old one, is probed instead.
+        for watch, name in (("aule-watch.sh", "LiveKit (audio)"), ("aule-watch-outside.sh", "audio (LiveKit)")):
+            with self.subTest(watch=watch), tempfile.TemporaryDirectory() as directory:
+                harness = WatchHarness(Path(directory), watch)
+                harness.environ.pop("AULE_LIVEKIT_PROBE_URL")
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertEqual(harness.state.read_text().strip(), name)
+                [alert] = harness.deliveries()
+                self.assertIn(f"- {name}: AULE_LIVEKIT_PROBE_URL no está configurada", alert["body"])
+                probes = json.loads((harness.root / "probes.json").read_text())
+                self.assertFalse([endpoint for endpoint in probes if "livekit" in endpoint or ":7880" in endpoint])
 
     def test_offsite_backup_failure_alerts_and_recovers(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -624,13 +637,13 @@ class WatchTests(unittest.TestCase):
             (harness.root / "origin-host").write_text("203.0.113.5\n")
             self.assertEqual(harness.run().returncode, 0)
             self.assertEqual(harness.deliveries(), [], "closed, as they should be")
-            # The console, the session page, LiveKit's signalling, and the shop and the landing come in through the tunnel alone.
+            # The console, the session page, and the shop and the landing come in through the tunnel alone.
             probes = json.loads((harness.root / "probes.json").read_text())
             self.assertEqual(
                 sorted(endpoint for endpoint in probes if "203.0.113.5" in endpoint),
-                ["http://203.0.113.5:7880/", "http://203.0.113.5:8080/", "http://203.0.113.5:8090/session/healthz", "http://203.0.113.5:8092/healthz"],
+                ["http://203.0.113.5:8080/", "http://203.0.113.5:8090/session/healthz", "http://203.0.113.5:8092/healthz"],
             )
-            for port, name in ((8092, "consola cerrada fuera de Cloudflare (puerto 8092)"), (8090, "página de sesión cerrada desde fuera (puerto 8090)"), (7880, "LiveKit cerrado desde fuera (puerto 7880)"), (8080, "tienda y portada cerradas desde fuera (puerto 8080)")):
+            for port, name in ((8092, "consola cerrada fuera de Cloudflare (puerto 8092)"), (8090, "página de sesión cerrada desde fuera (puerto 8090)"), (8080, "tienda y portada cerradas desde fuera (puerto 8080)")):
                 sent = len(harness.deliveries())
                 harness.settings["open_ports"] = [port]
                 self.assertEqual(harness.run().returncode, 0)

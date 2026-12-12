@@ -21,10 +21,9 @@ LAST_MAIL="$STATE_DIR/watch.last-mail"
 RECIPIENTS=(admin@meetaule.com gonzalo@meetaule.com)
 REMIND_SECONDS=$((6 * 3600))
 # The Cloudflare Tunnel's connectors on this machine (cloudflared, on the host's
-# network): the only way the public pages, the team's console and LiveKit's
-# signalling come in (infra/edge). The second runs beside the first, with the
-# same token, so that one restarting leaves the other serving; it is checked
-# once it exists.
+# network): the only way the public pages, the team's console and the devices
+# come in (infra/edge). The second runs beside the first, with the same token,
+# so that one restarting leaves the other serving; it is checked once it exists.
 TUNNEL=aule-family-mobile-tunnel
 TUNNEL_SPARE=aule-tunnel-2
 mkdir -p "$STATE_DIR"
@@ -242,7 +241,7 @@ check "consola del equipo" http http://127.0.0.1:8092/healthz
 check "consola pública (admin.meetaule.com)" http https://admin.meetaule.com/healthz
 check "tutor (agente de voz)" http http://127.0.0.1:8081/
 check "modelo del tutor (Anthropic: crédito o clave)" model_ok
-check "LiveKit (audio)" http "${AULE_LIVEKIT_PROBE_URL:-http://127.0.0.1:7880/}"
+check "LiveKit (audio)" livekit_ok
 check "puente de dispositivos" healthy aule-sw-device-bridge-1
 check "dispositivos públicos (device.meetaule.com)" http https://device.meetaule.com/healthz
 check "túnel de Cloudflare (entrada pública)" tunnel_ok "$TUNNEL"
@@ -270,7 +269,7 @@ curl -I --max-time 15 https://playground.meetaule.com/session/
 $help"
 fi
 if [[ " ${failing[*]} " == *"túnel de Cloudflare"* ]]; then
-  help="El túnel es la única entrada de las páginas, la consola del equipo y la señalización de LiveKit. Con un conector caído el otro sigue atendiendo; sin ninguno, nada de eso responde (infra/edge/README.md dice cómo volver a la ruta anterior).
+  help="El túnel es la única entrada de las páginas, la consola del equipo y los dispositivos. Con un conector caído el otro sigue atendiendo; sin ninguno, nada de eso responde (infra/edge/README.md dice cómo volver a la ruta anterior).
 docker ps --all --filter name=tunnel
 docker logs --since 15m --tail 80 $TUNNEL
 docker logs --since 15m --tail 80 $TUNNEL_SPARE

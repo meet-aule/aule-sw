@@ -10,6 +10,8 @@ from pathlib import Path
 
 SMOKE = Path(__file__).resolve().parent / "aule-smoke.sh"
 AGENT = "http://127.0.0.1:8081/"
+# The LiveKit project's HTTPS origin, invented.
+ROOMS = "https://rooms.example.invalid/"
 FINE = [
     "readers: Jev and the platform's model",
     "the name to keep: kept",
@@ -67,7 +69,7 @@ sys.exit(64)
 
 
 class SmokeTests(unittest.TestCase):
-    def smoke(self, settings: dict | None = None, *names: str, wait: int = 0, livekit_url: str = ""):
+    def smoke(self, settings: dict | None = None, *names: str, wait: int = 0, livekit_url: str = ROOMS):
         """The exit code, the lines printed and what the platform's container was asked."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -109,7 +111,16 @@ class SmokeTests(unittest.TestCase):
         cloud = "https://example.livekit.cloud/"
         code, lines, _ = self.smoke({"status": {cloud: [503]}}, livekit_url=cloud)
         self.assertEqual(code, 1)
-        self.assertTrue(any(line.startswith("FAIL  LiveKit") for line in lines))
+        self.assertIn("FAIL  LiveKit: HTTP 503", lines)
+
+    def test_without_a_room_server_to_probe_it_fails_and_says_what_is_missing(self) -> None:
+        # No address of its own is probed in its place: LiveKit does not run on the server.
+        code, lines, _ = self.smoke(None, "Nombremalo", livekit_url="")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            [line for line in lines if not line.startswith("ok    ")],
+            ["FAIL  LiveKit: AULE_LIVEKIT_PROBE_URL is not set: give it the HTTPS origin of the LiveKit project the platform uses"],
+        )
 
     def test_without_a_name_to_refuse_it_reads_one_and_says_so(self) -> None:
         code, lines, asked = self.smoke()

@@ -4,8 +4,8 @@ Two scripts that mail the team when Aule stops working, and again when it works 
 
 | Script | Runs on | What it checks | Mails through |
 |---|---|---|---|
-| `aule-watch.sh` | the server (`/etc/aule/aule-watch.sh`, owned and run by `aule-admin`'s cron every 5 minutes) | the platform, the session page, the team's console (on loopback and at admin.meetaule.com), the voice agent, the tutor's model provider (one one-token question with the agent's key, so a lack of credit or a refused key is mailed before a session meets it), LiveKit, the device bridge (its container's health) and the devices' way in (`https://device.meetaule.com/healthz`, through their Worker and the tunnel), the Cloudflare Tunnel's connector, the database, the worker, embeddings, the public page, the shop, disk use under 85 %, a backup younger than 7 hours (taken every 6 hours), that the home server fetched the backups within the last 26 hours, and that production keeps up with main: no commit of `main` undeployed for more than 24 hours (read from the platform's `/healthz` and a `git fetch` in `/opt/aule-sw`), and the worker on the platform's image | the platform's own SMTP settings in `/etc/aule/aule.env` |
-| `aule-watch-outside.sh` | the home server (`~/bin/aule-watch-outside.sh`, its user's cron every 5 minutes) | the public session page, LiveKit and the shop, from outside: the case where the whole server or its network is down; and that the ports of the team's console (8092), the session page (8090), LiveKit's signalling (7880) and the shop and the landing (8080) on the server answer nobody from outside, once the server's address is in `~/.config/aule/origin-host` (one line, mode 600; kept off the repository, and the check is skipped without it) | Resend's HTTP API, with the key in `~/.config/aule/resend-key` (mode 600) |
+| `aule-watch.sh` | the server (`/etc/aule/aule-watch.sh`, owned and run by `aule-admin`'s cron every 5 minutes) | the platform, the session page, the team's console (on loopback and at admin.meetaule.com), the voice agent, the tutor's model provider (one one-token question with the agent's key, so a lack of credit or a refused key is mailed before a session meets it), LiveKit (at `AULE_LIVEKIT_PROBE_URL`), the device bridge (its container's health) and the devices' way in (`https://device.meetaule.com/healthz`, through their Worker and the tunnel), the Cloudflare Tunnel's connector, the database, the worker, embeddings, the public page, the shop, disk use under 85 %, a backup younger than 7 hours (taken every 6 hours), that the home server fetched the backups within the last 26 hours, and that production keeps up with main: no commit of `main` undeployed for more than 24 hours (read from the platform's `/healthz` and a `git fetch` in `/opt/aule-sw`), and the worker on the platform's image | the platform's own SMTP settings in `/etc/aule/aule.env` |
+| `aule-watch-outside.sh` | the home server (`~/bin/aule-watch-outside.sh`, its user's cron every 5 minutes) | the public session page, LiveKit (at `AULE_LIVEKIT_PROBE_URL`) and the shop, from outside: the case where the whole server or its network is down; and that the ports of the team's console (8092), the session page (8090) and the shop and the landing (8080) on the server answer nobody from outside, once the server's address is in `~/.config/aule/origin-host` (one line, mode 600; kept off the repository, and the check is skipped without it) | Resend's HTTP API, with the key in `~/.config/aule/resend-key` (mode 600) |
 
 A failure is mailed when it starts and then every six hours while it lasts; a recovery is mailed once. Subjects distinguish `ALERTA`, `RECORDATORIO` and `RECUPERADO`, name the monitor and keep the first failing check visible on a phone. The body lists every failure, successful-check counts, Lima/UTC times and the observed incident duration. It contains no response bodies, raw stderr, application logs or family data. `--test` sends one real test mail.
 
@@ -38,9 +38,16 @@ is more than 15 minutes overdue. Future retries and completed jobs do not alert.
 The database query is read-only, has a five-second statement timeout and returns
 only a count; a failed query alerts too. It never retries a job or changes its data.
 
+LiveKit runs in a LiveKit Cloud project, not on the server, so both watches
+probe the HTTPS origin of the project the platform uses, which each cron job
+gives as `AULE_LIVEKIT_PROBE_URL` ([LiveKit
+Cloud](../server/README.md#using-livekit-cloud-for-rooms)). There is no
+default: without it the LiveKit check fails and says the setting is missing.
+The outside watch names that origin in the check's name.
+
 The device bridge is checked twice: its container's own health (`aule-sw-device-bridge-1`, its `/healthz` on loopback), and `https://device.meetaule.com/healthz`, which answers only when the devices' Worker, the tunnel and the bridge all work. Either one failing means no device can start a session; the alert names both read-only commands. Install the version with these two checks only once both answer (`infra/server/README.md`, «Device bridge»), or they alert from the first run.
 
-The public pages, the team's console and LiveKit's signalling come in through the
+The public pages, the team's console and the devices come in through the
 Cloudflare Tunnel alone, whose connectors run on the server (`cloudflared` in the
 container `aule-family-mobile-tunnel` and, beside it, `aule-tunnel-2`, on the
 host's network; `infra/edge/README.md`). With no connector nothing of that
@@ -71,13 +78,15 @@ rollback; do not delete state files or change credentials/recipients. On the ser
 ```sh
 scp infra/watch/aule-watch{,-common}.sh aule-prod:/tmp/
 ssh aule-prod 'sudo flock /home/aule-admin/.local/state/aule/watch.lock sh -c "install -o aule-admin -g aule-admin -m 640 /tmp/aule-watch-common.sh /etc/aule/aule-watch-common.sh && install -o aule-admin -g aule-admin -m 750 /tmp/aule-watch.sh /etc/aule/aule-watch.sh"'
-# cron line, in aule-admin's crontab:
+# cron lines, in aule-admin's crontab:
+# AULE_LIVEKIT_PROBE_URL=https://<project>/
 # */5 * * * * /usr/bin/flock -n /home/aule-admin/.local/state/aule/watch.lock /etc/aule/aule-watch.sh 2>&1 | /usr/bin/logger -t aule-watch
 ```
 
 On the outside host, install the helper in `~/bin/aule-watch-common.sh` (mode
 640) and the script in `~/bin/aule-watch-outside.sh` (mode 750), as its cron user,
-under the existing `~/.local/state/aule/watch-outside.lock`. Install the helper
+under the existing `~/.local/state/aule/watch-outside.lock`, with the same
+`AULE_LIVEKIT_PROBE_URL` line in that user's crontab. Install the helper
 before the script there too. Validate with `bash -n` and compare file checksums;
 the next scheduled run exercises the unchanged delivery route. Do not run
 `--test` without approval to send that message. Rollback restores the previous
@@ -108,7 +117,7 @@ key's command and let one fetch finish before installing the watch that reads
 its time, or the check alerts from the first run.
 
 The shop and the landing's port (8080) is closed by ufw alone, which has no rule
-for it; the other three by the origin guard. The outside watch's mail says which.
+for it; the other two by the origin guard. The outside watch's mail says which.
 
 The primary watch checks weekly restore completion as well. A missing or failed
 restore, or one not completed in eight days, uses the same alert/recovery delivery.
