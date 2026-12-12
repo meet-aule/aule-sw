@@ -111,16 +111,17 @@ export function rulerMarkup(ruler: Ruler, place: RulerPlace) {
   }
   // Whole units are numbered from 0. Where they would meet at a readable size,
   // the numbers between are thinned, as a number line's are: the ends always
-  // keep theirs. The unit stands beside the 0 when there is room for it. An
-  // upright label reaches along the ruler by its width and its height as the
-  // ruler turns.
+  // keep theirs. The unit stands beside the 0 when there is room left for it
+  // (the description says it anyway). An upright label reaches along the
+  // ruler by its width and its height as the ruler turns.
   const reach = (value: string) => Math.abs(u.x) * textWidth(value, RULER_LABEL) + Math.abs(u.y) * RULER_LABEL * 0.92;
   const middle = TICK_ZONE + (RULER_HEIGHT - TICK_ZONE) / 2;
   const widest = reach(String(ruler.length));
   const stride = Math.max(1, Math.ceil((widest + 10) / place.unit));
   const wanted = [{ along: 0, value: "0" }, { along: ruler.length * place.unit, value: String(ruler.length) }];
-  if (ruler.unit) wanted.push({ along: reach("0") / 2 + 10 + reach(ruler.unit) / 2, value: ruler.unit });
   for (let k = stride; k < ruler.length; k += stride) wanted.push({ along: k * place.unit, value: String(k) });
+  // The numbers come first: the unit only where it fits between the 0 and the next.
+  if (ruler.unit) wanted.push({ along: reach("0") / 2 + 10 + reach(ruler.unit) / 2, value: ruler.unit });
   const kept: { from: number; to: number }[] = [];
   for (const label of wanted) {
     const half = reach(label.value) / 2;
