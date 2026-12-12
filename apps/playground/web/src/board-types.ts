@@ -16,6 +16,9 @@ type Polygon = { unit?: string; labels?: string[]; side?: number } & (
   | { points: Coordinates[]; regular?: never; sides?: never }
 );
 
+// A question to write the answer to, with text before and after its box.
+type Typed = { lines?: string[]; prefix?: string; suffix?: string };
+
 type VisualData = {
   diagram: { items: DiagramItem[]; mark?: string };
   perimeter: Perimeter;
@@ -27,6 +30,9 @@ type VisualData = {
   dot_array: { rows: number; columns: number };
   counters: { icon?: string; groups: { count: number; fill?: "solid" | "open"; label?: string }[] };
   table: { headers: string[]; cells: string[][] };
+  expression: Typed & { labelText?: string; buttonSets?: string[]; extraKeys?: string[]; times?: boolean };
+  matrix: Typed & { matrixBoardSize: [number, number] };
+  numeric_input: Typed & { labelText?: string; size?: "normal" | "small"; coefficient?: boolean; textAlign?: "left" | "right" | "center" };
   bar_chart: { bars: { label: string; value: number }[] };
   bar_model: { model: "part_whole" | "comparison"; bars: { label: string; value: number }[]; relationLabel: string };
   column_operation: { operator: "+" | "-"; operands: [string, string]; worked?: number };

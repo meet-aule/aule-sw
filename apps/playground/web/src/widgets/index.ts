@@ -4,8 +4,10 @@
 // the board's acknowledgement (board-rpc.ts), and draws the rest to be
 // answered by voice.
 
+import { mountCells } from "./cells.ts";
 import { mountExerciseChoice } from "./exercise-choice.ts";
 import { mountNumberLinePoint } from "./number-line-point.ts";
+import { mountTyped } from "./typed.ts";
 
 import type { MountWidget } from "../board-answer.ts";
 
@@ -13,4 +15,9 @@ export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
   "number_line.point": mountNumberLinePoint,
   "exercise.choice": mountExerciseChoice,
   "exercise.choices": mountExerciseChoice,
+  "expression.typed": mountTyped,
+  "matrix.cells": mountCells,
+  "numeric_input.typed": mountTyped,
+  "table.cells": mountCells,
+  "table.rows": mountCells,
 });

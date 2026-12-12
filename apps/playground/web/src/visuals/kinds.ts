@@ -12,6 +12,7 @@ export { counters } from "./counters.ts";
 export { diagram } from "./diagram.ts";
 export { dotArray as dot_array } from "./dot-array.ts";
 export { exercise } from "./exercise.ts";
+export { expression, matrix, numericInput as numeric_input } from "./inputs.ts";
 export { fractionBars as fraction_bars, fractionCircle as fraction_circle } from "./fractions.ts";
 export { garden, rectangle } from "./rectangle.ts";
 export { numberLine as number_line } from "./number-line.ts";
