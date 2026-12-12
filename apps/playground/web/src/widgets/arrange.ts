@@ -238,6 +238,7 @@ export function mountArrange(host: AnswerHost): AnswerWidget {
 
   function changed() {
     picked = null;
+    note.textContent = host.say(cards.note);
     draw();
     host.changed();
   }
