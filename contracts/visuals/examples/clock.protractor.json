@@ -1,0 +1,6 @@
+{
+  "kind": "clock",
+  "title": "¿Qué ángulo forman las manecillas?",
+  "hour": 2,
+  "protractor": { "angle": 30 }
+}

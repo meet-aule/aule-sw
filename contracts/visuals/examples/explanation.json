@@ -1,0 +1,5 @@
+{
+  "kind": "explanation",
+  "title": "3/4 es mayor que 2/3",
+  "lines": ["Partimos los dos en doceavos:", "3/4 = 9/12 y 2/3 = 8/12.", "9 doceavos son más que 8."]
+}

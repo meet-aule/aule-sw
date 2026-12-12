@@ -1,0 +1,6 @@
+{
+  "kind": "polygon",
+  "title": "¿Cuánto mide este ángulo?",
+  "sides": [6, 5, 4],
+  "protractor": { "corner": 1 }
+}

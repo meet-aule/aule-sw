@@ -122,6 +122,15 @@
     },
     {
       "$ref": "#/$defs/table.rows"
+    },
+    {
+      "$ref": "#/$defs/graded_group.choice"
+    },
+    {
+      "$ref": "#/$defs/label_image.label"
+    },
+    {
+      "$ref": "#/$defs/label_image.labels"
     }
   ],
   "$defs": {
@@ -209,6 +218,116 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 3
+              }
+            }
+          }
+        }
+      }
+    },
+    "graded_group.choice": {
+      "description": "One option chosen for each question of a group, checked together: `picks` holds, question by question, the chosen option's index from 0, or null for a question not answered yet, as Perseus's graded-group scores the widgets inside it as one and finds it invalid while one is unanswered.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "graded_group"
+        },
+        "mode": {
+          "const": "choice"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "picks"
+          ],
+          "properties": {
+            "picks": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "label_image.label": {
+      "description": "The name given to each marker of a picture: `labels` holds, marker by marker, the chosen choice's index from 0 in a list, empty for a marker not labelled yet, as Perseus's label-image keeps each marker's `selected`.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "label_image"
+        },
+        "mode": {
+          "const": "label"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "labels"
+          ],
+          "properties": {
+            "labels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "array",
+                "maxItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 7
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "label_image.labels": {
+      "description": "Every name given to each marker, with Perseus's label-image `multipleAnswers`: marker by marker, the indexes of its chosen choices from 0, empty for a marker not labelled yet.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "label_image"
+        },
+        "mode": {
+          "const": "labels"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "labels"
+          ],
+          "properties": {
+            "labels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 7
+                }
               }
             }
           }

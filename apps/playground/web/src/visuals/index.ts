@@ -10,6 +10,7 @@ import type { RenderOptions, Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { escape, fitLines, FONT, H, INK, numericLabel, SPACE, text, TYPE, W } from "./design.ts";
 import * as kinds from "./kinds.ts";
+import { measured } from "./measurer.ts";
 import type { Drawing, Frame, Kind, Renderer } from "./types.ts";
 
 export const TOPIC = "aule.visual";
@@ -64,7 +65,7 @@ export function renderVisual(visual: Visual, board?: RenderOptions, language = b
   const heading = headingOf(visual, language);
   const { title, top } = titled(heading);
   const boardTitle = board && wordsIn(board.language, "first.board_title");
-  const content = draw(visual, { top, board, language });
+  const content = measured(visual, { top, board, language }, draw(visual, { top, board, language }));
   // With no title, a drawing is named by what it is, in the session's language.
   const description = typeof content === "string" ? heading ?? boardTitle ?? wordsIn(language, `session.board_kind_${visual.kind}`)
     : [heading, content.description].filter(Boolean).join(". ");

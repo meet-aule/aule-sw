@@ -1,0 +1,6 @@
+{
+  "kind": "definition",
+  "title": "¿Cuántos vértices tiene un cuadrado?",
+  "prompt": "vértice",
+  "lines": ["El punto donde se juntan", "dos lados de una figura."]
+}

@@ -1,0 +1,29 @@
+{
+  "visual": {
+    "kind": "graded_group",
+    "title": "Fracciones equivalentes",
+    "questions": [
+      { "text": "¿Qué fracción es igual a 1/2?", "options": ["2/4", "2/3", "1/4"] },
+      { "text": "¿Qué fracción es igual a 2/3?", "options": ["3/4", "4/6", "2/6"] }
+    ],
+    "hint": "Multiplica arriba y abajo por el mismo número.",
+    "respond": { "mode": "choice" },
+    "answer": { "picks": [0, 1] }
+  },
+  "responses": [
+    {
+      "revision": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+      "kind": "graded_group",
+      "mode": "choice",
+      "state": { "picks": [0, 1] },
+      "submitted": true
+    },
+    {
+      "revision": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+      "kind": "graded_group",
+      "mode": "choice",
+      "state": { "picks": [0, null] },
+      "submitted": false
+    }
+  ]
+}

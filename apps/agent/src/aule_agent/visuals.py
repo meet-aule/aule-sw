@@ -74,6 +74,26 @@ ARRANGE_HELP = (
     "needs cards and bins; matcher needs left and right, right mixed (headings optional)."
 )
 # The kinds only the board's tool offers, and their fields.
+# Drawings only the progressive board's screen takes, each kind with its own
+# fields: the plain tool leaves them out, as it does the method drawings. A
+# ruler and a protractor go over a polygon, a clock or a label_image.
+BOARD_FIELDS = {
+    "definition": ("prompt",),
+    "explanation": ("prompt",),
+    "graded_group": ("questions", "hint"),
+    "label_image": ("shapes", "markers", "choices", "hideChoices"),
+}
+MEASURING_FIELDS = ("ruler", "protractor")
+BOARD_HELP = (
+    " definition: prompt (a word) and lines (its meaning, shown when tapped); explanation: lines, "
+    "shown when prompt is tapped; read them aloud when asked. graded_group: questions (text, 2–4 "
+    "options), an optional hint; respond {mode: choice}, answer {picks}. label_image: shapes on a "
+    "0–100 grid, numbered markers {x, y, label} named from choices; respond {mode: label}, or "
+    "labels for several each, answer {labels}. A ruler {length, unit} goes on a polygon or "
+    "label_image, a protractor also on a clock; on a polygon both take its units and corners."
+)
+# Markers nearer than this on the grid would cover each other's number.
+MARKERS_APART = 14
 
 
 # An answer on the drawing needs a screen that says which it takes (board_answers).
@@ -129,7 +149,7 @@ INPUT_HELP = (
     "suffix around the box; a table's ? cells with respond {mode: cells}, answer {blanks}."
 )
 # Kinds and fields only a board draws: the ordinary tool leaves them out.
-BOARD_ONLY = {**METHOD_FIELDS, **arrange.FIELDS, **INPUT_FIELDS}
+BOARD_ONLY = {**METHOD_FIELDS, **arrange.FIELDS, **INPUT_FIELDS, **BOARD_FIELDS}
 
 
 # Kinds the agent draws itself from a measurement, never the model: the tune
@@ -198,6 +218,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
         hidden.update(field for fields in BOARD_ONLY.values() for field in fields)
         hidden.update(ANSWER_FIELDS, NUMBER_LINE_FIELDS)
         hidden.update(CHOICE_FIELDS)
+        hidden.update(MEASURING_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -238,6 +259,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
         properties["change"]["properties"] = fields
         description += (
             METHOD_HELP + ARRANGE_HELP + NUMBER_LINE_HELP + ANSWER_HELP + CHOICE_HELP + INPUT_HELP
+            + BOARD_HELP
             + board.TOOL_HELP
         )
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
@@ -305,9 +327,11 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
     if kind == "plot":
         return plot.problems(visual)
     if kind == "polygon":
-        return _polygon_problems(visual)
+        return _polygon_problems(visual) or _measuring_problems(visual)
     if kind == "coordinate_plane":
         return plane.problems(visual)
+    if kind == "label_image":
+        return _label_image_problems(visual)
     if kind == "contour":
         for index, segment in enumerate(visual["segments"]):
             if segment["from"] + len(segment["values"]) > visual["count"]:
@@ -454,6 +478,73 @@ def _polygon_problems(visual: dict[str, Any]) -> list[str]:
     if len(visual.get("labels", [])) > sides:
         # The screen writes one label per side and leaves the rest out.
         return [f"labels: more labels than the {sides} sides; give at most one per side."]
+    return []
+
+
+def _side_lengths(visual: dict[str, Any]) -> list[float] | None:
+    """A polygon's sides in its own units, numbered as its labels are; None
+    when it has no units: a regular one drawn without the length of its side."""
+    if "sides" in visual:
+        return [float(side) for side in visual["sides"]]
+    if "points" in visual:
+        points = visual["points"]
+        return [math.dist(a, b) for a, b in zip(points, points[1:] + points[:1], strict=True)]
+    return [float(visual["side"])] * visual["regular"] if "side" in visual else None
+
+
+def _measuring_problems(visual: dict[str, Any]) -> list[str]:
+    """A ruler or a protractor on a polygon must find the side or corner it is put on."""
+    ruler, protractor = visual.get("ruler"), visual.get("protractor")
+    lengths = _side_lengths(visual)
+    count = visual.get("regular") or len(visual.get("sides") or visual["points"])
+    if ruler is not None:
+        side = ruler.get("side", 1)
+        if lengths is None:
+            # A regular polygon is drawn to fit the board; only its side gives it units.
+            return ["ruler: give the polygon its side, so the ruler has its units."]
+        if side > count:
+            return [f"ruler.side: the polygon has {count} sides."]
+        if ruler["length"] < lengths[side - 1] - 1e-9:
+            # Too short to measure the side it lies along.
+            return [
+                f"ruler.length: shorter than side {side}; make it at least "
+                f"{math.ceil(lengths[side - 1] - 1e-9)}."
+            ]
+    if protractor is not None and protractor.get("corner", 1) > count:
+        return [f"protractor.corner: the polygon has {count} corners."]
+    return []
+
+
+def _label_image_problems(visual: dict[str, Any]) -> list[str]:
+    """Shapes the screen can draw, and markers it can number apart."""
+    for index, item in enumerate(visual["shapes"]):
+        shape, points = item["shape"], item["points"]
+        if shape == "text":
+            if len(points) != 1 or "label" not in item:
+                return [f"shapes[{index}]: a text takes one point and a label."]
+            continue
+        if "label" in item:
+            return [f"shapes[{index}]: only a text takes a label; write it as a text."]
+        if shape == "stroke" and len(points) < 2:
+            return [f"shapes[{index}]: a stroke takes two points or more."]
+        if shape != "stroke" and len(points) != 2:
+            return [f"shapes[{index}]: a {shape} takes two points."]
+        if shape in ("box", "ellipse") and (
+            points[0][0] == points[1][0] or points[0][1] == points[1][1]
+        ):
+            # Opposite corners on one line draw a box or an ellipse of no size.
+            return [f"shapes[{index}]: points are opposite corners; give them another x and y."]
+        if len({tuple(point) for point in points}) < 2:
+            return [f"shapes[{index}]: the points are all the same."]
+    markers = visual["markers"]
+    for index, marker in enumerate(markers):
+        for other in range(index):
+            near = markers[other]
+            if math.dist((marker["x"], marker["y"]), (near["x"], near["y"])) < MARKERS_APART:
+                return [
+                    f"markers[{index}]: too near marker {other + 1}; keep markers "
+                    f"{MARKERS_APART} apart."
+                ]
     return []
 
 

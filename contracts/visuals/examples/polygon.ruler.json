@@ -1,0 +1,8 @@
+{
+  "kind": "polygon",
+  "title": "¿Cuánto mide la base?",
+  "points": [[0, 0], [6, 0], [2, 4]],
+  "unit": "cm",
+  "labels": ["?", "", ""],
+  "ruler": { "length": 7, "unit": "cm", "side": 1 }
+}

@@ -9,6 +9,8 @@ import { mountArrange } from "./arrange.ts";
 import { PLANE_WIDGETS } from "./coordinate-plane-graph.ts";
 import { mountCells } from "./cells.ts";
 import { mountExerciseChoice } from "./exercise-choice.ts";
+import { mountGradedGroup } from "./graded-group-choice.ts";
+import { mountLabelImage } from "./label-image-label.ts";
 import { mountNumberLinePoint } from "./number-line-point.ts";
 import { mountPlotValues } from "./plot-values.ts";
 import { mountTyped } from "./typed.ts";
@@ -32,4 +34,7 @@ export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
   "numeric_input.typed": mountTyped,
   "table.cells": mountCells,
   "table.rows": mountCells,
+  "graded_group.choice": mountGradedGroup,
+  "label_image.label": mountLabelImage,
+  "label_image.labels": mountLabelImage,
 });

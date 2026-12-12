@@ -43,6 +43,11 @@ function sideLabel(v: Visual<"polygon">, i: number, language?: string) {
 }
 
 export function polygon(v: Visual<"polygon">, frame: Frame) {
+  const drawn = laidOut(v, frame);
+  return drawn.out + drawn.placed.map(({ x, y, label, size, anchor }) => text(x, y, label, { size, anchor, weight: 600, room: Infinity })).join("");
+}
+
+function laidOut(v: Visual<"polygon">, frame: Frame) {
   // The labels at the largest size at which no two meet: on a shape of many
   // short sides, the labels of neighbouring sides come down together, and the
   // shape grows into the room they leave.
@@ -57,7 +62,27 @@ export function polygon(v: Visual<"polygon">, frame: Frame) {
       if (fits(drawn.placed)) break search;
     }
   }
-  return drawn.out + drawn.placed.map(({ x, y, label, size, anchor }) => text(x, y, label, { size, anchor, weight: 600, room: Infinity })).join("");
+  return drawn;
+}
+
+/**
+ * Where polygon() puts the corners on the board, in order round the shape;
+ * `unit`, how many board units one of the shape's own units is (null for a
+ * regular polygon without the length of its side: it has none); and `turn`,
+ * which way round the corners go. A ruler and a protractor over the polygon
+ * (measurer.ts) are laid out from it.
+ */
+export function polygonLayout(v: Visual<"polygon">, frame: Frame) {
+  const { at, turn, scale } = laidOut(v, frame);
+  // A regular polygon's corners are on a circle of radius 1, so its side is 2 sin(π/n) of them.
+  const unit = v.regular ? (v.side ? (scale * 2 * Math.sin(Math.PI / v.regular)) / v.side : null) : scale;
+  return { at, turn, unit };
+}
+
+/** Which corner side `side` (from 1, numbered as the labels are) is drawn from, to the next. */
+export function drawnSide(v: Visual<"polygon">, side: number) {
+  // Given as base, left, right; the corners go base, right, left, and [0, 2, 1] is its own inverse.
+  return v.sides ? [0, 2, 1][side - 1] : side - 1;
 }
 
 function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: number, fill: number) {
@@ -102,7 +127,7 @@ function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: numb
     const label = sideLabel(v, i, language);
     if (label) labelled.push({ label, mid: { x: (here.x + next.x) / 2, y: (here.y + next.y) / 2 }, out: { x: (turn * u.y) / 16, y: (-turn * u.x) / 16 } });
   }
-  return { out, placed: place(labelled, labelSize) };
+  return { out, placed: place(labelled, labelSize), at, turn, scale };
 }
 
 type Placed = { x: number; y: number; label: string; size: number; anchor: "start" | "middle" | "end"; left: number; right: number };

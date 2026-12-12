@@ -11,6 +11,7 @@ import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
+import { mountControls } from "./visuals/tools.ts";
 import { setupBoardFocus } from "./board-focus.ts";
 import { BoardHistory } from "./board-history.ts";
 import { clearBoardPrint, printBoardSteps } from "./board-print.ts";
@@ -1668,9 +1669,19 @@ function prepareBoardQuestion(visual: Visual) {
   boardQuestion = { key, offerKey, controls, card, current: true };
 }
 
+let boardControls: (() => void) | undefined;
+
+/** A definition's tap, a ruler to move: what the drawing on the board does on its own, apart from any answer. */
+function controlBoard(visual: Visual) {
+  boardControls?.();
+  const svg = $("board-drawing").querySelector("svg");
+  boardControls = svg ? mountControls(svg, visual, { language: sessionLanguage(), ask: (question) => void sendTyped(question, "you") }) : undefined;
+}
+
 /** A frame on the board, and on the live drawing the widget to answer it (board-answer.ts). */
 function drawBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewing: boolean, drawing?: string) {
   renderBoardFrame(frame, reviewing, drawing);
+  controlBoard(frame.visual);
   boardAnswers.shown($("board-drawing"), frame.visual, !reviewing);
 }
 

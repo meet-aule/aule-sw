@@ -329,7 +329,46 @@ def polygon(rng: random.Random) -> Visual:
         ]
     if rng.random() < 0.4:
         visual["unit"] = text(rng, 1, 8)
+    measured(rng, visual, sides)
     return titled(rng, visual)
+
+
+def side_lengths(visual: Visual) -> list[float] | None:
+    """A polygon's sides in its own units, numbered as its labels are."""
+    if "sides" in visual:
+        return [float(side) for side in visual["sides"]]
+    if "points" in visual:
+        points = visual["points"]
+        return [math.dist(a, b) for a, b in zip(points, points[1:] + points[:1], strict=True)]
+    return [float(visual["side"])] * visual["regular"] if "side" in visual else None
+
+
+def measured(rng: random.Random, visual: Visual, corners: int) -> None:
+    """A ruler along a side short enough for it, and a protractor on a corner, sometimes."""
+    lengths = side_lengths(visual)
+    if lengths and rng.random() < 0.3:
+        side = rng.randint(1, corners)
+        if lengths[side - 1] <= 30:
+            shortest = max(1, math.ceil(lengths[side - 1] - 1e-9))
+            ruler: dict[str, Any] = {"length": rng.randint(shortest, 30)}
+            if side != 1 or rng.random() < 0.5:
+                ruler["side"] = side
+            ruler |= rulings(rng)
+            visual["ruler"] = ruler
+    if rng.random() < 0.3:
+        visual["protractor"] = {"corner": rng.randint(1, corners)} if rng.random() < 0.7 else {}
+        if rng.random() < 0.5:
+            visual["protractor"]["arm"] = size(rng, 0, 180)
+
+
+def rulings(rng: random.Random) -> dict[str, Any]:
+    """A ruler's unit and its marks in a unit, sometimes."""
+    found: dict[str, Any] = {}
+    if rng.random() < 0.6:
+        found["unit"] = rng.choice(CONTRACT["properties"]["ruler"]["properties"]["unit"]["enum"])
+    if rng.random() < 0.6:
+        found["ticks"] = rng.choice(CONTRACT["properties"]["ruler"]["properties"]["ticks"]["enum"])
+    return found
 
 
 def clock(rng: random.Random) -> Visual:
@@ -338,6 +377,11 @@ def clock(rng: random.Random) -> Visual:
         visual["minute"] = size(rng, 0, 59)
     if rng.random() < 0.4:
         visual["focusHand"] = rng.choice(("hour", "minute"))
+    if rng.random() < 0.3:
+        visual["protractor"] = {}
+        for field, high in (("angle", 359), ("arm", 180)):
+            if rng.random() < 0.5:
+                visual["protractor"][field] = size(rng, 0, high)
     return titled(rng, visual)
 
 
@@ -490,6 +534,94 @@ def matrix(rng: random.Random) -> Visual:
     return typed(rng, visual, question=False)
 
 
+def lines(rng: random.Random) -> list[str]:
+    return [text(rng, 1, 60) for _ in range(size(rng, 1, 6))]
+
+
+def definition(rng: random.Random) -> Visual:
+    return titled(rng, {"kind": "definition", "prompt": text(rng, 1, 40), "lines": lines(rng)})
+
+
+def explanation(rng: random.Random) -> Visual:
+    visual: Visual = {"kind": "explanation", "lines": lines(rng)}
+    if rng.random() < 0.5:
+        visual["prompt"] = text(rng, 1, 40)
+    return titled(rng, visual)
+
+
+def distinct(rng: random.Random, low: int, high: int, longest: int) -> list[str]:
+    found: list[str] = []
+    wanted = size(rng, low, high)
+    while len(found) < wanted:
+        if (option := text(rng, 1, longest)) not in found:
+            found.append(option)
+    return found
+
+
+def graded_group(rng: random.Random) -> Visual:
+    questions = [
+        {"text": text(rng, 1, 50), "options": distinct(rng, 2, 4, 12)}
+        for _ in range(size(rng, 1, 2))
+    ]
+    visual: Visual = {"kind": "graded_group", "questions": questions}
+    if rng.random() < 0.5:
+        visual["hint"] = text(rng, 1, 120)
+    return titled(rng, visual)
+
+
+def grid_point(rng: random.Random) -> list[int]:
+    return [size(rng, 0, 100), size(rng, 0, 100)]
+
+
+def shape(rng: random.Random) -> dict[str, Any]:
+    kind = rng.choice(("text", "line", "arrow", "box", "ellipse", "stroke"))
+    if kind == "text":
+        return {"shape": kind, "points": [grid_point(rng)], "label": text(rng, 1, 24)}
+    while True:
+        points = [grid_point(rng) for _ in range(size(rng, 2, 12) if kind == "stroke" else 2)]
+        (x1, y1), (x2, y2) = points[0], points[1]
+        if kind in ("box", "ellipse") and (x1 == x2 or y1 == y2):
+            continue
+        if len({tuple(point) for point in points}) > 1:
+            return {"shape": kind, "points": points}
+
+
+def label_image(rng: random.Random) -> Visual:
+    markers: list[dict[str, Any]] = []
+    for _ in range(size(rng, 1, 8)):
+        x, y = grid_point(rng)
+        if all(math.dist((x, y), (m["x"], m["y"])) >= visuals.MARKERS_APART for m in markers):
+            markers.append({"x": x, "y": y, "label": text(rng, 1, 40)})
+    if not markers:
+        markers.append({"x": 50, "y": 50, "label": text(rng, 1, 40)})
+    visual: Visual = {
+        "kind": "label_image",
+        "shapes": [shape(rng) for _ in range(size(rng, 1, 12))],
+        "markers": markers,
+        "choices": distinct(rng, 2, 8, 20),
+    }
+    if rng.random() < 0.3:
+        visual["hideChoices"] = rng.random() < 0.5
+    if rng.random() < 0.3:
+        visual["ruler"] = {"length": size(rng, 1, 30)} | rulings(rng)
+        if rng.random() < 0.5:
+            visual["ruler"]["at"] = grid_point(rng)
+        if rng.random() < 0.5:
+            visual["ruler"]["angle"] = size(rng, 0, 359)
+        if rng.random() < 0.5:
+            visual["ruler"]["scale"] = amount(rng, 1, 100)
+    if rng.random() < 0.3:
+        visual["protractor"] = {}
+        for field, make in (
+            ("at", lambda: grid_point(rng)),
+            ("angle", lambda: size(rng, 0, 359)),
+            ("arm", lambda: size(rng, 0, 180)),
+        ):
+            if rng.random() < 0.5:
+                visual["protractor"][field] = make()
+    return titled(rng, visual)
+
+
 GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "exercise": exercise,
     "code": code,
@@ -516,6 +648,10 @@ GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "expression": expression,
     "matrix": matrix,
     "numeric_input": numeric_input,
+    "definition": definition,
+    "explanation": explanation,
+    "graded_group": graded_group,
+    "label_image": label_image,
 }
 
 

@@ -35,7 +35,11 @@
         "polygon",
         "categorizer",
         "clock",
-        "contour"
+        "contour",
+        "definition",
+        "explanation",
+        "graded_group",
+        "label_image"
       ]
     },
     "title": {
@@ -689,12 +693,102 @@
       ],
       "description": "contour: which way the end of the sentence should go."
     },
+    "choices": {
+      "type": "array", "minItems": 2, "maxItems": 8, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" },
+      "description": "label_image: names for the markers."
+    },
+    "hideChoices": {
+      "type": "boolean",
+      "description": "label_image: true hides the list of choices."
+    },
+    "hint": {
+      "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S",
+      "description": "graded_group: opened with a tap."
+    },
+    "markers": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": {
+        "type": "object", "required": ["x", "y", "label"], "additionalProperties": false,
+        "properties": {
+          "x": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "y": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "label": {
+            "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S",
+            "description": "What it points at, for a screen reader only."
+          }
+        }
+      },
+      "description": "label_image: numbered points to name."
+    },
+    "prompt": {
+      "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S",
+      "description": "definition: the word; explanation: the button, «¿Por qué?» if left out."
+    },
+    "protractor": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "corner": { "type": "integer", "minimum": 1, "maximum": 12, "description": "polygon: its centre, 0 along the next side; 1 if left out." },
+        "at": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "description": "label_image: its centre."
+        },
+        "angle": { "type": "integer", "minimum": 0, "maximum": 359, "description": "Degrees its 0 turns anticlockwise from right." },
+        "arm": { "type": "integer", "minimum": 0, "maximum": 180, "description": "An arm at this angle, written." }
+      },
+      "description": "polygon, clock, label_image: a protractor the student moves."
+    },
+    "questions": {
+      "type": "array", "minItems": 1, "maxItems": 2,
+      "items": {
+        "type": "object", "required": ["text", "options"], "additionalProperties": false,
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 50, "pattern": "\\S" },
+          "options": {
+            "type": "array", "minItems": 2, "maxItems": 4, "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" }
+          }
+        }
+      },
+      "description": "graded_group: checked together."
+    },
+    "ruler": {
+      "type": "object", "required": ["length"], "additionalProperties": false,
+      "properties": {
+        "length": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "unit": { "enum": ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"] },
+        "ticks": { "enum": [1, 2, 4, 8, 10, 16], "description": "Per unit; 10 if left out." },
+        "side": { "type": "integer", "minimum": 1, "maximum": 12, "description": "polygon: the side it lies on, 0 at its first corner; 1 if left out." },
+        "at": {
+          "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "description": "label_image: its 0."
+        },
+        "angle": { "type": "integer", "minimum": 0, "maximum": 359, "description": "label_image: degrees anticlockwise." },
+        "scale": { "type": "number", "minimum": 1, "maximum": 100, "description": "label_image: grid steps a unit; 10 if left out." }
+      },
+      "description": "polygon, label_image: a ruler the student moves; a polygon's in its own units."
+    },
+    "shapes": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": {
+        "type": "object", "required": ["shape", "points"], "additionalProperties": false,
+        "properties": {
+          "shape": { "enum": ["text", "line", "arrow", "box", "ellipse", "stroke"] },
+          "points": {
+            "type": "array", "minItems": 1, "maxItems": 12,
+            "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 100 } }
+          },
+          "label": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" }
+        }
+      },
+      "description": "label_image: the drawing, x and y 0 to 100, y down. text: one point and a label; line, arrow, box, ellipse: two points; stroke: two or more."
+    },
     "respond": {
       "type": "object",
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["arrange", "point", "inequality", "choice", "choices", "blanks", "values", "segment", "linear", "linear_system", "ray", "vector", "circle", "polygon", "angle", "quadratic", "sinusoid", "tangent", "exponential", "logarithm", "absolute_value", "cells", "rows", "typed"] },
+        "mode": { "enum": ["arrange", "point", "inequality", "choice", "choices", "blanks", "values", "segment", "linear", "linear_system", "ray", "vector", "circle", "polygon", "angle", "quadratic", "sinusoid", "tangent", "exponential", "logarithm", "absolute_value", "cells", "rows", "typed", "label", "labels"] },
         "choose": {
           "type": "integer",
           "minimum": 2,
@@ -854,6 +948,19 @@
           "maxItems": 30,
           "items": { "type": "string", "pattern": "^-?(\\d{1,9}(\\.\\d{1,6})?|\\d{1,6}/\\d{1,6}|\\d{1,6} \\d{1,6}/\\d{1,6})$" },
           "description": "table: the right number for each ? cell, row by row from the top left."
+        },
+        "labels": {
+          "type": "array", "minItems": 1, "maxItems": 8,
+          "items": {
+            "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+            "items": { "type": "integer", "minimum": 0, "maximum": 7 }
+          },
+          "description": "label_image: each marker's right choice indexes."
+        },
+        "picks": {
+          "type": "array", "minItems": 1, "maxItems": 2,
+          "items": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "description": "graded_group: each question's right option index."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -1386,6 +1493,61 @@
         ]
       }
     },
+    {
+      "if": { "properties": { "kind": { "const": "definition" } }, "required": ["kind"] },
+      "then": { "required": ["prompt", "lines"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "explanation" } }, "required": ["kind"] },
+      "then": { "required": ["lines"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "graded_group" } }, "required": ["kind"] },
+      "then": { "required": ["questions"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "label_image" } }, "required": ["kind"] },
+      "then": {
+        "required": ["shapes", "markers", "choices"],
+        "properties": {
+          "ruler": { "propertyNames": { "enum": ["length", "unit", "ticks", "at", "angle", "scale"] } },
+          "protractor": { "propertyNames": { "enum": ["at", "angle", "arm"] } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "polygon" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "ruler": { "propertyNames": { "enum": ["length", "unit", "ticks", "side"] } },
+          "protractor": { "propertyNames": { "enum": ["corner", "arm"] } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "clock" } }, "required": ["kind"] },
+      "then": { "properties": { "protractor": { "propertyNames": { "enum": ["angle", "arm"] } } } }
+    },
+    {
+      "if": { "required": ["prompt"] },
+      "then": { "properties": { "kind": { "enum": ["definition", "explanation"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["questions"] }, { "required": ["hint"] }] },
+      "then": { "properties": { "kind": { "const": "graded_group" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["shapes"] }, { "required": ["markers"] }, { "required": ["choices"] }, { "required": ["hideChoices"] }] },
+      "then": { "properties": { "kind": { "const": "label_image" } } }
+    },
+    {
+      "if": { "required": ["ruler"] },
+      "then": { "properties": { "kind": { "enum": ["polygon", "label_image"] } } }
+    },
+    {
+      "if": { "required": ["protractor"] },
+      "then": { "properties": { "kind": { "enum": ["polygon", "clock", "label_image"] } } }
+    },
     { "if": { "required": ["respond"] }, "then": { "required": ["answer"] } },
     {
       "if": { "properties": { "respond": { "required": ["snapsPerLine"] } }, "required": ["respond"] },
@@ -1394,7 +1556,7 @@
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "categorizer", "matcher", "orderer", "sorter", "plot", "coordinate_plane", "expression", "matrix", "numeric_input", "table"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "categorizer", "matcher", "orderer", "sorter", "plot", "coordinate_plane", "expression", "matrix", "numeric_input", "table", "graded_group", "label_image"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },
@@ -1504,6 +1666,28 @@
         "properties": {
           "respond": { "properties": { "mode": { "enum": ["cells", "rows"] } }, "propertyNames": { "const": "mode" } },
           "answer": { "required": ["blanks"], "propertyNames": { "const": "blanks" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "label_image" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "enum": ["label", "labels"] } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["labels"], "propertyNames": { "const": "labels" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "respond": { "properties": { "mode": { "const": "label" } } } }, "required": ["respond"] },
+      "then": { "properties": { "answer": { "properties": { "labels": { "items": { "maxItems": 1 } } } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "graded_group" } }, "required": ["kind", "respond"] },
+      "then": {
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "choice" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["picks"], "propertyNames": { "const": "picks" } }
         }
       }
     }

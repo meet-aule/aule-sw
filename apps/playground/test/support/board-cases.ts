@@ -430,7 +430,41 @@ export const drawings: Record<string, (r: Random) => Visual> = {
       }),
     };
   },
+  definition: (r) => ({ kind: "definition", ...title(r), prompt: words(r, 40), lines: list(r, 1, 6, () => words(r, 60)) }),
+  explanation: (r) => ({
+    kind: "explanation", ...title(r), lines: list(r, 1, 6, () => words(r, 60)), ...(r.chance(0.5) ? { prompt: words(r, 40) } : {}),
+  }),
+  graded_group: (r) => ({
+    kind: "graded_group", ...title(r),
+    questions: list(r, 1, 2, () => ({ text: words(r, 50), options: distinct(r, 2, 4, () => words(r, 12)) })),
+    ...(r.chance(0.5) ? { hint: words(r, 120) } : {}),
+  }),
+  label_image: (r) => labelImage(r),
 };
+
+/** A picture to label: shapes, markers apart (as the agent asks) and its choices. */
+export function labelImage(r: Random): Visual<"label_image"> {
+  const point = (): [number, number] => [r.int(0, 100), r.int(0, 100)];
+  const markers: { x: number; y: number; label: string }[] = [];
+  for (let i = r.int(1, 8); i > 0; i--) {
+    const [x, y] = point();
+    if (markers.every((m) => Math.hypot(m.x - x, m.y - y) >= 14)) markers.push({ x, y, label: words(r, 40) });
+  }
+  if (!markers.length) markers.push({ x: 50, y: 50, label: words(r, 40) });
+  return {
+    kind: "label_image", ...title(r),
+    shapes: list(r, 1, 12, () => {
+      const shape = r.pick(["text", "line", "arrow", "box", "ellipse", "stroke"] as const);
+      if (shape === "text") return { shape, points: [point()], label: words(r, 24) };
+      // Opposite corners of a box or an ellipse differ in both x and y.
+      const a = point(), b: [number, number] = [(a[0] + r.int(1, 100)) % 101, (a[1] + r.int(1, 100)) % 101];
+      return { shape, points: shape === "stroke" ? [a, b, ...list(r, 0, 10, point)] : [a, b] };
+    }),
+    markers,
+    choices: distinct(r, 2, 8, () => words(r, 20)),
+    ...(r.chance(0.3) ? { hideChoices: r.chance(0.5) } : {}),
+  };
+}
 
 // Short words, as a child's board has them: a label of a few letters, a number.
 const SHORT = ["2", "5 cm", "1/2", "?", "rojas", "total", "Lunes", "x", "12,5", "3 m", "azul", "día 3", "100"];
@@ -521,14 +555,39 @@ export const readable: Record<string, (r: Random) => Visual> = {
     kind: "diagram",
     items: shuffle(r, ["d1", "d2", "d3", "d4"]).slice(0, r.int(1, 4)).map((part) => ({ part, shape: "text" as const, points: [[r.int(0, 100), r.int(0, 100)]], label: words(r, 20) })),
   }),
+  definition: (r) => ({ kind: "definition", ...shortTitle(r), prompt: r.pick(["vértice", "perímetro", "área", "fracción", "x"]), lines: list(r, 1, 3, () => words(r, 30)) }),
+  explanation: (r) => ({ kind: "explanation", ...shortTitle(r), lines: list(r, 1, 3, () => words(r, 30)), ...(r.chance(0.5) ? { prompt: words(r, 16) } : {}) }),
+  graded_group: (r) => ({
+    kind: "graded_group", ...shortTitle(r),
+    questions: list(r, 1, 2, () => ({ text: words(r, 24), options: distinct(r, 2, 4, () => short(r)) })),
+    ...(r.chance(0.5) ? { hint: words(r, 40) } : {}),
+  }),
+  label_image: (r) => {
+    const picture = labelImage(r);
+    const { title, ...rest } = picture;
+    return {
+      ...rest, ...shortTitle(r),
+      shapes: picture.shapes.map((shape) => (shape.label ? { ...shape, label: short(r) } : shape)),
+      choices: distinct(r, 2, 6, () => r.pick(["raíz", "tallo", "hoja", "flor", "centro", "radio", "lado", "vértice", "base", "río"])),
+    };
+  },
+  // A ruler and a protractor over a polygon and a clock, with readable numbers.
+  "polygon.measured": (r) => ({
+    kind: "polygon", points: [[0, 0], [r.int(3, 8), 0], [r.int(0, 4), r.int(2, 6)]], unit: "cm", labels: ["?", "", ""], ...shortTitle(r),
+    ruler: { length: r.int(8, 12), unit: "cm", ...(r.chance(0.5) ? { ticks: r.pick([1, 2, 4, 8, 10, 16] as const) } : {}) },
+    protractor: { corner: r.int(1, 3), ...(r.chance(0.5) ? { arm: r.int(0, 180) } : {}) },
+  }),
+  "clock.measured": (r) => ({ ...drawings.clock(r), title: undefined, ...shortTitle(r), protractor: { angle: r.int(0, 359), ...(r.chance(0.5) ? { arm: r.int(0, 180) } : {}) } }),
 };
 
 /** A text on the board, as much as `mustPart` needs of it: `title` for a line of the drawing's title. */
 export type Placed = { y: number; size: number; weight?: string | null; title?: boolean };
 
 /**
- * Whether two texts of a drawing must stay apart. A diagram's texts stand where
- * the tutor put them. The other exceptions are known limits, reported for the
+ * Whether two texts of a drawing must stay apart. A diagram's texts, and a
+ * picture to label's, stand where the tutor put them (the list of a
+ * label_image's choices is checked apart, in board-measure-and-label.test.mjs).
+ * The other exceptions are known limits, reported for the
  * design pass rather than fixed: a text already shrunk to the smallest size (8)
  * can still run into its neighbour; labels of jumps that share a stretch of a
  * number line meet above it (a jump label is bold); and the labels of short
@@ -538,6 +597,7 @@ export function mustPart(visual: Visual) {
   return (a: Placed, b: Placed) => {
     if (a.size <= 8 || b.size <= 8 || visual.kind === "diagram") return false;
     if (a.title || b.title) return true;
+    if (visual.kind === "label_image") return false;
     if (visual.kind === "number_line") return !(a.weight === "600" && b.weight === "600");
     if (visual.kind === "polygon") return !visual.points;
     return true;

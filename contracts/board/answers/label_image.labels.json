@@ -1,0 +1,34 @@
+{
+  "visual": {
+    "kind": "label_image",
+    "title": "¿Qué nombres le quedan a cada figura?",
+    "shapes": [
+      { "shape": "box", "points": [[5, 30], [40, 65]] },
+      { "shape": "box", "points": [[55, 35], [95, 60]] }
+    ],
+    "markers": [
+      { "x": 22, "y": 47, "label": "la figura de lados iguales" },
+      { "x": 75, "y": 47, "label": "la figura más ancha que alta" }
+    ],
+    "choices": ["cuadrado", "rectángulo", "triángulo"],
+    "hideChoices": false,
+    "respond": { "mode": "labels" },
+    "answer": { "labels": [[0, 1], [1]] }
+  },
+  "responses": [
+    {
+      "revision": "e3f4a5b6-c7d8-4e9f-a0b1-2c3d4e5f6071",
+      "kind": "label_image",
+      "mode": "labels",
+      "state": { "labels": [[1, 0], [1]] },
+      "submitted": true
+    },
+    {
+      "revision": "e3f4a5b6-c7d8-4e9f-a0b1-2c3d4e5f6071",
+      "kind": "label_image",
+      "mode": "labels",
+      "state": { "labels": [[0], [1]] },
+      "submitted": true
+    }
+  ]
+}
