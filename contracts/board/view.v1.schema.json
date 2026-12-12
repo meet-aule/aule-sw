@@ -126,6 +126,10 @@
           "type": "null"
         }
       ]
+    },
+    "answer": {
+      "description": "What the student has answered so far on the drawing, when it takes answers and they have answered something.",
+      "anyOf": [{ "type": "null" }, { "$ref": "answer.v1.schema.json" }]
     }
   },
   "required": [
