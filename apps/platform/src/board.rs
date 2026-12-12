@@ -301,6 +301,25 @@ fn typed_notation(language: &str) -> Notation {
     if language == "en" { Notation::DECIMAL_POINT } else { Notation::DECIMAL_COMMA }
 }
 
+/// One box scored: what was read, the verdict, why, and the matched answer's message.
+fn scored(said: &str, rubric: &Rubric, typed: bool, language: &str) -> Value {
+    let Judgement { read, verdict: found, reason: why, message, .. } = match rubric {
+        Rubric::Numbers { answers, coefficient } => {
+            let notation = if typed { typed_notation(language) } else { crate::exercise::notation(language) };
+            let said = if *coefficient { math_check::coefficient(said) } else { said };
+            math_check::judge(answers, said, notation)
+        }
+        // A comma marks decimals in Spanish however the expression came.
+        Rubric::Expression { forms, keys } => math_check::judge_expression(forms, said, keys, language != "en"),
+    };
+    json!({
+        "verdict": verdict(found),
+        "reason": why.map(reason),
+        "read": read,
+        "message": message,
+    })
+}
+
 /// Scores each item against its answers, in order, and says for each what was
 /// read, the verdict, why, and the matched answer's message. Answers that are
 /// not a rubric (no right one, a value that is not a number, an expression
@@ -330,33 +349,8 @@ pub async fn check(Agent(session): Agent, Input(body): Input<CheckInput>) -> Api
             Err(problem) => return Ok(Json(json!({ "problems": [problem] }))),
         }
     }
-    let english = session.language == "en";
-    let notation = if body.typed {
-        typed_notation(&session.language)
-    } else {
-        crate::exercise::notation(&session.language)
-    };
-    let judged: Vec<Value> = items
-        .iter()
-        .map(|(said, rubric)| {
-            let Judgement { read, verdict: found, reason: why, message, .. } = match rubric {
-                Rubric::Numbers { answers, coefficient } => {
-                    let said = if *coefficient { math_check::coefficient(said) } else { said.as_str() };
-                    math_check::judge(answers, said, notation)
-                }
-                // A comma marks decimals in Spanish however the expression came.
-                Rubric::Expression { forms, keys } => {
-                    math_check::judge_expression(forms, said, keys, !english)
-                }
-            };
-            json!({
-                "verdict": verdict(found),
-                "reason": why.map(reason),
-                "read": read,
-                "message": message,
-            })
-        })
-        .collect();
+    let judged: Vec<Value> =
+        items.iter().map(|(said, rubric)| scored(said, rubric, body.typed, &session.language)).collect();
     Ok(Json(json!({ "items": judged })))
 }
 
@@ -409,6 +403,66 @@ mod tests {
         assert!(refused(json!({ "said": "" })).contains("either numbers or expression"));
         let too_many: Vec<Value> = (0..9).map(|n| json!({ "value": n.to_string() })).collect();
         assert!(refused(number(Value::Array(too_many))).starts_with("items[0].numbers.answers:"));
+    }
+
+    /// The examples of contracts/board/answers whose answer is Perseus's
+    /// rubric, scored as the agent sends them: the visual's answer with the
+    /// platform's names, each response typed in Spanish.
+    #[test]
+    fn the_contract_examples_score_as_their_responses_are_meant() {
+        let example = |name: &str| -> Value {
+            let path = format!("{}/../../contracts/board/answers/{name}.json", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let verdicts = |name: &str, field: &str, rubric: Value| -> Vec<String> {
+            let example = example(name);
+            let mut item = serde_json::Map::new();
+            item.insert("said".into(), json!(""));
+            item.insert(field.into(), rubric);
+            let item: Item =
+                serde_json::from_value(Value::Object(item)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let rubric = match (item.numbers, item.expression) {
+                (Some(given), None) => numbers(given, "numbers"),
+                (None, Some(given)) => expression(given, "expression"),
+                _ => unreachable!(),
+            }
+            .unwrap();
+            example["responses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|response| {
+                    let said = response["state"]["text"].as_str().unwrap();
+                    scored(said, &rubric, true, "es")["verdict"].as_str().unwrap().to_string()
+                })
+                .collect()
+        };
+        // Perseus's names in visual.v1, the platform's here.
+        let answers: Vec<Value> = example("numeric_input.typed")["visual"]["answer"]["answers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|answer| {
+                let mut answer = answer.as_object().unwrap().clone();
+                if let Some(forms) = answer.remove("answerForms") {
+                    answer.insert("forms".into(), forms);
+                }
+                if let Some(error) = answer.remove("maxError") {
+                    answer.insert("max_error".into(), error);
+                }
+                Value::Object(answer)
+            })
+            .collect();
+        let numbers_rubric = json!({ "answers": answers });
+        assert_eq!(
+            verdicts("numeric_input.typed", "numbers", numbers_rubric),
+            ["correct", "incorrect", "wrong_form"]
+        );
+        let forms = example("expression.typed")["visual"]["answer"]["forms"].clone();
+        assert_eq!(
+            verdicts("expression.typed", "expression", json!({ "forms": forms, "keys": ["x"] })),
+            ["correct", "incorrect", "wrong_form"]
+        );
     }
 
     #[test]
