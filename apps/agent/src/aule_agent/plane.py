@@ -65,7 +65,9 @@ Token = tuple[str, Any]
 
 def _tokens(source: str, variable: str) -> list[Token]:
     other = "y" if variable == "x" else "x"
-    text = source.lower().translate(str.maketrans({"−": "-", "–": "-", "×": "*", "·": "*", "÷": "/"}))
+    text = source.lower().translate(
+        str.maketrans({"−": "-", "–": "-", "×": "*", "·": "*", "÷": "/"})
+    )
     found: list[Token] = []
     i = 0
     while i < len(text):
@@ -135,7 +137,9 @@ class _Parser:
         # A product may leave out its sign before a name, a bracket or an opening
         # bar: 2x, 3(x + 1), 2|x|. Never before a number, so «x2» is a mistake.
         return token is not None and (
-            token[0] == "word" or token == ("symbol", "(") or (token == ("symbol", "|") and not self.bars)
+            token[0] == "word"
+            or token == ("symbol", "(")
+            or (token == ("symbol", "|") and not self.bars)
         )
 
     def term(self, depth: int) -> Node:
@@ -274,7 +278,9 @@ def settings(visual: dict[str, Any]) -> tuple[tuple[Pair, Pair], Pair, Pair]:
     """The plane's range, tick step and grid step, with the screen's defaults."""
     plane = visual.get("plane", {})
     raw = plane.get("range")
-    ranges = (_pair(raw[0], DEFAULT_RANGE[0]), _pair(raw[1], DEFAULT_RANGE[1])) if raw else DEFAULT_RANGE
+    ranges = (
+        (_pair(raw[0], DEFAULT_RANGE[0]), _pair(raw[1], DEFAULT_RANGE[1])) if raw else DEFAULT_RANGE
+    )
     step = _pair(plane.get("step"), DEFAULT_STEP)
     return ranges, step, _pair(plane.get("gridStep"), step)
 
@@ -300,9 +306,8 @@ def problems(visual: dict[str, Any]) -> list[str]:
     bounds = f"x from {x0:g} to {x1:g} and y from {y0:g} to {y1:g}"
     for index, figure in enumerate(visual["figures"]):
         where = f"figures[{index}]"
-        for field in ("coord", "center"):
-            if field in figure and not _inside(figure[field], ranges):
-                return [f"{where}.{field}: outside the plane; keep {bounds}, or widen plane.range."]
+        if "coord" in figure and not _inside(figure["coord"], ranges):
+            return [f"{where}.coord: outside the plane; keep {bounds}, or widen plane.range."]
         if "points" in figure:
             if found := _points_problems(figure, where, ranges, bounds):
                 return [found]

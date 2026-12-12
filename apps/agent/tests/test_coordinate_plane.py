@@ -5,10 +5,10 @@ import math
 import random
 
 import pytest
+from plane_cases import coordinate_plane
 
 from aule_agent import plane, visuals
 from aule_agent.events import contracts_dir
-from plane_cases import coordinate_plane
 
 CASES = json.loads((contracts_dir() / "visuals" / "equation-cases.json").read_text())
 
@@ -58,15 +58,21 @@ def show(figures, **settings):
         (show([], step=[1, 1], gridStep=[0.1, 1]), "plane.gridStep[0]"),
         (show([{"type": "point", "coord": [11, 2]}]), "figures[0].coord"),
         (show([{"type": "label", "coord": [-1, 2], "label": "A"}]), "figures[0].coord"),
-        (show([{"type": "circle", "center": [5, 12], "radius": 1}]), "figures[0].center"),
+        (show([{"type": "circle", "coord": [5, 12], "radius": 1}]), "figures[0].coord"),
         (show([{"type": "segment", "points": [[1, 1], [1, 1]]}]), "figures[0].points"),
         (show([{"type": "line", "points": [[1, 1], [20, 1]]}]), "figures[0].points"),
         (show([{"type": "polygon", "points": [[0, 0], [1, 1], [2, 2]]}]), "figures[0].points"),
-        (show([{"type": "polygon", "points": [[0, 0], [4, 4], [4, 0], [0, 4]]}]), "figures[0].points"),
+        (
+            show([{"type": "polygon", "points": [[0, 0], [4, 4], [4, 0], [0, 4]]}]),
+            "figures[0].points",
+        ),
         (show([{"type": "function", "equation": "y = x = 1"}]), "figures[0].equation"),
         (show([{"type": "function", "equation": "eval(x)"}]), "figures[0].equation"),
         (show([{"type": "function", "equation": "x + 20"}]), "figures[0].equation"),
-        (show([{"type": "function", "equation": "sqrt(x)"}], range=[[-10, -1], [-10, 10]]), "figures[0].equation"),
+        (
+            show([{"type": "function", "equation": "sqrt(x)"}], range=[[-10, -1], [-10, 10]]),
+            "figures[0].equation",
+        ),
         (show([{"type": "function", "equation": "x", "domain": [5, 2]}]), "figures[0].domain"),
         (show([{"type": "function", "equation": "x", "domain": [20, 30]}]), "figures[0].domain"),
     ],
@@ -105,7 +111,7 @@ def test_the_edges_of_the_plane_are_still_drawn():
             {"type": "point", "coord": [10, 10]},
             {"type": "line", "points": [[0, 10], [10, 0]]},
             {"type": "function", "equation": "1/x"},
-            {"type": "circle", "center": [10, 10], "radius": 30},
+            {"type": "circle", "coord": [10, 10], "radius": 30},
         ],
         range=[[0, 10], [0, 10]],
         step=[0.25, 0.25],

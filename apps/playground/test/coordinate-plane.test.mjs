@@ -148,8 +148,8 @@ test("a line and a ray run to the edge of the grid with arrow heads; a vector en
 
 test("circles and ellipses pass through the points their equation says, and are clipped to the grid", () => {
   const visual = plane([
-    { type: "circle", center: [5, 5], radius: 3 },
-    { type: "ellipse", center: [2, 2], radii: [4, 1], angle: 30 },
+    { type: "circle", coord: [5, 5], radius: 3 },
+    { type: "ellipse", coord: [2, 2], radii: [4, 1], angle: 30 },
   ]);
   const svg = renderVisual(visual);
   const g = geometry(undefined, 20);

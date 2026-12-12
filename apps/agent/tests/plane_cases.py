@@ -70,27 +70,41 @@ def figure(rng: random.Random, ranges: list[Pair], steps: list[float]) -> dict[s
     if kind == "point":
         return {"type": kind, "coord": p, **look(rng), "filled": rng.random() < 0.8}
     if kind in ("segment", "line", "ray"):
-        return {"type": kind, "points": [p, q], "style": rng.choice(("solid", "dashed")), **look(rng)}
+        return {
+            "type": kind,
+            "points": [p, q],
+            "style": rng.choice(("solid", "dashed")),
+            **look(rng),
+        }
     if kind == "vector":
         return {"type": kind, "points": [p, q], "weight": rng.choice(("thin", "medium", "thick"))}
     if kind == "polygon":
         if p[0] == q[0] or p[1] == q[1]:
             return None
         corners = [p, [q[0], p[1]], q, [p[0], q[1]]] if rng.random() < 0.5 else [p, [q[0], p[1]], q]
-        return {"type": kind, "points": corners, "fill": rng.choice(("none", "translucent")), **look(rng)}
+        return {
+            "type": kind,
+            "points": corners,
+            "fill": rng.choice(("none", "translucent")),
+            **look(rng),
+        }
     if kind == "circle":
-        return {"type": kind, "center": p, "radius": max(steps[0], abs(q[0] - p[0])), **look(rng)}
+        return {"type": kind, "coord": p, "radius": max(steps[0], abs(q[0] - p[0])), **look(rng)}
     if kind == "ellipse":
         return {
             "type": kind,
-            "center": p,
+            "coord": p,
             "radii": [steps[0] * rng.randint(1, 4), steps[1] * rng.randint(1, 3)],
             "angle": rng.choice((0, 30, 45, 90)),
         }
     if kind == "function":
         made = {"type": kind, "equation": rng.choice(EQUATIONS), **look(rng)}
         # Only a curve some of which is in view: the agent refuses the rest.
-        return made if not plane.problems({"plane": {"range": ranges, "step": steps}, "figures": [made]}) else None
+        return (
+            made
+            if not plane.problems({"plane": {"range": ranges, "step": steps}, "figures": [made]})
+            else None
+        )
     return {"type": "label", "coord": p, "label": rng.choice(NAMES)}
 
 
@@ -108,7 +122,9 @@ def coordinate_plane(rng: random.Random) -> Visual:
     if rng.random() < 0.3:
         settings["labelLocation"] = rng.choice(("onAxis", "alongEdge"))
     if rng.random() < 0.2:
-        settings["showAxisArrows"] = {k: rng.random() < 0.5 for k in ("xMin", "xMax", "yMin", "yMax")}
+        settings["showAxisArrows"] = {
+            k: rng.random() < 0.5 for k in ("xMin", "xMax", "yMin", "yMax")
+        }
     if rng.random() < 0.2:
         settings["showAxisTicks"] = {"x": rng.random() < 0.7, "y": rng.random() < 0.7}
     figures = [made for _ in range(rng.randint(0, 6)) if (made := figure(rng, ranges, steps))]

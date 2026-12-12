@@ -75,9 +75,9 @@ function figure(r: Random, range: Range, steps: Coordinates): PlaneFigure | null
       return { type, points: corners, fill: r.pick(["none", "white", "translucent", "solid"] as const), ...look(r), ...(r.chance(0.5) ? { dots: true } : {}) };
     }
     case "circle":
-      return { type, center: p, radius: Math.max(steps[0], Math.abs(q[0] - p[0])), fill: r.pick(["none", "translucent"] as const), ...look(r) };
+      return { type, coord: p, radius: Math.max(steps[0], Math.abs(q[0] - p[0])), fill: r.pick(["none", "translucent"] as const), ...look(r) };
     case "ellipse":
-      return { type, center: p, radii: [steps[0] * r.int(1, 4), steps[1] * r.int(1, 3)], angle: r.pick([0, 30, 45, 90]), style: style(r), ...look(r) };
+      return { type, coord: p, radii: [steps[0] * r.int(1, 4), steps[1] * r.int(1, 3)], angle: r.pick([0, 30, 45, 90]), style: style(r), ...look(r) };
     case "function":
       return { type, equation: r.pick(EQUATIONS), style: style(r), ...look(r) };
     case "label":

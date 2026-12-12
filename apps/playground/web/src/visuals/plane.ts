@@ -16,8 +16,8 @@ export type PlaneFigure = { label?: string; color?: "black" | "grey" } & (
   | ({ type: "segment" | "line" | "ray"; points: Coordinates[]; dots?: boolean } & Line)
   | ({ type: "vector"; points: Coordinates[] } & Line)
   | ({ type: "polygon"; points: Coordinates[]; dots?: boolean } & Area)
-  | ({ type: "circle"; center: Coordinates; radius: number } & Area)
-  | ({ type: "ellipse"; center: Coordinates; radii: Coordinates; angle?: number } & Area)
+  | ({ type: "circle"; coord: Coordinates; radius: number } & Area)
+  | ({ type: "ellipse"; coord: Coordinates; radii: Coordinates; angle?: number } & Area)
   | ({ type: "function"; equation: string; axis?: "x" | "y"; domain?: Coordinates } & Line)
   | { type: "label"; coord: Coordinates; label: string; size?: "small" | "medium" | "large" }
 );

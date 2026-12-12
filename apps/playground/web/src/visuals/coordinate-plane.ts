@@ -397,20 +397,20 @@ export function coordinatePlane(v: Visual<"coordinate_plane">, { top, language }
     } else if (f.type === "circle" || f.type === "ellipse") {
       const radii: Coordinates = f.type === "circle" ? [f.radius, f.radius] : f.radii;
       const angle = f.type === "ellipse" ? f.angle ?? 0 : 0;
-      figures += `<path d="${ellipse(g, f.center, radii, angle)}"${fillOf(f)}${strokeOf(f)} clip-path="url(#${clip})"/>`;
+      figures += `<path d="${ellipse(g, f.coord, radii, angle)}"${fillOf(f)}${strokeOf(f)} clip-path="url(#${clip})"/>`;
       if (f.label) {
         // On its rim, up and right, or the first other way round that is on the grid.
         const rims = [45, 135, -45, -135, 90, 0, 180, -90].map((degrees): Coordinates => {
           const t = (degrees * Math.PI) / 180;
           const [u, w] = [radii[0] * Math.cos(t), radii[1] * Math.sin(t)];
           const turn = (angle * Math.PI) / 180;
-          return [f.center[0] + u * Math.cos(turn) - w * Math.sin(turn), f.center[1] + u * Math.sin(turn) + w * Math.cos(turn)];
+          return [f.coord[0] + u * Math.cos(turn) - w * Math.sin(turn), f.coord[1] + u * Math.sin(turn) + w * Math.cos(turn)];
         });
         const [[x0r, x1r], [y0r, y1r]] = s.range;
-        const [ax, ay] = rims.find(([px, py]) => px >= x0r && px <= x1r && py >= y0r && py <= y1r) ?? f.center;
+        const [ax, ay] = rims.find(([px, py]) => px >= x0r && px <= x1r && py >= y0r && py <= y1r) ?? f.coord;
         names.push({ anchor: [g.x(ax), g.y(ay)], value: numericLabel(f.label, language), fill: colour, gap: 6, size: SIZE.medium });
       }
-      describe(say(f.type), f.label, [say("center", { place: where(f.center) })]);
+      describe(say(f.type), f.label, [say("center", { place: where(f.coord) })]);
     } else if (f.type === "function") {
       const axis = f.axis ?? "x";
       const { d, last } = curve(g, equation(f.equation, axis), axis, f.domain);
