@@ -64,18 +64,21 @@ METHOD_HELP = (
 )
 
 
-# Fields only the progressive board's tool offers. A screen without the board
-# draws without them: a number line's ticks in decimals.
-BOARD_FIELDS = ("labelStyle",)
-BOARD_HELP = (
-    " number_line's labelStyle (improper, mixed, non-reduced) labels its ticks as fractions."
-)
 # An answer on the drawing needs a screen that says which it takes (board_answers).
 ANSWER_FIELDS = ("respond", "answer", "rationales")
+# A number line's fraction labels, inequality, labelled ticks and named marks
+# need a page as new as the board's: a screen without the board would draw the
+# line without them, in decimals, while the tutor was told they were shown.
+NUMBER_LINE_FIELDS = ("labelStyle", "inequality", "labelRange", "labelTicks", "names")
+NUMBER_LINE_HELP = (
+    " number_line may also take labelStyle (improper, mixed or non-reduced label ticks as "
+    "fractions)."
+)
 ANSWER_HELP = (
     " To have the student answer on the screen, add respond and answer, the right response, "
     "which only you see: number_line takes respond {mode: point} (the point stops at ticks and "
-    "snapDivisions places between two, 2 by default) and answer {value}; an exercise with "
+    "snapDivisions places between two, 2 by default) and answer {value}, or {mode: inequality} "
+    "and answer {value, rel}; an exercise with "
     "options takes {mode: choice}, or choices for all that apply, answer {chosen}, the "
     "option indexes from 0, and may take rationales, why each option is right or not, shown "
     "once they get it right. The check of what they answer comes back to you."
@@ -146,8 +149,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
         hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
-        hidden.update(BOARD_FIELDS)
-        hidden.update(ANSWER_FIELDS)
+        hidden.update(ANSWER_FIELDS, NUMBER_LINE_FIELDS)
     properties = {
         key: value for key, value in whole["properties"].items() if key not in hidden | {"icon"}
     }
@@ -186,7 +188,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + BOARD_HELP + ANSWER_HELP + board.TOOL_HELP
+        description += METHOD_HELP + NUMBER_LINE_HELP + ANSWER_HELP + board.TOOL_HELP
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -202,6 +204,13 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
 # the steps asked for, so the line no longer shows its step; a step small
 # enough makes the count infinite and the drawing fails.
 MAX_STEPS = 1000
+# Up to this many steps the screen draws every tick, so a tick named by its
+# number (labelRange) is one the student sees.
+DRAWN_STEPS = 20
+# How near a whole number of steps a number must be to sit on a tick: the
+# tolerance of Khan Academy's Perseus (kmath's DEFAULT_TOLERANCE), for a step
+# such as a third that no decimal writes exactly.
+TICK_TOLERANCE = Fraction(1, 10**9)
 
 
 def problems(visual: object) -> list[str]:
@@ -293,8 +302,38 @@ def _number_line_problems(visual: dict[str, Any]) -> list[str]:
     for index, jump in enumerate(visual.get("jumps", [])):
         if not (start <= jump["from"] <= end and start <= jump["to"] <= end):
             return [f"jumps[{index}]: off the line; keep both ends between from and to."]
+    if "inequality" in visual and not start <= visual["inequality"]["value"] <= end:
+        return ["inequality.value: off the line; put the dot between from and to."]
+    if "labelRange" in visual and (found := _label_range_problems(visual)):
+        return found
+    if "names" in visual:
+        if len(visual["names"]) > len(visual.get("marks", [])):
+            return ["names: more names than marks; give at most one per mark."]
+        if visual.get("jumps"):
+            # A name sits above its dot, where the arcs of jumps start and end.
+            return ["names: name marks only on a line without jumps."]
     if visual.get("labelStyle", "decimal") != "decimal":
         return _fraction_ticks_problems(visual)
+    return []
+
+
+def _label_range_problems(visual: dict[str, Any]) -> list[str]:
+    start, end, step = (_exact(visual[field]) for field in ("from", "to", "step"))
+    left, right = visual["labelRange"]
+    if not left < right:
+        return ["labelRange: write the smaller number first."]
+    # The last gap of a line that ends between steps can be too short for two labels.
+    if _exact(right) - _exact(left) < step * (1 - TICK_TOLERANCE):
+        return ["labelRange: choose two ticks at least a step apart."]
+    if (end - start) / step > DRAWN_STEPS:
+        return [f"labelRange: needs a line of at most {DRAWN_STEPS} steps; use a larger step."]
+    for index, value in enumerate(visual["labelRange"]):
+        steps = (_exact(value) - start) / step
+        # Khan Academy's Perseus asks its authors to keep these on ticks; here
+        # one off a tick is refused, so the line keeps even ticks.
+        on_tick = abs(steps - round(steps)) < TICK_TOLERANCE or _exact(value) == end
+        if not (start <= _exact(value) <= end and on_tick):
+            return [f"labelRange[{index}]: not on a tick; use from plus whole steps, or to."]
     return []
 
 

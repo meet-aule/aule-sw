@@ -24,7 +24,8 @@ type VisualData = {
   fraction_bars: { fractions: Fraction[] };
   fraction_circle: { fractions: Fraction[] };
   number_line: {
-    from: number; to: number; step: number; marks?: number[]; jumps?: { from: number; to: number; label?: string }[];
+    from: number; to: number; step: number; marks?: number[]; names?: string[]; jumps?: { from: number; to: number; label?: string }[];
+    inequality?: { value: number; rel: "lt" | "le" | "ge" | "gt" }; labelRange?: [number, number]; labelTicks?: boolean;
     labelStyle?: "decimal" | "improper" | "mixed" | "non-reduced";
   };
   dot_array: { rows: number; columns: number };
@@ -43,7 +44,11 @@ type VisualData = {
 
 // What the student can do on a drawing to answer it (board-answer.ts). The
 // tutor keeps the drawing's `answer`: it never reaches a screen.
-export type Respond = { mode: string; snapDivisions?: number };
+export type Respond = {
+  mode: string; snapDivisions?: number;
+  // number_line: the parts the student may cut it into, where the point starts, and its number written beside it.
+  divisionRange?: [number, number]; initialX?: number; showTooltips?: boolean;
+};
 
 export type Visual<K extends keyof VisualData = keyof VisualData> = {
   [P in K]: { kind: P; title?: string; respond?: Respond } & VisualData[P];

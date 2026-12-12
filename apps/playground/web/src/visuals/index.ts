@@ -49,14 +49,19 @@ function titled(heading: string | undefined) {
   return { title, top: Math.ceil(first + (lines.length - 1) * step + 0.25 * size + SPACE.gap / 2) };
 }
 
+// A number line's free-text heading can repeat a decimal from the axis.
+const headingOf = (visual: Visual, language?: string) => visual.kind === "number_line" && language !== "en"
+  ? visual.title?.replace(/(^|[^\p{L}\p{N}_.])(\d+\.\d+)(?![\p{L}\p{N}_]|\.\d)/gu,
+    (_, before: string, value: string) => before + numericLabel(value, language))
+  : visual.title;
+
+/** Where a drawing starts under its title, as renderVisual lays it out: what a control over the drawing places itself from. */
+export const boardTop = (visual: Visual, language?: string) => titled(headingOf(visual, language)).top;
+
 /** The visual as an SVG document. Throws on a kind it does not know. */
 export function renderVisual(visual: Visual, board?: RenderOptions, language = board?.language) {
   if (!visual) throw new Error("unknown kind of visual: undefined");
-  // A number line's free-text heading can repeat a decimal from the axis.
-  const heading = visual.kind === "number_line" && language !== "en"
-    ? visual.title?.replace(/(^|[^\p{L}\p{N}_.])(\d+\.\d+)(?![\p{L}\p{N}_]|\.\d)/gu,
-      (_, before: string, value: string) => before + numericLabel(value, language))
-    : visual.title;
+  const heading = headingOf(visual, language);
   const { title, top } = titled(heading);
   const boardTitle = board && wordsIn(board.language, "first.board_title");
   const content = draw(visual, { top, board, language });

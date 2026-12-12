@@ -457,8 +457,44 @@ function decimal(n, places, language) {
   return (n < 0 ? "-" : "") + whole + (decimals ? (language === "en" ? "." : ",") + decimals : "");
 }
 
+const OPEN = new Set(["lt", "gt"]);
+const RIGHT = new Set(["ge", "gt"]);
+
+/**
+ * An inequality is one dot on the axis at its number, open (lt, gt) or filled
+ * (le, ge), and a thick ray from the dot's edge to an arrowhead past that end of
+ * the line, as Khan Academy's Perseus draws it; with no inequality, none of them.
+ */
+function checkInequality(svg, inequality, axis, input) {
+  const dots = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="(12|14)" fill="(#fff|#111)"( stroke="#111" stroke-width="4")?\/>/g)];
+  const rays = [...svg.matchAll(/<path d="M (\S+) (\S+) L (\S+) (\S+)" fill="none" stroke="#111" stroke-width="8"\/>/g)];
+  const heads = [...svg.matchAll(/<path d="M (\S+) (\S+) L (\S+) \S+ L \S+ \S+ Z" fill="#111"\/>/g)];
+  if (!inequality) {
+    if (dots.length || rays.length || heads.length) fail("a line without an inequality draws one", input);
+    return;
+  }
+  const open = OPEN.has(inequality.rel), toward = RIGHT.has(inequality.rel) ? 1 : -1;
+  const [dot] = dots;
+  if (dots.length !== 1 || !near(Number(dot[1]), inequality.at) || Number(dot[2]) !== axis ||
+      (dot[4] === "#fff") !== open || (dot[3] === "12") !== open || Boolean(dot[5]) !== open) {
+    fail(`the dot of ${inequality.rel} is not ${open ? "open" : "filled"} on its number`, input);
+  }
+  const [head] = heads;
+  // The arrowhead's tip is at the board's margin: the set goes on past the line.
+  const tip = toward > 0 ? 784 : 16;
+  if (heads.length !== 1 || Number(head[1]) !== tip || Number(head[2]) !== axis || Number(head[3]) !== tip - toward * 24) {
+    fail(`the ray of ${inequality.rel} does not end past the ${toward > 0 ? "right" : "left"} end`, input);
+  }
+  // A dot by the end leaves no room for a ray before the arrowhead.
+  const [ray] = rays;
+  if (rays.length > 1 || (ray && (!near(Number(ray[1]), inequality.at + toward * 14) || Number(ray[3]) !== tip - toward * 24 ||
+      Number(ray[2]) !== axis || Number(ray[4]) !== axis)) || (!ray && Math.abs(tip - toward * 24 - inequality.at) > 14 + 1e-6)) {
+    fail(`the ray of ${inequality.rel} does not run from the dot to the arrowhead`, input);
+  }
+}
+
 function checkNumberLine(line, language) {
-  const { visual: input, places, from, to, step, marks, jumps } = line;
+  const { visual: input, places, from, to, step, marks, jumps, names = [], inequality, labelRange, labelTicks } = line;
   const svg = renderVisual(input, undefined, language);
   const span = to - from;
   // The axis runs from `left` to `right`, set in so that the labels at its ends fit whole.
@@ -486,11 +522,16 @@ function checkNumberLine(line, language) {
     const tick = ticks.find((t) => near(t.x, label.x));
     if (!tick || label.value !== decimal(tick.value, places, language)) fail(`label ${label.value} is not its tick's number`, input);
   }
-  // As in Khan Academy's Perseus, both ends of the range are always labelled.
-  if (labels[0]?.value !== decimal(from, places, language) || !near(labels[0].x, left) ||
-      labels.at(-1).value !== decimal(to, places, language) || !near(labels.at(-1).x, right)) {
-    fail("an end of the line is not labelled with its number", input);
+  // As in Khan Academy's Perseus, both ends of the range are always labelled,
+  // or the two ticks of labelRange instead, in bold; labelTicks false labels only those.
+  const anchors = labelRange ?? [from, to];
+  for (const anchor of anchors) {
+    const label = labels.find((t) => near(t.x, x(anchor)));
+    if (label?.value !== decimal(anchor, places, language) || (labelRange && label.weight !== "700")) {
+      fail(`the tick of ${anchor} is not labelled with its number${labelRange ? " in bold" : ""}`, input);
+    }
   }
+  if (labelTicks === false && labels.length !== new Set(anchors).size) fail("labelTicks false labels more than two ticks", input);
   for (let i = 1; i < labels.length; i++) {
     if (overlap(extent(labels[i - 1]), extent(labels[i]))) fail(`labels ${labels[i - 1].value} and ${labels[i].value} overlap`, input);
   }
@@ -498,6 +539,18 @@ function checkNumberLine(line, language) {
 
   const dots = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="10" fill="#111"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
   if (dots.length !== marks.length || dots.some(([cx, cy], i) => !near(cx, x(marks[i])) || cy !== axis)) fail("a mark is not on its number", input);
+  // A mark's name stands over its own dot (moved in from the board's edge when
+  // it would leave it), apart from every other name.
+  const written = texts(svg).filter((t) => t.y < axis && t.weight === "700");
+  const named = marks.map((n, i) => ({ n, name: names[i] })).filter(({ name }) => name);
+  const over = (t, n) => extent(t).left - SLACK <= x(n) && x(n) <= extent(t).right + SLACK;
+  if (written.length !== named.length || written.some((t, i) => t.value !== named[i].name || !over(t, named[i].n) || t.y > axis - 18)) {
+    fail("a mark's name is not above its dot", input);
+  }
+  for (let i = 0; i < written.length; i++) {
+    for (let j = i + 1; j < written.length; j++) if (overlap(extent(written[i]), extent(written[j]))) fail(`names ${written[i].value} and ${written[j].value} overlap`, input);
+  }
+  checkInequality(svg, inequality && { ...inequality, at: x(inequality.value) }, axis, input);
   const arrows = [...svg.matchAll(/<path d="M (\S+) \S+ Q \S+ \S+ (\S+) \S+" fill="none"/g)].map((m) => [Number(m[1]), Number(m[2])]);
   if (arrows.length !== jumps.length || arrows.some(([a, b], i) => !near(a, x(jumps[i].from)) || !near(b, x(jumps[i].to)))) {
     fail("a jump does not join its numbers", input);
@@ -508,9 +561,13 @@ function checkNumberLine(line, language) {
     return on >= 0 ? wordsIn(language, "session.board_at_tick", { tick: on + 1 })
       : wordsIn(language, "session.board_after_tick", { tick: ticks.filter((t) => t.value < n).length });
   };
+  const ray = inequality && `session.board_ray_${OPEN.has(inequality.rel) ? "open" : "closed"}_${RIGHT.has(inequality.rel) ? "right" : "left"}`;
   const said = [
     wordsIn(language, "session.board_number_labels", { labels: labels.map((t) => t.value).join("; ") }),
-    ...marks.map((n) => wordsIn(language, "session.board_mark", { place: place(n) })),
+    ...(ray ? [wordsIn(language, ray, { place: place(inequality.value) })] : []),
+    ...marks.map((n, i) => names[i]
+      ? wordsIn(language, "session.board_named_mark", { name: names[i], place: place(n) })
+      : wordsIn(language, "session.board_mark", { place: place(n) })),
     ...jumps.map((j) => {
       const arrow = wordsIn(language, "session.board_jump", { from: place(j.from), to: place(j.to) });
       return j.label ? `${arrow} (${numericLabel(j.label, language)})` : arrow;

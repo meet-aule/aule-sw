@@ -170,6 +170,9 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .board-question p { font: 500 1rem/1.4 var(--sans); white-space: pre-line; }
 .board-question ul { list-style: none; padding: 0; }
 .board-question .choices-options { justify-content: center; }
+/* A number line's buttons under the board (widgets/number-line-point.ts): the count of parts stands between − and +. */
+.number-line-controls { align-items: center; justify-content: center; }
+.number-line-controls output { min-width: 6ch; text-align: center; font: 600 1.125rem/1.25 var(--sans); }
 .board-question .choice-option { max-width: 100%; font-size: 1rem; }
 #board-adjust {
   display: flex;

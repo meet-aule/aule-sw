@@ -11,6 +11,7 @@ import type { MountWidget } from "../board-answer.ts";
 
 export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
   "number_line.point": mountNumberLinePoint,
+  "number_line.inequality": mountNumberLinePoint,
   "exercise.choice": mountExerciseChoice,
   "exercise.choices": mountExerciseChoice,
 });

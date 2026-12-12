@@ -11,6 +11,7 @@ import string
 from collections.abc import Callable
 from copy import deepcopy
 from decimal import Decimal
+from fractions import Fraction
 from functools import cache
 from typing import Any
 
@@ -126,7 +127,31 @@ def number_line(rng: random.Random) -> Visual:
             if rng.random() < 0.5:
                 jump["label"] = text(rng, 1, 12)
             visual["jumps"].append(jump)
+    if rng.random() < 0.3:
+        rel = rng.choice(("lt", "le", "ge", "gt"))
+        visual["inequality"] = {"value": on_line(rng, start, end, step), "rel": rel}
+    if rng.random() < 0.3:
+        visual["labelTicks"] = rng.random() < 0.5
+    if (ticks := whole_steps(visual)) is not None and rng.random() < 0.4:
+        first, second = sorted(rng.sample(range(len(ticks)), 2))
+        # At least a step apart: not the short last gap of a line that ends between steps.
+        if Fraction(ticks[second]) - Fraction(ticks[first]) >= Fraction(step) * (1 - 10**-9):
+            visual["labelRange"] = [ticks[first], ticks[second]]
+    if visual.get("marks") and not visual.get("jumps") and rng.random() < 0.6:
+        names = [rng.choice(("A", "B", "C", "", "3/4", text(rng, 1, 12))) for _ in visual["marks"]]
+        visual["names"] = names[: size(rng, 1, len(names))]
     return titled(rng, visual)
+
+
+def whole_steps(visual: Visual) -> list[int | float] | None:
+    """The ticks of a line the screen draws every tick of, from its start to its end."""
+    start, end, step = visual["from"], visual["to"], visual["step"]
+    count = (Fraction(end) - Fraction(start)) / Fraction(step)
+    if count > visuals.DRAWN_STEPS:
+        return None
+    ticks = [start + i * step for i in range(math.floor(count) + 1)]
+    # A line that ends between two steps has its end as one more tick.
+    return ticks if end - ticks[-1] <= step * 1e-9 else [*ticks, end]
 
 
 def dot_array(rng: random.Random) -> Visual:
@@ -682,8 +707,69 @@ def tune_past_its_end(rng: random.Random) -> tuple[Visual, str]:
     return visual, "segments"
 
 
+def line_with(rng: random.Random, test: Callable[[Visual], bool]) -> Visual:
+    while not test(visual := generated("number_line", rng.randrange(10**6))):
+        pass
+    return visual
+
+
+def inequality_off_the_line(rng: random.Random) -> tuple[Visual, str]:
+    visual = generated("number_line", rng.randrange(10**6))
+    start, end, span = visual["from"], visual["to"], visual["to"] - visual["from"]
+    value = rng.choice((end + span * rng.choice((1e-9, 0.5)), start - rng.choice((0.001, 1, span))))
+    if start <= value <= end:
+        value = end + 1
+    visual["inequality"] = {"value": value, "rel": rng.choice(("lt", "le", "ge", "gt"))}
+    return visual, "inequality"
+
+
+def label_range_astray(rng: random.Random) -> tuple[Visual, str]:
+    """Two labelled ticks the screen cannot keep: reversed, off a tick, off the
+    line, or on a line too long to draw every tick of."""
+    visual = line_with(
+        rng, lambda line: whole_steps(line) is not None and len(whole_steps(line) or []) > 2
+    )
+    ticks = whole_steps(visual) or []
+    first, second = sorted(rng.sample(range(len(ticks)), 2))
+    pair = [ticks[first], ticks[second]]
+    way = rng.randrange(4)
+    if way == 0:
+        pair.reverse()
+    elif way == 1:
+        # Past a tick by part of a step: on no tick, or at the end and so not before it.
+        pair[0] += visual["step"] * rng.choice((0.5, 0.25, 1e-3))
+    elif way == 2:
+        pair[1] = visual["to"] + visual["step"]
+    else:
+        visual["step"] = (visual["to"] - visual["from"]) / rng.randint(
+            visuals.DRAWN_STEPS + 1, 1000
+        )
+        pair = [visual["from"], visual["to"]]
+    visual["labelRange"] = pair
+    for field in ("marks", "jumps", "inequality", "names"):
+        visual.pop(field, None)
+    return visual, "labelRange"
+
+
+def names_astray(rng: random.Random) -> tuple[Visual, str]:
+    """More names than marks, or names on a line with jumps."""
+    visual = line_with(rng, lambda line: len(line.get("marks", [])) < 8)
+    visual.pop("labelRange", None)
+    marks = visual.get("marks", [])
+    if marks and rng.random() < 0.5:
+        visual["jumps"] = [{"from": marks[0], "to": marks[-1]}]
+        visual["names"] = ["A"] * rng.randint(1, len(marks))
+    else:
+        visual.pop("jumps", None)
+        visual["names"] = ["A"] * rng.randint(len(marks) + 1, 8)
+    return visual, "names"
+
+
 SCREEN_LIMITS: list[Callable[[random.Random], tuple[Visual, str]]] = [
     off_the_line,
+    inequality_off_the_line,
+    label_range_astray,
+    names_astray,
     too_many_steps,
     backwards,
     unbounded_number,

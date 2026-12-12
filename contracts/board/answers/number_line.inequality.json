@@ -1,0 +1,27 @@
+{
+  "visual": {
+    "kind": "number_line",
+    "title": "Draw the numbers greater than 3/4",
+    "from": 0,
+    "to": 2,
+    "step": 1,
+    "respond": { "mode": "inequality", "divisionRange": [1, 8] },
+    "answer": { "value": 0.75, "rel": "gt" }
+  },
+  "responses": [
+    {
+      "revision": "3d2e1f0a-9b8c-4d7e-a6f5-4e3d2c1b0a99",
+      "kind": "number_line",
+      "mode": "inequality",
+      "state": { "value": 0.75, "rel": "gt", "divisions": 8 },
+      "submitted": true
+    },
+    {
+      "revision": "3d2e1f0a-9b8c-4d7e-a6f5-4e3d2c1b0a99",
+      "kind": "number_line",
+      "mode": "inequality",
+      "state": { "value": 0.75, "rel": "ge", "divisions": 4 },
+      "submitted": false
+    }
+  ]
+}

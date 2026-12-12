@@ -41,6 +41,7 @@ MOST_CHARS = 4096
 
 FAMILIES: dict[tuple[str, str], Family] = {
     ("number_line", "point"): number_line.POINT,
+    ("number_line", "inequality"): number_line.INEQUALITY,
     ("exercise", "choice"): exercise.CHOICE,
     ("exercise", "choices"): exercise.CHOICES,
 }

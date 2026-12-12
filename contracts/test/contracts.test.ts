@@ -387,3 +387,32 @@ test('a drawing takes answers only with both respond and answer, each of its own
     { ...answered, rationales: ['Half is more.', 'x'.repeat(121)] },
   ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
 });
+
+test('a number line takes an inequality and a tick controller, each only where it belongs', () => {
+  const line = { kind: 'number_line', from: 0, to: 2, step: 1 };
+  for (const good of [
+    { ...line, respond: { mode: 'inequality' }, answer: { value: 0.5, rel: 'le' } },
+    { ...line, respond: { mode: 'point', divisionRange: [1, 8], initialX: 1, showTooltips: true }, answer: { value: 0.75 } },
+    { ...line, inequality: { value: 1, rel: 'gt' }, labelRange: [0, 1], labelTicks: false },
+  ]) assert.ok(validateVisual(good), `${JSON.stringify(good)}: ${JSON.stringify(validateVisual.errors)}`);
+  for (const bad of [
+    { ...line, respond: { mode: 'inequality' }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'inequality' }, answer: { value: 0.5, rel: 'eq' } },
+    { ...line, respond: { mode: 'point' }, answer: { value: 0.5, rel: 'gt' } },
+    { ...line, respond: { mode: 'point', divisionRange: [0, 4] }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point', divisionRange: [2, 21] }, answer: { value: 0.5 } },
+    { ...line, respond: { mode: 'point', divisionRange: [2] }, answer: { value: 0.5 } },
+    { ...line, inequality: { value: 1, rel: 'eq' } },
+    { kind: 'exercise', lines: ['1 < 2'], options: ['sí', 'no'], respond: { mode: 'choice', initialX: 1 }, answer: { chosen: [0] } },
+    { kind: 'exercise', lines: ['1 < 2'], options: ['sí', 'no'], respond: { mode: 'inequality' }, answer: { chosen: [0] } },
+    { kind: 'clock', hour: 3, labelTicks: false },
+  ]) assert.equal(validateVisual(bad), false, JSON.stringify(bad));
+  const { responses: [drawn] } = read<AnswerExample>('board/answers/number_line.inequality.json');
+  for (const bad of [
+    { ...drawn, state: { value: 0.75 } },
+    { ...drawn, state: { value: 0.75, rel: 'eq' } },
+    { ...drawn, state: { value: 0.75, rel: 'gt', divisions: 0 } },
+    { ...drawn, state: { value: 0.75, rel: 'gt', divisions: 2.5 } },
+    { ...drawn, mode: 'point' },
+  ]) assert.equal(validateAnswer(bad), false, JSON.stringify(bad));
+});

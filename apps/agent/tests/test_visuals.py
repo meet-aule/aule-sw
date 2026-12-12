@@ -65,6 +65,15 @@ def test_there_is_an_example_of_every_kind():
         {"kind": "counters", "groups": [{"count": 2, "fill": "striped"}]},
         {"kind": "exercise", "lines": ["2 + 2 = ?"], "html": "<b>x</b>"},
         {"kind": "number_line", "from": 10, "to": 0, "step": 1},
+        {
+            "kind": "number_line",
+            "from": 0,
+            "to": 9,
+            "step": 1,
+            "inequality": {"value": 3, "rel": "eq"},
+        },
+        {"kind": "number_line", "from": 0, "to": 9, "step": 1, "labelRange": [0]},
+        {"kind": "clock", "hour": 3, "labelTicks": False},
         {"kind": "polygon"},
         {"kind": "polygon", "regular": 6, "sides": [3, 4, 5]},
         {"kind": "polygon", "regular": 40},
@@ -91,9 +100,9 @@ def test_the_tool_is_the_contract():
     # The ordinary tool omits agent measurements, and icons and fields that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
     hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
-    hidden.update(visuals.BOARD_FIELDS)
-    # An answer on the drawing needs the board, where a screen says which it takes.
-    hidden.update(visuals.ANSWER_FIELDS)
+    # An answer on the drawing needs the board, where a screen says which it takes,
+    # and so does a number line's inequality, labelled ticks or named marks.
+    hidden.update(visuals.ANSWER_FIELDS, visuals.NUMBER_LINE_FIELDS)
     shown = {key: value for key, value in contract.items() if key not in hidden | {"kind", "icon"}}
     assert {k: v for k, v in tool["parameters"]["properties"].items() if k != "kind"} == shown
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
@@ -242,6 +251,13 @@ OFF_SCREEN = [
     ({**LINE, "step": 0.01}, "step"),
     ({**LINE, "step": math.nan}, "step"),
     ({**LINE, "to": 10**400}, "to"),
+    ({**LINE, "inequality": {"value": 21, "rel": "gt"}}, "inequality.value"),
+    ({**LINE, "labelRange": [4, 2]}, "labelRange"),
+    ({**LINE, "labelRange": [2, 5]}, "labelRange[1]"),
+    ({**LINE, "labelRange": [0, 20], "step": 0.5}, "labelRange"),
+    ({**LINE, "to": 20.5, "labelRange": [20, 20.5]}, "labelRange"),
+    ({**LINE, "marks": [2], "names": ["A", "B"]}, "names"),
+    ({**LINE, "marks": [2, 4], "names": ["A"], "jumps": [{"from": 2, "to": 4}]}, "names"),
     ({"kind": "rectangle", "width": math.inf, "height": 2}, "width"),
     ({"kind": "table", "headers": ["Día"], "cells": [["1", "2"]]}, "cells[0]"),
     ({"kind": "polygon", "points": [[0, 0], [4, 0], [4, 3], [0, 0]]}, "points"),
@@ -272,6 +288,16 @@ def test_what_a_screen_would_not_draw_whole_is_refused_naming_the_field(visual, 
     [
         # The edges of those limits are still drawn whole.
         {**LINE, "marks": [0, 20], "jumps": [{"from": 20, "to": 0}]},
+        {
+            **LINE,
+            "inequality": {"value": 20, "rel": "gt"},
+            "labelRange": [0, 20],
+            "labelTicks": False,
+        },
+        {**LINE, "marks": [2, 4], "names": ["A", ""]},
+        # A third no decimal writes is on its tick within Perseus's tolerance.
+        {"kind": "number_line", "from": 0, "to": 1, "step": 1 / 3, "labelRange": [1 / 3, 2 / 3]},
+        {"kind": "number_line", "from": 0, "to": 10.5, "step": 1, "labelRange": [9, 10.5]},
         {"kind": "number_line", "from": 0, "to": 1000, "step": 1},
         {"kind": "number_line", "from": 0, "to": 100, "step": 0.1},
         {"kind": "table", "headers": ["a", "b"], "cells": [["1", "2"], ["3"]]},

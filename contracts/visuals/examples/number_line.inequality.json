@@ -1,0 +1,11 @@
+{
+  "kind": "number_line",
+  "title": "x > 3",
+  "from": -2,
+  "to": 8,
+  "step": 1,
+  "inequality": {
+    "value": 3,
+    "rel": "gt"
+  }
+}
