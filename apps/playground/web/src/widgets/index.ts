@@ -6,6 +6,7 @@
 
 import { mountExerciseChoice } from "./exercise-choice.ts";
 import { mountNumberLinePoint } from "./number-line-point.ts";
+import { mountPlotValues } from "./plot-values.ts";
 
 import type { MountWidget } from "../board-answer.ts";
 
@@ -13,4 +14,5 @@ export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
   "number_line.point": mountNumberLinePoint,
   "exercise.choice": mountExerciseChoice,
   "exercise.choices": mountExerciseChoice,
+  "plot.values": mountPlotValues,
 });

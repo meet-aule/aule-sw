@@ -91,14 +91,26 @@ function rooms(xs: number[], row: (k: number) => number) {
 
 const fits = (value: string, size: number, room: number) => Math.min(size, room / (Math.max(value.length, 1) * GLYPH));
 
-/** The marks of a plot drawn at `values`, so a plot the student changes redraws the same way. */
-export function plotDrawing(v: Plot, values: readonly number[], { top, language }: Frame) {
+/** A picture of the counters' set, `size` across, centred on (x, y). */
+export function picture(icon: readonly string[], x: number, y: number, size: number) {
+  const [outline, details] = icon;
+  return `<g transform="translate(${x - size / 2} ${y - size / 2}) scale(${size / 24})" stroke-linejoin="round" stroke-linecap="round">` +
+    `<path d="${outline}" fill="${INK}" stroke="${INK}" stroke-width="1.3"/>` +
+    (details ? `<path d="${details}" fill="none" stroke="#fff" stroke-width="1.1"/>` : "") + "</g>";
+}
+
+/**
+ * Where everything of a plot goes. The scale is the visual's own, never the
+ * values a student sets on it, so it stays put while they change them; the
+ * answer widget (widgets/plot-values.ts) lays its handles out on this too.
+ */
+export function plotLayout(v: Plot, { top, language }: Frame) {
   const n = v.categories.length;
-  if (values.length !== valuesWanted(v)) throw new Error("plot: give one value per category, one fewer for a histogram");
+  if (v.values.length !== valuesWanted(v)) throw new Error("plot: give one value per category, one fewer for a histogram");
   const tiled = TILED.includes(v.chart);
   const icon = v.chart === "pic" ? counterIcons.get(v.picture ?? "") : undefined;
   if (v.chart === "pic" && !icon) throw new Error("plot: a pictograph needs a known picture");
-  const { step, lines, top: highest } = scaleOf({ ...v, values: [...values] });
+  const { step, lines, top: highest } = scaleOf(v);
 
   // Across: the scale's numbers on the left, then a slot per category. A
   // histogram's edges stand where Perseus puts them, half a slot in from each end.
@@ -129,6 +141,17 @@ export function plotDrawing(v: Plot, values: readonly number[], { top, language 
   const base = H - 8 - (v.xLabel ? 26 : 0) - (rows - 1) * 22 - tick - 18;
   const y = (value: number) => base - (Math.min(Math.max(value, 0), highest) / highest) * (base - plotTop);
   const tile = (base - plotTop) / lines;
+  return {
+    top, language, n, tiled, icon, step, lines, highest, marks, widest, left, right, slot, at,
+    named, names, xs, row, room, head, tick, plotTop, base, y, tile,
+  };
+}
+
+/** The marks of a plot at `values` (the visual's own, or a student's), and the plot in words. */
+export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
+  const l = plotLayout(v, frame);
+  const { n, tiled, icon, step, lines, highest, marks, widest, left, right, slot, at, named, names, xs, row, room, tick, plotTop, base, y, tile, top, language } = l;
+  if (values.length !== v.values.length) throw new Error("plot: give one value per category, one fewer for a histogram");
 
   let out = "";
   if (!tiled) {
@@ -152,16 +175,11 @@ export function plotDrawing(v: Plot, values: readonly number[], { top, language 
     } else if (v.chart === "histogram") {
       out += `<rect x="${at(i)}" y="${y(value)}" width="${slot}" height="${base - y(value)}" fill="${INK}" stroke="#fff" stroke-width="2"/>`;
     } else if (tiled) {
-      const count = Math.round(value / step);
+      const count = Math.min(lines, Math.round(value / step));
       const size = Math.min(tile, slot) * (icon ? 0.82 : 0.6);
       for (let j = 0; j < count; j++) {
         const cy = base - (j + 0.5) * tile;
-        if (icon) {
-          const [outline, details] = icon;
-          out += `<g transform="translate(${at(i) - size / 2} ${cy - size / 2}) scale(${size / 24})" stroke-linejoin="round" stroke-linecap="round">` +
-            `<path d="${outline}" fill="${INK}" stroke="${INK}" stroke-width="1.3"/>` +
-            (details ? `<path d="${details}" fill="none" stroke="#fff" stroke-width="1.1"/>` : "") + "</g>";
-        } else out += `<circle cx="${at(i)}" cy="${cy}" r="${Math.min(size / 2, 14)}" fill="${INK}"/>`;
+        out += icon ? picture(icon, at(i), cy, size) : `<circle cx="${at(i)}" cy="${cy}" r="${Math.min(size / 2, 14)}" fill="${INK}"/>`;
       }
     }
   });
@@ -183,15 +201,11 @@ export function plotDrawing(v: Plot, values: readonly number[], { top, language 
 
   // Over the plot: the scale's name, and what one picture stands for.
   let keyLeft = right;
-  if (v.chart === "pic" && icon) {
+  if (icon) {
     const each = "= " + scaleNumber(step, step, language);
     const width = each.length * NAME * GLYPH;
-    const size = 24;
-    keyLeft = right - width - 6 - size;
-    const [outline, details] = icon;
-    out += `<g transform="translate(${keyLeft} ${top + 20 - size * 0.8}) scale(${size / 24})" stroke-linejoin="round" stroke-linecap="round">` +
-      `<path d="${outline}" fill="${INK}" stroke="${INK}" stroke-width="1.3"/>` +
-      (details ? `<path d="${details}" fill="none" stroke="#fff" stroke-width="1.1"/>` : "") + "</g>" +
+    keyLeft = right - width - 6 - 24;
+    out += picture(icon, keyLeft + 12, top + 20 - 7, 24) +
       text(right, top + 20, each, { size: NAME, weight: 600, anchor: "end", room: width + 2 });
   }
   if (v.yLabel) out += text(16, top + 20, v.yLabel, { size: NAME, weight: 600, anchor: "start", room: keyLeft - 16 - 16 });
@@ -203,19 +217,19 @@ export function plotDrawing(v: Plot, values: readonly number[], { top, language 
       : numericLabel(v.categories[i], language);
     return `${name}: ${said(value, language)}`;
   });
-  const scale = v.chart === "pic"
-    ? wordsIn(language, "session.board_plot_picture", { step: scaleNumber(step, step, language) })
-    : v.chart === "dotplot"
-      ? wordsIn(language, "session.board_plot_dot", { step: scaleNumber(step, step, language) })
-      : wordsIn(language, "session.board_plot_scale", { top: scaleNumber(highest, step, language), step: scaleNumber(step, step, language) });
+  const each = scaleNumber(step, step, language);
+  const scale = v.chart === "pic" ? wordsIn(language, "session.board_plot_picture", { step: each })
+    : v.chart === "dotplot" ? wordsIn(language, "session.board_plot_dot", { step: each })
+      : wordsIn(language, "session.board_plot_scale", { top: scaleNumber(highest, step, language), step: each });
   const description = [
     wordsIn(language, `session.board_plot_${v.chart}`) + (v.yLabel ? ` (${v.yLabel})` : ""),
     (v.xLabel ? `${v.xLabel}: ` : "") + pairs.join("; "),
     scale,
   ].join(". ");
-  return { body: `<g class="plot" data-top="${top}">${out}</g>`, description };
+  return { body: `<g class="plot" data-top="${top}">${out}</g>`, inner: out, description };
 }
 
 export function plot(v: Plot, frame: Frame) {
-  return plotDrawing(v, v.values, frame);
+  const { body, description } = plotDrawing(v, v.values, frame);
+  return { body, description };
 }
