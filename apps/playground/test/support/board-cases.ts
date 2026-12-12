@@ -315,14 +315,49 @@ export const drawings: Record<string, (r: Random) => Visual> = {
       }),
     };
   },
+  definition: (r) => ({ kind: "definition", ...title(r), prompt: words(r, 40), lines: list(r, 1, 6, () => words(r, 60)) }),
+  explanation: (r) => ({
+    kind: "explanation", ...title(r), lines: list(r, 1, 6, () => words(r, 60)), ...(r.chance(0.5) ? { prompt: words(r, 40) } : {}),
+  }),
+  graded_group: (r) => ({
+    kind: "graded_group", ...title(r),
+    questions: list(r, 1, 3, () => ({ text: words(r, 60), options: distinct(r, 2, 4, () => words(r, 20)) })),
+    ...(r.chance(0.5) ? { hint: words(r, 120) } : {}),
+  }),
+  label_image: (r) => labelImage(r),
 };
+
+/** A picture to label: shapes, markers apart (as the agent asks) and its choices. */
+export function labelImage(r: Random): Visual<"label_image"> {
+  const point = (): [number, number] => [r.int(0, 100), r.int(0, 100)];
+  const markers: { x: number; y: number; label: string }[] = [];
+  for (let i = r.int(1, 8); i > 0; i--) {
+    const [x, y] = point();
+    if (markers.every((m) => Math.hypot(m.x - x, m.y - y) >= 12)) markers.push({ x, y, label: words(r, 40) });
+  }
+  if (!markers.length) markers.push({ x: 50, y: 50, label: words(r, 40) });
+  return {
+    kind: "label_image", ...title(r),
+    shapes: list(r, 1, 12, () => {
+      const shape = r.pick(["text", "line", "arrow", "box", "ellipse", "stroke"] as const);
+      if (shape === "text") return { shape, points: [point()], label: words(r, 24) };
+      // Opposite corners of a box or an ellipse differ in both x and y.
+      const a = point(), b: [number, number] = [(a[0] + r.int(1, 100)) % 101, (a[1] + r.int(1, 100)) % 101];
+      return { shape, points: shape === "stroke" ? [a, b, ...list(r, 0, 10, point)] : [a, b] };
+    }),
+    markers,
+    choices: distinct(r, 2, 8, () => words(r, 20)),
+    ...(r.chance(0.3) ? { hideChoices: r.chance(0.5) } : {}),
+  };
+}
 
 /** A text on the board, as much as `mustPart` needs of it. */
 export type Placed = { y: number; size: number; weight?: string | null };
 
 /**
- * Whether two texts of a drawing must stay apart. A diagram's texts stand where
- * the tutor put them. The other exceptions are known limits, reported for the
+ * Whether two texts of a drawing must stay apart. A diagram's texts, and a
+ * picture to label's, stand where the tutor put them (the list of a
+ * label_image's choices is checked apart, in board-measure-and-label.test.mjs). The other exceptions are known limits, reported for the
  * design pass rather than fixed: a text already shrunk to the smallest size (8)
  * can still run into its neighbour; labels of jumps that share a stretch of a
  * number line meet above it (a jump label is bold, as is a title, at y = 38);
@@ -330,7 +365,7 @@ export type Placed = { y: number; size: number; weight?: string | null };
  */
 export function mustPart(visual: Visual) {
   return (a: Placed, b: Placed) => {
-    if (a.size <= 8 || b.size <= 8 || visual.kind === "diagram") return false;
+    if (a.size <= 8 || b.size <= 8 || visual.kind === "diagram" || visual.kind === "label_image") return false;
     if (visual.kind === "number_line") return !(a.weight === "600" && b.weight === "600" && a.y !== 38 && b.y !== 38);
     if (visual.kind === "polygon") return !visual.points || a.y === 38 || b.y === 38;
     return true;
