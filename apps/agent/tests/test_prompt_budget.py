@@ -24,16 +24,16 @@ from aule_agent.tutor import Tutor
 # on 2026-11-25, did not fit beside the length rule; from 4,100 for the three
 # rules of that test session; from 4,450 for the three of that pilot session.
 INSTRUCTIONS_BUDGET = 4_875
-# Characters of the tools' JSON: 14,454. Raised on purpose from 9,000
+# Characters of the tools' JSON: 14,735. Raised on purpose from 9,000
 # (8,971 then) for offer_choices, the answers a student can tap under a
 # question, whose description the owner approved; and from 9,600 for the
 # contracts of pose_exercise and check_answer (when to call each, what each
 # argument means, what each returns), which were one line each and left
 # skill_id and form undescribed; no sentence of the prompt was added; and
-# from 11,000 (10,983 then) for the coordinate plane's plane and figures,
-# about 3,470 characters: every option and locked figure of Perseus's graph,
+# from 11,000 (10,978 then) for the coordinate plane's plane and figures,
+# about 3,760 characters: every option and locked figure of Perseus's graph,
 # its own rules kept in the contract's allOf, out of the model's schema.
-TOOLS_BUDGET = 14_500
+TOOLS_BUDGET = 14_800
 # Characters of the school's-way rule (AUL-19), 357 and its line break: every
 # session carries it, with or without a screen. Counted as its own number, on
 # top of the budget above, so that each says what it pays for.
