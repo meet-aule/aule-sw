@@ -1611,7 +1611,7 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
 
 /** Mount a single set of native buttons for a live tutor question. Graded cards keep their answer form. */
 function prepareBoardQuestion(visual: Visual) {
-  const question = !engineBoard && room && exerciseChoices(visual);
+  const question = !engineBoard && room && exerciseChoices(visual, sessionLanguage());
   const key = question ? JSON.stringify(visual) : "";
   if (boardQuestion?.current && boardQuestion.key === key) return;
   boardQuestion?.controls.close();

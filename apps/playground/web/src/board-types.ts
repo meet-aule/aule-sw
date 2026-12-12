@@ -9,6 +9,8 @@ type DiagramItem = {
   label?: string;
 };
 type Dimensions = { width: number; height: number };
+// A gap of an exercise's statement (visuals/blanks.ts): a drop-down, a gap to write in, or one for a tile.
+type Blank = { choices?: string[]; typed?: "number" | "text"; label?: string; script?: "super" | "sub" };
 type Perimeter = Dimensions & { startWidth: number; startHeight: number; unit: "cm" | "m" };
 type Polygon = { unit?: string; labels?: string[]; side?: number } & (
   | { regular: number; sides?: never; points?: never }
@@ -19,7 +21,7 @@ type Polygon = { unit?: string; labels?: string[]; side?: number } & (
 type VisualData = {
   diagram: { items: DiagramItem[]; mark?: string };
   perimeter: Perimeter;
-  exercise: { lines: string[]; options?: string[] };
+  exercise: { lines: string[]; options?: string[]; noneOfTheAbove?: boolean; blanks?: Blank[]; tiles?: string[] };
   code: { lines: string[] };
   fraction_bars: { fractions: Fraction[] };
   fraction_circle: { fractions: Fraction[] };
@@ -40,7 +42,7 @@ type VisualData = {
 
 // What the student can do on a drawing to answer it (board-answer.ts). The
 // tutor keeps the drawing's `answer`: it never reaches a screen.
-export type Respond = { mode: string; snapDivisions?: number };
+export type Respond = { mode: string; snapDivisions?: number; choose?: number };
 
 export type Visual<K extends keyof VisualData = keyof VisualData> = {
   [P in K]: { kind: P; title?: string; respond?: Respond } & VisualData[P];

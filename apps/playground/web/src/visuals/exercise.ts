@@ -2,12 +2,15 @@
 // to answer it with when the tutor offers them.
 import { exerciseChoices } from "../choices.ts";
 import type { Visual } from "../board-types.ts";
+import { blanks } from "./blanks.ts";
 import { H, inlineMath, runWidth, runs, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
-export function exercise(v: Visual<"exercise">, { top }: Frame) {
+export function exercise(v: Visual<"exercise">, frame: Frame) {
+  if (v.blanks) return blanks(v, frame);
+  const { top, language } = frame;
   // Printed and historical boards keep the choices as readable text.
-  const question = v.options && exerciseChoices(v);
+  const question = v.options && exerciseChoices(v, language);
   const lines = question ? [...question.lines, ...question.choices.options] : v.lines;
   const base = lines.length <= 2 ? 44 : lines.length <= 4 ? 32 : 26;
   // One size for every line, shrunk until the widest fits — stacked fractions

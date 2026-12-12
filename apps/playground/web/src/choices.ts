@@ -10,6 +10,7 @@
 // Nothing here reaches the network by itself, and nothing is kept.
 
 import type { Visual } from "./board-types.ts";
+import { wordsIn } from "./i18n.ts";
 
 export type Choices = { options: string[]; multiple: boolean };
 
@@ -52,12 +53,19 @@ export function boardOfferKey(choices: Choices | null | undefined) {
   return keyOf(tail?.first === 0 ? { ...choices, options: tail.labels } : choices);
 }
 
-/** Interactive exercise choices, including older boards that explicitly labelled their last lines. */
-export function exerciseChoices(visual: Visual | null | undefined) {
+/**
+ * Interactive exercise choices, including older boards that explicitly
+ * labelled their last lines; «None of the above» last, in `language`, when
+ * the exercise offers it.
+ */
+export function exerciseChoices(visual: Visual | null | undefined, language?: string) {
   if (visual?.kind !== "exercise" || !Array.isArray(visual.lines)) return null;
   const { lines } = visual;
   const labelled = labelledTail(lines)?.labels;
-  const choices = choicesOf({ options: visual.options ?? labelled });
+  const offered = visual.options && visual.noneOfTheAbove
+    ? [...visual.options, wordsIn(language, "session.answer_none_above")]
+    : visual.options;
+  const choices = choicesOf({ options: offered ?? labelled });
   if (!choices || choices.options.length < 2) return null;
   // A newer tutor may keep the labels in its lines as well as declaring its options.
   const repeated = labelled?.length === choices.options.length && labelled.every((label, i) => label === choices.options[i]);

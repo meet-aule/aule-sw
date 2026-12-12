@@ -571,6 +571,48 @@
   justify-self: start;
 }
 
+/* The gaps of a statement filled on the board (widgets/exercise-blanks.ts): a row for each,
+   numbered as the drawing numbers them, then the word bank. A gap to write in is as tall as
+   the answers to tap; the gap a tile goes to next is marked as they are. */
+.board-answer-gaps {
+  display: grid;
+  gap: 10px;
+}
+.board-answer-gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.board-answer-gap-name {
+  min-width: 24px;
+  color: var(--device-ink);
+  font: 700 18px/1 var(--sans);
+  text-align: center;
+}
+.board-answer-input {
+  width: 12ch;
+  max-width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 2px solid var(--device-ink);
+  border-radius: var(--device-radius);
+  background: var(--device-paper);
+  color: var(--device-ink);
+  font: 600 20px/1.25 var(--sans);
+}
+.board-answer-input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.board-answer-slot {
+  min-width: 120px;
+  border-style: dashed;
+}
+.board-answer-tile {
+  touch-action: none;
+}
+
 /* What the tutor shows, on the stage: the drawing fits it and sits in its middle. */
 .board {
   display: grid;
