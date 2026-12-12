@@ -1,0 +1,11 @@
+{
+  "kind": "plot",
+  "title": "Estaturas de la clase",
+  "chart": "histogram",
+  "categories": ["120", "125", "130", "135", "140"],
+  "values": [3, 8, 11, 4],
+  "maxY": 12,
+  "scaleY": 2,
+  "xLabel": "Estatura (cm)",
+  "yLabel": "Estudiantes"
+}

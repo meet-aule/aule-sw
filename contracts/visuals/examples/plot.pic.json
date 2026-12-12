@@ -1,0 +1,10 @@
+{
+  "kind": "plot",
+  "title": "Manzanas cosechadas",
+  "chart": "pic",
+  "categories": ["Ana", "Beto", "Coco"],
+  "values": [6, 10, 4],
+  "scaleY": 2,
+  "picture": "🍎",
+  "xLabel": "Niño"
+}

@@ -1,0 +1,11 @@
+{
+  "kind": "plot",
+  "title": "Temperatura a mediodía",
+  "chart": "line",
+  "categories": ["Ene", "Feb", "Mar", "Abr", "May", "Jun"],
+  "values": [26, 27, 25, 22, 19, 17],
+  "maxY": 30,
+  "scaleY": 5,
+  "xLabel": "Mes",
+  "yLabel": "Grados"
+}

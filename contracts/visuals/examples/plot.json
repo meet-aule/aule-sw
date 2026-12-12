@@ -1,0 +1,11 @@
+{
+  "kind": "plot",
+  "title": "Libros leídos en una semana",
+  "chart": "bar",
+  "categories": ["Lun", "Mar", "Mié", "Jue", "Vie"],
+  "values": [4, 7, 2, 5, 6],
+  "maxY": 8,
+  "scaleY": 1,
+  "xLabel": "Día",
+  "yLabel": "Libros"
+}

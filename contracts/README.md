@@ -7,6 +7,7 @@ envelope.schema.json   the envelope every event uses (CloudEvents 1.0, structure
 events/                one schema per event type and version, for the envelope's `data`
 examples/              one valid example per event type, used by the tests of both sides
 visuals/               what the tutor shows on a screen: one schema and an example per kind
+                       (<kind>.json), and per variant of a kind (<kind>.<variant>.json)
 choices/               answers the student can tap under the tutor's question, with examples
 right-answer/          the tutor telling a screen that an answer was checked and found right
 speech/                regional Deepgram recognition locales and the countries that suggest them,
