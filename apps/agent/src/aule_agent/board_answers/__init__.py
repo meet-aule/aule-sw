@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from jsonschema import Draft202012Validator
 
 from ..events import contracts_dir
-from . import blanks, exercise, number_line
+from . import arrange, blanks, exercise, number_line
 from .family import Family, Refused, Scored
 
 if TYPE_CHECKING:
@@ -40,6 +40,10 @@ RPC = "board_answer"
 MOST_CHARS = 4096
 
 FAMILIES: dict[tuple[str, str], Family] = {
+    ("categorizer", "arrange"): arrange.CATEGORIZER,
+    ("matcher", "arrange"): arrange.MATCHER,
+    ("orderer", "arrange"): arrange.ORDERER,
+    ("sorter", "arrange"): arrange.SORTER,
     ("number_line", "point"): number_line.POINT,
     ("number_line", "inequality"): number_line.INEQUALITY,
     ("exercise", "choice"): exercise.CHOICE,

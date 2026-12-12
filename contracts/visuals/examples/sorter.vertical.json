@@ -1,0 +1,7 @@
+{
+  "kind": "sorter",
+  "title": "Ordena los pasos",
+  "layout": "vertical",
+  "cards": ["Sumo las decenas", "Escribo en columna", "Sumo las unidades"],
+  "legend": { "startLabel": "primero", "endLabel": "último" }
+}

@@ -4,6 +4,8 @@
 // inside what the contract and the agent accept. The words are made up.
 import type { Visual } from "../../web/src/board-types.ts";
 
+import { arrangeDrawings } from "./arrange-cases.ts";
+
 export type Random = {
   next(): number;
   int(lo: number, hi: number): number;
@@ -295,6 +297,7 @@ export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: n
 
 export const drawings: Record<string, (r: Random) => Visual> = {
   "exercise.blanks": (r) => blanksExercise(r, { gaps: 6, lines: 6, line: 60 }),
+  ...arrangeDrawings,
   exercise: (r) => ({
     kind: "exercise", ...title(r),
     lines: list(r, 1, 6, () => words(r, 60)),
@@ -409,6 +412,7 @@ const shortTitle = (r: Random) => (r.chance(0.4) ? { title: words(r, 36) } : {})
  */
 export const readable: Record<string, (r: Random) => Visual> = {
   "exercise.blanks": (r) => blanksExercise(r, { gaps: 3, lines: 3, line: 30 }),
+  ...arrangeDrawings,
   exercise: (r) => ({
     kind: "exercise", ...shortTitle(r),
     lines: list(r, 1, 3, () => words(r, 36)),

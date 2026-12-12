@@ -5,12 +5,17 @@
 // answered by voice.
 
 import { mountExerciseBlanks } from "./exercise-blanks.ts";
+import { mountArrange } from "./arrange.ts";
 import { mountExerciseChoice } from "./exercise-choice.ts";
 import { mountNumberLinePoint } from "./number-line-point.ts";
 
 import type { MountWidget } from "../board-answer.ts";
 
 export const WIDGETS: Readonly<Record<string, MountWidget>> = Object.freeze({
+  "categorizer.arrange": mountArrange,
+  "matcher.arrange": mountArrange,
+  "orderer.arrange": mountArrange,
+  "sorter.arrange": mountArrange,
   "number_line.point": mountNumberLinePoint,
   "number_line.inequality": mountNumberLinePoint,
   "exercise.choice": mountExerciseChoice,

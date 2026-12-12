@@ -1,0 +1,7 @@
+{
+  "kind": "matcher",
+  "title": "Une cada fracción con su decimal",
+  "headings": ["Fracción", "Decimal"],
+  "left": ["1/2", "1/4", "3/4"],
+  "right": ["0,75", "0,5", "0,25"]
+}

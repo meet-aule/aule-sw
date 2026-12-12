@@ -1,0 +1,27 @@
+{
+  "visual": {
+    "kind": "matcher",
+    "title": "Une cada fracción con su decimal",
+    "headings": ["Fracción", "Decimal"],
+    "left": ["1/2", "1/4", "3/4"],
+    "right": ["0,75", "0,5", "0,25"],
+    "respond": { "mode": "arrange" },
+    "answer": { "right": ["0,5", "0,25", "0,75"] }
+  },
+  "responses": [
+    {
+      "revision": "e9f1a3c5-7b2d-4e6f-b8a0-c2e4f6a8b0d1",
+      "kind": "matcher",
+      "mode": "arrange",
+      "state": { "right": ["0,5", "0,25", "0,75"] },
+      "submitted": true
+    },
+    {
+      "revision": "e9f1a3c5-7b2d-4e6f-b8a0-c2e4f6a8b0d1",
+      "kind": "matcher",
+      "mode": "arrange",
+      "state": { "right": ["0,25", "0,5", "0,75"] },
+      "submitted": false
+    }
+  ]
+}

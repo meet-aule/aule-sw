@@ -48,6 +48,7 @@ from livekit.agents.voice.generation import (
 
 from . import (
     answers,
+    arrange,
     asking,
     backing,
     board,
@@ -1274,6 +1275,11 @@ class Tutor(Agent):
                         return "This screen cannot draw that method. Use a written exercise."
                     if turn.board_help != "explain":
                         return "Keep the current drawing. The session engine owns its hints."
+                if isinstance(kind, str) and kind in arrange.KINDS:
+                    # A board that takes cards arranged on it draws them; any other may not.
+                    turn = self._turn_answered()
+                    if not turn.view or f"{kind}.arrange" not in turn.view.answers:
+                        return "This screen cannot draw cards to arrange. Use a written exercise."
                 if raw_arguments.get("kind") == "code":
                     logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:

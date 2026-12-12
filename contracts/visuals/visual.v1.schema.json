@@ -18,13 +18,17 @@
         "number_line",
         "dot_array",
         "counters",
+        "sorter",
         "table",
         "bar_chart",
         "bar_model",
         "column_operation",
         "long_division",
+        "matcher",
+        "orderer",
         "rectangle",
         "polygon",
+        "categorizer",
         "clock",
         "contour"
       ]
@@ -225,6 +229,71 @@
       "minimum": 1,
       "maximum": 12,
       "description": "dot_array: dots in each row."
+    },
+    "bins": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S" },
+      "description": "categorizer: the names of the boxes to sort the cards into."
+    },
+    "cards": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "sorter: the cards to order, shown mixed. orderer: the cards to build a row from, each once. categorizer: the cards to sort. Short labels: a number, a fraction such as 3/4, a word or two."
+    },
+    "headings": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: what the top row (left) and the bottom row (right) are."
+    },
+    "layout": {
+      "enum": ["horizontal", "vertical"],
+      "description": "sorter and orderer: side by side (horizontal, the default) or one under another for longer labels (vertical, 3 cards at most)."
+    },
+    "left": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: one card of each pair, in the top row; it stays in place unless orderMatters."
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "startLabel": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" },
+        "endLabel": { "type": "string", "minLength": 1, "maxLength": 12, "pattern": "\\S" },
+        "startCap": { "enum": ["arrow", "bar", "none"] },
+        "endCap": { "enum": ["arrow", "bar", "none"] },
+        "position": { "enum": ["above", "below"] }
+      },
+      "description": "sorter: the line along the cards, with startLabel and endLabel at its ends (menor, mayor); an arrow at the end unless startCap or endCap say otherwise; below the cards unless position is above."
+    },
+    "orderMatters": {
+      "type": "boolean",
+      "description": "matcher: the pairs must also be in order, as a proof's steps, so the top row moves too."
+    },
+    "right": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+      "description": "matcher: the other card of each pair, in the bottom row, shown mixed; as many as left."
+    },
+    "shuffle": {
+      "type": "boolean",
+      "description": "categorizer: show the cards mixed, the same on every screen."
+    },
+    "variant": {
+      "enum": ["scale", "timeline"],
+      "description": "sorter: timeline puts the cards above and below a line, for events in time; a row when left out."
     },
     "icon": {
       "enum": ["🦕", "⚽", "✏️", "⭐", "🃏", "🍎", "🍬", "🎈", "🪙", "🪁"],
@@ -460,7 +529,7 @@
       "additionalProperties": false,
       "required": ["mode"],
       "properties": {
-        "mode": { "enum": ["point", "inequality", "choice", "choices", "blanks"] },
+        "mode": { "enum": ["arrange", "point", "inequality", "choice", "choices", "blanks"] },
         "choose": {
           "type": "integer",
           "minimum": 2,
@@ -489,7 +558,7 @@
           "description": "number_line: true writes the point's number beside it while the student moves it. Not when that number is the question."
         }
       },
-      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply; exercise with blanks: {mode: blanks}. Needs answer."
+      "description": "Lets the student answer on the drawing. number_line: {mode: point}, or inequality to draw x < a, x ≤ a, x ≥ a or x > a with a dot and a ray; exercise with options: {mode: choice} for one, choices for all that apply; exercise with blanks: {mode: blanks}; sorter, orderer, categorizer and matcher: {mode: arrange}. Needs answer."
     },
     "answer": {
       "type": "object",
@@ -511,6 +580,34 @@
           "maxItems": 6,
           "items": { "type": "string", "maxLength": 24 },
           "description": "exercise with blanks: what fills each gap, in order: a choice, a tile, or the number or word to write."
+        },
+        "bins": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" } },
+          "description": "categorizer: the cards of each bin, in the order of bins."
+        },
+        "cards": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "sorter: every card in the right order. orderer: the row to build; a card may repeat."
+        },
+        "left": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "matcher with orderMatters: the top row in the right order."
+        },
+        "right": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "\\S" },
+          "description": "matcher: the bottom row in the right order, each card under its partner."
         }
       },
       "description": "The right response to respond, shaped as the student's answer (contracts/board/answer.v1.schema.json). Only the tutor reads it: it is taken off before the drawing reaches a screen."
@@ -601,6 +698,81 @@
     {
       "if": { "required": ["tiles"] },
       "then": { "required": ["blanks"] }
+    },
+    {
+      "if": { "required": ["cards"] },
+      "then": { "properties": { "kind": { "enum": ["sorter", "orderer", "categorizer"] } } }
+    },
+    {
+      "if": { "required": ["layout"] },
+      "then": { "properties": { "kind": { "enum": ["sorter", "orderer"] } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["variant"] }, { "required": ["legend"] }] },
+      "then": { "properties": { "kind": { "const": "sorter" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["bins"] }, { "required": ["shuffle"] }] },
+      "then": { "properties": { "kind": { "const": "categorizer" } } }
+    },
+    {
+      "if": { "anyOf": [{ "required": ["left"] }, { "required": ["right"] }, { "required": ["headings"] }, { "required": ["orderMatters"] }] },
+      "then": { "properties": { "kind": { "const": "matcher" } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "sorter" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "variant", "legend", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cards"], "propertyNames": { "const": "cards" }, "properties": { "cards": { "minItems": 2 } } }
+        },
+        "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
+        "then": {
+          "properties": { "cards": { "maxItems": 3 } },
+          "not": { "properties": { "variant": { "const": "timeline" } }, "required": ["variant"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "orderer" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "layout", "respond", "answer"] },
+        "properties": {
+          "cards": { "uniqueItems": true },
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["cards"], "propertyNames": { "const": "cards" } }
+        },
+        "if": { "properties": { "layout": { "const": "vertical" } }, "required": ["layout"] },
+        "then": { "properties": { "cards": { "maxItems": 3 }, "answer": { "properties": { "cards": { "maxItems": 3 } } } } }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "categorizer" } }, "required": ["kind"] },
+      "then": {
+        "required": ["cards", "bins"],
+        "propertyNames": { "enum": ["kind", "title", "cards", "bins", "shuffle", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["bins"], "propertyNames": { "const": "bins" } }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "matcher" } }, "required": ["kind"] },
+      "then": {
+        "required": ["left", "right"],
+        "propertyNames": { "enum": ["kind", "title", "left", "right", "headings", "orderMatters", "respond", "answer"] },
+        "properties": {
+          "respond": { "properties": { "mode": { "const": "arrange" } }, "propertyNames": { "const": "mode" } },
+          "answer": { "required": ["right"], "propertyNames": { "enum": ["left", "right"] } }
+        },
+        "if": { "properties": { "orderMatters": { "const": true } }, "required": ["orderMatters"] },
+        "then": { "properties": { "answer": { "required": ["left"] } } },
+        "else": { "properties": { "answer": { "propertyNames": { "const": "right" } } } }
+      }
     },
     {
       "if": {
@@ -831,7 +1003,7 @@
     { "if": { "required": ["answer"] }, "then": { "required": ["respond"] } },
     {
       "if": { "required": ["respond"] },
-      "then": { "properties": { "kind": { "enum": ["number_line", "exercise"] } } }
+      "then": { "properties": { "kind": { "enum": ["number_line", "exercise", "categorizer", "matcher", "orderer", "sorter"] } } }
     },
     {
       "if": { "properties": { "kind": { "const": "number_line" } }, "required": ["kind"] },

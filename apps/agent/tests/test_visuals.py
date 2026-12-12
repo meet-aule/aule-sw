@@ -99,7 +99,7 @@ def test_the_tool_is_the_contract():
     contract = visuals.schema()["properties"]
     # The ordinary tool omits agent measurements, and icons and fields that need a capable board.
     hidden = {field for fields in visuals.DRAWN_BY_THE_AGENT.values() for field in fields}
-    hidden.update(field for fields in visuals.METHOD_FIELDS.values() for field in fields)
+    hidden.update(field for fields in visuals.BOARD_ONLY.values() for field in fields)
     # An answer on the drawing needs the board, where a screen says which it takes,
     # and so does a number line's inequality, labelled ticks or named marks.
     hidden.update(visuals.ANSWER_FIELDS, visuals.NUMBER_LINE_FIELDS)
@@ -109,14 +109,14 @@ def test_the_tool_is_the_contract():
     kinds = tool["parameters"]["properties"]["kind"]["enum"]
     assert "garden" not in kinds
     assert set(kinds) == set(contract["kind"]["enum"]) - set(visuals.DRAWN_BY_THE_AGENT) - set(
-        visuals.METHOD_FIELDS
+        visuals.BOARD_ONLY
     )
     assert tool["parameters"]["required"] == ["kind"]
     # The model's API refuses these at the top of a tool's schema.
     assert not any(key.startswith("$") for key in tool["parameters"])
     assert not {"allOf", "anyOf", "oneOf"} & set(tool["parameters"])
     for kind in visuals.schema()["properties"]["kind"]["enum"]:
-        if kind in visuals.METHOD_FIELDS:
+        if kind in visuals.BOARD_ONLY:
             assert kind in visuals.tool_schema(progressive=True)["description"]
             continue
         if kind in visuals.DRAWN_BY_THE_AGENT:

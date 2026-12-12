@@ -16,7 +16,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from . import board_answers, board_choices
+from . import arrange, board_answers, board_choices
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -64,6 +64,17 @@ METHOD_HELP = (
 )
 
 
+# Cards to arrange need a board that says it takes them: a screen draws a kind
+# only once its own renderer has it (the device's firmware among them).
+ARRANGE_HELP = (
+    " To arrange cards with short labels: sorter needs cards, shown mixed (legend startLabel "
+    "and endLabel name the order's ends); orderer needs cards to build a row from; categorizer "
+    "needs cards and bins; matcher needs left and right, right mixed (headings optional)."
+)
+# The kinds only the board's tool offers, and their fields.
+BOARD_ONLY = {**METHOD_FIELDS, **arrange.FIELDS}
+
+
 # An answer on the drawing needs a screen that says which it takes (board_answers).
 ANSWER_FIELDS = ("respond", "answer", "rationales")
 # A number line's fraction labels, inequality, labelled ticks and named marks
@@ -82,7 +93,9 @@ ANSWER_HELP = (
     "all that apply (choose: how many), answer "
     "{chosen}, the option indexes from 0, and may take rationales, why each option is right or "
     "not, shown once they get it right; one with blanks takes {mode: blanks} and answer "
-    "{filled}, each gap's content. The check of what they answer comes back to you."
+    "{filled}, each gap's content. sorter, orderer, categorizer and matcher take {mode: arrange} "
+    "and answer as their cards: cards in order, bins as a list for each, right (and left with "
+    "orderMatters) as the rows should end. The check of what they answer comes back to you."
 )
 
 
@@ -158,7 +171,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     whole = schema()
     hidden = {field for fields in DRAWN_BY_THE_AGENT.values() for field in fields}
     if not progressive:
-        hidden.update(field for fields in METHOD_FIELDS.values() for field in fields)
+        hidden.update(field for fields in BOARD_ONLY.values() for field in fields)
         hidden.update(ANSWER_FIELDS, NUMBER_LINE_FIELDS)
         hidden.update(CHOICE_FIELDS)
     properties = {
@@ -166,7 +179,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
     }
     kinds = [kind for kind in whole["properties"]["kind"]["enum"] if kind not in DRAWN_BY_THE_AGENT]
     if not progressive:
-        kinds = [kind for kind in kinds if kind not in METHOD_FIELDS]
+        kinds = [kind for kind in kinds if kind not in BOARD_ONLY]
     description = DESCRIPTION
     if progressive:
         from . import board
@@ -199,7 +212,9 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             },
         }
         properties["change"]["properties"] = fields
-        description += METHOD_HELP + NUMBER_LINE_HELP + ANSWER_HELP + CHOICE_HELP + board.TOOL_HELP
+        description += (
+            METHOD_HELP + ARRANGE_HELP + NUMBER_LINE_HELP + ANSWER_HELP + CHOICE_HELP + board.TOOL_HELP
+        )
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
     parameters = {
         key: value
@@ -252,6 +267,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
     kind = visual["kind"]
     if kind == "exercise":
         return board_choices.drawing_problems(visual)
+    if kind in arrange.KINDS:
+        return arrange.problems(visual)
     if kind == "number_line":
         return _number_line_problems(visual)
     if kind == "table":

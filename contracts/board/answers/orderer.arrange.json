@@ -1,0 +1,25 @@
+{
+  "visual": {
+    "kind": "orderer",
+    "title": "Escribe tres por cuatro con las tarjetas",
+    "cards": ["12", "×", "+", "3", "=", "4"],
+    "respond": { "mode": "arrange" },
+    "answer": { "cards": ["3", "×", "4", "=", "12"] }
+  },
+  "responses": [
+    {
+      "revision": "7d1a3b5c-9e2f-4a6b-8c0d-3e5f7a9b1c2d",
+      "kind": "orderer",
+      "mode": "arrange",
+      "state": { "cards": ["3", "×", "4", "=", "12"] },
+      "submitted": true
+    },
+    {
+      "revision": "7d1a3b5c-9e2f-4a6b-8c0d-3e5f7a9b1c2d",
+      "kind": "orderer",
+      "mode": "arrange",
+      "state": { "cards": ["3", "+", "4"] },
+      "submitted": false
+    }
+  ]
+}
