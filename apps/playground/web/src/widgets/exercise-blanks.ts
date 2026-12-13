@@ -211,7 +211,8 @@ export function mountExerciseBlanks(host: AnswerHost): AnswerWidget {
         made.disabled = locked;
       }
       if (slot) {
-        const holds = filled[gap] ? read(filled[gap]) : String(gap + 1);
+        // Empty, it shows nothing: its number is beside it, and a number in it would read as an answer.
+        const holds = filled[gap] ? read(filled[gap]) : "\u2003";
         slot.textContent = holds;
         slot.setAttribute("aria-label", `${name(gap)}: ${filled[gap] ? holds : host.say("session.answer_gap_empty")}`);
         slot.setAttribute("aria-pressed", String(target === gap));

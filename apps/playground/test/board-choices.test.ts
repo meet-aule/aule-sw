@@ -197,7 +197,7 @@ test("a card's line is text: markup, entities and a mark with no gap behind it a
   const visual: Exercise = { kind: "exercise", lines: [line], blanks: [{ typed: "number" }], respond: { mode: "blanks" } };
   const prompt = document.createElement("p");
   prompt.append(...statementOf(document, line, visual, "es"));
-  assert.equal(prompt.textContent, "<b>x</b> &amp; 1 y [[9]] <script>alert(1)</script>");
+  assert.equal(prompt.textContent, "<b>x</b> &amp; \u2003 y [[9]] <script>alert(1)</script>");
   assert.equal(prompt.querySelector("b, script"), null, "no element made of the tutor's words");
   assert.deepEqual([...prompt.children].map((child) => child.className), ["board-answer-blank board-answer-blank-number"]);
   assert.match(prompt.innerHTML, /&lt;b&gt;x&lt;\/b&gt; &amp;amp; <span/);

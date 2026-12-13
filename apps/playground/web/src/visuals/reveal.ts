@@ -68,9 +68,13 @@ export function block(lines: readonly string[], top: number, bottom = H - SPACE.
   return out;
 }
 
-/** A caret that points at what a tap opens; the page turns it down once it is open. */
+/**
+ * A caret over what a tap opens, drawn pointing down at it, open, as a drawing
+ * with no taps (the device, print) shows it; the page turns it to the side
+ * while it is closed.
+ */
 export const caret = (x: number, y: number, size: number) =>
-  `<path class="board-caret" d="M ${x} ${y - size / 2} l ${size * 0.8} ${size / 2} l ${-size * 0.8} ${size / 2} z" style="transform-box: fill-box; transform-origin: center"/>`;
+  `<path class="board-caret" d="M ${x - size * 0.1} ${y - size * 0.4} l ${size} 0 l ${-size / 2} ${size * 0.8} z" style="transform-box: fill-box; transform-origin: center"/>`;
 
 /**
  * Closes what a drawing keeps behind a tap and opens it again on a tap, Enter

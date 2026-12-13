@@ -11,7 +11,7 @@
 import type { Protractor, Ruler, Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { clockFace, PROTRACTOR_RIM } from "./clock.ts";
-import { H, INK, rounded, STROKE, text, textWidth, TYPE, W } from "./design.ts";
+import { H, INK, PROTRACTOR_RADIUS, rounded, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import { labelGrid } from "./label-image.ts";
 import { drawnSide, polygonLayout } from "./polygon.ts";
 import type { Drawing, Frame } from "./types.ts";
@@ -23,7 +23,7 @@ export const RULER_LABEL = TYPE.min;
 export const RULER_HEIGHT = TICK_ZONE + Math.round(RULER_LABEL * 1.4);
 // Perseus's protractor is 180 pixels across its radius; this one is a little
 // larger, so that its two scales' numbers are readable on a phone.
-export const PROTRACTOR_RADIUS = 200;
+export { PROTRACTOR_RADIUS };
 // Where the protractor's numbers stand, in from its rim: the outer scale, then the inner.
 export const OUTER = 34, INNER = 70;
 // Marks nearer each other than this blur into grey: a ruler leaves out that level of them.

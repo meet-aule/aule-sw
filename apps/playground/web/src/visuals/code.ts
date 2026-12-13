@@ -17,7 +17,9 @@ export function code(v: Visual<"code">, { top }: Frame) {
     (H - top - SPACE.edge) / (lines.length * 1.4)) * 10) / 10;
   const gap = size * 1.4;
   const first = top + (H - top - gap * (lines.length - 1)) / 2 + size * 0.3;
+  // The block in the middle of the board, as everything else on it is; its lines start together.
+  const x = Math.round(Math.max(left, (W - Math.max(...lines.map(raw => raw.length)) * MONO * size) / 2) * 10) / 10;
   return lines.map((raw, i) =>
-    `<text x="${left}" y="${Math.round((first + i * gap) * 10) / 10}" font-family="monospace" font-size="${size}" xml:space="preserve">${escape(raw)}</text>`
+    `<text x="${x}" y="${Math.round((first + i * gap) * 10) / 10}" font-family="monospace" font-size="${size}" xml:space="preserve">${escape(raw)}</text>`
   ).join("");
 }

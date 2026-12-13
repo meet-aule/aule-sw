@@ -1,7 +1,7 @@
 {
   "kind": "matrix",
-  "title": "Suma de matrices",
-  "lines": ["Suma fila por fila y columna por columna."],
-  "prefix": "A + B =",
+  "title": "La matriz identidad de 3 × 3",
+  "lines": ["Unos en la diagonal y ceros en lo demás."],
+  "prefix": "I =",
   "matrixBoardSize": [3, 3]
 }

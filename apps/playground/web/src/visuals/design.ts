@@ -50,6 +50,8 @@ export const STROKE = { hair: 1.5, thin: 2, regular: 3, bold: 4 } as const;
 
 /** Room kept clear at the board's edges, and between one block and the next. */
 export const SPACE = { edge: 16, gap: 16, leading: 1.25 } as const;
+/** A protractor's radius, Perseus's own (measurer.ts): a polygon that has one on a corner leaves it room (polygon.ts). */
+export const PROTRACTOR_RADIUS = 200;
 
 // --- Text ------------------------------------------------------------------------
 
