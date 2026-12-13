@@ -122,8 +122,10 @@
   display: none;
 }
 
-/* While the camera shows, a drawing waits under it and comes back after. */
-.stage[data-shows="camera"] > .board {
+/* While the camera shows, or the ways to take a photo of the homework (D59), a drawing waits
+   under them and comes back after. */
+.stage[data-shows="camera"] > .board,
+.stage[data-shows="choose"] > .board {
   display: none;
 }
 

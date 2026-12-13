@@ -554,6 +554,317 @@ html[data-screen="session"] body {
   color: var(--muted);
 }
 
+/* ---- A photo of the homework (D59: the owner's sketch, frames 3, 5, 6, 7 and 8) ---------- */
+
+/* Frame 3. Under the camera's title, this device's camera on the left and, past a line, the
+   code the family's phone scans; without a code (no family's session, no address for the
+   phone) the camera alone, in the middle. The board is a plain panel, as under the camera. */
+.stage[data-shows="choose"] {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+}
+
+.stage[data-shows="choose"] > .camera-title {
+  display: block;
+}
+
+.photo-choose:not([hidden]) {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: center;
+  min-height: 0;
+}
+
+.photo-here {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  justify-self: center;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 15px/1.3 var(--sans);
+}
+
+.photo-here-square {
+  display: grid;
+  place-items: center;
+  width: clamp(96px, 20vw, 148px);
+  aspect-ratio: 1;
+  border: 1.5px solid var(--ink);
+  border-radius: 18px;
+  background: var(--board-white);
+}
+
+.photo-here-square .icon {
+  width: 40%;
+  height: 40%;
+}
+
+@media (hover: hover) {
+  .photo-here:hover .photo-here-square {
+    background: var(--picked);
+  }
+}
+
+.photo-phone:not([hidden]) {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 8px 8px 16px;
+  border-left: 1.5px solid var(--line);
+}
+
+.photo-phone svg {
+  display: block;
+  width: clamp(112px, 22vw, 176px);
+  height: auto;
+  aspect-ratio: 1;
+  background: var(--board-white);
+}
+
+.photo-phone path {
+  fill: var(--ink);
+}
+
+.photo-phone figcaption {
+  max-width: 24ch;
+  color: var(--muted);
+  font: 500 14px/1.35 var(--sans);
+  text-align: center;
+}
+
+/* Frames 5 and 6. The photo and what the tutor reads from it, each on a board of its own with
+   its tab, in the board's place: the frame's grey, its fillet and a white surface. The board
+   itself waits out of sight. */
+.session-body[data-homework] > .whiteboard {
+  display: none;
+}
+
+.homework-review:not([hidden]) {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-height: 0;
+}
+
+.homework-panel {
+  --tab: 34px;
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  margin-bottom: calc(var(--tab) - var(--frame));
+  padding: var(--frame);
+  border-radius: calc(var(--frame) + 8px);
+  background: var(--board-frame);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+@media (pointer: coarse) {
+  .homework-panel {
+    --tab: 44px;
+  }
+}
+
+.homework-surface {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px;
+  border: 1px solid var(--board-fillet);
+  border-radius: 9px;
+  background: var(--board-white);
+  color: var(--ink);
+}
+
+.homework-photo-surface {
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+#homework-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.homework-reading {
+  margin: auto;
+  color: var(--muted);
+  font: 500 15px/1.4 var(--sans);
+  text-align: center;
+}
+
+/* A tab that cannot be pressed yet («Aprobar contenido» while the tutor reads). */
+.board-tab:disabled {
+  color: var(--muted);
+}
+
+/* The homework as the tutor read it: its heading, then each exercise on a line of its own with
+   its label, written as text. A fraction stacks as on the board. */
+.homework-sheet {
+  color: var(--ink);
+}
+
+.homework-title {
+  margin: 0 0 12px;
+  font: 600 22px/1.25 var(--serif);
+}
+
+.homework-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1.5px solid var(--line);
+}
+
+.homework-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1.5px solid var(--line);
+  font: 400 18px/1.5 var(--sans);
+}
+
+.homework-label {
+  flex: none;
+  min-width: 2ch;
+  color: var(--muted);
+  font: 600 15px/1.5 var(--sans);
+}
+
+.homework-text {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.homework-fraction {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0 2px;
+  font-size: 0.78em;
+  line-height: 1.15;
+  vertical-align: middle;
+}
+
+.homework-num {
+  padding: 0 3px 1px;
+  border-bottom: 1.5px solid currentcolor;
+}
+
+.homework-den {
+  padding: 1px 3px 0;
+}
+
+/* A box for the answer where code can check one; drawn, not a field (v1). */
+.homework-answer {
+  flex: none;
+  width: 56px;
+  height: 30px;
+  border: 1.5px dashed var(--muted);
+  border-radius: 6px;
+}
+
+/* Read, perhaps not right: a dotted line under it, and the question beside it. */
+.homework-item[data-read="unsure"] .homework-text {
+  text-decoration: underline dotted var(--copper) 1.5px;
+  text-underline-offset: 4px;
+}
+
+.homework-unsure {
+  flex-basis: 100%;
+  padding-left: calc(2ch + 12px);
+  color: var(--copper);
+  font: 600 13px/1.3 var(--sans);
+}
+
+.homework-illegible {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.homework-more {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font: 500 14px/1.4 var(--sans);
+}
+
+/* Frames 7 and 8. The approved homework as the board's own page while it is big, and in the
+   board's corner a tile that swaps the two. The tools, open, cover both. */
+.homework-big:not([hidden]) {
+  position: absolute;
+  inset: var(--frame);
+  z-index: 1;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--board-fillet);
+  border-radius: 9px;
+  background: var(--board-white);
+}
+
+.whiteboard[data-homework] .work {
+  visibility: hidden;
+}
+
+.board-swap:not([hidden]) {
+  position: absolute;
+  right: calc(var(--frame) + 12px);
+  bottom: calc(var(--frame) + 12px);
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  width: 92px;
+  height: 72px;
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  background: var(--board-white);
+  color: var(--ink);
+  font: 600 13px/1.2 var(--sans);
+}
+
+.board-swap .icon {
+  width: 22px;
+  height: 22px;
+}
+
+@media (hover: hover) {
+  .board-swap:hover {
+    background: var(--picked);
+  }
+}
+
+.whiteboard[data-tools] :is(.homework-big, .board-swap) {
+  visibility: hidden;
+}
+
+/* One column: the photo over what was read, each with its tab under it; the photo takes less. */
+@media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
+  .homework-review:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(120px, 0.75fr) minmax(200px, 1.25fr);
+    min-height: min(70vh, 640px);
+  }
+}
+
 /* ---- The bar to talk ---------------------------------------------------------------- */
 
 /* Under the board: the coach's line when it has one, then the bar; with an open microphone,

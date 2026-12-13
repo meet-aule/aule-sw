@@ -30,7 +30,7 @@ function elements() {
 test("the microphone stays closed until the tutor is in the session and ready, then follows the switch", () => {
   const mic: boolean[] = [];
   const state = {
-    ParticipantKind: { AGENT: 4 }, AGENT_STATE: "state", TURNS: "turns", BOARD_RPC: "board", SHOW_WORK: "photos",
+    ParticipantKind: { AGENT: 4 }, AGENT_STATE: "state", TURNS: "turns", BOARD_RPC: "board", SHOW_WORK: "photos", HOMEWORK_ATTRIBUTE: "aule.homework", homeworkReady: false,
     clearTimeout, tutorTimer: null, tutorGone: { back() {} }, tutorIdentity: null, progressiveBoard: null, tutorCame: true,
     tutorReady: false, manualTurns: false, talking: false, connectionLost: false, wanted: { mic: true },
     microphoneOpening: null,

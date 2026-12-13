@@ -48,7 +48,7 @@ export function LiveSession() {
       </div>
 
       {/* The board's column: an engine's route over it, then the whiteboard, which takes the rest. */}
-      <div className="session-body">
+      <div className="session-body" id="session-body">
         {/* A session the engine runs says where it is now: the stop in hand, after a dot for each stop done.
              The stops still to come are not shown (D39). */}
         <p id="route" className="route" hidden></p>
@@ -87,6 +87,22 @@ export function LiveSession() {
               </div>
               <button type="button" className="ink-button send" id="cam-send" hidden>Listo</button>
               <button type="button" className="ink-link" id="cam-cancel" hidden>Cancelar</button>
+              {/* Frame 3 of the owner's sketch (D59), with a tutor that reads homework: under the camera's own
+                   title, this device's camera on the left and, past a line, a code the family's phone scans
+                   to take the photo with its own camera (homework-photo.ts). The code is drawn here, from
+                   the address the server gave, as one path: no markup comes from anywhere else. */}
+              <div className="photo-choose" id="photo-choose" hidden>
+                <button type="button" className="photo-here" id="photo-here">
+                  <span className="photo-here-square" aria-hidden="true"><span className="icon" data-icon="videocam"></span></span>
+                  <span id="photo-here-label">Cámara</span>
+                </button>
+                <figure className="photo-phone" id="photo-phone" hidden>
+                  <svg id="photo-qr" role="img" aria-labelledby="photo-phone-label" viewBox="0 0 1 1" shapeRendering="crispEdges">
+                    <path id="photo-qr-path" d=""></path>
+                  </svg>
+                  <figcaption id="photo-phone-label">O tómala con tu celular</figcaption>
+                </figure>
+              </div>
             </div>
             {/* The board's steps, a slim strip under the drawing while the child goes back over them, and
                  with the board enlarged; «Repetir» among the tools opens it. */}
@@ -162,6 +178,37 @@ export function LiveSession() {
             {/* For Aule's team only: the drawing as the device's panel would show it (D32). */}
             <button type="button" className="compact" id="device" aria-pressed="false" hidden data-i18n="session.ink_off">{t("session.ink_off")}</button>
           </div>
+          {/* Frames 7 and 8 (D59): the homework the student approved, as the board's own page while it is
+               big, and a tile in the board's corner that swaps the two. */}
+          <article className="homework-sheet homework-big" id="homework-big" hidden></article>
+          <button type="button" className="board-swap" id="board-swap" hidden>
+            <span className="icon" data-icon="assignment" aria-hidden="true"></span>
+            <span id="board-swap-label">Tarea</span>
+          </button>
+        </div>
+        {/* Frames 5 and 6 (D59): the photo beside what the tutor reads from it, each on a board of its own
+             with its tab: «Volver a tomar foto» under the photo, «Aprobar contenido» under the homework,
+             which can be pressed once the homework is there. */}
+        <div className="homework-review" id="homework-review" hidden>
+          <section className="homework-panel">
+            <div className="homework-surface homework-photo-surface">
+              <canvas id="homework-photo" role="img" aria-label="Tu foto" width="0" height="0"></canvas>
+            </div>
+            <button type="button" className="board-tab" id="homework-retake">
+              <span className="icon" data-icon="replay" aria-hidden="true"></span>
+              <span id="homework-retake-label">Volver a tomar foto</span>
+            </button>
+          </section>
+          <section className="homework-panel" aria-live="polite">
+            <div className="homework-surface">
+              <p className="homework-reading" id="homework-reading">Aule está dibujando…</p>
+              <article className="homework-sheet" id="homework-sheet" hidden></article>
+            </div>
+            <button type="button" className="board-tab" id="homework-approve" disabled>
+              <span className="icon" data-icon="check" aria-hidden="true"></span>
+              <span id="homework-approve-label">Aprobar contenido</span>
+            </button>
+          </section>
         </div>
       </div>
 

@@ -1,0 +1,177 @@
+// A photo of the homework read into a sheet the student approves (D59: the owner's sketch, frames 3,
+// 5, 6, 7 and 8), in Chromium with the tests' server and the eval's stand-in room
+// (evals/board/stand-in-room.ts), whose tutor answers as the test says. Every sheet and photo is invented.
+import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
+
+import { expect, test, type Page } from "@playwright/test";
+
+const standIn = readFile(new URL("../../evals/board/stand-in-room.ts", import.meta.url), "utf8").then((source) => stripTypeScriptTypes(source));
+const SESSION = { session_id: "00000000-0000-4000-8000-0000000000c1", serverUrl: "wss://stand-in.invalid", token: "stand-in", engine: false, expiresInSeconds: 1200 };
+const SHEET = {
+  revision: 1,
+  photo: { source: "phone", width: 600, height: 800 },
+  title: "Tarea de fracciones",
+  items: [
+    { label: "1", read: "clear", text: "1/2 + 1/4 =", expression: "1/2 + 1/4" },
+    { label: "2", read: "unsure", text: "3/4 - 1/8 =", expression: "3/4 - 1/8" },
+    { label: "3", read: "illegible" },
+  ],
+};
+const CIRCLE = { kind: "fraction_circle", title: "Tres octavos", fractions: [{ numerator: 3, denominator: 8, labelled: false }] };
+
+test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile, "once, in Chromium");
+test.describe.configure({ timeout: 90_000 });
+
+type Capture = { minted: number; revoked: number; photo: Buffer | null };
+
+/** A session with a tutor that reads homework, at a laptop's size; the phone's code is the test's. */
+async function session(page: Page, capture: Capture) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new AudioContext().createMediaStreamDestination().stream });
+  });
+  await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/step", (route) => route.fulfill({ status: 409, json: { error: "not_engine" } }));
+  await page.route("**/api/session", (route) => route.fulfill({ json: SESSION }));
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] } }));
+  await page.route("**/api/capture", (route) => {
+    capture.minted += 1;
+    return route.fulfill({ json: { url: "https://playground.example.invalid/session/foto#AAAAAAAAAAAAAAAAAAAAAA", expires_in: 300 } });
+  });
+  await page.route("**/api/capture/take", (route) => {
+    const photo = capture.photo;
+    capture.photo = null;
+    return photo ? route.fulfill({ status: 200, contentType: "image/jpeg", body: photo }) : route.fulfill({ status: 204, body: "" });
+  });
+  await page.route("**/api/capture/revoke", (route) => {
+    capture.revoked += 1;
+    return route.fulfill({ status: 204, body: "" });
+  });
+  await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));
+  await page.goto("./", { waitUntil: "load" });
+  await page.locator(".student-go").first().click();
+  await page.locator("#join:enabled").waitFor();
+  await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
+  await page.waitForTimeout(1300);
+  await page.evaluate(() => document.getElementById("join")?.click());
+  await page.waitForFunction(() => document.documentElement.dataset.screen === "session" && "standIn" in window);
+  await page.evaluate(() => {
+    window.standIn.answers("homework", (payload) => {
+      const request = JSON.parse(payload);
+      if (request.action === "read") return JSON.stringify({ state: "reading", revision: 1 });
+      if (request.action === "approve") return JSON.stringify({ state: "approved", revision: request.revision });
+      return JSON.stringify({ state: "discarded", revision: request.revision });
+    });
+    window.standIn.tutorJoins({ "aule.turns": "manual", "aule.photos": "stream", "aule.homework": "1" });
+  });
+  await page.locator("#talk:not([hidden])").waitFor();
+  await page.waitForTimeout(500);
+  await page.evaluate((drawing) => window.standIn.shows(drawing as never), CIRCLE);
+  await page.waitForFunction(() => document.getElementById("stage")?.dataset.shows === "drawing");
+}
+
+/** A JPEG made in the page, as a phone's would come: 600 by 800, a sheet of paper. */
+const jpeg = async (page: Page) => {
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 600;
+    canvas.height = 800;
+    const drawing = canvas.getContext("2d")!;
+    drawing.fillStyle = "#f4f1e8";
+    drawing.fillRect(0, 0, 600, 800);
+    drawing.fillStyle = "#222";
+    drawing.font = "40px sans-serif";
+    drawing.fillText("1/2 + 1/4 =", 60, 120);
+    return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+  });
+  return Buffer.from(data, "base64");
+};
+
+const asked = (page: Page) => page.evaluate(() => window.standIn.asked.filter((call) => call.method === "homework").map((call) => JSON.parse(call.payload)));
+
+test("«Cámara» offers this device's camera and a code for the phone; the phone's photo is read, approved and swaps with the board", async ({ page }) => {
+  const capture: Capture = { minted: 0, revoked: 0, photo: null };
+  await session(page, capture);
+  // Frame 3: the tools' «Cámara» opens the ways, under the camera's title, with the tab «Volver».
+  await page.locator("#tools-tab").click();
+  await page.locator('#tools [data-tool="camera"]').click();
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
+  await expect(page.locator("#camera-title")).toBeVisible();
+  await expect(page.locator("#photo-here")).toContainText("Cámara");
+  await expect(page.locator("#photo-phone")).toBeVisible();
+  await expect(page.locator("#photo-phone figcaption")).toHaveText("O tómala con tu celular");
+  expect(await page.locator("#photo-qr-path").getAttribute("d")).toMatch(/^M\d/);
+  await expect(page.locator("#tools-tab")).toContainText("Volver");
+  expect(capture.minted).toBe(1);
+  // The phone's photo comes in: frame 5, the photo beside «Aule está dibujando…», and the tutor is
+  // asked to read the photo it was sent, no larger than 1024 a side, with no word of it.
+  capture.photo = await jpeg(page);
+  await expect(page.locator("#homework-review")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#whiteboard")).toBeHidden();
+  await expect(page.locator("#homework-reading")).toHaveText("Aule está dibujando…");
+  await expect(page.locator("#homework-approve")).toBeDisabled();
+  expect(await page.locator("#homework-photo").evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height])).toEqual([600, 800]);
+  const sent = await page.evaluate(() => window.standIn.sent);
+  expect(sent).toEqual([{ id: sent[0].id, topic: "aule.photo", attributes: { width: "600", height: "800" }, bytes: 600 * 800 * 4 }]);
+  expect(await asked(page)).toEqual([{ action: "read", stream: sent[0].id, source: "phone" }]);
+  await expect.poll(() => capture.revoked).toBe(1);
+  // Frame 6: the sheet, as text, and «Aprobar contenido» can be pressed.
+  await page.evaluate((sheet) => window.standIn.tells("aule.homework", JSON.stringify({ state: "proposed", revision: 1, sheet })), SHEET);
+  await expect(page.locator("#homework-sheet")).toBeVisible();
+  await expect(page.locator("#homework-sheet .homework-title")).toHaveText("Tarea de fracciones");
+  await expect(page.locator("#homework-sheet .homework-item")).toHaveCount(3);
+  await expect(page.locator("#homework-sheet .homework-unsure")).toHaveText("¿Dice esto?");
+  await expect(page.locator("#homework-approve")).toBeEnabled();
+  await expect(page.locator("#homework-approve")).toBeFocused();
+  // Approved: frame 7, the board big with the homework as a tile in its corner.
+  await page.locator("#homework-approve").click();
+  await expect(page.locator("#homework-review")).toBeHidden();
+  await expect(page.locator("#whiteboard")).toBeVisible();
+  await expect(page.locator("#board-swap")).toBeVisible();
+  await expect(page.locator("#board-swap")).toContainText("Tarea");
+  expect((await asked(page)).at(-1)).toEqual({ action: "approve", revision: 1 });
+  // Frame 8: a tap swaps them; something new on the board brings it back big.
+  await page.locator("#board-swap").click();
+  await expect(page.locator("#homework-big")).toBeVisible();
+  await expect(page.locator("#homework-big .homework-item")).toHaveCount(3);
+  await expect(page.locator("#board-swap")).toContainText("Pizarra");
+  await page.evaluate((drawing) => window.standIn.shows(drawing as never), { ...CIRCLE, title: "Un cuarto" });
+  await expect(page.locator("#homework-big")).toBeHidden();
+  await expect(page.locator("#board-swap")).toContainText("Tarea");
+});
+
+test("a page with no homework on it asks for another photo; «Volver» closes the ways and ends the phone's code", async ({ page }) => {
+  const capture: Capture = { minted: 0, revoked: 0, photo: null };
+  await session(page, capture);
+  await page.locator("#tools-tab").click();
+  await page.locator('#tools [data-tool="camera"]').click();
+  await expect(page.locator("#photo-phone")).toBeVisible();
+  capture.photo = await jpeg(page);
+  await expect(page.locator("#homework-review")).toBeVisible({ timeout: 10_000 });
+  await page.evaluate(() => window.standIn.tells("aule.homework", JSON.stringify({ state: "failed", reason: "no_homework", revision: 1 })));
+  // Back at the ways, with a new code, and the line that says why.
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
+  await expect(page.locator(".session-message")).toContainText("No pude leer tu tarea: toma otra foto.");
+  await expect.poll(() => capture.minted).toBe(2);
+  await expect(page.locator("#photo-phone")).toBeVisible();
+  // «Volver»: the board as it was, and the code ended.
+  const revoked = capture.revoked;
+  await page.locator("#tools-tab").click();
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
+  await expect(page.locator("#photo-choose")).toBeHidden();
+  await expect.poll(() => capture.revoked).toBe(revoked + 1);
+  await expect(page.locator("#tools-tab")).toContainText("Herramientas");
+});
+
+test("a photo the student chose is read the same way, and «Volver a tomar foto» drops it", async ({ page }) => {
+  const capture: Capture = { minted: 0, revoked: 0, photo: null };
+  await session(page, capture);
+  await page.locator("#upload-file").setInputFiles({ name: "tarea.jpg", mimeType: "image/jpeg", buffer: await jpeg(page) });
+  await expect(page.locator("#homework-review")).toBeVisible();
+  await expect.poll(async () => (await asked(page)).at(-1)?.source).toBe("file");
+  await page.locator("#homework-retake").click();
+  expect((await asked(page)).at(-1)).toEqual({ action: "retake", revision: 1 });
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
+  await expect(page.locator("#homework-review")).toBeHidden();
+});

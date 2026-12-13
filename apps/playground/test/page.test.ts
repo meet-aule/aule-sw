@@ -510,8 +510,14 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   assert.match(sessions, /\.publishTrack\(track, \{ source: Track\.Source\.Microphone \}\);\s*await publication\.mute\(\);/);
   assert.match(sessions, /track\.enabled = false;[\s\S]*\.publishTrack\(/, "closed before it is published");
   assert.doesNotMatch(bodyOf(app, "aimCamera"), /publishTrack|setCameraEnabled/);
-  // The click turns it on, and only the click: «Mostrar mi tarea» is the one caller of aimCamera.
-  assert.equal((app.match(/\baimCamera\(\)/g) ?? []).length, 2, "its definition and the click");
+  // A press turns it on, and only a press: «Cámara» (the session's button, which the tools press)
+  // and, with a tutor that reads homework, the camera among the ways to take its photo (D59),
+  // which homework-photo.ts calls only from that button's own click.
+  assert.equal((app.match(/\baimCamera\(\)/g) ?? []).length, 3, "its definition, the click and the photo's «Cámara»");
+  assert.match(app, /aim: \(\) => \{\s*aimCamera\(\);\s*\}/);
+  const photo = scripts["homework-photo.ts"];
+  assert.equal((photo.match(/\bpage\.aim\(\)/g) ?? []).length, 1);
+  assert.match(photo, /\$\("photo-here"\)\.addEventListener\("click", \(\) => \{[^}]*page\.aim\(\);/);
   assert.doesNotMatch(bodyOf(app, "usePhotos") + bodyOf(app, "watchTutor"), /wanted\.cam/, "A05's camera is a preview, not a wish the session acts on");
 });
 
@@ -596,11 +602,13 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
   const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(sheet, /gradient\(|text-shadow|filter:|@keyframes|animation/);
   // The faint shadow under the board, the same with the fine edge the board has while the camera
-  // shows, and the ink line round the box to type in while it is written in.
+  // shows, the same under each board of the photo of the homework (D59), and the ink line round
+  // the box to type in while it is written in.
   const shadows = [...sheet.matchAll(/box-shadow:([^;]+);/g)].map(([, value]) => value.replace(/\s+/g, " ").trim());
   assert.deepEqual(shadows, [
     "0 1px 2px rgb(0 0 0 / 0.06)",
     "inset 0 0 0 1px var(--board-fillet), 0 1px 2px rgb(0 0 0 / 0.06)",
+    "0 1px 2px rgb(0 0 0 / 0.06)",
     "0 0 0 1px var(--ink)",
   ]);
   // Besides the page's tokens: the board's frame, its fillet and its white, the box behind Aule's
@@ -1130,14 +1138,16 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // (board-focus.ts moves the first two into the third), and the exercise's card.
   const board = document.querySelector("#whiteboard.whiteboard");
   assert.ok(board);
-  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "tools-tab", "tools"]);
+  // After them, the homework the student approved and the tile that swaps it with the board (D59).
+  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "tools-tab", "tools", "homework-big", "board-swap"]);
   assert.deepEqual(Array.from(board.querySelector(".session-notice")!.children, child => child.id || child.className), ["session-message", "session-help"]);
   assert.deepEqual(Array.from(board.querySelector(".work")!.children, child => child.id), ["stage", "board-controls", "board-focus", "card"]);
   // The stage holds the board and the camera with its title, its line and its two buttons, in
   // that order: the line takes the keyboard's place right before «Listo».
   const stage = board.querySelector(".work > #stage.stage[data-shows=face]");
   assert.ok(stage);
-  assert.deepEqual(Array.from(stage.children, child => child.id), ["board", "camera-title", "camera-aim", "camera-view", "cam-send", "cam-cancel"]);
+  // Last, the ways to take a photo of the homework, under the camera's own title (D59).
+  assert.deepEqual(Array.from(stage.children, child => child.id), ["board", "camera-title", "camera-aim", "camera-view", "cam-send", "cam-cancel", "photo-choose"]);
   assert.ok(stage.querySelector("#camera-view[hidden] video#camera"));
   const emptyBoard = stage.querySelector("figure#board.board[hidden][aria-live=polite]");
   assert.ok(emptyBoard, "the session board starts hidden");
@@ -1156,7 +1166,8 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // What the stage shows is run in page-behaviour.test.ts (showStage); a new exercise bringing the board
   // back to it in engine-session.test.ts (boardToCard).
   // While the camera shows, a drawing waits under it.
-  assert.match(css, /\.stage\[data-shows="camera"\] > \.board \{\s*display: none;/);
+  // The same while the ways to take a photo of the homework show (D59).
+  assert.match(css, /\.stage\[data-shows="camera"\] > \.board,\s*\.stage\[data-shows="choose"\] > \.board \{\s*display: none;/);
   // «Modo tinta» is the team's: hidden in the markup, and among the tools when it shows (D32).
   assert.match(session, /<button type="button" class="compact" id="device" aria-pressed="false" hidden data-i18n="session\.ink_off">/);
   assert.ok(board.querySelector("#tools > button#device[hidden]"));
@@ -1273,14 +1284,17 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // Aule's card, then the board's column with an engine's route over the whiteboard, the bar to
   // talk, the conversation, and last «Terminar», which nothing shows.
   for (const [before, after] of [
-    ['id="avatar-card"', '<div class="session-body">'],
-    ['<div class="session-body">', 'id="route"'],
+    ['id="avatar-card"', '<div class="session-body" id="session-body">'],
+    ['<div class="session-body" id="session-body">', 'id="route"'],
     ['id="route"', 'id="whiteboard"'],
     ['id="whiteboard"', '<div class="work">'],
     ['<div class="work">', 'id="card"'],
     ['id="card"', 'id="tools-tab"'],
     ['id="tools-tab"', 'id="tools"'],
-    ['id="tools"', '<div class="session-actions">'],
+    ['id="tools"', 'id="homework-big"'],
+    ['id="homework-big"', 'id="board-swap"'],
+    ['id="board-swap"', 'id="homework-review"'],
+    ['id="homework-review"', '<div class="session-actions">'],
     ['<div class="session-actions">', '<div class="talking">'],
     ['<div class="talking">', 'id="end"'],
   ]) {
