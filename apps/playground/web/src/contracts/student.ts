@@ -92,7 +92,8 @@ export type Known = {
   next: string[];
   memories: { id: string; text: string; relatedTo?: string }[];
   memoryNext?: string;
-  sessions: { day: string; summary: string; next: string }[];
+  /** Each review's summary; `session_id` says which session it is of, for a report of it. */
+  sessions: { day: string; summary: string; next: string; session_id?: string }[];
 };
 
 /** The ways a session ends that the home can say something about (the platform's end_reason). */
