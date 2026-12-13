@@ -214,9 +214,41 @@ Guidelines, 3.1.1). So a page the family app opens shows no web checkout:
 A plan bought on the web still works in the app: the stores allow using in an
 app what was bought elsewhere.
 
+## A photo from a phone
+
+The server's side of taking the homework's photo with a phone
+(`src/capture.ts`, and its routes in `src/server.ts`). No page asks for a code
+yet: the screen's panel and the phone's page come later. It is offered only
+with a platform and `PLAYGROUND_PUBLIC_URL`, under `<base path>/api`; every
+request is a POST from the page's own origin.
+
+| Request | Who | What it does |
+|---|---|---|
+| `capture` | The sign-in cookie | Gives a code for one session, once the platform says the session is that guardian's and still running: `{url, expires_in}`, with the code as the fragment of `<public URL><base path>/foto`. The session's earlier code ends. |
+| `capture/photo` | The code, as a bearer | The one thing a phone can do: send a JPEG. An empty 204, or an error's name. |
+| `capture/take` | The cookie that asked for the code | The waiting photo, once (`image/jpeg`); 204 while none waits; 410 when the session has no code of that sign-in's, and the screen asks for another. The platform is asked again before a photo is handed over. |
+| `capture/revoke` | The cookie that asked for the code | Ends the code and the photo waiting with it. |
+
+- **A code** is 128 random bits and lasts five minutes, or what is left of the
+  session if that is less. The server keeps its SHA-256 and a hash of the
+  guardian's token, never either one. It takes three photos, one waiting at a
+  time; a session has six codes and ten photos. It ends when the screen revokes
+  it, when another is asked for, when the session ends, and with a restart.
+- **A photo** is a whole JPEG of a megabyte at most, with no side over 1024
+  pixels, read from its segments without decoding. One with an APP1 segment
+  (Exif or XMP: the place, the time and the phone) is refused. It is kept in
+  this process's memory, never on disk or in a log, until it is collected or
+  its code ends; at most 64 wait at once.
+- **Whoever holds a code** learns nothing with it: no route reads with it, and
+  no answer to it carries anything of the session or the student. A code that
+  never was, an expired one and a spent one get the same 401, and ten wrong
+  codes in a minute lock the phone's route for everyone until the minute
+  passes, on a count apart from the access code's.
+
 ## Boundaries
 
 - The platform owns accounts, consent, transcripts, retention and learning records. The browser server has no database; its cookies carry sign-in, source attribution and encrypted recovery state.
+- A photo sent from a phone waits in the server's memory for its screen, five minutes at most (see «A photo from a phone»).
 - The page does not record audio or camera frames. Live media and typed turns still reach the tutor and its configured providers; the platform processes turns for review under its retention rules.
 - Without a platform, only access-code operator tests are available. Ten wrong access codes in a minute lock that code endpoint until the minute passes.
 - A browser device-screen simulation does not validate physical firmware, a hardware microphone switch or an IoT network connection.

@@ -72,7 +72,9 @@ import { paymentRequest } from "./payments.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
-import { appApi, LIMITS, type Limits } from "./passthrough.ts";
+import { appApi, LIMITS, readBody, type Limits } from "./passthrough.ts";
+import { Captures, ownerOf, photoProblem } from "./capture.ts";
+import { MAX_PHOTO_BYTES, PHOTO_TYPE, type CaptureCode, type PhotoError } from "../web/src/contracts/capture.ts";
 
 const publicDir = new URL("../public/", import.meta.url);
 // The browser build that ships inside the livekit-client package.
@@ -160,6 +162,25 @@ const ID = /^[0-9a-f-]{36}$/i;
 // "/". Only an id as the platform writes it, a UUID in lower case, is one. Nothing
 // here looks it up: which session the page may carry on is still the sign-in's.
 const SESSION_PAGE = /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// A photo of the homework taken with a phone (capture.ts): the screen asks for
+// a code, collects the photo and ends the code; the phone sends its one photo.
+const CAPTURE_PATHS = new Set(["/api/capture", "/api/capture/photo", "/api/capture/take", "/api/capture/revoke"]);
+// The session a code is for, written one way only: a code and its counts are
+// kept by this id, and the platform reads the same id in either case.
+const CAPTURE_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// What a phone presents: a code's 128 random bits in base64url.
+const CAPTURE_BEARER = /^Bearer ([A-Za-z0-9_-]{22})$/;
+// A photo is read whole or not at all, and has this long to arrive from a phone on a slow connection.
+const PHOTO_LIMITS: Limits = { ...LIMITS, bodyBytes: MAX_PHOTO_BYTES, bodyMs: 20_000 };
+const PHOTO_REFUSALS: Record<Exclude<PhotoError, "too_many_attempts" | "wrong_origin">, number> = {
+  wrong_code: 401,
+  photo_pending: 409,
+  too_large: 413,
+  not_jpeg: 415,
+  has_exif: 422,
+  sides_too_long: 422,
+  busy: 503,
+};
 // What a student writes in the two boxes of an exercise.
 const MAX_ANSWER_CHARS = 200;
 const MAX_EXPLANATION_CHARS = 600;
@@ -273,6 +294,7 @@ export function createPlayground(
     settings.livekitServiceUrl, settings.livekitApiKey, settings.livekitApiSecret, { requestTimeout: 5 },
   ),
   appLimits: Limits = LIMITS,
+  captures: Captures = new Captures(),
 ): Server {
   const headers = securityHeaders(settings);
   const forApp = appApi(settings, appLimits);
@@ -296,6 +318,8 @@ export function createPlayground(
   const assets = keptUntilEdited(publicDir, () => loadAssets(sources, OWN_SCRIPTS, renderPage));
   const assetFor = async (path: string) => (await assets.get()).get(path);
   const limiter = new GuessLimiter();
+  // Wrong capture codes, counted apart from wrong access codes: neither locks the other out.
+  const captureGuesses = new GuessLimiter();
   const clientName = clientNamer(settings);
   const daily = new DailyLimit(settings.dailySessions);
   const recoveries = new RecoveryTickets(settings);
@@ -356,6 +380,8 @@ export function createPlayground(
         }
       }
       await platform(settings, `${endpoint}/end`, {}, token);
+      // No photo from a phone outlives the session it was for.
+      captures.end(saved.session.session_id);
       if (!started) daily.giveBack(token);
       clear();
       return json(response, 200, { ended: true });
@@ -685,6 +711,101 @@ export function createPlayground(
     }
   }
 
+  // A photo of the homework taken with a phone (capture.ts). The screen's
+  // requests carry the sign-in cookie; the phone's one carries the code, and
+  // is answered with an empty 204 or an error's name: nothing of the session
+  // or of the student. Every one comes from the page's own Origin.
+  async function capture(path: string, request: IncomingMessage, response: ServerResponse) {
+    // The address a code goes out in is the page's public one, never one read from a request.
+    if (!settings.platform || !settings.publicUrl) return json(response, 404, { error: "not_found" });
+    const origin = request.headers.origin;
+    const own = origin !== undefined && ownOrigin(origin, settings.publicUrl, request.headers.host);
+    const empty = () => {
+      response.writeHead(204, headers);
+      response.end();
+    };
+    if (path === "/api/capture/photo") {
+      const refuse = (error: keyof typeof PHOTO_REFUSALS) => {
+        // What is left of a photo that was not read goes with its connection.
+        response.writeHead(PHOTO_REFUSALS[error], {
+          ...headers,
+          ...(error === "too_large" ? { Connection: "close" } : {}),
+          "Content-Type": "application/json; charset=utf-8",
+        });
+        response.end(JSON.stringify({ error }));
+      };
+      if (captureGuesses.blocked()) return json(response, 429, { error: "too_many_attempts" });
+      if (!own) return json(response, 403, { error: "wrong_origin" });
+      const code = CAPTURE_BEARER.exec(request.headers.authorization ?? "")?.[1];
+      const refused = code === undefined ? "wrong_code" : captures.refusal(code);
+      // One answer for no code, one that never was, an expired one and a spent one.
+      if (code === undefined || refused === "wrong_code") {
+        captureGuesses.recordFailure();
+        return refuse("wrong_code");
+      }
+      if (request.headers["content-type"] !== PHOTO_TYPE) return refuse("not_jpeg");
+      if (refused) return refuse(refused);
+      const read = await readBody(request, PHOTO_LIMITS);
+      // The phone went away before its photo was in: there is no one to answer.
+      if (read === "gone") return;
+      if (read === "too large") return refuse("too_large");
+      const problem = photoProblem(read.bytes) ?? captures.store(code, read.bytes);
+      return problem ? refuse(problem) : empty();
+    }
+    const token = guardianToken(request);
+    if (!token) return json(response, 401, { error: "not_signed_in" });
+    if (!own) return json(response, 403, { error: "wrong_origin" });
+    if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
+      return json(response, 400, { error: "bad_request" });
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = await readJson(request);
+    } catch {
+      return json(response, 400, { error: "bad_request" });
+    }
+    const id = body.session_id;
+    if (typeof id !== "string" || !CAPTURE_SESSION.test(id)) return json(response, 400, { error: "bad_request" });
+    const owner = ownerOf(token);
+    if (path === "/api/capture/revoke") {
+      captures.revoke(id, owner);
+      return empty();
+    }
+    const minting = path === "/api/capture";
+    if (!minting) {
+      const waiting = captures.waiting(id, owner);
+      if (waiting === "gone") return json(response, 410, { error: "capture_gone" });
+      if (waiting === "none") return empty();
+    }
+    // Before a code goes out, and before a photo does, the platform says
+    // whether the session is this guardian's and still running, asked with
+    // the guardian's own token. Another family's session and nobody's are one answer.
+    let state: { status?: unknown; can_resume?: unknown; remaining_seconds?: unknown };
+    try {
+      state = (await platform(settings, `/v1/sessions/${id}`, undefined, token)) as typeof state;
+    } catch (error) {
+      if (!(error instanceof PlatformError) || ![401, 403, 404].includes(error.status)) throw error;
+      captures.revoke(id, owner);
+      return error.status === 401 ? json(response, 401, { error: "not_signed_in" }) : json(response, 404, { error: "not_found" });
+    }
+    const seconds = typeof state.remaining_seconds === "number" ? state.remaining_seconds : 0;
+    if (state.status !== "active" || state.can_resume !== true || !(seconds > 0)) {
+      // However the session ended, its code and the photo waiting with it go.
+      captures.revoke(id, owner);
+      return minting ? json(response, 409, { error: "session_over" }) : json(response, 410, { error: "capture_gone" });
+    }
+    if (minting) {
+      const minted = captures.mint(id, owner, seconds);
+      if (!minted) return json(response, 429, { error: "capture_limit" });
+      // The code is the address's fragment, which a browser sends to no server.
+      const answer: CaptureCode = { url: `${settings.publicUrl}${settings.basePath}/foto#${minted.code}`, expires_in: minted.seconds };
+      return json(response, 200, answer);
+    }
+    const photo = captures.collect(id, owner);
+    if (photo === "gone") return json(response, 410, { error: "capture_gone" });
+    return photo === "none" ? empty() : send(response, 200, PHOTO_TYPE, photo);
+  }
+
   async function session(path: string, request: IncomingMessage, response: ServerResponse) {
     if (limiter.blocked()) return json(response, 429, { error: "too_many_attempts" });
     let body: Record<string, unknown>;
@@ -878,6 +999,10 @@ export function createPlayground(
       if (path === "/api/step" || path === "/api/answer") {
         if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
         return engine(path, request, response);
+      }
+      if (CAPTURE_PATHS.has(path)) {
+        if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
+        return capture(path, request, response);
       }
       if (path === "/api/session/report" && request.method === "POST") {
         // Whether the tutor's voice plays, and in which browser (app.js reportVoice):
