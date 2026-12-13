@@ -1,9 +1,10 @@
-// The session's layout in each browser of playwright.config.ts (AUL-9, FIGMA.md D55): the
+// The session's layout in each browser of playwright.config.ts (AUL-9, FIGMA.md D58): the
 // whiteboard first, one wide bar to talk under it, Aule's card and the conversation beside
-// them on a wide screen; on a phone Aule's card, the board, the conversation and the bar, in
-// that order; and a hold's burst that stays out of the way. A session needs a platform and a
-// tutor, so the markup's session screen is shown as screens.js would show it, with held turns
-// on; session-screen.spec.ts runs a session against a stand-in room, in Chromium.
+// them on a wide screen, with the box to type in on the bar's row; on a phone Aule's card, the
+// board, the conversation and the bar, in that order; and a bar that turns copper while it is
+// held, on a screen drawn flat. A session needs a platform and a tutor, so the markup's session
+// screen is shown as screens.js would show it, with held turns on; session-screen.spec.ts runs
+// a session against a stand-in room, in Chromium.
 import { expect, test, type Page } from "@playwright/test";
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -40,32 +41,49 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
   test.skip(isMobile === true, "the phone's layout is the next test");
   await page.setViewportSize({ width: 1280, height: 800 });
   await openSession(page);
-  const [board, card, chat, talk, tab, end, clock] = await Promise.all(
-    ["#whiteboard", "#avatar-card", ".session-chat", "#talk", "#tools-tab", "#end", "#clock"].map((selector) => box(page, selector)),
+  const [board, surface, card, chat, talk, tab, clock, title] = await Promise.all(
+    ["#whiteboard", ".work", "#avatar-card", ".session-chat", "#talk", "#tools-tab", "#clock", "#session-title"].map((selector) => box(page, selector)),
   );
   expect(right(board)).toBeLessThanOrEqual(chat.x);
   expect(board.width).toBeGreaterThan(chat.width * 1.5);
   expect(board.height).toBeGreaterThan(400);
-  // One bar, as wide as the board and under it, with the tab hanging from the frame between them.
+  // The board's frame is 8 px all round its surface.
+  expect([surface.x - board.x, surface.y - board.y, right(board) - right(surface), bottom(board) - bottom(surface)].map(Math.round)).toEqual([8, 8, 8, 8]);
+  // One bar, as wide as the board and under it, with the tab hanging from the frame between them,
+  // in the board's middle.
   expect(talk.y).toBeGreaterThanOrEqual(bottom(board));
   expect(Math.abs(talk.x - board.x)).toBeLessThan(2);
   expect(Math.abs(talk.width - board.width)).toBeLessThan(2);
-  expect(talk.height).toBeGreaterThanOrEqual(60);
+  expect(talk.height).toBe(56);
   expect(tab.y).toBeLessThan(bottom(board));
   expect(bottom(tab)).toBeGreaterThan(bottom(board));
   expect(bottom(tab)).toBeLessThanOrEqual(talk.y);
-  // Aule's card over the conversation, the clock and «Terminar» in its corner.
+  expect(tab.height).toBe(34);
+  expect(Math.abs(tab.x + tab.width / 2 - (board.x + board.width / 2))).toBeLessThan(1.5);
+  // Aule's card over the conversation: the title at the start of its first row and the clock at
+  // its end. «Terminar» is in the page and not on the screen: «Salir», among the tools, presses it.
   expect(bottom(card)).toBeLessThanOrEqual(chat.y);
   expect(Math.abs(card.x - chat.x)).toBeLessThan(2);
-  for (const one of [end, clock]) {
-    expect(one.y).toBeGreaterThanOrEqual(card.y);
-    expect(bottom(one)).toBeLessThanOrEqual(bottom(card));
-    expect(right(one)).toBeLessThanOrEqual(right(card));
-    expect(one.x).toBeGreaterThan(card.x + card.width / 2);
-  }
-  // The box to type to Aule is at the foot of the conversation.
-  const typed = await box(page, "#type");
+  expect(clock.y).toBeGreaterThanOrEqual(card.y);
+  expect(bottom(clock)).toBeLessThanOrEqual(bottom(card));
+  expect(right(clock)).toBeLessThanOrEqual(right(card));
+  expect(clock.x).toBeGreaterThan(card.x + card.width / 2);
+  expect(right(title)).toBeLessThanOrEqual(clock.x);
+  expect(Math.abs(title.y + title.height / 2 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
+  await expect(page.locator("#end")).toBeHidden();
+  // The box to type to Aule is at the foot of the conversation's card, inside it, on the bar's row
+  // and as tall as the bar; the arrow that sends is in it, at its end.
+  const [typed, send] = await Promise.all(["#type", "#type-send"].map((selector) => box(page, selector)));
   expect(bottom(typed)).toBeGreaterThan(bottom(chat) - 20);
+  expect(bottom(typed)).toBeLessThan(bottom(chat));
+  expect(typed.x).toBeGreaterThan(chat.x);
+  expect(right(typed)).toBeLessThan(right(chat));
+  expect(Math.abs(typed.y - talk.y)).toBeLessThan(1);
+  expect(Math.abs(typed.height - talk.height)).toBeLessThan(1);
+  expect([send.width, send.height]).toEqual([40, 40]);
+  expect(send.x).toBeGreaterThan(typed.x + typed.width / 2);
+  expect(right(send)).toBeLessThan(right(typed));
+  expect(Math.abs(send.y + send.height / 2 - (typed.y + typed.height / 2))).toBeLessThan(1.5);
   // The whole screen, and no more.
   const page_ = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, tall: document.documentElement.scrollHeight }));
   expect(page_.wide).toBeLessThanOrEqual(1280);
@@ -75,31 +93,39 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
 test("on a 375 px phone Aule's card, the board, the conversation and the bar to talk stack, with nothing wider than the screen", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await openSession(page);
-  const [card, board, stage, chat, talk, end] = await Promise.all(
-    ["#avatar-card", "#whiteboard", "#stage", ".session-chat", "#talk", "#end"].map((selector) => box(page, selector)),
+  const [card, board, stage, chat, talk, typed, tab] = await Promise.all(
+    ["#avatar-card", "#whiteboard", "#stage", ".session-chat", "#talk", "#type", "#tools-tab"].map((selector) => box(page, selector)),
   );
   expect(bottom(card)).toBeLessThanOrEqual(board.y);
   expect(bottom(board)).toBeLessThanOrEqual(chat.y);
   expect(bottom(chat)).toBeLessThanOrEqual(talk.y);
-  // The board has the screen's width, less the page's edge and the frame, at 800 × 480's shape.
+  // The board has the screen's width, less the page's edge, the frame and its fillet, at 800 × 480's shape.
   expect(stage.width).toBeGreaterThanOrEqual(375 - 34 - 1);
   expect(stage.height).toBeGreaterThanOrEqual(Math.floor((375 - 34) * 0.6));
-  // The bar is a thumb's size, on the first screen, and «Terminar» is in the card.
-  expect(talk.height).toBeGreaterThanOrEqual(48);
+  // The box to type in is at the foot of the conversation, over the bar; the bar is 64 px, on the
+  // first screen; and the tab is a finger's height where a finger is the pointer.
+  expect(bottom(typed)).toBeLessThanOrEqual(bottom(chat));
+  expect(bottom(typed)).toBeLessThanOrEqual(talk.y);
+  expect(talk.height).toBe(64);
   expect(talk.width).toBeGreaterThanOrEqual(300);
   expect(right(talk)).toBeLessThanOrEqual(375);
   expect(bottom(talk)).toBeLessThanOrEqual(812);
-  expect(end.y).toBeGreaterThanOrEqual(card.y);
-  expect(bottom(end)).toBeLessThanOrEqual(bottom(card));
-  expect(end.height).toBeGreaterThanOrEqual(44);
-  // Regression: #587, Aule's latest line started a pixel under «Terminar», which is drawn
-  // over the row above it, and read as crowded: the line keeps clear room under the button.
+  expect(tab.height).toBe((await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) ? 44 : 34);
+  expect(bottom(tab)).toBeLessThanOrEqual(chat.y);
+  // «Terminar» is not on the screen: «Salir», among the tools, presses it.
+  await expect(page.locator("#end")).toBeHidden();
+  // Regression: #587, Aule's latest line started a pixel under «Terminar», which was drawn over
+  // the row above it, and read as crowded. That row holds the chip and the clock now: the line
+  // starts under both and ends inside the card.
   await page.evaluate(() => {
     (document.getElementById("tutor-line") as HTMLElement).textContent = "Pinté tres de las ocho partes. ¿Qué fracción del círculo está pintada?";
     (document.getElementById("avatar-card") as HTMLElement).setAttribute("data-said", "");
   });
-  const [line, ended] = await Promise.all(["#tutor-line", "#end"].map((selector) => box(page, selector)));
-  expect(line.y - bottom(ended)).toBeGreaterThanOrEqual(6);
+  const [line, clock, chip] = await Promise.all(["#tutor-line", "#clock", "#tutor-state"].map((selector) => box(page, selector)));
+  expect(line.y).toBeGreaterThanOrEqual(bottom(clock));
+  expect(line.y).toBeGreaterThanOrEqual(bottom(chip));
+  expect(right(chip)).toBeLessThanOrEqual(clock.x);
+  expect(right(clock)).toBeLessThanOrEqual(right(card));
   expect(bottom(line)).toBeLessThanOrEqual(bottom(await box(page, "#avatar-card")));
   const widths = await page.evaluate(() => {
     const surface = document.querySelector(".work") as HTMLElement;
@@ -109,17 +135,28 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(widths.surface).toBeLessThanOrEqual(0);
 });
 
-test("a hold bursts from the disc without taking the pointer, and not at all with less motion", async ({ page }) => {
+test("held, the bar is copper with its level inside it, and the screen's parts are drawn flat", async ({ page }) => {
   await openSession(page);
+  const talk = page.locator("#talk");
+  await expect(talk).toHaveCSS("background-color", "rgb(20, 20, 20)");
   await page.evaluate(() => document.getElementById("talk")?.setAttribute("aria-pressed", "true"));
-  const burst = () =>
-    page.evaluate(() => {
-      const disc = document.querySelector(".talk-disc") as HTMLElement;
-      const after = getComputedStyle(disc, "::after");
-      return { animation: after.animationName, pointer: after.pointerEvents, ring: getComputedStyle(disc, "::before").animationName };
-    });
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  expect(await burst()).toEqual({ animation: "talk-sparks", pointer: "none", ring: "talk-rainbow" });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(await burst()).toEqual({ animation: "none", pointer: "none", ring: "none" });
+  await expect(talk).toHaveCSS("background-color", "rgb(154, 91, 46)");
+  const [bar, level] = await Promise.all(["#talk", ".talk-level"].map((selector) => box(page, selector)));
+  expect(level.height).toBe(4);
+  expect(level.x).toBeGreaterThan(bar.x);
+  expect(right(level)).toBeLessThan(right(bar));
+  expect(level.y).toBeGreaterThan(bar.y + bar.height / 2);
+  expect(bottom(level)).toBeLessThan(bottom(bar));
+  // A bar that cannot be pressed is the line's grey.
+  await page.evaluate(() => {
+    const button = document.getElementById("talk") as HTMLButtonElement;
+    button.setAttribute("aria-pressed", "false");
+    button.disabled = true;
+  });
+  await expect(talk).toHaveCSS("background-color", "rgb(201, 195, 180)");
+  // No gradient on the board's frame, its surface, its tab, the bar, the two cards or the box to
+  // type in and its arrow (FIGMA.md D58).
+  for (const selector of ["#whiteboard", ".work", "#tools-tab", "#talk", "#avatar-card", ".session-chat", "#type", "#type-send"]) {
+    await expect(page.locator(selector), selector).toHaveCSS("background-image", "none");
+  }
 });

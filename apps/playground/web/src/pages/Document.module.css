@@ -15,10 +15,6 @@
   font: 600 calc(22px * var(--k)) / 1.4 var(--sans);
 }
 
-.screen[data-screen="session"] .message {
-  font-size: 18px;
-}
-
 /* The cookie notice: a card at the bottom until it is read, its words in two lines
    beside «Entendido» (D36). */
 .cookie-notice {

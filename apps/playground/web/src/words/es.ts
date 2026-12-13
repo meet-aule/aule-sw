@@ -779,8 +779,8 @@ export default {
     // that brought characters that show nothing.
     typed_kept: "Aule lo leerá así: {text}",
     typed_pasted: "Lo que pegaste traía caracteres invisibles: Aule no los leerá.",
-    // The whiteboard's tab and its tools (session-tools.ts, D55): the tab closed and open
-    // (while the camera shows it says `back`), the magnets with words of their own (the
+    // The whiteboard's tab and its tools (session-tools.ts, D55, D58): the tab closed and open
+    // (while the camera shows it says `back`), the tools with words of their own (the
     // camera's is `cam_label` and the photo's `upload_photo`), and the camera's title.
     tools: "Herramientas",
     tools_hide: "Ocultar",

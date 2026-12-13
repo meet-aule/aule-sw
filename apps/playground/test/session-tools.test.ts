@@ -1,6 +1,6 @@
-// The whiteboard's tab and its tools (web/src/session-tools.ts, FIGMA.md D55), run on the
+// The whiteboard's tab and its tools (web/src/session-tools.ts, FIGMA.md D55, D58), run on the
 // session's own markup in a page of happy-dom: what the tab says and does closed, open and
-// while the camera shows, each magnet pressing the control the page already has, the steps'
+// while the camera shows, each tool pressing the control the page already has, the steps'
 // strip showing only while the child goes back over them, and Aule's latest line beside its
 // face. test/browser/session-screen.spec.ts runs the same in a browser, with a session.
 import assert from "node:assert/strict";
@@ -30,7 +30,7 @@ function screen({ language = "es", steps = 1 } = {}) {
   }
   const state = { language, steps, replayed: 0 };
   const tools = setupSessionTools($, () => state.language, { canReplay: () => state.steps > 0, replay: () => (state.replayed += 1) });
-  const magnet = (tool: string) => document.querySelector<HTMLButtonElement>(`#tools [data-tool="${tool}"]`)!;
+  const tile = (tool: string) => document.querySelector<HTMLButtonElement>(`#tools [data-tool="${tool}"]`)!;
   // What the session's page has done by the time a child opens the tools: the tutor is in, with a
   // camera to show and photos to take, and a drawing on the board with its steps.
   const ready = () => {
@@ -39,7 +39,7 @@ function screen({ language = "es", steps = 1 } = {}) {
   };
   // MutationObserver's callbacks run after the script that made the change.
   const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { window, document, $, pressed, state, tools, magnet, ready, settled };
+  return { window, document, $, pressed, state, tools, tile, ready, settled };
 }
 
 test("the tab is a disclosure: «Herramientas» opens the tools, «Ocultar» puts them away, and it says which", () => {
@@ -64,64 +64,67 @@ test("the tab is a disclosure: «Herramientas» opens the tools, «Ocultar» put
   assert.equal(tab.getAttribute("aria-expanded"), "false");
   assert.equal(tab.querySelector<HTMLElement>(".icon")?.dataset.icon, "apps");
   assert.equal(board.hasAttribute("data-tools"), false);
-  // Six magnets, in the sketch's order, each a button with its word.
-  assert.deepEqual(Array.from(document.querySelectorAll("#tools .magnet"), (one) => [one.tagName, one.getAttribute("data-tool"), one.textContent.trim()]), [
-    ["BUTTON", "camera", "Cámara"], ["BUTTON", "upload", "Subir una foto"], ["BUTTON", "replay", "Repetir"],
-    ["BUTTON", "expand", "Agrandar"], ["BUTTON", "print", "Imprimir"], ["BUTTON", "exit", "Salir"],
+  // Six tiles, in the owner's sketch's order, each a button with its word.
+  assert.deepEqual(Array.from(document.querySelectorAll("#tools .board-tool"), (one) => [one.tagName, one.getAttribute("data-tool"), one.textContent.trim()]), [
+    ["BUTTON", "camera", "Cámara"], ["BUTTON", "print", "Imprimir"], ["BUTTON", "replay", "Repetir"],
+    ["BUTTON", "expand", "Agrandar"], ["BUTTON", "upload", "Subir una foto"], ["BUTTON", "exit", "Salir"],
   ]);
 });
 
-test("each magnet presses the control the page already has, with the tools away and the keyboard on the tab", () => {
-  const { $, document, pressed, state, magnet, ready } = screen();
+test("each tool presses the control the page already has, with the tools away and the keyboard on the tab", () => {
+  const { $, document, pressed, state, tile, ready } = screen();
   ready();
   const tab = $("tools-tab"), panel = $("tools");
+  // «Terminar» is out of sight: «Salir» is how a session is left, and presses it all the same.
+  assert.equal($("end").hidden, true);
   for (const [tool, id] of [["camera", "cam"], ["upload", "upload"], ["expand", "board-expand"], ["print", "board-print"], ["exit", "end"]]) {
     tab.click();
-    assert.equal(magnet(tool).disabled, false, tool);
-    magnet(tool).click();
+    assert.equal(tile(tool).disabled, false, tool);
+    tile(tool).click();
     assert.equal(pressed[id], 1, `${tool} presses #${id}`);
     assert.equal(panel.hidden, true, `${tool} puts the tools away`);
     assert.equal(document.activeElement, tab, `${tool} leaves the keyboard on the tab`);
   }
   // «Repetir» goes back over the board's step in hand.
   tab.click();
-  magnet("replay").click();
+  tile("replay").click();
   assert.equal(state.replayed, 1);
   assert.equal(panel.hidden, true);
-  // Nothing else was pressed: no magnet does two things.
+  // Nothing else was pressed: no tool does two things. And nothing showed «Terminar».
   assert.deepEqual(pressed, { cam: 1, upload: 1, "board-expand": 1, "board-print": 1, end: 1 });
+  assert.equal($("end").hidden, true);
 });
 
-test("a magnet whose control cannot be pressed now cannot be either, and «Salir» always can", () => {
-  const { $, pressed, state, magnet } = screen({ steps: 0 });
+test("a tool whose control cannot be pressed now cannot be either, and «Salir» always can", () => {
+  const { $, pressed, state, tile } = screen({ steps: 0 });
   const tab = $("tools-tab");
   // Before the tutor is ready: no camera, no photo, and a board with nothing on it.
   tab.click();
-  for (const tool of ["camera", "upload", "replay", "expand", "print"]) assert.equal(magnet(tool).disabled, true, tool);
-  assert.equal(magnet("exit").disabled, false);
-  magnet("camera").click();
+  for (const tool of ["camera", "upload", "replay", "expand", "print"]) assert.equal(tile(tool).disabled, true, tool);
+  assert.equal(tile("exit").disabled, false);
+  tile("camera").click();
   assert.deepEqual(pressed, {});
   tab.click();
   // The tutor takes pictures but no uploaded photos; the camera's button is dashed while a picture goes.
   $("cam").hidden = false;
   ($("cam") as HTMLButtonElement).disabled = true;
   tab.click();
-  assert.equal(magnet("camera").disabled, true);
+  assert.equal(tile("camera").disabled, true);
   tab.click();
   ($("cam") as HTMLButtonElement).disabled = false;
   // A drawing with no step kept cannot be enlarged or printed; steps with the camera on the board, neither enlarged.
   $("stage").dataset.shows = "drawing";
   state.steps = 2;
   tab.click();
-  assert.deepEqual(["camera", "upload", "replay", "expand", "print"].map((tool) => magnet(tool).disabled), [false, true, false, true, true]);
+  assert.deepEqual(["camera", "upload", "replay", "expand", "print"].map((tool) => tile(tool).disabled), [false, true, false, true, true]);
   tab.click();
   $("board-controls").hidden = false;
   tab.click();
-  assert.deepEqual(["replay", "expand", "print"].map((tool) => magnet(tool).disabled), [false, false, false]);
+  assert.deepEqual(["replay", "expand", "print"].map((tool) => tile(tool).disabled), [false, false, false]);
 });
 
 test("Escape puts the tools away and gives the keyboard back to the tab, unless a dialog over the page has it", () => {
-  const { $, window, document, magnet, ready } = screen();
+  const { $, window, document, tile, ready } = screen();
   ready();
   const tab = $("tools-tab"), panel = $("tools");
   const escape = () => {
@@ -132,7 +135,7 @@ test("Escape puts the tools away and gives the keyboard back to the tab, unless 
   // Closed, Escape is nobody's here.
   assert.equal(escape().defaultPrevented, false);
   tab.click();
-  magnet("replay").focus();
+  tile("replay").focus();
   assert.equal(escape().defaultPrevented, true);
   assert.equal(panel.hidden, true);
   assert.equal(document.activeElement, tab);
@@ -143,16 +146,19 @@ test("Escape puts the tools away and gives the keyboard back to the tab, unless 
   assert.equal(panel.hidden, false);
 });
 
-test("while the camera shows the tab is «Volver», a plain button that turns the camera off", async () => {
+test("while the camera shows the tab is «Volver», a plain button that turns the camera off, and the board is marked as the camera's", async () => {
   const { $, pressed, ready, settled } = screen();
   ready();
-  const tab = $("tools-tab"), panel = $("tools"), stage = $("stage");
+  const tab = $("tools-tab"), panel = $("tools"), stage = $("stage"), board = $("whiteboard");
+  assert.equal(board.hasAttribute("data-camera"), false);
   tab.click();
   // The child aims («Cancelar» shows): the tools go, and the tab opens nothing.
   $("cam-cancel").hidden = false;
   stage.dataset.shows = "camera";
   await settled();
   assert.equal(panel.hidden, true);
+  // For the style sheet, which draws the board as a plain panel while the camera has it.
+  assert.equal(board.hasAttribute("data-camera"), true);
   assert.equal(tab.textContent.trim(), "Volver");
   assert.equal(tab.hasAttribute("aria-expanded"), false);
   assert.equal(tab.hasAttribute("aria-controls"), false);
@@ -169,6 +175,7 @@ test("while the camera shows the tab is «Volver», a plain button that turns th
   assert.equal(tab.textContent.trim(), "Herramientas");
   assert.equal(tab.getAttribute("aria-expanded"), "false");
   assert.equal(tab.getAttribute("aria-controls"), "tools");
+  assert.equal(board.hasAttribute("data-camera"), false);
 });
 
 test("the steps' strip is marked to show only while the child goes back over the board", async () => {
@@ -227,7 +234,7 @@ test("the tools are in the session's language, written again as a session shows"
   assert.equal($("tools-tab-label").lang, "en");
   assert.equal($("tools").getAttribute("aria-label"), "Tools");
   assert.equal($("camera-title").textContent, "Take the photo");
-  assert.deepEqual(Array.from(document.querySelectorAll("#tools .magnet-label"), (one) => one.textContent), ["Camera", "Upload a photo", "Replay", "Enlarge", "Print", "Leave"]);
+  assert.deepEqual(Array.from(document.querySelectorAll("#tools .board-tool-label"), (one) => one.textContent), ["Camera", "Print", "Replay", "Enlarge", "Upload a photo", "Leave"]);
   $("tools-tab").click();
   assert.equal($("tools-tab").textContent.trim(), "Hide");
   // Every word the tools say is one of the student's, in both languages.

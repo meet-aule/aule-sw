@@ -154,7 +154,8 @@ test.describe("in a session", () => {
   async function session(page: Page, { width = 1280, height = 800 } = {}) {
     await page.setViewportSize({ width, height });
     await page.addInitScript(() => {
-      Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new MediaStream() });
+      // A microphone that hears nothing, for A05 to check and the session to publish.
+      Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new AudioContext().createMediaStreamDestination().stream });
     });
     await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
     await page.route("**/api/step", (route) => route.fulfill({ status: 409, json: { error: "not_engine" } }));

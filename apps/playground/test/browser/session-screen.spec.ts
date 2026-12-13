@@ -1,10 +1,11 @@
-// The session's screen in a session (FIGMA.md D55): the whiteboard's tab and its tools, each
-// reaching the control the page already has for it, the camera on the board, the bar to talk,
-// «Terminar» within reach whatever the board shows, «Modo tinta» for the team only, and the
-// phone's order with the board at its full size. The page is the built one, served by the
-// tests' server; the room is the eval's stand-in (evals/board/stand-in-room.ts), moved by hand,
-// and the account, the session and the drawings are invented. Once, in Chromium: the layout in
-// every browser is session-layout.spec.ts.
+// The session's screen in a session (FIGMA.md D58): the whiteboard's tab and its tools, each
+// reaching the control the page already has for it, the camera on the board, the bar to talk
+// with the box to type in on its row, «Salir» as the way out of a session, what the page has to
+// say floating over the board, «Modo tinta» for the team only, and the phone's order with the
+// board at its full size. The page is the built one, served by the tests' server; the room is
+// the eval's stand-in (evals/board/stand-in-room.ts), moved by hand, and the account, the
+// session and the drawings are invented. Once, in Chromium: the layout in every browser is
+// session-layout.spec.ts.
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
@@ -29,8 +30,8 @@ type Options = { language?: string; team?: boolean; tutor?: Record<string, strin
 async function session(page: Page, { language = "es", team = false, tutor = {}, width = 1280, height = 800 }: Options = {}) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => {
-    // A microphone with nothing in it, so A05 lets the session start; and a printer that only counts.
-    Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new MediaStream() });
+    // A microphone that hears nothing, for A05 to check and the session to publish; and a printer that only counts.
+    Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new AudioContext().createMediaStreamDestination().stream });
     const counted = window as unknown as { printed: number };
     counted.printed = 0;
     window.print = () => {
@@ -102,14 +103,30 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   await expect(tab(page)).toHaveText("Ocultar");
   await expect(tab(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("group", { name: "Herramientas" })).toBeVisible();
-  // Six magnets, three to a row, each a button with its word and a small hand's size.
-  const magnets = panel.locator(".magnet");
-  await expect(magnets).toHaveText(["Cámara", "Subir una foto", "Repetir", "Agrandar", "Imprimir", "Salir"]);
-  const boxes = await magnets.evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x, y, width, height })));
+  // Six square tiles in the owner's order, three to a row and 16 px apart, each a button 104 px a
+  // side with its icon and its word inside it.
+  const tiles = panel.locator(".board-tool");
+  await expect(tiles).toHaveText(["Cámara", "Imprimir", "Repetir", "Agrandar", "Subir una foto", "Salir"]);
+  const boxes = await tiles.evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x, y, width, height })));
   expect(new Set(boxes.slice(0, 3).map((box) => Math.round(box.y))).size).toBe(1);
   expect(new Set(boxes.slice(3).map((box) => Math.round(box.y))).size).toBe(1);
-  expect(boxes[3].y).toBeGreaterThan(boxes[0].y + boxes[0].height - 1);
-  for (const box of boxes) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(56);
+  for (const box of boxes) expect([Math.round(box.width), Math.round(box.height)]).toEqual([104, 104]);
+  expect(Math.round(boxes[1].x - boxes[0].x - boxes[0].width)).toBe(16);
+  expect(Math.round(boxes[3].y - boxes[0].y - boxes[0].height)).toBe(16);
+  const inside = await tiles.evaluateAll((all) =>
+    all.every((tile) => {
+      const outer = tile.getBoundingClientRect();
+      return [...tile.children].every((part) => {
+        const box = part.getBoundingClientRect();
+        return box.width > 0 && box.left >= outer.left && box.right <= outer.right && box.top >= outer.top && box.bottom <= outer.bottom;
+      });
+    }),
+  );
+  expect(inside, "each tile's icon and word are inside it").toBe(true);
+  // The six are in the middle of the board's surface.
+  const whole = (await page.locator(".work").evaluate((work) => work.getBoundingClientRect().toJSON())) as { x: number; y: number; width: number; height: number };
+  expect(Math.abs(boxes[1].x + boxes[1].width / 2 - (whole.x + whole.width / 2))).toBeLessThan(1.5);
+  expect(Math.abs((boxes[0].y + boxes[3].y + boxes[3].height) / 2 - (whole.y + whole.height / 2))).toBeLessThan(1.5);
   // With nothing on the board yet, what acts on its steps waits in its place and cannot be pressed.
   for (const name of ["replay", "expand", "print"]) await expect(tool(page, name)).toBeDisabled();
   for (const name of ["camera", "upload", "exit"]) await expect(tool(page, name)).toBeEnabled();
@@ -171,7 +188,9 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   // «Imprimir»: the board's steps, sent to the printer.
   await (await open("print")).click();
   expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
-  // «Salir»: the question «Terminar» asks, and «Seguir» goes back to the session.
+  // «Salir»: the question «Terminar» asks, and «Seguir» goes back to the session. «Terminar» itself
+  // is in the page for «Salir» to press, and nothing shows it.
+  await expect(page.locator("#end")).toBeHidden();
   await (await open("exit")).click();
   await expect(page.locator("#end-confirm")).toHaveAttribute("open", "");
   await page.locator("#end-keep").click();
@@ -180,14 +199,21 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   await expect(tab(page)).toBeFocused();
 
   // «Cámara»: the camera opens on the board, with its title, its line, «Listo» and «Cancelar».
+  const frame = () => page.locator("#whiteboard").evaluate((board) => getComputedStyle(board).backgroundColor);
+  const grey = await frame();
   await (await open("camera")).click();
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "camera");
   await expect(panel).toBeHidden();
   await expect(page.locator("#camera-title")).toHaveText("Toma la foto");
+  await expect(page.locator("#camera-title")).toHaveCSS("text-transform", "uppercase");
   await expect(page.locator("#camera-aim")).toHaveText("Muestra tu tarea a la cámara y toca «Listo».");
   // The line has the keyboard's place, right before «Listo»: Space there talks, and sends nothing.
   await expect(page.locator("#camera-aim")).toBeFocused();
-  // All of it inside the board's surface, and «Listo» over the viewfinder.
+  // While the camera has it the board is a plain white panel, as the owner's sketch draws it.
+  expect(grey).not.toBe("rgb(255, 255, 255)");
+  expect(await frame()).toBe("rgb(255, 255, 255)");
+  // All of it inside the board's surface: the title over the middle, what the camera sees 16 px
+  // from the surface's edges, and under it «Listo» and «Cancelar», side by side.
   const view = (await page.locator("#camera-view").boundingBox())!;
   for (const id of ["camera-title", "camera-aim", "camera-view", "cam-send", "cam-cancel"]) {
     const box = (await page.locator(`#${id}`).boundingBox())!;
@@ -196,9 +222,17 @@ test("the tab opens the tools over the board, and each tool reaches the control 
     expect(box.x, id).toBeGreaterThanOrEqual(surface.x);
     expect(box.x + box.width, id).toBeLessThanOrEqual(surface.x + surface.width + 1);
   }
+  // The surface's own edge is a pixel: 16 px in from it.
+  expect(Math.round(view.x - surface.x)).toBe(17);
+  expect(Math.round(surface.x + surface.width - view.x - view.width)).toBe(17);
+  const title = (await page.locator("#camera-title").boundingBox())!;
+  expect(title.y + title.height).toBeLessThanOrEqual(view.y);
+  expect(Math.abs(title.x + title.width / 2 - (surface.x + surface.width / 2))).toBeLessThan(1.5);
   const send = (await page.locator("#cam-send").boundingBox())!;
-  expect(send.y).toBeGreaterThan(view.y);
-  expect(send.y + send.height).toBeLessThanOrEqual(view.y + view.height);
+  const cancel = (await page.locator("#cam-cancel").boundingBox())!;
+  expect(send.y).toBeGreaterThanOrEqual(view.y + view.height);
+  expect(cancel.x).toBeGreaterThan(send.x + send.width);
+  expect(Math.abs(send.y + send.height / 2 - (cancel.y + cancel.height / 2))).toBeLessThan(1.5);
   expect(await reached(page, "#cam-send")).toBe(true);
   expect(await reached(page, "#cam-cancel")).toBe(true);
   // The tab is a plain button now: «Volver» turns the camera off, and the drawing comes back.
@@ -208,6 +242,7 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
   await expect(page.locator("#cam-send")).toBeHidden();
   await expect(page.locator("#camera-title")).toBeHidden();
+  expect(await frame()).toBe(grey);
   await expect(tab(page)).toHaveText("Herramientas");
   await expect(tab(page)).toHaveAttribute("aria-expanded", "false");
   // «Cancelar» does the same.
@@ -216,18 +251,16 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
 });
 
-test("one wide bar under the board talks, held by a pointer or the space bar, and «Terminar» is one tap away whatever the board shows", async ({ page }) => {
+test("one wide bar under the board talks, held by a pointer or the space bar, the box to type in is on its row, and a session is left through the tools", async ({ page }) => {
   await session(page);
-  // «Terminar» and the clock are in Aule's card, whole and under nothing.
+  // «Terminar» is in the page and nothing shows it; the clock is in Aule's card, whole.
   const within = async (what: string) => {
-    expect(await reached(page, "#end"), `«Terminar» ${what}`).toBe(true);
+    await expect(page.locator("#end"), `«Terminar» ${what}`).toBeHidden();
     const card = (await page.locator("#avatar-card").boundingBox())!;
-    for (const id of ["end", "clock"]) {
-      const box = (await page.locator(`#${id}`).boundingBox())!;
-      expect(box.y, `${id} ${what}`).toBeGreaterThanOrEqual(card.y);
-      expect(box.y + box.height, `${id} ${what}`).toBeLessThanOrEqual(card.y + card.height);
-      expect(box.x + box.width, `${id} ${what}`).toBeLessThanOrEqual(card.x + card.width);
-    }
+    const clock = (await page.locator("#clock").boundingBox())!;
+    expect(clock.y, `the clock ${what}`).toBeGreaterThanOrEqual(card.y);
+    expect(clock.y + clock.height, `the clock ${what}`).toBeLessThanOrEqual(card.y + card.height);
+    expect(clock.x + clock.width, `the clock ${what}`).toBeLessThanOrEqual(card.x + card.width);
   };
   await expect(page.locator("#clock")).toBeVisible();
   await within("with an empty board");
@@ -241,14 +274,39 @@ test("one wide bar under the board talks, held by a pointer or the space bar, an
   expect(bar.y).toBeGreaterThanOrEqual(board.y + board.height);
   expect(Math.abs(bar.x - board.x)).toBeLessThan(2);
   expect(Math.abs(bar.width - board.width)).toBeLessThan(2);
-  expect(bar.height).toBeGreaterThanOrEqual(60);
-  // Held, it listens; let go, it does not.
+  expect(bar.height).toBe(56);
+  // The box to type in is at the foot of the conversation's card, on the bar's row and as tall.
+  const typed = (await page.locator("#type").boundingBox())!;
+  const chat = (await page.locator(".session-chat").boundingBox())!;
+  expect(Math.abs(typed.y - bar.y)).toBeLessThan(1);
+  expect(Math.abs(typed.height - bar.height)).toBeLessThan(1);
+  expect(typed.x).toBeGreaterThan(chat.x);
+  expect(typed.x + typed.width).toBeLessThan(chat.x + chat.width);
+  expect(typed.y + typed.height).toBeLessThan(chat.y + chat.height);
+  // The arrow in it sends, and is named by its word.
+  const arrow = page.getByRole("button", { name: "Enviar", exact: true });
+  await expect(arrow).toHaveAttribute("id", "type-send");
+  const sends = (await arrow.boundingBox())!;
+  expect([sends.width, sends.height]).toEqual([40, 40]);
+  expect(sends.x).toBeGreaterThan(typed.x + typed.width / 2);
+  expect(sends.x + sends.width).toBeLessThan(typed.x + typed.width);
+  // In ink; held, it is copper, says so and listens; let go, it does not.
+  const INK = "rgb(20, 20, 20)", COPPER = "rgb(154, 91, 46)";
+  await expect(talk).toHaveCSS("background-color", INK);
   await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
   await page.mouse.down();
   await expect(talk).toHaveAttribute("aria-pressed", "true");
+  await expect(talk).toHaveText("Te escucho… suelta para enviar");
+  await expect(talk).toHaveCSS("background-color", COPPER);
   await expect(page.locator("#tutor-state")).toHaveText("Te escucho");
+  // Its level is a line 4 px tall inside it, at its foot.
+  const level = (await page.locator(".talk-level").boundingBox())!;
+  expect(level.height).toBe(4);
+  expect(level.y).toBeGreaterThan(bar.y + bar.height / 2);
+  expect(level.y + level.height).toBeLessThan(bar.y + bar.height);
   await page.mouse.up();
   await expect(talk).toHaveAttribute("aria-pressed", "false");
+  await expect(talk).toHaveCSS("background-color", INK);
   await expect(page.locator("#tutor-state")).toHaveText("Tu turno");
   // The space bar holds it too, wherever the keyboard is: on the board's tab, just used, it
   // talks and opens nothing.
@@ -269,9 +327,62 @@ test("one wide bar under the board talks, held by a pointer or the space bar, an
   await tool(page, "camera").click();
   await page.locator("#cam-send").waitFor();
   await within("with the camera on the board");
-  // One tap asks «¿Terminamos por hoy?», as it always did.
-  await page.locator("#end").click();
+  // The way out: the tab puts the camera away, the tools have «Salir», which asks «¿Terminamos por
+  // hoy?» as «Terminar» always did, and «Terminar» there ends the session.
+  await tab(page).click();
+  await expect(tab(page)).toHaveText("Herramientas");
+  await tab(page).click();
+  await tool(page, "exit").click();
   await expect(page.locator("#end-confirm")).toHaveAttribute("open", "");
+  await page.locator("#end-yes").click();
+  await page.waitForFunction(() => document.documentElement.dataset.screen === "session-end");
+});
+
+test("what the page has to say floats over the top of the board, and nothing moves for it", async ({ page }) => {
+  await session(page);
+  await shows(page, CIRCLE);
+  const place = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number });
+  const PARTS = ["#whiteboard", "#stage", "#tools-tab", "#talk", "#avatar-card", ".session-chat", "#type"];
+  const before = await Promise.all(PARTS.map(place));
+  // A typed message the room does not take: the page says so, and the words stay in the box.
+  await page.evaluate(() => {
+    (window.standIn as unknown as { localParticipant: { sendText(): Promise<void> } }).localParticipant.sendText = async () => {
+      throw new Error("the stand-in takes no message");
+    };
+  });
+  await page.locator("#typed").fill("tres octavos");
+  await page.locator("#typed").press("Enter");
+  const said = page.getByRole("alert");
+  await expect(said).toHaveText("No se pudo enviar el mensaje.");
+  expect(await Promise.all(PARTS.map(place))).toEqual(before);
+  // A pill 12 px under the board's top edge, in its middle, no wider than the board less 32 px,
+  // with an error's fillet on its left.
+  const board = before[0];
+  const pill = await place(".session-notice");
+  expect(Math.round(pill.y - board.y)).toBe(12);
+  expect(Math.abs(pill.x + pill.width / 2 - (board.x + board.width / 2))).toBeLessThan(1.5);
+  expect(pill.width).toBeLessThanOrEqual(Math.min(560, board.width - 32));
+  await expect(said).toHaveCSS("border-left-width", "3px");
+  await expect(said).toHaveCSS("border-left-color", "rgb(143, 29, 20)");
+  await expect(said).toHaveCSS("font-size", "14px");
+  // It takes no press: what is under it on the board is still reached.
+  const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".session-notice, .work")?.className, { x: pill.x + pill.width / 2, y: pill.y + pill.height / 2 });
+  expect(under).toBe("work");
+  // On a 360 px phone it is inside the board, 16 px from its sides at the least.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const phone = await Promise.all(PARTS.map(place));
+  const narrow = await place(".session-notice");
+  expect(narrow.x).toBeGreaterThanOrEqual(phone[0].x + 16);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(phone[0].x + phone[0].width - 16);
+  // The camera opening takes the line away, as it always did; back at the drawing, every part is
+  // where it was with the line over the board.
+  await tab(page).click();
+  await tool(page, "camera").click();
+  await page.locator("#cam-send").waitFor();
+  await expect(said).toBeHidden();
+  await tab(page).click();
+  await page.waitForFunction(() => document.getElementById("stage")?.dataset.shows === "drawing");
+  expect(await Promise.all(PARTS.map(place))).toEqual(phone);
 });
 
 test("«Modo tinta» is among the tools for Aule's team, and shows the drawing in the device's four greys", async ({ page }) => {
@@ -294,7 +405,7 @@ test("«Modo tinta» is among the tools for Aule's team, and shows the drawing i
   await expect(page.locator("#board")).not.toHaveClass(/\bdevice\b/);
 });
 
-test("on a phone: Aule's card, the board, the conversation and the bar to talk, in that order, and the board is not made smaller", async ({ page }) => {
+test("on a phone: Aule's card, the board, the conversation with the box to type in and the bar to talk, in that order, and the board is not made smaller", async ({ page }) => {
   await session(page, { width: 360, height: 740 });
   const tops = () =>
     page.evaluate(() => ["avatar-card", "whiteboard", "transcript", "type", "talk"].map((id) => Math.round(document.getElementById(id)!.getBoundingClientRect().top)));
@@ -302,7 +413,8 @@ test("on a phone: Aule's card, the board, the conversation and the bar to talk, 
     const order = await tops();
     expect([...order].sort((a, b) => a - b), what).toEqual(order);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), what).toBeLessThanOrEqual(360);
-    for (const selector of ["#talk", "#typed", "#end", "#tools-tab"]) expect(await reached(page, selector), `${selector} ${what}`).toBe(true);
+    for (const selector of ["#talk", "#typed", "#type-send", "#tools-tab"]) expect(await reached(page, selector), `${selector} ${what}`).toBe(true);
+    await expect(page.locator("#end"), `«Terminar» ${what}`).toBeHidden();
   };
   await fits("with an empty board");
   // A drawing with its hint under it («Toca una parte…»): the hint has a row of its own.
@@ -319,17 +431,56 @@ test("on a phone: Aule's card, the board, the conversation and the bar to talk, 
   expect(await scale(page)).toBeGreaterThanOrEqual(PHONE_SCALE);
   expect(await reached(page, ".board-answer-done")).toBe(true);
   await fits("with a widget's «Listo»");
-  // The tools fit the board, three to a row, a finger's size each.
+  // The bar is 64 px on a phone, and the box to type in is over it, at the foot of the conversation.
+  expect((await page.locator("#talk").boundingBox())!.height).toBe(64);
+  // The tools fit the board, three to a row, square and never under 88 px a side.
   await tab(page).click();
-  const magnets = await page.locator("#tools .magnet").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x, y, width, height })));
+  const tiles = await page.locator("#tools .board-tool").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x, y, width, height })));
   const panel = (await page.locator("#tools").boundingBox())!;
-  for (const box of magnets) {
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(48);
+  for (const box of tiles) {
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(88);
+    expect(Math.abs(box.width - box.height)).toBeLessThan(1);
+    expect(box.x).toBeGreaterThanOrEqual(panel.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width);
     expect(box.y).toBeGreaterThanOrEqual(panel.y);
     expect(box.y + box.height).toBeLessThanOrEqual(panel.y + panel.height + 1);
   }
-  expect(await page.locator("#tools").evaluate((tools) => tools.scrollHeight - tools.clientHeight)).toBeLessThanOrEqual(0);
-  expect(await reached(page, "#end"), "«Terminar» with the tools open").toBe(true);
+  expect(await page.locator("#tools").evaluate((tools) => [tools.scrollWidth - tools.clientWidth, tools.scrollHeight - tools.clientHeight])).toEqual([0, 0]);
+  expect(await reached(page, '#tools [data-tool="exit"]'), "«Salir» with the tools open").toBe(true);
+});
+
+test("on a phone's empty board the tools open whole, and under a finger each target is 44 px or more", async ({ browser }, info) => {
+  // A phone as a phone is: a finger for a pointer, which the page's style sheet asks about.
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await session(page, { width: 360, height: 740 });
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+  // Nothing on the board yet: it is at its least, and the tools still open on it whole.
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "face");
+  await tab(page).click();
+  expect(await page.locator("#tools").evaluate((tools) => [tools.scrollWidth - tools.clientWidth, tools.scrollHeight - tools.clientHeight])).toEqual([0, 0]);
+  for (const box of await page.locator("#tools .board-tool").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ width, height }) => ({ width, height })))) {
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(88);
+  }
+  await tab(page).click();
+  // The tab, the arrow that sends, the box to type in, the bar and «Reportar» under Aule's line.
+  await expect(page.locator("#transcript .ai-report-open")).toHaveCount(1);
+  for (const selector of ["#tools-tab", "#type-send", "#typed", "#talk", "#transcript .ai-report-open"]) {
+    const box = (await page.locator(selector).boundingBox())!;
+    expect(box.height, selector).toBeGreaterThanOrEqual(44);
+    expect(box.width, selector).toBeGreaterThanOrEqual(44);
+  }
+  // And the camera's two, with what the camera sees and «Listo» on the screen as it opens.
+  await tab(page).click();
+  await tool(page, "camera").click();
+  await page.locator("#cam-send").waitFor();
+  for (const selector of ["#cam-send", "#cam-cancel", "#tools-tab"]) {
+    const box = (await page.locator(selector).boundingBox())!;
+    expect(box.height, selector).toBeGreaterThanOrEqual(44);
+    expect(await reached(page, selector), selector).toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await context.close();
 });
 
 test("the tools, the tab, the camera's title and the bar are in the student's language", async ({ page }) => {
@@ -340,9 +491,11 @@ test("the tools, the tab, the camera's title and the bar are in the student's la
   await tab(page).click();
   await expect(tab(page)).toHaveText("Hide");
   await expect(page.getByRole("group", { name: "Tools" })).toBeVisible();
-  await expect(page.locator("#tools .magnet")).toHaveText(["Camera", "Upload a photo", "Replay", "Enlarge", "Print", "Leave"]);
+  await expect(page.locator("#tools .board-tool")).toHaveText(["Camera", "Print", "Replay", "Enlarge", "Upload a photo", "Leave"]);
   await tool(page, "camera").click();
   await expect(page.locator("#camera-title")).toHaveText("Take the photo");
   await expect(tab(page)).toHaveText("Back");
   await expect(page.locator("#cam-send")).toHaveText("Done");
+  // The arrow that sends is named in the student's language too.
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toHaveAttribute("id", "type-send");
 });

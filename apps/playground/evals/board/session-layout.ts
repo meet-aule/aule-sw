@@ -185,7 +185,7 @@ function measure() {
     ? Math.round(Math.min(box(svg).width / svg.viewBox.baseVal.width, box(svg).height / svg.viewBox.baseVal.height) * 1000) / 1000
     : null;
   const choiceButtons = [...document.querySelectorAll<HTMLButtonElement>('#transcript .choice-option')];
-  const pressTargets = [$('answer-text'), $('explanation-text'), $('answer-send'), $('typed'), $('type-send'), $('cam'), $('cam-send'), $('cam-cancel'), $('end')].filter(shown);
+  const pressTargets = [$('answer-text'), $('explanation-text'), $('answer-send'), $('typed'), $('type-send'), $('cam'), $('cam-send'), $('cam-cancel'), $('tools-tab')].filter(shown);
   // The talk button and its coach lie over nothing a child presses, wherever the page is scrolled to.
   const covered = [];
   for (const target of pressTargets) {
@@ -227,8 +227,10 @@ function measure() {
       talkOverCoach: overlap($('talk'), $('talk-coach')),
       conversationOverTyping: overlap($('transcript'), $('type')),
     },
+    // The board's tab is the way to «Salir», which is how a session is left (FIGMA.md D58); «Terminar» shows nowhere.
     bar: {
-      end: { ...rect($('end')), whole: whole($('end')), pressable: pressable($('end')) },
+      tab: { ...rect($('tools-tab')), whole: whole($('tools-tab')), pressable: pressable($('tools-tab')) },
+      end: shown($('end')),
       clock: { ...rect($('clock')), whole: whole($('clock')) },
     },
     board: { shows: stage.dataset.shows, stage: rect(stage), inSight: inSight(stage).height, drawing, scale, face: shown(face) ? Math.round(box(face).height) : null },
@@ -242,14 +244,14 @@ function measure() {
   };
 }
 
-/** The bar after the page has gone to its end, and the newest line there. */
+/** The board's tab and the clock after the page has gone to its end. */
 function atTheEnd() {
   for (const scroller of [document.scrollingElement!, ...document.querySelectorAll('.screen[data-screen="session"] *')]) {
     if (scroller.scrollHeight > scroller.clientHeight + 1) scroller.scrollTop = scroller.scrollHeight;
   }
-  const end = document.getElementById('end')!.getBoundingClientRect();
+  const tab = document.getElementById('tools-tab')!.getBoundingClientRect();
   const clock = document.getElementById('clock')!.getBoundingClientRect();
-  return { endInSight: end.top >= 0 && end.bottom <= innerHeight, clockInSight: clock.top >= 0 && clock.bottom <= innerHeight };
+  return { tabInSight: tab.top >= 0 && tab.bottom <= innerHeight, clockInSight: clock.top >= 0 && clock.bottom <= innerHeight };
 }
 
 /**
@@ -321,9 +323,10 @@ function failures(m: Measurement, end: ReturnType<typeof atTheEnd>, following: A
   far(m.typed, 'the typing box');
   for (const [name, area] of Object.entries(m.overlaps)) if (area > 0) said.push(`${name}: ${area} px² overlap`);
   for (const one of m.covered) said.push(`#${one.id} cannot be pressed once scrolled to`);
-  if (!m.bar.end.whole || !m.bar.end.pressable) said.push('«Terminar» is not in sight');
+  if (!m.bar.tab.whole || !m.bar.tab.pressable) said.push("the board's tab, the way to «Salir», is not in sight");
+  if (m.bar.end) said.push('«Terminar» shows, which only «Salir» should press');
   if (!m.bar.clock.whole) said.push('the clock is not in sight');
-  if (!end.endInSight || !end.clockInSight) said.push('«Terminar» or the clock leave when the page scrolls');
+  if (!end.tabInSight || !end.clockInSight) said.push("the board's tab or the clock leave when the page scrolls");
   if (following) {
     if (following.atFirst > 2) said.push(`the conversation is ${following.atFirst} px short of its newest words`);
     if (following.wentUp < 48 || !following.linkShows) said.push('the conversation does not stop following when the student goes up in it');
@@ -374,9 +377,9 @@ async function session(browser: Browser, size: Size) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on('pageerror', (error) => console.error(`${size.name}: ${error.message}`));
-    // A microphone with nothing in it, in place of the device's: A05 lets the session start with held turns.
+    // A microphone that hears nothing, in place of the device's: A05 checks it and the session publishes it.
     await page.addInitScript(() => {
-      Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: async () => new MediaStream() });
+      Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: async () => new AudioContext().createMediaStreamDestination().stream });
     });
     await page.route('**/*', serve);
     step = 'the home';
@@ -495,7 +498,7 @@ for (const r of results) {
   console.log(`  conversation  ${r.conversation.inSight} of ${r.conversation.height} px in sight; Aule's latest line ${r.conversation.latest?.inSight} of ${r.conversation.latest?.height} px, ${r.conversation.latest ? moved(r.conversation.latest.reach) : ''}`);
   console.log(`  talk          ${r.talk ? `${r.talk.width} × ${r.talk.height} at y ${r.talk.y}${r.talk.fixed ? ', fixed' : ''}, pressable: ${r.talk.pressable}` : 'none'};  typing box ${moved(r.typed)}, pressable: ${r.typed.pressable}`);
   console.log(`  overlaps      ${Object.entries(r.overlaps).filter(([, area]) => area).map(([name, area]) => `${name} ${area} px²`).join(', ') || 'none'};  covered once reached: ${r.covered.map((one) => one.id).join(', ') || 'none'}`);
-  console.log(`  bar           «Terminar» whole: ${r.bar.end.whole}, clock whole: ${r.bar.clock.whole}; at the page's end: ${r.end.endInSight && r.end.clockInSight}`);
+  console.log(`  way out       the board's tab whole: ${r.bar.tab.whole}, clock whole: ${r.bar.clock.whole}; at the page's end: ${r.end.tabInSight && r.end.clockInSight}`);
   console.log(`  stage         ${r.board.shows}, ${r.board.stage.width} × ${r.board.stage.height} (${r.board.inSight} px in sight)${r.board.drawing ? `, drawing ${r.board.drawing.width} × ${r.board.drawing.height}` : ''}${r.board.scale ? `, board at ${r.board.scale} of 800 × 480` : ''}${r.board.face ? `, face ${r.board.face} px` : ''}`);
   console.log(`  choices       ${r.choices.buttons} button(s) left in the conversation, ${r.choices.canBePressed} can be pressed, ${r.choices.namedSi} found as «Sí»`);
   console.log(`  following     ${r.following ? `a wheel turned up leaves it ${r.following.wentUp} px from its end, the link shows: ${r.following.linkShows}, new words leave it there: ${r.following.stayed}, the link brings it back: ${r.following.back <= 2}` : 'not driven in this browser'}`);
