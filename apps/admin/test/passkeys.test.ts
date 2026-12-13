@@ -7,10 +7,10 @@ process.env.TZ = "America/Lima";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, rows, settle, walk } from "./dom.ts";
+import { type ApiAnswer, type ApiReply, type Opened, open, rows, settle, walk } from "./dom.ts";
 
 const ID = "01a1f5f4-ede7-7028-a524-9d8e2f36b9f0";
-const passkey = (more) => ({ id: ID, label: "MacBook de Ana", created_at: "2026-11-20T15:00:00Z", last_used_at: "2026-11-24T21:10:00Z", ...more });
+const passkey = (more: { id?: string; label?: string; last_used_at?: string | null } = {}) => ({ id: ID, label: "MacBook de Ana", created_at: "2026-11-20T15:00:00Z", last_used_at: "2026-11-24T21:10:00Z", ...more });
 const OPTIONS = {
   challenge: "Zm9vYmFy",
   rp: { id: "admin.example.org", name: "Aule" },
@@ -20,7 +20,7 @@ const MADE = { id: "AQIDBA", rawId: "AQIDBA", type: "public-key" };
 /** What the page asks the browser to forget: the passkey it made, for the console's RP id. */
 const FORGET = ["signal", { rpId: "admin.example.org", credentialId: "AQIDBA" }];
 /** A browser whose dialog makes a passkey (`made`, or one whose toJSON() gives MADE), or throws what the test gives. */
-const browser = (failure, made) => ({
+const browser = (failure?: DOMException | null, made?: object) => ({
   create: async () => {
     if (failure) throw failure;
     return made ?? { id: MADE.id, toJSON: () => MADE };
@@ -30,16 +30,16 @@ const browser = (failure, made) => ({
   },
 });
 /** The console's answers, by `METHOD path`: one answer, or a list given one at a time. */
-function console_(answers) {
+function console_(answers: Record<string, ApiReply | ApiReply[]>): ApiAnswer {
   return (path, init = {}) => {
     const key = `${init.method ?? "GET"} ${path}`;
     const answer = answers[key];
-    if (Array.isArray(answer)) return answer.length > 1 ? answer.shift() : answer[0];
+    if (Array.isArray(answer)) return answer.length > 1 ? answer.shift()! : answer[0];
     return answer ?? { status: 404, body: { error: "not_found" } };
   };
 }
-const asked = (page) => page.asked.map(({ method, path, body }) => `${method} ${path}${body ? ` ${body}` : ""}`);
-const buttons = (page) => [...walk(page.$("passkeys"))].filter((element) => element.tagName === "BUTTON");
+const asked = (page: Opened) => page.asked.map(({ method, path, body }) => `${method} ${path}${body ? ` ${body}` : ""}`);
+const buttons = (page: Opened) => [...walk(page.$("passkeys"))].filter((element) => element.tagName === "BUTTON");
 
 test("each passkey is a line of its name and dates, drawn as text, in Lima's time", async () => {
   const hostile = '<img src=x onerror="alert(1)">';
@@ -119,7 +119,7 @@ test("a sign-in too old, a cancelled dialog, a device that has one, a browser th
     ["a refusal", null, null, { status: 400, body: { error: "bad_request" } }, `${FAILED} ${LEFT}`, [FORGET]],
     ["a sign-in too old by the end", null, null, { status: 409, body: { error: "sign_in_again" } }, `${AGAIN} ${LEFT}`, [FORGET]],
     ["a failure after the dialog", null, null, { status: 502, body: { error: "platform" } }, `${FAILED} ${LEFT}`, []],
-  ]) {
+  ] as const) {
     const page = await open("/passkeys", {
       credentials: browser(failure),
       answer: console_({
@@ -139,7 +139,7 @@ test("a sign-in too old, a cancelled dialog, a device that has one, a browser th
 });
 
 test("a password manager's passkey whose toJSON() fails is sent all the same, written by hand", async () => {
-  const buffer = (...values) => new Uint8Array(values).buffer;
+  const buffer = (...values: number[]) => new Uint8Array(values).buffer;
   const made = {
     id: "AQIDBA",
     rawId: buffer(1, 2, 3, 4),

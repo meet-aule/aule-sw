@@ -25,6 +25,7 @@ type CredentialFixtures = Partial<Record<"create" | "get", (options: unknown) =>
 type CredentialCall = [operation: "create" | "get" | "signal", options: unknown];
 export type ApiReply = { status: number; body?: unknown };
 export type ApiAnswer = (path: string, init: RequestInit) => ApiReply | Promise<ApiReply>;
+export type Opened = Awaited<ReturnType<typeof open>>;
 type OpenOptions = {
   search?: string;
   answer?: ApiAnswer;

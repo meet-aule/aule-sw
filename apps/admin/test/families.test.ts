@@ -8,12 +8,13 @@ process.env.TZ = "America/Lima";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, rows, settle, walk } from "./dom.ts";
+import type { FamilyRow } from "../web/src/platform.ts";
+import { type ApiReply, type Opened, open, rows, settle, walk } from "./dom.ts";
 
 const ID = "01a1f5f4-ede7-7028-a524-9d8e2f36b92d";
 const OTHER = "01a1f5f4-ede7-7028-a524-9d8e2f36b9a2";
 const CURSOR = `1795619045123456_${ID}`;
-const family = (more) => ({
+const family = (more: FamilyRow = {}) => ({
   id: ID,
   name: "Quispe",
   created_at: "2026-11-20T15:00:00Z",
@@ -27,9 +28,12 @@ const family = (more) => ({
   standing: { plan: "granted", ends_at: "2026-12-23T15:00:00Z", used: 1, allowed: 3, left: 2, period: "week" },
   ...more,
 });
-const page = (families, more = {}) => ({ families, next: null, total: families.length, sources: [{ source: "cesar", families: 12 }, { source: "colegio-2", families: 3 }], ...more });
+type Pagination = { next?: string | null; total?: number | null; sources?: { source: string; families: number }[] };
+const page = (families: FamilyRow[], more: Pagination = {}) => ({
+  families, next: null, total: families.length, sources: [{ source: "cesar", families: 12 }, { source: "colegio-2", families: 3 }], ...more,
+});
 /** What the page asked, as `METHOD path`. */
-const asked = (opened) => opened.asked.map(({ method, path }) => `${method} ${path}`);
+const asked = (opened: Opened) => opened.asked.map(({ method, path }) => `${method} ${path}`);
 
 test("the filters in the address are checked, kept in the boxes, and asked for written again", async () => {
   const opened = await open("/families", {
@@ -112,9 +116,9 @@ test("«Más familias» brings the next page under the first, with the filters o
   // Typed but not searched: the next page still goes on with what is on screen.
   opened.$("q").value = "luis";
   await opened.$("more").fire("click");
-  assert.equal(opened.asked.at(-1).path, `/api/families?q=ana&limit=100&before=${encodeURIComponent(CURSOR)}`);
+  assert.equal(opened.asked.at(-1)!.path, `/api/families?q=ana&limit=100&before=${encodeURIComponent(CURSOR)}`);
   assert.equal(rows(opened.$("families")).length, 101);
-  assert.equal(rows(opened.$("families")).at(-1)[0], "Torres");
+  assert.equal(rows(opened.$("families")).at(-1)![0], "Torres");
   assert.equal(opened.$("count").textContent, "101 familias");
   assert.equal(opened.$("more").hidden, true);
   assert.equal(opened.addresses.length, 1, "the next page leaves the address as it was");
@@ -152,7 +156,7 @@ test("a search is sent on «Buscar», a link or a plan as soon as it is chosen, 
 });
 
 /** «Regalar plan» in the dialog: the days and why typed, the plan chosen, and sent. */
-async function grantIn(opened, days, note = "", tier = "") {
+async function grantIn(opened: Opened, days: string, note = "", tier = "") {
   opened.$("grant-days").value = days;
   opened.$("grant-note").value = note;
   opened.$("grant-tier").value = tier;
@@ -176,7 +180,7 @@ test("«Regalar plan» and «Quitar» write to the family's own address, and onl
   opened.$("q").value = "sin buscar";
   await opened.$("more").fire("click");
   assert.equal(opened.$("families").children.length, 2);
-  const actions = () => opened.$("families").children[0].children.at(-1);
+  const actions = () => opened.$("families").children[0].children.at(-1)!;
   const [, take] = actions().children;
   standing = { plan: "trial", ends_at: "2026-11-30T15:00:00Z", used: 0, allowed: 1, left: 1, period: "trial" };
   await take.fire("click");
@@ -193,7 +197,7 @@ test("«Regalar plan» and «Quitar» write to the family's own address, and onl
   await grantIn(opened, "30", "  beca  ");
   assert.equal(opened.$("grant-dialog").open, false);
   assert.equal(actions().textContent, "Regalar planQuitar");
-  const writes = opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body)]);
+  const writes = opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body!)]);
   assert.deepEqual(writes, [
     [`/api/families/${ID}/ungrant`, {}],
     [`/api/families/${ID}/grant`, { days: 30, note: "  beca  " }],
@@ -221,7 +225,7 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
       return { status: 200, body: page([family()]) };
     },
   });
-  const give = () => opened.$("families").children[0].children.at(-1).children[0];
+  const give = () => opened.$("families").children[0].children.at(-1)!.children[0];
   await give().fire("click");
   assert.equal(opened.$("grant-tier-field").hidden, false);
   assert.deepEqual(
@@ -254,7 +258,7 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
   await give().fire("click");
   const before = opened.asked.length;
   await opened.$("grant-form").fire("submit", { submitter: { value: "cancel" } });
-  const writes = opened.asked.filter(({ method }) => method === "POST").map(({ body }) => JSON.parse(body));
+  const writes = opened.asked.filter(({ method }) => method === "POST").map(({ body }) => JSON.parse(body!));
   assert.deepEqual(writes, [
     { days: 30, note: "", tier_id: "plus" },
     { days: 90, note: "Pagó con Yape", tier_id: "basico" },
@@ -263,7 +267,7 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
 });
 
 test("the waiting list is a filter, each family's place in the beta and its hours are columns, and the beta's buttons ask first", async () => {
-  let accepted = null;
+  let accepted: string | null = null;
   const opened = await open("/families", {
     search: "?status=waitlist",
     confirms: [false, true, true],
@@ -281,7 +285,7 @@ test("the waiting list is a filter, each family's place in the beta and its hour
   assert.equal(opened.$("status").value, "waitlist");
   assert.deepEqual(rows(opened.$("families"))[0].slice(4, 7), ["Regalado · Básico hasta 23 dic. · quedan 2 de 3", "En espera", "2.5 de 10 h"]);
   assert.equal(opened.$("count").textContent, "1 familia en la lista de espera");
-  const beta = () => opened.$("families").children[0].children.at(-1).children.at(-1);
+  const beta = () => opened.$("families").children[0].children.at(-1)!.children.at(-1)!;
   assert.equal(beta().textContent, "Aceptar en la beta");
   // A no is a no.
   await beta().fire("click");
@@ -309,7 +313,7 @@ test("a family that pays cannot be taken out of the beta, and the page says why"
         ? { status: 409, body: { error: "family_pays" } }
         : { status: 200, body: page([family({ beta_accepted_at: "2026-11-20T15:00:00Z" })]) },
   });
-  const beta = opened.$("families").children[0].children.at(-1).children.at(-1);
+  const beta = opened.$("families").children[0].children.at(-1)!.children.at(-1)!;
   assert.equal(beta.textContent, "Quitar de la beta");
   await beta.fire("click");
   assert.equal(opened.$("message").textContent, "Esta familia paga un plan: no se puede quitar de la beta mientras lo pague.");
@@ -323,7 +327,7 @@ test("a family's name is one short quoted line in the grant's dialogs, whatever 
     confirms: [false],
     answer: () => ({ status: 200, body: page([family({ name })]) }),
   });
-  const [give, take] = opened.$("families").children[0].children.at(-1).children;
+  const [give, take] = opened.$("families").children[0].children.at(-1)!.children;
   await give.fire("click");
   await take.fire("click");
   const [confirmed] = opened.dialogs;
@@ -340,7 +344,7 @@ test("a failure is said, a 401 goes to the sign-in, and a late answer is dropped
   const out = await open("/families", { answer: () => ({ status: 401, body: { error: "signed_out" } }) });
   assert.deepEqual(out.moves, ["/signin"]);
   assert.equal(out.$("message").hidden, true);
-  const waiting = [];
+  const waiting: ((reply: ApiReply) => void)[] = [];
   const late = await open("/families", { answer: () => new Promise((resolve) => waiting.push(resolve)) });
   late.$("status").value = "team";
   const again = late.$("status").fire("change");

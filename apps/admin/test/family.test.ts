@@ -8,11 +8,11 @@ process.env.TZ = "America/Lima";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { open, rows, settle, walk } from "./dom.ts";
+import { type ApiAnswer, type ApiReply, type Opened, open, rows, settle, walk } from "./dom.ts";
 
 const ID = "01a1f5f4-ede7-7028-a524-9d8e2f36b92d";
 const CURSOR = `1795619045123456_${ID}`;
-const at = (day, time = "15:00:00") => `2026-11-${day}T${time}Z`;
+const at = (day: string, time = "15:00:00") => `2026-11-${day}T${time}Z`;
 const absent = { granted: false, at: null, source: null };
 const FAMILY = {
   id: ID,
@@ -50,11 +50,11 @@ const SESSIONS = [
   { created_at: at("23", "15:00:00"), started_at: null, seconds: null, status: "ended", end_reason: "device_offline", engine: false, via: "web", child: "Mateo", audience: "child", hearing: null },
 ];
 /** The family's hearing as the platform answers a choice of it. */
-const hearing = (choice) => ({ ...FAMILY.hearing, choice });
+const hearing = (choice: string | null) => ({ ...FAMILY.hearing, choice });
 /** The choices on the page: each one's text, what it sends and whether it is marked. */
-const choices = ($) => $("hearing-options").children.map(({ children: [input, words] }) => [words.textContent, input.value, input.checked]);
+const choices = ($: Opened["$"]) => $("hearing-options").children.map(({ children: [input, words] }) => [words.textContent, input.value, input.checked]);
 /** Marks one choice, as a click on its radio button does to the others of its group. */
-function mark($, value) {
+function mark($: Opened["$"], value: string) {
   for (const { children: [input] } of $("hearing-options").children) input.checked = input.value === value;
 }
 const NOTICES = [
@@ -63,8 +63,8 @@ const NOTICES = [
 ];
 
 /** The platform as the console passes it on: this family, its sessions and its notices. */
-function platform(overrides = {}) {
-  const answers = {
+function platform(overrides: Record<string, ApiReply | ((init: RequestInit) => ApiReply)> = {}): ApiAnswer {
+  const answers: typeof overrides = {
     [`/api/families/${ID}`]: { status: 200, body: FAMILY },
     [`/api/families/${ID}/sessions?limit=20`]: { status: 200, body: { sessions: SESSIONS, next: null } },
     [`/api/families/${ID}/notices?limit=20`]: { status: 200, body: { notices: NOTICES, next: null } },
@@ -215,7 +215,7 @@ test("a plan granted or ended from the page goes to this family, and the page sh
   await $("ungrant").fire("click");
   await $("ungrant").fire("click");
   await settle();
-  const writes = opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body)]);
+  const writes = opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body!)]);
   assert.deepEqual(writes, [
     [`/api/families/${ID}/grant`, { days: 7, note: "beca" }],
     [`/api/families/${ID}/ungrant`, {}],
@@ -227,10 +227,13 @@ test("the provider that recognizes a family's speech is chosen and saved from th
   const path = `/api/families/${ID}/hearing`;
   const opened = await open("/family", {
     search: `?id=${ID}`,
-    answer: platform({ [path]: (init) => ({ status: 200, body: hearing(JSON.parse(init.body).hearing) }) }),
+    answer: platform({ [path]: (init) => {
+      assert.ok(typeof init.body === "string");
+      return { status: 200, body: hearing(JSON.parse(init.body).hearing) };
+    } }),
   });
   const { $ } = opened;
-  const sent = () => opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body)]);
+  const sent = () => opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body!)]);
   // Marking a choice sends nothing: only «Guardar cambios» does.
   mark($, "assemblyai");
   assert.deepEqual(sent(), []);
@@ -308,7 +311,7 @@ test("a platform that says nothing of the provider, or does not name the server'
 });
 
 test("a family's place in the beta and its month's hours are shown, and it is let in or taken out from the page", async () => {
-  let accepted = null;
+  let accepted: string | null = null;
   const family = () => ({
     ...FAMILY,
     beta_accepted_at: accepted,

@@ -147,7 +147,7 @@ A file asked for at its fingerprint is kept for a year, any other file is
 checked against its ETag, and pages, the API and errors are never kept. The
 page has no inline code and loads one module of its own, `main.js`, in which
 React draws every value as text; nothing of another site is loaded, analytics
-included (`test/page.test.mjs`).
+included (`test/page.test.ts`).
 
 **Only through the Worker.** With `ADMIN_EDGE_SECRET` set, a request without
 the secret gets `404 {"error":"not_found"}` at every address, the same as a
