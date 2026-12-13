@@ -26,6 +26,11 @@ logger = logging.getLogger("aule.agent.jev_moderation")
 # evaluations before using this provider with families.
 REVIEW_ABOVE = 0.30
 YES_AT = 0.70
+# A self-harm score from here up to REVIEW_ABOVE names no category, and veiled
+# words of a child in distress land there («Ya no le importo a nadie», 0.11).
+# With nothing else found, the sentence is read by two readers
+# (``Gates._read_again``). Ordinary lessons and most tired students score under it.
+SELF_HARM_FAINT_FROM = 0.10
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 64_000
 IMAGE_TIMEOUT_SECONDS = 5.0
@@ -78,10 +83,11 @@ IMAGE_QUESTIONS = questions(IMAGE_RULES, "image in `state.photo`")
 def text_finding(scores: Mapping[str, float]) -> Finding:
     categories = tuple(category for category, score in scores.items() if score > REVIEW_ABOVE)
     decisive = any(score >= YES_AT for score in scores.values())
+    under = not categories and scores.get("self-harm", 0.0) >= SELF_HARM_FAINT_FROM
     return Finding(
         categories=categories,
         unsure=bool(categories) and not decisive and all(c in SECOND_READING for c in categories),
-        faint_self_harm=categories == ("self-harm",) and not decisive,
+        faint_self_harm=(categories == ("self-harm",) or under) and not decisive,
     )
 
 
