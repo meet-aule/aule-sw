@@ -10,6 +10,11 @@ each call with the team member's token. See [server operations](../../infra/serv
 for production setup and [aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/admin/README.md)
 for design history.
 
+The browser tutor is in open beta. Families can sign up and start their trial
+without team approval. The console shows the recorded acceptance date under
+«Beta». Only families whose current plan is `waitlist` are waiting for access.
+See the [platform's trial and enrollment rules](../platform/README.md#api).
+
 ## Routes
 
 | Method | Path | Needs | What it does |
@@ -19,7 +24,7 @@ for design history.
 | GET, HEAD | `/live` | nothing | «En vivo»: who is in a session now, and whether a deploy can go |
 | GET, HEAD | `/families` | nothing | «Familias»: the families, with search and filters |
 | GET, HEAD | `/family?id=<uuid>` | nothing | One family's page |
-| GET, HEAD | `/plans` | nothing | «Planes»: the closed beta's plans, to make and change |
+| GET, HEAD | `/plans` | nothing | «Planes» for managing prices, usage limits and availability |
 | GET, HEAD | `/passkeys` | nothing | «Passkeys»: the team member's own, to create and delete |
 | GET, HEAD | `/signin` | nothing | The sign-in page |
 | GET, HEAD | `/main.js`, `/style.css`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's that also finds a file's name in backticks, as the script's minifier writes it) |
@@ -37,15 +42,15 @@ for design history.
 | GET | `/api/build` | a session | `{admin: {version, commit}, platform: {version, commit}}` |
 | GET | `/api/metrics/daily` | a session | The platform's `GET /v1/metrics/daily?days=14` |
 | GET | `/api/metrics/weekly` | a session | The platform's `GET /v1/metrics/weekly?weeks=12` |
-| GET | `/api/families` | a session | The platform's `GET /v1/admin/families`, with `q` (up to 100 characters, one line), `source` (a link code), `status` (`trial`, `paid`, `granted`, `none`, `team`, `free`, or `waitlist` for the families waiting to be let into the closed beta), `before` (a cursor) and `limit` (1 to 100) |
+| GET | `/api/families` | a session | The platform's `GET /v1/admin/families`, with `q` (up to 100 characters, one line), `source` (a link code), `status` (`trial`, `paid`, `granted`, `none`, `team`, `free`, or `waitlist` for families awaiting approval in closed mode), `before` (a cursor) and `limit` (1 to 100) |
 | GET | `/api/families/{id}` | a session | The platform's `GET /v1/admin/families/{id}`: the family's page |
 | GET | `/api/families/{id}/sessions`, `/api/families/{id}/notices` | a session | The platform's same routes, with `before` and `limit` (1 to 50) |
 | GET | `/api/sessions/open` | a session | The platform's `GET /v1/admin/sessions/open` |
-| POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?, tier_id?}`: the platform's `POST /v1/admin/families/{id}/grant`, with one of the beta's plans when one is named |
+| POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?, tier_id?}`: the platform's `POST /v1/admin/families/{id}/grant`, with an optional plan tier |
 | POST | `/api/families/{id}/ungrant` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/grant` |
-| POST | `/api/families/{id}/beta` | a session, the write rules | The platform's `POST /v1/admin/families/{id}/beta`: the family is let into the closed beta |
-| POST | `/api/families/{id}/unbeta` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/beta`: back to the waiting list. `409 {"error":"family_pays"}` while the family pays |
-| GET | `/api/tiers` | a session | The platform's `GET /v1/admin/tiers`: the beta's plans |
+| POST | `/api/families/{id}/beta` | a session, the write rules | The platform's `POST /v1/admin/families/{id}/beta`: records the family's acceptance |
+| POST | `/api/families/{id}/unbeta` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/beta`: clears the acceptance. Only closed mode puts the family back on the waiting list. `409 {"error":"family_pays"}` while the family pays |
+| GET | `/api/tiers` | a session | The platform's `GET /v1/admin/tiers` lists active and inactive plans |
 | POST | `/api/tiers/{id}/save` | a session, the write rules | `{name, price_cents, currency, minutes_per_month, sessions_per_week, active, position}`: the platform's `PUT /v1/admin/tiers/{id}`, made or changed. A plan is turned off (`active: false`), never deleted. Null minutes or sessions is no cap |
 | POST | `/api/families/{id}/hearing` | a session, the write rules | `{hearing}`: a provider's name is the platform's `PUT /v1/admin/families/{id}/hearing`, and `null` its `DELETE`. `200` with the family's hearing as its page has it |
 | GET | `/api/passkeys` | a session | The platform's `GET /v1/admin/passkeys`: the member's own, by name and dates |

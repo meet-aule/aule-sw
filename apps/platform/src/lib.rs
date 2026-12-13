@@ -89,7 +89,7 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 /// The migration that replaced 0001 to 0016 (see `migrations/0017_baseline.sql`).
 pub const BASELINE: i64 = 17;
-/// The last SQL migration there will be while the closed beta lasts.
+/// The last frozen SQL migration before schema sync takes over.
 pub const LAST_MIGRATION: i64 = 39;
 /// Held while deciding and migrating, so the API and the worker starting
 /// together do one migration, not two.

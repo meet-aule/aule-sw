@@ -72,7 +72,8 @@ The data controller is Aule Education S.A.C.S. (RUC 20616804708), legally repres
 
 ## Status
 
-Families use the browser tutor in a closed beta. The
+The browser tutor is in open beta. Families can sign up without an invitation.
+[Trial and plan limits](apps/platform/README.md#api) still apply. The
 [iOS and Android apps](https://github.com/meet-aule/aule-app) open the browser
 tutor. Device enrollment, signed session requests and OTA routes have
 automated coverage. End-to-end physical device validation is separate.

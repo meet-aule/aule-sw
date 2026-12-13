@@ -46,21 +46,20 @@ Design notes, measurements and history that are not needed to build, run, test o
 
 ## API
 
-A family without a plan has a trial (`plans::trial`): 4 sessions
-(`TRIAL_SESSIONS`), within 30 days of its start (`TRIAL_DAYS`). A session
-counts for it as a session's minutes do (below): a child's, started and not
-ended within two minutes, and not failed on Aule's side. While the beta is
-closed the trial starts when the team accepts the family, and the time and
-the sessions under a plan, paid or granted, are not the trial's: its 30 days
-run only while the family has no plan. So a family accepted with a grant, as
-every family was when the closed beta began, has its whole trial once the
-grant ends, whether the grant came a few hours before its acceptance or a
-day after; one given a plan halfway has the rest of its days after it. With
-the beta open the trial starts at the family's first session that counts.
-`/v1/me/plan` says the trial as `period` `trial`: `used`, `allowed` (4) and
-`left` over the whole trial, and `ends_at` (null until it starts). The fifth
-session is refused with `402 plan_limit` and `trial_used`; once the 30 days
-are over, with `trial_over`, used or not.
+The browser tutor is in open beta. With `AULE_CLOSED_BETA=0` (the default),
+families can sign up without team approval. The platform records acceptance
+at sign-up. Opening the beta does not reset usage or lift plan limits.
+
+A family without a plan gets 4 trial sessions (`TRIAL_SESSIONS`) over 30 days
+(`TRIAL_DAYS`). In open mode the clock starts at the first session that counts,
+even if it took place under a plan or during temporary free access. A child's
+session counts once it starts. A session that ends before two minutes or
+fails on Aule's side is excluded.
+
+For a trial, `/v1/me/plan` returns `period: "trial"`, `used`, `allowed` (4),
+`left` and `ends_at` (null until the trial starts). A fifth session returns
+`402 plan_limit` with `trial_used`. After 30 days the reason is `trial_over`,
+even if the family used fewer than four sessions.
 
 A plan's tier (`plans`, the table `plan_tiers`) says what it gives: at most
 `sessions_per_week` sessions in any seven days and at most `minutes_per_month`
@@ -96,13 +95,25 @@ the tutor's primary pace are given the cut lengths. With fewer than 5 minutes
 left it is refused with `402 plan_limit` and `month_hours_used`; a used week
 is `week_used` as before.
 
-`AULE_CLOSED_BETA=1` closes the beta: a family the team has not accepted
-(`POST /v1/admin/families/{id}/beta`) is on the `waitlist`, starts no session
-(`402 plan_limit`, `beta_pending`, a device's included), cannot subscribe
-(`403`, `beta_pending`) and has no trial until it is accepted. It comes before
-`AULE_FREE_ACCESS`. The team's families never wait, a family the team grants a
-plan, that pays for one, that links an Aule device or that activates a device's months is accepted with it, and every family from before the setting existed is
-accepted, as is one that signs up while it is `0` (the default: nobody waits).
+Set `AULE_CLOSED_BETA=1` to require approval. This check takes precedence
+over `AULE_FREE_ACCESS`. A family on the `waitlist` has no trial, cannot start
+a session (including on a device, `402 plan_limit` with `beta_pending`) and
+cannot subscribe (`403 beta_pending`). Team families never wait. The team
+can accept a family with `POST /v1/admin/families/{id}/beta`. Granting or
+paying for a plan, linking an Aule device or activating its included months
+also records acceptance. Families who signed up before the setting existed
+or while enrollment was open have an acceptance date unless the team cleared
+it. Clearing the date only affects access in closed mode.
+
+In closed mode the trial starts at acceptance. Days and sessions under a
+paid or granted plan are excluded. A family accepted with a grant still
+has its full trial when the grant ends. A family given a plan partway
+through its trial keeps the remaining days and sessions.
+
+**When reopening enrollment**, the platform recalculates trial usage from
+the family's session history. For example, if a family used four qualifying
+sessions under a grant that has since expired, it can have four trial sessions
+left in closed mode and none in open mode. An active plan keeps its own limits.
 
 `AULE_FREE_ACCESS=1` temporarily lets signed-in families start sessions without
 plan quotas or trial expiry. Set it on the platform and playground together.
@@ -436,7 +447,7 @@ their address. It is tried again while no mail at all could be sent.
 | `POST /v1/admin/passkeys` | `{ceremony, label, credential}`, with `credential` as the browser's `credential.toJSON()` (16 KiB at most): the passkey, kept once the library has checked it. `201 {id, label, created_at, last_used_at}`, and the member is mailed that a passkey of that name was added, where mail is set up. `409` when the session's sign-in is no longer from the last 15 minutes, as at the start: the ceremony outlives what was left of it. `400` for a name that is not 1 to 60 characters on one line, a ceremony that is unknown, used, expired or another session's, a credential the browser says is not discoverable, one the library refuses, one already registered to anyone, or an eleventh |
 | `GET /v1/admin/passkeys` | The caller's own passkeys, newest first: `{passkeys: [{id, label, created_at, last_used_at}]}`. Never a credential id, a key, a handle, a counter or a flag |
 | `DELETE /v1/admin/passkeys/{id}` | Deletes one of the caller's own, and every session it opened: `204`. Someone else's is the same `404` as one that never was. A team session is enough: deleting gives nobody a way in |
-| `GET /v1/admin/families` | The families, newest first, each with its guardians' addresses, how many children, its plan now (`standing`, as `/v1/me/plan` has it), when the team accepted it into the beta (`beta_accepted_at`, null while it waits), the link it came by (`source`) and how much it used Aule in the last 7 and 30 days. With nothing asked, the newest 300. `q` finds a family by its name or a guardian's address (any part, whatever the case; 100 characters at most), `source` by a link code and `status` by the plan it has now (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`); an empty one is no filter. `limit` (1 to 300) and `before`, the `next` of the page before, page through them. `total` is how many match `q` and `source`, and null with a `status`: a plan is worked out family by family, so a search by plan looks at 300 at most, and its page can come back short with a `next` that goes on from where it stopped. `sources` is every link code with its number of families, the most first (100 at most) |
+| `GET /v1/admin/families` | The families, newest first, each with its guardians' addresses, how many children, its plan now (`standing`, as `/v1/me/plan` has it), its recorded acceptance date (`beta_accepted_at`, null if none is recorded), the link it came by (`source`) and how much it used Aule in the last 7 and 30 days. With nothing asked, the newest 300. `q` finds a family by its name or a guardian's address (any part, whatever the case; 100 characters at most), `source` by a link code and `status` by the plan it has now (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`); an empty one is no filter. `limit` (1 to 300) and `before`, the `next` of the page before, page through them. `total` is how many match `q` and `source`, and null with a `status`: a plan is worked out family by family, so a search by plan looks at 300 at most, and its page can come back short with a `next` that goes on from where it stopped. `sources` is every link code with its number of families, the most first (100 at most) |
 | `GET /v1/admin/families/{id}` | One family's page: its name, link and sign-up date; when the team accepted it into the beta (`beta_accepted_at`); its guardians (name, address, language, how they get notices; 10 at most, oldest first); its children (nickname, age from the year of birth, grade, and for `voice`, `transcripts` and `memory` the current answer, `granted`, with when and how it was given: `at` and `source`, null when never answered; 20 at most); its plan now (`standing`), its `trial` (`started_at` and `ends_at`, as the trial runs or would once the plan it has now ends, null while it has not started; the sessions `used` of it, and its `sessions`, 4), every plan it has had, paid or granted, with its `tier_id`, the note and who on the team granted it (`granted_by`, null for the operator's token; 50 at most, newest first: a grant the team ended shows the days it ran); its `sessions`: how many `started`, the latest start, and how many are `open`; and its `hearing`: the speech recognition provider the team chose for it (`choice`, null for none), the agent's own setting (`default`, null when the platform is not told it) and what can be chosen (`choices`). Never a child's notes, interests or tutor, the id of a guardian or a child, who recorded a consent, a card's token, or anything said in a session. 404 for a family that is not there |
 | `GET`, `PUT`, `DELETE /v1/admin/families/{id}/session-duration` | Staff can read, set or clear a fixed length for this family's new student sessions. PUT takes `{"minutes":45}` with a whole number from 1 to the installation ceiling. Each method returns `minutes`, null when the grade's usual timing applies. Fixed sessions have zero optional minutes. The installation ceiling and any remaining plan minutes still apply. |
 | `GET /v1/admin/families/{id}/sessions` | Its sessions, newest first, started or not: when, `seconds` (null for one that never started or that the housekeeping closed), `status`, `end_reason`, `engine`, `via` (`web` or `device`), the child's nickname, the audience and `hearing`: the provider that heard it, as its agent said at the end (null until then, and for a session that never reported). 20 to a page, or `limit` from 1 to 50; `before`, the `next` of the page before, goes on. No id, room, token, objective or anything said |
@@ -448,7 +459,7 @@ their address. It is tried again while no mail at all could be sent.
 | `GET /v1/admin/sessions/open` | Who is in a session now, newest first: the family and its id, the child's nickname (null for the operator's own tests), `status` (`created` while starting, `active`), when it was made and started, `engine`, `via` and `overdue`: open longer than the session's length and 50 minutes more (`overdue_after_minutes`), so more likely stuck than running; the housekeeping closes it after 3 hours. `open`, `starting` and `overdue` count every open session, the team's tests too; the list stops at 100 (`more`). Before a deploy that restarts the playground or the agent, `open` should be 0 |
 | `POST /v1/admin/families/{id}/grant` | Gives the family the plan for `days` (1 to 366) from now, with an optional `note` of up to 500 characters and an optional `tier_id`, an active tier (`paid` when left out). Records who on the team granted it, and accepts the family into the beta if it was not |
 | `DELETE /v1/admin/families/{id}/grant` | Ends what the team granted, from now. A paid plan is not touched |
-| `POST /v1/admin/families/{id}/beta` | Accepts the family into the closed beta: `{family_id, beta_accepted_at, standing}`. Accepting it again keeps when and by whom it first was. Records who on the team accepted it |
+| `POST /v1/admin/families/{id}/beta` | Records acceptance and returns `{family_id, beta_accepted_at, standing}`. Only closed mode requires approval. Repeating the request preserves the original date and approver |
 | `DELETE /v1/admin/families/{id}/beta` | Takes the acceptance back: while the beta is closed the family waits again, from its next session. The same answer, with `beta_accepted_at` null. `409` while the family pays: a paid plan or a device's months running or waiting their turn, or a monthly renewal it authorized and has not cancelled |
 | `GET /v1/admin/tiers` | Every tier, the lowest `position` first: `{tiers: [{id, name, price_cents, currency, minutes_per_month, sessions_per_week, active, position}]}` |
 | `PUT /v1/admin/tiers/{id}` | Creates the tier or changes it, and answers with it. `id` is 1 to 32 lowercase letters, digits, `-` or `_`, starting with a letter. Body: `name` (1 to 60 characters), `price_cents` (0 to 1000000; 0 is a tier the team grants and nobody buys), `currency` (`PEN`), `minutes_per_month` (1 to 43200) and `sessions_per_week` (1 to 168), each null for no cap, `active` and `position` (0 to 1000). A field left out stays as it is, so changing one resets nothing; a new tier needs `name` and `price_cents`, and is otherwise active, first and without caps. A tier is never deleted: `active: false` retires it. A change applies to what is bought or granted from then on: a plan already paid or granted, and the renewals of a checkout, keep what they were bought with. With `paid` retired, a grant must name its `tier_id` |
@@ -493,7 +504,7 @@ address) and the tool's name, never its arguments.
 | `metrics_daily` | `days`: 1 to 90 | What `GET /v1/metrics/daily` gives, with `cost_usd` |
 | `metrics_weekly` | none | What `GET /v1/metrics/weekly` gives for 12 weeks |
 | `service_status` | none | Version and commit, sessions open now (`open`, `starting`, `overdue`), how many families there are and how many have each plan (over the newest 2,000), and whether the supervisor, embeddings and LiveKit are set up |
-| `families_list` | `status`: a plan's name (`waitlist` among them), `beta` for those accepted into the closed beta, or `any`; `limit`: 1 to 300 | The newest families: id, sign-up date, link code, `beta_accepted_at`, `standing` (with its tier and minutes), children, sessions in 7 and 30 days, minutes in 30 days, last session. By plan it looks at the newest 300, and `more` says whether any were left unread |
+| `families_list` | `status`: a plan's name (`waitlist` among them), `beta` for families with a recorded acceptance date, or `any`; `limit`: 1 to 300 | The newest families: id, sign-up date, link code, `beta_accepted_at`, `standing` (with its tier and minutes), children, sessions in 7 and 30 days, minutes in 30 days, last session. By plan it looks at the newest 300, and `more` says whether any were left unread |
 | `family_grant` | `family_id`; `days`: 1 to 366; `tier_id`: an active tier, empty for `paid`; `note`: up to 500 characters, empty for none | As `POST /v1/admin/families/{id}/grant`, recorded as granted by the caller, which also accepts the family into the beta |
 | `family_ungrant` | `family_id` | As `DELETE /v1/admin/families/{id}/grant` |
 | `tiers_list` | none | As `GET /v1/admin/tiers` |
@@ -687,7 +698,7 @@ The tests in `tests/api.rs` run the API against a real Postgres with pgvector, e
 ### Changing the schema
 
 The code reads and writes the database through SeaORM entities in `src/entity/`.
-During the closed beta the schema grows from them: to add a table, a column, an
+The schema grows from those entities. To add a table, a column, an
 index, a unique key or a foreign key, change the entity (a new one is also
 registered in `entity::schema()`). No file is added to `migrations/`: the SQL
 migrations are frozen at 0039 (`LAST_MIGRATION` in `src/lib.rs`), and
