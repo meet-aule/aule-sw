@@ -7,11 +7,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { testWindow } from "./support/dom.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { NAME_MIN, NICKNAME_MAX, advice, bringsInvisible, clean, cleaned, name, watchField } from "../web/src/typed.ts";
 import { functionSource, pageScript } from "./support/page-code.ts";
 
-const kept = (typed) => {
+const kept = (typed: string) => {
   const read = name(typed);
   assert.equal(read.unfit, null, `${JSON.stringify(typed)} fits`);
   return read.text;
@@ -107,7 +108,7 @@ test("any other text keeps its punctuation and loses what shows nothing", () => 
 });
 
 test("what cleaning changed is said, each once", () => {
-  const said = (raw, asName) => cleaned(raw, asName).changes;
+  const said = (raw: string, asName: boolean) => cleaned(raw, asName).changes;
   assert.deepEqual(said("Mati", true), []);
   assert.deepEqual(said("Ｍａｔｉ", true), ["styled"]);
   assert.deepEqual(said("Ma​ti", true), ["invisible"]);
@@ -123,7 +124,7 @@ test("what cleaning changed is said, each once", () => {
 // --- The same properties as the platform's, over many generated strings ---------------------
 
 /** mulberry32: the same strings on every run, with no dependency. */
-function generator(seed) {
+function generator(seed: number) {
   let state = seed >>> 0;
   const next = () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -132,7 +133,7 @@ function generator(seed) {
     z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
     return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
   };
-  const pick = (from) => from[Math.floor(next() * from.length)];
+  const pick = <T>(from: readonly T[]) => from[Math.floor(next() * from.length)];
   return { next, pick };
 }
 
@@ -150,7 +151,7 @@ const KINDS = [
 ];
 
 /** A string of 0 to 30 characters drawn from every kind a family could type or paste. */
-function any(random) {
+function any(random: ReturnType<typeof generator>) {
   const length = Math.floor(random.next() * 31);
   let out = "";
   for (let i = 0; i < length; i++) out += random.pick(random.pick(KINDS));
@@ -166,7 +167,7 @@ const SCRIPTS = [
 ];
 
 /** A name that fits, as a family would mean it: words of one script, a space, a hyphen or an apostrophe between. */
-function goodName(random) {
+function goodName(random: ReturnType<typeof generator>) {
   const script = random.pick(SCRIPTS);
   const words = 1 + Math.floor(random.next() * 3);
   let out = "";
@@ -179,7 +180,7 @@ function goodName(random) {
 }
 
 /** The same name as it might arrive: invisible characters anywhere, other joins and styles, emoji and white space at the ends. */
-function noisy(random, written) {
+function noisy(random: ReturnType<typeof generator>, written: string) {
   let out = "";
   for (const c of written) {
     const roll = Math.floor(random.next() * 12);
@@ -262,7 +263,7 @@ test("a name is kept however it was typed, and refused with a digit or a symbol 
 // --- The line under a field ----------------------------------------------------------------
 
 test("the line says a name's trouble at once, a short name only once the parent is done, and what will be kept", () => {
-  const says = (value, options) => advice(value, { asName: true, ...options }).says;
+  const says = (value: string, options?: Parameters<typeof advice>[1]) => advice(value, { asName: true, ...options }).says;
   assert.equal(says("Mati2"), "characters");
   assert.equal(says("J"), "", "the first letter is no mistake yet");
   assert.equal(says("J", { done: true }), "length");
@@ -280,24 +281,20 @@ test("the line says a name's trouble at once, a short name only once the parent 
 
 /** An input and the line under it, as typed.js uses them: listeners kept, events fired by hand. */
 function field() {
-  const listeners = {};
-  const attributes = {};
-  const input = {
-    value: "",
+  const { document, Event } = testWindow();
+  const input = Object.assign(document.createElement("input"), {
     focused: 0,
-    addEventListener: (type, handler) => (listeners[type] ??= []).push(handler),
-    setAttribute: (key, value) => (attributes[key] = value),
-    getAttribute: (key) => attributes[key] ?? null,
-    focus() {
-      this.focused += 1;
+    focus() { this.focused += 1; },
+    fire(type: "input" | "paste" | "blur", event: { inputType?: string; clipboardData?: { getData(): string } } = {}) {
+      input.dispatchEvent(Object.assign(new Event(type), event));
     },
-    fire: (type, event = {}) => (listeners[type] ?? []).forEach((handler) => handler(event)),
-  };
-  const note = { textContent: "", hidden: true, dataset: {} };
+  });
+  const note = document.createElement("span");
+  note.hidden = true;
   return { input, note };
 }
 
-const WORDS = (says, values) => `${says}:${values.text}:${values.min}:${values.max}`;
+const WORDS: Parameters<typeof watchField>[2] = (says, values) => `${says}:${values.text}:${values.min}:${values.max}`;
 
 test("a name's field says what a name may have as it is typed, and its check sends nothing until it fits", () => {
   const { input, note } = field();
@@ -346,12 +343,14 @@ test("the platform's answer to a name it did not keep is said in the page's word
   // students.js touches the page as it loads, so its function is taken by name and run.
   const students = await pageScript("students.ts");
   for (const language of ["es", "en"]) {
-    const context = { t: (key, values) => wordsIn(language, key, values), NAME_MIN, NICKNAME_MAX };
-    runInNewContext(functionSource(students, "nameAnswer"), context);
-    const invalid = context.nameAnswer("name_invalid");
+    const t = (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn(language, key, values);
+    const nameAnswer: (reason: string) => string = runInNewContext(
+      `${functionSource(students, "nameAnswer")}\nnameAnswer`, { t, NAME_MIN, NICKNAME_MAX },
+    );
+    const invalid = nameAnswer("name_invalid");
     assert.equal(invalid, wordsIn(language, "typed.name_invalid", { min: 2, max: 40 }));
     assert.match(invalid, /\b2\b.*\b40\b/, language);
-    assert.equal(context.nameAnswer("name_refused"), wordsIn(language, "child.name_refused"));
-    assert.equal(context.nameAnswer("unavailable"), wordsIn(language, "common.save_failed"));
+    assert.equal(nameAnswer("name_refused"), wordsIn(language, "child.name_refused"));
+    assert.equal(nameAnswer("unavailable"), wordsIn(language, "common.save_failed"));
   }
 });
