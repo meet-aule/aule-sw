@@ -36,8 +36,9 @@ export function EnglishGuide() {
         <h2 id="trial-title"><span className={styles.guideNumber}>2</span>The free trial</h2>
         <p>
           In the open beta you can start without an invitation. The trial includes <strong>4 free sessions</strong>,
-          no card needed, within 30 days. The 30 days start with your family's first session that lasts at least
-          two minutes, even if it took place during free access or under a plan.
+          no card needed, within 30 days. The 30 days start with the first session that lasts at least two minutes.
+          If your family had sessions of two minutes or more during free access or under a plan,
+          those sessions also count toward the four-session limit.
         </p>
         <p>
           If there is a waiting list, the trial starts when the Aule team gives your family access.

@@ -95,7 +95,8 @@ for (const freeAccess of [true, false]) {
         free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "un máximo de sesiones al día", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
         paid: [
           "En la beta abierta puedes empezar sin invitación", "4 sesiones gratis", "vencen a los 30 días",
-          "incluso si fue durante el acceso gratuito o con un plan", "Si hay lista de espera", "Continuar a Mercado Pago",
+          "también cuentan para el límite de cuatro", "durante el acceso gratuito o con un plan",
+          "Si hay lista de espera", "Continuar a Mercado Pago",
         ],
       },
       {
@@ -103,7 +104,8 @@ for (const freeAccess of [true, false]) {
         free: ["Tutoring is free for now", "No card is needed", "a daily limit", "When free access ends", "won’t be charged during free access"],
         paid: [
           "In the open beta you can start without an invitation", "4 free sessions", "within 30 days",
-          "even if it took place during free access or under a plan", "If there is a waiting list", "Continue to Mercado Pago",
+          "also count toward the four-session limit", "during free access or under a plan",
+          "If there is a waiting list", "Continue to Mercado Pago",
         ],
       },
     ];
