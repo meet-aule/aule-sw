@@ -131,7 +131,7 @@ test("every press of the talk button asks the room to start its audio, even when
     performance: { now: () => 0 }, talkVoice: null, heldLines: [], talkStarted: null,
     showTalk() {}, turn: async () => undefined, startTalkMeter() {}, stopTalkMeter() {},
     ensureMicrophone: async () => undefined,
-    sessionLanguage: () => "es", showMessage() {}, words,
+    sessionLanguage: () => "es", showMessage() {}, showPassingMessage() {}, words,
   };
   const startTalking = runInNewContext(`${functionsSource(app, ["startTalking"])}\nstartTalking`, state);
   await startTalking();
