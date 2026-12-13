@@ -295,6 +295,13 @@ html[data-screen="session"] body {
   background: transparent;
 }
 
+/* The team's ink preview keeps the device's own panel, 800 px at most (D32), in the middle of
+   a board that is wider. */
+.stage > .board.device {
+  justify-self: center;
+  width: 100%;
+}
+
 /* An exercise's card is part of the board's page, under the drawing: never cut, nor in a box
    of its own (D30). */
 .work > .card {
