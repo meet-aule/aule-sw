@@ -157,8 +157,10 @@ function protractorReach(v: Visual<"polygon">, at: { x: number; y: number }[], t
   if (!v.protractor || !(i >= 0 && i < at.length)) return null;
   const a = at[i], b = at[(i + 1) % at.length];
   const angle = Math.atan2(b.y - a.y, b.x - a.x), side = turn < 0 ? -1 : 1;
+  // Out to its arm's tip, 16 past the rim, which also holds the numbers at its ends on the board.
+  const reach = PROTRACTOR_RADIUS + 16;
   const rim = Array.from({ length: 37 }, (_, k) => angle + (side * k * 5 * Math.PI) / 180)
-    .map((t) => ({ x: a.x + Math.cos(t) * PROTRACTOR_RADIUS, y: a.y + Math.sin(t) * PROTRACTOR_RADIUS }));
+    .map((t) => ({ x: a.x + Math.cos(t) * reach, y: a.y + Math.sin(t) * reach }));
   const xs = [a.x, ...rim.map((p) => p.x)], ys = [a.y, ...rim.map((p) => p.y)];
   return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
 }
