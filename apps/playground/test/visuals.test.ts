@@ -4,11 +4,12 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { textWidth } from "../web/src/board-svg.ts";
+import type { Visual } from "../web/src/board-types.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 
 const examples = new URL("../../../contracts/visuals/examples/", import.meta.url);
-const example = (name) => JSON.parse(readFileSync(new URL(`${name}.json`, examples), "utf8"));
-const count = (svg, tag) => svg.split(`<${tag} `).length - 1;
+const example = <T extends Visual = Visual>(name: string): T => JSON.parse(readFileSync(new URL(`${name}.json`, examples), "utf8"));
+const count = (svg: string, tag: string) => svg.split(`<${tag} `).length - 1;
 
 test("every example in the contract can be drawn", () => {
   const names = readdirSync(examples).map((file) => file.replace(".json", ""));
@@ -32,14 +33,14 @@ test("a fraction bar has one part per denominator and shades the numerator", () 
   const svg = renderVisual({ kind: "fraction_bars", fractions: [{ numerator: 3, denominator: 8 }] });
 
   assert.equal(count(svg, "rect") - 2, 8, "eight parts, plus the background and the outline");
-  assert.equal(svg.match(/<rect [^>]*fill="#111"\/>/g).length, 3, "three shaded parts");
+  assert.equal(svg.match(/<rect [^>]*fill="#111"\/>/g)!.length, 3, "three shaded parts");
   assert.equal(count(svg, "line"), 7, "a divider between every two parts");
   assert.equal(svg.split('stroke="#fff"').length - 1, 2, "white dividers between shaded parts");
   assert.match(svg, />3\/8</);
 });
 
 test("a shape whose fraction is the question has nothing written next to it", () => {
-  for (const kind of ["fraction_bars", "fraction_circle"]) {
+  for (const kind of ["fraction_bars", "fraction_circle"] as const) {
     const asked = renderVisual({ kind, fractions: [{ numerator: 3, denominator: 8, labelled: false }] });
     assert.doesNotMatch(asked, /<text /, kind);
     assert.doesNotMatch(asked, /3\/8/, kind);
@@ -78,7 +79,7 @@ test("a fully shaded pizza keeps each cut visible and its outer rim intact", () 
 });
 
 test("improper fractions show each whole and the remaining shaded parts at the same scale", () => {
-  for (const kind of ["fraction_bars", "fraction_circle"]) {
+  for (const kind of ["fraction_bars", "fraction_circle"] as const) {
     const fractions = [5, 3, 8, 0].map(numerator => ({ numerator, denominator: 4, labelled: false }));
     const svg = renderVisual({ kind, fractions });
     const bars = kind === "fraction_bars";
@@ -100,7 +101,7 @@ test("improper fractions show each whole and the remaining shaded parts at the s
 
 test("the largest fraction draws twenty-four distinct whole units with one caption", () => {
   const fractions = [{ numerator: 24, denominator: 1, label: "A" }];
-  for (const kind of ["fraction_bars", "fraction_circle"]) {
+  for (const kind of ["fraction_bars", "fraction_circle"] as const) {
     const svg = renderVisual({ kind, fractions });
     const positions = [...svg.matchAll(kind === "fraction_bars"
       ? /<rect x="([^"]+)" y="([^"]+)" width="[^"]+" height="[^"]+" fill="#111"/g
@@ -131,16 +132,17 @@ test("an exercise stacks a tight fraction and leaves a spaced division as text",
 });
 
 test("a stacked fraction keeps the words before it and the punctuation after it at its side", () => {
-  const nodes = (svg) => [...svg.matchAll(/<text x="([^"]+)" y="[^"]+" font-size="([^"]+)"[^>]*text-anchor="(\w+)">([^<]*)<\/text>/g)]
+  const nodes = (svg: string) => [...svg.matchAll(/<text x="([^"]+)" y="[^"]+" font-size="([^"]+)"[^>]*text-anchor="(\w+)">([^<]*)<\/text>/g)]
     .map(([, x, size, anchor, value]) => ({ x: Number(x), size: Number(size), anchor, value }));
-  for (const [line, before, after, space] of [["Ana regala 1/3.", "Ana regala", ".", false], ["Come 2/5 del pastel", "Come", "del pastel", true]]) {
+  for (const [line, before, after, space] of [["Ana regala 1/3.", "Ana regala", ".", false], ["Come 2/5 del pastel", "Come", "del pastel", true]] as const) {
     const svg = renderVisual({ kind: "exercise", lines: [line] });
-    const [, x1, x2] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2"/).map(Number).filter((_, i) => i !== 2);
+    const [, x1, x2] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2"/)!.map(Number).filter((_, i) => i !== 2);
     const texts = nodes(svg);
     const words = texts.find((t) => t.value === before);
     const tail = texts.find((t) => t.value === after);
     // The words before end at the fraction, one space from its bar; what follows
     // starts at its other side, a space away or, for a full stop, touching it.
+    assert.ok(words && tail);
     assert.equal(words.anchor, "end", line);
     assert.equal(tail.anchor, "start", line);
     assert.ok(x1 - words.x > 0 && x1 - words.x <= 0.4 * words.size, `${line}: ${x1 - words.x} before`);
@@ -205,7 +207,7 @@ test("a long number line thins its ticks, and a backwards one is refused", () =>
 });
 
 test("a number line with a step larger than its span labels both its ends and rejects an unbounded tick count", () => {
-  const render = step => runInNewContext("renderVisual(visual)", {
+  const render = (step: number): string => runInNewContext("renderVisual(visual)", {
     renderVisual, visual: { kind: "number_line", from: 2, to: 5, step },
   }, { timeout: 1000 });
   const svg = render(10);
@@ -224,7 +226,7 @@ test("an inequality is an open or filled dot on its number with a thick ray to i
   assert.match(svg, /<path d="M 414 (\S+) L 760 \1" fill="none" stroke="#111" stroke-width="8"\/>/);
   assert.match(svg, /<path d="M 784 \S+ L 760 \S+ L 760 \S+ Z" fill="#111"\/>/);
   assert.match(svg, /aria-label="x &gt; 3\. Recta numérica con etiquetas [^"]*\. Punto vacío en la marca 6 desde la izquierda, con una flecha gruesa hacia la derecha"/);
-  const filled = renderVisual({ ...example("number_line.inequality"), inequality: { value: 3, rel: "le" } }, undefined, "en");
+  const filled = renderVisual({ ...example<Visual<"number_line">>("number_line.inequality"), inequality: { value: 3, rel: "le" } }, undefined, "en");
   assert.match(filled, /<circle cx="400" cy="[^"]+" r="14" fill="#111"\/>/);
   assert.match(filled, /<path d="M 386 (\S+) L 40 \1" fill="none"/);
   assert.match(filled, /Filled dot on tick 6 from the left, with a thick arrow to the left"/);
@@ -235,7 +237,7 @@ test("a line labelled only at two ticks names its marks above their dots for com
   // Only 0 and 1 are written, in bold, and not the ends -1 and 2.
   const below = [...svg.matchAll(/<text [^>]*font-weight="(\d+)"[^>]*>([^<]*)<\/text>/g)].map(([, weight, value]) => [value, weight]);
   assert.deepEqual(below.filter(([value]) => !["A", "B"].includes(value) && !value.startsWith("¿")), [["0", "700"], ["1", "700"]]);
-  for (const [name, at] of [["A", 50 + ((0.5 + 1) / 3) * 700], ["B", 50 + ((0.75 + 1) / 3) * 700]]) {
+  for (const [name, at] of [["A", 50 + ((0.5 + 1) / 3) * 700], ["B", 50 + ((0.75 + 1) / 3) * 700]] as const) {
     const x = Math.round(at * 100) / 100;
     assert.match(svg, new RegExp(`<text x="${x}" y="[^"]+" font-size="33" font-weight="700" text-anchor="middle">${name}</text>`), name);
   }
@@ -262,15 +264,17 @@ test("text from the tutor cannot become markup", () => {
 });
 
 test("an unknown kind is refused", () => {
-  assert.throws(() => renderVisual({ kind: "video" }), /unknown kind/);
-  assert.throws(() => renderVisual(null), /unknown kind/);
+  // The incoming JSON can violate the contract before it reaches the renderer.
+  const render = (value: unknown) => renderVisual(value as Visual);
+  assert.throws(() => render({ kind: "video" }), /unknown kind/);
+  assert.throws(() => render(null), /unknown kind/);
 });
 
 test("long text is made smaller until it fits, never cut", () => {
-  const widest = (svg) =>
+  const widest = (svg: string) =>
     Math.max(...[...svg.matchAll(/font-size="([\d.]+)"[^>]*>([^<]*)</g)].map(([, size, value]) => textWidth(value, Number(size))));
   const long = "Tengo una bolsa: 5 pelotas rojas y 1 pelota azul adentro.";
-  const cases = [
+  const cases: Visual[] = [
     { kind: "exercise", title: "t".repeat(80), lines: [long, "Sacas una sin mirar."] },
     { kind: "table", headers: ["h".repeat(24), "b"], cells: [["c".repeat(24), "1"]] },
     { kind: "bar_chart", bars: Array.from({ length: 8 }, (_, i) => ({ label: "l".repeat(16), value: i })) },
@@ -285,7 +289,7 @@ test("long text is made smaller until it fits, never cut", () => {
 });
 
 test("a clock shows its twelve numbers and moves the short hand with the minutes", () => {
-  const hands = (svg) => [...svg.matchAll(/<line x1="400" y1="[\d.]+" x2="([\d.]+)" y2="([\d.]+)"[^>]*stroke-linecap="round"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const hands = (svg: string) => [...svg.matchAll(/<line x1="400" y1="[\d.]+" x2="([\d.]+)" y2="([\d.]+)"[^>]*stroke-linecap="round"/g)].map((m) => [Number(m[1]), Number(m[2])]);
   const three = renderVisual({ kind: "clock", hour: 3 });
   assert.equal(count(three, "text"), 12, "the independent-reading clock only labels its hours");
   assert.doesNotMatch(three, /stroke-dasharray/);
@@ -302,10 +306,11 @@ test("a clock highlights either hand even when they overlap at twelve", () => {
   for (const [focusHand, width, es, en] of [
     ["hour", 12, "Manecilla corta de las horas", "Short hour hand"],
     ["minute", 8, "Manecilla larga de los minutos", "Long minute hand"],
-  ]) {
-    const visual = { kind: "clock", hour: 12, focusHand };
+  ] as const) {
+    const visual: Visual<"clock"> = { kind: "clock", hour: 12, focusHand };
     const svg = renderVisual(visual);
     const hands = svg.match(/<line [^>]*stroke-linecap="round"[^>]*>/g);
+    assert.ok(hands);
     assert.equal(hands.length, 2);
     assert.match(hands[0], /stroke-dasharray=/);
     assert.doesNotMatch(hands[1], /stroke-dasharray=/);
@@ -319,7 +324,7 @@ test("a clock highlights either hand even when they overlap at twelve", () => {
 });
 
 test("a polygon is built from equal sides, three lengths or corners, and drawn the same way", () => {
-  const edges = (svg) => svg.match(/<path d="M [^"]*Z"/)[0].split(" L ").length;
+  const edges = (svg: string) => svg.match(/<path d="M [^"]*Z"/)![0].split(" L ").length;
 
   const hexagon = renderVisual({ kind: "polygon", regular: 6, side: 4, unit: "cm" });
   assert.equal(edges(hexagon), 6);
@@ -358,7 +363,7 @@ test("code preserves indentation, division and literal markup at a shared left m
   assert.match(svg, />    print\(&#39;&lt;ok&gt;&#39;\)</);
 });
 test("the learner compares rectangles at one scale while width and height exchange units", () => {
-  const view = { kind: "perimeter", startWidth: 2, startHeight: 8, width: 4, height: 6, unit: "m" };
+  const view: Visual<"perimeter"> = { kind: "perimeter", startWidth: 2, startHeight: 8, width: 4, height: 6, unit: "m" };
   for (const [language, original, current] of [["en", "First design", "Your design"], ["es", "Primer diseño", "Tu diseño"]]) {
     const svg = renderVisual(view, { language });
     assert.ok(svg.includes(`aria-label="${original}: 2 × 8 m"`));
@@ -381,18 +386,18 @@ test("the learner compares rectangles at one scale while width and height exchan
     assert.ok(Number(x) + label.length * Number(size) * 0.58 <= (panel + 1) * 400);
   });
   assert.throws(() => renderVisual({ ...view, height: 5 }), /perimeter/);
-  assert.throws(() => renderVisual({ ...view, unit: "other" }), /perimeter/);
+  assert.throws(() => renderVisual({ ...view, unit: "other" } as Visual), /perimeter/);
 });
 
-const textNodes = svg => [...svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)<\/text>/g)]
+const textNodes = (svg: string) => [...svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)<\/text>/g)]
   .map(([, x, y, value]) => ({ x: Number(x), y: Number(y), value }));
-const accessible = svg => svg.match(/<svg[^>]* aria-label="([^"]+)"/)[1];
+const accessible = (svg: string) => svg.match(/<svg[^>]* aria-label="([^"]+)"/)![1];
 
 test("bar models preserve lengths without disclosing unlabelled values", () => {
   const bars = [{ label: "?", value: 7 }, { label: "3.5", value: 3.5 }];
-  const widths = svg => [...svg.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)"/g)]
+  const widths = (svg: string) => [...svg.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)"/g)]
     .map(([, x, y, width]) => ({ x: Number(x), y: Number(y), width: Number(width) }));
-  for (const model of ["part_whole", "comparison"]) {
+  for (const model of ["part_whole", "comparison"] as const) {
     const drawing = renderVisual({ kind: "bar_model", bars, model, relationLabel: "?" }, undefined, "es");
     const [a, b] = widths(drawing);
     assert.equal(a.width, b.width * 2);
@@ -406,7 +411,7 @@ test("bar models preserve lengths without disclosing unlabelled values", () => {
 });
 
 test("column addition carries and decimal subtraction borrows through zero one column at a time", () => {
-  const draw = (operator, operands, worked, language = "en") =>
+  const draw = (operator: "+" | "-", operands: [string, string], worked: number, language = "en") =>
     renderVisual({ kind: "column_operation", operator, operands, worked }, undefined, language);
   assert.match(accessible(draw("+", ["59", "41"], 0)), /Result: \?$/);
   assert.match(accessible(draw("+", ["59", "41"], 1)), /Carry 1 to column 2.*Result: \?0$/);
@@ -421,13 +426,14 @@ test("column addition carries and decimal subtraction borrows through zero one c
 });
 
 test("long division puts the quotient below the divisor; each product ends at the active dividend column", () => {
-  const draw = (dividend, divisor, worked) => renderVisual({ kind: "long_division", dividend, divisor, worked }, undefined, "en");
+  const draw = (dividend: number, divisor: number, worked: number) => renderVisual({ kind: "long_division", dividend, divisor, worked }, undefined, "en");
   const svg = draw(763, 6, 2), nodes = textNodes(svg);
   const ys = [...new Set(nodes.map(n => n.y))].sort((a, b) => a - b);
-  const row = i => nodes.filter(n => n.y === ys[i]).sort((a, b) => a.x - b.x);
-  const divider = Number(svg.match(/<line x1="([^"]+)" y1="[^"]+" x2="\1"/)[1]);
+  const row = (i: number) => nodes.filter(n => n.y === ys[i]).sort((a, b) => a.x - b.x);
+  const divider = Number(svg.match(/<line x1="([^"]+)" y1="[^"]+" x2="\1"/)![1]);
   const digits = row(0).filter(n => n.x < divider);
   const divisor = row(0).find(n => n.x > divider);
+  assert.ok(divisor);
   const quotient = row(1).filter(n => n.x > divider);
   assert.equal(quotient.map(n => n.value).join(""), "12?");
   assert.equal(quotient[0].x, divisor.x);
@@ -435,7 +441,7 @@ test("long division puts the quotient below the divisor; each product ends at th
   for (const [i, end] of [[1, 0], [3, 1]]) {
     const product = row(i).filter(n => n.x < divider);
     assert.equal(product[0].value, "−");
-    assert.equal(product.at(-1).x, digits[end].x);
+    assert.equal(product.at(-1)!.x, digits[end].x);
   }
   assert.match(accessible(svg), /Quotient: 12\?. 7 − 6 = 1. 16 − 12 = 4/);
   assert.match(accessible(draw(612, 3, 3)), /Quotient: 204.*1 − 0 = 1/);
@@ -454,7 +460,7 @@ test("passive and interactive board labels use the session decimal mark; code ke
       { kind: "polygon", regular: 3, side: 1.5 },
       { kind: "table", headers: ["A"], cells: [["1.5"]] },
       { kind: "bar_model", model: "comparison", bars: [{ label: "1.5", value: 1.5 }, { label: "3", value: 3 }], relationLabel: "?" },
-    ]) {
+    ] satisfies Visual[]) {
       const markup = renderVisual(visual, undefined, language);
       assert.match(markup, /role="img"/);
       assert.ok(textNodes(markup).some(n => n.value === localized), visual.kind);
@@ -467,7 +473,7 @@ test("passive and interactive board labels use the session decimal mark; code ke
 
 test("a number line localizes decimals in its heading and accessible name", () => {
   const title = "Recta 1.2.3: de -0.2 a 1.5, con pasos de 0.1.";
-  const visual = { kind: "number_line", from: -0.2, to: 1.5, step: 0.1, title };
+  const visual: Visual<"number_line"> = { kind: "number_line", from: -0.2, to: 1.5, step: 0.1, title };
   for (const [language, heading] of [["es", "Recta 1.2.3: de -0,2 a 1,5, con pasos de 0,1."], ["en", title]]) {
     const svg = renderVisual(visual, { language });
     // A long heading wraps onto a second line.
@@ -483,7 +489,7 @@ test("decimal number lines keep readable labels apart and preserve thousandths",
   assert.match(svg, /lang="es"/);
   const labels = [...svg.matchAll(/<text x="([^"]+)"[^>]*font-size="([^"]+)"[^>]*>([^<]*)<\/text>/g)];
   assert.ok(labels.some(([, , , label]) => /^0,00[1-9]$/.test(label)));
-  assert.equal(labels.at(-1)[3], "0,01");
+  assert.equal(labels.at(-1)![3], "0,01");
   let right = 0;
   for (const [, x, size, label] of labels) {
     const half = Number(size) * label.length * 0.58 / 2;

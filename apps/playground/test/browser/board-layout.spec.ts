@@ -1,6 +1,6 @@
 // The board's drawings measured in a real browser. The renderer sizes text by an
 // estimate of each character's width (textWidth in web/src/visuals/design.ts), and
-// test/board-properties.test.mjs checks layouts with that estimate; here every
+// test/board-properties.test.ts checks layouts with that estimate; here every
 // text of invented drawings of every kind is measured with getBBox instead, and
 // must stay on the board and clear of the others all the same. Inter, which the
 // page ships, is measured rather than the machine's system font, so the result
