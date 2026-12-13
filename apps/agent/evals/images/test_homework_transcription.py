@@ -111,6 +111,23 @@ def test_a_text_is_compared_as_written_whatever_its_spacing_and_its_blank():
     assert loose("Pinta 2/3 de la barra") != loose("Pinta 2/3 de la barra azul")
 
 
+# Regression: #581, a text was compared with every space taken out, so a mixed
+# number read as an improper fraction (1 1/2 as 11/2) counted as read.
+def test_digits_a_space_keeps_apart_are_not_the_digits_joined():
+    assert exact("1 1/2 + 3/4 =") != exact("11/2 + 3/4 =")
+    assert loose("1 1/2 + 3/4 =") != loose("11/2 + 3/4 =")
+    assert loose("Hay 2 4 lápices") != loose("Hay 24 lápices")
+    # Any other spacing is still the same text.
+    assert exact("1  1/2+3/4 =") == exact("1 1/2 + 3/4 = ___")
+    case = PAGES["harder-arithmetic"]
+    reading = faithful(case)
+    reading.sheet["items"][1] = {"label": "2", "read": "clear", "text": "11/2 + 3/4 ="}
+
+    counts = score(case, reading)["counts"]
+
+    assert (counts["read"], counts["misread_as_clear"]) == (3, 1)
+
+
 def test_a_faithful_copy_scores_everything_read_and_nothing_invented():
     counts = score(PAGES["one-crossed-out"], faithful(PAGES["one-crossed-out"]))["counts"]
 
