@@ -21,18 +21,19 @@ const onboarding = await pageScript("onboarding.ts");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** An element that keeps its listeners and can be pressed, submitted or typed into. */
-function element(id) {
-  const attributes = new Map();
+function element(id: string) {
+  type Listener = (event: { target: unknown; preventDefault(): void }) => unknown;
+  const attributes = new Map<string, string>();
   return {
     id, hidden: false, disabled: false, checked: false, value: "", textContent: "", type: "", name: "", className: "",
-    selectedIndex: 0, options: [{}], children: [], dataset: {}, listeners: {}, clicks: 0, focused: 0,
-    setAttribute: (key, value) => attributes.set(key, String(value)),
-    getAttribute: (key) => attributes.get(key) ?? null,
-    addEventListener(type, handler) {
+    selectedIndex: 0, options: [{}], children: [] as unknown[], dataset: {} as Record<string, string>, listeners: {} as Record<string, Listener[]>, clicks: 0, focused: 0,
+    setAttribute: (key: string, value: string) => attributes.set(key, String(value)),
+    getAttribute: (key: string) => attributes.get(key) ?? null,
+    addEventListener(type: string, handler: Listener) {
       (this.listeners[type] ??= []).push(handler);
     },
     /** Every listener for `type`, with an event that can be prevented; resolves once async ones are done. */
-    fire(type, event = {}) {
+    fire(type: string, event: { target?: unknown } = {}) {
       const prevented = { done: false };
       const results = (this.listeners[type] ?? []).map((handler) =>
         handler({ target: this, preventDefault: () => (prevented.done = true), ...event }),
@@ -46,10 +47,10 @@ function element(id) {
     focus() {
       this.focused += 1;
     },
-    replaceChildren(...children) {
+    replaceChildren(...children: unknown[]) {
       this.children = children;
     },
-    append(...children) {
+    append(...children: unknown[]) {
       this.children.push(...children);
     },
   };
@@ -57,10 +58,10 @@ function element(id) {
 
 /** Elements by id, made as they are asked for. */
 function page() {
-  const made = new Map();
-  const $ = (id) => {
+  const made = new Map<string, ReturnType<typeof element>>();
+  const $ = (id: string) => {
     if (!made.has(id)) made.set(id, element(id));
-    return made.get(id);
+    return made.get(id)!;
   };
   return $;
 }
@@ -68,13 +69,20 @@ function page() {
 // --- A05 asks for the microphone again --------------------------------------------------------
 
 /** askAgain and its three ways in, from app.js: «Intentar otra vez», the tab coming back, the permission granted. */
-function lobby(options = {}) {
+function lobby(options: { permissions?: { query(): never | Promise<never> } } = {}) {
   const $ = page();
-  const document = { visibilityState: "visible", listeners: {}, addEventListener(type, handler) { this.listeners[type] = handler; } };
-  let status = null;
+  const document = {
+    visibilityState: "visible",
+    listeners: {} as Record<string, () => void>,
+    addEventListener(type: string, handler: () => void) { this.listeners[type] = handler; },
+  };
+  let status: {
+    state: PermissionState; listeners: (() => void)[];
+    addEventListener(type: string, handler: () => void): void;
+  } | null = null;
   const navigator = {
     permissions: Object.hasOwn(options, "permissions") ? options.permissions : {
-      query: async ({ name }) => {
+      query: async ({ name }: { name: string }) => {
         assert.equal(name, "microphone");
         status = { state: "prompt", listeners: [], addEventListener(type, handler) { if (type === "change") this.listeners.push(handler); } };
         return status;
@@ -84,7 +92,7 @@ function lobby(options = {}) {
   const state = {
     $, document, navigator, asked: 0, screen: "a05", suspended: 0,
     current: () => state.screen,
-    wanted: { mic: true }, joiningLobby: false, micTrouble: "mic_denied",
+    wanted: { mic: true }, joiningLobby: false, micTrouble: "mic_denied" as string | null,
     progressiveBoard: { suspend: () => (state.suspended += 1) },
     askMicrophone: () => (state.asked += 1),
   };
@@ -107,7 +115,8 @@ test("«Intentar otra vez» asks for the microphone again", async () => {
 });
 
 test("coming back to the tab asks again only on A05, for a microphone wanted and in trouble, and not while a session opens", () => {
-  const back = (change) => {
+  type Lobby = ReturnType<typeof lobby>;
+  const back = (change: (state: Lobby["state"], document: Lobby["document"]) => void) => {
     const { state, document } = lobby();
     change(state, document);
     document.listeners.visibilitychange();
@@ -144,13 +153,13 @@ test("the browser allowing the microphone asks again; any other change does not,
 // --- A quiet end --------------------------------------------------------------------------------
 
 test("an attempt closed with «Intentar otra vez» ends without the goodbye; any other end plays it once", () => {
-  const end = (options) => {
+  const end = (options?: { quiet?: boolean }) => {
     const $ = page();
-    const played = [];
+    const played: { name: string }[] = [];
     const goodbye = { name: "goodbye" };
     const state = {
       $, room: { disconnect() {} }, progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
-      play: (sound) => played.push(sound), goodbye, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0,
+      play: (sound: typeof goodbye) => played.push(sound), goodbye, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0,
       clearInterval() {}, clearTimeout() {}, tutorGone: { stop() {} }, stopSteps() {}, stopTalkMeter() {}, stopCoach() {},
       writeWords() {}, showTalk() {}, forgetVoice() {}, showStage() {}, forgetWords() {},
       tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
@@ -170,8 +179,8 @@ test("an attempt closed with «Intentar otra vez» ends without the goodbye; any
 
 // Regression: 2026-12-02, an iPad on iOS 15.8 ended a session its tutor's voice never reached, and the log had only «joined».
 test("a session that ends with the tutor's voice never heard tells the log how it stood, once, and a heard one says nothing", () => {
-  const end = (tutorVoiceCame, publications) => {
-    const sent = [];
+  const end = (tutorVoiceCame: boolean, publications: boolean[]) => {
+    const sent: string[] = [];
     const tutor = { kind: 4, audioTrackPublications: new Map(publications.map((on, i) => [`v${i}`, { isSubscribed: on }])) };
     const state = {
       $: page(), progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
@@ -182,7 +191,7 @@ test("a session that ends with the tutor's voice never heard tells the log how i
       tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
       aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
       boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame, link: null,
-      ParticipantKind: { AGENT: 4 }, sounds: { state: "interrupted" }, report: (note) => sent.push(note),
+      ParticipantKind: { AGENT: 4 }, sounds: { state: "interrupted" }, report: (note: string) => sent.push(note),
     };
     const teardown = runInNewContext(`${functionsSource(app, ["silentEnd", "teardown"])}\nteardown`, state);
     teardown();
@@ -201,12 +210,12 @@ function handoff({ to = "s1", plan = { plan: "paid" } } = {}) {
   const $ = page();
   const student = { id: "s1", name: "Ana" };
   const state = {
-    $, handoff: to, confirmed: false, studied: [], edited: [],
+    $, handoff: to, confirmed: false, studied: [] as string[], edited: [] as [typeof student, boolean][],
     getAccount: () => ({ plan, students: [student] }),
-    study: (id) => state.studied.push(id),
-    edit: (...args) => state.edited.push(args),
+    study: (id: string) => state.studied.push(id),
+    edit: (...args: [typeof student, boolean]) => state.edited.push(args),
   };
-  const { firstRun } = runInNewContext(
+  const { firstRun }: { firstRun(): boolean } = runInNewContext(
     [
       functionsSource(home, ["handoffStudent", "firstRun", "confirmHandoff", "correctHandoff"]),
       '$("a02-yes").addEventListener("click", confirmHandoff);',
@@ -249,44 +258,46 @@ test("a02 answered for a student the account no longer has does nothing", async 
 import { beginInterview, interview } from "../web/src/interview.ts";
 
 /** Runs the interview with each platform route returning its entry in `answers`. */
-function family({ answers = {} } = {}) {
+function family({ answers = {} }: { answers?: Record<string, unknown> } = {}) {
   interview.current = null;
   const $ = page();
-  const document = element("document");
-  document.querySelectorAll = () => [];
-  document.createElement = (tag) => Object.assign(element(tag), { tagName: tag.toUpperCase() });
+  const document = Object.assign(element("document"), {
+    querySelectorAll: () => [],
+    createElement: (tag: string) => Object.assign(element(tag), { tagName: tag.toUpperCase() }),
+  });
   const account = {
     signed_in: true,
     plan: { plan: "paid" },
     students: [{ id: "s1", name: "Ana", grade: "P5", note: "", interests: ["fútbol"] }],
   };
-  const shown = {};
-  const needs = {};
+  const shown: Record<string, (() => void)[]> = {};
+  const needs: Record<string, () => boolean> = {};
   const state = {
     consent: store(consent.initial),
-    $, document, beginInterview, interview, LIKES, interestsFrom, went: [], said: [], calls: [], account,
-    call: async (path, body) => {
+    $, document, beginInterview, interview, LIKES, interestsFrom, account,
+    went: [] as [string, unknown][], said: [] as string[], calls: [] as [string, unknown][],
+    call: async (path: string, body: unknown) => {
       state.calls.push([path, body]);
       const answer = answers[path];
       if (answer === undefined) return { signed_in: true };
       return typeof answer === "function" ? answer(body) : answer;
     },
-    gradeName: (grade) => `grade ${grade}`,
-    say: (text) => state.said.push(text),
+    gradeName: (grade: string) => `grade ${grade}`,
+    say: (text: string) => state.said.push(text),
     getAccount: () => account,
-    go: (screen, options) => state.went.push([screen, options]),
-    need: (name, check) => (needs[name] = check),
+    go: (screen: string, options?: unknown) => state.went.push([screen, options]),
+    need: (name: string, check: () => boolean) => (needs[name] = check),
     onAccount() {},
-    onShow: (screen, handler) => (shown[screen] ??= []).push(handler),
+    onShow: (screen: string, handler: () => void) => (shown[screen] ??= []).push(handler),
     setAccount() {},
     language: () => "es",
-    t: (key) => key,
+    t: (key: string) => key,
     watchField,
   };
   runInNewContext(withoutImports(onboarding), state);
-  const show = (screen) => (shown[screen] ?? []).forEach((handler) => handler());
+  const show = (screen: string) => (shown[screen] ?? []).forEach((handler) => handler());
   const screen = () => state.went.at(-1)?.[0];
-  const asked = (path) => state.calls.filter(([found]) => found === path);
+  const asked = (path: string) => state.calls.filter(([found]) => found === path);
   return { state, $, document, show, screen, asked, needs };
 }
 
