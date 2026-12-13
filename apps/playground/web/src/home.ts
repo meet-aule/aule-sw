@@ -8,9 +8,7 @@
 import type { Account, Student } from "./account.ts";
 import type { SessionFacts } from "./contracts/student.ts";
 import type { TeachingResource } from "./teaching-resources.ts";
-import { showBilling } from "./billing.ts";
-import { bindHomeMenu } from "./home-menu.ts";
-import { $, SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.ts";
+import { SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.ts";
 import { OWN_SUBJECT, objectiveFor, sessionZero } from "./steps.ts";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.ts";
 import { languageOf } from "./first-steps.ts";
@@ -126,18 +124,15 @@ function drawSessions() {
   }
 }
 
-const menu = bindHomeMenu($("home-menu"));
-onHide("home", () => { homeVisit++; menu.reset(); });
+onHide("home", () => { homeVisit++; });
 
 function drawHome() {
   const account = getAccount();
   if (account.signed_in !== true) return;
-  familyHome.set({ signedIn: true, name: account.name ?? "", team: account.team === true,
-    plan: account.plan, students: account.students ?? [], sessions: new Map(sessionsOf) });
+  familyHome.set({ signedIn: true, name: account.name ?? "", plan: account.plan, students: account.students ?? [], sessions: new Map(sessionsOf) });
 }
 
 onShow("home", () => {
-  showBilling(menu.open);
   chosen = null;
   offeredSheet = null;
   usingSheet = false;
@@ -176,7 +171,7 @@ async function readAgain() {
     go(land, { replace: true, fresh: true, message: sessionClosed() });
     return false;
   }
-  const drawn = (account: Account) => JSON.stringify([account.name, account.team, account.plan, account.students]);
+  const drawn = (account: Account) => JSON.stringify([account.name, account.plan, account.students]);
   const changed = drawn(latest) !== drawn(getAccount());
   setAccount(latest);
   // Unchanged, the rows stay as they are, and so does the focus in them.

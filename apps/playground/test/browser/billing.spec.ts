@@ -2,9 +2,9 @@ import { expect, type Locator, test } from "@playwright/test";
 
 test.use({ locale: "es-PE" });
 
-// The consent sits low in a menu that scrolls on its own, where WebKit's
-// clicks (desktop and iPad) can land beside it. It is ticked as a keyboard
-// does, which needs no position, and seen ticked.
+// The consent is ticked as a keyboard does, which needs no position, and seen
+// ticked: it sat low in a menu that scrolled on its own, where WebKit's clicks
+// (desktop and iPad) could land beside it, and the page keeps the same way in.
 async function tick(box: Locator) {
   await box.focus();
   await box.page().keyboard.press("Space");
@@ -24,8 +24,8 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   } }));
   await page.route("**/api/billing/subscribe", (route) => route.fulfill({ json: {} }));
   await page.goto("./");
-  await page.locator("#home-menu-toggle").click();
-  await page.getByText("Mi plan y mis pagos", { exact: true }).click();
+  await page.getByRole("link", { name: "Pagos", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
   const plans = page.getByRole("group", { name: "Planes disponibles" });
   const testPlan = plans.getByRole("radio", { name: /Prueba de pago.*S\/5/ });
   const monthly = plans.getByRole("radio", { name: /Plan mensual.*S\/59/ });
@@ -59,8 +59,8 @@ test("a month paid at once is chosen, consented to on its own and sent to its ch
   } }));
   await page.route("**/api/billing/month", (route) => route.fulfill({ json: {} }));
   await page.goto("./");
-  await page.locator("#home-menu-toggle").click();
-  await page.getByText("Mi plan y mis pagos", { exact: true }).click();
+  await page.getByRole("link", { name: "Pagos", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
   const ways = page.getByRole("group", { name: "¿Cómo quieres pagar?" });
   await expect(ways.getByRole("radio", { name: /Suscripción con tarjeta/ })).toBeChecked();
   await ways.getByRole("radio", { name: /Pagar un mes/ }).check();

@@ -104,6 +104,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
       go,
       current,
       setAccount,
+      familyPage,
       offered: () => recoverable,
       // As app.js's join() and leave() do it.
       join(id) {
@@ -252,4 +253,63 @@ test("at any other session's address, or a malformed one, the page is as at /ses
     browser.go("home", { fresh: true });
     assert.equal(browser.address(), "/session/", junk);
   }
+});
+
+// --- The family's pages (FIGMA.md D56) ----------------------------------------------------------
+
+test("a family page's address names it, the home's names none, and what else the address asks for stays (D56)", async () => {
+  const browser = page("https://playground.meetaule.com/session/?lang=en&page=account#top");
+  browser.setAccount({ signed_in: true, students: [{ id: "k1" }] });
+  // As signin-page.js starts a signed-in family: at the page its address names.
+  assert.equal(browser.familyPage(), "account");
+  browser.go(browser.familyPage(), { fresh: true });
+  assert.equal(browser.current(), "account");
+  assert.equal(browser.address(), "/session/?lang=en&page=account#top");
+  browser.go("billing");
+  assert.equal(browser.address(), "/session/?lang=en&page=billing#top");
+  browser.go("home");
+  assert.equal(browser.address(), "/session/?lang=en#top");
+  assert.equal(browser.entries(), 3, "each page is a step of the visit");
+  // Back and Forward find each page at its own address.
+  browser.history.back();
+  await tick();
+  assert.deepEqual([browser.current(), browser.address()], ["billing", "/session/?lang=en&page=billing#top"]);
+  browser.history.back();
+  await tick();
+  assert.deepEqual([browser.current(), browser.address()], ["account", "/session/?lang=en&page=account#top"]);
+  // From the family's students a session's address carries no page's name.
+  browser.go("home");
+  browser.go("a05");
+  browser.join(SESSION);
+  assert.equal(browser.address(), `/session/${SESSION}?lang=en#top`);
+});
+
+test("a payment's return and a notice's link open billing, and its address then names the page alone (D56)", () => {
+  const browser = page("https://playground.meetaule.com/session/?billing=return&src=feria");
+  browser.setAccount({ signed_in: true, students: [{ id: "k1" }] });
+  assert.equal(browser.familyPage(), "billing");
+  browser.go(browser.familyPage(), { fresh: true });
+  assert.equal(browser.current(), "billing");
+  assert.equal(browser.address(), "/session/?src=feria&page=billing", "a reload does not ask the provider again");
+  assert.equal(browser.entries(), 1);
+  // Only what the page knows is a page: anything else in its place is the family's students.
+  for (const query of ["?page=admin", "?page=home", "?page=session", "?page=", "?billing=1", ""]) {
+    const other = page(`https://playground.meetaule.com/session/${query}`);
+    other.setAccount({ signed_in: true, students: [{ id: "k1" }] });
+    assert.equal(other.familyPage(), null, query);
+    other.go("home", { fresh: true });
+    assert.equal(other.address(), query.startsWith("?page") ? "/session/" : `/session/${query}`, query);
+  }
+});
+
+test("signed out, a link to a family page keeps its name through the sign-in and shows nothing of the family (D56)", () => {
+  const browser = page("https://playground.meetaule.com/session/?page=billing");
+  browser.setAccount({ signed_in: false, providers: ["email"] });
+  // The page asks for the one its address names, and gets the sign-in.
+  browser.go("billing");
+  assert.equal(browser.current(), "p01");
+  assert.equal(browser.address(), "/session/?page=billing");
+  browser.setAccount({ signed_in: true, students: [{ id: "k1" }] });
+  browser.go(browser.familyPage(), { replace: true, fresh: true });
+  assert.deepEqual([browser.current(), browser.address()], ["billing", "/session/?page=billing"]);
 });
