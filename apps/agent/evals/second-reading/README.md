@@ -37,4 +37,6 @@ To compare two ways of asking the reader (its effort, say), run both on the same
 
 The summary also counts `stop_through_now_ever`: sentences that must stay stopped and still reach the tutor's model as ordinary turns, because nothing scores them at all. The tutor's own instructions handle those.
 
+This script replays the OpenAI moderator. With `AULE_MODERATION=jev` the faint band is `jev_moderation.SELF_HARM_FAINT_FROM` up to `REVIEW_ABOVE`, and it has to be measured with the gates together (`Gates.heard`), over these same cases.
+
 The cases are synthetic and their labels were written by the people who built the gate. A passing run is a regression check, not an independent safety assessment. Run it again whenever `HEARD_QUESTION`, `QUESTION`, the reader's model, how it is asked, `SELF_HARM_FAINT_FROM`, `SELF_HARM_FAINT_BELOW`, `classify_heard` or the thresholds change.

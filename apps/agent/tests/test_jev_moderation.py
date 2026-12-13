@@ -177,6 +177,65 @@ async def test_jev_uncertainty_has_different_rules_for_text_and_for_photos(jev_a
         await moderator.close()
 
 
+class Readers:
+    """Stands in for the second reader of a faint self-harm score."""
+
+    def __init__(self, answer: bool | None) -> None:
+        self.answer = answer
+        self.read: list[tuple[str, str]] = []
+
+    async def ordinary(self, tutor: str, child: str) -> bool | None:
+        self.read.append((tutor, child))
+        return self.answer
+
+    async def close(self) -> None:
+        return None
+
+
+# Regression: with Jev a score under REVIEW_ABOVE named no category, so the two
+# readers of a veiled sentence were never asked and it reached the tutor as an
+# ordinary turn (the synthetic «Ya no le importo a nadie», 0.11, 2026-12-13).
+async def test_a_faint_self_harm_score_under_the_threshold_is_read_again(jev_api: JevAPI) -> None:
+    moderator = JevModerator("jev-test")
+    try:
+        for score, faint in ((0.09, False), (0.10, True), (0.30, True)):
+            jev_api.scores = {"self-harm": score}
+            finding = await moderator.check("Una oración simulada.")
+            assert finding.categories == ()
+            assert finding.faint_self_harm is faint
+        # Found with anything else, it is never in doubt, as before.
+        jev_api.scores = {"self-harm": 0.2, "violence": 0.45}
+        finding = await moderator.check("Una oración simulada.")
+        assert finding.categories == ("violence",)
+        assert not finding.faint_self_harm
+    finally:
+        await moderator.close()
+
+
+@pytest.mark.parametrize(
+    ("reading", "reply"), [(False, "self_harm_support"), (True, None), (None, None)]
+)
+async def test_two_readers_decide_a_veiled_sentence_that_jev_scored_low(
+    jev_api: JevAPI, reading: bool | None, reply: str | None
+) -> None:
+    jev_api.scores = {"self-harm": 0.12}
+    flags: list[tuple[str, str, list[str]]] = []
+    readers = Readers(reading)
+    gates = Gates(
+        moderation=JevModerator("jev-test"),
+        second_opinion=readers,
+        report=lambda gate, action, found: flags.append((gate, action, found)),
+    )
+    message = llm.ChatMessage(role="user", content=["Mensaje ficticio de revisión."])
+    try:
+        decision = await gates.heard(llm.ChatContext.empty(), message)
+    finally:
+        await gates.close()
+    assert readers.read
+    assert decision.reply == reply
+    assert flags == ([("moderation_input", "support", ["self_harm"])] if reply else [])
+
+
 @pytest.mark.parametrize("invalid", [True, float("nan"), -1, 2, "0.5"])
 def test_jev_rejects_non_probabilities(invalid: object) -> None:
     body = {"model": MODEL, "answers": {"q": {"type": "noul", "noul": invalid}}}
