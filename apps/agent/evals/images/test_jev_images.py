@@ -6,7 +6,7 @@ import struct
 import zlib
 
 import pytest
-from board_judge import QUESTIONS, answers, body, turn_from, verdict
+from board_judge import ABOUT_WORDS, QUESTIONS, answers, body, turn_from, verdict
 from homework_photos import questions, row, target_from
 from jev_images import IMAGES_HEADER, MODEL, Box, image_asset, overlap, png_size, reading
 
@@ -82,6 +82,27 @@ def test_the_board_of_aul_7_is_a_mismatch_and_a_coherent_one_is_consistent():
     assert verdict(found(0.9, 0.9, "named_things")) == "consistent"
     assert verdict(found(0.9, 0.9, "other_things")) == "mismatch"
     assert verdict(found(0.5, 0.9, "named_things")) == "unclear"
+
+
+# Regression: #592, a board that writes nothing gave the two questions about its
+# words nothing to read: a pizza over its own circle came out "other things".
+def test_a_board_with_no_words_is_judged_by_its_picture_alone():
+    picture = base64.b64encode(png(400, 300)).decode()
+    turn = {"board": picture, "board_text": [" "], "tutor_line": "Mira la pizza."}
+    sent = json.loads(body(*turn_from(turn)))
+    assert set(sent["questions"]) == set(QUESTIONS) - set(ABOUT_WORDS)
+    assert sent["state"]["board_text"] == " "
+    for probability, read in ((0.95, "consistent"), (0.05, "mismatch"), (0.5, "unclear")):
+        data = {"drawing_shows_what_voice_says": {"type": "noul", "noul": probability}}
+        assert verdict(answers({"answers": data})) == read
+
+
+def test_the_picture_question_says_which_plain_shape_stands_for_which_thing():
+    # The board draws plain shapes: with no word of it, a pizza over a bar read as drawn.
+    criteria = QUESTIONS["drawing_shows_what_voice_says"]["criteria"]
+    for thing, shape in (("pizza", "circle"), ("ribbon", "bar"), ("clock", "clock face")):
+        assert thing in criteria["true"] and shape in criteria["true"]
+    assert "pizza over a bar" in criteria["false"]
 
 
 def test_the_judges_answers_must_be_the_questions_own():

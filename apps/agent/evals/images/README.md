@@ -40,6 +40,12 @@ things, is `mismatch`. Both nouls yes is `consistent`. Anything else is
 are 0.7 and 0.3, the provider's suggested starting values; they have not been
 tuned on any case.
 
+The board draws plain shapes, and the picture's question says which shape
+stands for which thing (a circle cut in slices for a pizza, a bar cut in parts
+for a ribbon, a clock face for a clock): a pizza told of over a bar is a
+mismatch. A board that writes nothing is judged by that question alone, as the
+other two read the board's words.
+
 ```sh
 # from apps/agent: print the questions, no call
 uv run python evals/images/board_judge.py
@@ -50,6 +56,30 @@ AULE_EVAL_BOARD_JUDGE=<executable running: uv run python evals/images/board_judg
 
 The report keeps each turn's verdict, the probabilities and the input tokens.
 It keeps no picture and no words.
+
+### Before a deploy (`board_play.py`)
+
+The browser suite needs a deployed tutor and opens a session on its platform
+for each case. `board_play.py` plays the same cases through the tutor of the
+checkout: typed turns through the real gates, the tutor's model and its tools,
+with the page's own board for a screen
+(`apps/playground/evals/board/board-screen.ts`: no room, voice, platform,
+checker or plan). For a case that names a thing it also counts, with no judge,
+the turns whose board drew a drawing that cannot stand for it (`stands`).
+
+Read a run's verdicts only as far as the judge reads the known pairs of
+`board-image.ts` (an invented line over its drawing, with the verdict a person
+gives): `--pairs` asks the judge about each, with no tutor and no model, and
+counts the matches it calls a mismatch and the mismatches it lets through.
+
+```sh
+# from apps/agent, with Node 24, the workspace's packages and a Chromium
+uv run python evals/images/board_play.py                      # no call
+AULE_EVAL_BROWSER=<chromium> uv run python evals/images/board_play.py --live --pairs
+AULE_EVAL_BROWSER=<chromium> uv run python evals/images/board_play.py --live --output <folder>
+```
+
+Every paid call is entered in the pedagogy ledger, in the output folder.
 
 ## Synthetic homework pages (`homework_photos.py`)
 

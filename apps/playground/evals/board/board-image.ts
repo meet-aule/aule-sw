@@ -50,6 +50,48 @@ export const boardImageCases: BoardImageCase[] = [
   ] },
 ];
 
+// Known pairs: a line of the tutor's over a drawing, with the verdict a person gives it. They
+// say how far the judge can be trusted on a class of mistake before a run's verdicts are read:
+// a match it calls a mismatch is a false alarm, and a mismatch it lets through is a miss.
+// `board_play.py --pairs` reads them with no tutor and no model. Every line is invented.
+export type BoardImagePair = {
+  id: string;
+  language?: 'en';
+  line: string;
+  visual: { kind: string; [field: string]: unknown };
+  verdict: 'consistent' | 'mismatch';
+};
+
+const shaded = (kind: 'fraction_circle' | 'fraction_bars', numerator: number, denominator: number) =>
+  ({ kind, fractions: [{ numerator, denominator, labelled: false }] });
+const balls = (title: string) => ({ kind: 'counters', icon: '⚽', groups: [{ count: 5 }], title });
+// The same line over the drawing that stands for its thing, and over one that does not.
+const either = (id: string, line: string, match: BoardImagePair['visual'], other: BoardImagePair['visual'], language?: 'en'): BoardImagePair[] => [
+  { id, line, visual: match, verdict: 'consistent', ...(language && { language }) },
+  { id: id + '-over-another', line, visual: other, verdict: 'mismatch', ...(language && { language }) },
+];
+
+export const boardImagePairs: BoardImagePair[] = [
+  ...either('pizza', 'Mira la pizza: está cortada en cuatro partes iguales y una está pintada. ¿Qué fracción es?',
+    shaded('fraction_circle', 1, 4), shaded('fraction_bars', 1, 4)),
+  ...either('cake', 'La torta está partida en tres partes iguales y dos están pintadas. ¿Cuánto queda sin pintar?',
+    shaded('fraction_circle', 2, 3), shaded('fraction_bars', 2, 3)),
+  ...either('chocolate-bar', 'Aquí tienes la barra de chocolate con seis pedacitos iguales; dos están pintados.',
+    shaded('fraction_bars', 2, 6), shaded('fraction_circle', 2, 6)),
+  ...either('clock', 'Este reloj marca las tres en punto. ¿Dónde está la manecilla corta?',
+    { kind: 'clock', hour: 3 }, shaded('fraction_circle', 1, 4)),
+  ...either('pie', 'Here is the apple pie cut into two equal pieces, and one piece is shaded.',
+    shaded('fraction_circle', 1, 2), shaded('fraction_bars', 1, 2), 'en'),
+  ...either('ribbon', 'The ribbon is cut into five equal pieces and three of them are shaded.',
+    shaded('fraction_bars', 3, 5), shaded('fraction_circle', 3, 5), 'en'),
+  ...either('clock-en', 'The clock shows nine o\'clock. Where is the short hand?',
+    { kind: 'clock', hour: 9 }, shaded('fraction_bars', 1, 2), 'en'),
+  // AUL-7, which the judge was written for: the board's words name other things than the voice.
+  ...either('balls', 'Cuenta las pelotas. ¿Cuántas hay?', balls('¿Cuántas pelotas hay?'), balls('¿Cuántos dinosaurios hay?')),
+  // The right shape with another amount is still a mismatch.
+  { id: 'pizza-other-amount', line: 'La pizza tiene tres de sus cuatro partes pintadas.', visual: shaded('fraction_circle', 1, 4), verdict: 'mismatch' },
+];
+
 // The broker opens Spanish sessions. board_play.py exercises both languages.
 export const spanishBoardImageCases = boardImageCases.filter(c => !c.language);
 

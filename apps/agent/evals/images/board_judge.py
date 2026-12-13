@@ -52,12 +52,23 @@ QUESTIONS: dict[str, dict[str, Any]] = {
             "apples on the board and cars in the tutor's words.",
         },
     },
+    # The board draws plain shapes, so a thing is drawn when its shape is: a
+    # pizza told of over a bar is the mismatch a test session heard, and with
+    # no word about shapes the judge let it through.
     "drawing_shows_what_voice_says": {
         "type": "noul",
-        "instructions": "Is what the tutor describes in `tutor_line` drawn in `board`?",
+        "instructions": (
+            "Is what the tutor describes in `tutor_line` drawn in `board`? The board draws "
+            "plain black shapes: a thing is drawn when a shape of its own form is."
+        ),
         "criteria": {
-            "true": "The things, numbers or colours the tutor names can be seen in `board`.",
-            "false": "The tutor names things, a number or a colour that `board` does not show.",
+            "true": "The things, numbers or colours the tutor names can be seen in `board`: "
+            "a round thing such as a pizza, a cake or a pie as a circle cut in slices, a long "
+            "thing such as a chocolate bar, a ribbon or a strip as a bar cut in parts, a clock "
+            "as a clock face.",
+            "false": "The tutor names a thing of another form than the shape drawn, such as a "
+            "pizza over a bar or a ribbon over a circle, or things, a number or a colour that "
+            "`board` does not show.",
         },
     },
     "drawing_style": {
@@ -72,14 +83,29 @@ QUESTIONS: dict[str, dict[str, Any]] = {
     },
 }
 STYLES = set(QUESTIONS["drawing_style"]["criteria"])
+# The two that read the board's words. A board that writes none (a circle with a
+# slice shaded) gives them nothing to read, and their answers were noise: a
+# pizza over its own circle came out as a drawing of "other things".
+ABOUT_WORDS = ("voice_names_board_objects", "drawing_style")
+
+
+def asked(lines: list[str]) -> dict[str, dict[str, Any]]:
+    """The questions for one turn: all three, or the picture's alone when the
+    board writes nothing."""
+    if any(text.strip() for text in lines):
+        return QUESTIONS
+    return {name: ask for name, ask in QUESTIONS.items() if name not in ABOUT_WORDS}
 
 
 def verdict(found: dict[str, Any]) -> str:
     """The truth table: any clear no, or a drawing of other things, is a
     mismatch; both yes, and a drawing that can stand for the words, is
-    consistent; anything else is not settled by the picture."""
-    voice_board = reading(found["voice_names_board_objects"])
+    consistent; anything else is not settled by the picture. With no words on
+    the board, the picture's question decides alone."""
     voice_drawing = reading(found["drawing_shows_what_voice_says"])
+    if "drawing_style" not in found:
+        return {"yes": "consistent", "no": "mismatch"}.get(voice_drawing, "unclear")
+    voice_board = reading(found["voice_names_board_objects"])
     style = max(found["drawing_style"], key=found["drawing_style"].__getitem__)
     if "no" in (voice_board, voice_drawing) or style == "other_things":
         return "mismatch"
@@ -110,14 +136,17 @@ def turn_from(data: object) -> tuple[bytes, list[str], str]:
 def body(picture: bytes, lines: list[str], line: str) -> bytes:
     reference, asset = jev_images.image_asset(picture)
     state = {"board": reference, "board_text": "\n".join(lines), "tutor_line": line}
-    return jev_images.request(state, QUESTIONS, {reference: asset})
+    return jev_images.request(state, asked(lines), {reference: asset})
 
 
 def answers(data: dict[str, Any]) -> dict[str, Any]:
     found = data["answers"]
+    drawing = noul(found["drawing_shows_what_voice_says"])
+    if not any(name in found for name in ABOUT_WORDS):
+        return {"drawing_shows_what_voice_says": drawing}
     return {
         "voice_names_board_objects": noul(found["voice_names_board_objects"]),
-        "drawing_shows_what_voice_says": noul(found["drawing_shows_what_voice_says"]),
+        "drawing_shows_what_voice_says": drawing,
         "drawing_style": jev_images.choice(found["drawing_style"], STYLES),
     }
 

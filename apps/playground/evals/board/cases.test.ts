@@ -85,3 +85,36 @@ test('the synthetic screen renders both a complete fraction and the next confirm
   assert.equal(stale.applied, false);
   assert.deepEqual(stale.view.scene, scene);
 });
+
+// Regression: #592, the stand-in screen drew every tap target in ink, so a fraction with one
+// part shaded reached the judge all black.
+test('the picture of an interactive drawing keeps its tap targets unpainted, as the page does', async () => {
+  const {screen, boardRules, boardPage} = await import('./board-screen.ts');
+  assert.match(boardRules, /\.board-hit\s*\{[^}]*fill:\s*transparent/);
+  assert.match(boardRules, /\.board-outline,\s*\.board-trace\s*\{[^}]*fill:\s*none/);
+  const page = screen('es');
+  const {view} = JSON.parse(await page.rpc(JSON.stringify({read:true})));
+  const half = {kind:'fraction_circle', fractions:[{numerator:1, denominator:2, labelled:false}]};
+  await page.rpc(JSON.stringify({expect:view.revision, replace:half}));
+  const html = boardPage(page.drawing().markup);
+  // Every class the drawing gives a target has a rule on the page that holds its picture.
+  const classes = new Set([...page.drawing().markup.matchAll(/class="(board-[a-z]+)"/g)].map(([, name]) => name));
+  assert.ok(classes.has('board-hit') && classes.has('board-trace'));
+  for (const name of classes) if (name !== 'board-paper') assert.ok(boardRules.includes('.' + name), name);
+  assert.ok(html.includes('<div id="board" class="board">') && html.startsWith('<style>'));
+});
+
+test('known pairs set one line over a drawing that stands for its thing and over one that does not', async () => {
+  const {boardImagePairs} = await import('./board-image.ts');
+  assert.equal(new Set(boardImagePairs.map(pair => pair.id)).size, boardImagePairs.length);
+  for (const verdict of ['consistent', 'mismatch']) {
+    for (const language of [undefined, 'en']) {
+      assert.ok(boardImagePairs.some(pair => pair.verdict === verdict && pair.language === language));
+    }
+  }
+  for (const match of boardImagePairs.filter(pair => pair.verdict === 'consistent')) {
+    const other = boardImagePairs.find(pair => pair.id === match.id + '-over-another');
+    assert.ok(other && other.line === match.line && other.verdict === 'mismatch', match.id);
+    assert.notDeepEqual(other.visual, match.visual);
+  }
+});
