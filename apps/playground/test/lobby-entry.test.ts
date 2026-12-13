@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionsSource, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { LobbyEntry, connectFromLobby } from "../web/src/lobby-entry.ts";
@@ -7,40 +7,50 @@ import { words, micProblem } from "../web/src/first-steps.ts";
 import { recoveryMessage } from "../web/src/session-messages.ts";
 
 const app = await pageScript("app.ts");
-const handlers = ["errorText", "askMicrophone", "showLobbyActions", "runLobbyAction", "watchTutor", "startSession", "resumeSession", "offerRecovery"].map(name => {
-  const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`));
-  assert.ok(source, name);
-  return source[0];
-}).join("\n");
+const handlers = functionsSource(app, [
+  "errorText", "askMicrophone", "showLobbyActions", "runLobbyAction", "watchTutor", "startSession", "resumeSession", "offerRecovery",
+]);
+
+type Control = { textContent?: string; disabled?: boolean; querySelector?(): null; replaceChildren?(): void };
+type Recovery = { student_id: string; session_id: string } | null;
+interface LobbyActions {
+  askMicrophone(): Promise<void>;
+  watchTutor(participant: { kind: number; identity: string; attributes: Record<string, string> }): void;
+  runLobbyAction(action: (signal: AbortSignal) => unknown): Promise<void>;
+  startSession(signal: AbortSignal): Promise<void>;
+  resumeSession(signal: AbortSignal): Promise<void>;
+  offerRecovery(): Promise<void>;
+}
 
 function lobby() {
-  const permission = Promise.withResolvers();
-  const elements = new Map();
+  const permission = Promise.withResolvers<{ getTracks?(): { stop(): void }[] }>();
+  const elements = new Map<string, Control>();
   const state = {
-    $: id => {
+    $: (id: string) => {
       if (!elements.has(id)) elements.set(id, id === "level" ? { querySelector: () => null } : {});
-      return elements.get(id);
+      return elements.get(id)!;
     },
+    recoverable: undefined as Recovery | undefined,
     lobbyEntry: new LobbyEntry(), readySounds() {}, showMessage() {}, current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,
     wanted: { mic: true }, mediaReady: false, micTrouble: null, preview: null,
     checkLine: null, check: null, meter: null, micProblem,
     navigator: { mediaDevices: { getUserMedia: () => permission.promise } },
-    write: (element, text) => { element.textContent = text; },
-    writeWords: (element, key) => { element.textContent = words(key, "es"); },
-    recoveryText: key => recoveryMessage(key, "es"),
+    write: (element: Control, text: string) => { element.textContent = text; },
+    writeWords: (element: Control, key: string) => { element.textContent = words(key, "es"); },
+    recoveryText: (key: string) => recoveryMessage(key, "es"),
     stopLobbyMicrophone() {}, showCheck() {}, startCheck() {}, startMeter: () => null, onLobbyLevel() {}, browserNote: () => "test",
     ParticipantKind: { AGENT: 4 }, tutorTimer: null, tutorCame: true,
     clearTimeout, tutorIdentity: null, BOARD_RPC: "board", progressiveBoard: null, AGENT_STATE: "state", SHOW_WORK: "photos", TURNS: "turns",
     manualTurns: false, tutorReady: false, talking: false, room: null,
     setTutorState() {}, usePhotos() {}, showTutorBuild() {}, showTalk() {}, syncMicrophone() {}, tutorGone: { back() {} },
   };
-  const actions = runInNewContext(
+  const actions: LobbyActions = runInNewContext(
     handlers + "\nfunction showPreview() { showLobbyActions(); }\n({ askMicrophone, runLobbyAction, watchTutor, startSession, resumeSession, offerRecovery })", state,
   );
   return { state, permission, ...actions };
 }
 
-function readyTutor(watchTutor) {
+function readyTutor(watchTutor: LobbyActions["watchTutor"]) {
   watchTutor({ kind: 4, identity: "synthetic-tutor", attributes: { state: "listening", turns: "manual" } });
 }
 
@@ -51,7 +61,7 @@ test("starting by typing claims the action once and releases a late microphone g
     assert.equal(state.$(id).textContent, name);
     assert.equal(state.$(id).disabled, false);
   }
-  const connection = Promise.withResolvers();
+  const connection = Promise.withResolvers<void>();
   const opening = runLobbyAction(() => connection.promise);
   assert.equal(state.$("join-status").textContent, "Abriendo la sesión…");
   assert.equal(state.$("resume").disabled, true);
@@ -89,9 +99,9 @@ test("denying capture allows typing and granting permission keeps the voice path
 test("Back drains the abandoned request before a second visit can enter", async () => {
   for (const resumed of [false, true]) {
     const { state, runLobbyAction, startSession, resumeSession } = lobby();
-    const posted = Promise.withResolvers();
-    const reply = Promise.withResolvers();
-    const events = [];
+    const posted = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<{ session_id: string; token: string }>();
+    const events: string[] = [];
     const session = { session_id: "first", token: "fixture" };
     Object.assign(state, {
       following: false, lines: new Set(), purposeAsked: () => true,
@@ -101,7 +111,7 @@ test("Back drains the abandoned request before a second visit can enter", async 
         posted.resolve();
         return { ok: true, json: () => reply.promise };
       },
-      sessionAction: async (action, { session_id }) => {
+      sessionAction: async (action: string, { session_id }: { session_id: string }) => {
         if (action === "end") return events.push("ended " + session_id);
         assert.equal(action, "resume");
         posted.resolve();
@@ -125,8 +135,8 @@ test("Back drains the abandoned request before a second visit can enter", async 
 
 test("Back while connecting or unlocking audio releases the next entry even if the SDK is slow", async () => {
   for (const stage of ["connect", "audio"]) {
-    const gate = Promise.withResolvers();
-    const waiting = Promise.withResolvers();
+    const gate = Promise.withResolvers<void>();
+    const waiting = Promise.withResolvers<void>();
     const controller = new AbortController();
     let audioCalls = 0;
     const room = {
@@ -138,7 +148,7 @@ test("Back while connecting or unlocking audio releases the next entry even if t
         if (stage === "audio") { waiting.resolve(); await gate.promise; }
       },
     };
-    const result = connectFromLobby(room, {}, controller.signal);
+    const result = connectFromLobby(room, { serverUrl: "wss://example.invalid", token: "fixture" }, controller.signal);
     await waiting.promise;
     controller.abort();
     assert.equal(await result, "cancelled");
@@ -151,12 +161,12 @@ test("Back while connecting or unlocking audio releases the next entry even if t
 test("a second visit keeps Resume for the same student while checking recovery", async () => {
   for (const student of ["first", "another"]) {
     const { state, offerRecovery } = lobby();
-    const pending = Promise.withResolvers();
+    const pending = Promise.withResolvers<{ available: boolean }>();
     const previous = { student_id: "first", session_id: "session" };
     Object.assign(state, {
       recoverable: previous, closing: async () => {},
       sessionRequest: () => ({ student_id: student }),
-      showRecoverable(answer) { state.recoverable = answer; },
+      showRecoverable(answer: Recovery) { state.recoverable = answer; },
       fetch: async () => ({ ok: true, json: () => pending.promise }),
     });
     const check = offerRecovery();

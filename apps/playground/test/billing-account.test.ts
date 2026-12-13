@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import type { Account, Plan } from "../web/src/account.ts";
+import type { Billing } from "../web/src/api.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { appFrom } from "../web/src/in-app.ts";
 import { tierWords } from "../web/src/steps.ts";
@@ -14,69 +16,75 @@ const source = script.replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
 // throws inside draw(), and read() shows that as the panel's error, so every
 // test would fail as if the panel were wrong (Regression: #539).
 const imported = [...script.matchAll(/^import \{([^}]*)\}/gm)]
-  .flatMap(([, names]) => names.split(",").map((name) => name.trim().split(/\s+as\s+/).at(-1)));
+  .flatMap(([, names]) => names.split(",").map((name) => name.trim().split(/\s+as\s+/).at(-1)!));
+
+type Listener = () => void | Promise<void>;
+type Card = { querySelector(selector: string): ReturnType<typeof element> };
+type Reply = Billing | { checkout_url: string; status?: string };
+type Call = PromiseWithResolvers<Reply> & { path: string; body?: unknown };
 
 function element() {
-  const handlers = new Map();
+  const handlers = new Map<string, Listener>();
   return {
-    children: [], disabled: false, textContent: "",
-    addEventListener(name, handler) { handlers.set(name, handler); },
-    fire(name) { return handlers.get(name)(); },
-    replaceChildren(...items) { this.children = items; },
+    children: [] as Card[], disabled: false, textContent: "", checked: false, hidden: false, open: false,
+    addEventListener(name: string, handler: Listener) { handlers.set(name, handler); },
+    fire(name: string) { return handlers.get(name)!(); },
+    replaceChildren(...items: Card[]) { this.children = items; },
   };
 }
 
-function page(plan, { search = "?billing=return", cookie = "" } = {}) {
-  const fields = new Map();
-  const $ = (id) => {
+function page(plan?: Plan, { search = "?billing=return", cookie = "" } = {}) {
+  const fields = new Map<string, ReturnType<typeof element>>();
+  const $ = (id: string) => {
     if (!fields.has(id)) fields.set(id, element());
-    return fields.get(id);
+    return fields.get(id)!;
   };
   const buttons = ["billing-subscribe", "billing-refresh", "billing-cancel"].map($);
-  $("home-menu").classList = { toggle() {} };
-  $("billing-card").content = { firstElementChild: { cloneNode() {
-    const parts = new Map();
-    return { querySelector(selector) {
+  Object.assign($("home-menu"), { classList: { toggle() {} } });
+  Object.assign($("billing-card"), { content: { firstElementChild: { cloneNode(): Card {
+    const parts = new Map<string, ReturnType<typeof element>>();
+    return { querySelector(selector: string) {
       if (!parts.has(selector)) parts.set(selector, element());
-      return parts.get(selector);
+      return parts.get(selector)!;
     } };
-  } } };
-  const panel = $("billing-panel");
-  panel.querySelectorAll = () => buttons;
-  panel.querySelector = () => ({ focus() {} });
+  } } } });
+  const panel = Object.assign($("billing-panel"), {
+    querySelectorAll: () => buttons,
+    querySelector: () => ({ focus() {} }),
+  });
   $("billing-offer").hidden = $("billing-cancel").hidden = true;
-  const calls = [];
-  let account = { signed_in: true, name: "First fixture", plan };
-  let accountChanged;
-  const redirects = [];
+  const calls: Call[] = [];
+  let account: Account = { signed_in: true, name: "First fixture", plan };
+  let accountChanged: (next: Account) => void;
+  const redirects: string[] = [];
   // The tab's address and cookies, read as in-app.js reads a browser's.
   const location = { search };
   const document = { createElement: element, cookie };
   const context = {
-    $, current: () => "home", getAccount: () => account, onAccount: (watch) => { accountChanged = watch; },
-    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key, values) => wordsIn("es", key, values), tierWords,
+    $, current: () => "home", getAccount: () => account, onAccount: (watch: typeof accountChanged) => { accountChanged = watch; },
+    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn("es", key, values), tierWords,
     openedFromApp: () => appFrom(location.search, document.cookie),
-    call(path, body) {
-      const response = Promise.withResolvers();
+    call(path: string, body?: unknown) {
+      const response = Promise.withResolvers<Reply>();
       calls.push({ path, body, ...response });
       return response.promise;
     },
     document,
-    window: { confirm: () => true, location: { assign: (url) => redirects.push(url) } },
+    window: { confirm: () => true, location: { assign: (url: string) => redirects.push(url) } },
     setTimeout, clearTimeout, queueMicrotask, URL, URLSearchParams, location,
   };
   assert.deepEqual(imported.filter((name) => !(name in context)), [], "billing.js imports these and the test page does not give them");
-  const showBilling = runInNewContext(source + "\nshowBilling", context);
+  const showBilling: typeof import("../web/src/billing.ts").showBilling = runInNewContext(source + "\nshowBilling", context);
   function signOut() { account = { signed_in: false }; accountChanged(account); }
   function signIn() { account = { signed_in: true, name: "Second fixture" }; accountChanged(account); }
   function openPanel() { panel.open = true; panel.fire("toggle"); }
   return { $, calls, redirects, showBilling, signIn, signOut, openPanel };
 }
 
-const previous = {
+const previous: Billing = {
   available: true, price_cents: 5900, subscription: { status: "pending" },
   payments: [{ amount_cents: 5900, currency: "PEN", status: "approved" }],
-  devices: [{ activated_at: "2026-01-01" }],
+  devices: [{ id: "test-device", included_months: 1, activated_at: "2026-01-01" }],
 };
 // Finish the async billing handlers, including continuations across the VM.
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -133,7 +141,7 @@ test("an old checkout cannot redirect or unlock a new family's pending action", 
   const { $, calls, redirects, signIn, signOut, openPanel } = page();
   async function offer() {
     openPanel();
-    calls.at(-1).resolve({ available: true, price_cents: 5900 });
+    calls.at(-1)!.resolve({ available: true, price_cents: 5900 });
     await settle();
     assert.equal($("billing-offer").hidden, false);
     $("billing-consent").checked = true;
@@ -211,7 +219,7 @@ test("two visible plans require a choice, then consent for that price before che
   consent.checked = true;
   consent.fire("change");
   buy.fire("click");
-  const checkout = calls.at(-1);
+  const checkout = calls.at(-1)!;
   assert.equal(checkout.path, "api/billing/subscribe");
   assert.deepEqual(JSON.parse(JSON.stringify(checkout.body)), { accept_recurring: true, tier_id: "prueba-pago", language: "es" });
 });
@@ -272,7 +280,7 @@ test("a month paid at once asks its own consent, posts to month and goes to its 
   consent.checked = true;
   consent.fire("change");
   buy.fire("click");
-  const checkout = calls.at(-1);
+  const checkout = calls.at(-1)!;
   assert.equal(checkout.path, "api/billing/month");
   assert.deepEqual(JSON.parse(JSON.stringify(checkout.body)), { accept_month: true, tier_id: "paid", language: "es" });
   checkout.resolve({ status: "pending", checkout_url: "https://www.mercadopago.com.pe/checkout/v1/redirect?pref_id=1" });
@@ -326,8 +334,8 @@ test("included access, unavailable billing and active agreements do not offer an
     [{ free_access: true }, "free"],
     [{ included_until: "2026-12-29" }, "included"],
     [{ available: false }, "unavailable"],
-    ...["creating", "authorized", "paused"].map((status) => [{ subscription: { status } }, status]),
-  ]) {
+    ...["creating", "authorized", "paused"].map((status): [Billing, string] => [{ subscription: { status } }, status]),
+  ] satisfies [Billing, string][]) {
     const { $, calls, openPanel } = page();
     openPanel();
     calls[0].resolve({ available: true, tiers: [PAID], ...fields });
@@ -335,7 +343,7 @@ test("included access, unavailable billing and active agreements do not offer an
     assert.equal($("billing-state").textContent, wordsIn("es", "billing." + status));
     assert.equal($("billing-offer").hidden, true);
     assert.equal($("billing-subscribe").disabled, true);
-    assert.equal($("billing-cancel").hidden, !fields.subscription);
+    assert.equal($("billing-cancel").hidden, !("subscription" in fields && fields.subscription));
   }
 });
 

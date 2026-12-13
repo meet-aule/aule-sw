@@ -14,8 +14,8 @@ const app = await pageScript("app.ts");
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 
 /** The rules inside every `@media <query>` block of the style sheet, as [selector, body] pairs. */
-function mediaRules(query) {
-  const found = [];
+function mediaRules(query: string) {
+  const found: [string, string][] = [];
   const opening = `@media ${query} {`;
   for (let at = css.indexOf(opening); at !== -1; at = css.indexOf(opening, at + 1)) {
     const start = css.indexOf("{", at);
@@ -36,7 +36,7 @@ function mediaRules(query) {
 test("a short phone held upright tightens the session's gaps and keeps its buttons a finger's height", () => {
   const rules = mediaRules("(max-width: 559px) and (max-height: 700px)");
   assert.ok(rules.length > 0, "the short-phone block exists");
-  const rule = (selector) => rules.filter(([found]) => found === selector).map(([, body]) => body).join("\n");
+  const rule = (selector: string) => rules.filter(([found]) => found === selector).map(([, body]) => body).join("\n");
   assert.match(rule('.screen[data-screen="session"]'), /gap: 4px;/);
   assert.match(rule(".session-body, .session-main"), /gap: 4px;/);
   assert.match(rule(".session-actions .ink-button.send, .session-actions .ink-link"), /min-height: 44px;/);
@@ -45,20 +45,20 @@ test("a short phone held upright tightens the session's gaps and keeps its butto
 
 /** The page's `offline` and `online` listeners, run against a stand-in window and room. */
 function network() {
-  const listeners = {};
-  const said = [];
+  const listeners: Record<string, () => void> = {};
+  const said: string[] = [];
   const state = {
-    window: { addEventListener: (type, listener) => { listeners[type] = listener; } },
-    room: null,
+    window: { addEventListener: (type: string, listener: () => void) => { listeners[type] = listener; } },
+    room: null as { state: string } | null,
     connectionLost: false,
     ConnectionState: { Connected: "connected", Reconnecting: "reconnecting" },
-    showConnection: (lost) => {
+    showConnection: (lost: boolean) => {
       state.connectionLost = lost;
       said.push(lost ? "waiting" : "back");
     },
     sessionLanguage: () => "es",
     words,
-    showPassingMessage: (text, language) => said.push(`${language}: ${text}`),
+    showPassingMessage: (text: string, language: string) => said.push(`${language}: ${text}`),
   };
   runInNewContext(
     [statementSource(app, 'window.addEventListener("offline"'), statementSource(app, 'window.addEventListener("online"')].join("\n"),
@@ -91,19 +91,19 @@ test("a session that loses the network waits and says so at once, and carries on
 // Regression: #405, starting a session with no internet says so instead of a generic failure
 test("a session started with no internet says there is no connection", async () => {
   for (const onLine of [false, true]) {
-    const failed = [];
+    const failed: string[] = [];
     const element = () => ({ textContent: "", replaceChildren() {} });
-    const elements = new Map();
+    const elements = new Map<string, ReturnType<typeof element>>();
     const state = {
-      $: (id) => elements.get(id) ?? elements.set(id, element()).get(id),
+      $: (id: string) => elements.get(id) ?? elements.set(id, element()).get(id),
       following: false, lines: new Set(), recoverable: null,
       purposeAsked: () => true, go: () => assert.fail("A04 was not needed"),
       CLOSING_NOTE_MS: 1, setTimeout, clearTimeout, closing: async () => undefined,
-      write: (target, text) => { target.textContent = text; }, recoveryText: (key) => key,
+      write: (target: ReturnType<typeof element>, text: string) => { target.textContent = text; }, recoveryText: (key: string) => key,
       fetch: async () => { throw new TypeError("Failed to fetch"); },
       browserNote: () => "test", sessionRequest: () => ({ student_id: "student" }), startError: () => undefined, t,
       stopPreview() {}, join: async () => assert.fail("no room without a session"),
-      joinFailed: (line) => failed.push(line), navigator: { onLine },
+      joinFailed: (line: string) => failed.push(line), navigator: { onLine },
       sessionAction: async () => ({}), showMessage() {}, sessionLanguage: () => "es",
     };
     const startSession = runInNewContext(`${functionsSource(app, ["errorText", "startSession"])}\nstartSession`, state);

@@ -8,13 +8,15 @@ import { test } from "node:test";
 import { LINK_RPC, LinkStats, browserFamily, followLink } from "../web/src/link-stats.ts";
 
 /** An RTCStatsReport as browsers give it: a map of stats by id. */
-const report = (...stats) => new Map(stats.map((stat, i) => [`s${i}`, stat]));
+const report = (...stats: { type: string; [key: string]: unknown }[]) => new Map(stats.map((stat, i) => [`s${i}`, stat]));
 
-const round = (value) => Math.round(value * 10_000) / 10_000;
-const micSent = (ssrc, packetsSent) => ({ type: "outbound-rtp", kind: "audio", ssrc, packetsSent });
-const micBack = (ssrc, packetsLost, jitter, roundTripTime) =>
+const round = (value: number) => Math.round(value * 10_000) / 10_000;
+const micSent = (ssrc: number, packetsSent: number) => ({ type: "outbound-rtp", kind: "audio", ssrc, packetsSent });
+const micBack = (ssrc: number, packetsLost: number, jitter: number, roundTripTime: number) =>
   ({ type: "remote-inbound-rtp", kind: "audio", ssrc, packetsLost, jitter, roundTripTime, fractionLost: 0.1 });
-const voice = (ssrc, { received, lost, jitter, samples, concealed, buffered = 0, emitted = 0 }) => ({
+const voice = (ssrc: number, { received, lost, jitter, samples, concealed, buffered = 0, emitted = 0 }: {
+  received: number; lost: number; jitter: number; samples: number; concealed: number; buffered?: number; emitted?: number;
+}) => ({
   type: "inbound-rtp", kind: "audio", ssrc, packetsReceived: received, packetsLost: lost, jitter,
   totalSamplesReceived: samples, concealedSamples: concealed, jitterBufferDelay: buffered, jitterBufferEmittedCount: emitted,
 });
@@ -77,33 +79,35 @@ test("the browser is named by its family only", () => {
 });
 
 test("the page reads every interval, sends the tutor a summary, and once more as it stops", async () => {
-  const sent = [];
+  type Room = Parameters<typeof followLink>[0];
+  type Request = Parameters<Room["localParticipant"]["performRpc"]>[0];
+  const sent: Request[] = [];
   const timers = {
-    tick: null,
-    setInterval(callback, every) {
+    tick: null as TimerHandler | null,
+    setInterval(callback: TimerHandler, every?: number) {
       assert.equal(every, 10_000);
       this.tick = callback;
       return 7;
     },
-    clearInterval(id) {
+    clearInterval(id?: number) {
       assert.equal(id, 7);
       this.tick = null;
     },
   };
   const room = {
     localParticipant: {
-      performRpc: async (request) => {
+      performRpc: async (request: Request) => {
         sent.push(request);
         return "ok";
       },
     },
   };
-  let tutor = null;
+  let tutor: string | null = null;
   const mic = { getRTCStatsReport: async () => report(micSent(1, 100), micBack(1, 5, 0.01, 0.2)) };
   const gone = { getRTCStatsReport: async () => { throw new Error("closed"); } };
   const quiet = { getRTCStatsReport: async () => undefined };
   const voices = [{ getRTCStatsReport: async () => report(voice(2, { received: 90, lost: 10, jitter: 0.02, samples: 100, concealed: 5 })) }, gone, quiet];
-  const following = followLink(room, { tutor: () => tutor, audioTracks: () => ({ mic, voices }), browser: "firefox", timers });
+  const following = followLink(room as Room, { tutor: () => tutor, audioTracks: () => ({ mic, voices }), browser: "firefox", timers });
 
   // Before the tutor is in, readings are kept but nothing is sent.
   await following.read();
