@@ -19,7 +19,7 @@ export class BoardHistory {
   timer: number | null = null;
   speed = 1;
 
-  constructor(changed: (repaint: boolean) => void, { limit = 64, schedule = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id) }: Playback = {}) {
+  constructor(changed: (repaint: boolean) => void, { limit = 64, schedule = (run, ms) => window.setTimeout(run, ms), cancel = id => clearTimeout(id) }: Playback = {}) {
     this.changed = changed;
     this.limit = limit;
     this.schedule = schedule;

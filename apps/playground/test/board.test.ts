@@ -5,45 +5,68 @@ import { Board } from "../web/src/board.ts";
 import { BOARD_RPC, registerBoard } from "../web/src/board-rpc.ts";
 import { perimeterWidths } from "../web/src/board-scene.ts";
 import { renderVisual, selectVisualPart } from "../web/src/visuals.ts";
+import type { BoardScene, Visual } from "../web/src/board-types.ts";
 
-const examples = JSON.parse(readFileSync(new URL("../../../contracts/board/lesson.v1.example.json", import.meta.url)));
+type Step = { scene: BoardScene };
+type Reply = {
+  view: ReturnType<Board["view"]>;
+  applied?: boolean;
+  diagrams?: boolean;
+  counterIcons?: boolean;
+  methodVisuals?: boolean;
+  exerciseOptions?: boolean;
+};
+const examples: Record<string, Step[]> = JSON.parse(
+  readFileSync(new URL("../../../contracts/board/lesson.v1.example.json", import.meta.url), "utf8"),
+);
 
 test("an adjustable rectangle accepts only integer widths that keep both sides within fifty units", () => {
-  const board = new Board({ visible: () => true, language: () => "en", paint() {} });
-  const initial = { kind: "perimeter", startWidth: 48, startHeight: 30, width: 48, height: 30, unit: "cm" };
+  const board = new Board({ display() {}, canApply: () => true, visible: () => true, language: () => "en", paint() {} });
+  const initial: Visual<"perimeter"> = { kind: "perimeter", startWidth: 48, startHeight: 30, width: 48, height: 30, unit: "cm" };
   board.replace(initial);
   assert.deepEqual(perimeterWidths(initial), { min: 28, max: 50 });
   for (const width of [27, 28.5, 51, NaN]) board.adjustWidth(width);
-  assert.deepEqual(board.view().scene, initial);
+  assert.deepEqual(board.view()?.scene, initial);
   board.adjustWidth(28);
-  assert.deepEqual(board.view().scene, { ...initial, width: 28, height: 50 });
+  assert.deepEqual(board.view()?.scene, { ...initial, width: 28, height: 50 });
   board.adjustWidth(50);
-  assert.deepEqual(board.view().scene, { ...initial, width: 50, height: 28 });
+  assert.deepEqual(board.view()?.scene, { ...initial, width: 50, height: 28 });
   assert.deepEqual(perimeterWidths({ startWidth: 1, startHeight: 1 }), { min: 1, max: 1 });
 });
 
 function tab(language = "es", exerciseOptions = true) {
   let markup = "", visible = true, canApply = true;
   const element = { contains: () => true, querySelector: () => null };
-  const board = new Board({ language: () => language, visible: () => visible, canApply: () => canApply,
+  const board = new Board({ display() {}, language: () => language, visible: () => visible, canApply: () => canApply,
     paint: (visual, options) => { markup = renderVisual(visual, options); } });
-  let rpc;
+  let rpc!: (data: Parameters<Board["handle"]>[0], callerIdentity?: string) => Promise<Reply>;
   registerBoard({ localParticipant: { registerRpcMethod(name, handler) {
     assert.equal(name, BOARD_RPC);
-    rpc = async (data, callerIdentity = "tutor") => JSON.parse(await handler({ callerIdentity, payload: JSON.stringify(data) }));
+    rpc = async (data, callerIdentity = "tutor") => JSON.parse(await handler({
+      callerIdentity, payload: JSON.stringify(data), requestId: "test", responseTimeout: 1000,
+    }));
   } } }, board, identity => identity === "tutor", { exerciseOptions });
-  const read = async () => (await rpc({ read: true })).view;
-  async function apply(item, keepPoint = false) {
+  async function read() {
+    const { view } = await rpc({ read: true });
+    assert.ok(view);
+    return view;
+  }
+  async function apply(item: Step, keepPoint = false) {
     return await rpc({ expect: (await read()).revision, scene: item.scene, keepPoint });
   }
-  function point(id, type = "click", key) {
+  function point(id: string, type = "click", key?: string) {
     assert.ok(markup.includes(`data-part="${id}"`));
     const target = { dataset: { part: id }, setAttribute() {} };
-    let stopped = false;
-    selectVisualPart({ type, key, currentTarget: element, target: { closest: () => target }, preventDefault() {}, stopPropagation() { stopped = true; } }, board);
-    return stopped;
+    const event = new Event(type, { cancelable: true });
+    Object.defineProperties(event, {
+      key: { value: key },
+      currentTarget: { value: element },
+      target: { value: { closest: () => target } },
+    });
+    selectVisualPart(event, board);
+    return event.cancelBubble;
   }
-  return { board, rpc, read, apply, point, markup: () => markup, visible: v => { visible = v; }, canApply: v => { canApply = v; } };
+  return { board, rpc, read, apply, point, markup: () => markup, visible: (v: boolean) => { visible = v; }, canApply: (v: boolean) => { canApply = v; } };
 }
 
 test("the board advertises pictograms on its first read", async () => {
@@ -66,8 +89,8 @@ test("an actual cell and side are selectable and labelled in either session lang
     assert.ok(page.markup().includes(language === "en" ? "Bar 2, part 3 of 4" : "Barra 2, parte 3 de 4"));
     page.point("r2c3");
     assert.equal((await page.read()).point, "r2c3");
-    assert.equal((await page.apply(examples.fraction[2], true)).view.point, "r2c3");
-    assert.equal((await page.apply(examples.perimeter[0])).view.point, null);
+    assert.equal((await page.apply(examples.fraction[2], true)).view?.point, "r2c3");
+    assert.equal((await page.apply(examples.perimeter[0])).view?.point, null);
     assert.ok(page.markup().includes(language === "en" ? "Right side" : "Lado derecho"));
     assert.ok(page.point("right", "keydown", "Enter"));
     assert.equal((await page.read()).point, "right");
@@ -89,7 +112,7 @@ test("the tutor can compose, edit, mark and erase diagram objects on the selecta
   assert.equal((page.markup().match(/data-board-draw/g) || []).length, 1);
   assert.match(page.markup(), /<polyline [^>]+data-board-draw="stroke"/);
   assert.ok(page.point("d3", "keydown", "Enter"));
-  assert.equal((await page.apply(mark, true)).view.point, "d3");
+  assert.equal((await page.apply(mark, true)).view?.point, "d3");
   assert.match(page.markup(), /data-part="d3"[^>]+data-marked="true"/);
   assert.doesNotMatch(page.markup(), /data-board-draw/);
   assert.equal((await page.apply(erased)).applied, true);
@@ -98,26 +121,27 @@ test("the tutor can compose, edit, mark and erase diagram objects on the selecta
 });
 
 test("diagram labels are escaped and numeric strokes cannot inject SVG markup", () => {
-  const items = [{ part: "d1", shape: "text", points: [[5, 5]], label: "<tag> 1/2" }];
+  const items: Visual<"diagram">["items"] = [{ part: "d1", shape: "text", points: [[5, 5]], label: "<tag> 1/2" }];
   const svg = renderVisual({ kind: "diagram", items });
   assert.match(svg, /&lt;tag&gt;/);
   assert.doesNotMatch(svg, /<tag>/);
   assert.match(svg, /<line /, "fractions are typeset");
   assert.throws(() => renderVisual({ kind: "diagram", items: [
-    { part: "d1", shape: "stroke", points: [[1, 2], ['5" bad="', 4]] },
+    { part: "d1", shape: "stroke", points: [[1, 2], ['5" bad="' as unknown as number, 4]] },
   ] }));
 });
 
 test("reusing an item ID changes its shape while preserving the other ink", async () => {
   const page = tab("en");
-  const items = [
+  const items: Visual<"diagram">["items"] = [
     { part: "d1", shape: "box", points: [[70, 80], [20, 30]] },
     { part: "d2", shape: "line", points: [[20, 80], [70, 30]] },
   ];
   await page.apply({ scene: { kind: "diagram", items } });
   assert.match(page.markup(), /aria-label="d1. Rectangle"/);
-  const updated = [{ ...items[0], shape: "ellipse" }, items[1]];
+  const updated: Visual<"diagram">["items"] = [{ ...items[0], shape: "ellipse" }, items[1]];
   const changed = await page.apply({ scene: { kind: "diagram", items: updated } });
+  assert.ok(changed.view?.scene?.kind === "diagram");
   assert.equal(changed.view.scene.items.length, 2);
   assert.match(page.markup(), /<ellipse [^>]*data-board-draw="stroke"/);
   assert.doesNotMatch(page.markup(), /<line [^>]*data-board-draw="stroke"/);
@@ -131,7 +155,7 @@ test("an interruption or new point invalidates an in-flight step while retaining
   page.board.interrupt();
   const late = await page.rpc({ expect: before.revision, scene: examples.fraction[1].scene, keepPoint: true });
   assert.equal(late.applied, false);
-  assert.deepEqual(late.view.scene, before.scene);
+  assert.deepEqual(late.view?.scene, before.scene);
   assert.equal(page.markup(), drawing);
   const after = await page.read();
   page.point("r1c2");
@@ -140,7 +164,7 @@ test("an interruption or new point invalidates an in-flight step while retaining
   page.canApply(false);
   assert.equal((await page.apply(examples.fraction[1])).applied, false);
   page.visible(false);
-  assert.equal(await page.read(), null);
+  assert.equal((await page.rpc({ read: true })).view, null);
   assert.deepEqual(await page.rpc({ read: true }, "someone-else"), {});
   page.visible(true);
   page.board.reset();

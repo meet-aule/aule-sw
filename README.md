@@ -30,7 +30,7 @@ describe who owns progression, evidence, conversation and presentation.
 
 Some visuals currently render without reporting a selectable scene to the tutor.
 When extending one, test the learner's action and the tutor's view together. The
-[board tests](apps/playground/test/board.test.mjs) exercise the shared state. The
+[board tests](apps/playground/test/board.test.ts) exercise the shared state. The
 [browser evaluation](apps/playground/evals/board/README.md) checks what appears on screen.
 
 ### How to validate and expand a unit
