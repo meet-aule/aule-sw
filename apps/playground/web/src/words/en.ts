@@ -530,6 +530,11 @@ export default {
     back_home: "Back to home",
     refresh: "Refresh",
     retry: "Try again",
+    report: "Report this summary",
+    report_offensive: "It is offensive or not for children",
+    report_wrong: "It is wrong",
+    report_sent: "We got your report.",
+    report_failed: "It couldn't be sent.",
   },
 
   first: {
@@ -686,6 +691,11 @@ export default {
     tool_print: "Print",
     tool_exit: "Leave",
     camera_title: "Take the photo",
+    report: "Report",
+    report_offensive: "It is offensive or not for children",
+    report_wrong: "It is wrong",
+    report_sent: "We got your report.",
+    report_failed: "It couldn't be sent.",
   },
 
   ending: {

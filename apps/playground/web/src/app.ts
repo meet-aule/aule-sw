@@ -34,6 +34,7 @@ import { count, t, wordsIn } from "./i18n.ts";
 import { limitKey } from "./steps.ts";
 import { hideWebOnly } from "./in-app.ts";
 import { setupSessionTools } from "./session-tools.ts";
+import { reportAnswers } from "./ai-report.ts";
 
 import type { LocalVideoTrack, Participant, RemoteTrack, Room as SessionRoom, VideoCaptureOptions } from "livekit-client";
 import type { WobnimoMascotElement } from "wobnimo/element";
@@ -1088,6 +1089,14 @@ mountConversation($("type").closest<HTMLElement>(".talking")!, () => {
   if (!room) return false;
   void sendTyped(text, "you_typed");
   return true;
+});
+
+// «Reportar» under each answer of Aule's (ai-report.ts, FIGMA.md D56), in a family's session:
+// an access-code session has no family to report for, and no platform to keep it.
+reportAnswers($("transcript"), {
+  session: () => (getAccount().signed_in === true ? sessionId : null),
+  language: sessionLanguage,
+  say: (key, language) => words(key, language),
 });
 
 function followTranscript(always = false) {
@@ -3418,8 +3427,9 @@ $("talk").addEventListener("contextmenu", (event) => event.preventDefault());
 // picture or answers (Enter presses them): a child who talks with it presses it
 // wherever the focus happens to be, a button just tapped included. The board's
 // tab is one: a tool just used leaves the keyboard there (session-tools.ts).
+// «Reportar» under a line of Aule's is another, and never reports with it.
 const SPACE_TALKS = ["talk", "cam", "cam-send", "cam-cancel", "tools-tab"];
-const typing = (target: Partial<Element> | null) => !!target?.tagName && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName) && !SPACE_TALKS.includes(target.id ?? "") && !target.closest?.(".choices");
+const typing = (target: Partial<Element> | null) => !!target?.tagName && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName) && !SPACE_TALKS.includes(target.id ?? "") && !target.closest?.(".choices") && !target.closest?.(".report-line");
 const spaceTalks = (event: KeyboardEvent) => event.code === "Space" && manualTurns && current() === "session" && !typing(event.target);
 document.addEventListener("keydown", (event) => {
   if (!spaceTalks(event)) return;

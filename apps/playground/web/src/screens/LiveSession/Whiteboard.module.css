@@ -710,6 +710,25 @@ html[data-screen="session"] body {
   color: #d3ccbc;
 }
 
+/* «Reportar» under a line of Aule's (ai-report.ts, D56) is no bubble and has no name: it sits
+   close under the line it is about, lower than on a family's page so that the conversation
+   stays the lines'. */
+.session-chat #transcript li.report-line {
+  max-width: 100%;
+  margin-top: -8px;
+  padding: 0 4px;
+  background: none;
+  white-space: normal;
+}
+
+.session-chat #transcript li.report-line::before {
+  content: none;
+}
+
+.session-chat .ai-report-open {
+  min-height: 32px;
+}
+
 .session-chat .type {
   margin: 0 10px 10px;
   border: 1.5px solid var(--line);

@@ -170,6 +170,12 @@ const SPEC_KEYS = [
   "tool_print",
   "tool_exit",
   "camera_title",
+  // «Reportar» under an answer of Aule's (D56): the button, the two reasons, and what happened.
+  "report",
+  "report_offensive",
+  "report_wrong",
+  "report_sent",
+  "report_failed",
 ];
 
 // How many times a line says the name it is given.

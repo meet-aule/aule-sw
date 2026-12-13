@@ -156,7 +156,8 @@ is in `src/passthrough.ts`.
 - **Only the app's calls.** Signing in by code or with Google, signing out,
   `me`, adding a child, a child's profile, consents, reviews, skills, sessions
   and memories (with `limit`) and forgetting one, the skill catalog, a
-  session's state and ending it, the notices and the family's devices. Anything
+  session's state and ending it, reporting what the AI said in a session
+  (below), the notices and the family's devices. Anything
   else is a 404 that reaches nothing: starting a session, the team's routes,
   the metrics, the agent's, the devices' own (`ota`) and the health check, and
   so is another method or an address that is not quite one of these. Each part
@@ -255,6 +256,39 @@ request is a POST from the page's own origin.
   never was, an expired one and a spent one get the same 401, and ten wrong
   codes in a minute lock the phone's route for everyone until the minute
   passes, on a count apart from the access code's.
+
+## Reporting what the AI said
+
+Google Play's AI-Generated Content policy asks that offensive AI output can be
+reported without leaving the app, and Apple's App Review Guidelines (1.2) ask
+for a way to report. «Reportar» stands under each line of Aule's in a family's
+session and under each summary on «Ver resúmenes»; it opens two reasons,
+offensive or not right for a child, or wrong, and a reason sends the report.
+The platform keeps it and mails Aule's team, never the family
+([its side](../platform/README.md#reports-of-what-the-ai-said)). FIGMA.md D56
+has the control and its words.
+
+- **The page** (`web/src/ai-report.ts`) sends `api/ai-report` which session,
+  whether it is an `answer` or the `summary`, why (`offensive` or `wrong`) and,
+  for an answer, how many seconds ago it showed it: never the words, and
+  nothing is kept in the browser. In a session the control is an item of its
+  own in the conversation, so a line of Aule's stays its words alone; Space
+  still holds the bar to talk there. A summary names its session
+  (`session_id` in `api/student/known`) so that it can be reported. An
+  access-code session has no «Reportar».
+- **The server** (`src/ai-report.ts`, and `api/ai-report` in `src/server.ts`)
+  takes a JSON POST from a signed-in guardian and the page's own origin, as a
+  photo's code is asked for, and sends on only those fixed fields, with the
+  guardian's own token: the platform says whether the session is that
+  family's. `201` with `{reported: true}`; `401` `not_signed_in`, `403`
+  `wrong_origin`, `400` `bad_request`, `404` `not_reported` (not the family's
+  session, or no summary yet) and `429` `too_many_reports` (a session takes 20).
+  Nothing of a report is logged.
+- **The family app** reports through its pass-through, `POST
+  sessions/{id}/reports` (`src/passthrough.ts`).
+
+`test/ai-report.test.ts` covers the server, `test/ai-report-page.test.ts` the
+control, and `test/browser/ai-report.spec.ts` both screens in the browsers.
 
 ## Boundaries
 

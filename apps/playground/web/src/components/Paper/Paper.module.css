@@ -349,6 +349,63 @@
   color: var(--danger);
 }
 
+/* A web addition (ai-report.ts, FIGMA.md D56): «Reportar» under a summary and under a line of
+   Aule's in a session. Closed, a quiet link with a 44 px target; open, the two reasons under
+   it, each a 44 px button that wraps onto its own row on a phone; then the line that says
+   what happened. */
+.ai-report {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  /* Brought into sight as it opens (ai-report.ts), with room under its last button. */
+  scroll-margin-block: 12px;
+}
+
+.ai-report-open {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 500 13px/1.25 var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ai-report-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.ai-report-reasons button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 14px/1.3 var(--sans);
+  text-align: left;
+}
+
+/* While a report is on its way (ai-report.ts). */
+.ai-report-reasons button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.ai-report .ai-report-status {
+  padding-block: 4px;
+  color: var(--muted);
+  font: 400 13px/1.5 var(--sans);
+}
+
+.ai-report-status:empty {
+  display: none;
+}
+
 .back {
   white-space: nowrap;
 }
