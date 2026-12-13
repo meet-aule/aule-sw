@@ -903,6 +903,10 @@ receive email notices get a copy. An ending at least a day old, a missing
 offer or a failed delivery does not trigger a later mailing. This favors
 avoiding duplicate mail if the worker stops during delivery.
 
+With open enrollment a plan does not pause the trial, and its sessions count
+as the trial's. A trial that shared any of its days with a plan, paid or
+granted, is claimed without mail: what ended for that family was the plan.
+
 Family notices include an action and an unsubscribe button. The latter
 reaches `AULE_MAIL_PUBLIC_URL/unsubscribe` (default: the public session
 page). Deploy the playground route **before** the platform and worker start

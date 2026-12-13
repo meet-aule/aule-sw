@@ -573,6 +573,22 @@ pub(crate) async fn claim_trial_end(state: &AppState, family_id: Uuid) -> ApiRes
     Ok(claim.rows_affected == 1)
 }
 
+/// Whether a plan of the family held at any time from `from` to `until`.
+pub(crate) async fn held_between(
+    state: &AppState,
+    family_id: Uuid,
+    from: OffsetDateTime,
+    until: OffsetDateTime,
+) -> ApiResult<bool> {
+    let plan = subscription::Entity::find()
+        .filter(subscription::Column::FamilyId.eq(family_id))
+        .filter(subscription::Column::StartsAt.lte(until))
+        .filter(subscription::Column::EndsAt.gt(from))
+        .one(&state.db)
+        .await?;
+    Ok(plan.is_some())
+}
+
 /// Whether one of the family's guardians is on Aule's team.
 async fn is_team(db: &impl ConnectionTrait, family_id: Uuid, team: &[String]) -> ApiResult<bool> {
     if team.is_empty() {

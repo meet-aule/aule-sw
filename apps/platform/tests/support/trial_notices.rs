@@ -250,6 +250,47 @@ async fn paid_granted_team_waiting_and_unsubscribed_families_are_not_sent_an_off
     assert!(app.mail.sent.lock().unwrap().is_empty());
 }
 
+async fn past_plan(app: &App, child: &str, from: &str, until: &str) {
+    sqlx::query(
+        "insert into subscriptions (id, family_id, plan, starts_at, ends_at)
+         select gen_random_uuid(), family_id, 'granted', now() - $2::interval, now() - $3::interval
+         from children where id = $1::uuid",
+    )
+    .bind(child)
+    .bind(from)
+    .bind(until)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+}
+
+// Regression: with open enrollment a plan does not pause the trial. A gift of
+// thirty days that ended minutes before the thirtieth day of the trial, or a
+// plan that held on that day and lapsed within the next one, read as a trial
+// ending and was sent the offer.
+#[sqlx::test(migrations = false)]
+async fn a_trial_that_shared_its_days_with_a_plan_is_seen_and_not_mailed(pool: PgPool) {
+    let (app, gifted) = setup(pool).await;
+    let (_, lapsed) = family_ready(&app, "lapsed@example.org").await;
+    let (_, earlier) = family_ready(&app, "earlier@example.org").await;
+    app.mail.sent.lock().unwrap().clear();
+    // The first session came ten minutes into a gift of thirty days.
+    app.past_session(&gifted, "30 days 1 hour", 12).await;
+    past_plan(&app, &gifted, "30 days 1 hour 10 minutes", "1 hour 10 minutes").await;
+    // The thirtieth day came while a plan held, and the plan ended an hour ago.
+    app.past_session(&lapsed, "30 days 5 hours", 12).await;
+    past_plan(&app, &lapsed, "10 days", "1 hour").await;
+    // A plan that was over before the first session is no part of the trial.
+    app.past_session(&earlier, "30 days 2 hours", 12).await;
+    past_plan(&app, &earlier, "40 days", "35 days").await;
+    notices::tell_trials_over(&app.state).await.unwrap();
+    notices::tell_trials_over(&app.state).await.unwrap();
+    let mail = app.mail.sent.lock().unwrap().clone();
+    assert_eq!(mail.len(), 1);
+    assert_eq!(mail[0].0, "earlier@example.org");
+    assert_eq!(app.count("select count(*) from families where trial_end_seen_at is not null").await, 3);
+}
+
 #[sqlx::test(migrations = false)]
 async fn no_offer_without_a_working_checkout_or_a_plan_on_sale_or_while_everyone_is_free(pool: PgPool) {
     let (mut app, child) = setup(pool).await;

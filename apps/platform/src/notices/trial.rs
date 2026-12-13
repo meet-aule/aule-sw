@@ -124,6 +124,16 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
             if !plans::claim_trial_end(state, family_id).await? {
                 continue;
             }
+            // Open enrollment does not pause a trial for a plan, and counts the
+            // plan's sessions as the trial's. A trial that shared its days with
+            // a plan did not end as a trial: what ended for that family was the
+            // plan, whenever it did. The family is seen and not written to.
+            if !state.config.closed_beta
+                && let (Some(from), Some(until)) = (plans::trial(state, family_id).await?.starts_at, ended)
+                && plans::held_between(state, family_id, from, until).await?
+            {
+                continue;
+            }
             let Some(tier) = standing.tier else { continue };
             if !ended.is_some_and(|at| at <= now && now - at < Duration::DAY) {
                 continue;
