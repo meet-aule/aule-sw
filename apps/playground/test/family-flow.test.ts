@@ -1,7 +1,8 @@
 // Run the page's authentication and summary transitions with controlled
 // responses: no mailbox, real family or tutoring session is involved.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { testWindow } from "./support/dom.ts";
+import { functionSource, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../web/src/steps.ts";
@@ -14,7 +15,9 @@ import { clean, watchField } from "../web/src/typed.ts";
 import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
 
-import { EMAIL, codeHelp, createSignIn, emailInvalid, providerLink, waysFor } from "../web/src/signin.ts";
+import type { Known } from "../web/src/contracts/student.ts";
+import type { Account, Student } from "../web/src/account.ts";
+import { type CodeProvider, type Field, type SignInPage, EMAIL, codeHelp, createSignIn, emailInvalid, providerLink, waysFor } from "../web/src/signin.ts";
 import { cover, fitGoogle } from "../web/src/screens/Entry/fit.ts";
 import { ENTRY_LINES, greeter, lineHolds, pickLine } from "../web/src/screens/Entry/lines.ts";
 
@@ -24,51 +27,31 @@ const css = await read("style.css");
 const reviews = (await read("reviews.ts")).replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
 // The sign-in's own code: its steps, the page's wiring of them, Google's, and its four screens.
 const SIGN_IN = ["signin.ts", "signin-page.ts", "screens/Entry/google.ts", "screens/Entry/Entry.tsx", "screens/Code/Code.tsx", "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx"];
-const signIns = Object.fromEntries(await Promise.all(SIGN_IN.map(async (name) => [name, await read(name)])));
+const signIns = Object.fromEntries(await Promise.all(SIGN_IN.map(async (name) => [name, await read(name)] as const)));
 const lines = await read("screens/Entry/lines.ts");
-
-function source(text, name) {
-  const found = text.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-  assert.ok(found, name);
-  return found;
-}
-
-/** A top-level statement of a script that starts with `opening`, through its closing `});`. */
-function statement(text, opening) {
-  const start = text.indexOf(`\n${opening}`);
-  assert.notEqual(start, -1, opening);
-  return text.slice(start, text.indexOf("\n});", start) + 4);
-}
-
-function element() {
-  return {
-    value: "", hidden: false, disabled: false, textContent: "", children: [], attributes: {},
-    focus() { this.focused = true; },
-    setAttribute(key, value) { this.attributes[key] = value; },
-    replaceChildren(...children) { this.children = children; },
-    append(...children) { this.children.push(...children); },
-    addEventListener() {},
-  };
-}
 
 test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", async () => {
   const home = await read("home.ts");
-  const run = async (id, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map() }) => {
-    const went = [], asked = [];
-    const page = runInNewContext(
+  type Session = { seconds: number };
+  const run = async (id: string, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map() }: {
+    latest: Session[] | Error; kept?: string[] | null; sheet?: { id: string } | null;
+    resumable?: string | null; seen?: Map<string, Session[]>;
+  }) => {
+    const went: string[] = [], asked: [string, string][] = [];
+    const page: { study(id: string): Promise<void>; state(): { kind: string; request: unknown } } = runInNewContext(
       `let chosen = null, kind, request = null, detailsOf = "", offeredSheet = null, usingSheet = false;
       const resumable = ${JSON.stringify(resumable)};
       const asked = (objective) => ({ student_id: chosen.id, language: chosen.language ?? "es", ...(objective ? { objective } : {}) });
-      ${source(home, "latestOf")}
-      ${source(home, "study")}
+      ${functionSource(home, "latestOf")}
+      ${functionSource(home, "study")}
       ({ study, state: () => ({ kind, request }) })`,
       {
         OWN_SUBJECT, sessionZero, sessionsOf: seen,
         getAccount: () => ({ students: [{ id: "k1", language: "es" }] }),
         takePractice: () => sheet,
         subjectsKept: () => kept,
-        go: (screen) => went.push(screen),
-        call: async (path, body) => {
+        go: (screen: string) => went.push(screen),
+        call: async (path: string, body: { student_id: string }) => {
           asked.push([path, body.student_id]);
           if (latest instanceof Error) throw latest;
           return { sessions: latest };
@@ -104,13 +87,21 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
  * `code` the digits in their boxes, `verifying` the wait and «Continuar» off, `emailError` the line under
  * the email field, and so on. What the page was asked to do is kept, in order.
  */
-function signIn(respond, { address = "", shown = "es", entryText = (key) => key } = {}) {
-  const calls = [], accounts = [], messages = [], screens = [], focused = [], rests = [];
+type SignInBody = { email?: string; code?: string; name?: string; credential?: string; language: string };
+type Respond = (body: SignInBody) => Promise<Partial<Account>>;
+type SignInOptions = { address?: string; shown?: string; entryText?: SignInPage["entryText"] };
+
+function signIn(respond: Respond, { address = "", shown = "es", entryText = (key) => key }: SignInOptions = {}) {
+  const calls: { path: string; body: SignInBody }[] = [], accounts: Account[] = [];
+  const messages: string[] = [], screens: string[] = [], focused: Field[] = [];
+  const rests: { run(): void; ms: number }[] = [];
+  // The page shares the API client with other screens. Only sign-in requests run here.
+  const call = async (path: string, body: SignInBody) => {
+    calls.push({ path, body: structuredClone(body) });
+    return respond(body);
+  };
   const steps = createSignIn({
-    call: async (path, body) => {
-      calls.push({ path, body: JSON.parse(JSON.stringify(body)) });
-      return respond(body);
-    },
+    call: call as SignInPage["call"],
     say: (message) => messages.push(message),
     go: (screen) => screens.push(screen),
     setAccount: (account) => accounts.push(account),
@@ -126,7 +117,7 @@ function signIn(respond, { address = "", shown = "es", entryText = (key) => key 
 }
 
 /** The code step, for a code sent to family@example.test. */
-const login = (respond, options = {}) => signIn(respond, { address: "family@example.test", ...options });
+const login = (respond: Respond, options: SignInOptions = {}) => signIn(respond, { address: "family@example.test", ...options });
 
 test("a new account is asked for its name only after a valid code, and submits that code again", async () => {
   const page = login(async ({ code, name }) => {
@@ -173,7 +164,7 @@ test("the code screen says which address the code went to, as text, in the page'
   // No space, so the entry's own check lets it through: what a browser would read as markup.
   const address = "<img/src=x/onerror=alert(1)>&amp;@example.test";
   for (const shown of ["es", "en"]) {
-    const entryText = (key, values) => wordsIn(shown, `entry.${key}`, values);
+    const entryText: SignInPage["entryText"] = (key, values) => wordsIn(shown, `entry.${key}`, values);
     const page = login(async () => ({}), { address, shown, entryText });
     page.clearCode();
     // What the code screen writes under its title (Code.tsx), from what the sign-in holds.
@@ -207,7 +198,7 @@ test("the code screen says which address the code went to, as text, in the page'
 });
 
 test("a returning account enters without a name, while an incorrect or expired code never enters", async () => {
-  const existing = login(async () => ({ signed_in: true, students: [{ id: "one" }] }));
+  const existing = login(async () => ({ signed_in: true, students: [{ id: "one", name: "Example A" }] }));
   existing.state.set({ code: "123456" });
   await existing.verify();
   assert.equal(existing.accounts.length, 1);
@@ -229,22 +220,22 @@ test("a returning account enters without a name, while an incorrect or expired c
 });
 
 test("submitting twice while a code is being checked sends only one request", async () => {
-  let resolve;
-  const page = login(() => new Promise((done) => { resolve = done; }));
+  const pending = Promise.withResolvers<Account>();
+  const page = login(() => pending.promise);
   page.state.set({ code: "123456" });
   const first = page.verify();
   await page.verify();
   assert.equal(page.calls.length, 1);
   assert.equal(page.now().verifying, true, "«Continuar» is off while it is checked");
-  resolve({ signed_in: true });
+  pending.resolve({ signed_in: true });
   await first;
   assert.equal(page.accounts.length, 1);
 });
 
 /** The entry's email field and «Enviarme un código», with the words' keys in place of the words. */
-function entry(respond) {
+function entry(respond: Respond) {
   const page = signIn(respond, { shown: "en" });
-  const send = (typed) => {
+  const send = (typed: string) => {
     page.focused.length = 0;
     page.state.set({ typed });
     return page.startEmail();
@@ -326,9 +317,9 @@ test("a client told to wait by the edge reads that, in its language, and keeps w
 });
 
 /** The card's rows as the entry draws them (Entry.tsx), for what the server says is set up. */
-function ways(account, googleFailed = false) {
+function ways(account: Account, googleFailed = false) {
   const on = waysFor(account, googleFailed);
-  const row = (provider) => ({
+  const row = (provider: CodeProvider) => ({
     attributes: new Map(Object.entries(providerLink(provider, on.links[provider]))),
     // Every row shows; «Pronto» shows where it is no link.
     hidden: false,
@@ -345,7 +336,7 @@ test("a way in the server has is a link, and one it does not have yet stays in i
   assert.equal(today.row("github").attributes.has("aria-disabled"), false);
   assert.equal(today.row("github").attributes.has("role"), false, "a link with an address needs no role said");
   assert.equal(today.row("github").tag.hidden, true);
-  for (const later of ["apple", "meta"]) {
+  for (const later of ["apple", "meta"] as const) {
     const row = today.row(later);
     assert.equal(row.hidden, false, `${later}'s row shows`);
     assert.equal(row.attributes.has("href"), false, `${later}: nothing to follow, and Tab passes it`);
@@ -360,7 +351,7 @@ test("a way in the server has is a link, and one it does not have yet stays in i
   const later = ways({ google_client_id: "client-1", providers: ["github", "apple", "meta", "email"], signed_in: false });
   assert.equal(later.row("apple").attributes.get("href"), "api/signin/apple/start");
   assert.equal(later.row("meta").attributes.get("href"), "api/signin/meta/start");
-  for (const provider of ["apple", "meta"]) {
+  for (const provider of ["apple", "meta"] as const) {
     assert.equal(later.row(provider).attributes.has("aria-disabled"), false, provider);
     assert.equal(later.row(provider).tag.hidden, true, provider);
   }
@@ -369,7 +360,7 @@ test("a way in the server has is a link, and one it does not have yet stays in i
   const none = ways({ google_client_id: null, providers: ["email"], signed_in: false });
   assert.equal(none.google.hidden, true);
   assert.equal(ways({ google_client_id: "client-1", providers: ["email"], signed_in: false }, true).google.hidden, true);
-  for (const provider of ["github", "apple", "meta"]) {
+  for (const provider of ["github", "apple", "meta"] as const) {
     assert.equal(none.row(provider).hidden, false, provider);
     assert.equal(none.row(provider).attributes.has("href"), false, provider);
   }
@@ -387,28 +378,46 @@ test("Google's own button is stretched from its corner until it covers its row e
   // The fit reads the frame's own place and size and the margins that say where its button is, never a fixed number:
   // a 410 by 50 frame pulled back 5 px each way holds a 400 by 40 button, laid out 10 px in.
   const before = globalThis.getComputedStyle;
-  globalThis.getComputedStyle = (box) => box.margins;
+  const { document } = testWindow();
+  globalThis.getComputedStyle = (box) => document.defaultView!.getComputedStyle(box);
+  const row = (width: number) => {
+    const parent = document.createElement("div");
+    Object.defineProperties(parent, { clientWidth: { value: width }, clientHeight: { value: 54 } });
+    const slot = document.createElement("div");
+    parent.append(slot);
+    document.body.append(parent);
+    return slot;
+  };
+  const button = (slot: HTMLElement, tag: "div" | "iframe", width: number, height: number, left: number) => {
+    const frame = document.createElement(tag);
+    Object.defineProperties(frame, {
+      offsetWidth: { value: width }, offsetHeight: { value: height }, offsetParent: { value: slot },
+      offsetLeft: { value: left }, offsetTop: { value: 0 },
+    });
+    slot.append(frame);
+    return frame;
+  };
   try {
-    const slot = { style: {}, parentElement: { clientWidth: 522, clientHeight: 54 } };
-    const frame = { offsetWidth: 410, offsetHeight: 50, offsetLeft: 10, offsetTop: 0, offsetParent: slot, margins: { marginLeft: "-5px", marginTop: "-5px" } };
-    slot.querySelector = (selector) => (selector === "iframe" ? frame : null);
+    const slot = row(522);
+    const frame = button(slot, "iframe", 410, 50, 10);
+    frame.style.margin = "-5px";
     fitGoogle(slot);
     assert.equal(slot.style.transform, "scale(1.305, 1.35) translate(-15px, -5px)");
     // Before Google's frame is in, whatever it has put in the slot; nothing drawn yet, nothing changed.
-    const early = { style: {}, parentElement: { clientWidth: 300, clientHeight: 54 }, querySelector: () => null };
-    early.firstElementChild = { offsetWidth: 300, offsetHeight: 40, offsetLeft: 0, offsetTop: 0, offsetParent: early, margins: {} };
+    const early = row(300);
+    button(early, "div", 300, 40, 0);
     fitGoogle(early);
     assert.equal(early.style.transform, "scale(1, 1.35) translate(0px, 0px)");
-    const empty = { style: {}, parentElement: { clientWidth: 300, clientHeight: 54 }, querySelector: () => null, firstElementChild: null };
+    const empty = row(300);
     fitGoogle(empty);
-    assert.equal(empty.style.transform, undefined);
+    assert.equal(empty.style.transform, "");
   } finally {
     globalThis.getComputedStyle = before;
   }
 });
 
 // Every word of the entry's four screens, as the page's words have them (words/es.js `entry`).
-const WORDS = { es: es.entry, en: en.entry };
+const WORDS: Record<"es" | "en", Record<string, string>> = { es: es.entry, en: en.entry };
 const index = await read("index.html");
 
 test("every word of the entry exists in Spanish and in English, under the same key", () => {
@@ -440,16 +449,16 @@ test("every word of the entry exists in Spanish and in English, under the same k
 
 /** The four screens of the entry as the page has them: p01, p03, p14 and p15. */
 function entryScreens() {
-  const start = (id) => index.lastIndexOf("<section", index.indexOf(`data-screen="${id}"`));
-  const between = (from, to) => index.slice(start(from), start(to));
+  const start = (id: string) => index.lastIndexOf("<section", index.indexOf(`data-screen="${id}"`));
+  const between = (from: string, to: string) => index.slice(start(from), start(to));
   return between("p01", "p04") + between("p14", "home");
 }
 
 test("drawn with the page in English, the entry's four screens have no Spanish left in them", async () => {
   const screens = entryScreens();
   // Each element that names its words, with the Spanish the page is written in.
-  const namedIn = (markup) => [...markup.matchAll(/<(\w+)\b[^>]*\bdata-i18n="([\w.-]+)"[^>]*>([^<]*)</g)].map(([, , key, text]) => ({ key, text }));
-  const fieldsIn = (markup) => [...markup.matchAll(/<(?:input|ol)\b[^>]*\b(placeholder|aria-label)="([^"]*)"[^>]*\bdata-i18n-attr="([\w.:-]+)"/g)].map(([, attribute, text, key]) => ({
+  const namedIn = (markup: string) => [...markup.matchAll(/<(\w+)\b[^>]*\bdata-i18n="([\w.-]+)"[^>]*>([^<]*)</g)].map(([, , key, text]) => ({ key, text }));
+  const fieldsIn = (markup: string) => [...markup.matchAll(/<(?:input|ol)\b[^>]*\b(placeholder|aria-label)="([^"]*)"[^>]*\bdata-i18n-attr="([\w.:-]+)"/g)].map(([, attribute, text, key]) => ({
     attribute, text, key: key.split(":")[1],
   }));
   const named = namedIn(screens);
@@ -464,7 +473,8 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
   assert.equal(names.filter((name) => name !== "alt=Aule").length, fields.length, "no placeholder or label without its key");
 
   // The four screens as Preact draws them with the page in English (the build's prerender, web/src/prerender.tsx).
-  const { screens: drawIn } = await import("../.prerender/prerender.js");
+  const { screens: drawIn }: { screens(language: string): Record<string, string> } =
+    await import(new URL("../.prerender/prerender.js", import.meta.url).href);
   const drawnIn = drawIn("en");
   const english = ["p01", "p03", "p14", "p15"].map((id) => drawnIn[id]).join("\n");
   const namedEn = namedIn(english);
@@ -483,7 +493,7 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
 
   // And nothing a person reads on these screens is written outside the page's words: with the named
   // elements taken out, what is left is an arrow, a full stop and the support address (the name is the logo's, above).
-  const left = (markup) => markup
+  const left = (markup: string) => markup
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<svg[\s\S]*?<\/svg>/g, "")
     .replace(/(<\w+\b[^>]*\bdata-i18n="[\w.-]+"[^>]*>)[^<]*/g, "$1")
@@ -499,12 +509,19 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
 // The pool and its picker (screens/Entry/lines.ts). An array of this file's own, so its lists compare
 // with lists made here; each line with its words in both languages, as the page's words have them under
 // its key (words/es.js `lines`).
-const LINES = [...ENTRY_LINES].map((line) => ({ ...line, es: es.lines[line.key], en: en.lines[line.key] }));
+const spanish: Record<string, string> = es.lines;
+const english: Record<string, string> = en.lines;
+const LINES = ENTRY_LINES.map((line) => ({ ...line, es: spanish[line.key], en: english[line.key] }));
 
 /** A clock at `hour` on a weekday `day` (0 is Sunday), as the picker reads it. */
-const clock = (hour, day) => ({ getHours: () => hour, getDay: () => day });
+const clock = (hour: number, day: number) => new Date(2024, 0, 7 + day, hour); // 7 January was a Sunday.
+function picked(returning: boolean, now: Date, random: () => number) {
+  const line = pickLine(LINES, returning, now, random);
+  assert.ok(line);
+  return spanish[line.key];
+}
 /** A random source that is always the same sequence (mulberry32). */
-function seeded(seed) {
+function seeded(seed: number) {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -515,7 +532,7 @@ function seeded(seed) {
 }
 // When each kind of line may come out, said here apart from the pool's own conditions.
 const HOURS = { morning: [5, 6, 7, 8, 9, 10, 11], afternoon: [12, 13, 14, 15, 16, 17, 18], evening: [19, 20, 21, 22], night: [23, 0, 1, 2, 3, 4] };
-const WHEN = {
+const WHEN: Record<string, { hours?: number[]; days?: number[]; returning?: boolean }> = {
   "Buenos días. ¿Tarea temprano?": { hours: HOURS.morning },
   "Con el desayuno entra mejor": { hours: HOURS.morning },
   "Buenas tardes. Hora de la tarea": { hours: HOURS.afternoon },
@@ -533,7 +550,7 @@ const WHEN = {
   "Otra vez por aquí. Bien.": { returning: true },
   "El cuy te estaba esperando": { returning: true },
 };
-const may = (line, returning, hour, day) => {
+const may = (line: typeof LINES[number], returning: boolean, hour: number, day: number) => {
   const when = WHEN[line.es] ?? {};
   return (!when.hours || when.hours.includes(hour)) && (!when.days || when.days.includes(day)) && (!when.returning || returning);
 };
@@ -541,7 +558,7 @@ const may = (line, returning, hour, day) => {
 test("every line of the eyebrow has its English beside its Spanish, and neither is longer than 40 characters", () => {
   assert.ok(LINES.length >= 20);
   for (const line of LINES) {
-    for (const language of ["es", "en"]) {
+    for (const language of ["es", "en"] as const) {
       assert.equal(typeof line[language], "string", JSON.stringify(line));
       assert.ok(line[language].trim() === line[language] && line[language].length > 0, line.es);
       assert.ok([...line[language]].length <= 40, `${line[language]} is ${[...line[language]].length} long`);
@@ -555,12 +572,16 @@ test("every line of the eyebrow has its English beside its Spanish, and neither 
     assert.ok((line.weight ?? 1) > 0, line.es);
   }
   // No line twice, in either language.
-  for (const language of ["es", "en"]) assert.equal(new Set(LINES.map((line) => line[language])).size, LINES.length, language);
+  for (const language of ["es", "en"] as const) assert.equal(new Set(LINES.map((line) => line[language])).size, LINES.length, language);
   // Every line of the page's words is in the pool, once, and the pool has no other.
   assert.deepEqual(LINES.map((line) => line.key), Object.keys(es.lines));
   assert.deepEqual(Object.keys(en.lines), Object.keys(es.lines));
   // The two lines the eyebrow always had are in the pool and are what it falls back to.
-  const of = (key) => LINES.find((line) => line.key === key);
+  const of = (key: string) => {
+    const line = LINES.find((line) => line.key === key);
+    assert.ok(line, key);
+    return line;
+  };
   assert.deepEqual([of("welcome").es, of("welcome").en], ["Te damos la bienvenida", "Welcome"]);
   assert.deepEqual([of("back").es, of("back").en], ["¡Qué bueno que estés de vuelta!", "Good to see you back!"]);
   assert.equal(of("back").who, "returning");
@@ -579,17 +600,18 @@ test("only a line whose conditions hold can come out, and every such line can", 
       for (let day = 0; day < 7; day += 1) {
         const expected = LINES.filter((line) => may(line, returning, hour, day)).map((line) => line.es).sort();
         // The whole of the random source's range, finely: each line that may come out has its share of it.
-        const out = new Set();
-        for (let step = 0; step < 1000; step += 1) out.add(pickLine(LINES, returning, clock(hour, day), () => (step + 0.5) / 1000).es);
+        const out = new Set<string>();
+        const now = clock(hour, day);
+        for (let step = 0; step < 1000; step += 1) out.add(picked(returning, now, () => (step + 0.5) / 1000));
         assert.deepEqual([...out].sort(), expected, `${returning ? "returning" : "new"}, ${hour} h, day ${day}`);
         for (const line of LINES) assert.equal(lineHolds(line, returning, clock(hour, day)), may(line, returning, hour, day), line.es);
       }
     }
   }
   // The ends of the random source's range, and a pool where nothing holds.
-  assert.equal(pickLine(LINES, false, clock(10, 3), () => 0).es, LINES[0].es);
+  assert.equal(picked(false, clock(10, 3), () => 0), LINES[0].es);
   assert.ok(pickLine(LINES, false, clock(10, 3), () => 0.999999999));
-  assert.equal(pickLine([{ es: "a", en: "b", who: "returning" }], false, clock(10, 3), () => 0.5), null);
+  assert.equal(pickLine([{ key: "back", who: "returning" }], false, clock(10, 3), () => 0.5), null);
   assert.equal(pickLine([], false, clock(10, 3), () => 0.5), null);
 });
 
@@ -598,7 +620,7 @@ test("at two in the morning on a weekday a night line comes out most of the time
   assert.equal(night.size, 3);
   for (const returning of [false, true]) {
     const random = seeded(returning ? 7 : 3);
-    const draws = Array.from({ length: 2000 }, () => pickLine(LINES, returning, clock(2, 3), random).es);
+    const draws = Array.from({ length: 2000 }, () => picked(returning, clock(2, 3), random));
     const distinct = new Set(draws);
     assert.ok(distinct.size > 1, "more than one line comes out");
     for (const line of night) assert.ok(distinct.has(line), line);
@@ -616,13 +638,13 @@ test("at two in the morning on a weekday a night line comes out most of the time
 test("the eyebrow's line is picked with Math.random and the visitor's clock, nothing is kept, and it never goes without words", () => {
   // Picking writes nothing: storage is not there to reach (as in a browser that keeps nothing), and
   // greeting() would fall back to the line of always, which the first case below would see.
-  const greet = ({ pick, returning = false, lang = "es" }) => {
+  const greet = ({ pick, returning = false, lang = "es" }: { pick: typeof pickLine; returning?: boolean; lang?: string }) => {
     const greeting = greeter(pick);
-    const t = (key, values) => wordsIn(lang, key, values);
+    const t = (key: string) => wordsIn(lang, key);
     return [greeting(returning, t), greeting(returning, t)];
   };
   // It is picked with the visitor's clock and a fresh chance each load.
-  const asked = [];
+  const asked: { returning: boolean; time: number; random: number }[] = [];
   greet({ pick: (lines, returning, now, random) => { asked.push({ returning, time: now.getTime(), random: random() }); return { key: "come_in" }; } });
   assert.equal(asked.length, 1);
   assert.equal(asked[0].returning, false);
@@ -634,7 +656,7 @@ test("the eyebrow's line is picked with Math.random and the visitor's clock, not
   assert.deepEqual(greet({ pick }), ["Pasa, que hay tarea", "Pasa, que hay tarea"]);
   assert.deepEqual(greet({ pick, lang: "en" }), ["Pencil, notebook and the will to try", "Pencil, notebook and the will to try"]);
   // The picker fails, finds nothing, or hands back a line without words: the two lines of always.
-  for (const broken of [() => { throw new Error("no"); }, () => null, () => ({}), () => ({ key: "nope" })]) {
+  for (const broken of [() => { throw new Error("no"); }, () => null, () => ({} as NonNullable<ReturnType<typeof pickLine>>), () => ({ key: "nope" })]) {
     assert.deepEqual(greet({ pick: broken }), ["Te damos la bienvenida", "Te damos la bienvenida"]);
     assert.deepEqual(greet({ pick: broken, returning: true }), ["¡Qué bueno que estés de vuelta!", "¡Qué bueno que estés de vuelta!"]);
     assert.deepEqual(greet({ pick: broken, returning: true, lang: "en" }), ["Good to see you back!", "Good to see you back!"]);
@@ -644,32 +666,44 @@ test("the eyebrow's line is picked with Math.random and the visitor's clock, not
 });
 
 function reader() {
-  let account = { signed_in: true, students: [{ id: "one", name: "Example A" }, { id: "two", name: "Example B" }] };
+  let account: Account = { signed_in: true, students: [{ id: "one", name: "Example A" }, { id: "two", name: "Example B" }] };
   let screen = "home";
-  const shown = new Map(), hidden = new Map();
-  const requests = [], watchers = [];
+  const shown = new Map<string, () => void>(), hidden = new Map<string, () => void>();
+  type Review = Pick<Known, "sessions"> & Partial<Pick<Known, "practice">>;
+  const requests: PromiseWithResolvers<Review>[] = [];
+  const watchers: ((next: Account) => void)[] = [];
   const summaries = store(initialSummaries.initial);
-  const page = runInNewContext(`${reviews}\n({ openSummaries, load })`, {
+  const page: { openSummaries(student: Student): void; load(): Promise<void> } = runInNewContext(`${reviews}\n({ openSummaries, load })`, {
     summaries,
     current: () => screen,
     getAccount: () => account,
-    go: (next) => { hidden.get(screen)?.(); screen = next; shown.get(next)?.(); },
+    go: (next: string) => { hidden.get(screen)?.(); screen = next; shown.get(next)?.(); },
     need() {},
-    onShow: (id, handler) => shown.set(id, handler),
-    onHide: (id, handler) => hidden.set(id, handler),
-    onAccount: (handler) => watchers.push(handler),
-    call: (path, body) => new Promise((resolve, reject) => requests.push({ path, body, resolve, reject })),
+    onShow: (id: string, handler: () => void) => shown.set(id, handler),
+    onHide: (id: string, handler: () => void) => hidden.set(id, handler),
+    onAccount: (handler: (account: Account) => void) => watchers.push(handler),
+    call(path: string, body: { student_id: string }) {
+      assert.equal(path, "api/student/known");
+      assert.ok(account.students?.some((student) => student.id === body.student_id));
+      const request = Promise.withResolvers<Review>();
+      requests.push(request);
+      return request.promise;
+    },
   });
   return {
     state: summaries.get, requests,
-    open: (id) => page.openSummaries(account.students.find((one) => one.id === id)),
+    open(id: string) {
+      const student = account.students?.find((one) => one.id === id);
+      assert.ok(student, id);
+      page.openSummaries(student);
+    },
     leave() { hidden.get(screen)?.(); screen = "home"; },
     signOut() { account = { signed_in: false }; watchers.forEach((watch) => watch(account)); },
     reload: page.load,
   };
 }
 const tick = () => new Promise((done) => setImmediate(done));
-const summary = (text) => ({ sessions: [{ day: "2026-11-25", summary: text, next: "Practise again." }] });
+const summary = (text: string) => ({ sessions: [{ day: "2026-11-25", summary: text, next: "Practise again." }] });
 
 test("late summaries cannot replace another child's, return after leaving, or survive signing out", async () => {
   const page = reader();
