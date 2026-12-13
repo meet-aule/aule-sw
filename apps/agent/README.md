@@ -25,6 +25,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `camera` | The latest camera frame, held in memory and never stored |
 | `asking` | The questions a model asks of its own while a question of the session engine's is open ("now it's your turn: how much is…"), left out of its replies, and the engine's open question, said after them |
 | `closing` | The sentences with which a model closes a session (a goodbye, "that's all for today", the day summed up), left out of its replies while the session engine is still running the session |
+| `brief` | A long reply of the model's said short, by rule and with no second call: its last request to the student and what leads to it, within the two sentences or twenty-five words its rules ask for. The gate judges what is said, and the conversation keeps only that |
 | `farewell` | A student's own goodbye or request to end the session, read by rule: said alone it closes the session with a fixed farewell; inside a longer turn it lets the model's `end_session` close it without asking first |
 | `homework` | What a photo of the homework shows, read by a model for the session engine; nothing it writes is said, and the photo is never kept |
 | `prosody` | Whether the voice went up or down at the end of an utterance, measured from the audio by rule, for pronunciation drills |
