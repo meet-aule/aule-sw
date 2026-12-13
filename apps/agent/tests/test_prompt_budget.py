@@ -24,7 +24,7 @@ from aule_agent.tutor import Tutor
 # on purpose: from 4,000 when the analogy and checking rules, approved together
 # on 2026-11-25, did not fit beside the length rule; from 4,100 for the three
 # rules of that test session; from 4,450 for the three of that pilot session;
-# and from 4,875 for what a first session's tests showed (#573): the tutor uses
+# and from 4,875 for what a first session's tests showed (#577): the tutor uses
 # their name and their words, starts from a request at once, answers a direct
 # why before it asks, follows an interest up once and sets its examples in it,
 # guesses nobody's gender, meets thanks with a warm word, and calls end_session
@@ -41,7 +41,7 @@ INSTRUCTIONS_BUDGET = 5_200
 # drawings every screen can show, from Khan Academy's Perseus: the plot (its
 # chart, categories, values and scale, about 1,410 characters) and the
 # coordinate plane with its fixed figures (about 3,760); and from 16,200 for
-# end_session (350 characters, #573), how a session ends when its student asks.
+# end_session (350 characters, #577), how a session ends when its student asks.
 # What only a board draws, and every answer on it, is offered by the board's
 # tool alone (below). No sentence of the prompt was added for the drawings.
 TOOLS_BUDGET = 16_550
@@ -140,7 +140,7 @@ def test_each_new_example_or_exercise_has_other_numbers_and_a_new_setting(langua
 def test_the_student_explains_an_interest_the_tutor_does_not_know_well(language):
     instructions = complete(language).instructions
     # In the test session of 2026-11-25 the tutor built its examples on an
-    # interest the student named, without knowing it well. Since #573 it asks one
+    # interest the student named, without knowing it well. Since #577 it asks one
     # more question about any interest they share, and its examples are set in it.
     rule = (
         "- When they share an interest, ask one more question about it, truly curious; then "

@@ -334,7 +334,7 @@ async def test_once_the_clock_says_the_end_is_near_the_goodbye_is_the_tutors():
     assert words(said) == SIGNED_OFF and len(model.asked) == 1
 
 
-# Regression: #573, a student who said they had to go heard a goodbye of the
+# Regression: #577, a student who said they had to go heard a goodbye of the
 # model's own, and the session stayed open with its clock running. Such a
 # goodbye is not said: the reply is asked again, told to end the session with
 # end_session, whose fixed farewell closes it (test_end_session.py).

@@ -500,7 +500,7 @@ mod tests {
         assert_eq!((first.status, first.first_try, first.hints), (Status::Failed, Some(false), 0));
         assert_eq!((first.directive.stage, first.directive.next), (Stage::Diagnose, Next::Probe));
         assert!(first.directive.say.contains("Do not say if it was right"));
-        // Regression: #573, the tutor was told to say «anotado», and said it in a
+        // Regression: #577, the tutor was told to say «anotado», and said it in a
         // session in English: what it is told names no word of any language.
         assert!(first.directive.say.contains("Say you noted it"), "{}", first.directive.say);
         assert!(!first.directive.say.contains("anotado"));
