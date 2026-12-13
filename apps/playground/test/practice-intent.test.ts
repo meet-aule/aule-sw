@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { linkedPractice, matchesPractice } from "../web/src/practice-intent.ts";
 import { teachingResource } from "../web/src/teaching-resources.ts";
-import teachingContent from "../../../.test-content/public/teaching-resources.json" with { type: "json" };
+import { readTeachingContent } from "../src/teaching-content.ts";
+import { PUBLIC_CONTENT_DIR } from "./fixtures.ts";
+
+const teachingContent = readTeachingContent(PUBLIC_CONTENT_DIR);
 
 function tab(search = "") {
   const entries = new Map<string, string>();

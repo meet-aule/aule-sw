@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import catalog from "../../../.test-content/catalogs/math-primaria.json" with { type: "json" };
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
-import teachingContent from "../../../.test-content/public/teaching-resources.json" with { type: "json" };
+import { readTeachingContent } from "../src/teaching-content.ts";
+import { PUBLIC_CONTENT_DIR } from "./fixtures.ts";
 
 import { objectiveFor, OWN_SUBJECT } from "../web/src/steps.ts";
 import { listTeachingResources, teachingResource } from "../web/src/teaching-resources.ts";
 
+const teachingContent = readTeachingContent(PUBLIC_CONTENT_DIR);
+const catalog: { skills: { id: string; grade: string; subject: string }[] } =
+  JSON.parse(await readFile(join(PUBLIC_CONTENT_DIR, "catalogs", "math-primaria.json"), "utf8"));
 const ids = ["equivalent-fractions", "compare-fractions", "add-fractions"];
 
 test("each activity opens in both languages and links to a fifth-grade curriculum skill", () => {
