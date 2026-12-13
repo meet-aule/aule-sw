@@ -33,6 +33,7 @@ import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.ts";
 import { count, t, wordsIn } from "./i18n.ts";
 import { limitKey } from "./steps.ts";
 import { hideWebOnly } from "./in-app.ts";
+import { setupSessionTools } from "./session-tools.ts";
 
 import type { LocalVideoTrack, Participant, RemoteTrack, Room as SessionRoom, VideoCaptureOptions } from "livekit-client";
 import type { WobnimoMascotElement } from "wobnimo/element";
@@ -1856,7 +1857,7 @@ function showTalk() {
   const holdToTalk = manualTurns && wanted.mic;
   $("talk").hidden = !holdToTalk;
   $("mic-group").hidden = holdToTalk || !tutorReady;
-  // Then the talk button and the camera's are the two large ones under the board (style.css).
+  // Then the talk button is the wide bar under the board (style.css).
   document.querySelector("main")?.classList.toggle("push-to-talk", holdToTalk);
   $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn;
   $("talk").setAttribute("aria-pressed", String(talking));
@@ -3415,8 +3416,9 @@ $("talk").addEventListener("contextmenu", (event) => event.preventDefault());
 // On the talk button it holds it; on «Mostrar mi tarea», «Listo» and «Cancelar»,
 // and on the answers to tap, it still talks, and never opens the camera, sends a
 // picture or answers (Enter presses them): a child who talks with it presses it
-// wherever the focus happens to be, a button just tapped included.
-const SPACE_TALKS = ["talk", "cam", "cam-send", "cam-cancel"];
+// wherever the focus happens to be, a button just tapped included. The board's
+// tab is one: a tool just used leaves the keyboard there (session-tools.ts).
+const SPACE_TALKS = ["talk", "cam", "cam-send", "cam-cancel", "tools-tab"];
 const typing = (target: Partial<Element> | null) => !!target?.tagName && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName) && !SPACE_TALKS.includes(target.id ?? "") && !target.closest?.(".choices");
 const spaceTalks = (event: KeyboardEvent) => event.code === "Space" && manualTurns && current() === "session" && !typing(event.target);
 document.addEventListener("keydown", (event) => {
@@ -3495,3 +3497,16 @@ $("retry-session").addEventListener("click", () => {
   if (id) ending = sessionAction("end", { session_id: id }).then(() => {}, () => {});
   back();
 });
+
+// --- The whiteboard's tab and its tools (session-tools.ts, FIGMA.md D55) ---------
+//
+// Each tool presses a control this page already has. «Repetir» goes back over the
+// step the board has in hand: its drawing again, with what Aule said of it under
+// it, and the steps' strip to go on from there.
+const sessionTools = setupSessionTools($, sessionLanguage, {
+  canReplay: () => boardHistory.steps.length > 0,
+  replay: () => boardHistory.move(0),
+});
+// A session shows with its tools away, and their words in its language.
+onShow("session", () => sessionTools.reset());
+// --- End of the whiteboard's tab and its tools -----------------------------------

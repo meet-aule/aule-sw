@@ -1,77 +1,19 @@
-/* ---- The session (SE01, A16): Aule on a stage (D30) ---------------------------- */
+/* ---- The session (SE01, A16) ------------------------------------------------------ */
 
-/* One column on a phone held upright, and on any screen under 560 px. From 560 px on
-   a short screen (a phone on its side, the device's 800 × 480) and from 901 px, two:
-   the stage, the talk and camera buttons under it and the exercise on the left, the
-   conversation on the right (AUL-9). The page's order puts the clock and «Terminar» last,
-   so a Tab never reaches «Terminar» before the talk button; the grid draws them in the
-   top bar, on the title's row.
-   The session is the screen's height: the bar and the lines under it stay where they
-   are, and the conversation scrolls in its own box. What does not fit
-   scrolls as one page between them, the whole of it on one column and the stage's
-   column on two; an exercise card is never cut inside a box of its own (D30). */
-.screen[data-screen="session"] {
-  /* Aule's face on the stage; 52 px in the band when a drawing or the camera takes it. On a
-     phone under 780 px tall it is smaller, so the stage, the talk and the conversation's
-     newest line fit the screen. */
-  --face: clamp(64px, min(calc(42vh - 80px), calc(100vh - 509px)), 200px);
-  /* The stage's height while Aule's face is on it; on one column a drawing or the camera
-     may take more (below). */
-  --stage: clamp(220px, 42vh, 440px);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 12px 20px;
-  max-width: 1280px;
-  height: 100vh;
-  height: 100dvh;
-  margin: 0 auto;
-  padding: 8px 16px 16px;
-}
+/* What the session's parts look like and how they behave. Where each sits on the screen
+   (Aule's card, the whiteboard with its tab and tools, the bar to talk, the conversation)
+   is in Whiteboard.module.css (FIGMA.md D55). */
 
-.session-title,
-.session-body,
-.session-bar-end {
-  grid-column: 1 / -1;
-}
-
-/* The top bar: the title on the left; the clock and «Terminar», small, on the right,
-   where a long title never runs under them. */
-.session-title {
-  display: flex;
-  grid-row: 1;
-  align-items: center;
-  min-height: 48px;
-  margin: 0;
-  padding-right: 168px;
-  font: 600 20px/1.25 var(--sans);
-}
-
-.session-bar-end {
-  display: flex;
-  grid-row: 1;
-  align-items: center;
-  align-self: center;
-  justify-self: end;
-  gap: 12px;
-}
-
-/* Botón/Compacto 191:1396 in the top bar: «Terminar», 44 px tall. */
+/* Botón/Compacto 191:1396 in the corner of Aule's card: «Terminar», 44 px tall. */
 .session-end {
   min-height: 44px;
   padding: 0 14px;
   font-size: 15px;
 }
 
-/* A16 Hola, soy Aule (no longer in the Figma, only in its version history), on a first run: the line under the title; while Aule does not
+/* A16 Hola, soy Aule (no longer in the Figma, only in its version history), on a first run: the lines in Aule's card; while Aule does not
    arrive, the line that says so. A status that is never hidden, only empty; empty, it takes
    no room. */
-.session-intro {
-  margin-top: -6px;
-  font: 400 calc(22px * var(--k)) / calc(30px * var(--k)) var(--sans);
-}
-
 .session-intro:empty {
   position: absolute;
 }
@@ -89,93 +31,6 @@
 /* The message line's place: no room (nor a gap of the grid) while it says nothing. */
 .session-message:not(:has(> :not([hidden]))) {
   display: none;
-}
-
-/* Under the top bar: A16's lines, the messages and an engine's route, then the stage and
-   the talk, which take what they leave. */
-.session-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  align-self: stretch;
-  min-height: 0;
-}
-
-/* One column: the stage, what is under it and the talk are one column of parts (the two
-   boxes that hold them in two columns lay nothing out here), so none of them runs over
-   another. Two columns below. */
-.session-main {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-}
-
-.work,
-.talking {
-  display: contents;
-}
-
-.work > *,
-.talking > * {
-  flex: none;
-}
-
-/* Short of room, the stage gives up its own first, down to a small face with its line
-   (the face follows the stage's height, below), or a drawing with the band under it; then
-   the column scrolls. The camera, while the child aims it, gives up nothing. An exercise
-   card is always whole: its question, its boxes and «Responder» are never cut. */
-.work > .stage {
-  flex: 0 20 auto;
-  min-height: min(var(--stage), 136px);
-}
-
-.work > .stage[data-shows="drawing"] {
-  min-height: min(var(--stage), 200px);
-}
-
-.work > .stage[data-shows="camera"] {
-  flex-shrink: 0;
-}
-
-.work > .card {
-  flex: none;
-}
-
-/* The stage (web-only, D30): Aule's face, large, with one line under it; or what Aule
-   draws, or the camera while the child aims at their work, with the face small in a
-   band at the bottom. The stage swaps at once, as the ink screens do. */
-.stage {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  height: var(--stage);
-  overflow: hidden;
-  border: 2px solid var(--device-ink);
-  border-radius: var(--device-card-radius);
-  background: var(--device-paper);
-  color: var(--device-ink);
-}
-
-.stage .tutor {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 0;
-  padding: 12px;
-}
-
-/* «Tu turno», «Te escucho», «Pensando…», «Hablando»: Inter 600, 24 px (19 on a phone). */
-.tile-state {
-  flex: none;
-  font: 600 calc(24px * var(--k)) / 1.3 var(--sans);
-  text-align: center;
-}
-
-.tutor[data-state="reconnecting"] .tile-state {
-  font-weight: 700;
 }
 
 /* The dot, where Aule's face cannot be drawn. */
@@ -222,16 +77,7 @@
   }
 }
 
-/* Aule's face, in place of the dot when the browser can draw it: as large as --face where
-   the stage has the room, and as large as the stage leaves where it has less. */
-.mascot {
-  display: none;
-  flex: 0 1 auto;
-  aspect-ratio: 1;
-  height: var(--face);
-  min-height: 0;
-}
-
+/* Aule's face, in place of the dot when the browser can draw it (its box is in Whiteboard.module.css). */
 .tutor.has-mascot .mascot {
   display: grid;
 }
@@ -288,48 +134,6 @@
   display: none;
 }
 
-/* A drawing or the camera takes the stage: two rows, and the face shrinks to a band
-   under them, with its line beside it. The band never covers the drawing. */
-.stage[data-shows="drawing"],
-.stage[data-shows="camera"] {
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
-.stage[data-shows="drawing"] .tutor,
-.stage[data-shows="camera"] .tutor {
-  flex-direction: row;
-  grid-row: 2;
-  justify-content: flex-start;
-  gap: 10px;
-  padding: 4px 12px 6px;
-  border-top: 2px solid var(--device-ink);
-}
-
-.stage[data-shows="drawing"] .mascot,
-.stage[data-shows="camera"] .mascot {
-  flex: none;
-  width: 52px;
-  height: 52px;
-}
-
-.stage[data-shows="drawing"] .orb,
-.stage[data-shows="camera"] .orb {
-  width: 40px;
-  height: 40px;
-}
-
-.stage[data-shows="drawing"] .tile-state,
-.stage[data-shows="camera"] .tile-state {
-  font-size: 17px;
-  text-align: left;
-}
-
-.stage > .board,
-.stage > .camera-view {
-  grid-row: 1;
-  min-height: 0;
-}
-
 /* While the camera shows, a drawing waits under it and comes back after. */
 .stage[data-shows="camera"] > .board {
   display: none;
@@ -352,34 +156,15 @@
      right way round, the way the tutor sees it. */
 }
 
-/* Under the stage: «Mostrar mi tarea»; while the camera is on, the line that says what
-   to do, «Listo» and «Cancelar»; «Modo tinta» for the team. The open microphone's
-   switch shares the toolbar so both actions stay within reach. */
-.session-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-
 /* A status that is never hidden, only empty; empty, it takes no room. */
-.camera-aim {
-  flex: 1 1 100%;
-  font: 600 calc(22px * var(--k)) / 1.3 var(--sans);
-}
-
 .camera-aim:empty {
   position: absolute;
 }
 
-/* Botón/Negro 190:834 «Listo», in the row, and the device link «Cancelar» beside it. */
+/* Botón/Negro 190:834 «Listo»: the camera's, the choices' and the board's. */
 .ink-button.send {
   min-width: 160px;
   margin: 0;
-}
-
-.session-actions .ink-link {
-  align-self: center;
 }
 
 /* Figma: Botón/Compacto 191:1396 (· Con ícono 1183:161): white, a 2 px black border, radius 12. */
@@ -818,62 +603,6 @@
   font: 400 14px/1.4 var(--sans);
 }
 
-/* Hold to talk (AUL-9): a large red round microphone under the board, its words under the
-   disc, and the whole tile the target. Beside it the camera's button is as large. The tile
-   clips what it draws, so a burst never widens the page. */
-.talk {
-  --talk-disc: 88px;
-  --talk-red: #c62828;
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  align-items: center;
-  align-self: stretch;
-  gap: 8px;
-  min-width: 132px;
-  max-width: 280px;
-  overflow: hidden;
-  padding: 18px 10px 14px;
-  border: 2px solid var(--device-ink);
-  border-radius: var(--device-card-radius);
-  background: var(--device-paper);
-  color: var(--device-ink);
-  font: 600 17px/1.25 var(--sans);
-  text-align: center;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.talk-disc {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--talk-disc);
-  height: var(--talk-disc);
-  border-radius: 50%;
-  background: var(--talk-red);
-  box-shadow: 0 4px 0 #8e1b1b;
-  color: #fff;
-}
-
-.talk-disc .icon {
-  width: 55%;
-  height: 55%;
-}
-
-.talk[aria-pressed="true"] .talk-disc {
-  background: #a51f1f;
-  box-shadow: 0 1px 0 #6f1414;
-}
-
-.talk:disabled .talk-disc {
-  background: #9b8f86;
-  box-shadow: none;
-}
-
 /* While it is held, a short burst: a rainbow ring and sparks leave the disc, once a hold.
    Drawn by the style sheet alone, over nothing that takes a pointer, as aria-pressed
    follows the hold (showTalk); none with less motion asked for (below). */
@@ -954,28 +683,6 @@
   transition: width 80ms linear;
 }
 
-/* With held turns the camera's button is the talk button's twin under the board: as tall,
-   its icon over its words. */
-main.push-to-talk .session-actions #cam {
-  flex: 1 1 0;
-  flex-direction: column;
-  align-self: stretch;
-  gap: 10px;
-  min-width: 132px;
-  max-width: 280px;
-  min-height: 0;
-  padding: 14px 10px;
-  border-radius: var(--device-card-radius);
-  font-size: 17px;
-  line-height: 1.25;
-  text-align: center;
-}
-
-main.push-to-talk .session-actions #cam .icon {
-  width: 44px;
-  height: 44px;
-}
-
 /* A web-only state of the talk button: the coach right above it, on a first run, and a hint
    after a tap. A status that is never hidden, only empty; empty, it takes no room. */
 .talk-coach {
@@ -1000,10 +707,6 @@ main.push-to-talk .session-actions #cam .icon {
   from {
     opacity: 0;
   }
-}
-
-.talk:disabled {
-  border-style: dashed;
 }
 
 @media (forced-colors: active) {
@@ -1042,260 +745,6 @@ main.push-to-talk .session-actions #cam .icon {
 }
 .type .compact:hover { background: #6e3825; }
 
-@media (max-width: 900px), (max-height: 650px) {
-  .session-chat { min-height: 130px; border-radius: 12px; }
-  :local(.chatHeading) { min-height: 37px; gap: 7px; padding-block: 2px; }
-  :local(.chatHeading)::before { width: 25px; height: 25px; }
-  :local(.chatHeading) h3 { font-size: 19px; }
-  #transcript { gap: 10px; padding-block: 8px; }
-  .type { margin: 0 6px 6px; }
-}
-
-/* Two columns: each takes the body's whole height, the conversation its column's rest.
-   When the stage at its smallest, what is under it and a whole card are taller than the
-   screen leaves, their column scrolls as one, beside a conversation that stays; its edges leave
-   room for a focus ring, which a box that scrolls would cut. */
-@media (min-width: 901px), (min-width: 560px) and (max-width: 900px) and (max-height: 639px) {
-  .session-main {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr);
-    gap: 12px 20px;
-  }
-
-  .work,
-  .talking {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .work {
-    margin: -6px -8px;
-    padding: 6px 8px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scroll-padding-block: 8px;
-    scrollbar-width: thin;
-    scrollbar-color: #c5b6a1 transparent;
-  }
-
-  .talking #transcript {
-    min-height: 0;
-  }
-}
-
-/* From 901 px the board is most of the screen (AUL-9): two thirds of its width, and of its
-   height what the bar and the two large buttons under it leave. The conversation is the
-   column on the right, with the box to type in at its foot. */
-@media (min-width: 901px) {
-  .screen[data-screen="session"] {
-    --face: 240px;
-    --stage: clamp(300px, calc(100vh - 340px), 760px);
-    padding-top: 16px;
-  }
-
-  .session-main {
-    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
-  }
-
-  .session-title {
-    font-size: 22px;
-  }
-}
-
-/* A short screen from 560 px (the device's 800 × 480, a phone on its side): two columns,
-   and nothing is fixed. The stage takes what the bar and the row under it leave, and
-   what shows over it (A16's lines, an engine's route), so «Mostrar mi tarea» stays on
-   the first screen. */
-@media (min-width: 560px) and (max-width: 900px) and (max-height: 639px) {
-  .screen[data-screen="session"] {
-    --face: clamp(72px, calc(100vh - 230px - var(--intro-room, 0px) - var(--route-room, 0px)), 200px);
-    --stage: max(160px, calc(100vh - 128px - var(--intro-room, 0px) - var(--route-room, 0px) - var(--aim-room, 0px)));
-    gap: 8px 16px;
-    padding-top: 4px;
-    padding-bottom: 8px;
-  }
-
-  .session-body {
-    gap: 8px;
-  }
-
-  .session-main {
-    grid-template-columns: minmax(0, 1fr) minmax(250px, 300px);
-    gap: 8px 16px;
-  }
-
-  /* A16's lines, while Aule's face is on the stage: a drawing or the camera sets them aside. */
-  .screen[data-screen="session"]:has(.session-intro:not(:empty)):has(.stage[data-shows="face"]) {
-    --intro-room: 72px;
-  }
-
-  /* A session the engine runs: its route's one line, over the stage. */
-  .screen[data-screen="session"]:has(#route:not([hidden])) {
-    --route-room: 29px;
-  }
-
-  .session-intro {
-    font-size: 17px;
-    line-height: 1.35;
-  }
-
-  /* While the camera is on, its line shares the row with «Listo» and «Cancelar», and the
-     stage leaves room for their height, so both stay on the first screen. */
-  .camera-aim {
-    flex: 1 1 160px;
-    font-size: 17px;
-  }
-
-  .screen[data-screen="session"]:has(.camera-aim:not(:empty)) {
-    --aim-room: 16px;
-  }
-
-  /* The card waits while the child aims (below), and the camera may give up some of its own. */
-  .work > .stage[data-shows="camera"] {
-    flex-shrink: 20;
-    min-height: min(var(--stage), 180px);
-  }
-
-  /* The two large buttons lie down: the disc or the icon beside the words, one row about
-     as tall as the camera's button alone was, so the stage keeps its height. */
-  .talk,
-  main.push-to-talk .session-actions #cam {
-    flex-direction: row;
-    gap: 8px;
-    padding: 4px 10px;
-    font-size: 15px;
-    text-align: left;
-  }
-
-  .talk {
-    --talk-disc: 48px;
-  }
-
-  main.push-to-talk .session-actions #cam .icon {
-    width: 28px;
-    height: 28px;
-  }
-}
-
-/* One column: under the bar and its lines, the stage, what is under it, the exercise and
-   the conversation are one page, which scrolls under the bar when the screen is shorter
-   than they are. Where it is not, the conversation takes what is left, and Aule's face
-   what the conversation leaves; neither goes under what it needs to be read, and nothing
-   is shrunk further for a card to fit. With held turns the talk button and the camera's
-   are side by side under the stage, before the conversation. */
-@media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
-  .screen[data-screen="session"]:has(.session-intro:not(:empty)) {
-    --face: clamp(64px, min(calc(42vh - 140px), calc(100vh - 560px)), 180px);
-  }
-
-  .screen[data-screen="session"]:has(.session-intro:not(:empty)) .stage {
-    --stage: clamp(200px, calc(42vh - 64px), 400px);
-  }
-
-  /* Both of A16's lines (D35): the stage's most is what they, the bar and the two large
-     buttons under the stage leave on a tall phone. */
-  .screen[data-screen="session"]:has(#session-parent:not(:empty)) {
-    --face: clamp(64px, calc(100vh - 600px), 170px);
-  }
-
-  .screen[data-screen="session"]:has(#session-parent:not(:empty)) .stage {
-    --stage: clamp(140px, calc(100vh - 404px), 380px);
-  }
-
-  /* The page that scrolls. Its edges leave room for a focus ring, which a box that
-     scrolls would cut. */
-  .session-main {
-    margin: -6px -8px;
-    padding: 6px 8px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scroll-padding-block: 8px;
-    scrollbar-width: thin;
-    scrollbar-color: #c5b6a1 transparent;
-  }
-
-  /* Aule's face: a small one at least, and up to --stage of what the screen has left. */
-  .work > .stage {
-    flex: 20 0 136px;
-    height: auto;
-    min-height: 0;
-    max-height: var(--stage);
-  }
-
-  /* A drawing takes the stage at the screen's full width, at 800 × 480's shape with the
-     band under it (D30), so its words and its parts are as large as the width allows; on
-     a wide, short screen, up to a third of its height. It is not made smaller for what
-     comes after it: the page scrolls. */
-  .work > .stage[data-shows="drawing"] {
-    flex: none;
-    height: min(calc((100vw - 36px) * 0.6 + 68px), max(240px, 36vh));
-    max-height: none;
-  }
-
-  /* The hint under a live drawing («Toca una parte…») gets a row of its own on top
-     of that, one line of 13 px on a 360 px phone: taken from the drawing, it left
-     the board at 0.31 of its size, and its smallest words near 10 px instead of the
-     13 the board's sizes count on (PHONE_SCALE, visuals/design.ts). */
-  .work > .stage[data-shows="drawing"]:has(.board figcaption) {
-    height: min(calc((100vw - 36px) * 0.6 + 68px + 26px), calc(max(240px, 36vh) + 26px));
-  }
-
-  .work > .stage[data-shows="drawing"] .board figcaption {
-    padding: 2px 6px 6px;
-    font-size: 13px;
-  }
-
-  /* The camera takes what the screen leaves above «Listo» and the shelf (D31), up to a
-     square at the full width: an upright frame and a wide one both show whole. An engine's
-     route over it and the board's controls under it take their rows from it, so «Listo» is
-     on the same screen as all of what the camera sees. */
-  .screen[data-screen="session"]:has(#route:not([hidden])) {
-    --route-room: 33px;
-  }
-
-  .screen[data-screen="session"]:has(#board-controls:not([hidden])) {
-    --controls-room: 60px;
-  }
-
-  .work > .stage[data-shows="camera"] {
-    flex: none;
-    height: clamp(180px, min(calc(100vw + 32px), calc(100vh - 318px - var(--route-room, 0px) - var(--controls-room, 0px))), 560px);
-    max-height: none;
-  }
-
-  /* The conversation: room for Aule's latest line and the answers under it, and whatever
-     the screen has left. At its end the page scrolls on, not only its own box. */
-  .session-chat {
-    flex: 1 0 240px;
-    min-height: 0;
-  }
-
-  /* With an exercise up the page scrolls anyway: at its end the conversation is taller. */
-  .screen[data-screen="session"]:has(#card:not([hidden])) .session-chat {
-    flex-basis: clamp(240px, 45vh, 420px);
-  }
-
-  .talking #transcript {
-    overscroll-behavior: auto;
-  }
-
-  /* With held turns the two large buttons come right under the board, before the
-     conversation (AUL-9): a growing conversation never pushes the talk button off the first
-     screen (#152), and the two halves of the row are a thumb's size. */
-  main.push-to-talk .talk {
-    --talk-disc: 72px;
-    padding-top: 14px;
-    font-size: 16px;
-  }
-
-  main.push-to-talk .session-actions #cam {
-    font-size: 16px;
-  }
-}
-
 /* Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or
    the camera takes the stage, or an exercise card the room under it, so each has the room,
    and come back with Aule's face. Out of sight only: the first is a status, and stays where a
@@ -1309,49 +758,6 @@ main.push-to-talk .session-actions #cam .icon {
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-}
-
-/* Under 901 px an exercise card takes the room: Aule's face goes to its band, as with a
-   drawing, so the card's words and its answer fit under the stage. While the child aims the
-   camera, the camera has the room: the card waits, as a drawing does under it, with what was
-   typed in it, and the conversation's newest line waits too (D31). */
-@media (max-width: 900px) {
-  .screen[data-screen="session"]:has(.stage[data-shows="camera"]) #card {
-    display: none;
-  }
-
-  .screen[data-screen="session"]:has(.stage[data-shows="camera"]) .talking #transcript {
-    min-height: 0;
-  }
-
-  .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] {
-    height: auto;
-    min-height: 0;
-    flex: none;
-  }
-
-  .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] .tutor {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 10px;
-    padding: 4px 12px 6px;
-  }
-
-  .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] .mascot {
-    flex: none;
-    width: 52px;
-    height: 52px;
-  }
-
-  .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] .orb {
-    width: 40px;
-    height: 40px;
-  }
-
-  .screen[data-screen="session"]:has(#card:not([hidden])) .stage[data-shows="face"] .tile-state {
-    font-size: 17px;
-    text-align: left;
   }
 }
 

@@ -635,7 +635,7 @@ export default {
     camera_blocked_help: "A grown-up can allow the camera next to the page address (“aA” on an iPhone).",
     camera_missing: "There's no camera, but you can carry on with your voice.",
     camera_busy: "Another app is using the camera.",
-    camera_busy_help: "A grown-up can close it and tap “Take a photo of your notebook or book” again.",
+    camera_busy_help: "A grown-up can close it and tap “Camera” again.",
     camera_unseen: "Bring your homework closer to the camera and try again.",
     // «Subir una foto»: a photo the child already has, and what is said when it was not seen.
     upload_photo: "Upload a photo",
@@ -679,6 +679,13 @@ export default {
     choices_done: "Done",
     typed_kept: "Aule will read it as: {text}",
     typed_pasted: "What you pasted had invisible characters: Aule won't read them.",
+    tools: "Tools",
+    tools_hide: "Hide",
+    tool_replay: "Replay",
+    tool_expand: "Enlarge",
+    tool_print: "Print",
+    tool_exit: "Leave",
+    camera_title: "Take the photo",
   },
 
   ending: {

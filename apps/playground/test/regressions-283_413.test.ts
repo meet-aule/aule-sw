@@ -37,10 +37,11 @@ test("a short phone held upright tightens the session's gaps and keeps its butto
   const rules = mediaRules("(max-width: 559px) and (max-height: 700px)");
   assert.ok(rules.length > 0, "the short-phone block exists");
   const rule = (selector: string) => rules.filter(([found]) => found === selector).map(([, body]) => body).join("\n");
-  assert.match(rule('.screen[data-screen="session"]'), /gap: 4px;/);
-  assert.match(rule(".session-body, .session-main"), /gap: 4px;/);
-  assert.match(rule(".session-actions .ink-button.send, .session-actions .ink-link"), /min-height: 44px;/);
-  assert.match(rule("main.push-to-talk .talk"), /min-height: 48px;/);
+  // Since D55 the conversation keeps a row of the screen's own; the gaps around it are the smallest.
+  assert.match(rule('.screen[data-screen="session"]'), /gap: 6px;/);
+  assert.match(rule(".talk"), /min-height: 48px;/);
+  // The camera's «Cancelar», on the board, keeps a finger's height at every size.
+  assert.match(css.replace(/\/\*[\s\S]*?\*\//g, "").match(/\.stage > \.ink-link \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
 });
 
 /** The page's `offline` and `online` listeners, run against a stand-in window and room. */
