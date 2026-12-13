@@ -1,6 +1,6 @@
 // The page in real browsers: Chromium, Firefox and WebKit on a desktop, and
 // WebKit as an iPhone and an iPad. Safari 15, the oldest the page supports,
-// is not one Playwright can run; test/browser-floor.test.mjs covers it.
+// is not one Playwright can run; test/browser-floor.test.ts covers it.
 import { defineConfig, devices } from "@playwright/test";
 
 import { COMPLETE } from "./test/fixtures.ts";

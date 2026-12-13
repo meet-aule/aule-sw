@@ -17,7 +17,7 @@ The account interface and public `/docs` use Spanish or English. The page
 prefers an explicit `?lang=`, then the saved choice and the browser preference.
 The sign-in request uses the interface language. The student's session
 language controls child-facing screens and speech. Translation keys live in
-`web/src/words/` and `test/i18n.test.mjs` checks parity. Both languages share
+`web/src/words/` and `test/i18n.test.ts` checks parity. Both languages share
 documentation fragments such as `/docs?lang=en#developers`.
 
 ### What families type
@@ -25,7 +25,7 @@ documentation fragments such as `/docs?lang=en#developers`.
 `web/src/typed.ts` mirrors the platform's normalization. The UI shows the
 cleaned name or topic, and reports invalid names by the field. The platform
 validates again and the page translates `name_invalid` and `name_refused`.
-`test/typed.test.mjs` checks the shared examples and generated strings.
+`test/typed.test.ts` checks the shared examples and generated strings.
 
 ### How a child answers on the board
 
@@ -47,7 +47,7 @@ all that apply, in the board's question card. Enter sends; Space marks an
 option without starting the talk button. Reviewing the history takes the
 widget off and keeps the answer, the ink preview draws none (the device has
 nothing to answer on), and a session's end forgets it. A new family is a
-file in `widgets/` and a line in its index. `test/board-answer.test.mjs`
+file in `widgets/` and a line in its index. `test/board-answer.test.ts`
 pins the widget's line to the one `visuals.ts` draws and checks every state
 against the contract. `test/browser/board-answers.spec.ts` drags and taps in
 Chromium.
@@ -59,7 +59,7 @@ Vite sets the syntax target. Keep API and CSS fallbacks for features those
 versions lack, including `requestSubmit`, modal dialogs, `:focus-visible`
 and viewport units.
 
-`test/browser-floor.test.mjs` checks the built artifacts against the Safari
+`test/browser-floor.test.ts` checks the built artifacts against the Safari
 floor. Playwright runs Chromium, Firefox and desktop and mobile WebKit.
 Install its browsers once with `pnpm --filter @aule/playground exec playwright install`.
 
