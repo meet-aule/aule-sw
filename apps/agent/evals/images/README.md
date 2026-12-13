@@ -18,7 +18,7 @@ with no call.
 AUL-7: in a session, the board's text said dinosaurs were being counted
 while the drawing and the tutor's voice were balls ([engineering lessons](https://github.com/meet-aule/notes/blob/main/sources/doc-aule-sw-lessons.md)). The
 browser evaluation's `--board-image` suite asks the deployed tutor for boards
-of named things (`apps/playground/evals/board/board-image.mjs`). After each
+of named things (`apps/playground/evals/board/board-image.ts`). After each
 turn it takes a picture of `#board` and hands it, with the board's visible
 lines and the tutor's reply, to this judge. The judge asks three questions:
 
@@ -39,7 +39,7 @@ tuned on any case.
 uv run python evals/images/board_judge.py
 # from apps/playground/evals/board, on the trusted worker
 AULE_EVAL_BOARD_JUDGE=<executable running: uv run python evals/images/board_judge.py --live> \
-  node run.mjs --board-image --live
+  node run.ts --board-image --live
 ```
 
 The report keeps each turn's verdict, the probabilities and the input tokens.
@@ -58,14 +58,14 @@ The tutor reads a photo of the homework with one model call that writes JSON
 The level and the box are asked in the same request and read only when the
 page has the course's homework.
 
-The pages are drawn by `apps/playground/evals/board/homework-photos.mjs` from
+The pages are drawn by `apps/playground/evals/board/homework-photos.ts` from
 `homework-cases.json`. Each page is drawn clear, tilted, dim or blurred. The
 course there is a stand-in. Pass `--course` with the platform's homework course
 to read the pages against the bank's own words.
 
 ```sh
 # from apps/playground/evals/board
-AULE_EVAL_BROWSER=<chromium> node homework-photos.mjs --out /tmp/homework-pages
+AULE_EVAL_BROWSER=<chromium> node homework-photos.ts --out /tmp/homework-pages
 # from apps/agent
 uv run python evals/images/homework_photos.py --photos /tmp/homework-pages          # no call
 uv run python evals/images/homework_photos.py --photos /tmp/homework-pages --live

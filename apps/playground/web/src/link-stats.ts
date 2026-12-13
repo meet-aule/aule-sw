@@ -99,7 +99,7 @@ export class LinkStats {
   }
 
   /** What the readings add up to, as the agent keeps it; `browser` from browserFamily. */
-  summary(browser: string) {
+  summary(browser?: string) {
     const out: Record<string, number | string> = {};
     const put = (name: string, value: number | undefined) => {
       if (value !== undefined && Number.isFinite(value)) out[name] = value;

@@ -251,7 +251,7 @@ export function polygon(r: Random): Visual<"polygon"> {
 const GAP_CHOICES = [["<", ">", "="], ["es", "son"], ["más", "menos"], ["cm", "m", "km"], ["1/2", "2/4", "3/4", "1/4"], ["sí", "no"]];
 const GAP_TILES = ["dos", "tres", "cuatro", "5", "12", "0.5", "<", ">", "=", "rojo", "Ñandú", "x²"];
 // The characters the agent counts a gap as (board_choices.drawn_length, gapChars
-// in visuals/blanks.ts; test/board-choices.test.mjs holds the two to each
+// in visuals/blanks.ts; test/board-choices.test.ts holds the two to each
 // other). Written here because this file imports no module of the page: the
 // browser specs load it beside the renderer, and a module loaded twice breaks.
 type GapCase = { choices?: string[]; typed?: "number" | "text"; label?: string; script?: "super" | "sub" };
@@ -260,7 +260,7 @@ const gapCharsOf = (blank: GapCase, tiles: readonly string[]) =>
     : blank.typed ? { number: 5, text: 9 }[blank.typed]
       : Math.max(1, ...tiles.map((tile) => tile.length)) + 2;
 
-export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: number; lines: number; line: number }): Visual<"exercise"> {
+export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: number; lines: number; line: number }): Visual<"exercise"> & { blanks: GapCase[] } {
   const blanks = Array.from({ length: r.int(1, gaps) }, () => {
     const pick = r.int(0, 3);
     return {
@@ -297,7 +297,7 @@ export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: n
   };
 }
 
-export const drawings: Record<string, (r: Random) => Visual> = {
+export const drawings = {
   "exercise.blanks": (r) => blanksExercise(r, { gaps: 6, lines: 6, line: 60 }),
   ...arrangeDrawings,
   coordinate_plane: (r) => coordinatePlane(r, 16),
@@ -440,7 +440,7 @@ export const drawings: Record<string, (r: Random) => Visual> = {
     ...(r.chance(0.5) ? { hint: words(r, 120) } : {}),
   }),
   label_image: (r) => labelImage(r),
-};
+} satisfies Record<string, (r: Random) => Visual>;
 
 /** A picture to label: shapes, markers apart (as the agent asks) and its choices. */
 export function labelImage(r: Random): Visual<"label_image"> {
@@ -586,7 +586,7 @@ export type Placed = { y: number; size: number; weight?: string | null; title?: 
 /**
  * Whether two texts of a drawing must stay apart. A diagram's texts, and a
  * picture to label's, stand where the tutor put them (the list of a
- * label_image's choices is checked apart, in board-measure-and-label.test.mjs).
+ * label_image's choices is checked apart, in board-measure-and-label.test.ts).
  * The other exceptions are known limits, reported for the
  * design pass rather than fixed: a text already shrunk to the smallest size (8)
  * can still run into its neighbour; labels of jumps that share a stretch of a

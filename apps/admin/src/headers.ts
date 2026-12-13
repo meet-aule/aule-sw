@@ -13,7 +13,7 @@ export const CONTENT_SECURITY_POLICY = [
   "form-action 'none'",
   "frame-ancestors 'none'",
   // A Chromium browser then refuses any assignment of HTML from a string, on
-  // top of the code never making one (test/page.test.mjs).
+  // top of the code never making one (test/page.test.ts).
   "require-trusted-types-for 'script'",
   "trusted-types 'none'",
 ].join("; ");

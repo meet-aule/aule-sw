@@ -2,10 +2,12 @@
 // one moment on the existing board, including the selection and issued highlights.
 import type { BoardFrame, HistoryStep } from "./board-types.ts";
 
+type Timer = number | ReturnType<typeof setTimeout>;
+
 interface Playback {
   limit?: number;
-  schedule?: (run: () => void, ms: number) => number;
-  cancel?: (id: number) => void;
+  schedule?: (run: () => void, ms: number) => Timer;
+  cancel?: (id: Timer) => void;
 }
 
 export class BoardHistory {
@@ -16,7 +18,7 @@ export class BoardHistory {
   steps: HistoryStep[] = [];
   live: HistoryStep | null = null;
   selected: HistoryStep | null = null;
-  timer: number | null = null;
+  timer: Timer | null = null;
   speed = 1;
 
   constructor(changed: (repaint: boolean) => void, { limit = 64, schedule = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id) }: Playback = {}) {

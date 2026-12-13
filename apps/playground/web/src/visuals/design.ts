@@ -19,7 +19,7 @@ export const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
 /**
  * How large the board is drawn on the smallest phone the page supports, as a
- * share of its 800 × 480: measured with evals/board/session-layout.mjs in
+ * share of its 800 × 480: measured with evals/board/session-layout.ts in
  * Chromium, a 360 × 740 phone gives the drawing the screen's width less its
  * margins at the board's shape (326 × 196 CSS px, height-bound at 0.396), and
  * a 390 × 844 one 0.394. Every minimum below follows from it.

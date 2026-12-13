@@ -10,7 +10,7 @@ whether there is one, since a box is always given).
 
 It is a measurement for comparison, not a change to the tutor: only the
 synthetic pages of ``homework-cases.json`` are sent, drawn by
-``apps/playground/evals/board/homework-photos.mjs``. A photo a child takes is
+``apps/playground/evals/board/homework-photos.ts``. A photo a child takes is
 never sent to TypeSafe (``jev_images``).
 
     uv run python evals/images/homework_photos.py --photos <folder>
@@ -150,7 +150,7 @@ async def run(args: argparse.Namespace) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--photos", type=Path, required=True, help="homework-photos.mjs's --out")
+    parser.add_argument("--photos", type=Path, required=True, help="homework-photos.ts's --out")
     parser.add_argument("--course", type=Path, help="the platform's homework course, as JSON")
     parser.add_argument("--live", action="store_true")
     asyncio.run(run(parser.parse_args()))

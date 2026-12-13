@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic pages of homework, drawn by apps/playground/evals/board/homework-photos.mjs; no child wrote or photographed any of them. The course is a stand-in for the bank's: pass --course with the platform's homework course (engine::homework_course) to read the pages against the bank's own words. `target` is the index of the exercise a box should find, or null when the page has none or several of the course.",
+  "about": "Synthetic pages of homework, drawn by apps/playground/evals/board/homework-photos.ts; no child wrote or photographed any of them. The course is a stand-in for the bank's: pass --course with the platform's homework course (engine::homework_course) to read the pages against the bank's own words. `target` is the index of the exercise a box should find, or null when the page has none or several of the course.",
   "course": {
     "topic": "Fracciones",
     "levels": [

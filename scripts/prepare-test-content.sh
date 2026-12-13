@@ -25,9 +25,5 @@ if [[ "${1:-}" == "--guides" ]]; then
     guide="$staging/apps/playground/public/teaching-resources.js"
     printf '\nexport default resources;\n' >> "$guide"
     mkdir -p "$root/.test-content/public"
-    node --input-type=module - "$guide" > "$root/.test-content/public/teaching-resources.json" <<'JS'
-import { pathToFileURL } from "node:url";
-const { default: guides } = await import(pathToFileURL(process.argv[2]).href);
-process.stdout.write(JSON.stringify(guides, null, 2) + "\n");
-JS
+    node "$root/apps/playground/test/support/export-test-guides.ts" "$guide" > "$root/.test-content/public/teaching-resources.json"
 fi

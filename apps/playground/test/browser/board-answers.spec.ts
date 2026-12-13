@@ -2,7 +2,7 @@
 // line and moved with the keys, and an exercise's options tapped, then sent
 // with «Listo». The page's own modules (board-answer.ts and its widgets, and
 // the renderer) are served to a bare page, their types stripped as the unit
-// tests strip them; test/board-answer.test.mjs covers the rest. Once, in
+// tests strip them; test/board-answer.test.ts covers the rest. Once, in
 // Chromium, at a phone's width. The drawings are invented.
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";

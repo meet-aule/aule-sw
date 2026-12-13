@@ -1,0 +1,333 @@
+// The screens' own handlers, run: A05 asking for the microphone again, a quiet
+// end, a02's hand-off and the interview. The name form runs in browser/child-name.spec.ts.
+// The tests take app.js's and home.js's handlers by name and run onboarding.js whole,
+// with its imports as stand-ins. Each element remembers its listeners, so a test
+// presses, submits and types as a person would and looks at what came of it.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+import { consent } from "../web/src/consent.ts";
+import { store } from "../web/src/store.ts";
+import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
+import { LIKES, interestsFrom } from "../web/src/steps.ts";
+import { watchField } from "../web/src/typed.ts";
+
+const app = await pageScript("app.ts");
+const home = await pageScript("home.ts");
+const onboarding = await pageScript("onboarding.ts");
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** An element that keeps its listeners and can be pressed, submitted or typed into. */
+function element(id: string) {
+  type Listener = (event: { target: unknown; preventDefault(): void }) => unknown;
+  const attributes = new Map<string, string>();
+  return {
+    id, hidden: false, disabled: false, checked: false, value: "", textContent: "", type: "", name: "", className: "",
+    selectedIndex: 0, options: [{}], children: [] as unknown[], dataset: {} as Record<string, string>, listeners: {} as Record<string, Listener[]>, clicks: 0, focused: 0,
+    setAttribute: (key: string, value: string) => attributes.set(key, String(value)),
+    getAttribute: (key: string) => attributes.get(key) ?? null,
+    addEventListener(type: string, handler: Listener) {
+      (this.listeners[type] ??= []).push(handler);
+    },
+    /** Every listener for `type`, with an event that can be prevented; resolves once async ones are done. */
+    fire(type: string, event: { target?: unknown } = {}) {
+      const prevented = { done: false };
+      const results = (this.listeners[type] ?? []).map((handler) =>
+        handler({ target: this, preventDefault: () => (prevented.done = true), ...event }),
+      );
+      return Object.assign(Promise.all(results), { prevented });
+    },
+    click() {
+      this.clicks += 1;
+      return this.fire("click");
+    },
+    focus() {
+      this.focused += 1;
+    },
+    replaceChildren(...children: unknown[]) {
+      this.children = children;
+    },
+    append(...children: unknown[]) {
+      this.children.push(...children);
+    },
+  };
+}
+
+/** Elements by id, made as they are asked for. */
+function page() {
+  const made = new Map<string, ReturnType<typeof element>>();
+  const $ = (id: string) => {
+    if (!made.has(id)) made.set(id, element(id));
+    return made.get(id)!;
+  };
+  return $;
+}
+
+// --- A05 asks for the microphone again --------------------------------------------------------
+
+/** askAgain and its three ways in, from app.js: «Intentar otra vez», the tab coming back, the permission granted. */
+function lobby(options: { permissions?: { query(): never | Promise<never> } } = {}) {
+  const $ = page();
+  const document = {
+    visibilityState: "visible",
+    listeners: {} as Record<string, () => void>,
+    addEventListener(type: string, handler: () => void) { this.listeners[type] = handler; },
+  };
+  let status: {
+    state: PermissionState; listeners: (() => void)[];
+    addEventListener(type: string, handler: () => void): void;
+  } | null = null;
+  const navigator = {
+    permissions: Object.hasOwn(options, "permissions") ? options.permissions : {
+      query: async ({ name }: { name: string }) => {
+        assert.equal(name, "microphone");
+        status = { state: "prompt", listeners: [], addEventListener(type, handler) { if (type === "change") this.listeners.push(handler); } };
+        return status;
+      },
+    },
+  };
+  const state = {
+    $, document, navigator, asked: 0, screen: "a05", suspended: 0,
+    current: () => state.screen,
+    wanted: { mic: true }, joiningLobby: false, micTrouble: "mic_denied" as string | null,
+    progressiveBoard: { suspend: () => (state.suspended += 1) },
+    askMicrophone: () => (state.asked += 1),
+  };
+  runInNewContext(
+    [
+      functionSource(app, "askAgain"),
+      statementSource(app, 'document.addEventListener("visibilitychange"'),
+      statementSource(app, "try {", "navigator.permissions"),
+      statementSource(app, '$("mic-retry").addEventListener("click"'),
+    ].join("\n"),
+    state,
+  );
+  return { state, $, document, status: () => status };
+}
+
+test("«Intentar otra vez» asks for the microphone again", async () => {
+  const { state, $ } = lobby();
+  await $("mic-retry").click();
+  assert.equal(state.asked, 1);
+});
+
+test("coming back to the tab asks again only on A05, for a microphone wanted and in trouble, and not while a session opens", () => {
+  type Lobby = ReturnType<typeof lobby>;
+  const back = (change: (state: Lobby["state"], document: Lobby["document"]) => void) => {
+    const { state, document } = lobby();
+    change(state, document);
+    document.listeners.visibilitychange();
+    return state;
+  };
+  assert.equal(back(() => {}).asked, 1);
+  assert.equal(back(() => {}).suspended, 1, "the board's progress waits while the tab is away");
+  assert.equal(back((_state, document) => (document.visibilityState = "hidden")).asked, 0, "going away is no reason");
+  assert.equal(back((state) => (state.screen = "session")).asked, 0, "only on A05");
+  assert.equal(back((state) => (state.micTrouble = null)).asked, 0, "a microphone that works is not asked for again");
+  assert.equal(back((state) => (state.wanted.mic = false)).asked, 0, "nor one turned off");
+  assert.equal(back((state) => (state.joiningLobby = true)).asked, 0, "nor while a session opens");
+});
+
+test("the browser allowing the microphone asks again; any other change does not, and a browser without the permission is fine", async () => {
+  const { state, status } = lobby();
+  await tick();
+  const permission = status();
+  assert.ok(permission, "the microphone's permission is watched");
+  permission.state = "denied";
+  for (const handler of permission.listeners) handler();
+  assert.equal(state.asked, 0);
+  permission.state = "granted";
+  for (const handler of permission.listeners) handler();
+  assert.equal(state.asked, 1);
+  // No Permissions API, one that throws as it is asked, and one that refuses the name.
+  for (const permissions of [undefined, { query: () => { throw new TypeError("microphone"); } }, { query: async () => { throw new TypeError("microphone"); } }]) {
+    const quiet = lobby({ permissions });
+    await tick();
+    assert.equal(quiet.state.asked, 0);
+  }
+});
+
+// --- A quiet end --------------------------------------------------------------------------------
+
+test("an attempt closed with «Intentar otra vez» ends without the goodbye; any other end plays it once", () => {
+  const end = (options?: { quiet?: boolean }) => {
+    const $ = page();
+    const played: { name: string }[] = [];
+    const goodbye = { name: "goodbye" };
+    const state = {
+      $, room: { disconnect() {} }, progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
+      play: (sound: typeof goodbye) => played.push(sound), goodbye, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0,
+      clearInterval() {}, clearTimeout() {}, tutorGone: { stop() {} }, stopSteps() {}, stopTalkMeter() {}, stopCoach() {},
+      writeWords() {}, showTalk() {}, forgetVoice() {}, showStage() {}, forgetWords() {},
+      tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
+      aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
+      boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame: true, link: null,
+    };
+    $("stage").dataset.rightSounds = "1";
+    const teardown = runInNewContext(`${functionSource(app, "teardown")}\nteardown`, state);
+    assert.equal(teardown(options), true);
+    assert.equal(teardown(options), false, "a session already ended is not ended again");
+    return played.map((sound) => sound.name);
+  };
+  assert.deepEqual(end({ quiet: true }), []);
+  assert.deepEqual(end(undefined), ["goodbye"]);
+  assert.deepEqual(end({}), ["goodbye"]);
+});
+
+// Regression: 2026-12-02, an iPad on iOS 15.8 ended a session its tutor's voice never reached, and the log had only «joined».
+test("a session that ends with the tutor's voice never heard tells the log how it stood, once, and a heard one says nothing", () => {
+  const end = (tutorVoiceCame: boolean, publications: boolean[]) => {
+    const sent: string[] = [];
+    const tutor = { kind: 4, audioTrackPublications: new Map(publications.map((on, i) => [`v${i}`, { isSubscribed: on }])) };
+    const state = {
+      $: page(), progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
+      room: { disconnect() {}, state: "connected", canPlaybackAudio: true, remoteParticipants: new Map([["tutor", tutor]]) },
+      play() {}, goodbye: {}, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0,
+      clearInterval() {}, clearTimeout() {}, tutorGone: { stop() {} }, stopSteps() {}, stopTalkMeter() {}, stopCoach() {},
+      writeWords() {}, showTalk() {}, forgetVoice() {}, showStage() {}, forgetWords() {},
+      tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
+      aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
+      boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame, link: null,
+      ParticipantKind: { AGENT: 4 }, sounds: { state: "interrupted" }, report: (note: string) => sent.push(note),
+    };
+    const teardown = runInNewContext(`${functionsSource(app, ["silentEnd", "teardown"])}\nteardown`, state);
+    teardown();
+    teardown();
+    return sent;
+  };
+  assert.deepEqual(end(false, [false]), ["silent end; tutor came; voice 0/1; connected; playback allowed; sounds interrupted"]);
+  assert.deepEqual(end(false, []), ["silent end; tutor came; voice 0/0; connected; playback allowed; sounds interrupted"]);
+  assert.deepEqual(end(true, [true]), []);
+});
+
+// --- a02: «Sí, soy yo» and «No soy yo» ---------------------------------------------------------
+
+/** a02's two answers, from home.js, with the student the browser was handed to. */
+function handoff({ to = "s1", plan = { plan: "paid" } } = {}) {
+  const $ = page();
+  const student = { id: "s1", name: "Ana" };
+  const state = {
+    $, handoff: to, confirmed: false, studied: [] as string[], edited: [] as [typeof student, boolean][],
+    getAccount: () => ({ plan, students: [student] }),
+    study: (id: string) => state.studied.push(id),
+    edit: (...args: [typeof student, boolean]) => state.edited.push(args),
+  };
+  const { firstRun }: { firstRun(): boolean } = runInNewContext(
+    [
+      functionsSource(home, ["handoffStudent", "firstRun", "confirmHandoff", "correctHandoff"]),
+      '$("a02-yes").addEventListener("click", confirmHandoff);',
+      '$("a02-no").addEventListener("click", correctHandoff);',
+      "({ firstRun })",
+    ].join("\n"),
+    state,
+  );
+  return { state, $, student, firstRun };
+}
+
+test("«Sí, soy yo» starts the student's session as a first run", async () => {
+  const { state, $, firstRun } = handoff();
+  assert.equal(firstRun(), false, "a family on a paid plan, before a02 was answered");
+  await $("a02-yes").click();
+  assert.deepEqual(state.studied, ["s1"]);
+  assert.equal(firstRun(), true);
+  assert.deepEqual(state.edited, []);
+});
+
+test("«No soy yo» opens Configurar for the student, to come back to a02, and starts nothing", async () => {
+  const { state, $, student, firstRun } = handoff();
+  await $("a02-no").click();
+  assert.equal(state.edited.length, 1);
+  assert.equal(state.edited[0][0], student);
+  assert.equal(state.edited[0][1], true, "saving goes back to a02");
+  assert.deepEqual(state.studied, []);
+  assert.equal(firstRun(), false);
+});
+
+test("a02 answered for a student the account no longer has does nothing", async () => {
+  const { state, $, firstRun } = handoff({ to: "gone" });
+  await $("a02-yes").click();
+  await $("a02-no").click();
+  assert.deepEqual([state.studied, state.edited, firstRun()], [[], [], false]);
+});
+
+// --- onboarding.js, run whole -------------------------------------------------------------------
+
+import { beginInterview, interview } from "../web/src/interview.ts";
+
+/** Runs the interview with each platform route returning its entry in `answers`. */
+function family({ answers = {} }: { answers?: Record<string, unknown> } = {}) {
+  interview.current = null;
+  const $ = page();
+  const document = Object.assign(element("document"), {
+    querySelectorAll: () => [],
+    createElement: (tag: string) => Object.assign(element(tag), { tagName: tag.toUpperCase() }),
+  });
+  const account = {
+    signed_in: true,
+    plan: { plan: "paid" },
+    students: [{ id: "s1", name: "Ana", grade: "P5", note: "", interests: ["fútbol"] }],
+  };
+  const shown: Record<string, (() => void)[]> = {};
+  const needs: Record<string, () => boolean> = {};
+  const state = {
+    consent: store(consent.initial),
+    $, document, beginInterview, interview, LIKES, interestsFrom, account,
+    went: [] as [string, unknown][], said: [] as string[], calls: [] as [string, unknown][],
+    call: async (path: string, body: unknown) => {
+      state.calls.push([path, body]);
+      const answer = answers[path];
+      if (answer === undefined) return { signed_in: true };
+      return typeof answer === "function" ? answer(body) : answer;
+    },
+    gradeName: (grade: string) => `grade ${grade}`,
+    say: (text: string) => state.said.push(text),
+    getAccount: () => account,
+    go: (screen: string, options?: unknown) => state.went.push([screen, options]),
+    need: (name: string, check: () => boolean) => (needs[name] = check),
+    onAccount() {},
+    onShow: (screen: string, handler: () => void) => (shown[screen] ??= []).push(handler),
+    setAccount() {},
+    language: () => "es",
+    t: (key: string) => key,
+    watchField,
+  };
+  runInNewContext(withoutImports(onboarding), state);
+  const show = (screen: string) => (shown[screen] ?? []).forEach((handler) => handler());
+  const screen = () => state.went.at(-1)?.[0];
+  const asked = (path: string) => state.calls.filter(([found]) => found === path);
+  return { state, $, document, show, screen, asked, needs };
+}
+
+test("a link for a student the family does not have opens no interview", () => {
+  const page = family();
+  page.document.fire("click", { target: { closest: () => ({ dataset: { interview: "someone-else" } }) } });
+  page.document.fire("click", { target: { closest: () => null } });
+  assert.deepEqual(page.state.went, []);
+  assert.equal(page.needs.interview(), false);
+});
+
+// Regression: 2026-12-02, on an iPad «Terminar» kept its 260 px and squeezed «Seguir», a link under a focus ring.
+test("SE13's two ways out are buttons of one size, and the question, not «Seguir», takes the focus", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const dialog = html.slice(html.indexOf('<dialog id="end-confirm"'), html.indexOf("</dialog>", html.indexOf('<dialog id="end-confirm"')));
+  assert.match(dialog, /<p class="end-confirm-title" id="end-confirm-title" tabindex="-1">/);
+  assert.match(dialog, /<button type="button" class="ink-button quiet" id="end-keep">/);
+  assert.match(dialog, /<button type="button" class="ink-button" id="end-yes">/);
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  assert.match(css, /\.end-confirm-actions > \.ink-button \{ flex: 1 1 150px; min-width: 0;/);
+  const opened = app.slice(app.indexOf('$("end-confirm").showModal();'), app.indexOf('$("end-keep").addEventListener'));
+  assert.match(opened, /\$\("end-confirm-title"\)\.focus\(\);/);
+});
+
+// Regression: 2026-12-02, the builds sat beside the footer's links instead of under them.
+test("the builds take a line of their own, under the footer's links", async () => {
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const builds = html.match(/<span class="([\w-]+)" id="builds"/);
+  assert.ok(builds);
+  assert.match(css, new RegExp(`\\.${builds[1]} \\{ flex-basis: 100%; text-align: center;`));
+  assert.match(css, /(?:^|}|\*\/)\s*\.site-footer \{\n {2}display: flex;\n {2}flex-wrap: wrap;/m);
+});

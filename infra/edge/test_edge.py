@@ -72,7 +72,7 @@ class EdgeLogsTests(unittest.TestCase):
 
 class EdgeCookiesTests(unittest.TestCase):
     def test_every_worker_deploys_the_same_cookie_rule_and_uses_it(self) -> None:
-        # apps/playground/test/edge.test.mjs runs both Workers through the cases;
+        # apps/playground/test/edge.test.ts runs both Workers through the cases;
         # this checks that the file each wrangler config deploys has the same
         # copy of the function, and calls it.
         definition = "\nfunction stripAnalyticsCookies("
@@ -92,7 +92,7 @@ class EdgeCookiesTests(unittest.TestCase):
 
 
 class EdgeHttpsTests(unittest.TestCase):
-    """apps/playground/test/edge.test.mjs runs these; this keeps them in the
+    """apps/playground/test/edge.test.ts runs these; this keeps them in the
     files wrangler deploys."""
 
     @staticmethod
@@ -133,7 +133,7 @@ class EdgeHttpsTests(unittest.TestCase):
 class EdgeTunnelTests(unittest.TestCase):
     """The page's and the console's Workers reach the server through the
     Cloudflare Tunnel that runs there (a Workers VPC service bound as ORIGIN)
-    and by no other way; apps/playground/test/edge.test.mjs runs them."""
+    and by no other way; apps/playground/test/edge.test.ts runs them."""
 
     # Each Worker's service, and the port it leads to on the server itself.
     SERVICES = {
@@ -200,7 +200,7 @@ class AdminRoutingTests(unittest.TestCase):
         self.assertIn("origin.fetch(", source)
 
     def test_the_console_worker_proves_itself_and_names_the_client_only_over_https(self) -> None:
-        # apps/playground/test/edge.test.mjs runs these; this keeps them in the
+        # apps/playground/test/edge.test.ts runs these; this keeps them in the
         # file wrangler deploys.
         source = (HERE / "src" / "admin.ts").read_text()
         self.assertIn('url.protocol !== "https:"', source)

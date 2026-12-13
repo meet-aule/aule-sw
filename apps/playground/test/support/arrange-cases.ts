@@ -103,9 +103,9 @@ export function matcherCase(r: Random): Visual<"matcher"> {
  * `readable`: the agent takes no label that does not fit at the smallest
  * readable size, so every case is a readable one.
  */
-export const arrangeDrawings: Record<string, (r: Random) => Visual> = {
+export const arrangeDrawings = {
   categorizer: categorizerCase,
   matcher: matcherCase,
   orderer: ordererCase,
   sorter: sorterCase,
-};
+} satisfies Record<string, (r: Random) => Visual>;

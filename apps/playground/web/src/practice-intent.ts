@@ -3,8 +3,14 @@ import { teachingResource, type TeachingSource } from "./teaching-resources.ts";
 // Only the public sheet ID crosses sign-in, never the student or an edited topic.
 const KEY = "aule.practice";
 
+interface PracticeTab {
+  location: Pick<Location, "href">;
+  history: Pick<History, "state" | "replaceState">;
+  sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+}
+
 /** A sheet selected in this tab is offered to the first student the family chooses. */
-export function linkedPractice(page: Pick<Window, "location" | "sessionStorage" | "history">, resources: readonly TeachingSource[]) {
+export function linkedPractice(page: PracticeTab, resources: readonly TeachingSource[]) {
   const address = new URL(page.location.href);
   const linked = address.searchParams.getAll("practice");
   let id = linked.length === 1 ? linked[0] : null;
