@@ -87,6 +87,20 @@ export class Captures {
     return typeof found === "string" ? found : null;
   }
 
+  /** Check the session bound at issue. False ends just this code. Null means the check failed. */
+  async confirm(code: string, active: (session: string) => Promise<boolean | null>): Promise<Refusal | null> {
+    const found = this.unspent(code);
+    if (!found) return "wrong_code";
+    const running = await active(found.session);
+    if (running === false) {
+      this.drop(digest(code));
+      return "wrong_code";
+    }
+    // A revocation or expiry while the platform answered takes precedence over a retry.
+    const refused = this.refusal(code);
+    return running === null && refused !== "wrong_code" ? "busy" : refused;
+  }
+
   /** Keeps `photo` for the screen that asked for `code`, or says why not. */
   store(code: string, photo: Buffer): Refusal | null {
     const found = this.forUpload(code);
@@ -133,17 +147,22 @@ export class Captures {
     return code.photos >= PHOTOS_PER_CODE || (this.counts.get(code.session)?.photos ?? 0) >= PHOTOS_PER_SESSION;
   }
 
+  private unspent(code: string): Code | null {
+    const key = digest(code);
+    const found = CODE.test(code) ? this.codes.get(key) : undefined;
+    if (!found) return null;
+    if (found.expires <= this.now()) {
+      this.drop(key);
+      return null;
+    }
+    return this.spent(found) ? null : found;
+  }
+
   // Check again when the upload finishes. Use the very code we checked:
   // a second lookup could see it expire between the two clock readings.
   private forUpload(code: string): Code | Refusal {
-    const key = digest(code);
-    const found = CODE.test(code) ? this.codes.get(key) : undefined;
+    const found = this.unspent(code);
     if (!found) return "wrong_code";
-    if (found.expires <= this.now()) {
-      this.drop(key);
-      return "wrong_code";
-    }
-    if (this.spent(found)) return "wrong_code";
     if (found.waiting) return "photo_pending";
     return this.pending >= PENDING_PHOTOS ? "busy" : found;
   }
