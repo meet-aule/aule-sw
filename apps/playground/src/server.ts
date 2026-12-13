@@ -181,6 +181,14 @@ const PHOTO_REFUSALS: Record<Exclude<PhotoError, "too_many_attempts" | "wrong_or
   sides_too_long: 422,
   busy: 503,
 };
+
+function captureSeconds(value: unknown): number {
+  const state = value as { status?: unknown; can_resume?: unknown; remaining_seconds?: unknown } | null;
+  if (state?.status !== "active" || state.can_resume !== true) return 0;
+  const seconds = state.remaining_seconds;
+  return typeof seconds === "number" && Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 0;
+}
+
 // What a student writes in the two boxes of an exercise.
 const MAX_ANSWER_CHARS = 200;
 const MAX_EXPLANATION_CHARS = 600;
@@ -711,6 +719,17 @@ export function createPlayground(
     }
   }
 
+  // A phone has no sign-in. The server reads only the lifecycle of the session
+  // it recorded when the guardian asked for a code. No part of the upload goes
+  // to the platform. A failed check is a retry, never permission to keep a photo.
+  async function captureActive(id: string): Promise<boolean | null> {
+    try {
+      return captureSeconds(await platform(settings, `/v1/sessions/${id}`)) > 0;
+    } catch (error) {
+      return unknownHere(error) ? false : null;
+    }
+  }
+
   // A photo of the homework taken with a phone (capture.ts). The screen's
   // requests carry the sign-in cookie; the phone's one carries the code, and
   // is answered with an empty 204 or an error's name: nothing of the session
@@ -737,7 +756,7 @@ export function createPlayground(
       if (captureGuesses.blocked()) return json(response, 429, { error: "too_many_attempts" });
       if (!own) return json(response, 403, { error: "wrong_origin" });
       const code = CAPTURE_BEARER.exec(request.headers.authorization ?? "")?.[1];
-      const refused = code === undefined ? "wrong_code" : captures.refusal(code);
+      const refused = code === undefined ? "wrong_code" : await captures.confirm(code, captureActive);
       // One answer for no code, one that never was, an expired one and a spent one.
       if (code === undefined || refused === "wrong_code") {
         captureGuesses.recordFailure();
@@ -749,7 +768,10 @@ export function createPlayground(
       // The phone went away before its photo was in: there is no one to answer.
       if (read === "gone") return;
       if (read === "too large") return refuse("too_large");
-      const problem = photoProblem(read.bytes) ?? captures.store(code, read.bytes);
+      // The tutor or the family app could have ended the session during the upload.
+      const problem = photoProblem(read.bytes)
+        ?? await captures.confirm(code, captureActive)
+        ?? captures.store(code, read.bytes);
       return problem ? refuse(problem) : empty();
     }
     const token = guardianToken(request);
@@ -780,16 +802,15 @@ export function createPlayground(
     // Before a code goes out, and before a photo does, the platform says
     // whether the session is this guardian's and still running, asked with
     // the guardian's own token. Another family's session and nobody's are one answer.
-    let state: { status?: unknown; can_resume?: unknown; remaining_seconds?: unknown };
+    let seconds: number;
     try {
-      state = (await platform(settings, `/v1/sessions/${id}`, undefined, token)) as typeof state;
+      seconds = captureSeconds(await platform(settings, `/v1/sessions/${id}`, undefined, token));
     } catch (error) {
       if (!(error instanceof PlatformError) || ![401, 403, 404].includes(error.status)) throw error;
       captures.revoke(id, owner);
       return error.status === 401 ? json(response, 401, { error: "not_signed_in" }) : json(response, 404, { error: "not_found" });
     }
-    const seconds = typeof state.remaining_seconds === "number" ? state.remaining_seconds : 0;
-    if (state.status !== "active" || state.can_resume !== true || !(seconds > 0)) {
+    if (!seconds) {
       // However the session ended, its code and the photo waiting with it go.
       captures.revoke(id, owner);
       return minting ? json(response, 409, { error: "session_over" }) : json(response, 410, { error: "capture_gone" });
