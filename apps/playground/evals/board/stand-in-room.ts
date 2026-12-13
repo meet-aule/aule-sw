@@ -4,7 +4,7 @@
 import type { Visual } from '../../web/src/board-types.ts';
 
 type Attributes = Record<string, string>;
-type Publication = { track: { mediaStreamTrack: MediaStreamTrack }; mute(): Promise<void> };
+type Publication = { track: { mediaStreamTrack: MediaStreamTrack; getRTCStatsReport(): Promise<undefined> }; isMuted: boolean; mute(): Promise<void> };
 type Tutor = { identity: string; kind: string; trackPublications: Map<string, never>; audioTrackPublications: Map<string, never>; attributes: Attributes };
 type Stream = AsyncIterable<string> & { info: { id: string; attributes: Attributes }; readAll(): Promise<string> };
 type StreamHandler = (reader: Stream, sender: { identity: string }) => void;
@@ -50,7 +50,8 @@ declare global {
       setCameraEnabled: async () => undefined,
       publishTrack: async (track: MediaStreamTrack, options?: { source?: string }) => {
         if (options?.source !== "microphone") return undefined;
-        this.#microphone = { track: { mediaStreamTrack: track }, mute: async () => undefined };
+        // The link's statistics read nothing from a room that connects to nothing.
+        this.#microphone = { track: { mediaStreamTrack: track, getRTCStatsReport: async () => undefined }, isMuted: true, mute: async () => undefined };
         return this.#microphone;
       },
       unpublishTrack: async (track: unknown) => {
