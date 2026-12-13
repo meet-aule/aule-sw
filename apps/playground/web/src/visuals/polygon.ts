@@ -54,16 +54,17 @@ function laidOut(v: Visual<"polygon">, frame: Frame) {
   // A label lifted over a steep side can reach past the board: then the shape
   // is drawn smaller before the labels are.
   // A protractor on a corner is laid on the board whole when it can be, its
-  // labels at their full size: the shape moves aside for it, and comes down
-  // when moving is not enough. Where it cannot, the shape is laid out as if it
-  // had none, and the protractor runs off the board as on a desk.
+  // labels at their full size: the shape moves aside for it, and comes down a
+  // little when moving is not enough. Where it cannot, the shape is laid out as
+  // if it had none, and the protractor runs off the board as on a desk: a shape
+  // shrunk under it would leave it covering the drawing, and a ruler on it.
   const onBoard = (box: { left: number; right: number; top: number; bottom: number }) =>
     box.left >= SPACE.edge / 2 && box.right <= W - SPACE.edge / 2 && box.top >= frame.top - 4 && box.bottom <= H - 2;
   const fits = ({ placed, reach, at }: ReturnType<typeof drawing>) => !clash(placed) && (!reach || onBoard(reach)) &&
     at.every((p) => onBoard({ left: p.x, right: p.x, top: p.y, bottom: p.y })) &&
     placed.every((p) => onBoard({ left: p.left, right: p.right, top: p.y - 0.72 * p.size, bottom: p.y + 0.2 * p.size }));
   if (v.protractor) {
-    for (const fill of [1, 0.85, 0.7, 0.55]) {
+    for (const fill of [1, 0.85]) {
       const whole = drawing(v, frame, LABEL, fill, true);
       if (fits(whole) && whole.placed.every((p) => p.size >= LABEL)) return whole;
     }
