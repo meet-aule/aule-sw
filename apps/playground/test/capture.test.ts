@@ -1,8 +1,9 @@
 // A photo of the homework taken with a phone (src/capture.ts and its routes in
-// src/server.ts): who may ask for a code, the one thing a code can do, and
-// that a photo reaches the sign-in that asked for it and nobody else. Every
-// id, token and picture here is invented: the photos are a real encoder's
-// gradients and noise, a few pixels wide, or segments no decoder would draw.
+// src/server.ts): who may ask for a code, the one thing a code can do, that a
+// photo reaches the sign-in that asked for it and nobody else, and the page
+// the phone opens, which is the same for everyone. Every id, token and picture
+// here is invented: the photos are a real encoder's gradients and noise, a few
+// pixels wide, or segments no decoder would draw.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -914,4 +915,91 @@ test("nothing of a code, a photo or who asked is written to the log", async (t) 
   for (const secret of [code, second, third, digest(code), digest(third), GUARDIAN, ownerOf(GUARDIAN), SESSION, words, photo.toString("base64"), photo.toString("hex"), photo.toString("latin1"), "Buffer"]) {
     assert.ok(!logged.includes(secret), `the log holds ${secret.slice(0, 12)}…`);
   }
+});
+
+// --- the phone's page --------------------------------------------------------------
+
+/** The phone's page beside the API, as the address a code goes out in names it. */
+const phonePage = (page: Page) => page.api.replace(/\/api$/, "/foto");
+
+test("the address a code goes out in is the phone's page, sent to anyone under a policy of its own and never kept", async (t) => {
+  const page = await open(t);
+  const minted = new URL(((await (await screen(page, "capture", { session_id: SESSION })).json()) as { url: string }).url);
+  assert.equal(minted.pathname, new URL(phonePage(page)).pathname);
+
+  const answer = await fetch(phonePage(page));
+  assert.equal(answer.status, 200);
+  assert.equal(answer.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(answer.headers.get("cache-control"), "no-store");
+  assert.equal(answer.headers.get("etag"), null);
+  assert.equal(answer.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(answer.headers.get("x-robots-tag"), "noindex, nofollow");
+  assert.equal(answer.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(answer.headers.get("set-cookie"), null);
+  // Its own files, the one request it makes and the camera's file it draws: no Google, no LiveKit, no frame.
+  assert.deepEqual((answer.headers.get("content-security-policy") ?? "").split("; ").sort(), [
+    "base-uri 'none'",
+    "connect-src 'self'",
+    "default-src 'none'",
+    "font-src 'self'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "img-src 'self' blob:",
+    "require-trusted-types-for 'script'",
+    "script-src 'self'",
+    "style-src 'self'",
+  ]);
+  assert.equal(answer.headers.get("cross-origin-opener-policy"), "same-origin");
+  const html = await answer.text();
+  assert.match(html, /<meta name="robots" content="noindex, nofollow" \/>/);
+  assert.match(html, /<script type="module" src="foto\.js\?v=[0-9a-f]{12}"><\/script>/);
+  assert.doesNotMatch(html, /\{\{|<!-- (free|paid)-access/, "stamped for this installation");
+
+  // A HEAD says the same, with no page; only the connection's own headers may differ.
+  const head = await fetch(phonePage(page), { method: "HEAD" });
+  assert.equal(head.status, 200);
+  const own = (response: Response) => [...response.headers].filter(([name]) => !["date", "content-length", "transfer-encoding", "connection", "keep-alive"].includes(name));
+  assert.deepEqual(own(head), own(answer));
+  assert.equal(await head.text(), "");
+
+  // It is static: a server without a platform, which gives no codes, sends it too.
+  const plain = createPlayground(readSettings(COMPLETE));
+  await new Promise<void>((resolve) => plain.listen(0, "127.0.0.1", resolve));
+  t.after(() => plain.close());
+  const without = await fetch(`http://127.0.0.1:${(plain.address() as AddressInfo).port}/playground/foto`);
+  assert.equal(without.status, 200);
+  assert.equal(await without.text(), html);
+});
+
+test("the phone's page reads nothing of the request and is the same for everyone, and nothing but a GET or a HEAD gets it", async (t) => {
+  const page = await open(t);
+  const code = await mint(page);
+  asked.length = 0;
+  const plain = await (await fetch(phonePage(page))).text();
+  // A guardian's sign-in, the app's mark, a link's source, a language, a session's id and the code itself: none of it changes a byte.
+  const loaded = await fetch(`${phonePage(page)}?app=android&src=piloto&lang=en&session_id=${SESSION}`, {
+    headers: {
+      Cookie: `aule_guardian=${GUARDIAN}; aule_app=ios; aule_source=piloto`,
+      Authorization: `Bearer ${code}`,
+      Origin: PUBLIC,
+      "Accept-Language": "en",
+    },
+  });
+  assert.equal(loaded.status, 200);
+  assert.equal(loaded.headers.get("set-cookie"), null);
+  assert.equal(await loaded.text(), plain);
+  for (const secret of [SESSION, code, GUARDIAN, "synthetic"]) assert.ok(!plain.includes(secret), secret);
+  // Any other method is refused before a byte of its body is read.
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+    const refused = await fetch(phonePage(page), {
+      method,
+      headers: { Cookie: `aule_guardian=${GUARDIAN}`, Authorization: `Bearer ${code}`, Origin: PUBLIC, "Content-Type": PHOTO_TYPE },
+      ...(method === "OPTIONS" ? {} : { body: new Uint8Array(jpeg()) }),
+    });
+    assert.equal(refused.status, 405, method);
+    assert.deepEqual(await refused.json(), { error: "method_not_allowed" });
+  }
+  assert.deepEqual(asked, [], "the platform is never asked");
+  // The code is still whole: the page took nothing from it.
+  assert.equal((await phone(page, code)).status, 204);
 });

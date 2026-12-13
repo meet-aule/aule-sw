@@ -1,0 +1,117 @@
+/* ---- The phone's page (foto.html, built into foto.css) -------------------------
+   A paper screen in the page's look, whose tokens, type and buttons come from
+   style.css: one column with the logo over the paper's line, the title, what
+   became of the photo, the photo, and the buttons at the bottom of a phone's
+   screen, where a thumb is. On a computer the column sits in the middle and the
+   buttons follow the photo, as on the family's screens (Figma §3.3). */
+
+:local(.photoPage) {
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+
+@media (max-width: 359px) {
+  :local(.photoPage) {
+    padding: var(--space-4);
+  }
+}
+
+@media (min-width: 768px) {
+  :local(.photoPage) {
+    padding-block: var(--space-12);
+  }
+}
+
+/* Encabezado/Base without «Atrás»: the logo, and the plain line under it. */
+:local(.photoHead) {
+  padding-bottom: var(--space-2);
+  border-bottom: 2px solid var(--line);
+}
+
+:local(.photoHead) img {
+  display: block;
+  width: auto;
+  height: 40px;
+}
+
+:local(.photoTitle) {
+  margin: var(--space-8) 0 0;
+  color: var(--ink);
+  font: 500 var(--text-title) / 1.2 var(--serif);
+  overflow-wrap: anywhere;
+  /* No word left alone on the second line, where the browser can. */
+  text-wrap: balance;
+}
+
+/* What became of the photo, under the title (phone-photo-page.ts gives it a
+   tone). Empty, it takes no room, and stays where a screen reader listens. */
+:local(.photoSaid) {
+  color: var(--ink);
+  font: 500 var(--text-body) / 1.5 var(--sans);
+}
+
+:local(.photoSaid):not(:empty) {
+  margin-top: var(--space-3);
+}
+
+/* «Enviando la foto…»: on its way, quietly. */
+:local(.photoWait) {
+  color: var(--muted);
+}
+
+/* «Listo. Mira la pantalla.»: what to do now, the largest words but the title's. */
+:local(.photoDone) {
+  font: 500 var(--text-subtitle) / 1.3 var(--serif);
+}
+
+/* A problem, in Campo/Línea · Error's colour. */
+:local(.photoWrong) {
+  color: var(--danger);
+}
+
+/* The photo as it is sent, whole: as wide as the column, or as tall as half the
+   screen, so the buttons under it stay in sight on a phone. */
+:local(.photoPreview) {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  max-height: 46dvh;
+  margin: var(--space-6) auto 0;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* Botón/Principal across the column, and «Tomar otra» as Enlace/Base under it. */
+:local(.photoActions) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: auto;
+  padding-top: var(--space-6);
+}
+
+@media (min-width: 768px) {
+  :local(.photoActions) {
+    margin-top: 0;
+  }
+}
+
+/* While the photo is on its way the buttons take no press (phone-photo-page.ts):
+   Botón/Principal · Deshabilitado's colours, and the link's muted. */
+:local(.photoActions) .primary[aria-disabled="true"] {
+  background: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+
+:local(.photoActions) .link[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}

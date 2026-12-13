@@ -106,6 +106,8 @@ const OWN_SCRIPTS = new Set([
   "/teaching-resources.js",
   "/docs.js",
   "/resources.js",
+  "/foto.js",
+  "/capture.js",
 ]);
 
 const STATIC: Record<string, AssetSource> = {
@@ -131,6 +133,9 @@ const STATIC: Record<string, AssetSource> = {
   // The one-page guide the team sends families, in Spanish and in English.
   "/guia": { file: new URL("guia.html", publicDir), type: "text/html; charset=utf-8" },
   "/guide": { file: new URL("guide.html", publicDir), type: "text/html; charset=utf-8" },
+  // The page a phone opens from a session's QR, sent only as PHONE_PAGE says.
+  "/foto": { file: new URL("foto.html", publicDir), type: "text/html; charset=utf-8" },
+  "/foto.css": { file: new URL("foto.css", publicDir), type: "text/css; charset=utf-8" },
   "/fonts/serif.woff2": { file: join(serif, "source-serif-4-latin-wght-normal.woff2"), type: "font/woff2" },
   "/fonts/serif-italic.woff2": { file: join(serif, "source-serif-4-latin-wght-italic.woff2"), type: "font/woff2" },
   "/fonts/sans.woff2": { file: join(sans, "inter-latin-wght-normal.woff2"), type: "font/woff2" },
@@ -181,6 +186,36 @@ const PHOTO_REFUSALS: Record<Exclude<PhotoError, "too_many_attempts" | "wrong_or
   has_exif: 422,
   sides_too_long: 422,
   busy: 503,
+};
+
+// The page a phone opens from a session's QR (web/src/pages/PhonePhoto.tsx), at
+// the address a code goes out in. It is the same for everyone: a GET or a HEAD
+// gets it whole, with nothing of the request read (no cookie, query or body)
+// and no cookie set. Its policy is narrower than securityHeaders': its own
+// files, the one request it makes, and the camera's file it draws the photo
+// from (blob:); no Google, no LiveKit, no frame, and no markup written from a
+// string.
+const PHONE_PAGE = "/foto";
+const PHONE_PAGE_HEADERS: Record<string, string> = {
+  "Content-Security-Policy": [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "font-src 'self'",
+    "img-src 'self' blob:",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "require-trusted-types-for 'script'",
+  ].join("; "),
+  "Cross-Origin-Opener-Policy": "same-origin",
+  // The camera opens through the file input; whether a browser counts that as the page's camera, it stays allowed here.
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex, nofollow",
+  "Cache-Control": "no-store",
 };
 
 function captureSeconds(value: unknown): number {
@@ -995,6 +1030,13 @@ export function createPlayground(
         return response.end(answer.body);
       }
       if (path === "/unsubscribe") return unsubscribe(request, response, settings, url);
+      if (path === PHONE_PAGE) {
+        if (!reading) return json(response, 405, { error: "method_not_allowed" });
+        const page = await assetFor(PHONE_PAGE);
+        if (!page) return json(response, 404, { error: "not_found" });
+        response.writeHead(200, { ...PHONE_PAGE_HEADERS, "Content-Type": page.type });
+        return response.end(page.body);
+      }
       if (path.startsWith(APP_API)) {
         const answer = await forApp(request, path.slice(APP_API.length), url.searchParams);
         // Null: the app went away before its request was in.
