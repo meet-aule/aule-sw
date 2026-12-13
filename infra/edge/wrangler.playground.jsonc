@@ -16,10 +16,13 @@
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   // A sign-in's steps for each client address (README.md, «Sign-in limits per
   // client»): codes asked for, five a minute, and codes tried, ten a minute.
+  // A phone's photo of the homework, sent with a code and no sign-in, six a
+  // minute (README.md, «Photo uploads per client»).
   // Counted by Cloudflare in each of its locations, with no storage. A
-  // namespace's number is this account's: no other Worker may use these two.
+  // namespace's number is this account's: no other Worker may use these three.
   "ratelimits": [
     { "name": "SIGNIN", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
-    { "name": "SIGNIN_CHECK", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
+    { "name": "SIGNIN_CHECK", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } },
+    { "name": "CAPTURE", "namespace_id": "1005", "simple": { "limit": 6, "period": 60 } }
   ]
 }

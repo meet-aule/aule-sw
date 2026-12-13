@@ -12,6 +12,7 @@ interface Env {
   MOBILE_API_ORIGIN_SECRET?: string;
   SIGNIN?: RateLimitBinding;
   SIGNIN_CHECK?: RateLimitBinding;
+  CAPTURE?: RateLimitBinding;
 }
 
 type RegionalRequest = Request & { readonly cf?: { readonly country?: string } };
@@ -191,11 +192,15 @@ function stripAnalyticsCookies(headers: Headers) {
 // minute, and SIGNIN_CHECK, ten a minute. Cloudflare counts them in each of
 // its locations with no storage, so the count is close, not exact. The
 // addresses are as the server reads them, slashes folded.
-const SIGN_IN_STEPS = new Map<string, "SIGNIN" | "SIGNIN_CHECK">([
+// A phone's photo of the homework is counted the same way, by CAPTURE, six a
+// minute: it is sent with a code and no sign-in, so each one is also a guess
+// at a code, whatever codes the client tries.
+const SIGN_IN_STEPS = new Map<string, "SIGNIN" | "SIGNIN_CHECK" | "CAPTURE">([
   ["/session/api/signin/email/start", "SIGNIN"],
   ["/session/api/v1/auth/start", "SIGNIN"],
   ["/session/api/signin/email/verify", "SIGNIN_CHECK"],
   ["/session/api/v1/auth/verify", "SIGNIN_CHECK"],
+  ["/session/api/capture/photo", "CAPTURE"],
 ]);
 // How long a refused client is told to wait: the minute the bindings count in.
 const SIGN_IN_WAIT_SECONDS = 60;
@@ -214,7 +219,7 @@ async function signInRefusal(request: Request, path: string, mobile: boolean, en
     const { success } = await limit.limit({ key: clientKey(request.headers.get("cf-connecting-ip")) });
     if (success) return null;
   } catch (error) {
-    console.error(`the sign-in limit could not be counted (${(error as { name?: string } | null)?.name ?? "Error"}); the request went on`);
+    console.error(`the ${binding === "CAPTURE" ? "photo" : "sign-in"} limit could not be counted (${(error as { name?: string } | null)?.name ?? "Error"}); the request went on`);
     return null;
   }
   const error = mobile ? { code: "too_many_requests", message: "too many sign-in attempts; try again in a minute" } : "too_many_attempts";

@@ -1,5 +1,6 @@
 // The page's Worker limits a sign-in's two steps for each client address:
-// codes asked for and codes tried, the page's and the app's alike. The
+// codes asked for and codes tried, the page's and the app's alike, and the
+// photos a phone sends with a capture code. The
 // rate-limit binding is stood in for by an object with `limit`, which counts
 // per key as Cloudflare's does within one location.
 import assert from "node:assert/strict";
@@ -33,7 +34,7 @@ function limiter(most: number) {
   };
 }
 
-const bindings = () => ({ SIGNIN: limiter(5), SIGNIN_CHECK: limiter(10) });
+const bindings = () => ({ SIGNIN: limiter(5), SIGNIN_CHECK: limiter(10), CAPTURE: limiter(6) });
 
 /** Counts what reaches the server, either way, and answers 200. */
 function server(t: TestContext) {
@@ -156,4 +157,72 @@ test("a count that cannot be made holds nobody up, and one line says so with not
   assert.equal(answer.status, 200);
   assert.equal(reached.length, 1);
   assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [["the sign-in limit could not be counted (TypeError); the request went on"]]);
+});
+
+// A phone's photo of the homework: a JPEG sent with a capture code and no sign-in.
+const PHOTO = "/session/api/capture/photo";
+const photo = (client: string | null, env: Env, path = PHOTO, method = "POST") =>
+  playground.fetch(new Request(PAGE + path, {
+    method,
+    headers: { "content-type": "image/jpeg", authorization: `Bearer ${"A".repeat(22)}`, ...(client ? { "cf-connecting-ip": client } : {}) },
+    ...(method === "POST" ? { body: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) } : {}),
+  }), env);
+
+test("a client may send six photos a minute from a phone; the next is told to wait in the page's own shape", async (t) => {
+  const reached = server(t);
+  const env = { ...MOBILE_ENV, ...bindings() };
+  for (let request = 0; request < 6; request += 1) {
+    const answer = await photo("203.0.113.5", env);
+    assert.equal(answer.status, 200, `photo ${request + 1}`);
+    assert.equal(answer.headers.get("retry-after"), null);
+  }
+  assert.equal(reached.length, 6);
+  const refused = await photo("203.0.113.5", env);
+  assert.equal(refused.status, 429);
+  assert.equal(refused.headers.get("retry-after"), "60");
+  assert.equal(refused.headers.get("cache-control"), "no-store");
+  assert.equal(refused.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(refused.headers.get("strict-transport-security"), HTTPS_ONLY);
+  assert.match(refused.headers.get("content-type") ?? "", /^application\/json/);
+  assert.deepEqual(await refused.json(), { error: "too_many_attempts" });
+  assert.equal(reached.length, 6, "a refused photo reaches no server");
+  // Another client is not held back, and neither are this client's sign-in steps: each has its own count.
+  assert.equal((await photo("198.51.100.7", env)).status, 200);
+  assert.equal((await post("/session/api/signin/email/start", "203.0.113.5", env)).status, 200);
+  assert.equal((await post("/session/api/signin/email/verify", "203.0.113.5", env)).status, 200);
+  assert.deepEqual([...new Set(env.CAPTURE.keys)], ["203.0.113.5", "198.51.100.7"]);
+  assert.equal(env.CAPTURE.keys.length, 8);
+  assert.deepEqual([env.SIGNIN.keys.length, env.SIGNIN_CHECK.keys.length], [1, 1]);
+  // By the address Cloudflare saw, as a sign-in's steps are.
+  await photo("2001:db8:1:2:abcd::1", env);
+  assert.equal(env.CAPTURE.keys.at(-1), "2001:db8:1:2::/64");
+});
+
+test("only a POST to the photo's own address is counted, and a count that cannot be made holds no photo up", async (t) => {
+  const reached = server(t);
+  const env = { ...MOBILE_ENV, ...bindings() };
+  // Slashes are folded, as the server folds them.
+  await photo("203.0.113.5", env, "/session//api/capture//photo");
+  assert.equal(env.CAPTURE.keys.length, 1);
+  // The screen's own requests carry a sign-in and are not a phone's; nor is anything the server would not read as the photo's address.
+  for (const path of [
+    "/session/api/capture", "/session/api/capture/take", "/session/api/capture/revoke", `${PHOTO}/`, "/session/api/capture/PHOTO",
+    "/session/api/capture/%70hoto", "/api/capture/photo", "/session/api/v1/capture/photo", "/session/foto",
+  ]) {
+    assert.notEqual((await photo("203.0.113.5", env, path)).status, 429, path);
+  }
+  for (const method of ["GET", "HEAD", "PUT", "DELETE", "OPTIONS"]) {
+    assert.notEqual((await photo("203.0.113.5", env, PHOTO, method)).status, 429, method);
+  }
+  assert.equal(env.CAPTURE.keys.length, 1);
+  assert.equal(env.SIGNIN.keys.length + env.SIGNIN_CHECK.keys.length, 0);
+  // A Worker without the binding limits nothing.
+  const before = reached.length;
+  for (let request = 0; request < 8; request += 1) assert.equal((await photo("203.0.113.5", MOBILE_ENV)).status, 200);
+  assert.equal(reached.length, before + 8);
+  // One line says a count failed, with nothing of the request: not the code, not the address.
+  const logged = t.mock.method(console, "error", () => {});
+  const broken = { async limit() { throw new TypeError("rate limiter unavailable for 203.0.113.5"); } };
+  assert.equal((await photo("203.0.113.5", { ...MOBILE_ENV, CAPTURE: broken })).status, 200);
+  assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [["the photo limit could not be counted (TypeError); the request went on"]]);
 });
