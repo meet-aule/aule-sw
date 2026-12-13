@@ -30,9 +30,20 @@ declare global {
   const TUTOR = "tutor";
   let segments = 0;
 
+  /**
+   * The session's microphone as a session that came from A05 has it: in the room, closed, before any
+   * press. It hears nothing and has no device behind it, and is a real track, since the page's meter
+   * reads one while the bar to talk is held.
+   */
+  function microphone() {
+    const [mediaStreamTrack] = new AudioContext().createMediaStreamDestination().stream.getAudioTracks();
+    return { isMuted: true, track: { mediaStreamTrack, getRTCStatsReport: async () => undefined }, mute: async () => undefined };
+  }
+
   class Room {
     #handlers = new Map<string, (participant: Tutor) => void>();
     #streams = new Map<string, StreamHandler>();
+    #microphone = microphone();
     canPlaybackAudio = true;
     remoteParticipants = new Map<string, Tutor>();
     localParticipant = {
@@ -41,7 +52,7 @@ declare global {
       isCameraEnabled: false,
       trackPublications: new Map<string, never>(),
       registerRpcMethod() {},
-      getTrackPublication() {},
+      getTrackPublication: (source?: string) => (source === "microphone" ? this.#microphone : undefined),
       setMicrophoneEnabled: async () => undefined,
       setCameraEnabled: async () => undefined,
       publishTrack: async () => undefined,

@@ -470,10 +470,14 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   // camera on or publishes it can only be bounded over the whole file.
   const app = scripts["app.ts"];
   const asks = [...app.matchAll(/getUserMedia\(\{([\s\S]*?)\}\)/g)].map(([, constraints]) => constraints);
-  assert.equal(asks.length, 2, "the microphone, and the camera when it is turned on");
+  assert.equal(asks.length, 3, "A05's microphone, a session's own where A05 left none, and the camera when it is turned on");
   const microphone = bodyOf(app, "askMicrophone");
   assert.match(microphone, /getUserMedia\(\{\s*audio:/);
   assert.doesNotMatch(microphone, /video/);
+  // A session asks for a microphone of its own only where A05 left it none, and never for a camera.
+  const sessions = bodyOf(app, "ensureMicrophone");
+  assert.match(sessions, /getUserMedia\(\{ audio: MICROPHONE \}\)/);
+  assert.doesNotMatch(sessions, /video|Camera/);
   assert.doesNotMatch(bodyOf(app, "openLobby"), /getUserMedia/);
   const [camera] = blocks(app, '$("lobby-cam").addEventListener("click"');
   assert.match(camera, /getUserMedia\(\{ video:/);
@@ -500,9 +504,12 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   for (const name of ["join", "watchTutor", "usePhotos", "tutorArrived", "showCamera", "showWork", "stopAiming"]) {
     assert.equal(turnsOn(bodyOf(app, name)), 0, name);
   }
-  // Only «Listo» publishes, and what it publishes is the camera the child pointed.
-  assert.equal((app.match(/\.publishTrack\(/g) ?? []).length, 1);
+  // Only «Listo» publishes a picture, and what it publishes is the camera the child pointed. The
+  // one other publication is the session's microphone, closed until the talk button is held.
+  assert.equal((app.match(/\.publishTrack\(/g) ?? []).length, 2);
   assert.match(bodyOf(app, "showWork"), /\.publishTrack\(/);
+  assert.match(sessions, /\.publishTrack\(track, \{ source: Track\.Source\.Microphone \}\);\s*await publication\.mute\(\);/);
+  assert.match(sessions, /track\.enabled = false;[\s\S]*\.publishTrack\(/, "closed before it is published");
   assert.doesNotMatch(bodyOf(app, "aimCamera"), /publishTrack|setCameraEnabled/);
   // The click turns it on, and only the click: «Mostrar mi tarea» is the one caller of aimCamera.
   assert.equal((app.match(/\baimCamera\(\)/g) ?? []).length, 2, "its definition and the click");
