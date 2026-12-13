@@ -23,7 +23,6 @@
 
 @media (min-width: 768px) {
   :local(.photoPage) {
-    min-height: 0;
     padding-block: var(--space-12);
   }
 }
@@ -45,11 +44,12 @@
   color: var(--ink);
   font: 500 var(--text-title) / 1.2 var(--serif);
   overflow-wrap: anywhere;
+  /* No word left alone on the second line, where the browser can. */
+  text-wrap: balance;
 }
 
-/* «Enviando la foto…» and «Listo. Mira la pantalla.» in ink, a problem in
-   Campo/Línea · Error's colour. Empty, it takes no room, and stays where a
-   screen reader listens for it. */
+/* What became of the photo, under the title (phone-photo-page.ts gives it a
+   tone). Empty, it takes no room, and stays where a screen reader listens. */
 :local(.photoSaid) {
   color: var(--ink);
   font: 500 var(--text-body) / 1.5 var(--sans);
@@ -59,6 +59,17 @@
   margin-top: var(--space-3);
 }
 
+/* «Enviando la foto…»: on its way, quietly. */
+:local(.photoWait) {
+  color: var(--muted);
+}
+
+/* «Listo. Mira la pantalla.»: what to do now, the largest words but the title's. */
+:local(.photoDone) {
+  font: 500 var(--text-subtitle) / 1.3 var(--serif);
+}
+
+/* A problem, in Campo/Línea · Error's colour. */
 :local(.photoWrong) {
   color: var(--danger);
 }
@@ -84,6 +95,12 @@
   gap: var(--space-3);
   margin-top: auto;
   padding-top: var(--space-6);
+}
+
+@media (min-width: 768px) {
+  :local(.photoActions) {
+    margin-top: 0;
+  }
 }
 
 /* While the photo is on its way the buttons take no press (phone-photo-page.ts):

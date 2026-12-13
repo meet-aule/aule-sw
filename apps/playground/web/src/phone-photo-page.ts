@@ -32,7 +32,14 @@ const SAID: Partial<Record<State, string>> = {
   unreadable: "phone.unreadable",
   expired: "phone.expired",
 };
-const WRONG: readonly State[] = ["failed", "unreadable", "expired"];
+// How it says it: quietly while the photo is on its way, large once it is there, and a problem as one.
+const TONE: Partial<Record<State, string>> = {
+  sending: photoStyles.photoWait,
+  sent: photoStyles.photoDone,
+  failed: photoStyles.photoWrong,
+  unreadable: photoStyles.photoWrong,
+  expired: photoStyles.photoWrong,
+};
 // Where the keyboard goes when the control it was on goes.
 const NEXT: Partial<Record<State, HTMLButtonElement>> = { taken: send, sent: again, failed: retry, unreadable: again };
 
@@ -52,13 +59,13 @@ function show(state: State) {
     if (state === "sending") button.setAttribute("aria-disabled", "true");
     else button.removeAttribute("aria-disabled");
   }
-  // Beside «Enviar» another photo is the lesser choice; once a photo went, or could not be read, it is the one left.
-  again.className = state === "sent" || state === "unreadable" ? "primary" : "link";
+  // Another photo is the lesser choice, but where the one taken could not be read.
+  again.className = state === "unreadable" ? "primary" : "link";
   // The photo shows until it has gone.
   preview.hidden = !photo || state === "expired";
   const words = SAID[state];
   said.textContent = words ? t(words) : "";
-  said.classList.toggle(photoStyles.photoWrong, WRONG.includes(state));
+  said.className = [photoStyles.photoSaid, TONE[state]].filter(Boolean).join(" ");
   const focused = document.activeElement as HTMLElement | null;
   if (!focused || focused === document.body || focused.hidden) NEXT[state]?.focus();
 }
