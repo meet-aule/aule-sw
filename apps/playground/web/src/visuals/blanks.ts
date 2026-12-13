@@ -2,8 +2,8 @@
 // dropdown and fill-in-the-blank, drawn as a worksheet prints them: a
 // drop-down writes its choices in the sentence, ( < / > / = ), so they are read
 // on paper, on the e-ink device and aloud alike; a gap for a tile is a dashed
-// box and one to write in a plain box, each with its number while empty; the
-// word bank sits under the statement. A gap is as wide as the widest thing it
+// box and one to write in a plain box, numbered in a ring over it when there are
+// two or more, never in it, where a number reads as the answer; the word bank sits under the statement. A gap is as wide as the widest thing it
 // may hold, never as its answer, as Perseus sizes a blank by its widest tile.
 // As the design system asks (design.ts), a long line wraps at its spaces, a
 // gap never split, before anything is drawn under TYPE.min; only a statement
@@ -36,6 +36,15 @@ const SHIFT = 0.3;
 
 export function blankKind(blank: Blank): BlankKind {
   return blank.choices ? "choices" : blank.typed ?? "tile";
+}
+
+/**
+ * Whether the gaps to fill are numbered: only when there are two or more, so
+ * the tutor can say which; a lone gap needs no name. A drop-down never is: its
+ * choices are written in it.
+ */
+export function numbered(blanks: readonly Blank[]) {
+  return blanks.filter((blank) => blankKind(blank) !== "choices").length > 1;
 }
 
 /** How many characters wide the agent counts a gap (board_choices.drawn_length), its budget for a line. */
@@ -105,6 +114,8 @@ export type TileBox = { text: string; copies: number; x: number; y: number; widt
 
 type Row = { pieces: { piece: Piece; x: number; width: number }[]; baseline: number; up: number; down: number };
 
+// The ring round a gap's number, as a share of its size, small(): a picture's markers' (label-image.ts).
+const RING = 0.67;
 /** The size of a gap's number, a name over it and a tile: TYPE.min when the statement is at least that. */
 const small = (size: number) => Math.max(TYPE.floor, Math.min(TYPE.min, size));
 
@@ -115,6 +126,7 @@ const small = (size: number) => Math.max(TYPE.floor, Math.min(TYPE.min, size));
  */
 export function layoutBlanks(v: Exercise, top: number, language?: string) {
   const blanks = v.blanks ?? [];
+  const counted = numbered(blanks);
   const tiles = v.tiles ?? [];
   const width = (piece: Piece, size: number) =>
     "gap" in piece ? gapWidth(blanks[piece.gap], tiles, size, language) : mathWidth(piece.text, size);
@@ -133,8 +145,9 @@ export function layoutBlanks(v: Exercise, top: number, language?: string) {
         const blank = blanks[piece.gap];
         if (blank.script === "super") up = Math.max(up, (0.95 + SHIFT) * size);
         if (blank.script === "sub") down = Math.max(down, (0.3 + SHIFT) * size);
-        // A gap's name sits over it.
-        if (blank.label) up = Math.max(up, (0.95 + (blank.script === "super" ? SHIFT : 0)) * size + 1.05 * small(size));
+        // A gap's name, or else its number in a ring, sits over it.
+        const over = blank.label ? 1.05 * small(size) : counted && blankKind(blank) !== "choices" ? 2 * RING * small(size) + 4 : 0;
+        if (over) up = Math.max(up, (0.95 + (blank.script === "super" ? SHIFT : 0)) * size + over);
       }
       return { raw, first, list, up, down, wide: measure(raw, size) };
     });
@@ -229,8 +242,8 @@ export function describeBlanks(v: Exercise, language?: string) {
 /**
  * A line of the statement for the page's own card (the live board shows an
  * exercise answered on it as text that reflows at a phone's width): its words,
- * and each gap as an element the answer widget fills in place, numbered while
- * empty, a drop-down with its choices written in, as on the drawing.
+ * and each gap as an element the answer widget fills in place, empty until
+ * filled, a drop-down with its choices written in, as on the drawing.
  */
 export function statementOf(document: Document, line: string, v: Exercise, language?: string): Node[] {
   const blanks = v.blanks ?? [];
@@ -254,9 +267,10 @@ export function statementOf(document: Document, line: string, v: Exercise, langu
     if (blank.script) gap.dataset.script = blank.script;
     // As wide as the drawing makes it, whatever it holds.
     gap.style.minWidth = `${Math.round(gapWidth(blank, v.tiles ?? [], 1, language) * 100) / 100}em`;
+    // A gap to fill is empty: a number in it reads as its answer, and its control is named for a screen reader.
     gap.textContent = kind === "choices"
       ? `( ${(blank.choices ?? []).map((choice) => numericLabel(choice, language)).join(" / ")} )`
-      : String(index + 1);
+      : "\u2003";
     out.push(gap);
   }
   if (last < line.length) out.push(document.createTextNode(line.slice(last)));
@@ -269,6 +283,7 @@ const label = (x: number, y: number, value: string, size: number, fill = INK, we
 export function blanks(v: Exercise, { top, language }: Frame) {
   const { size, rows, gaps, tiles } = layoutBlanks(v, top, language);
   const blanks = v.blanks ?? [];
+  const counted = numbered(blanks);
   let out = "";
   for (const row of rows) {
     row.pieces.forEach(({ piece, x, width }, i) => {
@@ -292,10 +307,16 @@ export function blanks(v: Exercise, { top, language }: Frame) {
       // A tile goes in a dashed box, as a gap on a worksheet; what is written, in a plain one.
       const dash = box.kind === "tile" ? ' stroke-dasharray="7 5"' : "";
       out += `<rect x="${Math.round((box.x + 3) * 10) / 10}" y="${Math.round(box.y * 10) / 10}" width="${Math.round((box.width - 6) * 10) / 10}" height="${Math.round(box.height * 10) / 10}" rx="6" fill="none" stroke="${INK}" stroke-width="${STROKE.thin}"${dash} data-gap="${box.gap}"/>`;
-      const number = Math.min(small(box.size), box.height * 0.8);
-      out += label(box.x + box.width / 2, box.y + box.height / 2 + number * 0.36, String(box.gap + 1), number, GREY);
     }
     if (blank.label) out += label(box.x + box.width / 2, box.y - 0.3 * small(box.size), blank.label, small(box.size), INK, 400);
+    else if (counted && box.kind !== "choices") {
+      // Its number over it in a ring, as a picture's markers are (label-image.ts), never in it:
+      // a number in an empty box reads as its answer («Un triángulo tiene [3] lados»).
+      const digits = small(box.size), r = RING * digits;
+      const cx = Math.round((box.x + box.width / 2) * 10) / 10, cy = Math.round((box.y - r - 3) * 10) / 10;
+      out += `<circle cx="${cx}" cy="${cy}" r="${Math.round(r * 10) / 10}" fill="#fff" stroke="${GREY}" stroke-width="${STROKE.thin}"/>` +
+        label(cx, cy + 0.35 * digits, String(box.gap + 1), digits, GREY);
+    }
   }
   for (const tile of tiles) {
     const shown = numericLabel(tile.text, language);

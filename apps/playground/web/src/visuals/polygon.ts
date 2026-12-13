@@ -1,6 +1,6 @@
 // Polygons: regular, a triangle from its three sides, or free corners.
 import type { Visual } from "../board-types.ts";
-import { fitted, H, INK, numericLabel, SPACE, text, textWidth, TYPE, W } from "./design.ts";
+import { fitted, H, INK, numericLabel, PROTRACTOR_RADIUS, SPACE, text, textWidth, TYPE, W } from "./design.ts";
 
 const LABEL = TYPE.label;
 import type { Frame } from "./types.ts";
@@ -53,13 +53,26 @@ function laidOut(v: Visual<"polygon">, frame: Frame) {
   // shape grows into the room they leave.
   // A label lifted over a steep side can reach past the board: then the shape
   // is drawn smaller before the labels are.
-  const fits = (placed: Placed[]) => !clash(placed) && placed.every((p) =>
-    p.left >= SPACE.edge / 2 && p.right <= W - SPACE.edge / 2 && p.y - 0.72 * p.size >= frame.top - 4 && p.y + 0.2 * p.size <= H - 2);
+  // A protractor on a corner is laid on the board whole when it can be, its
+  // labels at their full size: the shape moves aside for it, and comes down
+  // when moving is not enough. Where it cannot, the shape is laid out as if it
+  // had none, and the protractor runs off the board as on a desk.
+  const onBoard = (box: { left: number; right: number; top: number; bottom: number }) =>
+    box.left >= SPACE.edge / 2 && box.right <= W - SPACE.edge / 2 && box.top >= frame.top - 4 && box.bottom <= H - 2;
+  const fits = ({ placed, reach, at }: ReturnType<typeof drawing>) => !clash(placed) && (!reach || onBoard(reach)) &&
+    at.every((p) => onBoard({ left: p.x, right: p.x, top: p.y, bottom: p.y })) &&
+    placed.every((p) => onBoard({ left: p.left, right: p.right, top: p.y - 0.72 * p.size, bottom: p.y + 0.2 * p.size }));
+  if (v.protractor) {
+    for (const fill of [1, 0.85, 0.7, 0.55]) {
+      const whole = drawing(v, frame, LABEL, fill, true);
+      if (fits(whole) && whole.placed.every((p) => p.size >= LABEL)) return whole;
+    }
+  }
   let drawn = drawing(v, frame, LABEL, 1);
   search: for (let size = LABEL; size >= TYPE.floor; size--) {
     for (const fill of [1, 0.85, 0.7, 0.55]) {
       drawn = drawing(v, frame, size, fill);
-      if (fits(drawn.placed)) break search;
+      if (fits(drawn)) break search;
     }
   }
   return drawn;
@@ -85,7 +98,7 @@ export function drawnSide(v: Visual<"polygon">, side: number) {
   return v.sides ? [0, 2, 1][side - 1] : side - 1;
 }
 
-function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: number, fill: number) {
+function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: number, fill: number, whole = false) {
   const shape = corners(v);
   const xs = shape.map(([x]) => x);
   const ys = shape.map(([, y]) => y);
@@ -98,7 +111,7 @@ function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: numb
   const scale = Math.min(room.w / span.w, room.h / span.h) * fill;
   const left = (W - span.w * scale) / 2;
   const bottom = top + (H - top - SPACE.edge + span.h * scale) / 2;
-  const at = shape.map(([x, y]) => ({
+  let at = shape.map(([x, y]) => ({
     x: left + (x - Math.min(...xs)) * scale,
     y: bottom - (y - Math.min(...ys)) * scale,
   }));
@@ -106,6 +119,14 @@ function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: numb
   // Which way round the corners go, to tell the outside of each side from the
   // inside and a corner that points in from one that points out.
   const turn = Math.sign(at.reduce((sum, p, i) => sum + p.x * at[(i + 1) % n].y - at[(i + 1) % n].x * p.y, 0));
+  // Where a protractor on a corner reaches, and the shape moved so that it is on the board.
+  let reach = whole ? protractorReach(v, at, turn) : null;
+  if (reach) {
+    const by = (low: number, high: number, from: number, to: number) => (low < from ? from - low : high > to ? to - high : 0);
+    const dx = by(reach.left, reach.right, SPACE.edge / 2, W - SPACE.edge / 2), dy = by(reach.top, reach.bottom, top - 4, H - 2);
+    at = at.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    reach = { left: reach.left + dx, right: reach.right + dx, top: reach.top + dy, bottom: reach.bottom + dy };
+  }
   const towards = (from: { x: number; y: number }, to: { x: number; y: number }, length: number) => {
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     return { x: ((to.x - from.x) / d) * length, y: ((to.y - from.y) / d) * length };
@@ -127,7 +148,19 @@ function drawing(v: Visual<"polygon">, { top, language }: Frame, labelSize: numb
     const label = sideLabel(v, i, language);
     if (label) labelled.push({ label, mid: { x: (here.x + next.x) / 2, y: (here.y + next.y) / 2 }, out: { x: (turn * u.y) / 16, y: (-turn * u.x) / 16 } });
   }
-  return { out, placed: place(labelled, labelSize), at, turn, scale };
+  return { out, placed: place(labelled, labelSize), at, turn, scale, reach };
+}
+
+/** The box a protractor on the polygon's corner covers (measurer.ts: its 0 along the side to the next corner, its degrees into the shape). */
+function protractorReach(v: Visual<"polygon">, at: { x: number; y: number }[], turn: number) {
+  const i = (v.protractor?.corner ?? 1) - 1;
+  if (!v.protractor || !(i >= 0 && i < at.length)) return null;
+  const a = at[i], b = at[(i + 1) % at.length];
+  const angle = Math.atan2(b.y - a.y, b.x - a.x), side = turn < 0 ? -1 : 1;
+  const rim = Array.from({ length: 37 }, (_, k) => angle + (side * k * 5 * Math.PI) / 180)
+    .map((t) => ({ x: a.x + Math.cos(t) * PROTRACTOR_RADIUS, y: a.y + Math.sin(t) * PROTRACTOR_RADIUS }));
+  const xs = [a.x, ...rim.map((p) => p.x)], ys = [a.y, ...rim.map((p) => p.y)];
+  return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
 }
 
 type Placed = { x: number; y: number; label: string; size: number; anchor: "start" | "middle" | "end"; left: number; right: number };
