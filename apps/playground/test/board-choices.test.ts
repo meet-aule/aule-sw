@@ -7,13 +7,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { attributes, fail, unescape } from "./support/board-svg.ts";
 
-import { Window } from "happy-dom";
+import { testWindow } from "./support/dom.ts";
 
 import { H, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { exerciseChoices } from "../web/src/choices.ts";
 import { wordsIn } from "../web/src/i18n.ts";
-import { BoardAnswers } from "../web/src/board-answer.ts";
+import type { AnswerHost } from "../web/src/board-answer.ts";
+import type { Visual } from "../web/src/board-types.ts";
+import { answerPage as board, example, REVISION } from "./support/answer-page.ts";
 import { bank, gapChars, gapWidth, layoutBlanks, statementOf } from "../web/src/visuals/blanks.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { mountExerciseBlanks, restored } from "../web/src/widgets/exercise-blanks.ts";
@@ -21,17 +24,14 @@ import { mountExerciseChoice } from "../web/src/widgets/exercise-choice.ts";
 import { WIDGETS } from "../web/src/widgets/index.ts";
 import { blanksExercise, random } from "./support/board-cases.ts";
 
-const example = (path) => JSON.parse(readFileSync(new URL(`../../../contracts/${path}.json`, import.meta.url), "utf8"));
-const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
-const LANGUAGES = ["es", "en"];
+type Exercise = Visual<"exercise">;
+const drawing = (path: string): Exercise => JSON.parse(readFileSync(new URL(`../../../contracts/${path}.json`, import.meta.url), "utf8"));
+const LANGUAGES = ["es", "en"] as const;
 
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-const unescape = (value) => value.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ENTITIES[name]);
-const attributes = (raw) => Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
-const ariaLabel = (svg) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/)[1]);
+const ariaLabel = (svg: string) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/)![1]);
 
 /** Every <text> of a drawing, as wide as the renderer's own estimate and as tall as capitals and descenders. */
-function texts(svg) {
+function texts(svg: string) {
   return [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
     const a = attributes(raw);
     const t = { x: Number(a.x), y: Number(a.y), size: Number(a["font-size"]), anchor: a["text-anchor"] ?? "start", value: unescape(value), raw };
@@ -41,16 +41,17 @@ function texts(svg) {
   });
 }
 const SLACK = 1;
-const onBoard = (b) => b.left >= -SLACK && b.right <= W + SLACK && b.top >= -SLACK && b.bottom <= H + SLACK;
-const overlap = (a, b) =>
+type Bounds = ReturnType<typeof texts>[number]["box"];
+const onBoard = (b: Bounds) => b.left >= -SLACK && b.right <= W + SLACK && b.top >= -SLACK && b.bottom <= H + SLACK;
+const overlap = (a: Bounds, b: Bounds) =>
   Math.min(a.right, b.right) - Math.max(a.left, b.left) > SLACK && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > SLACK;
-const boxOf = (r) => ({ left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height });
-const inside = (t, b) => t.left >= b.left - SLACK && t.right <= b.right + SLACK && t.top >= b.top - SLACK && t.bottom <= b.bottom + SLACK;
+const boxOf = (r: Pick<DOMRect, "x" | "y" | "width" | "height">) => ({ left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height });
+const inside = (t: Bounds, b: Bounds) => t.left >= b.left - SLACK && t.right <= b.right + SLACK && t.top >= b.top - SLACK && t.bottom <= b.bottom + SLACK;
 
 // The agent's width of a drawn line (board_choices.drawn_length).
-const counted = (raw, visual) => raw.replace(/\[\[(\d+)\]\]/g, (_, n) => "x".repeat(gapChars(visual.blanks[Number(n) - 1], visual.tiles ?? []))).length;
+const counted = (raw: string, visual: ReturnType<typeof blanksExercise>) => raw.replace(/\[\[(\d+)\]\]/g, (_, n: string) => "x".repeat(gapChars(visual.blanks[Number(n) - 1], visual.tiles ?? []))).length;
 
-function cases(seed, many, shape = { gaps: 6, lines: 6, line: 60 }) {
+function cases(seed: number, many: number, shape = { gaps: 6, lines: 6, line: 60 }) {
   const r = random(seed);
   return Array.from({ length: many }, () => {
     const visual = blanksExercise(r, shape);
@@ -62,16 +63,16 @@ function cases(seed, many, shape = { gaps: 6, lines: 6, line: 60 }) {
 
 test("the contract's examples of gaps and of none of the above are drawn in both languages", () => {
   for (const language of LANGUAGES) {
-    const gaps = renderVisual(example("visuals/examples/exercise.blanks"), undefined, language);
+    const gaps = renderVisual(drawing("visuals/examples/exercise.blanks"), undefined, language);
     assert.doesNotMatch(gaps, /NaN|undefined|Infinity|\[\[/);
     assert.match(gaps, /\( &lt; \/ &gt; \/ = \)/, "the drop-down's choices are written in the sentence");
-    const none = renderVisual(example("visuals/examples/exercise.none_of_the_above"), undefined, language);
+    const none = renderVisual(drawing("visuals/examples/exercise.none_of_the_above"), undefined, language);
     assert.match(none, new RegExp(`>${wordsIn(language, "session.answer_none_above")}<`));
   }
 });
 
 test("a statement with gaps keeps every text and box on the board and apart, never under the floor, and readable when it fits", () => {
-  for (const [least, list] of [[TYPE.floor, cases(1201, 600)], [TYPE.min, cases(1204, 300, { gaps: 3, lines: 3, line: 30 })]]) for (const visual of list) {
+  for (const [least, list] of [[TYPE.floor, cases(1201, 600)], [TYPE.min, cases(1204, 300, { gaps: 3, lines: 3, line: 30 })]] as const) for (const visual of list) {
     for (const language of LANGUAGES) {
       const svg = renderVisual(visual, undefined, language);
       if (/NaN|undefined|Infinity/.test(svg)) fail("a number is not finite", visual);
@@ -135,7 +136,7 @@ test("the word bank is in one order whatever order it was written in, numbers by
 });
 
 test("a screen reader hears the sentence with each gap named where it is, then the tiles", () => {
-  const visual = example("visuals/examples/exercise.blanks");
+  const visual = drawing("visuals/examples/exercise.blanks");
   const es = ariaLabel(renderVisual(visual, undefined, "es"));
   assert.match(es, /3\/4 \(espacio 1: <, > o =\) 2\/3/);
   assert.match(es, /El doble de 6 es \(espacio 2\)\./);
@@ -144,44 +145,24 @@ test("a screen reader hears the sentence with each gap named where it is, then t
   assert.match(en, /\(gap 1: <, > or =\)/);
   assert.match(en, /Tiles: cuatro, dos or tres\./);
   // A gap with a name is called by it after its number.
+  assert.ok(visual.blanks);
   const named = ariaLabel(renderVisual({ ...visual, blanks: [visual.blanks[0], { typed: "number", label: "doble" }, {}] }, undefined, "es"));
   assert.match(named, /\(espacio 2, doble\)/);
 });
 
 test("none of the above is offered last, in the session's language, where options are written as lines", () => {
-  const visual = example("visuals/examples/exercise.none_of_the_above");
-  assert.deepEqual(exerciseChoices(visual, "es").choices.options, ["2/3", "3/4", "1/3", "Ninguna de las anteriores"]);
-  assert.deepEqual(exerciseChoices(visual, "en").choices.options.at(-1), "None of the above");
-  assert.deepEqual(exerciseChoices({ ...visual, noneOfTheAbove: false }, "es").choices.options, visual.options);
+  const visual = drawing("visuals/examples/exercise.none_of_the_above");
+  assert.deepEqual(exerciseChoices(visual, "es")?.choices?.options, ["2/3", "3/4", "1/3", "Ninguna de las anteriores"]);
+  assert.deepEqual(exerciseChoices(visual, "en")?.choices?.options.at(-1), "None of the above");
+  assert.deepEqual(exerciseChoices({ ...visual, noneOfTheAbove: false }, "es")?.choices?.options, visual.options);
 });
 
 // The widgets, against happy-dom: an exercise on the live board is the page's
 // card (BoardAnswers.shown), which the widget is mounted on.
 
-const REVISION = "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f";
-
-/** The live board with `visual` up, as the page puts it: the card, its widget and «Listo». */
-function board(visual, { language = "es" } = {}) {
-  const window = new Window();
-  const document = window.document;
-  document.body.innerHTML = '<div id="board-drawing"></div>';
-  const element = document.querySelector("#board-drawing");
-  const sent = [];
-  const answers = new BoardAnswers({
-    enabled: () => true, interactive: () => true, language: () => language,
-    say: (key, values) => wordsIn(language, key, values),
-    revision: () => REVISION,
-    send: async (answer) => { sent.push(answer); return { accepted: true, open: true }; },
-  });
-  answers.drawn(visual);
-  element.innerHTML = renderVisual(visual, undefined, language);
-  answers.shown(element, visual, true);
-  return { window, document, element, answers, sent, state: () => answers.response()?.state ?? null };
-}
-
 /** A widget on a card of its own, for what the controller does not do: start from a state. */
-function host(visual, { state = null, language = "es" } = {}) {
-  const window = new Window();
+function host(visual: Exercise, { state = null, language = "es" }: Partial<Pick<AnswerHost, "state" | "language">> = {}) {
+  const window = testWindow();
   const document = window.document;
   const panel = document.createElement("section");
   for (const line of visual.lines) {
@@ -198,12 +179,11 @@ function host(visual, { state = null, language = "es" } = {}) {
       say: (key, values) => wordsIn(language, key, values),
       changed: () => { calls.changed++; },
       submit: () => { calls.submit++; },
-    },
+    } satisfies AnswerHost,
   };
 }
 
-const GAPS = { ...example("board/answers/exercise.blanks").visual };
-delete GAPS.answer;
+const GAPS = example<Exercise>("exercise.blanks");
 
 test("every family of choices has its widget, and none gets the answer", () => {
   assert.equal(WIDGETS["exercise.blanks"], mountExerciseBlanks);
@@ -212,9 +192,9 @@ test("every family of choices has its widget, and none gets the answer", () => {
 });
 
 test("a card's line is text: markup, entities and a mark with no gap behind it are written as they are", () => {
-  const { document } = new Window();
+  const { document } = testWindow();
   const line = "<b>x</b> &amp; [[1]] y [[9]] <script>alert(1)</script>";
-  const visual = { kind: "exercise", lines: [line], blanks: [{ typed: "number" }], respond: { mode: "blanks" } };
+  const visual: Exercise = { kind: "exercise", lines: [line], blanks: [{ typed: "number" }], respond: { mode: "blanks" } };
   const prompt = document.createElement("p");
   prompt.append(...statementOf(document, line, visual, "es"));
   assert.equal(prompt.textContent, "<b>x</b> &amp; 1 y [[9]] <script>alert(1)</script>");
@@ -224,19 +204,20 @@ test("a card's line is text: markup, entities and a mark with no gap behind it a
   // Through the page's card, and with its widget on it, all the same.
   const { element } = board(visual);
   const shown = element.querySelector(".board-question p");
+  assert.ok(shown);
   assert.match(shown.textContent, /^<b>x<\/b> &amp; {2}y \[\[9\]\] <script>alert\(1\)<\/script>$/);
   assert.equal(shown.querySelector("b, script"), null);
   assert.equal(shown.querySelectorAll("input").length, 1);
 });
 
 test("a card without gaps is written exactly as before: its lines as plain text", () => {
-  const { document } = new Window();
+  const { document } = testWindow();
   const lines = ["¿Cuál es igual a 1/2?", "<i>a</i> & b", "  dos  espacios ", "[[1]] sin huecos"];
   for (const visual of [
     { kind: "exercise", lines },
     { kind: "exercise", lines, options: ["2/4", "3/5"], respond: { mode: "choice" } },
     { kind: "exercise", lines, options: ["2/4", "3/5"], noneOfTheAbove: true, respond: { mode: "choices", choose: 2 } },
-  ]) {
+  ] satisfies Exercise[]) {
     for (const line of lines) {
       const before = document.createElement("p");
       before.textContent = line;
@@ -259,12 +240,14 @@ test("every gap on the card is a control in the sentence, named in the session's
   for (const [language, gap] of [["es", "Espacio"], ["en", "Gap"]]) {
     const { element } = board(GAPS, { language });
     const card = element.querySelector(".board-question");
+    assert.ok(card);
     const pick = card.querySelector(".board-answer-pick");
+    assert.ok(pick);
     assert.equal(pick.getAttribute("role"), "group");
     assert.equal(pick.getAttribute("aria-label"), `${gap} 1`);
     assert.deepEqual([...pick.querySelectorAll("button")].map((b) => b.textContent), ["<", ">", "="]);
-    assert.equal(card.querySelector("input").getAttribute("aria-label"), `${gap} 2`);
-    assert.match(card.querySelector(".board-answer-slot").getAttribute("aria-label"), new RegExp(`^${gap} 3: `));
+    assert.equal(card.querySelector("input")!.getAttribute("aria-label"), `${gap} 2`);
+    assert.match(card.querySelector(".board-answer-slot")!.getAttribute("aria-label")!, new RegExp(`^${gap} 3: `));
     // The sentence reads in one piece around them.
     assert.match(card.querySelectorAll("p")[1].textContent, /^El doble de 6 es \.$/);
     assert.equal(card.querySelector(".board-answer-blank"), null, "no placeholder is left");
@@ -274,21 +257,23 @@ test("every gap on the card is a control in the sentence, named in the session's
 test("the gaps are filled by choice, by writing and by tile, and «Listo» sends the contract's state", async () => {
   const { document, element, state, sent, window } = board(GAPS);
   assert.equal(state(), null, "nothing done yet");
-  element.querySelector('button[data-choice=">"]').click();
+  element.querySelector<HTMLButtonElement>('button[data-choice=">"]')!.click();
   const input = element.querySelector("input");
+  assert.ok(input);
   assert.equal(input.getAttribute("inputmode"), "decimal");
   input.value = "12";
   input.dispatchEvent(new window.Event("input"));
   // The bank in the drawing's order; a tap puts a tile in the gap marked next.
-  const tiles = [...element.querySelectorAll(".board-answer-tile")];
+  const tiles = [...element.querySelectorAll<HTMLButtonElement>(".board-answer-tile")];
   assert.deepEqual(tiles.map((t) => t.textContent), ["cuatro", "dos", "tres"]);
-  const slot = element.querySelector(".board-answer-slot");
+  const slot = element.querySelector<HTMLButtonElement>(".board-answer-slot");
+  assert.ok(slot);
   assert.equal(slot.getAttribute("aria-pressed"), "true");
   tiles[2].click();
   assert.deepEqual(state(), { filled: [">", "12", "tres"] });
   assert.equal(slot.textContent, "tres");
   // A choice tapped again is taken back; another tile replaces the one there and gives it back.
-  element.querySelector('button[data-choice=">"]').click();
+  element.querySelector<HTMLButtonElement>('button[data-choice=">"]')!.click();
   tiles[1].click();
   assert.deepEqual(state(), { filled: ["", "12", "dos"] });
   // A second tap on a marked gap gives its tile back.
@@ -296,16 +281,16 @@ test("the gaps are filled by choice, by writing and by tile, and «Listo» sends
   assert.deepEqual(state(), { filled: ["", "12", ""] });
   slot.click();
   tiles[0].click();
-  element.querySelector('button[data-choice="<"]').click();
-  [...document.querySelectorAll("button")].find((b) => b.textContent === "Listo").click();
+  element.querySelector<HTMLButtonElement>('button[data-choice="<"]')!.click();
+  [...document.querySelectorAll("button")].find((b) => b.textContent === "Listo")!.click();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(sent, [{ revision: REVISION, kind: "exercise", mode: "blanks", state: { filled: ["<", "12", "cuatro"] }, submitted: true }]);
 });
 
 test("a tile fills as many gaps as it has copies, and the bank says how many are left", () => {
-  const visual = { kind: "exercise", lines: ["3 [[1]] 4 y 5 [[2]] 2 y 1 [[3]] 1"], blanks: [{}, {}, {}], tiles: ["<", "<", ">", "="], respond: { mode: "blanks" } };
+  const visual: Exercise = { kind: "exercise", lines: ["3 [[1]] 4 y 5 [[2]] 2 y 1 [[3]] 1"], blanks: [{}, {}, {}], tiles: ["<", "<", ">", "="], respond: { mode: "blanks" } };
   const { element, state } = board(visual);
-  const less = () => [...element.querySelectorAll(".board-answer-tile")].find((t) => t.dataset.tile === "<");
+  const less = () => [...element.querySelectorAll<HTMLButtonElement>(".board-answer-tile")].find((t) => t.dataset.tile === "<")!;
   assert.equal(less().textContent, "< ×2");
   less().click();
   less().click();
@@ -313,7 +298,7 @@ test("a tile fills as many gaps as it has copies, and the bank says how many are
   assert.equal(less().disabled, true, "no copy left");
   less().click();
   assert.deepEqual(state(), { filled: ["<", "<", ""] });
-  assert.match(less().getAttribute("aria-label"), /quedan 0/);
+  assert.match(less().getAttribute("aria-label")!, /quedan 0/);
 });
 
 test("a state that the drawing cannot hold is restored as empty gaps", () => {
@@ -326,7 +311,7 @@ test("a state that the drawing cannot hold is restored as empty gaps", () => {
   const { document, host: h } = host(GAPS, { state: { filled: [">", "7", "dos"] } });
   const widget = mountExerciseBlanks(h);
   assert.deepEqual(widget.state(), { filled: [">", "7", "dos"] });
-  assert.equal(document.querySelector("input").value, "7");
+  assert.equal(document.querySelector("input")?.value, "7");
   // Taken off, the card reads as it was written.
   widget.destroy();
   assert.equal(document.querySelectorAll(".board-answer-blank").length, 3);
@@ -336,33 +321,34 @@ test("a state that the drawing cannot hold is restored as empty gaps", () => {
 test("while an answer is on its way nothing can be changed, and Enter sends from any control", () => {
   const { document, host: h, calls } = host(GAPS);
   const widget = mountExerciseBlanks(h);
-  const KeyboardEvent = document.defaultView.KeyboardEvent;
+  const KeyboardEvent = document.defaultView!.KeyboardEvent;
   const input = document.querySelector("input");
+  assert.ok(input);
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  document.querySelector(".board-answer-tile").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  document.querySelector<HTMLButtonElement>(".board-answer-tile")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   assert.equal(calls.submit, 2);
   // Space chooses here and never reaches push-to-talk; in the box it is a space.
   let heard = 0;
   document.addEventListener("keydown", () => { heard++; });
-  document.querySelector(".board-answer-choice").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  document.querySelector<HTMLButtonElement>(".board-answer-choice")!.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
   assert.deepEqual(widget.state(), { filled: ["<", "", ""] });
-  document.querySelector(".board-answer-tile").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  document.querySelector<HTMLButtonElement>(".board-answer-tile")!.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
   assert.deepEqual(widget.state(), { filled: ["<", "", "cuatro"] });
   input.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
   assert.equal(heard, 0);
   widget.lock(true);
-  for (const control of document.querySelectorAll("button, input")) assert.equal(control.disabled, true);
-  document.querySelector(".board-answer-tile").click();
+  for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement>("button, input")) assert.equal(control.disabled, true);
+  document.querySelector<HTMLButtonElement>(".board-answer-tile")!.click();
   assert.deepEqual(widget.state(), { filled: ["<", "", "cuatro"] });
 });
 
-const QUESTION = { kind: "exercise", lines: ["¿Cuál es igual a 1/2?"], options: ["2/3", "3/4", "1/3"], noneOfTheAbove: true };
+const QUESTION: Exercise & { options: string[] } = { kind: "exercise", lines: ["¿Cuál es igual a 1/2?"], options: ["2/3", "3/4", "1/3"], noneOfTheAbove: true };
 
 test("none of the above comes last, and it and another are never marked together", () => {
   for (const language of LANGUAGES) {
     const { document, host: h } = host({ ...QUESTION, respond: { mode: "choices" } }, { language });
     const widget = mountExerciseChoice(h);
-    const buttons = [...document.querySelectorAll(".choice-option")];
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".choice-option")];
     assert.deepEqual(buttons.map((b) => b.textContent), [...QUESTION.options, wordsIn(language, "session.answer_none_above")]);
     buttons[0].click();
     buttons[2].click();
@@ -372,6 +358,7 @@ test("none of the above comes last, and it and another are never marked together
     buttons[1].click();
     assert.deepEqual(widget.state(), { chosen: [1] }, "and another unmarks it");
     // Its rationale is the last, shown once the answer is right.
+    assert.ok(widget.review);
     widget.review({ accepted: true, open: false, rationales: ["Más.", "Más.", "Menos.", "2/4 no está."] });
     assert.equal(document.querySelectorAll(".board-answer-rationales li").length, 4);
   }
@@ -380,7 +367,7 @@ test("none of the above comes last, and it and another are never marked together
 test("one choice is taken back with a second tap, as Perseus's radio allows", () => {
   const { document, host: h } = host({ ...QUESTION, respond: { mode: "choice" } });
   const widget = mountExerciseChoice(h);
-  const [first, second] = document.querySelectorAll(".choice-option");
+  const [first, second] = document.querySelectorAll<HTMLButtonElement>(".choice-option");
   first.click();
   second.click();
   assert.deepEqual(widget.state(), { chosen: [1] });
@@ -392,7 +379,7 @@ test("the student is told how many to choose when the exercise says so", () => {
   for (const language of LANGUAGES) {
     const { document, host: h } = host({ ...QUESTION, noneOfTheAbove: undefined, respond: { mode: "choices", choose: 2 } }, { language });
     mountExerciseChoice(h);
-    assert.equal(document.querySelector(".choices-options").getAttribute("aria-label"), wordsIn(language, "session.answer_choose_n", { n: 2 }));
-    assert.equal(document.querySelector(".choices-note").textContent, wordsIn(language, "session.answer_n", { n: 2 }));
+    assert.equal(document.querySelector(".choices-options")?.getAttribute("aria-label"), wordsIn(language, "session.answer_choose_n", { n: 2 }));
+    assert.equal(document.querySelector(".choices-note")?.textContent, wordsIn(language, "session.answer_n", { n: 2 }));
   }
 });

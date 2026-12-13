@@ -260,7 +260,7 @@ const gapCharsOf = (blank: GapCase, tiles: readonly string[]) =>
     : blank.typed ? { number: 5, text: 9 }[blank.typed]
       : Math.max(1, ...tiles.map((tile) => tile.length)) + 2;
 
-export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: number; lines: number; line: number }): Visual<"exercise"> {
+export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: number; lines: number; line: number }): Visual<"exercise"> & { blanks: GapCase[] } {
   const blanks = Array.from({ length: r.int(1, gaps) }, () => {
     const pick = r.int(0, 3);
     return {
