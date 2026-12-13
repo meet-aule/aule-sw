@@ -122,6 +122,9 @@ _LOOKS = re.compile(
         )
     )
 )
+# Something the student is asked to imagine: no drawing on the screen answers a
+# look at it, though the thing imagined is still the example (``depiction``).
+_IMAGINED = r"\b(?:imagina|imaginate|imaginemos|imagine|piensa en|think of)\b"
 # A look at what is the student's own or around them, at what they said or did,
 # or at something imagined: no drawing on the screen answers it.
 _ELSEWHERE = re.compile(
@@ -132,7 +135,7 @@ _ELSEWHERE = re.compile(
             r"\b(?:a )?tu alrededor\b|\ben (?:tu |la )?casa\b",
             r"\blo que (?:dijiste|escribiste|hiciste|contaste|pensaste|respondiste|calculaste)\b",
             r"\bque (?:hiciste|dibujaste|escribiste)\b",
-            r"\b(?:imagina|imaginate|imaginemos|imagine|piensa en|think of)\b",
+            _IMAGINED,
             r"\byour (?:notebook|paper|homework|work|photo|book|hands?|fingers?|house|home|room"
             r"|answer|desk|watch|clock|camera|window|pencil|ruler)\b",
             r"\baround you\b|\bat home\b|\bwhat you (?:said|wrote|did|drew|got)\b",
@@ -416,6 +419,14 @@ STILL_OPEN = (
 )
 
 
+def _names_a_thing(sentence: str) -> bool:
+    """Whether the sentence names an everyday thing as the example: one to
+    imagine too (a pizza told of over a bar is no less another thing for being
+    imagined), not one of the student's own or around them."""
+    read = re.sub(_IMAGINED, " ", plain(sentence))
+    return _ELSEWHERE.search(read) is None and bool(depiction.named(sentence))
+
+
 def _other_thing(sentences: tuple[str, ...], state: State) -> depiction.Thing | None:
     """The thing the sentences name that the drawing cannot stand for."""
     for sentence in sentences:
@@ -434,9 +445,7 @@ CLAIMS = (
     # First so a look can be reworded when this turn has already drawn.
     Claim(
         name="thing",
-        says=lambda sentence: (
-            not _ELSEWHERE.search(plain(sentence)) and bool(depiction.named(sentence))
-        ),
+        says=_names_a_thing,
         backed=lambda said, state: not state.screen or _other_thing(said, state) is None,
         note=_same_thing,
         tool="show",
