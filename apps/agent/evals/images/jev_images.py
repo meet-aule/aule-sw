@@ -3,10 +3,11 @@
 Images and the box question sit behind a header TypeSafe calls a danger zone
 (docs.typesafe.ai/images, read 2026-12-07): the request's shape, the answers
 and the limits may change between releases, and the provider says it is not
-ready for production. So nothing in the tutor sends an image to TypeSafe
-(``physical_safety.py`` sends text only), and only synthetic pictures are
-sent from here: the board the deployed tutor draws for a synthetic student,
-and pages of homework drawn by ``homework-photos.ts``.
+ready for production. In a session an image reaches TypeSafe only through the
+gate on what a student shows, where a deployment turns that on
+(``AULE_JEV_IMAGES``); ``physical_safety.py`` sends text only. Only synthetic
+pictures are sent from here: the board the deployed tutor draws for a
+synthetic student, and pages of homework drawn by ``homework-photos.ts``.
 
 Images are billed as input tokens, and every report says how many there were.
 """
