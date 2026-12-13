@@ -3,7 +3,7 @@
 // page's own functions that play its sound, run against a stand-in for the
 // browser's audio that counts what sounds.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionSource, pageScript } from "./support/page-code.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -19,12 +19,7 @@ const examples = readdirSync(new URL("examples/", contract)).map((file) =>
 );
 const RIGHT = examples[0];
 
-/** A function of app.ts, as written there. */
-function source(name) {
-  const found = app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-  assert.ok(found, name);
-  return found;
-}
+const source = (name: string) => functionSource(app, name);
 
 // --- the message --------------------------------------------------------------------------
 
@@ -71,12 +66,25 @@ test("the topic is the one the tutor sends on, as the contract names it", async 
 
 const TUTOR = "agent-AJ_tutor";
 
+type Handler = (reader: { readAll(): Promise<string> }, participant?: { identity: string }) => Promise<void>;
+
+// The synthetic streams supply just readAll and the sender. One case deliberately omits the sender.
+function streams() {
+  const handlers: Record<string, Handler> = {};
+  const room: Parameters<typeof hearRightAnswers>[0] = {
+    registerTextStreamHandler(topic, handler) {
+      handlers[topic] = handler as Handler;
+    },
+  };
+  return { handlers, room };
+}
+
 /** A room whose one topic handler can be sent messages; `told` counts the answers found right. */
-function room({ tutor = (identity) => identity === TUTOR } = {}) {
-  const handlers = {};
+function room({ tutor = (identity: string): boolean => identity === TUTOR } = {}) {
+  const { handlers, room: receiver } = streams();
   const count = { told: 0 };
   hearRightAnswers(
-    { registerTextStreamHandler: (topic, handler) => (handlers[topic] = handler) },
+    receiver,
     tutor,
     () => (count.told += 1),
   );
@@ -84,7 +92,7 @@ function room({ tutor = (identity) => identity === TUTOR } = {}) {
     count,
     topics: Object.keys(handlers),
     /** One message on the topic: `text` as it arrives, from `identity`. */
-    send: (text, identity = TUTOR) => handlers[TOPIC]({ readAll: async () => text }, { identity }),
+    send: (text: string, identity = TUTOR) => handlers[TOPIC]({ readAll: async () => text }, { identity }),
   };
 }
 
@@ -112,9 +120,9 @@ test("only the tutor is heard: nobody else in the room can make the page praise 
   }
   assert.equal(session.count.told, 0);
   // Nor a message with no sender at all.
-  const handlers = {};
+  const { handlers, room: receiver } = streams();
   let told = 0;
-  hearRightAnswers({ registerTextStreamHandler: (topic, handler) => (handlers[topic] = handler) }, (id) => id === TUTOR, () => (told += 1));
+  hearRightAnswers(receiver, (id) => id === TUTOR, () => (told += 1));
   await handlers[TOPIC]({ readAll: async () => JSON.stringify(RIGHT) }, undefined);
   assert.equal(told, 0);
   // A tutor that left, or a session that ended, while its message was read.
@@ -135,16 +143,16 @@ test("what the page cannot read is skipped, and a wrong answer cannot be sent at
     await session.send(text);
   }
   // A stream that breaks while it is read.
-  const handlers = {};
+  const { handlers, room: receiver } = streams();
   let told = 0;
-  hearRightAnswers({ registerTextStreamHandler: (topic, handler) => (handlers[topic] = handler) }, () => true, () => (told += 1));
+  hearRightAnswers(receiver, () => true, () => (told += 1));
   await handlers[TOPIC]({ readAll: async () => { throw new Error("cut"); } }, { identity: TUTOR });
   assert.equal(session.count.told + told, 0);
 });
 
 test("a long session keeps telling new answers, and keeps only so many ids", async () => {
   const session = room();
-  const id = (n) => `right_${String(n).padStart(12, "0")}`;
+  const id = (n: number) => `right_${String(n).padStart(12, "0")}`;
   for (let n = 0; n < 400; n += 1) await session.send(JSON.stringify({ id: id(n) }));
   assert.equal(session.count.told, 400);
   // A recent one again is still known.
@@ -154,13 +162,15 @@ test("a long session keeps telling new answers, and keeps only so many ids", asy
 
 // --- the page: the one function that plays the sound ---------------------------------------
 
+type Tone = { wave: string; hz: number; at: number; until: number };
+
 /** A stand-in for the browser's audio: every oscillator that was started, with its pitch and when. */
 function audio(state = "running") {
-  const started = [];
+  const started: Tone[] = [];
   // Every level a note's gain rises or falls to: its loudest is the note's peak.
-  const levels = [];
-  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
-  const node = () => ({ connect: (next) => next, frequency: param(), Q: param(), gain: param(), pan: param() });
+  const levels: number[] = [];
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime(_value: number) {} });
+  const node = () => ({ connect: (next: unknown) => next, frequency: param(), Q: param(), gain: param(), pan: param() });
   return {
     started,
     levels,
@@ -176,16 +186,24 @@ function audio(state = "running") {
     },
     createStereoPanner: node,
     createOscillator() {
-      const tone = { type: "", hz: 0, detune: param(), connect() {} };
-      tone.frequency = { setValueAtTime: (hz) => (tone.hz = hz), exponentialRampToValueAtTime() {} };
-      tone.start = (at) => started.push((tone.played = { wave: tone.type, hz: tone.hz, at, until: at }));
-      tone.stop = (at) => {
-        if (tone.played) tone.played.until = at;
+      let hz = 0;
+      let played: Tone | undefined;
+      return {
+        type: "",
+        detune: param(),
+        connect() {},
+        frequency: { setValueAtTime(value: number) { hz = value; }, exponentialRampToValueAtTime() {} },
+        start(at: number) {
+          played = { wave: this.type, hz, at, until: at };
+          started.push(played);
+        },
+        stop(at: number) { if (played) played.until = at; },
       };
-      return tone;
     },
   };
 }
+
+const page = () => pageWithAudio(audio());
 
 const notes = app.match(/\nconst A2 = [^\n]*;/)?.[0];
 assert.ok(notes, "the notes");
@@ -195,10 +213,16 @@ assert.ok(notes, "the notes");
  * hearRightAnswers as join() wires them, with the session open and its sound
  * playing unless `sounds` says otherwise. `tell` is a message from the tutor.
  */
-function page({ sounds = audio() } = {}) {
-  const stage = { dataset: {} };
-  const handlers = {};
-  const session = runInNewContext(
+function pageWithAudio<T extends ReturnType<typeof audio> | null>(sounds: T) {
+  const stage = { dataset: {} as { rightSounds?: string } };
+  const handlers: Record<string, Handler> = {};
+  const session: {
+    heldBack(held: boolean): void;
+    down(lost: boolean): void;
+    holding(held: boolean): void;
+    letGo(closing: boolean): void;
+    over(): void;
+  } = runInNewContext(
     `let room = { canPlaybackAudio: true, registerTextStreamHandler: (topic, handler) => { handlers[topic] = handler; } };
     let connectionLost = false, talking = false, closingTurn = false;
     ${notes}
@@ -254,9 +278,10 @@ test("nothing sounds for anyone but the tutor, nor for a message that is not the
 });
 
 test("the sound is left out, never kept for later, where the session's sound cannot play or the microphone would take it", async () => {
-  const silent = [
-    ["no audio in this browser", () => page({ sounds: null }), () => {}],
-    ["an audio context that is not running", () => page({ sounds: audio("suspended") }), () => {}],
+  type Session = ReturnType<typeof pageWithAudio>;
+  const silent: [string, () => Session, (session: Session) => void][] = [
+    ["no audio in this browser", () => pageWithAudio(null), () => {}],
+    ["an audio context that is not running", () => pageWithAudio(audio("suspended")), () => {}],
     ["the browser holds the session's sound back", () => page(), (session) => session.heldBack(true)],
     ["the connection is down", () => page(), (session) => session.down(true)],
     ["the talk button is held", () => page(), (session) => session.holding(true)],
@@ -292,7 +317,7 @@ test("the tutor heard is the agent of this room, and only the session's own once
   const isTutorSource = source("join").match(/\n\s*const isTutor = [^;]*;/)?.[0];
   assert.ok(isTutorSource, "join's isTutor");
   const connectedRoom = { remoteParticipants: new Map([["agent-1", { kind: 4 }], ["agent-2", { kind: 4 }], ["child-7", { kind: 0 }]]) };
-  const state = { connectedRoom, room: connectedRoom, tutorIdentity: null, ParticipantKind: { AGENT: 4 } };
+  const state = { connectedRoom, room: connectedRoom as typeof connectedRoom | null, tutorIdentity: null as string | null, ParticipantKind: { AGENT: 4 } };
   const isTutor = runInNewContext(`${isTutorSource}\nisTutor`, state);
   assert.equal(isTutor("agent-1"), true);
   assert.equal(isTutor("child-7"), false, "a person in the room is not the tutor");
@@ -307,9 +332,9 @@ test("the tutor heard is the agent of this room, and only the session's own once
 test("the count of answers praised, and the meter on the tutor's voice, go with the session", () => {
   const stage = { dataset: { rightSounds: "3" } };
   const released = { voice: 0 };
-  const elements = new Map([["stage", stage]]);
+  const elements = new Map<string, { dataset: Record<string, string>; hidden?: boolean; disabled?: boolean; replaceChildren?(): void }>([["stage", stage]]);
   const state = {
-    $: (id) => {
+    $: (id: string) => {
       if (!elements.has(id)) elements.set(id, { hidden: false, disabled: false, dataset: {}, replaceChildren() {} });
       return elements.get(id);
     },
@@ -323,12 +348,12 @@ test("the count of answers praised, and the meter on the tutor's voice, go with 
   };
   assert.equal(runInNewContext(`${source("teardown")}\nteardown()`, state), true);
   assert.equal(stage.dataset.rightSounds, undefined);
-  assert.equal(released.voice, 1, "the face's voice meter stops (face.test.mjs)");
+  assert.equal(released.voice, 1, "the face's voice meter stops (face.test.ts)");
   assert.equal(state.room, null);
 });
 
 /** The span of what sounded, from the first note's start to the last one's end, in seconds. */
-const span = (tones) => Math.max(...tones.map((tone) => tone.until)) - Math.min(...tones.map((tone) => tone.at));
+const span = (tones: Tone[]) => Math.max(...tones.map((tone) => tone.until)) - Math.min(...tones.map((tone) => tone.at));
 
 test("a question that found the level, answered right, sounds smaller than a solved exercise", async () => {
   const solved = page();
@@ -337,7 +362,7 @@ test("a question that found the level, answered right, sounds smaller than a sol
   await found.tell("right_000000000002", "tutor", true);
   // Praised as any right answer, with fewer notes, shorter and softer.
   assert.equal(found.played(), "1");
-  const pitches = (session) => new Set(session.sounds.started.map((tone) => tone.hz)).size;
+  const pitches = (session: ReturnType<typeof page>) => new Set(session.sounds.started.map((tone) => tone.hz)).size;
   assert.ok(pitches(found) > 0 && pitches(found) < pitches(solved));
   assert.ok(span(found.sounds.started) < span(solved.sounds.started));
   assert.ok(Math.max(...found.sounds.levels) < Math.max(...solved.sounds.levels));

@@ -2,11 +2,12 @@
 // exercise on its card (D40). The page's own functions, run against a stand-in
 // for the few elements they touch.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionSource, pageScript } from "./support/page-code.ts";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
+import type { Visual } from "../web/src/board-types.ts";
 import { count, t } from "../web/src/i18n.ts";
 
 const app = await pageScript("app.ts");
@@ -14,53 +15,53 @@ const app = await pageScript("app.ts");
 const spacedSource = app.match(/\nconst spaced = [^\n]*;/)?.[0];
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 
-/** A function of app.js, as written there. */
-function source(name) {
-  const found = app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-  assert.ok(found, name);
-  return found;
-}
+const source = (name: string) => functionSource(app, name);
+
+type RouteNode = string | RouteElement;
 
 /** An element of the stand-in page: what it holds, its attributes and whether it is hidden. */
-function element(tagName = "div") {
-  return {
-    tagName: tagName.toUpperCase(),
-    className: "",
-    hidden: false,
-    attributes: {},
-    nodes: [],
-    set textContent(text) {
-      this.nodes = [String(text)];
-    },
-    get textContent() {
-      return this.nodes.map((node) => (typeof node === "string" ? node : node.textContent)).join("");
-    },
-    append(...nodes) {
-      this.nodes.push(...nodes);
-    },
-    replaceChildren(...nodes) {
-      this.nodes = nodes;
-    },
-    setAttribute(name, value) {
-      this.attributes[name] = String(value);
-    },
-  };
+class RouteElement {
+  tagName: string;
+  className = "";
+  hidden = false;
+  attributes: Record<string, string> = {};
+  nodes: RouteNode[] = [];
+
+  constructor(tagName: string) {
+    this.tagName = tagName.toUpperCase();
+  }
+  set textContent(text: string) {
+    this.nodes = [String(text)];
+  }
+  get textContent(): string {
+    return this.nodes.map((node) => (typeof node === "string" ? node : node.textContent)).join("");
+  }
+  append(...nodes: RouteNode[]) {
+    this.nodes.push(...nodes);
+  }
+  replaceChildren(...nodes: RouteNode[]) {
+    this.nodes = nodes;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes[name] = String(value);
+  }
 }
 
 /** The words a person sees: none of a screen reader's own, nor of what is hidden from it. */
-const seen = (node) =>
+const seen = (node: RouteNode): string =>
   typeof node === "string"
     ? node
     : node.className === "sr-only"
       ? ""
       : node.nodes.map(seen).join("");
 /** The words a screen reader says: none of what is hidden from it. */
-const said = (node) => (typeof node === "string" ? node : node.attributes["aria-hidden"] === "true" ? "" : node.nodes.map(said).join(""));
-const dots = (node) => node.nodes.find((child) => child.className === "route-done")?.nodes.length ?? 0;
+const said = (node: RouteNode): string => (typeof node === "string" ? node : node.attributes["aria-hidden"] === "true" ? "" : node.nodes.map(said).join(""));
+const dots = (node: RouteElement) =>
+  node.nodes.filter((child) => typeof child !== "string").find((child) => child.className === "route-done")?.nodes.length ?? 0;
 
-function route(stops) {
-  const line = element("p");
-  const document = { createElement: element };
+function route(stops: { name: string; detail?: string; state: string }[]) {
+  const line = new RouteElement("p");
+  const document = { createElement: (tag: string) => new RouteElement(tag) };
   // The route's own words are the page's, as i18n.js says them: Spanish, the language the tests run in.
   const showRoute = runInNewContext(`${source("showRoute")}\nshowRoute`, { $: () => line, document, count, t });
   showRoute(stops);
@@ -106,7 +107,7 @@ test("the route is one line of the session, not a list of every stop", () => {
   const session = html.slice(html.indexOf('<section class="screen" data-screen="session"'), html.indexOf('data-screen="session-end"'));
   assert.match(session, /<p id="route" class="route" hidden><\/p>/);
   // As drawn: no list of stops, and no stop marked as the current one of several.
-  const nodes = (node) => (typeof node === "string" ? [] : [node, ...node.nodes.flatMap(nodes)]);
+  const nodes = (node: RouteNode): RouteElement[] => (typeof node === "string" ? [] : [node, ...node.nodes.flatMap(nodes)]);
   for (const node of nodes(route(FIRST_SESSION))) {
     assert.ok(!["UL", "OL", "LI"].includes(node.tagName), node.tagName);
     assert.equal(node.attributes["aria-current"], undefined);
@@ -117,21 +118,26 @@ test("the route is one line of the session, not a list of every stop", () => {
 
 /** The card's functions with a stand-in board: `drawn` is every visual the board drew. */
 function cardPage() {
-  const elements = new Map();
-  const $ = (id) => {
+  const elements = new Map<string, { id: string; hidden: boolean; textContent: string; value: string; replaceChildren(): void }>();
+  const $ = (id: string) => {
     if (!elements.has(id)) elements.set(id, { id, hidden: true, textContent: "", value: "", replaceChildren() {} });
-    return elements.get(id);
+    return elements.get(id)!;
   };
-  const drawn = [];
+  const drawn: Visual[] = [];
   // How many times what scrolls was brought back to its top (D30).
   const toTheTop = { count: 0 };
-  const constant = (name) => {
+  const constant = (name: string) => {
     const found = app.match(new RegExp(`\\nconst ${name} = [^\\n]*;`))?.[0];
     assert.ok(found, name);
     return found;
   };
   const functions = ["shownAs", "posedCard", "aulePosed", "showCard", "presentCard", "boardToCard", "cardOwn", "displayVisual", "onVisual"].map(source);
-  const page = runInNewContext(
+  const page: {
+    showCard(card: (Omit<typeof PIZZA, "visual"> & { visual: Visual | null; mode?: string }) | null): void;
+    show(visual: Visual): Promise<void>;
+    say(text: string): void;
+    resumed(): void;
+  } = runInNewContext(
     `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
     const boardHistory = { selected: null, live: null, record() {} };
     let progressiveBoard = null, boardQuestion = null, inkMode = false, lastExercise = null, boardShows = null;
@@ -160,7 +166,7 @@ function cardPage() {
     ...page,
     $,
     // Copies made here: a visual parsed in the page's context has that context's prototypes.
-    get drawn() {
+    get drawn(): Visual[] {
       return JSON.parse(JSON.stringify(drawn));
     },
     statement: () => ($("card").hidden ? null : $("card-statement").textContent),
@@ -170,10 +176,10 @@ function cardPage() {
 
 test("lesson captions accept a completed tutor segment and leave student audio, partial text and other publishers out", async () => {
   const live = { narration: "" };
-  const captions = [];
+  const captions: [typeof live, string][] = [];
   // Every line the conversation was given, as written.
-  const written = [];
-  const track = sid => new Map([[sid, { trackSid: sid }]]);
+  const written: { dataset: Record<string, string>; textContent?: string }[] = [];
+  const track = (sid: string) => new Map([[sid, { trackSid: sid }]]);
   const app = {
     room: {
       localParticipant: { identity: "student", trackPublications: track("mic") },
@@ -182,17 +188,17 @@ test("lesson captions accept a completed tutor segment and leave student audio, 
     document: { createElement() { return written[written.push({ dataset: {} }) - 1]; } },
     $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
     boardQuestion: null, answeredChatOffer: null,
-    closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed() {}, plain: s => s,
-    boardHistory: { steps: [live], narrate: (step, text) => captions.push([step, text]) },
+    closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed() {}, plain: (s: string) => s,
+    boardHistory: { steps: [live], narrate: (step: typeof live, text: string) => captions.push([step, text]) },
   };
   assert.ok(spacedSource, "spaced");
   const transcribe = runInNewContext(`${spacedSource}\n${source("nextTutorQuestion")}\n${source("onTranscription")}\nonTranscription`, app);
-  async function say(identity, sid, text, final = "true", pieces = [text]) {
+  async function say(identity: string, sid: string, text: string, final = "true", pieces = [text]) {
     const reader = {
       info: { id: text, attributes: { "lk.transcribed_track_id": sid, "lk.transcription_final": final } },
       async *[Symbol.asyncIterator]() { yield* pieces; },
     };
-    await transcribe(reader, { identity }, id => id === "teacher");
+    await transcribe(reader, { identity }, (id: string) => id === "teacher");
   }
   await say("teacher", "teacher-voice", "A square has four equal sides.");
   await say("teacher", "teacher-voice", "A square has four equal sides.");
@@ -211,12 +217,12 @@ test("lesson captions accept a completed tutor segment and leave student audio, 
     captions.length = 0;
     app.lines.clear();
     await say("teacher", "teacher-voice", joined, "true", pieces);
-    assert.equal(written.at(-1).textContent, "Respira hondo para relajarte. Volvamos a la tarea.");
+    assert.equal(written.at(-1)?.textContent, "Respira hondo para relajarte. Volvamos a la tarea.");
     assert.deepEqual(captions, [[live, "Respira hondo para relajarte. Volvamos a la tarea."]]);
   }
   written.length = 0;
   await say("student", "mic", "Vivo en Lima.Tengo 9");
-  assert.equal(written.at(-1).textContent, "Vivo en Lima.Tengo 9");
+  assert.equal(written.at(-1)?.textContent, "Vivo en Lima.Tengo 9");
 });
 
 test("a space goes only where one sentence ends against the next: abbreviations, numbers and line breaks stay", () => {
@@ -244,10 +250,10 @@ const PIZZA = {
   asks_explanation: false,
 };
 // The engine's line that presents it carries its statement, wrapped to the screen's lines (card_line).
-const PIZZA_SHOWN = { kind: "exercise", lines: ["Ana comió 2/8 de una pizza y Beto comió 3/8. ¿Qué", "fracción de la pizza comieron entre los dos?"] };
+const PIZZA_SHOWN: Visual = { kind: "exercise", lines: ["Ana comió 2/8 de una pizza y Beto comió 3/8. ¿Qué", "fracción de la pizza comieron entre los dos?"] };
 const CAKE = { ...PIZZA, title: "Etapa 2: Refuerzo · Ejercicio 2 de 5", statement: "Una torta se corta en 6 partes iguales. Si comes 2, ¿qué fracción comiste?" };
 // What the tutor shows to explain a word, with other numbers (the engine's rules for talk).
-const EXAMPLE = { kind: "exercise", lines: ["Por ejemplo: 4/10 = 2/5"] };
+const EXAMPLE: Visual = { kind: "exercise", lines: ["Por ejemplo: 4/10 = 2/5"] };
 
 test("the engine's next exercise is not on the card until Aule poses it, and then the card shows it whole (D40)", async () => {
   const page = cardPage();
@@ -332,7 +338,7 @@ test("an exercise Aule shows that is not the card's is drawn next to the card, a
 
 test("the card's drawing poses its exercise, whatever the order of its description's keys", async () => {
   const page = cardPage();
-  const bars = { kind: "fraction_bars", fractions: [{ numerator: 3, denominator: 4, labelled: false }] };
+  const bars: Visual = { kind: "fraction_bars", fractions: [{ numerator: 3, denominator: 4, labelled: false }] };
   const card = { ...PIZZA, statement: "¿Qué fracción de la barra está sombreada?", visual: bars };
   page.showCard(card);
   assert.equal(page.statement(), null);
@@ -360,8 +366,8 @@ test("a session carried on after a reload shows the card it is on, and the steps
 
 test("a look at the step that arrives after a later one is not shown: the card never steps back", async () => {
   // Every look the page was given, by the card's title, and each request for the step still open.
-  const shown = [];
-  const asked = [];
+  const shown: (string | null)[] = [];
+  const asked: ((step: { card: typeof PIZZA | null } | null) => void)[] = [];
   const showStep = runInNewContext(
     `let sessionId = "s1", stepAsked = 0, stepShown = 0;
     const engineCall = () => new Promise((resolve) => asked.push(resolve));
@@ -379,15 +385,15 @@ test("a look at the step that arrives after a later one is not shown: the card n
   const late = showStep("s1");
   await showStep("s1", { card: CAKE });
   assert.deepEqual(shown, [CAKE.title]);
-  asked.shift()({ card: PIZZA });
+  asked.shift()!({ card: PIZZA });
   await late;
   assert.deepEqual(shown, [CAKE.title], "the exercise already answered does not come back");
   // The looks that follow are shown as before, the end of the engine's session too.
   const next = showStep("s1");
-  asked.shift()({ card: null });
+  asked.shift()!({ card: null });
   await next;
   const over = showStep("s1");
-  asked.shift()(null);
+  asked.shift()!(null);
   await over;
   // The engine's session is over: the platform is asked whether the session ended, and why.
   assert.deepEqual(shown, [CAKE.title, null, "stopped", "platform asked"]);
@@ -397,7 +403,7 @@ test("a look at the step that arrives after a later one is not shown: the card n
 });
 
 test("Aule's lines, and only Aule's, reach the card", async () => {
-  const posed = [];
+  const posed: string[] = [];
   const mic = new Map([["mic", { trackSid: "mic" }]]);
   const page = {
     room: {
@@ -408,17 +414,17 @@ test("Aule's lines, and only Aule's, reach the card", async () => {
     $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
     boardQuestion: null, answeredChatOffer: null,
     closeChoices() {}, followTranscript() {}, sessionLanguage: () => "es", words() {},
-    aulePosed: (what) => posed.push(what),
+    aulePosed: (what: string) => posed.push(what),
     boardHistory: { steps: [], narrate() {} },
   };
   const plainSource = app.match(/\nconst plain = [^\n]*;/)?.[0];
   assert.ok(plainSource, "plain");
   const transcribe = runInNewContext(`${spacedSource}\n${plainSource}\n${source("nextTutorQuestion")}\n${source("onTranscription")}\nonTranscription`, page);
-  const say = (identity, sid, text) =>
+  const say = (identity: string, sid: string, text: string) =>
     transcribe(
       { info: { id: `${identity}:${text}`, attributes: { "lk.transcribed_track_id": sid } }, async *[Symbol.asyncIterator]() { yield text; } },
       { identity },
-      (id) => id === "teacher",
+      (id: string) => id === "teacher",
     );
   await say("teacher", "voice", "¿Cuánto es 3/4?");
   assert.deepEqual(posed, ["words:cuántoes34"]);

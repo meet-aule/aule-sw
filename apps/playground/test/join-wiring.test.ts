@@ -18,33 +18,37 @@ const STANDARD = 0;
 
 /** A page with join() and a stand-in for everything it calls; `calls` lists what was reached. */
 function page({ apple = false, team = false, old = false } = {}) {
-  const calls = [];
-  const record = (name) => (...args) => {
+  type Handler = (...args: unknown[]) => void;
+  const calls: [string, ...unknown[]][] = [];
+  const record = (name: string): Handler => (...args) => {
     calls.push([name, ...args]);
   };
-  const elements = new Map();
-  const $ = (id) => {
+  type Control = { id: string; hidden: boolean; disabled: boolean; classList: { toggle(): void }; append(): void };
+  const elements = new Map<string, Control>();
+  const $ = (id: string) => {
     if (!elements.has(id)) {
       elements.set(id, { id, hidden: false, disabled: false, classList: { toggle() {} }, append() {} });
     }
-    return elements.get(id);
+    return elements.get(id)!;
   };
-  const rooms = [];
+  const rooms: Room[] = [];
+  type RoomOptions = { singlePeerConnection?: boolean; adaptiveStream: boolean; webAudioMix: false | { audioContext: object } };
   class Room {
-    constructor(options) {
+    readonly handlers: Record<string, Handler> = {};
+    readonly streams: Record<string, Handler> = {};
+    readonly remoteParticipants = new Map<string, { kind: number }>();
+    readonly localParticipant = { identity: "student", isSpeaking: false };
+    readonly options: RoomOptions;
+    canPlaybackAudio = true;
+    constructor(options: RoomOptions) {
       this.options = options;
-      this.handlers = {};
-      this.streams = {};
-      this.remoteParticipants = new Map();
-      this.localParticipant = { identity: "student", isSpeaking: false };
-      this.canPlaybackAudio = true;
       rooms.push(this);
     }
-    on(event, handler) {
+    on(event: string, handler: Handler) {
       this.handlers[event] = handler;
       return this;
     }
-    registerTextStreamHandler(topic, handler) {
+    registerTextStreamHandler(topic: string, handler: Handler) {
       this.streams[topic] = handler;
     }
   }
@@ -54,7 +58,7 @@ function page({ apple = false, team = false, old = false } = {}) {
     // The page's state join() writes.
     tutorCame: true, tutorLate: true, tutorVoiceCame: true, reportsLeft: 0, MAX_REPORTS: 3, liveKitNotes: 0, LIVEKIT_NOTES: 3,
     firstSession: false, coaching: false, inkMode: false, engineBoard: false, progressiveBoard: null,
-    room: null, sessionId: null, recoverable: { session_id: "earlier" }, tutorTimer: null, tutorIdentity: null,
+    room: null as Room | null, sessionId: null as string | null, recoverable: { session_id: "earlier" }, tutorTimer: null, tutorIdentity: null,
     talking: false, manualTurns: false, connectionLost: false, wanted: { mic: true },
     // The page's pieces, as stand-ins.
     $, Room, RoomEvent, sounds, CAMERA: {}, LOST: new Set(), NO_VOICE_MS: 20_000, TUTOR_WAIT_MS: 15_000,
@@ -70,33 +74,33 @@ function page({ apple = false, team = false, old = false } = {}) {
     Board: class { ask() {} },
     connectFromLobby: async () => undefined,
     setTimeout: () => 0,
-    recoveryText: (key) => key,
+    recoveryText: (key: string) => key,
     soundRight: record("soundRight"),
-    hearRightAnswers: (...args) => calls.push(["hearRightAnswers", ...args]),
+    hearRightAnswers: record("hearRightAnswers"),
+    report: (note: string) => calls.push(["report", note]),
+    onTranscription: async (...args: unknown[]) => { calls.push(["onTranscription", ...args]); },
     syncMicrophone: async () => undefined,
-    attachVoice: (voice) => voice.attach(),
+    attachVoice: (voice: ReturnType<typeof track>) => voice.attach(),
     beforeIOS16: () => old,
   };
+  const handlers: Record<string, Handler> = {};
   for (const name of [
     "sessionWords", "setToggle", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard",
-    "heardTutor", "watchTutor", "showTutorBuild", "shortCommit", "tutorDeparted", "report", "followVoice", "reportVoice", "forgetVoice", "showCamera",
-    "showConnection", "leave", "explainClose", "onTranscription", "onVisual", "onChoices", "setTutorState", "tutorMissing",
+    "heardTutor", "watchTutor", "showTutorBuild", "shortCommit", "tutorDeparted", "followVoice", "reportVoice", "forgetVoice", "showCamera",
+    "showConnection", "leave", "explainClose", "onVisual", "onChoices", "setTutorState", "tutorMissing",
     "showIntro", "startClock", "followSteps", "go", "showFromTheTop", "showInk", "play", "hello", "nameRound", "setRound",
     "showTalk", "followSessionLink",
   ]) {
-    state[name] = record(name);
+    handlers[name] = record(name);
   }
-  state.onTranscription = (...args) => {
-    calls.push(["onTranscription", ...args]);
-    return Promise.resolve();
-  };
-  const join = runInNewContext(`${JOIN}\n${functionSource(app, "roomConnection")}\njoin`, state);
-  const named = (name) => calls.filter(([found]) => found === name).map(([, ...args]) => args);
+  Object.assign(state, handlers);
+  const join: (session: { session_id: string; engine?: boolean }, signal: AbortSignal, options?: { resumed: boolean }) => Promise<void> = runInNewContext(`${JOIN}\n${functionSource(app, "roomConnection")}\njoin`, state);
+  const named = (name: string) => calls.filter(([found]) => found === name).map(([, ...args]) => args);
   return { state, rooms, calls, named, join, sounds };
 }
 
 /** A track as livekit-client hands it: attach() gives an element, detach() the ones it gave. */
-const track = (kind) => ({ kind, attach: () => ({ kind }), detach: () => [{ remove() {} }] });
+const track = (kind: string) => ({ kind, attach: () => ({ kind }), detach: () => [{ remove() {} }] });
 
 test("the tutor's voice is followed by the face, and forgotten when it goes; nobody else's is", async () => {
   const { rooms, named, join } = page();
@@ -130,7 +134,10 @@ test("on an iPhone or an iPad the voice plays in the page's own audio, and the r
     await join({ session_id: "s1" }, new AbortController().signal);
     const [room] = rooms;
     // Compared by its one field: the options object is made in the script's own realm.
-    if (apple) assert.equal(room.options.webAudioMix.audioContext, sounds);
+    if (apple) {
+      assert.ok(room.options.webAudioMix);
+      assert.equal(room.options.webAudioMix.audioContext, sounds);
+    }
     else assert.equal(room.options.webAudioMix, false);
     room.handlers.ActiveSpeakersChanged([{ identity: "agent-1", kind: AGENT }]);
     room.handlers.ActiveSpeakersChanged([]);
@@ -143,7 +150,7 @@ test("an engine's session follows its steps, trusting the card only when it was 
     [{ session_id: "s1", engine: true }, false, [["s1", false]]],
     [{ session_id: "s1", engine: true }, true, [["s1", true]]],
     [{ session_id: "s1" }, true, []],
-  ]) {
+  ] as const) {
     const { named, join } = page();
     await join(session, new AbortController().signal, { resumed });
     assert.deepEqual(named("followSteps"), expected);
@@ -162,6 +169,7 @@ test("answers to tap and a right answer are heard in this room, with the tutor a
   assert.equal(sound, state.soundRight);
   room.remoteParticipants.set("agent-1", { kind: AGENT });
   room.remoteParticipants.set("someone", { kind: STANDARD });
+  assert.ok(typeof isTutor === "function");
   assert.equal(isTutor("agent-1"), true);
   assert.equal(isTutor("someone"), false);
   assert.equal(isTutor("nobody"), false);
@@ -183,7 +191,7 @@ test("the tutor's voice is reported before it is attached, and one LiveKit canno
   const { state, rooms, join } = page();
   await join({ session_id: "s1" }, new AbortController().signal);
   const [room] = rooms;
-  const order = [];
+  const order: string[] = [];
   state.report = (note) => order.push(`report ${note}`);
   state.attachVoice = (voice) => {
     order.push("attach");
@@ -192,17 +200,20 @@ test("the tutor's voice is reported before it is attached, and one LiveKit canno
   room.handlers.TrackSubscribed(track("audio"), {}, { kind: AGENT });
   assert.deepEqual(order, ["report tutor voice received", "attach"]);
 
-  const sent = [];
-  const played = [];
-  const element = { play: async () => played.push(true) };
+  const sent: string[] = [];
+  const played: boolean[] = [];
+  const element: { play(): Promise<void>; srcObject?: { tracks: string[] }; autoplay?: boolean } = {
+    play: async () => { played.push(true); },
+  };
   const attachVoice = runInNewContext(`${functionsSource(app, ["errorText", "attachVoice"])}\nattachVoice`, {
-    report: (note) => sent.push(note),
-    document: { createElement: (name) => (assert.equal(name, "audio"), element) },
-    MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
+    report: (note: string) => sent.push(note),
+    document: { createElement: (name: string) => (assert.equal(name, "audio"), element) },
+    MediaStream: class { tracks: string[]; constructor(tracks: string[]) { this.tracks = tracks; } },
   });
   const refused = { mediaStreamTrack: "the voice", attach: () => { throw new TypeError("no"); } };
   assert.equal(attachVoice(refused), element);
   // Compared by its one item: the array is made in the script's own realm.
+  assert.ok(element.srcObject);
   assert.deepEqual([...element.srcObject.tracks], ["the voice"]);
   assert.equal(element.autoplay, true);
   assert.deepEqual(played, [true]);
@@ -212,13 +223,13 @@ test("the tutor's voice is reported before it is attached, and one LiveKit canno
 // Regression: 2026-12-02, Safari 15 on an iPad never received the tutor's voice over LiveKit's single peer connection.
 test("a browser too old for toSorted joins with two peer connections and says so; a newer one keeps LiveKit's default", async () => {
   for (const old of [false, true]) {
-    const sent = [];
+    const sent: string[] = [];
     const { state, rooms, join } = page({ old });
     state.report = (note) => sent.push(note);
     await join({ session_id: "s1" }, new AbortController().signal);
     const [room] = rooms;
     assert.equal(room.options.singlePeerConnection, old ? false : undefined, String(old));
     assert.equal(room.options.adaptiveStream, true, "the rest of the options stay");
-    assert.match(sent.find((note) => note.startsWith("joined")), old ? /; two connections$/ : /; one connection$/);
+    assert.match(sent.find((note) => note.startsWith("joined"))!, old ? /; two connections$/ : /; one connection$/);
   }
 });

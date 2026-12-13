@@ -1,49 +1,44 @@
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionsSource, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 const app = await pageScript("app.ts");
 // Run the actual page handlers with controllable microphone/RPC promises. This
 // exercises races without a browser, a real microphone or an outside service.
-const handlers = ["turn", "startTalking", "stopTalking", "showConnection", "syncMicrophone", "showTalk"]
-  .map(name => {
-    const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-    assert.ok(source, name);
-    return source;
-  }).join("\n");
-const deferred = () => {
-  let resolve;
-  const promise = new Promise(done => { resolve = done; });
-  return { promise, resolve };
-};
+const handlers = functionsSource(app, ["turn", "startTalking", "stopTalking", "showConnection", "syncMicrophone", "showTalk"]);
+const deferred = () => Promise.withResolvers<void>();
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function page() {
-  const mic = [], rpc = [], messages = [];
-  const button = { setAttribute() {} };
+  const mic: boolean[] = [], rpc: string[] = [], messages: string[] = [];
+  const button = { disabled: false, setAttribute() {} };
   const state = {
     progressiveBoard: null, sounds: null,
     manualTurns: true, talking: false, tutorReady: true, tutorIdentity: "synthetic-tutor",
     wanted: { mic: true }, connectionLost: false, turnGeneration: 0,
     talkStarted: Promise.resolve(false), closingTurn: false,
     heldAt: 0, talkVoice: null, heldLines: [], touchOnly: true,
-    performance, setTimeout, TALK_TAIL_MS: 5, ParticipantKind: { AGENT: 4 },
+    performance, setTimeout: setTimeout as (done: () => void, ms: number) => unknown, TALK_TAIL_MS: 5, ParticipantKind: { AGENT: 4 },
     room: {
       remoteParticipants: new Map([["tutor", { kind: 4 }]]),
       localParticipant: {
-        async setMicrophoneEnabled(on) { mic.push(on); },
-        async performRpc({ method }) { rpc.push(method); },
+        async setMicrophoneEnabled(on: boolean) { mic.push(on); },
+        async performRpc({ method }: { method: string }) { rpc.push(method); },
       },
     },
     $: () => button, document: { querySelector: () => ({ classList: { toggle() {} } }) },
     writeWords() {}, showCoach() {}, coachAfter() {}, startTalkMeter() {}, stopTalkMeter() {},
-    watchTutor() {}, setTutorState() {}, showMessage: message => messages.push(message),
+    watchTutor() {}, setTutorState() {}, showMessage: (message: string) => messages.push(message),
     // What went wrong with a turn is said in the student's language (first-steps.js).
-    sessionLanguage: () => "es", words: key => key,
+    sessionLanguage: () => "es", words: (key: string) => key,
   };
-  runInNewContext(handlers, state);
-  return { state, mic, rpc, messages, button };
+  const actions: {
+    startTalking(): Promise<void>;
+    stopTalking(): Promise<void>;
+    showConnection(lost: boolean): Promise<void>;
+  } = runInNewContext(`${handlers}\n({ startTalking, stopTalking, showConnection })`, state);
+  return { state: Object.assign(state, actions), mic, rpc, messages, button };
 }
 
 test("a signalling cut mutes immediately, cancels the held turn and needs a fresh press", async () => {

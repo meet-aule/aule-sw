@@ -12,16 +12,20 @@ import { endedMessage, recoveryMessage } from "../web/src/session-messages.ts";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
+type Recovery = { available: boolean; session_id: string; end_reason?: string | null; language?: string };
+type Participant = { kind: number; identity: string; attributes?: { state: string } };
+type Farewell = Parameters<typeof import("../web/src/screens/Farewell/state.ts").farewell.set>[0];
+
 /** The platform's answers, one per question, and how many were asked. */
-function platform(...answers) {
-  const asked = [];
+function platform(...answers: (Recovery | null | Error)[]) {
+  const asked: number[] = [];
   return {
     asked,
     ask: async () => {
       asked.push(Date.now());
       const answer = answers.length > 1 ? answers.shift() : answers[0];
       if (answer instanceof Error) throw answer;
-      return answer;
+      return answer ?? null;
     },
   };
 }
@@ -34,7 +38,7 @@ const LOST = { available: false, session_id: "s1", end_reason: "agent_lost", lan
 test("a tutor that left is asked about at once and every few seconds, and the page ends when the platform says so", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const { ask, asked } = platform(AWAY, AWAY, null, new Error("offline"), LOST);
-  const ended = [];
+  const ended: Recovery[] = [];
   const gone = new TutorGone({ ask, ended: (answer) => ended.push(answer) });
   gone.left();
   await flush();
@@ -55,19 +59,19 @@ test("a tutor that left is asked about at once and every few seconds, and the pa
 
 test("a tutor that comes back within the grace stops the asking, and an answer on its way is not used", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const pending = [];
-  const ended = [];
-  const gone = new TutorGone({ ask: () => new Promise((resolve) => pending.push(resolve)), ended: (a) => ended.push(a) });
+  const pending: ((reply: Recovery) => void)[] = [];
+  const ended: Recovery[] = [];
+  const gone = new TutorGone({ ask: () => new Promise<Recovery>((resolve) => pending.push(resolve)), ended: (a) => ended.push(a) });
   gone.left();
   gone.left();
   assert.equal(pending.length, 1, "a second departure does not ask twice");
-  pending.shift()(AWAY);
+  pending.shift()!(AWAY);
   await flush();
   t.mock.timers.tick(GONE_POLL_MS);
   assert.equal(pending.length, 1);
   // Back before the platform answers, and the platform (wrongly, late) answers ended.
   gone.back();
-  pending.shift()(LOST);
+  pending.shift()!(LOST);
   await flush();
   t.mock.timers.tick(100 * GONE_POLL_MS);
   await flush();
@@ -76,17 +80,17 @@ test("a tutor that comes back within the grace stops the asking, and an answer o
   // It leaves again later: the asking starts over.
   gone.left();
   assert.equal(pending.length, 1);
-  pending.shift()(LOST);
+  pending.shift()!(LOST);
   await flush();
   assert.deepEqual(ended, [LOST]);
 });
 
 test("asked once (the engine's session is over), the page ends only if the platform says the session ended", async () => {
-  const ended = [];
+  const ended: Recovery[] = [];
   const open = new TutorGone({ ask: platform(OPEN).ask, ended: (a) => ended.push(a) });
   open.check();
   await flush();
-  assert.deepEqual(ended, []);
+  assert.equal(ended.length, 0);
   assert.equal(open.away, false, "one question does not start the asking");
   const closed = new TutorGone({ ask: platform(LOST).ask, ended: (a) => ended.push(a) });
   closed.check();
@@ -106,53 +110,61 @@ const pieces = [
 for (const piece of pieces) assert.ok(piece);
 
 /** A session page with the tutor in its room, and the platform's answers to api/session/recovery. */
-function sessionPage(answers) {
-  const elements = new Map();
-  const tutor = (identity) => ({ kind: 4, identity, attributes: { state: "listening" } });
+function sessionPage(answers: Recovery[]) {
+  type Field = { id: string; hidden: boolean; textContent: string };
+  const elements = new Map<string, Field>();
+  const tutor = (identity: string): Participant => ({ kind: 4, identity, attributes: { state: "listening" } });
   const room = { remoteParticipants: new Map([["agent-1", tutor("agent-1")]]), disconnected: 0 };
   const state = {
-    farewell: { set: next => { state.end = next; } },
+    end: undefined as Farewell | undefined,
+    farewell: { set: (next: Farewell) => { state.end = next; } },
     TutorGone, endedMessage,
-    recoveryText: (key, language = "es") => recoveryMessage(key, language),
+    recoveryText: (key: string, language = "es") => recoveryMessage(key, language),
     sessionRequest: () => ({ language: "es" }), sessionLanguage: () => "es",
-    $: (id) => {
+    $: (id: string) => {
       if (!elements.has(id)) elements.set(id, { id, hidden: false, textContent: "" });
-      return elements.get(id);
+      return elements.get(id)!;
     },
-    write: (element, text) => { element.textContent = text; },
+    write: (element: Field, text: string) => { element.textContent = text; },
     fetch: async () => {
       state.asked += 1;
       const answer = answers.length > 1 ? answers.shift() : answers[0];
       return { ok: true, json: async () => answer };
     },
-    asked: 0, tiles: [], screens: [],
-    setTutorState: (tile) => state.tiles.push(tile),
-    go: (screen) => state.screens.push(screen),
+    asked: 0, tiles: [] as string[], screens: [] as string[],
+    setTutorState: (tile: string) => state.tiles.push(tile),
+    go: (screen: string) => state.screens.push(screen),
     teardown() {
       if (!state.room) return false;
-      state.tutorGone.stop();
+      actions.tutorGone.stop();
       state.room.disconnected += 1;
       state.room = null;
       state.sessionId = null;
       return true;
     },
-    room, sessionId: "s1", ended: null,
+    room: room as typeof room | null, sessionId: "s1" as string | null, ended: null,
     ParticipantKind: { AGENT: 4 }, clearTimeout, tutorTimer: null, tutorIdentity: "agent-1", tutorCame: true,
     progressiveBoard: null, BOARD_RPC: "board", AGENT_STATE: "state", SHOW_WORK: "photos", TURNS: "turns",
     manualTurns: false, tutorReady: true, talking: false,
     usePhotos() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, syncMicrophone() {}, tutorArrived() {},
   };
-  runInNewContext(`${pieces.join("\n")}\nthis.tutorGone = tutorGone;`, state);
-  const leaves = (identity) => {
+  const actions: {
+    tutorGone: TutorGone<Recovery>;
+    tutorDeparted(active: typeof room, participant: Participant): void;
+    watchTutor(participant: Participant): void;
+  } = runInNewContext(`${pieces.join("\n")}\n({ tutorGone, tutorDeparted, watchTutor })`, state);
+  const leaves = (identity: string) => {
     const participant = room.remoteParticipants.get(identity);
     room.remoteParticipants.delete(identity);
-    state.tutorDeparted(room, participant);
+    assert.ok(participant);
+    actions.tutorDeparted(room, participant);
   };
-  const comes = (identity) => {
-    room.remoteParticipants.set(identity, tutor(identity));
-    state.watchTutor(room.remoteParticipants.get(identity));
+  const comes = (identity: string) => {
+    const participant = tutor(identity);
+    room.remoteParticipants.set(identity, participant);
+    actions.watchTutor(participant);
   };
-  return { state, room, leaves, comes, el: (id) => state.$(id) };
+  return { state: Object.assign(state, actions), room, leaves, comes, el: state.$ };
 }
 
 test("the tutor killed mid-session: the page says so with «Empezar otra sesión» and leaves its room", async (t) => {
@@ -171,6 +183,7 @@ test("the tutor killed mid-session: the page says so with «Empezar otra sesión
   assert.equal(page.room.disconnected, 1, "the page's own connection is closed");
   assert.equal(page.state.room, null);
   assert.deepEqual(page.state.screens, ["session-end"]);
+  assert.ok(page.state.end);
   assert.equal(page.state.end.line, "Aule se desconectó y la sesión se cortó; ya puedes empezar otra.");
   assert.equal(page.state.end.title, "La sesión terminó.");
   assert.equal(page.state.end.action, "Empezar otra sesión");
@@ -220,6 +233,7 @@ test("a session another reason ended is said with its own words and the usual «
   page.leaves("agent-1");
   await flush();
   assert.equal(page.room.disconnected, 1);
+  assert.ok(page.state.end);
   assert.equal(page.state.end.line, endedMessage("budget_reached", "es"));
   assert.equal(!page.state.end.onward, true);
   assert.equal(page.state.end.onward, false);
