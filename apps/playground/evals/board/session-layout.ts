@@ -9,8 +9,8 @@
 //
 // --state: what the session shows. `card` (the default) is the engine's exercise with its
 // drawing; `face` and `drawing` are a session with no exercise, Aule's face or a drawing on the
-// stage; `camera` is the exercise while the student aims the camera. --words: the exercise has
-// no drawing, so Aule's face stays beside its card. --open: an open microphone, with its switch
+// board; `camera` is the exercise while the student aims the camera (opened from the board's
+// tools). --words: the exercise has no drawing, so the board over its card is empty. --open: an open microphone, with its switch
 // in place of the talk button. --returning: not a first run (no A16 lines, no coach). --team:
 // «Modo tinta» on. --also: the sizes around the required ones too, --only <size>: one size by
 // its name. --webkit: in Playwright's WebKit (AULE_EVAL_BROWSER is then not used). --public:
@@ -179,6 +179,11 @@ function measure() {
     ? { width: Math.round(Math.max(...parts.map((part) => part.right)) - Math.min(...parts.map((part) => part.left))),
         height: Math.round(Math.max(...parts.map((part) => part.bottom)) - Math.min(...parts.map((part) => part.top))) }
     : null;
+  // The scale at which the board's 800 × 480 is drawn (PHONE_SCALE, web/src/visuals/design.ts).
+  const svg = document.querySelector<SVGSVGElement>('#board-drawing svg');
+  const scale = svg && shown(svg)
+    ? Math.round(Math.min(box(svg).width / svg.viewBox.baseVal.width, box(svg).height / svg.viewBox.baseVal.height) * 1000) / 1000
+    : null;
   const choiceButtons = [...document.querySelectorAll<HTMLButtonElement>('#transcript .choice-option')];
   const pressTargets = [$('answer-text'), $('explanation-text'), $('answer-send'), $('typed'), $('type-send'), $('cam'), $('cam-send'), $('cam-cancel'), $('end')].filter(shown);
   // The talk button and its coach lie over nothing a child presses, wherever the page is scrolled to.
@@ -226,7 +231,7 @@ function measure() {
       end: { ...rect($('end')), whole: whole($('end')), pressable: pressable($('end')) },
       clock: { ...rect($('clock')), whole: whole($('clock')) },
     },
-    board: { shows: stage.dataset.shows, stage: rect(stage), inSight: inSight(stage).height, drawing, face: shown(face) ? Math.round(box(face).height) : null },
+    board: { shows: stage.dataset.shows, stage: rect(stage), inSight: inSight(stage).height, drawing, scale, face: shown(face) ? Math.round(box(face).height) : null },
     camera: shown($('cam-send')) ? { send: reach($('cam-send')), cancel: reach($('cam-cancel')) } : null,
     choices: {
       buttons: choiceButtons.length,
@@ -325,10 +330,13 @@ function failures(m: Measurement, end: ReturnType<typeof atTheEnd>, following: A
     else if (!following.stayed) said.push('new words take the conversation away from what the student is reading');
     if (following.back > 2) said.push('«Ir al último mensaje» does not bring the newest words back');
   }
+  // Aule's face is in its card at every size: 52 px where room is short, never less.
+  if (m.board.face !== null && m.board.face < 52) said.push(`Aule's face is ${m.board.face} px`);
+  // On a phone a drawing is never under the size its smallest words count on.
+  if (m.view.width < 560 && m.board.scale !== null && m.board.scale < 0.396) said.push(`the board is drawn at ${m.board.scale} of its size`);
   if (m.board.shows !== shows) said.push(`the stage shows ${m.board.shows}`);
   else if (shows === 'face') {
-    // In its band beside a card, 52 px; alone on the stage, never under 64.
-    if (m.board.face !== null && m.board.face < (m.card ? 52 : 64)) said.push(`Aule's face is ${m.board.face} px`);
+    // An empty board: nothing to measure on it.
   } else if (shows === 'camera') {
     if (m.board.stage.height < 180) said.push(`the camera's stage is ${m.board.stage.height} px tall`);
   } else if (!m.board.drawing) said.push('the board shows no drawing');
@@ -414,10 +422,16 @@ async function session(browser: Browser, size: Size) {
       await page.evaluate(() => window.standIn.says('Tres de las ocho partes están pintadas: eso es tres octavos. ¿Cuál de los dos números dice en cuántas partes se cortó el círculo?'));
       await page.waitForFunction((shows) => document.getElementById('stage')!.dataset.shows === shows, state);
     }
-    if (flag('--team')) await page.locator('#device').click();
+    // «Modo tinta» and the camera are among the board's tools, which the tab opens (D55).
+    if (flag('--team')) {
+      await page.locator('#tools-tab').click();
+      await page.locator('#device').click();
+      await page.locator('#tools-tab').click();
+    }
     if (state === 'camera') {
       step = 'the camera';
-      await page.locator('#cam').click();
+      await page.locator('#tools-tab').click();
+      await page.locator('#tools [data-tool="camera"]').click();
       await page.locator('#cam-send:not([hidden])').waitFor();
     }
     // The keyboard's place goes back to the page, as after a tap elsewhere. The page is where the
@@ -482,7 +496,7 @@ for (const r of results) {
   console.log(`  talk          ${r.talk ? `${r.talk.width} × ${r.talk.height} at y ${r.talk.y}${r.talk.fixed ? ', fixed' : ''}, pressable: ${r.talk.pressable}` : 'none'};  typing box ${moved(r.typed)}, pressable: ${r.typed.pressable}`);
   console.log(`  overlaps      ${Object.entries(r.overlaps).filter(([, area]) => area).map(([name, area]) => `${name} ${area} px²`).join(', ') || 'none'};  covered once reached: ${r.covered.map((one) => one.id).join(', ') || 'none'}`);
   console.log(`  bar           «Terminar» whole: ${r.bar.end.whole}, clock whole: ${r.bar.clock.whole}; at the page's end: ${r.end.endInSight && r.end.clockInSight}`);
-  console.log(`  stage         ${r.board.shows}, ${r.board.stage.width} × ${r.board.stage.height} (${r.board.inSight} px in sight)${r.board.drawing ? `, drawing ${r.board.drawing.width} × ${r.board.drawing.height}` : ''}${r.board.face ? `, face ${r.board.face} px` : ''}`);
+  console.log(`  stage         ${r.board.shows}, ${r.board.stage.width} × ${r.board.stage.height} (${r.board.inSight} px in sight)${r.board.drawing ? `, drawing ${r.board.drawing.width} × ${r.board.drawing.height}` : ''}${r.board.scale ? `, board at ${r.board.scale} of 800 × 480` : ''}${r.board.face ? `, face ${r.board.face} px` : ''}`);
   console.log(`  choices       ${r.choices.buttons} button(s) left in the conversation, ${r.choices.canBePressed} can be pressed, ${r.choices.namedSi} found as «Sí»`);
   console.log(`  following     ${r.following ? `a wheel turned up leaves it ${r.following.wentUp} px from its end, the link shows: ${r.following.linkShows}, new words leave it there: ${r.following.stayed}, the link brings it back: ${r.following.back <= 2}` : 'not driven in this browser'}`);
   console.log(r.failures.length ? `  FAILS${r.required ? '' : ' (not required)'}: ${r.failures.join('; ')}` : '  ok');
