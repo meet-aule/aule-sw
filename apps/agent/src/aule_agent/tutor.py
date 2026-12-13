@@ -62,6 +62,7 @@ from . import (
     claims,
     closing,
     comparison,
+    depiction,
     drill,
     farewell,
     homework_math,
@@ -335,6 +336,8 @@ class _Turn:
     # What they stated that code verified, with no exercise to check it against.
     verified: claims.Checked = claims.Checked()
     board_help: str = "explain"
+    # Only the shape, selected after the input gates even without an exercise checker.
+    example: depiction.Thing | None = None
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -1321,6 +1324,24 @@ class Tutor(Agent):
                         "when supported. Otherwise write the exercise about the same subject."
                     )
                 kind = raw_arguments.get("kind")
+                adjusted = False
+                if (
+                    self._engine is None
+                    and kind in ("fraction_bars", "fraction_circle")
+                    and "respond" not in raw_arguments
+                    and not visuals.problems(raw_arguments)
+                ):
+                    turn = self._turn_answered()
+                    title = raw_arguments.get("title", "")
+                    if turn is self._turn and turn.passed and isinstance(title, str):
+                        example = turn.example or depiction.example(title, "", self._language)
+                        if example and example is not depiction.CLOCK:
+                            if depiction.unfit(title, self._language, example.draw):
+                                return f"Use {example.draw} and a matching title for this example."
+                            if example.draw != kind:
+                                # Only the shape changes. present validates it and gates the text.
+                                raw_arguments = {**raw_arguments, "kind": example.draw}
+                                adjusted = True
                 if isinstance(kind, str) and kind in visuals.METHOD_FIELDS:
                     turn = self._turn_answered()
                     if not turn.view or not turn.view.method_visuals:
@@ -1381,6 +1402,7 @@ class Tutor(Agent):
                             return str(error)
                     if (
                         turn.view
+                        and not adjusted
                         and raw_arguments.get("kind") in ("fraction_bars", "rectangle")
                         and not visuals.problems(raw_arguments)
                     ):
@@ -1446,6 +1468,9 @@ class Tutor(Agent):
                 if shown:
                     self._showing = str(raw_arguments["kind"])
                     self._drawn = dict(raw_arguments)
+                    if adjusted:
+                        logger.info("fraction shape matched to example")
+                        return f"Drawn as {depiction.FIGURES[self._showing]}. {told}"
                 if told == SHOWN and "respond" in raw_arguments and self._board:
                     view = self._turn_answered().view
                     # The screen confirmed it at this revision; its answer is read against it.
@@ -1763,10 +1788,26 @@ class Tutor(Agent):
         if set(arguments) != {"kind", "change"}:
             return "Use only kind and change."
         step = arguments["change"]
+        action = step.get("action") if isinstance(step, dict) else None
+        circles = action in ("start_bars", "add_bar") and turn.example is depiction.ROUND
+        source = view
+        if (
+            action == "add_bar"
+            and self._engine is None
+            and view.scene
+            and view.scene["kind"] == "circles"
+            and turn.example in (None, depiction.ROUND)
+        ):
+            # Both scenes have identical rows, marks and point IDs. Validate the
+            # proposed addition with the existing bar step, on a copy of the view.
+            source = replace(view, scene={**view.scene, "kind": "bars"})
+            circles = True
         try:
-            scene = view.advance(step, written=turn.written_rectangle)
+            scene = source.advance(step, written=turn.written_rectangle)
         except ValueError as error:
             return str(error)
+        if circles:
+            scene = {**scene, "kind": "circles"}
         # Reserve before yielding: LiveKit can run two tool calls concurrently.
         turn.board_used = True
         visible = board.View(view.revision, scene, None).note
@@ -1798,6 +1839,8 @@ class Tutor(Agent):
             or turn.view.scene != scene
         ):
             return f"Drawing changed before this step. {turn.view.note} {wait}"
+        if circles:
+            logger.info("fraction shape matched to example")
         if step["action"] == "draw":
             # Reviewed steps can refer to an earlier label. Keep only recently confirmed
             # labels for this room, including ones since erased from the live surface.
@@ -1842,6 +1885,13 @@ class Tutor(Agent):
         that cannot be made leaves the turn as before.
         """
         turn.passed = True
+        if self._show and self._engine is None and turn.board_help == "explain":
+            previous = (
+                ""
+                if turn.after_a_stop or self._after_a_fixed_line()
+                else self._said_since_the_student()
+            )
+            turn.example = depiction.example(words, previous, self._language)
         if turn.view and turn.view.perimeter:
             turn.written_rectangle = board.written_rectangle(words)
         # A drawing asked for is drawn even with an exercise open, which stays
@@ -3429,6 +3479,7 @@ class Tutor(Agent):
                 ),
                 closing=self._closing(chat_ctx),
                 tools=frozenset({"show"} if draws else ()),
+                language=self._language,
             )
         try:
             while True:

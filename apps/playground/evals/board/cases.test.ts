@@ -56,3 +56,32 @@ test('the board judge gets the picture, the visible lines and the tutor line, an
   assert.deepEqual(input, {board:'cG5n', board_text:['5 dinosaurios'], tutor_line:'Cuenta las bolas.'});
   assert.equal(new Set(boardImageCases.map(c => c.id)).size, boardImageCases.length);
 });
+
+test('a case that names a thing says which drawings stand for it, and only Spanish cases go to the browser', async () => {
+  const {boardImageCases, spanishBoardImageCases} = await import('./board-image.ts');
+  const named = boardImageCases.filter(c => c.stands);
+  assert.ok(named.length >= 6 && named.some(c => c.language === 'en'));
+  for (const c of named) assert.ok(c.stands?.length && c.turns.length, c.id);
+  assert.ok(spanishBoardImageCases.length > 0);
+  assert.deepEqual(spanishBoardImageCases, boardImageCases.filter(c => c.language !== 'en'));
+});
+
+test('the synthetic screen renders both a complete fraction and the next confirmed step', async () => {
+  const {screen} = await import('./board-screen.ts');
+  const page = screen('es');
+  const {view} = JSON.parse(await page.rpc(JSON.stringify({read:true})));
+  const pizza = {kind:'fraction_circle', title:'¿Qué fracción es?', fractions:[{numerator:1, denominator:4, labelled:false}]};
+  const shown = JSON.parse(await page.rpc(JSON.stringify({expect:view.revision, replace:pizza})));
+  assert.equal(shown.applied, true);
+  assert.deepEqual(shown.view.scene, {kind:'circles', rows:[[1,4]]});
+  assert.equal(page.drawing().kind, 'fraction_circle');
+  assert.ok(page.drawing().markup.includes(pizza.title));
+  const scene = {kind:'circles', rows:[[1,4],[2,4]]};
+  const next = JSON.parse(await page.rpc(JSON.stringify({expect:shown.view.revision, scene, keepPoint:true})));
+  assert.equal(next.applied, true);
+  assert.deepEqual(next.view.scene, scene);
+  assert.equal(page.drawing().kind, 'fraction_circle');
+  const stale = JSON.parse(await page.rpc(JSON.stringify({expect:view.revision, replace:pizza})));
+  assert.equal(stale.applied, false);
+  assert.deepEqual(stale.view.scene, scene);
+});

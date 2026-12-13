@@ -21,6 +21,10 @@ and of a new time on a clock still drawn at the old one. A sentence that says
 what the screen shows, or a clock's time while a clock is up, must name what is
 drawn, with its values (the time, the fractions); otherwise it is drawn first.
 
+An example also has a shape. If a reply describes a pizza over a fraction
+bar, draw a circle first or, when this turn has drawn already, ask for words
+that fit the confirmed drawing.
+
 The same table can take, with no new machinery, a reply that says the student
 chose something (a choice was recorded), that an answer is right (the checker
 verified it, beyond the screen's own mark, ``right_answer``) or that something
@@ -32,6 +36,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
+from . import depiction
 from .answers import fractions_named
 from .asking import asks
 from .closing import SENTENCE, closes, plain
@@ -55,6 +60,9 @@ class State:
     closing: bool = False
     # The tools the model can be made to call now, to make a claim true.
     tools: frozenset[str] = frozenset()
+    # The session's language, for nouns that are one thing in Spanish and
+    # another in English; None reads both.
+    language: str | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +81,8 @@ class Claim:
     # Whether a reply stands without these sentences: a goodbye is an addition,
     # while what follows a look is about what is looked at.
     apart: bool = False
+    # A reply about a drawing can still be reworded after the last tool call.
+    reworded: bool = False
 
 
 @dataclass(frozen=True)
@@ -166,7 +176,7 @@ _SUBJECTS = tuple(
             "fraction_bars",
             r"barras?|tiras?|bars?|strips?",
             "fraction bars",
-            {"fraction_bars", "bars", "bar_chart", "bar_model", "plot"},
+            {"fraction_bars", "bars", "rectangle", "bar_chart", "bar_model", "plot"},
         ),
         (
             "fraction_circle",
@@ -345,7 +355,12 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
     draw and how the note names it; None when they agree with it."""
     told = tuple(sentence for sentence in sentences if _TELLS.search(plain(sentence)))
     # What a look names is the look's to back; its values are held here too.
-    described = tuple(sentence for sentence in told if not _asks_to_look(sentence))
+    described = tuple(
+        sentence
+        for sentence in told
+        if not _asks_to_look(sentence)
+        and not depiction.compares_shapes(sentence, state.language, state.showing)
+    )
     unseen = _unseen(described, state.showing) if described else None
     if unseen is not None:
         return unseen
@@ -361,7 +376,11 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
     shown = _drawn_fractions(drawn)
     named = {value for each in told for value in fractions_named(each)}
     if shown and named - shown:
-        kind = "fraction_circle" if state.showing == "fraction_circle" else "fraction_bars"
+        kind = (
+            "fraction_circle"
+            if state.showing in ("fraction_circle", "circles")
+            else "fraction_bars"
+        )
         values = ", ".join(str(value) for value in sorted(named - shown))
         return kind, f"{values}, which the drawing does not show"
     return None
@@ -384,7 +403,33 @@ STILL_OPEN = (
     "hard, or ask what else they are learning in class."
 )
 
+
+def _other_thing(sentences: tuple[str, ...], state: State) -> depiction.Thing | None:
+    """The thing the sentences name that the drawing cannot stand for."""
+    for sentence in sentences:
+        if thing := depiction.unfit(sentence, state.language, state.showing):
+            return thing
+    return None
+
+
+def _same_thing(sentences: tuple[str, ...], state: State) -> str:
+    thing = _other_thing(sentences, state)
+    assert thing is not None and state.showing is not None
+    return depiction.note(thing, state.showing, draws="show" in state.tools)
+
+
 CLAIMS = (
+    # First so a look can be reworded when this turn has already drawn.
+    Claim(
+        name="thing",
+        says=lambda sentence: (
+            not _ELSEWHERE.search(plain(sentence)) and bool(depiction.named(sentence))
+        ),
+        backed=lambda said, state: not state.screen or _other_thing(said, state) is None,
+        note=_same_thing,
+        tool="show",
+        reworded=True,
+    ),
     # A look at the screen: what it asks for is drawn there.
     Claim(
         name="look",
@@ -437,6 +482,7 @@ def resolve(reply: str, state: State, *, asked_again: bool) -> str | Again:
     rest = "".join(s for s in SENTENCE.findall(reply) if s not in left_out).strip()
     stands = all(claim.apart for claim, _ in found) and any(map(asks, SENTENCE.findall(rest)))
     claim, said = found[0]
-    if stands or asked_again or (claim.tool is not None and claim.tool not in state.tools):
+    tool = claim.tool if claim.tool in state.tools else None
+    if stands or asked_again or (claim.tool is not None and tool is None and not claim.reworded):
         return rest
-    return Again(claim.name, claim.note(said, state), claim.tool)
+    return Again(claim.name, claim.note(said, state), tool)

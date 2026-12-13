@@ -7,7 +7,7 @@ import { readTurn } from './observe.ts';
 import { personalSocial, plain, followsUp } from './personal-social.ts';
 import { cases, matches, type BoardCase, type Turn } from './cases.ts';
 import { mgsmCases, mgsmScore } from './mgsm.ts';
-import { boardImageCases, boardJudgeInput, VERDICTS } from './board-image.ts';
+import { spanishBoardImageCases, boardJudgeInput, VERDICTS } from './board-image.ts';
 
 const mgsm = process.argv.includes('--mgsm');
 const personal = process.argv.includes('--personal-social');
@@ -15,7 +15,7 @@ const boardImage = process.argv.includes('--board-image');
 if ([mgsm, personal, boardImage].filter(Boolean).length > 1) throw Error('Choose a single suite');
 let suite: BoardCase[] = cases;
 if (personal) suite = personalSocial;
-if (boardImage) suite = boardImageCases;
+if (boardImage) suite = spanishBoardImageCases;
 if (mgsm) {
   const path = process.env.AULE_EVAL_MGSM_TSV;
   if (!path) throw Error('--mgsm needs AULE_EVAL_MGSM_TSV');
