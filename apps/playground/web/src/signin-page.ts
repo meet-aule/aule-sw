@@ -5,7 +5,7 @@
 
 import type { Account } from "./account.ts";
 import { language, t } from "./i18n.ts";
-import { go, landing, need, onHide, onShow, setAccount } from "./screens.ts";
+import { familyPage, go, landing, need, onHide, onShow, sessionAddress, setAccount } from "./screens.ts";
 import { RETURNING, createSignIn, type Field } from "./signin.ts";
 import { call as request, say as sayLine } from "./students.ts";
 import { clean } from "./typed.ts";
@@ -13,7 +13,7 @@ import { clean } from "./typed.ts";
 export const call = request;
 export const say = sayLine as (text: string, tone?: "error" | "info") => void;
 
-/** An element of the page's markup, by its id: the home's account controls and the cookie notice. */
+/** An element of the page's markup, by its id: the account page's controls and the cookie notice. */
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** The entry's words (words/es.js `entry`), in the page's language. */
@@ -47,10 +47,15 @@ function forget(key: string) {
 /** Whether this browser has signed in before. */
 export const returning = () => recall(RETURNING) === "1";
 
+/** Where a signed-in family with students starts: the page of theirs the address names (?page=billing), or its students. */
+const familyStart = () => familyPage() ?? "home";
+// A sign-in that ends at the family's students ends at the page the address names instead.
+const enter: typeof go = (screen, options) => go(screen === "home" ? familyStart() : screen, options);
+
 export const signIn = createSignIn({
   call,
   say,
-  go,
+  go: enter,
   setAccount,
   // Once the screen is drawn as it now is, so a field that has just shown can take the focus.
   focus: (field: Field) => queueMicrotask(() => document.getElementById(field)?.focus()),
@@ -91,6 +96,8 @@ function eraseError(text: string) {
 }
 
 async function signedOut(message: string) {
+  // The address no longer names the account page: whoever signs in next starts at their students.
+  history.replaceState(history.state, "", sessionAddress(null, "home"));
   // Nothing typed while signed in stays in a hidden field: the address, the one to erase with.
   signIn.forgetAddress();
   $<HTMLInputElement>("erase-email").value = "";
@@ -175,7 +182,7 @@ function start(now: Account) {
   setAccount(now);
   if (now.signed_in) {
     remember(RETURNING, "1");
-    return go(now.students?.length ? "home" : "p04", { fresh: true });
+    return go(now.students?.length ? familyStart() : "p04", { fresh: true });
   }
   if (outcome && landing()) {
     const message = outcome === "failed" ? entryText("provider_failed") : "";

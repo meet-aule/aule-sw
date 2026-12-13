@@ -89,7 +89,7 @@ export function EnglishGuide() {
         <h2 id="continue-title"><span className={styles.guideNumber}>5</span>Where to check your payments</h2>
         <p>
           {comment("web-payments")}
-          On the screen where you choose a student, open the menu and select “My plan and payments” to see your options.
+          In the sidebar, open “Billing” to see your options.
           {" "}{comment("free-access")}
           You won’t be charged during free access. Monthly renewal requires your authorisation.
           {" "}{comment("/access")}

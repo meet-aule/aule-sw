@@ -1,4 +1,4 @@
-// Run the page's billing handlers against delayed responses in one shared
+// Run the billing page's handlers against delayed responses in one shared
 // tab. Every account, device and payment here is a local fixture.
 import assert from "node:assert/strict";
 import { pageScript } from "./support/page-code.ts";
@@ -33,14 +33,13 @@ function element() {
   };
 }
 
-function page(plan?: Plan, { search = "?billing=return", cookie = "" } = {}) {
+function page(plan?: Plan, { search = "", cookie = "" } = {}) {
   const fields = new Map<string, ReturnType<typeof element>>();
   const $ = (id: string) => {
     if (!fields.has(id)) fields.set(id, element());
     return fields.get(id)!;
   };
   const buttons = ["billing-subscribe", "billing-refresh", "billing-cancel"].map($);
-  Object.assign($("home-menu"), { classList: { toggle() {} } });
   Object.assign($("billing-card"), { content: { firstElementChild: { cloneNode(): Card {
     const parts = new Map<string, ReturnType<typeof element>>();
     return { querySelector(selector: string) {
@@ -48,20 +47,23 @@ function page(plan?: Plan, { search = "?billing=return", cookie = "" } = {}) {
       return parts.get(selector)!;
     } };
   } } } });
-  const panel = Object.assign($("billing-panel"), {
-    querySelectorAll: () => buttons,
-    querySelector: () => ({ focus() {} }),
-  });
+  Object.assign($("billing-panel"), { querySelectorAll: () => buttons });
   $("billing-offer").hidden = $("billing-cancel").hidden = true;
   const calls: Call[] = [];
   let account: Account = { signed_in: true, name: "First fixture", plan };
   let accountChanged: (next: Account) => void;
+  // The router's side of the page (screens.js): what it runs as the billing page shows and as it gives way.
+  let shown: () => void = () => assert.fail("billing.js does not read as its page shows");
+  let hidden: () => void = () => assert.fail("billing.js does not forget as its page gives way");
+  let showing = "billing";
   const redirects: string[] = [];
   // The tab's address and cookies, read as in-app.js reads a browser's.
   const location = { search };
   const document = { createElement: element, cookie };
   const context = {
-    $, current: () => "home", getAccount: () => account, onAccount: (watch: typeof accountChanged) => { accountChanged = watch; },
+    $, current: () => showing, getAccount: () => account, onAccount: (watch: typeof accountChanged) => { accountChanged = watch; },
+    onShow(screen: string, handler: () => void) { if (screen === "billing") shown = handler; },
+    onHide(screen: string, handler: () => void) { if (screen === "billing") hidden = handler; },
     onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn("es", key, values), tierWords,
     openedFromApp: () => appFrom(location.search, document.cookie),
     call(path: string, body?: unknown) {
@@ -74,11 +76,13 @@ function page(plan?: Plan, { search = "?billing=return", cookie = "" } = {}) {
     setTimeout, clearTimeout, queueMicrotask, URL, URLSearchParams, location,
   };
   assert.deepEqual(imported.filter((name) => !(name in context)), [], "billing.js imports these and the test page does not give them");
-  const showBilling: typeof import("../web/src/billing.ts").showBilling = runInNewContext(source + "\nshowBilling", context);
+  runInNewContext(source, context);
   function signOut() { account = { signed_in: false }; accountChanged(account); }
   function signIn() { account = { signed_in: true, name: "Second fixture" }; accountChanged(account); }
-  function openPanel() { panel.open = true; panel.fire("toggle"); }
-  return { $, calls, redirects, showBilling, signIn, signOut, openPanel };
+  // The family opens «Pagos», and leaves it for another of its screens.
+  function openPanel() { showing = "billing"; shown(); }
+  function leavePage() { hidden(); showing = "home"; }
+  return { $, calls, redirects, signIn, signOut, openPanel, leavePage };
 }
 
 const previous: Billing = {
@@ -103,7 +107,6 @@ test("a new family sees no old billing while its read is pending, even after a l
   $("billing-consent").checked = true;
   const refreshing = $("billing-refresh").fire("click");
   signOut();
-  assert.equal($("billing-panel").open, false);
   signIn();
   openPanel();
   calls[1].resolve(previous);
@@ -121,20 +124,59 @@ test("a new family sees no old billing while its read is pending, even after a l
   assert.equal($("billing-state").textContent, wordsIn("es", "billing.unavailable"));
 });
 
-test("sign-out cancels an already scheduled reread and a queued payment return", async (context) => {
+test("sign-out cancels an already scheduled reread", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
-  const { $, calls, signIn, signOut, showBilling } = page();
+  const { $, calls, signIn, signOut } = page();
   const refreshing = $("billing-refresh").fire("click");
   calls[0].resolve(previous);
   await refreshing;
-  let reopened = false;
-  showBilling(() => { reopened = true; });
   signOut();
   signIn();
   await settle();
   context.mock.timers.tick(3000);
-  assert.equal(reopened, false);
   assert.equal(calls.length, 1);
+});
+
+test("leaving the page forgets what it showed, cancels a scheduled reread and a late checkout, and reads again on return", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { $, calls, redirects, openPanel, leavePage } = page();
+  const refreshing = $("billing-refresh").fire("click");
+  calls[0].resolve(previous);
+  await refreshing;
+  assert.equal($("billing-history").children.length, 1);
+  $("billing-consent").checked = true;
+  $("billing-consent").fire("change");
+  $("billing-subscribe").fire("click");
+  leavePage();
+  assert.equal($("billing-state").textContent, "");
+  assert.equal($("billing-offer").hidden, true);
+  assert.deepEqual($("billing-history").children, []);
+  assert.equal($("billing-refresh").disabled, false, "the next visit finds its buttons free");
+  calls[1].resolve({ checkout_url: "https://sandbox.mercadopago.com.pe/old-fixture" });
+  await settle();
+  context.mock.timers.tick(3000);
+  assert.deepEqual(redirects, [], "a checkout answered after the family left takes nobody to pay");
+  assert.deepEqual(calls.map(({ path }) => path), ["api/billing/refresh", "api/billing/subscribe"]);
+  openPanel();
+  assert.equal(calls.at(-1)!.path, "api/billing");
+});
+
+// A payment comes back from the provider to ?billing=return, and a plan's notice links there
+// (the platform's mail): the page asks the provider once, as «¿Ya pagaste? Actualizar» does.
+test("opened at a payment's return the page asks the provider; opened by its own address it only reads", async () => {
+  // A request with a body is a POST (api.js): the refresh asks, the read does not.
+  const asked = (calls: Call[]) => calls.map(({ path, body }) => `${body === undefined ? "GET" : "POST"} ${path}`);
+  const back = page(undefined, { search: "?billing=return&lang=es" });
+  back.openPanel();
+  assert.deepEqual(asked(back.calls), ["POST api/billing/refresh"]);
+  back.calls[0].resolve({ available: true, price_cents: 5900 });
+  await settle();
+  assert.equal(back.$("billing-offer").hidden, false);
+  for (const search of ["", "?page=billing", "?billing=other"]) {
+    const plain = page(undefined, { search });
+    plain.openPanel();
+    assert.deepEqual(asked(plain.calls), ["GET api/billing"], search);
+  }
 });
 
 test("an old checkout cannot redirect or unlock a new family's pending action", async () => {
@@ -348,7 +390,7 @@ test("included access, unavailable billing and active agreements do not offer an
 });
 
 // Regression: #539. Opened from the family app (in-app.js), by its address or
-// by the cookie the server keeps for a day, the panel shows the plan, its
+// by the cookie the server keeps for a day, the page shows the plan, its
 // payments and its renewal, and nothing to buy on the web (#527). The same
 // answer on the web still offers the plan, «¿Ya pagaste?» and Mercado Pago.
 test("opened from the family app, the panel shows the plan and its payments and offers nothing to buy", async () => {

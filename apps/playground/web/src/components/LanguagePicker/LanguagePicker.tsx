@@ -1,5 +1,5 @@
-// Web-only: the language picker (language.js), in the entry's corner and among
-// the home's account links. Closed, it says the language showing; open, each
+// Web-only: the language picker (language.js), in the entry's corner and on
+// the family's account page. Closed, it says the language showing; open, each
 // language by its own name, whatever the interface's. Drawn once the page is
 // the browser's, as it was drawn by script before: the markup has its place, hidden.
 import { useEffect, useRef, useState } from "preact/hooks";

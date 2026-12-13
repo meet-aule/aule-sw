@@ -276,8 +276,8 @@
   font-size: 13px;
 }
 
-/* Web-only: the language picker (language.js), in the entry's corner and among the home's account
-   links. Closed, Enlace/Base saying the language that shows; open, each language by its own name,
+/* Web-only: the language picker (language.js), in the entry's corner and on the family's account
+   page. Closed, Enlace/Base saying the language that shows; open, each language by its own name,
    in a small card under it. Every row is a 44 px target. */
 .language {
   position: relative;

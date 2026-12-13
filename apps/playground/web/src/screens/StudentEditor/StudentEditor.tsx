@@ -11,7 +11,7 @@ export function StudentEditor() {
   const t = useT();
   return (
     <form className="frame" id="student-editor" onSubmit={saveStudent} noValidate autoComplete="off">
-      <ScreenHead t={t} back />
+      <ScreenHead t={t} back wordmark={false} />
       <div className="screen-body">
         <div className="question">
           <h2 className="question-title" id="editor-title" tabIndex={-1}></h2>
