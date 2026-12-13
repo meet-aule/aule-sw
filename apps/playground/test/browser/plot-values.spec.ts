@@ -4,7 +4,7 @@
 // column tapped and emptied, each sent with «Listo». The page's own modules
 // (board-answer.ts, its widgets and the renderer) are served to a bare page,
 // their types stripped, as test/browser/board-answers.spec.ts serves them;
-// test/plot-values.test.mjs covers the rest. Once, in Chromium. The plots are
+// test/plot-values.test.ts covers the rest. Once, in Chromium. The plots are
 // invented.
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";

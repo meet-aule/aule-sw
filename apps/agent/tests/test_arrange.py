@@ -44,7 +44,7 @@ def answered(visual: Visual, answer: dict[str, Any]) -> Visual:
 
 
 def test_the_widths_are_the_ones_the_page_draws() -> None:
-    # The same table is in apps/playground/test/arrange.test.mjs, against visuals/arrange.ts.
+    # The same table is in apps/playground/test/arrange.test.ts, against visuals/arrange.ts.
     assert [round(arrange.row_width(n), 2) for n in range(2, 7)] == [240, 240, 180, 140.8, 114.67]
     none: dict[str, str] = {}
     both = {"startLabel": "antes", "endLabel": "después"}

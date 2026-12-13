@@ -6,7 +6,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Window } from "happy-dom";
+import type { Visual } from "../web/src/board-types.ts";
+import type { AnswerState } from "../web/src/board-answer.ts";
+import { testWindow } from "./support/dom.ts";
 
 import { wordsIn } from "../web/src/i18n.ts";
 import { renderVisual } from "../web/src/visuals.ts";
@@ -68,8 +70,8 @@ test("the two buttons of an inequality reach every relation and undo themselves"
 });
 
 /** The widget on a drawing, with a host that keeps what it is told. */
-function mounted(visual, { language = "es", state = null } = {}) {
-  const window = new Window();
+function mounted(visual: Visual<"number_line">, { language = "es", state = null }: { language?: string; state?: AnswerState | null } = {}) {
+  const window = testWindow();
   const { document } = window;
   const stage = document.createElement("div");
   stage.innerHTML = renderVisual(visual, undefined, language);
@@ -83,28 +85,29 @@ function mounted(visual, { language = "es", state = null } = {}) {
     submit: () => told.submitted++,
   });
   const layer = stage.querySelector(".board-answer-line");
-  const press = (key) => layer.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  assert.ok(layer);
+  const press = (key: string) => layer.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   const buttons = () => [...panel.querySelectorAll("button")];
-  const tap = (label) => buttons().find((b) => b.textContent === label || b.getAttribute("aria-label") === label).click();
+  const tap = (label: string) => buttons().find((b) => b.textContent === label || b.getAttribute("aria-label") === label)!.click();
   const ticks = () => stage.querySelectorAll("[data-ticks] line").length;
   return { widget, told, layer, press, tap, buttons, ticks, panel, stage, window };
 }
 
 test("an inequality is put down filled with its ray to the right, then turned and opened by its buttons", () => {
-  const visual = { kind: "number_line", from: 0, to: 4, step: 1, respond: { mode: "inequality" } };
+  const visual: Visual<"number_line"> = { kind: "number_line", from: 0, to: 4, step: 1, respond: { mode: "inequality" } };
   const { widget, told, layer, press, tap, buttons } = mounted(visual);
   assert.equal(widget.state(), null, "nothing until the student puts it down");
   assert.deepEqual(buttons().map((b) => b.textContent), ["Cambiar de lado", "Punto vacío"]);
   press("ArrowRight");
   press("PageUp");
   assert.deepEqual(widget.state(), { value: 1, rel: "ge" });
-  assert.match(layer.getAttribute("aria-valuetext"), /^Punto relleno en la marca 2 desde la izquierda, con una flecha gruesa hacia la derecha$/);
+  assert.match(layer.getAttribute("aria-valuetext")!, /^Punto relleno en la marca 2 desde la izquierda, con una flecha gruesa hacia la derecha$/);
   tap("Cambiar de lado");
   assert.deepEqual(widget.state(), { value: 1, rel: "le" });
   tap("Punto vacío");
   assert.deepEqual(widget.state(), { value: 1, rel: "lt" });
   assert.equal(buttons()[1].getAttribute("aria-pressed"), "true");
-  assert.match(layer.getAttribute("aria-valuetext"), /^Punto vacío .* hacia la izquierda$/);
+  assert.match(layer.getAttribute("aria-valuetext")!, /^Punto vacío .* hacia la izquierda$/);
   assert.ok(told.changed >= 4);
   press("Enter");
   assert.equal(told.submitted, 1);
@@ -117,7 +120,7 @@ test("an inequality is put down filled with its ray to the right, then turned an
 });
 
 test("the tick controller cuts the line into the parts chosen, within its range, and draws them", () => {
-  const visual = { kind: "number_line", from: 0, to: 1, step: 0.5, respond: { mode: "point", divisionRange: [1, 4], snapDivisions: 1, initialX: 0.5 } };
+  const visual: Visual<"number_line"> = { kind: "number_line", from: 0, to: 1, step: 0.5, respond: { mode: "point", divisionRange: [1, 4], snapDivisions: 1, initialX: 0.5 } };
   assert.equal(startParts(visual), 2);
   const { widget, tap, buttons, ticks, panel } = mounted(visual, { language: "en" });
   // Perseus starts the point at initialX, and the line in the parts of its step.
@@ -129,7 +132,7 @@ test("the tick controller cuts the line into the parts chosen, within its range,
   assert.equal(ticks(), 4);
   tap("More parts");
   assert.deepEqual(widget.state(), { value: 0.75, divisions: 4 });
-  assert.ok(buttons().find((b) => b.getAttribute("aria-label") === "More parts").disabled, "four is the most");
+  assert.ok(buttons().find((b) => b.getAttribute("aria-label") === "More parts")!.disabled, "four is the most");
   for (let i = 0; i < 5; i++) tap("Fewer parts");
   // 3/4, then 2/3, then 1/2, which is half of one part and goes up to its end.
   assert.deepEqual(widget.state(), { value: 1, divisions: 1 }, "one part stops at its ends only");
@@ -138,13 +141,13 @@ test("the tick controller cuts the line into the parts chosen, within its range,
 });
 
 test("drawn again, the widget takes back the student's own state", () => {
-  const visual = { kind: "number_line", from: 0, to: 2, step: 1, respond: { mode: "inequality", divisionRange: [1, 8], showTooltips: true } };
+  const visual: Visual<"number_line"> = { kind: "number_line", from: 0, to: 2, step: 1, respond: { mode: "inequality", divisionRange: [1, 8], showTooltips: true } };
   const { widget, ticks, stage, layer } = mounted(visual, { state: { value: 0.75, rel: "gt", divisions: 4 } });
   assert.deepEqual(widget.state(), { value: 0.75, rel: "gt", divisions: 4 });
   assert.equal(ticks(), 5);
   // showTooltips writes the number beside the point, and says it.
   assert.ok([...stage.querySelectorAll(".board-answer-line text")].some((t) => t.textContent === "0,75"));
-  assert.match(layer.getAttribute("aria-valuetext"), /^Punto vacío 0,75, /);
+  assert.match(layer.getAttribute("aria-valuetext")!, /^Punto vacío 0,75, /);
 });
 
 test("cut into any parts in any label style, the redrawn ticks and the point stay on the line the board drew", () => {
@@ -154,15 +157,16 @@ test("cut into any parts in any label style, the redrawn ticks and the point sta
     const from = r.int(-4, 4) / denominator, length = r.int(1, 6);
     const low = r.int(1, 4), high = r.int(low + 1, 12);
     const first = r.int(low, high);
-    const visual = {
+    const visual: Visual<"number_line"> = {
       kind: "number_line", from, to: from + length, step: length / first,
       ...(r.chance(0.5) ? { title: "Coloca el punto donde va" } : {}),
-      ...(r.chance(0.7) ? { labelStyle: r.pick(["decimal", "improper", "mixed", "non-reduced"]) } : {}),
+      ...(r.chance(0.7) ? { labelStyle: r.pick(["decimal", "improper", "mixed", "non-reduced"] as const) } : {}),
       respond: { mode: "point", divisionRange: [low, high], snapDivisions: 1, initialX: from },
     };
     const { stage, tap, press } = mounted(visual);
     for (let k = r.int(0, first); k > 0; k--) press("ArrowRight");
     const axis = stage.querySelector('line[stroke-width="3"]');
+    assert.ok(axis);
     const [left, right, y] = ["x1", "x2", "y1"].map((name) => Number(axis.getAttribute(name)));
     for (let parts = first; parts > low; parts--) tap("Menos partes");
     for (let parts = low; parts <= high; parts++) {
@@ -172,8 +176,8 @@ test("cut into any parts in any label style, the redrawn ticks and the point sta
       const where = JSON.stringify([visual, parts]);
       assert.equal(xs.length, parts + 1, where);
       xs.forEach((at, k) => assert.ok(Math.abs(at - (left + ((right - left) * k) / parts)) < 1e-6, where));
-      const point = stage.querySelector(".board-answer-line g[transform]").getAttribute("transform");
-      const [px, py] = point.match(/translate\(([^ ]+) ([^)]+)\)/).slice(1).map(Number);
+      const point = stage.querySelector(".board-answer-line g[transform]")!.getAttribute("transform")!;
+      const [px, py] = point.match(/translate\(([^ ]+) ([^)]+)\)/)!.slice(1).map(Number);
       assert.ok(xs.some((at) => Math.abs(at - px) < 1e-6) && Math.abs(py - y) < 1e-9, `${where}: the point at ${px}`);
       if (parts < high) tap("Más partes");
     }

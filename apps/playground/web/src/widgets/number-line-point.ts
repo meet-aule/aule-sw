@@ -44,7 +44,7 @@ const RELS: readonly string[] = Object.keys(REVERSED);
  * Where visuals/number-line.ts draws the line, from the renderer's own layout
  * (`scale`) under the title, at `boardTop` (visuals/index.ts), so the point stands
  * on the line however the title wraps and the ends are set in.
- * test/board-answer.test.mjs draws lines with renderVisual and checks every
+ * test/board-answer.test.ts draws lines with renderVisual and checks every
  * tick against this.
  */
 export function lineGeometry(visual: Visual<"number_line">, language?: string) {

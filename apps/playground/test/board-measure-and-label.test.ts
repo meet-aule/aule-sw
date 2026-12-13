@@ -6,8 +6,10 @@
 // where its number says, so that what a child reads off it is true.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { attributes, fail } from "./support/board-svg.ts";
 
 import { H, textWidth, TYPE, W } from "../web/src/board-svg.ts";
+import type { Visual, Ruler } from "../web/src/board-types.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { clockFace, PROTRACTOR_RIM } from "../web/src/visuals/clock.ts";
 import { optionBoxes } from "../web/src/visuals/graded-group.ts";
@@ -15,23 +17,21 @@ import { boardTop } from "../web/src/visuals/index.ts";
 import { labelGrid } from "../web/src/visuals/label-image.ts";
 import {
   degreeMark, FINEST, INNER, OUTER, PROTRACTOR_RADIUS, protractorPlace, protractorPoint, protractorStep, RULER_HEIGHT, RULER_LABEL, rulerMarks, rulerPlace,
-  TICK_ZONE, tickHeights,
+  TICK_ZONE, tickHeights, type Point,
 } from "../web/src/visuals/measurer.ts";
 import { drawnSide, polygonLayout } from "../web/src/visuals/polygon.ts";
-import { labelImage, polygon, random, words } from "./support/board-cases.ts";
+import { labelImage, polygon, random, words, type Random } from "./support/board-cases.ts";
 
-const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
-const LANGUAGES = ["es", "en"];
-const TICKS = [1, 2, 4, 8, 10, 16];
+const LANGUAGES = ["es", "en"] as const;
+const TICKS = [1, 2, 4, 8, 10, 16] as const;
 // The drawing writes coordinates to a hundredth.
-const near = (a, b, tolerance = 0.011) => Math.abs(a - b) <= tolerance;
-const attributes = (raw) => Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
-const tool = (svg, name) => svg.match(new RegExp(`<g data-tool="${name}">(.*?)</g>`))?.[1] ?? "";
+const near = (a: number, b: number, tolerance = 0.011) => Math.abs(a - b) <= tolerance;
+const tool = (svg: string, name: string) => svg.match(new RegExp(`<g data-tool="${name}">(.*?)</g>`))?.[1] ?? "";
 // Where renderVisual starts a drawing in `language`, under its title.
-const frameOf = (visual, language) => ({ top: boardTop(visual, language), language });
+const frameOf = (visual: Visual, language: string) => ({ top: boardTop(visual, language), language });
 
 /** Every <text> of some markup: where it is anchored, its size, its turn and what it shows. */
-function texts(svg) {
+function texts(svg: string) {
   return [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
     const a = attributes(raw);
     const turn = a.transform?.match(/rotate\(([-\d.]+)/);
@@ -44,7 +44,7 @@ function texts(svg) {
  * a sans-serif's capitals above the baseline to its descenders below, turned
  * about its anchor when it is turned (a protractor's numbers are).
  */
-function corners(t) {
+function corners(t: Omit<ReturnType<typeof texts>[number], "raw">) {
   const width = textWidth(t.value, t.size);
   const left = t.anchor === "middle" ? -width / 2 : t.anchor === "end" ? -width : 0;
   // A turned label turns about the point its baseline is drawn 0.35 of its size under.
@@ -55,14 +55,14 @@ function corners(t) {
     return { x: pivot.x + dx * cos - dy * sin, y: pivot.y + dx * sin + dy * cos };
   });
 }
-const onBoard = (box) => box.every((p) => p.x >= -1 && p.x <= W + 1 && p.y >= -1 && p.y <= H + 1);
+const onBoard = (box: Point[]) => box.every((p) => p.x >= -1 && p.x <= W + 1 && p.y >= -1 && p.y <= H + 1);
 /** Whether two drawn texts overlap by more than a pixel: no axis of either box separates them. */
-function overlap(a, b) {
+function overlap(a: Point[], b: Point[]) {
   for (const box of [a, b]) {
     for (let i = 0; i < 4; i++) {
       const p = box[i], q = box[(i + 1) % 4];
       const axis = { x: q.y - p.y, y: p.x - q.x }, length = Math.hypot(axis.x, axis.y) || 1;
-      const project = (points) => points.map((point) => (point.x * axis.x + point.y * axis.y) / length);
+      const project = (points: Point[]) => points.map((point) => (point.x * axis.x + point.y * axis.y) / length);
       const [pa, pb] = [project(a), project(b)];
       if (Math.min(Math.max(...pa), Math.max(...pb)) - Math.max(Math.min(...pa), Math.min(...pb)) <= 1) return false;
     }
@@ -70,7 +70,7 @@ function overlap(a, b) {
   return true;
 }
 
-function checkTexts(svg, input, apart = true, least = TYPE.floor) {
+function checkTexts(svg: string, input: unknown, apart = true, least: number = TYPE.floor) {
   if (/NaN|undefined|Infinity/.test(svg)) fail("a number in the drawing is not finite", input);
   const placed = texts(svg).map((t) => ({ t, b: corners(t) }));
   for (const { t } of placed) if (!(t.size >= least)) fail(`"${t.value}" is drawn at ${t.size}, under ${least}`, input);
@@ -84,7 +84,7 @@ function checkTexts(svg, input, apart = true, least = TYPE.floor) {
 }
 
 /** Whether a point is inside a polygon, by the even-odd rule. */
-function inside(p, corners) {
+function inside(p: Point, corners: Point[]) {
   let found = false;
   for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
     const a = corners[i], b = corners[j];
@@ -113,7 +113,7 @@ test("every mark of a ruler stands i/ticks units from its 0, as tall as its leve
     const drawn = new Map(marks.map((m) => [m.i, m]));
     const levels = tickHeights(ruler.ticks);
     for (let i = 0; i <= ruler.length * ruler.ticks; i++) {
-      const [every, height] = levels.find(([k]) => i % k === 0);
+      const [every, height] = levels.find(([k]) => i % k === 0)!;
       const mark = drawn.get(i);
       if (!mark) {
         if (every === ruler.ticks || (every * unit) / ruler.ticks >= FINEST) fail(`mark ${i} is missing`, { ruler, unit });
@@ -126,23 +126,27 @@ test("every mark of a ruler stands i/ticks units from its 0, as tall as its leve
 });
 
 /** A polygon with a ruler on one of its sides that the ruler is long enough for, as the agent asks. */
-function measuredPolygon(r) {
+function measuredPolygon(r: Random) {
   for (;;) {
     const visual = polygon(r);
     const lengths = sideLengths(visual);
     if (!lengths) continue;
     const side = r.int(1, lengths.length);
     if (lengths[side - 1] > 30) continue;
-    const ruler = { length: r.int(Math.max(1, Math.ceil(lengths[side - 1] - 1e-9)), 30), side, ...(r.chance(0.5) ? { ticks: r.pick(TICKS) } : {}) };
+    const ruler: Ruler & { side: number } = { length: r.int(Math.max(1, Math.ceil(lengths[side - 1] - 1e-9)), 30), side, ...(r.chance(0.5) ? { ticks: r.pick(TICKS) } : {}) };
     if (r.chance(0.5)) ruler.unit = r.pick(["mm", "cm", "m", "km", "in", "ft", "yd", "mi"]);
     return { ...visual, ...(r.chance(0.4) ? { title: words(r, 80) } : {}), ruler, protractor: { corner: r.int(1, lengths.length), ...(r.chance(0.5) ? { arm: r.int(0, 180) } : {}) } };
   }
 }
 
 /** A polygon's sides in its own units, numbered as its labels are (apps/agent visuals._side_lengths). */
-function sideLengths(v) {
+function sideLengths(v: Visual<"polygon">): number[] | null {
   if (v.sides) return v.sides;
-  if (v.points) return v.points.map((p, i) => Math.hypot(v.points[(i + 1) % v.points.length][0] - p[0], v.points[(i + 1) % v.points.length][1] - p[1]));
+  const { points } = v;
+  if (points) return points.map(([x, y], i) => {
+    const next = points[(i + 1) % points.length];
+    return Math.hypot(next[0] - x, next[1] - y);
+  });
   return v.side ? Array(v.regular).fill(v.side) : null;
 }
 
@@ -157,7 +161,8 @@ test("a ruler on a polygon lies along its side, inside the shape, in the shape's
     const i = drawnSide(visual, visual.ruler.side);
     const a = at[i], b = at[(i + 1) % at.length];
     const place = rulerPlace(visual, frame);
-    const length = sideLengths(visual)[visual.ruler.side - 1];
+    assert.ok(place && unit !== null);
+    const length = sideLengths(visual)![visual.ruler.side - 1];
     // The 0 at the side's first corner, and the side's length on the ruler at its other corner.
     if (!near(place.x, a.x, 1e-9) || !near(place.y, a.y, 1e-9)) fail("the ruler's 0 is not at the side's first corner", visual);
     const end = { x: a.x + Math.cos(place.angle) * length * unit, y: a.y + Math.sin(place.angle) * length * unit };
@@ -192,7 +197,7 @@ test("a ruler on a polygon lies along its side, inside the shape, in the shape's
 // --- The protractor -----------------------------------------------------------------
 
 /** The angle at corner i of a polygon on the board, from its side to the next corner round to the side to the last, inside it. */
-function cornerAngle(at, i) {
+function cornerAngle(at: Point[], i: number) {
   const here = at[i], next = at[(i + 1) % at.length], last = at[(i + at.length - 1) % at.length];
   const a = Math.atan2(next.y - here.y, next.x - here.x), b = Math.atan2(last.y - here.y, last.x - here.x);
   return Math.abs(((b - a) * 180) / Math.PI);
@@ -205,7 +210,11 @@ test("a protractor has a mark each degree, tens longest, and both scales: its ou
     const language = r.pick(LANGUAGES);
     const svg = renderVisual(visual, undefined, language);
     const place = protractorPlace(visual, frameOf(visual, language));
-    const marks = [...tool(svg, "protractor").matchAll(/<line data-degree="(\d+)" ([^>]*)\/>/g)].map(([, d, raw]) => ({ d: +d, ...attributes(raw) }));
+    assert.ok(place);
+    const marks = [...tool(svg, "protractor").matchAll(/<line data-degree="(\d+)" ([^>]*)\/>/g)].map(([, d, raw]) => {
+      const { x1, y1, x2, y2 } = attributes(raw);
+      return { d: +d, x1, y1, x2, y2 };
+    });
     if (marks.length !== 181) fail(`${marks.length} degree marks`, visual);
     for (const mark of marks) {
       const rim = protractorPoint(place, mark.d, place.radius), inner = protractorPoint(place, mark.d, place.radius - degreeMark(mark.d));
@@ -231,6 +240,7 @@ test("a protractor on a polygon's corner reads the angle there: its 0 along one 
     const { at, turn } = polygonLayout(visual, frame);
     const i = visual.protractor.corner - 1;
     const place = protractorPlace(visual, frame);
+    assert.ok(place);
     if (place.x !== at[i].x || place.y !== at[i].y) fail("the protractor is not centred on its corner", visual);
     const zero = protractorPoint(place, 0, 1), next = at[(i + 1) % at.length];
     const towards = Math.atan2(next.y - place.y, next.x - place.x);
@@ -258,7 +268,7 @@ test("a protractor on a polygon's corner reads the angle there: its 0 along one 
 
 test("a triangle's corner reads the angle its three sides make, by the law of cosines", () => {
   for (const [base, left, right] of [[6, 5, 4], [3, 4, 5], [5, 5, 5], [10, 6, 8], [7, 2, 6.5]]) {
-    const visual = { kind: "polygon", sides: [base, left, right], protractor: { corner: 1 } };
+    const visual: Visual<"polygon"> = { kind: "polygon", sides: [base, left, right], protractor: { corner: 1 } };
     const { at } = polygonLayout(visual, frameOf(visual, "es"));
     const want = (Math.acos((base * base + left * left - right * right) / (2 * base * left)) * 180) / Math.PI;
     assert.ok(Math.abs(cornerAngle(at, 0) - want) < 1e-9, `${[base, left, right]}: ${cornerAngle(at, 0)} ≠ ${want}`);
@@ -266,9 +276,10 @@ test("a triangle's corner reads the angle its three sides make, by the law of co
 });
 
 test("a protractor on a clock is centred on its face, round it, its degrees growing anticlockwise from where angle points", () => {
-  for (const visual of [{ kind: "clock", hour: 2, protractor: {} }, { kind: "clock", hour: 9, title: "¿Qué ángulo?", focusHand: "hour", protractor: { angle: 30, arm: 60 } }]) {
+  for (const visual of [{ kind: "clock", hour: 2, protractor: {} }, { kind: "clock", hour: 9, title: "¿Qué ángulo?", focusHand: "hour", protractor: { angle: 30, arm: 60 } }] satisfies Visual<"clock">[]) {
     const face = clockFace(visual, boardTop(visual, "es"));
     const place = protractorPlace(visual, frameOf(visual, "es"));
+    assert.ok(place);
     assert.equal(place.x, face.cx);
     assert.equal(place.y, face.cy);
     assert.equal(place.radius, face.r + PROTRACTOR_RIM);
@@ -311,7 +322,7 @@ test("a picture to label is drawn on a true square grid, a numbered marker at ea
       checkTexts(bank.map((t) => `<text ${Object.entries(t.raw).map(([k, v]) => `${k}="${v}"`).join(" ")}>${t.value}</text>`).join(""), visual);
     }
     checkTexts(svg, visual, false);
-    const label = svg.match(/aria-label="([^"]*)"/)[1];
+    const label = svg.match(/aria-label="([^"]*)"/)![1];
     for (const [k] of visual.markers.entries()) if (!label.includes(`${k + 1}, `)) fail(`marker ${k + 1} is not said`, visual);
   }
 });
@@ -328,10 +339,11 @@ test("a definition, an explanation and a group draw whole, with what a tap opens
       questions: Array.from({ length: r.int(1, 2) }, () => ({ text: words(r, 50), options: [...new Set(Array.from({ length: r.int(2, 4) }, () => words(r, 12)))] })),
       ...(r.chance(0.6) ? { hint: words(r, 120) } : {}),
     }),
-  };
-  for (const [kind, generate] of Object.entries(make)) {
+  } satisfies Record<string, () => Visual>;
+  for (const generate of Object.values(make)) {
     for (let n = 0; n < 1500; n++) {
       const visual = { ...generate(), ...(r.chance(0.4) ? { title: words(r, 80) } : {}) };
+      const { kind } = visual;
       if (kind === "graded_group" && visual.questions.some((q) => q.options.length < 2)) continue;
       const language = r.pick(LANGUAGES);
       const svg = renderVisual(visual, undefined, language);
@@ -358,12 +370,14 @@ test("a definition, an explanation and a group draw whole, with what a tap opens
 });
 
 test("a group's options keep one row while they fit the board's width, and take two when they do not", () => {
-  assert.equal(new Set(optionBoxes(["1/2", "2/4", "3/6", "4/8"], TYPE.min, 1, 0).map((b) => b.y)).size, 1);
+  assert.equal(new Set(optionBoxes(["1/2", "2/4", "3/6", "4/8"], TYPE.min, 1, 0)!.map((b) => b.y)).size, 1);
   assert.equal(optionBoxes(Array.from({ length: 4 }, (_, i) => `opción larga ${i}`), TYPE.min, 1, 0), null);
   const two = optionBoxes(Array.from({ length: 4 }, (_, i) => `opción larga ${i}`), TYPE.min, 2, 0);
+  assert.ok(two);
   assert.equal(new Set(two.map((b) => b.y)).size, 2);
   // A box holds a stacked fraction's height, and every box of a question is as tall.
   const fractions = optionBoxes(["1/2", "2/4"], TYPE.min, 1, 0), words = optionBoxes(["uno", "dos"], TYPE.min, 1, 0);
+  assert.ok(fractions && words);
   assert.ok(fractions[0].height > words[0].height);
 });
 
@@ -380,6 +394,7 @@ test("a label_image's ruler and protractor lie where the tutor puts them on its 
     const frame = frameOf(visual, language);
     const grid = labelGrid(visual, frame.top);
     const ruler = rulerPlace(visual, frame), protractor = protractorPlace(visual, frame);
+    assert.ok(ruler && protractor);
     if (visual.ruler.at && (ruler.x !== grid.x(visual.ruler.at[0]) || ruler.y !== grid.y(visual.ruler.at[1]))) fail("the ruler's 0 is not at its point", visual);
     if (!near(ruler.unit, ((visual.ruler.scale ?? 10) * grid.size) / 100, 1e-9)) fail("a unit of the ruler is not its grid steps", visual);
     if (!near(((-ruler.angle * 180) / Math.PI + 360) % 360, (visual.ruler.angle ?? 0) % 360, 1e-9)) fail("the ruler is not turned as said", visual);
@@ -396,9 +411,9 @@ test("each new kind's example draws, says its overlay in words, and uses black a
     [{ kind: "polygon", points: [[0, 0], [6, 0], [2, 4]], unit: "cm", ruler: { length: 7, unit: "cm" } }, "Regla de 7 cm sobre el lado 1"],
     [{ kind: "polygon", sides: [6, 5, 4], protractor: { corner: 2, arm: 40 } }, "Transportador en la esquina 2, con su brazo a 40°"],
     [{ kind: "clock", hour: 3, protractor: {} }, "Transportador"],
-  ]) {
+  ] satisfies [Visual, string][]) {
     const svg = renderVisual(visual, undefined, "es");
-    assert.ok(svg.match(/aria-label="([^"]*)"/)[1].includes(said), said);
+    assert.ok(svg.match(/aria-label="([^"]*)"/)![1].includes(said), said);
     const colours = new Set(svg.match(/#[0-9a-f]{3,6}\b/gi));
     for (const colour of colours) assert.ok(["#111", "#fff"].includes(colour.toLowerCase()), colour);
   }

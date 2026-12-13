@@ -4,41 +4,40 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { attributes, fail, unescape } from "./support/board-svg.ts";
 
 import { GREY, H, INK, numericLabel, textWidth, TYPE, W } from "../web/src/board-svg.ts";
 import { wordsIn } from "../web/src/i18n.ts";
+import type { Visual } from "../web/src/board-types.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { namedCategories, roundStep, scaleNumber, scaleOf, TILED, valuesWanted } from "../web/src/visuals/plot.ts";
 import { drawings, random } from "./support/board-cases.ts";
 import { plotCase } from "./support/plot-cases.ts";
 
 const visuals = new URL("../../../contracts/visuals/", import.meta.url);
-const read = (path) => JSON.parse(readFileSync(new URL(path, visuals), "utf8"));
-const LANGUAGES = ["es", "en"];
-const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
-const near = (a, b, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
+const read = (path: string) => JSON.parse(readFileSync(new URL(path, visuals), "utf8"));
+const LANGUAGES = ["es", "en"] as const;
+const near = (a: number, b: number, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
 
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-const unescape = (value) => value.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ENTITIES[name]);
-const attributes = (raw) => Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
-const tags = (svg, tag) => [...svg.matchAll(new RegExp(`<${tag} ([^>]*?)/?>`, "g"))].map(([, raw]) => attributes(raw));
-const texts = (svg) => [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
+const tags = (svg: string, tag: string) => [...svg.matchAll(new RegExp(`<${tag} ([^>]*?)/?>`, "g"))].map(([, raw]) => attributes(raw));
+const texts = (svg: string) => [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
   const a = attributes(raw);
   return { x: +a.x, y: +a.y, size: +a["font-size"], anchor: a["text-anchor"], weight: a["font-weight"], value: unescape(value) };
 });
-const ariaLabel = (svg) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/)[1]);
+const ariaLabel = (svg: string) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/)![1]);
 
 /** A number as a board writes it, read back: grouping dropped, decimal comma or point. */
-function number(written, language) {
+function number(written: string, language: string) {
   const plain = written.replace(/^≈/, "").replace(/[\s  ]/g, "");
   return Number(language === "en" ? plain.replace(/,/g, "") : plain.replace(/\./g, "").replace(",", "."));
 }
 
 /** What a plot's drawing shows, measured: its axis, its scale's lines and each mark. */
-function measured(svg) {
+function measured(svg: string) {
   const body = svg.slice(svg.indexOf('<g class="plot"'));
-  const lines = tags(body, "line").map((a) => ({ ...a, x1: +a.x1, y1: +a.y1, x2: +a.x2, y2: +a.y2 }));
+  const lines = tags(body, "line").map((a) => ({ stroke: a.stroke, "stroke-width": a["stroke-width"], x1: +a.x1, y1: +a.y1, x2: +a.x2, y2: +a.y2 }));
   const axis = lines.find((l) => l["stroke-width"] === "3" && l.y1 === l.y2);
+  assert.ok(axis);
   const base = axis.y1;
   const grid = lines.filter((l) => l.stroke === GREY).map((l) => l.y1);
   const ticks = lines.filter((l) => l["stroke-width"] === "2" && l.x1 === l.x2 && l.y1 === base && l.y2 > base).map((l) => l.x1);
@@ -54,7 +53,7 @@ function measured(svg) {
 }
 
 test("the scale is the one the agent works out, case by case of the shared table", () => {
-  const { cases } = read("plot-scales.json");
+  const { cases }: { cases: { plot: Parameters<typeof scaleOf>[0]; step: string; lines: number }[] } = read("plot-scales.json");
   assert.ok(cases.length >= 15);
   for (const { plot, step, lines } of cases) {
     const scale = scaleOf(plot);
@@ -97,7 +96,7 @@ test("every n-th category is named and, as in Perseus, always the last", () => {
 test("every example of a plot draws in ink, grey and white only, with its words in the board's description", () => {
   const charts = new Set();
   for (const file of ["plot", "plot.line", "plot.pic", "plot.histogram", "plot.dotplot"]) {
-    const visual = read(`examples/${file}.json`);
+    const visual: Visual<"plot"> = read(`examples/${file}.json`);
     charts.add(visual.chart);
     for (const language of LANGUAGES) {
       const svg = renderVisual(visual, undefined, language);
@@ -112,7 +111,7 @@ test("every example of a plot draws in ink, grey and white only, with its words 
   assert.deepEqual([...charts].sort(), ["bar", "dotplot", "histogram", "line", "pic"]);
 });
 
-function checkPlot(visual, language) {
+function checkPlot(visual: Visual<"plot">, language: string) {
   const svg = renderVisual(visual, undefined, language);
   if (/NaN|undefined|Infinity/.test(svg)) fail("a number in the drawing is not finite", visual);
   const m = measured(svg);
@@ -128,7 +127,7 @@ function checkPlot(visual, language) {
   m.ticks.forEach((x, i) => near(x, m.left + (i + 0.5) * slot) || fail(`tick ${i + 1} is off its slot`, visual));
 
   // The scale: a grey line per step, and the numbers from 0 to the top, the top always.
-  let plotTop;
+  let plotTop = Number.NaN;
   if (!tiled) {
     if (m.grid.length !== lines) fail(`${m.grid.length} lines on a scale of ${lines}`, visual);
     plotTop = Math.min(...m.grid);
@@ -146,9 +145,12 @@ function checkPlot(visual, language) {
     }
   } else {
     if (m.grid.length) fail("a pictograph or a dot plot has no scale lines", visual);
-    if (visual.chart === "pic") plotTop = m.upright.y1 + 4;
+    if (visual.chart === "pic") {
+      assert.ok(m.upright);
+      plotTop = m.upright.y1 + 4;
+    }
   }
-  const height = (value) => (value / top) * (m.base - plotTop);
+  const height = (value: number) => (value / top) * (m.base - plotTop);
 
   if (visual.chart === "bar") {
     if (m.bars.length !== values.length) fail(`${m.bars.length} bars for ${values.length} values`, visual);
@@ -197,7 +199,7 @@ function checkPlot(visual, language) {
   // long name slid in from the edge can stand left of its neighbour's.
   const names = m.texts.filter((t) => t.y > m.base && t.weight === "400" && t.anchor === "middle");
   const asked = visual.labelInterval ?? 1;
-  const covers = (t, i) => Math.abs(t.x - m.ticks[i]) <= textWidth(t.value, t.size) / 2 + 1;
+  const covers = (t: ReturnType<typeof texts>[number], i: number) => Math.abs(t.x - m.ticks[i]) <= textWidth(t.value, t.size) / 2 + 1;
   const every = Array.from({ length: Math.max(n, asked) - asked + 1 }, (_, j) => asked + j).find((k) => {
     const named = namedCategories(n, k);
     return named.length === names.length &&
@@ -223,7 +225,7 @@ function checkPlot(visual, language) {
 test("plots: marks measure their values on the scale, a tile per picture or dot, every n-th category named under its tick", () => {
   const r = random(803);
   let cases = 0;
-  for (const chart of ["bar", "line", "pic", "histogram", "dotplot"]) {
+  for (const chart of ["bar", "line", "pic", "histogram", "dotplot"] as const) {
     for (let i = 0; i < 800; i++, cases++) checkPlot(plotCase(r, chart), r.pick(LANGUAGES));
   }
   assert.equal(cases, 4000);
@@ -236,9 +238,9 @@ test("plots: marks measure their values on the scale, a tile per picture or dot,
 });
 
 test("every name of a short plot is at the smallest readable size or larger, staggered or thinned before it shrinks", () => {
-  const numbers = { kind: "plot", chart: "dotplot", categories: Array.from({ length: 21 }, (_, i) => String(i)), values: Array(21).fill(1), xLabel: "Puntos" };
-  const days = { kind: "plot", chart: "bar", categories: ["Lunes", "Martes", "Miérc.", "Jueves", "Viernes", "Sábado", "Domingo", "Total"], values: [1, 2, 3, 4, 5, 6, 7, 28], yLabel: "Libros" };
-  const years = { kind: "plot", chart: "histogram", categories: ["1990.5", "1991.5", "1992.5", "1993.5", "1994.5", "1995.5", "1996.5", "1997.5", "1998.5"], values: [1, 2, 3, 4, 5, 6, 7, 8] };
+  const numbers: Visual<"plot"> = { kind: "plot", chart: "dotplot", categories: Array.from({ length: 21 }, (_, i) => String(i)), values: Array(21).fill(1), xLabel: "Puntos" };
+  const days: Visual<"plot"> = { kind: "plot", chart: "bar", categories: ["Lunes", "Martes", "Miérc.", "Jueves", "Viernes", "Sábado", "Domingo", "Total"], values: [1, 2, 3, 4, 5, 6, 7, 28], yLabel: "Libros" };
+  const years: Visual<"plot"> = { kind: "plot", chart: "histogram", categories: ["1990.5", "1991.5", "1992.5", "1993.5", "1994.5", "1995.5", "1996.5", "1997.5", "1998.5"], values: [1, 2, 3, 4, 5, 6, 7, 8] };
   for (const visual of [numbers, days, years]) {
     for (const language of LANGUAGES) {
       const m = measured(renderVisual(visual, undefined, language));
@@ -250,10 +252,10 @@ test("every name of a short plot is at the smallest readable size or larger, sta
   assert.equal(edges.length, 9);
   assert.ok(new Set(edges.map((t) => t.y)).size > 1, "staggered");
   // Twenty-one such numbers do not: every k-th is named, and always the last, at the readable size.
-  const many = { kind: "plot", chart: "dotplot", categories: Array.from({ length: 21 }, (_, i) => String(1990.5 + i)), values: Array(21).fill(1) };
+  const many: Visual<"plot"> = { kind: "plot", chart: "dotplot", categories: Array.from({ length: 21 }, (_, i) => String(1990.5 + i)), values: Array(21).fill(1) };
   const named = measured(renderVisual(many, undefined, "es")).texts.filter((t) => t.anchor === "middle" && t.weight === "400");
   assert.ok(named.length >= 3 && named.length < 21, named.map((t) => t.value).join(" "));
-  assert.equal(named.at(-1).value, "2010,5");
+  assert.equal(named.at(-1)!.value, "2010,5");
   assert.ok(named.every((t) => t.size >= TYPE.min));
 });
 
@@ -263,7 +265,7 @@ test("a bar plot and today's bar_chart show the same values for the same bars", 
     const chart = drawings.bar_chart(r);
     delete chart.title;
     const language = r.pick(LANGUAGES);
-    const plot = { kind: "plot", chart: "bar", categories: chart.bars.map((b) => b.label), values: chart.bars.map((b) => b.value) };
+    const plot: Visual<"plot"> = { kind: "plot", chart: "bar", categories: chart.bars.map((b) => b.label), values: chart.bars.map((b) => b.value) };
 
     // bar_chart writes each value by its bar, bold, and its label in one or
     // two lines, upright or lying down; bar by bar, in either order.
@@ -274,7 +276,7 @@ test("a bar plot and today's bar_chart show the same values for the same bars", 
     // The plot shows each value as its bar's height read against the scale.
     const m = measured(renderVisual(plot, undefined, language));
     const topLine = Math.min(...m.grid);
-    const topWritten = m.texts.filter((t) => t.anchor === "end").at(-1).value;
+    const topWritten = m.texts.filter((t) => t.anchor === "end").at(-1)!.value;
     assert.ok(!topWritten.startsWith("≈"), topWritten);
     const scaleTop = number(topWritten, language);
     const shownByPlot = m.bars.map((bar) => (bar.height / (m.base - topLine)) * scaleTop);

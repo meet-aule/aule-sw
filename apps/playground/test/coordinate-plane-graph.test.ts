@@ -4,23 +4,23 @@
 // student's graph is drawn finite and in the panel's greys. Seeded cases.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fail } from "./support/board-svg.ts";
 
-import { geometry } from "../web/src/visuals/plane.ts";
-import { allowed, angleAt, counts, curveOf, drawGraph, graphRespond, MODES, snapped, snapStep } from "../web/src/visuals/plane-graph.ts";
+import { geometry, type Coordinates } from "../web/src/visuals/plane.ts";
+import { allowed, angleAt, counts, curveOf, drawGraph, graphRespond, type GraphRespond, MODES, snapped, snapStep } from "../web/src/visuals/plane-graph.ts";
 import { random } from "./support/board-cases.ts";
 
-const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
-const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
 
 test("each graph takes the points Perseus's does", () => {
-  const take = (respond) => counts(graphRespond(respond));
+  const take = (respond: GraphRespond) => counts(graphRespond(respond)!);
   assert.deepEqual(take({ mode: "point" }), { least: 1, most: 1 });
   assert.deepEqual(take({ mode: "point", count: 3 }), { least: 3, most: 3 });
   assert.deepEqual(take({ mode: "point", unlimited: true }), { least: 1, most: 12 });
   assert.deepEqual(take({ mode: "segment", count: 2 }), { least: 4, most: 4 });
   assert.deepEqual(take({ mode: "polygon" }), { least: 3, most: 3 });
   assert.deepEqual(take({ mode: "polygon", unlimited: true }), { least: 3, most: 12 });
-  for (const [mode, n] of [["linear", 2], ["linear_system", 4], ["circle", 2], ["angle", 3], ["quadratic", 3], ["exponential", 2]]) {
+  for (const [mode, n] of [["linear", 2], ["linear_system", 4], ["circle", 2], ["angle", 3], ["quadratic", 3], ["exponential", 2]] as const) {
     assert.deepEqual(take({ mode }), { least: n, most: n }, mode);
   }
   assert.equal(graphRespond({ mode: "linear-system" }), null);
@@ -55,9 +55,9 @@ test("each curve passes through the points that draw it, as kmath's coefficients
   const r = random(17);
   let checked = 0;
   while (checked < 3000) {
-    const mode = r.pick(["quadratic", "sinusoid", "tangent", "absolute_value", "exponential", "logarithm"]);
+    const mode = r.pick(["quadratic", "sinusoid", "tangent", "absolute_value", "exponential", "logarithm"] as const);
     const n = mode === "quadratic" ? 3 : 2;
-    const points = Array.from({ length: n }, () => [r.int(-8, 8), r.int(-8, 8)]);
+    const points: Coordinates[] = Array.from({ length: n }, () => [r.int(-8, 8), r.int(-8, 8)]);
     const asymptote = mode === "exponential" || mode === "logarithm" ? r.int(-8, 8) : null;
     if (!allowed(mode, points, asymptote)) continue;
     const f = curveOf(mode, points, asymptote);
@@ -84,8 +84,9 @@ test("the student's graph is finite and drawn in the panel's greys, whatever its
   for (let i = 0; i < 2000; i++) {
     const mode = r.pick(MODES);
     const respond = graphRespond({ mode, ...(mode === "polygon" ? { showSides: true, showAngles: true } : {}), ...(mode === "angle" ? { showAngles: true } : {}) });
+    assert.ok(respond);
     const { most } = counts(respond);
-    const points = Array.from({ length: r.int(0, most) }, () => [r.int(-10, 10), r.int(-10, 10)]);
+    const points: Coordinates[] = Array.from({ length: r.int(0, most) }, () => [r.int(-10, 10), r.int(-10, 10)]);
     const asymptote = mode === "exponential" || mode === "logarithm" ? r.int(-10, 10) : null;
     if (!allowed(mode, points, asymptote)) continue;
     const svg = drawGraph(g, respond, points, asymptote, "clip", "es");

@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { attributes, fail, unescape } from "./support/board-svg.ts";
 
 import { H, textWidth, TYPE, W } from "../web/src/visuals/design.ts";
+import type { Visual } from "../web/src/board-types.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { equation, parse } from "../web/src/visuals/expression.ts";
 import { geometry, multiples, settings } from "../web/src/visuals/plane.ts";
@@ -14,32 +16,30 @@ import { random } from "./support/board-cases.ts";
 import { coordinatePlane } from "./support/plane-cases.ts";
 
 const CASES = 1500;
-const fail = (what, input) => assert.fail(`${what}\n  input: ${JSON.stringify(input)}`);
-const near = (a, b, tolerance = 0.011) => Math.abs(a - b) <= tolerance;
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-const unescape = (value) => value.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ENTITIES[name]);
-const attributes = (raw) => Object.fromEntries([...raw.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
-const ariaLabel = (svg) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/)[1]);
+const near = (a: number, b: number, tolerance = 0.011) => Math.abs(a - b) <= tolerance;
+const ariaLabel = (svg: string) => unescape(svg.match(/^<svg [^>]*?aria-label="([^"]*)"/)![1]);
 // Where the drawing laid its plane out, under a title of one line or two.
-const topOf = (svg) => Number(svg.match(/class="plane-paper" data-top="([^"]+)"/)[1]);
-const plane = (figures, more = {}) => ({ kind: "coordinate_plane", figures, ...more });
+const topOf = (svg: string) => Number(svg.match(/class="plane-paper" data-top="([^"]+)"/)![1]);
+type PlaneDrawing = Visual<"coordinate_plane">;
+const plane = (figures: PlaneDrawing["figures"], more: Pick<PlaneDrawing, "plane" | "title"> = {}): PlaneDrawing => ({ kind: "coordinate_plane", figures, ...more });
 const cases = JSON.parse(readFileSync(new URL("../../../contracts/visuals/equation-cases.json", import.meta.url), "utf8"));
 
 /** Every text of a drawing, with the box it takes on the board (turned when it is). */
-function texts(svg) {
+function texts(svg: string) {
   return [...svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g)].map(([, raw, value]) => {
     const a = attributes(raw);
     const t = { x: Number(a.x), y: Number(a.y), size: Number(a["font-size"]), anchor: a["text-anchor"] ?? "start", value: unescape(value), turned: Boolean(a.transform) };
     const width = textWidth(t.value, t.size);
     const left = t.anchor === "middle" ? t.x - width / 2 : t.anchor === "end" ? t.x - width : t.x;
-    t.box = t.turned
+    const box = t.turned
       // rotate(-90) about (x, y): the text runs upwards, its width along y.
       ? { left: t.x - t.size * 0.72, right: t.x + t.size * 0.2, top: t.y - width / 2, bottom: t.y + width / 2 }
       : { left, right: left + width, top: t.y - t.size * 0.72, bottom: t.y + t.size * 0.2 };
-    return t;
+    return { ...t, box };
   });
 }
-const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+type Box = ReturnType<typeof texts>[number]["box"];
+const overlap = (a: Box, b: Box) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
 
 // --- The equation ---------------------------------------------------------------
 
@@ -86,7 +86,7 @@ test("an empty plane is the first quadrant from 0 to 10, a line every 1, with on
   const g = geometry(undefined, topOf(svg));
   assert.deepEqual(g.settings.range, [[0, 10], [0, 10]]);
   assert.equal(g.sx, g.sy, "squares on the grid are squares");
-  const grid = svg.match(/class="plane-grid" d="([^"]+)"/)[1];
+  const grid = svg.match(/class="plane-grid" d="([^"]+)"/)![1];
   const verticals = [...grid.matchAll(/M (\S+) (\S+) V (\S+)/g)].map((m) => Number(m[1]));
   assert.deepEqual(verticals, multiples(0, 10, 1).map((n) => Math.round(g.x(n) * 100) / 100));
   const numbers = texts(svg).map((t) => t.value);
@@ -95,7 +95,7 @@ test("an empty plane is the first quadrant from 0 to 10, a line every 1, with on
   for (const n of ["2", "4", "10", "x", "y"]) assert.ok(numbers.includes(n), n);
   assert.ok(texts(svg).every((t) => t.size >= TYPE.min));
   // No arrow points back at the origin of a first-quadrant grid.
-  assert.equal(svg.match(/<path d="M [^"]+ Z" fill="#111"\/>/g).length, 2, "two arrow heads, at the far ends");
+  assert.equal(svg.match(/<path d="M [^"]+ Z" fill="#111"\/>/g)!.length, 2, "two arrow heads, at the far ends");
 });
 
 test("a point, a segment's ends and a polygon's corners are drawn exactly at their coordinates", () => {
@@ -105,7 +105,7 @@ test("a point, a segment's ends and a polygon's corners are drawn exactly at the
     const svg = renderVisual(visual);
     const g = geometry(visual.plane, topOf(svg));
     const circles = [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
-    const has = (x, y, radius) => circles.some(([cx, cy, cr]) => near(cx, g.x(x)) && near(cy, g.y(y)) && cr === radius);
+    const has = (x: number, y: number, radius: number) => circles.some(([cx, cy, cr]) => near(cx, g.x(x)) && near(cy, g.y(y)) && cr === radius);
     for (const f of visual.figures) {
       if (f.type === "point" && !has(...f.coord, 8)) fail(`point ${f.coord} is not at its place`, visual);
       if ((f.type === "segment" && f.dots !== false) || (f.type === "polygon" && f.dots)) {
@@ -124,7 +124,7 @@ test("a point, a segment's ends and a polygon's corners are drawn exactly at the
 });
 
 test("equal ranges get one scale, and a range far taller than wide fills a box instead of a sliver", () => {
-  for (const range of [[[-10, 10], [-10, 10]], [[0, 10], [0, 10]], [[-10, 10], [-5, 5]], [[0, 20], [0, 5]]]) {
+  for (const range of [[[-10, 10], [-10, 10]], [[0, 10], [0, 10]], [[-10, 10], [-5, 5]], [[0, 20], [0, 5]]] satisfies [[number, number], [number, number]][]) {
     const g = geometry({ range }, 20);
     assert.equal(g.sx, g.sy, JSON.stringify(range));
   }
@@ -142,7 +142,7 @@ test("a line and a ray run to the edge of the grid with arrow heads; a vector en
   const svg = renderVisual(visual);
   const g = geometry(undefined, topOf(svg));
   const heads = [...svg.matchAll(/<path d="M (\S+) (\S+) L [^"]+ Z" fill="#111"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
-  const at = (x, y) => heads.some(([hx, hy]) => near(hx, g.x(x)) && near(hy, g.y(y)));
+  const at = (x: number, y: number) => heads.some(([hx, hy]) => near(hx, g.x(x)) && near(hy, g.y(y)));
   assert.ok(at(0, 0) && at(10, 10), "the line y = x meets the grid's corners, each with a head");
   assert.ok(at(10, 1), "the ray runs right to the edge");
   assert.ok(!at(2, 1), "a ray has no head where it starts");
@@ -158,7 +158,7 @@ test("circles and ellipses pass through the points their equation says, and are 
   const g = geometry(undefined, topOf(svg));
   const paths = [...svg.matchAll(/<path d="(M [^"]+ Z)"[^>]*clip-path="url\(#([^)]+)\)"/g)];
   assert.equal(paths.length, 2);
-  const points = (d) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [(Number(m[1]) - g.plot.left) / g.sx, (g.plot.bottom - Number(m[2])) / g.sy]);
+  const points = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [(Number(m[1]) - g.plot.left) / g.sx, (g.plot.bottom - Number(m[2])) / g.sy]);
   for (const [x, y] of points(paths[0][1])) assert.ok(Math.abs(Math.hypot(x - 5, y - 5) - 3) < 0.01, `${x}, ${y} is on the circle`);
   const turn = (30 * Math.PI) / 180;
   for (const [x, y] of points(paths[1][1])) {
@@ -182,7 +182,7 @@ test("a function is drawn through its values and lifts the pen across an asympto
     const y = 0.5 * x * x - 2;
     if (y <= 5) assert.ok(Math.abs(Number(py) - g.y(y)) < 0.05 + Math.abs(x) * g.sy * 0.01, `${px} ${py}`);
   }
-  assert.equal(hyperbola.match(/M /g).length, 2, "1/x is two pieces, not joined through the asymptote");
+  assert.equal(hyperbola.match(/M /g)!.length, 2, "1/x is two pieces, not joined through the asymptote");
   for (const [, , , ax, ay] of hyperbola.matchAll(/(\S+) (\S+) L (\S+) (\S+)/g)) {
     assert.ok(!(Number(ax) > g.x(0) - 1 && Number(ax) < g.x(0) + 1 && Math.abs(Number(ay) - g.y(0)) < 20), "no stroke along the asymptote");
   }
@@ -256,7 +256,7 @@ test("markings none draws the figures alone, and alongEdge writes the names leve
   const visual = plane([], { plane: { range: [[-5, 5], [-5, 5]], labels: ["tiempo (s)", "distancia"], labelLocation: "alongEdge" } });
   const along = renderVisual(visual);
   const g = geometry(visual.plane, topOf(along));
-  const name = (value) => texts(along).find((t) => t.value === value);
+  const name = (value: string) => texts(along).find((t) => t.value === value)!;
   assert.doesNotMatch(along, /transform=/, "nothing turned: a child reads it level");
   // The x name centred under the grid, the y name over its left edge, not over the axis in the middle.
   assert.ok(Math.abs(name("tiempo (s)").x - (g.plot.left + g.plot.right) / 2) < 0.01 && name("tiempo (s)").y > g.plot.bottom);

@@ -5,7 +5,7 @@
 // the tutor stands in here; and a point that starts at initialX with its
 // number written beside it. As there, the page's modules are served to a bare
 // page with their types stripped. Once, in Chromium, at a phone's width:
-// test/number-line-answer.test.mjs covers the rest. The drawings are invented.
+// test/number-line-answer.test.ts covers the rest. The drawings are invented.
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
