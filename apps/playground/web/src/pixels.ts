@@ -39,7 +39,7 @@ export function pixelsFor(box: number, ratio = 1) {
  * or a tablet saving its battery) for a slow one. A face of SPRITE pixels has
  * nothing to save that way, and with half of them its mouth is gone.
  */
-export function drawWhole(mascot: Mascot, inPixels: () => boolean) {
+export function drawWhole(mascot: Pick<Mascot, "tick">, inPixels: () => boolean) {
   const tick = mascot.tick.bind(mascot);
   mascot.tick = (dt, time, quality) => tick(dt, time, inPixels() ? 1 : quality);
 }

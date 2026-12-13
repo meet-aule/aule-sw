@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 
+import type { WobnimoMascotElement } from "wobnimo/element";
+import { testWindow } from "./support/dom.ts";
 import { customCharacters } from "../web/src/characters/index.ts";
 import { cuy } from "../web/src/cuy.ts";
 import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.ts";
@@ -22,47 +24,50 @@ const css = await pageScript("style.css");
 const app = await pageScript("app.ts");
 
 /** A top-level `const NAME = …;` of app.ts, as written there, to run with the functions that use it. */
-function constantSource(name) {
+function constantSource(name: string) {
   return statementSource(app, `const ${name}`);
 }
-const MASCOT_STATE = runInNewContext(`(${constantSource("MASCOT_STATE").replace(/^\s*const MASCOT_STATE\s*=\s*/, "").replace(/;$/, "")})`);
+const MASCOT_STATE: Record<string, string> = runInNewContext(`(${constantSource("MASCOT_STATE").replace(/^\s*const MASCOT_STATE\s*=\s*/, "").replace(/;$/, "")})`);
 
 /** The page's face for the tutor's state, its voice meter and the meter's audio, with stand-ins for the rest. */
 function voicePage({ apple = false } = {}) {
-  const elements = new Map();
-  const $ = (id) => {
-    if (!elements.has(id)) {
-      const attributes = {};
-      elements.set(id, {
-        id, dataset: {}, textContent: "", lang: "",
-        getAttribute: (name) => attributes[name] ?? null,
-        setAttribute: (name, value) => { attributes[name] = String(value); },
-        removeAttribute: (name) => { delete attributes[name]; },
-      });
-    }
-    return elements.get(id);
+  const { document } = testWindow();
+  const elements = new Map<string, HTMLElement>();
+  const $ = (id: string) => {
+    if (!elements.has(id)) elements.set(id, Object.assign(document.createElement("div"), { id }));
+    return elements.get(id)!;
   };
   // Every connection the meter's audio made, as [from, to]; and the speakers, which none may reach.
-  const audio = { contexts: [], connections: [], frames: [] };
+  const audio = {
+    contexts: [] as AudioContext[], connections: [] as [unknown, unknown][],
+    frames: [] as (() => void)[], level: 128,
+  };
   class AudioContext {
+    destination = { name: "speakers" };
     constructor() {
-      this.destination = { name: "speakers" };
       audio.contexts.push(this);
     }
     createAnalyser() {
-      return { name: "analyser", fftSize: 0, getByteTimeDomainData: (samples) => samples.fill(audio.level ?? 128), connect: (to) => audio.connections.push(["analyser", to]) };
+      return { name: "analyser", fftSize: 0, getByteTimeDomainData: (samples: Uint8Array) => samples.fill(audio.level), connect: (to: unknown) => audio.connections.push(["analyser", to]) };
     }
-    createMediaStreamSource(stream) {
-      return { connect: (to) => { audio.connections.push([stream, to]); return to; } };
+    createMediaStreamSource(stream: MediaStream) {
+      return { connect: (to: unknown) => { audio.connections.push([stream, to]); return to; } };
     }
     resume() { return Promise.resolve(); }
     close() { return Promise.resolve(); }
   }
   class MediaStream {
-    constructor(tracks) { this.tracks = tracks; }
+    tracks: { kind: string }[];
+    constructor(tracks: { kind: string }[]) { this.tracks = tracks; }
   }
   const page = { $, audio, AudioContext, MediaStream, levelOf, now: 0 };
-  const run = runInNewContext(
+  const run: {
+    followVoice(track: { mediaStreamTrack: { kind: string } }): void;
+    heardTutor(heard: boolean): void;
+    forgetVoice(): void;
+    setTutorState(state: string): void;
+    metered(): boolean;
+  } = runInNewContext(
     `${constantSource("STATE_KEYS")}
     const wanted = { mic: true };
     let manualTurns = false, talking = false, closingTurn = false;
@@ -92,7 +97,7 @@ for (const id of Object.keys(customCharacters)) {
   test(`the ${id} passes the engine's own check, with no error and no warning`, async () => {
     const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
     // With an error the check exits with 1 and still prints its report.
-    const report = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL(`../web/src/${path}.ts`, import.meta.url)), "--json"]).then(
+    const report: { ok: boolean; issues: { level: string; where: string; message: string }[] } = await promisify(execFile)(process.execPath, [cli, "check", fileURLToPath(new URL(`../web/src/${path}.ts`, import.meta.url)), "--json"]).then(
       ({ stdout }) => JSON.parse(stdout),
       (failed) => JSON.parse(failed.stdout),
     );
@@ -106,9 +111,9 @@ test("the cuy acts out every state the page asks its face for", () => {
   assert.equal(cuy.id, "cuy");
   const bones = new Set(cuy.bones.map((bone) => bone.name));
   for (const part of cuy.parts) assert.ok(bones.has(part.bone), `a part is on "${part.bone}"`);
-  for (const anchor of ["top", "mouth", "ear", "feet"]) assert.ok(cuy.anchors[anchor], anchor);
+  for (const anchor of ["top", "mouth", "ear", "feet"] as const) assert.ok(cuy.anchors[anchor], anchor);
   // Every face app.ts's MASCOT_STATE asks of the session's face, and A05's check's own two.
-  for (const state of new Set([...Object.values(MASCOT_STATE), "listening", "speaking"])) assert.ok(cuy.acting[state], state);
+  for (const state of new Set([...Object.values(MASCOT_STATE), "listening", "speaking"])) assert.ok(Object.entries(cuy.acting).some(([name, action]) => name === state && action), state);
   // It wears the glasses Aule's first icon had: two rings and their bridge.
   assert.equal(cuy.parts.filter((part) => part.shape === "frame" && part.material === "rims").length, 2);
 });
@@ -116,7 +121,9 @@ test("the cuy acts out every state the page asks its face for", () => {
 test("a face is drawn at about SPRITE pixels and enlarged a whole number of times", () => {
   // The stage, from a phone to a desktop, on a screen with two pixels for each of the page's.
   for (const box of [120, 160, 200, 240]) {
-    const { side, times, line } = pixelsFor(box, 2);
+    const pixels = pixelsFor(box, 2);
+    assert.ok(pixels);
+    const { side, times, line } = pixels;
     assert.ok(Number.isInteger(times) && times >= 2, `${box}: ${times} times`);
     assert.ok(side * times <= box && side * times > box - times, `${box}: it fills its box`);
     assert.ok(Math.abs(side * 2 - SPRITE) <= SPRITE / 4, `${box}: ${side * 2} pixels a side`);
@@ -135,10 +142,10 @@ test("a face is drawn at about SPRITE pixels and enlarged a whole number of time
 
 test("in pixels a face is drawn whole, however slowly the frames come", () => {
   // The engine's mascot, as far as its clock sees it: it is told how much of itself to draw.
-  const drawn = [];
+  const drawn: [string, number, number, number][] = [];
   const mascot = {
     name: "cuy",
-    tick(dt, time, quality) {
+    tick(dt: number, time: number, quality: number) {
       drawn.push([this.name, dt, time, quality]);
     },
   };
@@ -157,35 +164,41 @@ test("in pixels a face is drawn whole, however slowly the frames come", () => {
 });
 
 /** app.ts's start for the faces, run once as the page loads, with WebGL2 or without it. */
-async function loadFaces(webgl2) {
-  const elements = new Map();
-  const $ = (id) => {
+async function loadFaces(webgl2: boolean) {
+  const { document } = testWindow();
+  type Face = WobnimoMascotElement;
+  const elements = new Map<string, Face>();
+  const $ = (id: string) => {
     if (!elements.has(id)) {
-      const classes = new Set();
-      const parent = new Set();
-      elements.set(id, { id, classes, classList: { add: (name) => classes.add(name) }, parentElement: { classes: parent, classList: { add: (name) => parent.add(name) } } });
+      const face = document.createElement("wobnimo-mascot");
+      face.id = id;
+      document.createElement("div").append(face);
+      elements.set(id, face);
     }
-    return elements.get(id);
+    return elements.get(id)!;
   };
   const pets = MASCOTS.map((id) => `pet-${id}`);
   const mascots = ["mascot", "check-face", "ended-face", "entry-face", ...pets].map($);
   // What the start did, in order (`did`), and what each face's box is to say when it has another size (`fitted`).
-  const seen = { asked: 0, pixelated: [], left: [], worn: [], stills: [], did: [], fitted: new Map() };
+  const seen = {
+    asked: 0, pixelated: [] as [string, Face["spec"]][], left: [] as Face[],
+    worn: [] as string[], stills: [] as string[], did: [] as string[], fitted: new Map<string, () => void>(),
+  };
   const start = app.match(/\nif \(canDrawFaces\(\)\) \{[^]*?\n\}\n/)?.[0];
   assert.ok(start, "the faces' start");
   runInNewContext(start, {
     $, cuy, customCharacters, MASCOTS, DEFAULT_MASCOT,
     worn: "rex",
-    wear: (mascot) => { seen.worn.push(mascot); seen.did.push("wear"); },
-    faces: { still: (id) => seen.stills.push(id), draw: () => seen.did.push("draw") },
+    wear: (mascot: string) => { seen.worn.push(mascot); seen.did.push("wear"); },
+    faces: { still: (id: string) => seen.stills.push(id), draw: () => seen.did.push("draw") },
     canDrawFaces: () => { seen.asked += 1; return webgl2; },
     customElements: { whenDefined: () => Promise.resolve() },
-    pixelate: (face, fitted) => {
+    pixelate: (face: Face, fitted?: () => void) => {
       seen.pixelated.push([face.id, face.spec]);
       if (fitted) seen.fitted.set(face.id, fitted);
     },
-    leaveOut: (faces) => seen.left.push(...faces),
-    document: { querySelectorAll: (selector) => (selector === "wobnimo-mascot" ? mascots : []) },
+    leaveOut: (faces: Face[]) => seen.left.push(...faces),
+    document: { querySelectorAll: (selector: string) => (selector === "wobnimo-mascot" ? mascots : []) },
   });
   await new Promise((resolve) => setImmediate(resolve));
   return { ...seen, $ };
@@ -198,20 +211,22 @@ test("with WebGL2 the four faces are the cuy, given before their pixels, and the
   assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face", ...pets]);
   for (const [id, spec] of faces.pixelated.slice(0, 4)) assert.equal(spec, cuy, id);
   for (const [id, spec] of faces.pixelated.slice(4)) {
-    assert.equal(spec, customCharacters[id.slice("pet-".length)], id);
+    const mascot = MASCOTS.find((name) => id === `pet-${name}`);
+    assert.ok(mascot, id);
+    assert.equal(spec, customCharacters[mascot], id);
   }
-  assert.ok(faces.$("pets").classes.has("has-mascot"), "the tiles show their faces");
+  assert.ok(faces.$("pets").classList.contains("has-mascot"), "the tiles show their faces");
   // A mascot chosen on A05 before the engine was ready is worn once it is.
   assert.deepEqual(faces.worn, ["rex"]);
   assert.deepEqual(faces.left, []);
   // Each tile's box asks for that tile's still when it has another size; the four faces, drawn every frame, ask for nothing.
   assert.deepEqual([...faces.fitted.keys()], pets);
-  for (const id of pets) faces.fitted.get(id)();
+  for (const id of pets) faces.fitted.get(id)!();
   assert.deepEqual(faces.stills, pets);
   // The engine builds every face moving: once all are given and worn, the page says which are drawn (faces.ts).
   assert.deepEqual(faces.did, ["wear", "draw"]);
-  assert.ok(faces.$("entry-face").parentElement.classes.has("ready"));
-  assert.ok(faces.$("ended-face").parentElement.classes.has("ready"));
+  assert.ok(faces.$("entry-face").parentElement!.classList.contains("ready"));
+  assert.ok(faces.$("ended-face").parentElement!.classList.contains("ready"));
 });
 
 test("without WebGL2 every face is left out and none is given to the engine", async () => {
@@ -219,8 +234,8 @@ test("without WebGL2 every face is left out and none is given to the engine", as
   assert.equal(faces.asked, 1, "asked once");
   assert.deepEqual(faces.pixelated, []);
   assert.deepEqual(faces.left.map((face) => face.id), ["mascot", "check-face", "ended-face", "entry-face", ...MASCOTS.map((id) => `pet-${id}`)]);
-  assert.ok(!faces.$("entry-face").parentElement.classes.has("ready"), "the entry's panel stays hidden");
-  assert.ok(!faces.$("pets").classes.has("has-mascot"), "A05's tiles keep their names alone");
+  assert.ok(!faces.$("entry-face").parentElement!.classList.contains("ready"), "the entry's panel stays hidden");
+  assert.ok(!faces.$("pets").classList.contains("has-mascot"), "A05's tiles keep their names alone");
   assert.deepEqual(faces.worn, []);
   assert.deepEqual(faces.did, [], "and no face is asked to be drawn");
 });
@@ -257,11 +272,11 @@ test("the mouth moves while Aule's voice sounds, and rests in its pauses once th
   // The voice sounds: the mouth moves; it goes quiet past the gap in a word: the face rests.
   page.page.audio.level = 255;
   page.page.now = 1000;
-  page.audio.frames.pop()();
+  page.audio.frames.pop()!();
   assert.equal(page.face(), "speaking");
   page.page.audio.level = 128;
   page.page.now = 2000;
-  page.audio.frames.pop()();
+  page.audio.frames.pop()!();
   assert.equal(page.face(), "idle");
   // Every other state is its own face, whatever the voice does; one the page has no face for rests.
   for (const [state, face] of Object.entries(MASCOT_STATE)) {
@@ -312,16 +327,25 @@ test("on an iPhone or an iPad the tutor's voice is never read with Web Audio, wh
   assert.equal(page.face(), "speaking");
 });
 
-test("a browser with no WebGL2 is asked once, before the engine loads, and keeps no face for the engine to build", async () => {
+test("a browser with no WebGL2 is asked once, before the engine loads, and keeps no face for the engine to build", async (t) => {
   // What it guards against: the engine throws where it cannot get WebGL2, each time it builds a face.
   const engine = await readFile(join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "wobnimo.js"), "utf8");
   assert.match(engine, /getContext\("webgl2"/);
   assert.match(engine, /throw new Error\("WebGL2 is not available"\)/);
 
-  const asked = [];
+  const asked: unknown[][] = [];
   let returned = 0;
-  const page = (context) => ({ createElement: (tag) => ({ getContext: (...how) => { asked.push([tag, ...how]); return context(); } }) });
-  const gl = { getExtension: (name) => (name === "WEBGL_lose_context" ? { loseContext: () => { returned += 1; } } : null) };
+  const gl = { getExtension: (name: string) => (name === "WEBGL_lose_context" ? { loseContext: () => { returned += 1; } } : null) };
+  const page = (context: () => typeof gl | null) => {
+    const { document } = testWindow();
+    t.mock.method(document, "createElement", (tag: string) => ({
+      getContext(...how: unknown[]) {
+        asked.push([tag, ...how]);
+        return context();
+      },
+    }));
+    return document;
+  };
   assert.equal(canDrawFaces(page(() => gl)), true);
   assert.deepEqual(asked, [["canvas", "webgl2", { antialias: false, depth: false, stencil: false }]]);
   assert.equal(returned, 1, "the context it asked for is given back");
@@ -330,31 +354,32 @@ test("a browser with no WebGL2 is asked once, before the engine loads, and keeps
   assert.equal(canDrawFaces(page(() => { throw new Error("blocked"); })), false, "and nothing is thrown on");
 
   // Left out: each face gives its place and its id to an element that shows nothing.
-  const placed = [];
-  const face = (id) => ({ id, replaceWith: (other) => placed.push([id, other]) });
-  leaveOut([face("mascot"), face("check-face")], { createElement: (tag) => ({ tag }) });
+  const { document } = testWindow();
+  document.body.innerHTML = '<wobnimo-mascot id="mascot"></wobnimo-mascot><wobnimo-mascot id="check-face"></wobnimo-mascot>';
+  leaveOut(document.querySelectorAll("wobnimo-mascot"), document);
+  const placed = [...document.body.children].map((node) => [node.id, { tag: node.localName, id: node.id, hidden: node.hasAttribute("hidden") }]);
   assert.deepEqual(placed, [
     ["mascot", { tag: "span", id: "mascot", hidden: true }],
     ["check-face", { tag: "span", id: "check-face", hidden: true }],
   ]);
 
   // In the page: asked once; with it the faces are drawn as before, without it every face is left out (run above).
-  assert.equal(html.match(/<wobnimo-mascot /g).length, 4 + MASCOTS.length, "the four faces and A05's mascots, and no other for the engine to find");
+  assert.equal(html.match(/<wobnimo-mascot /g)?.length, 4 + MASCOTS.length, "the four faces and A05's mascots, and no other for the engine to find");
   // The state of a face that was left out is still set, on what took its place: setTutorState finds it by its id (run above).
   // The engine's script runs after the session's, so the faces are gone before it looks for them: the page
   // loads neither itself, and its entry (main.tsx) loads the engine once the session's script has run.
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   assert.ok(!loaded.includes("app.js") && !loaded.includes("wobnimo.js"));
   const main = await readFile(new URL("../web/src/main.tsx", import.meta.url), "utf8");
-  const loads = [];
-  let session;
+  const loads: string[] = [];
+  const session = Promise.withResolvers<void>();
   const startSession = runInNewContext(
-    `const ENGINE = ${main.match(/\nconst ENGINE = ("[^"]+");/)[1]};\n${functionSource(main, "startSession").replaceAll("import(", "load(")}\nstartSession`,
-    { load: (what) => (loads.push(what), what === "./app.ts" ? new Promise((resolve) => { session = resolve; }) : Promise.resolve()) },
+    `const ENGINE = ${main.match(/\nconst ENGINE = ("[^"]+");/)![1]};\n${functionSource(main, "startSession").replaceAll("import(", "load(")}\nstartSession`,
+    { load: (what: string) => (loads.push(what), what === "./app.ts" ? session.promise : Promise.resolve()) },
   );
   startSession();
   assert.deepEqual(loads, ["./app.ts"], "the session's script first");
-  session();
+  session.resolve();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(loads, ["./app.ts", "./wobnimo.js"], "then the engine");
   // Without a face its box is not shown, and the dot is: the same as where the engine cannot run.

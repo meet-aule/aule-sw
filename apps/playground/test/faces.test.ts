@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { pageScript, statementSource } from "./support/page-code.ts";
 import { test } from "node:test";
 
+import { pixelFace, testFace } from "./support/face.ts";
+import { rex } from "../web/src/characters/rex.ts";
 import { Faces, STILL_WAIT_MS } from "../web/src/faces.ts";
 import { MASCOTS } from "../web/src/mascots.ts";
 import { pixelate, redraw, run } from "../web/src/pixels.ts";
@@ -29,15 +31,44 @@ const DRAW_ALL = 2 * TILES.length + 2;
  */
 function page({ screens = SCREENS, tiles = TILES, built = true } = {}) {
   // The screens each face is on: the tiles are A05's.
-  const on = { ...screens, ...Object.fromEntries(tiles.map((id) => [id, ["a05"]])) };
-  const state = { screen: null, now: 0, asked: [], put: [], unmade: new Set(), drawn: [] };
-  const elements = new Map();
-  for (const id of Object.keys(on)) {
+  const on: Record<string, string[]> = { ...screens, ...Object.fromEntries(tiles.map((id) => [id, ["a05"]])) };
+  const state = {
+    screen: null as string | null, now: 0, asked: [] as (() => void)[],
+    put: [] as { work(): void; at: number }[], unmade: new Set<string>(), drawn: [] as string[],
+  };
+  function build(id: string) {
+    const heard: (() => void)[] = [];
+    return {
+      moves: true,
+      ready: false,
+      frames: 0,
+      play() {
+        this.moves = true;
+      },
+      pause() {
+        this.moves = false;
+      },
+      on(event: string, listener: () => void) {
+        assert.equal(event, "ready");
+        heard.push(listener);
+      },
+      tick() {},
+      frame() {
+        if (!this.moves || !state.screen || !on[id].includes(state.screen) || state.unmade.has(id)) return;
+        this.frames += 1;
+        state.drawn.push(id);
+        if (this.ready) return;
+        this.ready = true;
+        for (const listener of heard) listener();
+      },
+    };
+  }
+  function element(id: string) {
     const face = {
       id,
       parentElement: { classList: { contains: () => true } },
       builds: 0,
-      mascot: null,
+      mascot: null as ReturnType<typeof build> | null,
       character: { id },
       get spec() {
         return this.character;
@@ -45,41 +76,18 @@ function page({ screens = SCREENS, tiles = TILES, built = true } = {}) {
       set spec(character) {
         this.character = character;
         this.builds += 1;
-        const heard = [];
-        this.mascot = {
-          moves: true,
-          ready: false,
-          frames: 0,
-          play() {
-            this.moves = true;
-          },
-          pause() {
-            this.moves = false;
-          },
-          on(event, listener) {
-            assert.equal(event, "ready");
-            heard.push(listener);
-          },
-          tick() {},
-          frame() {
-            if (!this.moves || !on[id].includes(state.screen) || state.unmade.has(id)) return;
-            this.frames += 1;
-            state.drawn.push(id);
-            if (this.ready) return;
-            this.ready = true;
-            for (const listener of heard) listener();
-          },
-        };
+        this.mascot = build(id);
       },
     };
     if (built) face.spec = face.character;
-    elements.set(id, face);
+    return face;
   }
+  const elements = new Map(Object.keys(on).map((id) => [id, element(id)]));
   const faces = new Faces({
     screens,
     tiles,
     tilesOn: "a05",
-    find: (id) => elements.get(id) ?? null,
+    find: (id) => elements.has(id) ? testFace(elements.get(id)!) : null,
     frame: (work) => state.asked.push(work),
     later: (work, ms) => state.put.push({ work, at: state.now + ms }),
   });
@@ -94,10 +102,14 @@ function page({ screens = SCREENS, tiles = TILES, built = true } = {}) {
   return {
     faces,
     state,
-    face: (id) => elements.get(id),
+    face(id: string) {
+      const face = elements.get(id);
+      assert.ok(face?.mascot, id);
+      return { builds: face.builds, mascot: face.mascot };
+    },
     /** The screen changes as screens.ts has it: the one that showed is told first, if it has faces. */
-    go(screen) {
-      const faced = (name) => Object.values(on).flat().includes(name);
+    go(screen: string) {
+      const faced = (name: string) => Object.values(on).flat().includes(name);
       if (state.screen && state.screen !== screen && faced(state.screen)) faces.hide();
       state.screen = screen;
       if (faced(screen)) faces.show(screen);
@@ -113,7 +125,7 @@ function page({ screens = SCREENS, tiles = TILES, built = true } = {}) {
       return state.drawn;
     },
     /** Time passes with no frame the page asked for running: only what was put off. */
-    wait(ms) {
+    wait(ms: number) {
       state.now += ms;
       due();
     },
@@ -371,65 +383,57 @@ test("where the engine built no face, nothing is asked of one", () => {
 });
 
 test("pixels.ts stops a face and has it move again, and draws one again from rest for the character it has", () => {
-  const calls = [];
+  const calls: string[] = [];
   const mascot = { play: () => calls.push("play"), pause: () => calls.push("pause") };
-  run({ mascot }, false);
-  run({ mascot }, true);
+  run(testFace({ mascot }), false);
+  run(testFace({ mascot }), true);
   assert.deepEqual(calls, ["pause", "play"]);
   // No face built, or no element: nothing to stop.
-  run({}, false);
+  run(testFace({}), false);
   run(null, true);
 
   // Drawn again: the element builds its mascot again for the same character, and that one too is drawn whole in pixels.
-  const qualities = [];
-  const given = [];
-  const face = {
-    parentElement: { classList: { contains: (name) => name === "pixels" } },
-    character: "rex",
-    mascot: { old: true },
-    get spec() {
-      return this.character;
-    },
-    set spec(character) {
-      given.push(character);
-      this.mascot = { tick: (dt, time, quality) => qualities.push(quality) };
-    },
-  };
+  const { face, given, qualities } = pixelFace(rex);
+  const old = face.mascot;
   redraw(face);
   assert.deepEqual(given, ["rex"]);
-  assert.equal(face.mascot.old, undefined);
+  assert.ok(face.mascot);
+  assert.notEqual(face.mascot, old);
   face.mascot.tick(1 / 30, 1, 0.55);
   assert.deepEqual(qualities, [1]);
   // A face the engine did not build has nothing to draw again.
-  const absent = { parentElement: {}, mascot: null, get spec() { return "rex"; }, set spec(character) { given.push(character); } };
+  const absent = testFace({ mascot: null, get spec() { return rex; }, set spec(character) { given.push(character.id); } });
   redraw(absent);
   redraw(null);
   assert.deepEqual(given, ["rex"]);
 });
 
 test("a face's box says each size it has to be shown in, once, and none while it is not showing", () => {
-  const observed = [];
+  const observed: [Element, () => void][] = [];
   const before = { ResizeObserver: globalThis.ResizeObserver, devicePixelRatio: globalThis.devicePixelRatio };
   globalThis.ResizeObserver = class {
-    constructor(fit) {
+    fit: ResizeObserverCallback;
+    constructor(fit: ResizeObserverCallback) {
       this.fit = fit;
     }
-    observe(box) {
-      observed.push([box, this.fit]);
+    disconnect() {}
+    unobserve() {}
+    observe(box: Element) {
+      observed.push([box, () => this.fit([], this)]);
     }
   };
   globalThis.devicePixelRatio = 1;
   try {
-    const classes = new Set();
-    const style = {};
+    const classes = new Set<string>();
+    const style: Record<string, string> = {};
     const box = {
       clientWidth: 0,
       clientHeight: 0,
-      classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)), contains: (name) => classes.has(name) },
-      style: { setProperty: (name, value) => (style[name] = value) },
+      classList: { toggle: (name: string, on: boolean) => (on ? classes.add(name) : classes.delete(name)), contains: (name: string) => classes.has(name) },
+      style: { setProperty: (name: string, value: string) => (style[name] = value) },
     };
     let fitted = 0;
-    pixelate({ parentElement: box, mascot: null }, () => (fitted += 1));
+    pixelate(testFace({ parentElement: box, mascot: null }), () => (fitted += 1));
     const [[seen, fit]] = observed;
     assert.equal(seen, box);
     // A05 is not showing: its tiles have no size, and nothing is asked.
@@ -454,7 +458,7 @@ test("a face's box says each size it has to be shown in, once, and none while it
     fit();
     assert.equal(fitted, 2);
     // A face with nothing to tell (the session's, drawn every frame) is fitted as before.
-    pixelate({ parentElement: box, mascot: null });
+    pixelate(testFace({ parentElement: box, mascot: null }));
   } finally {
     globalThis.ResizeObserver = before.ResizeObserver;
     globalThis.devicePixelRatio = before.devicePixelRatio;
@@ -468,14 +472,14 @@ test("the page draws each face on the screens it is on, and A05's tiles as its m
   const screens = Function(`return (${named});`)();
   assert.deepEqual(screens, SCREENS);
   // The screen a face is in: the last one that opens before it, if it has not closed (a screen has sections of its own).
-  const sectionOf = (id) => {
+  const sectionOf = (id: string) => {
     const at = html.indexOf(`<wobnimo-mascot id="${id}"`);
     assert.ok(at > 0, id);
     const from = html.slice(html.lastIndexOf('<section class="screen', at), at);
     const open = from.split("<section").length - from.split("</section>").length;
     return open > 0 ? from.match(/^<section class="screen[^"]*" data-screen="([\w-]+)"/)?.[1] : null;
   };
-  for (const id of ["check-face", "mascot", "ended-face"]) assert.deepEqual(screens[id], [sectionOf(id)], id);
+  for (const id of ["check-face", "mascot", "ended-face"] as const) assert.deepEqual(screens[id], [sectionOf(id)], id);
   for (const id of TILES) assert.equal(sectionOf(id), "a05", id);
   // The entry's face is in no screen: a panel the style sheet shows beside the entry and its code step.
   assert.equal(sectionOf("entry-face"), null);
@@ -485,7 +489,7 @@ test("the page draws each face on the screens it is on, and A05's tiles as its m
   // One Faces for them all, told of each of those screens showing and giving way, and of nothing else.
   const wiring = Function("Faces", "FACE_SCREENS", "MASCOTS", "$", `${statementSource(app, "const faces =")}
 return faces;`)(
-    class { constructor(options) { Object.assign(this, options); } }, screens, MASCOTS, id => id,
+    class { constructor(options: object) { Object.assign(this, options); } }, screens, MASCOTS, (id: string) => id,
   );
   assert.deepEqual(wiring.screens, screens);
   assert.deepEqual(wiring.tiles, MASCOTS.map(id => `pet-${id}`));
