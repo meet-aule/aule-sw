@@ -63,6 +63,29 @@ def test_unrelated_mentions_and_comparisons(language: str, line: str, showing: s
     assert resolve(line, state, asked_again=False) == line
 
 
+# Regression: #592, the rectangle that stands for a chocolate bar is said once, in
+# the table of things; the table of what a screen draws stays as the board's
+# families left it, so bars that are no such thing still need their own drawing.
+@pytest.mark.parametrize(
+    "language,line,backed",
+    [
+        ("es", "Mira la barra de chocolate.", True),
+        ("en", "Here is the ribbon. Can we split this strip of paper?", True),
+        ("es", "Mira estas tiras de colores: ¿cuál es más larga?", False),
+    ],
+)
+def test_a_rectangle_backs_only_the_thing_it_stands_for(
+    language: str, line: str, backed: bool
+) -> None:
+    state = State(showing="rectangle", screen=True, language=language, tools=frozenset({"show"}))
+    result = resolve(line, state, asked_again=False)
+    if backed:
+        assert result == line
+    else:
+        assert isinstance(result, Again) and result.claim == "look"
+        assert "show(kind=fraction_bars)" in result.note
+
+
 def test_one_rewording_when_the_turn_has_drawn_then_only_supported_words() -> None:
     line = "¿Cuánto queda de la pizza? ¿Qué fracción ves?"
     state = State(screen=True, showing="bars", language="es")

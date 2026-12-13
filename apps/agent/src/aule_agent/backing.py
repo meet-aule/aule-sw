@@ -176,7 +176,7 @@ _SUBJECTS = tuple(
             "fraction_bars",
             r"barras?|tiras?|bars?|strips?",
             "fraction bars",
-            {"fraction_bars", "bars", "rectangle", "bar_chart", "bar_model", "plot"},
+            {"fraction_bars", "bars", "bar_chart", "bar_model", "plot"},
         ),
         (
             "fraction_circle",
@@ -219,6 +219,17 @@ def _unseen(sentences: tuple[str, ...], showing: str | None) -> tuple[str, str] 
         if any(words.search(sentence) for sentence in read):
             return None if showing in shown_by else (kind, name)
     return None if showing else ("", "something")
+
+
+def _stands_for(sentences: tuple[str, ...], state: State) -> bool:
+    """Whether the drawing can stand for an everyday thing the sentences name
+    (``depiction``): a rectangle for a chocolate bar. That table says so, and
+    the one above keeps to what a screen draws."""
+    return state.showing is not None and any(
+        thing.fits(state.showing)
+        for sentence in sentences
+        for thing in depiction.named(sentence, state.language)
+    )
 
 
 def _draw_first(sentences: tuple[str, ...], state: State) -> str:
@@ -361,7 +372,8 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
         if not _asks_to_look(sentence)
         and not depiction.compares_shapes(sentence, state.language, state.showing)
     )
-    unseen = _unseen(described, state.showing) if described else None
+    held = bool(described) and not _stands_for(described, state)
+    unseen = _unseen(described, state.showing) if held else None
     if unseen is not None:
         return unseen
     drawn = state.drawn or {}
@@ -434,7 +446,9 @@ CLAIMS = (
     Claim(
         name="look",
         says=_asks_to_look,
-        backed=lambda said, state: not state.screen or _unseen(said, state.showing) is None,
+        backed=lambda said, state: (
+            not state.screen or _stands_for(said, state) or _unseen(said, state.showing) is None
+        ),
         note=_draw_first,
         tool="show",
     ),
