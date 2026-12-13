@@ -83,7 +83,7 @@ export function exerciseChoices(visual: Visual | null | undefined, language?: st
  * drawn on this page (`drawn`): a question answered a moment ago still shows
  * in the step until the engine has heard the answer.
  */
-export function restores({ key, looks, showing, drawn, state }: { key: string; looks: number; showing: boolean; drawn: string; state: string }) {
+export function restores({ key, looks, showing, drawn, state }: { key: string; looks: number; showing: boolean; drawn: string; state: string | undefined }) {
   return key !== "" && looks >= 2 && !showing && key !== drawn && state === "listening";
 }
 
