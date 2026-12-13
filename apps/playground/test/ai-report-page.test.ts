@@ -1,4 +1,4 @@
-// «Reportar» on the page (web/src/ai-report.ts, FIGMA.md D56): what a report
+// «Reportar» on the page (web/src/ai-report.ts, FIGMA.md D57): what a report
 // says of an answer or a summary, the control that asks why, and where it goes
 // in a session's conversation. Run in a page of happy-dom, with a stand-in for
 // the page's server. test/browser/ai-report.spec.ts runs it in the browsers.

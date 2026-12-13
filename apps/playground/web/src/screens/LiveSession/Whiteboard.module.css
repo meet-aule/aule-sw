@@ -710,7 +710,7 @@ html[data-screen="session"] body {
   color: #d3ccbc;
 }
 
-/* «Reportar» under a line of Aule's (ai-report.ts, D56) is no bubble and has no name: it sits
+/* «Reportar» under a line of Aule's (ai-report.ts, D57) is no bubble and has no name: it sits
    close under the line it is about, lower than on a family's page so that the conversation
    stays the lines'. */
 .session-chat #transcript li.report-line {

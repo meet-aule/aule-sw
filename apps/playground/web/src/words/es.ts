@@ -581,7 +581,7 @@ export default {
     back_home: "Volver al inicio",
     refresh: "Actualizar",
     retry: "Intentar otra vez",
-    // «Reportar este resumen» under each summary (ai-report.ts, D56): the button, the two
+    // «Reportar este resumen» under each summary (ai-report.ts, D57): the button, the two
     // reasons it opens, and the line that says what happened. No promise of what comes next.
     report: "Reportar este resumen",
     report_offensive: "Es ofensivo o no es para niños",
@@ -777,7 +777,7 @@ export default {
     tool_print: "Imprimir",
     tool_exit: "Salir",
     camera_title: "Toma la foto",
-    // «Reportar» under each answer of Aule's (ai-report.ts, D56): the button, the two reasons
+    // «Reportar» under each answer of Aule's (ai-report.ts, D57): the button, the two reasons
     // it opens, and the line that says what happened. No promise of what comes next.
     report: "Reportar",
     report_offensive: "Es ofensiva o no es para niños",

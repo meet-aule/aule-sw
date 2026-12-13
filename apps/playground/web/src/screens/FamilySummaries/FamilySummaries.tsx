@@ -9,7 +9,7 @@ import { summaries } from "./state.ts";
 import { useLanguage, useT } from "../../hooks.ts";
 
 /**
- * «Reportar este resumen» (ai-report.ts, FIGMA.md D56): the summary was written by Aule's AI, so the
+ * «Reportar este resumen» (ai-report.ts, FIGMA.md D57): the summary was written by Aule's AI, so the
  * family can say it is offensive or wrong. The control is the one under a line of Aule's in a session,
  * drawn here once for a summary and again when the language changes.
  */

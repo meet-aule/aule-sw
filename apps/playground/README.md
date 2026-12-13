@@ -265,7 +265,7 @@ for a way to report. «Reportar» stands under each line of Aule's in a family's
 session and under each summary on «Ver resúmenes»; it opens two reasons,
 offensive or not right for a child, or wrong, and a reason sends the report.
 The platform keeps it and mails Aule's team, never the family
-([its side](../platform/README.md#reports-of-what-the-ai-said)). FIGMA.md D56
+([its side](../platform/README.md#reports-of-what-the-ai-said)). FIGMA.md D57
 has the control and its words.
 
 - **The page** (`web/src/ai-report.ts`) sends `api/ai-report` which session,
@@ -284,8 +284,9 @@ has the control and its words.
   `wrong_origin`, `400` `bad_request`, `404` `not_reported` (not the family's
   session, or no summary yet) and `429` `too_many_reports` (a session takes 20).
   Nothing of a report is logged.
-- **The family app** reports through its pass-through, `POST
-  sessions/{id}/reports` (`src/passthrough.ts`).
+- **The family app** can report through its pass-through, `POST
+  sessions/{id}/reports` (`src/passthrough.ts`); its own «Reportar» is built
+  in its repository, not here.
 
 `test/ai-report.test.ts` covers the server, `test/ai-report-page.test.ts` the
 control, and `test/browser/ai-report.spec.ts` both screens in the browsers.

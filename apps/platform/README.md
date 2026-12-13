@@ -293,8 +293,9 @@ reports in its filtering; Apple's App Review Guidelines (1.2) ask for a way to
 report and a timely answer. A family reports an answer the tutor gave in a
 session, or the summary its review wrote for them, as `offensive` (or not
 right for a child) or `wrong`: the playground's «Reportar» under each answer
-and under each summary, and the family app through its pass-through, call
-`POST /v1/sessions/{id}/reports` ([`reports.rs`](src/reports.rs)). Only a
+and under each summary calls `POST /v1/sessions/{id}/reports`
+([`reports.rs`](src/reports.rs)), and the family app can through its
+pass-through, where its own «Reportar» is still to be built. Only a
 guardian of the session's child's family can: another family's session and
 one with no child are `404`, and the operator's token is `403`.
 

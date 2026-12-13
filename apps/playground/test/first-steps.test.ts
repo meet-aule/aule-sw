@@ -170,7 +170,7 @@ const SPEC_KEYS = [
   "tool_print",
   "tool_exit",
   "camera_title",
-  // «Reportar» under an answer of Aule's (D56): the button, the two reasons, and what happened.
+  // «Reportar» under an answer of Aule's (D57): the button, the two reasons, and what happened.
   "report",
   "report_offensive",
   "report_wrong",

@@ -349,7 +349,7 @@
   color: var(--danger);
 }
 
-/* A web addition (ai-report.ts, FIGMA.md D56): «Reportar» under a summary and under a line of
+/* A web addition (ai-report.ts, FIGMA.md D57): «Reportar» under a summary and under a line of
    Aule's in a session. Closed, a quiet link with a 44 px target; open, the two reasons under
    it, each a 44 px button that wraps onto its own row on a phone; then the line that says
    what happened. */

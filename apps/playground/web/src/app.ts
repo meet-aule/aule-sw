@@ -1091,7 +1091,7 @@ mountConversation($("type").closest<HTMLElement>(".talking")!, () => {
   return true;
 });
 
-// «Reportar» under each answer of Aule's (ai-report.ts, FIGMA.md D56), in a family's session:
+// «Reportar» under each answer of Aule's (ai-report.ts, FIGMA.md D57), in a family's session:
 // an access-code session has no family to report for, and no platform to keep it.
 reportAnswers($("transcript"), {
   session: () => (getAccount().signed_in === true ? sessionId : null),

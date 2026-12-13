@@ -1,5 +1,5 @@
 // «Reportar»: a family says that something Aule's AI said is offensive or not
-// right for a child, or wrong (FIGMA.md D56). Google Play's AI-Generated
+// right for a child, or wrong (FIGMA.md D57). Google Play's AI-Generated
 // Content policy asks that this can be done without leaving the app, and
 // Apple's App Review Guidelines (1.2) ask for a way to report. It stands under
 // each answer of Aule's in a family's session and under each summary on «Ver
