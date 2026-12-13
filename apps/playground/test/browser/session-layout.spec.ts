@@ -92,7 +92,7 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(end.y).toBeGreaterThanOrEqual(card.y);
   expect(bottom(end)).toBeLessThanOrEqual(bottom(card));
   expect(end.height).toBeGreaterThanOrEqual(44);
-  // Regression: #583's review, Aule's latest line started a pixel under «Terminar», which is drawn
+  // Regression: #587, Aule's latest line started a pixel under «Terminar», which is drawn
   // over the row above it, and read as crowded: the line keeps clear room under the button.
   await page.evaluate(() => {
     (document.getElementById("tutor-line") as HTMLElement).textContent = "Pinté tres de las ocho partes. ¿Qué fracción del círculo está pintada?";
