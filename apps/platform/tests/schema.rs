@@ -36,7 +36,18 @@ async fn has_column(pool: &PgPool, table: &str, column: &str) -> bool {
 /// that there is nothing left to add.
 #[sqlx::test(migrator = "aule_platform::MIGRATOR")]
 async fn the_entities_only_add_to_what_the_migrations_made(pool: PgPool) {
+    assert!(!has_column(&pool, "families", "trial_end_seen_at").await);
+    sqlx::query("insert into families (id, name) values (gen_random_uuid(), 'Example')")
+        .execute(&pool)
+        .await
+        .unwrap();
     sync_entities(&pool).await.expect("the entities only add to the migrations");
+    let kept: bool =
+        sqlx::query_scalar("select trial_end_seen_at is null from families where name = 'Example'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(kept);
 
     let mut again = sync_entities(&pool).await.expect("the schema could be read");
     // SeaORM reads back unique indexes only, so it asks for a plain one again

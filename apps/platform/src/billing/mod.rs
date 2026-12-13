@@ -122,6 +122,10 @@ fn valid_document(buyer: &Value) -> bool {
     })
 }
 
+pub(crate) fn available(state: &AppState) -> bool {
+    configured(state).is_ok()
+}
+
 fn configured(state: &AppState) -> ApiResult<(&Payments, &dyn Gateway)> {
     match (&state.config.payments, &state.payments) {
         (Some(settings), Some(gateway)) => Ok((settings, gateway.as_ref())),
@@ -229,7 +233,7 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
     let tiers = plans::buyable_tiers(&state.db).await?;
     let waitlist = plans::waiting(&state, guardian.family_id).await?;
     Ok(Json(
-        json!({ "available": configured(&state).is_ok(), "free_access": state.config.free_access, "waitlist": waitlist,
+        json!({ "available": available(&state), "free_access": state.config.free_access, "waitlist": waitlist,
         "price_cents": tiers.first().map(|tier| tier.price_cents), "currency": CURRENCY, "tiers": tiers.iter().map(plans::tier_json).collect::<Vec<_>>(),
         "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "paid_until": crate::when::json(paid_until(&state, guardian.family_id).await?), "subscription": renewal.map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
     ))

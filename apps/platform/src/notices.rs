@@ -24,6 +24,9 @@ use crate::error::{ApiError, ApiResult};
 use crate::events::{SAFETY_FLAGGED, SESSION_REVIEWED, SESSION_STOPPED};
 use crate::state::AppState;
 
+mod trial;
+pub use trial::tell_trials_over;
+
 /// The gates that listen to the child, and the outcomes a guardian is told about.
 const CHILD_GATES: [&str; 2] = ["moderation_input", "physical_safety"];
 
@@ -133,30 +136,50 @@ fn summary_title(language: &str, nickname: &str) -> String {
     }
 }
 
+async fn recipients(state: &AppState, family_id: Uuid) -> Result<Vec<guardian::Model>, DbErr> {
+    guardian::Entity::find()
+        .filter(guardian::Column::FamilyId.eq(family_id))
+        .filter(guardian::Column::NoticesByEmail.eq(true))
+        .all(&state.db)
+        .await
+}
+
+fn links(
+    state: &AppState,
+    recipient: &guardian::Model,
+    mail: &crate::config::Mail,
+) -> crate::mail::NoticeLinks {
+    let token = crate::unsubscribe::token(
+        &state.config.admin_token,
+        recipient.id,
+        &recipient.language,
+        crate::when::now().unix_timestamp(),
+    );
+    crate::mail::NoticeLinks {
+        language: recipient.language.clone(),
+        app: format!("{}/", mail.public_url),
+        label: None,
+        unsubscribe: format!("{}/unsubscribe?token={token}", mail.public_url),
+    }
+}
+
 /// The platform's own consumer of events. Safe to run twice for one event.
 pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     let data = &event["data"];
     let ids = |field: &str| data[field].as_str().and_then(|id| id.parse::<Uuid>().ok());
     let (Some(session_id), Some(child_id)) = (ids("session_id"), ids("child_id")) else { return Ok(()) };
 
-    let child: Option<(Uuid, String)> = child::Entity::find_by_id(child_id)
+    let child: Option<(Uuid, String, Option<String>)> = child::Entity::find_by_id(child_id)
         .select_only()
         .column(child::Column::FamilyId)
         .column(child::Column::Nickname)
+        .column(child::Column::Grade)
         .into_tuple()
         .one(&state.db)
         .await?;
     // The child was erased between the event and now: nothing to tell anyone.
-    let Some((family_id, nickname)) = child else { return Ok(()) };
-    let language: String = guardian::Entity::find()
-        .filter(guardian::Column::FamilyId.eq(family_id))
-        .order_by_asc(guardian::Column::CreatedAt)
-        .select_only()
-        .column(guardian::Column::Language)
-        .into_tuple()
-        .one(&state.db)
-        .await?
-        .unwrap_or_else(|| "es".to_string());
+    let Some((family_id, nickname, grade)) = child else { return Ok(()) };
+    let language = crate::families::language(&state.db, family_id).await?;
 
     let (kind, topic, title, body) = match event["type"].as_str() {
         Some(SESSION_REVIEWED) => {
@@ -214,37 +237,36 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
             .await?;
     }
     if let (Some(notice_id), Some(mailer)) = (created, &state.mailer) {
-        let recipients: Vec<(Uuid, String, String, String)> = guardian::Entity::find()
-            .filter(guardian::Column::FamilyId.eq(family_id))
-            .filter(guardian::Column::NoticesByEmail.eq(true))
-            .select_only()
-            .column(guardian::Column::Id)
-            .column(guardian::Column::Email)
-            .column(guardian::Column::Language)
-            .column(guardian::Column::Name)
-            .into_tuple()
-            .all(&state.db)
-            .await?;
+        let recipients = recipients(state, family_id).await?;
+        // The first-session extras are email only. A failure to fetch them
+        // must not suppress a summary that is already in the app.
+        let first = if kind == "session_summary" && !recipients.is_empty() {
+            trial::first_summary(state, session_id, child_id, family_id, grade.as_deref(), &recipients)
+                .await
+                .unwrap_or_else(|_| {
+                    tracing::warn!(%notice_id, "first session details unavailable");
+                    None
+                })
+        } else {
+            None
+        };
         let mut sent = false;
-        for (id, email, language, name) in recipients {
-            // A summary is written to someone: each guardian is greeted by name.
-            let body =
-                if kind == "session_summary" { greeted(&language, &name, &body) } else { body.clone() };
-            let result = if let Some(settings) = &state.config.mail {
-                let token = crate::unsubscribe::token(
-                    &state.config.admin_token,
-                    id,
-                    &language,
-                    crate::when::now().unix_timestamp(),
-                );
-                let links = crate::mail::NoticeLinks {
-                    language,
-                    app: format!("{}/", settings.public_url),
-                    unsubscribe: format!("{}/unsubscribe?token={token}", settings.public_url),
-                };
-                mailer.send_notice(&email, &title, &body, &links).await
+        for recipient in recipients {
+            let language = &recipient.language;
+            let (title, body) = if kind == "session_summary" {
+                let mut text = greeted(language, &recipient.name, &body);
+                if let Some(first) = &first {
+                    first.append(language, &mut text);
+                }
+                (summary_title(language, &nickname), text)
             } else {
-                mailer.send(&email, &title, &body).await
+                (title.clone(), body.clone())
+            };
+            let result = if let Some(settings) = &state.config.mail {
+                let links = links(state, &recipient, settings);
+                mailer.send_notice(&recipient.email, &title, &body, &links).await
+            } else {
+                mailer.send(&recipient.email, &title, &body).await
             };
             match result {
                 Ok(()) => sent = true,

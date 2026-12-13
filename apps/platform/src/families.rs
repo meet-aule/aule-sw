@@ -26,6 +26,21 @@ use crate::typed::Spoken;
 
 pub const PURPOSES: [&str; 3] = ["voice", "transcripts", "memory"];
 
+/// A review and an in-app notice are shared. Use the first guardian's language
+/// for both, independently of the student's tutoring language.
+pub(crate) async fn language(db: &DatabaseConnection, family_id: Uuid) -> Result<String, DbErr> {
+    Ok(guardian::Entity::find()
+        .filter(guardian::Column::FamilyId.eq(family_id))
+        .order_by_asc(guardian::Column::CreatedAt)
+        .order_by_asc(guardian::Column::Id)
+        .select_only()
+        .column(guardian::Column::Language)
+        .into_tuple()
+        .one(db)
+        .await?
+        .unwrap_or_else(|| "es".to_string()))
+}
+
 /// What a family typed, cleaned (`typed::clean`), and of 1 to `max_chars`
 /// characters once it is.
 fn text(value: &str, field: &str, max_chars: usize) -> ApiResult<String> {

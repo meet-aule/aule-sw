@@ -6,6 +6,7 @@ fn main() {
     let links = NoticeLinks {
         language: if english { "en" } else { "es" }.into(),
         app: "https://example.org/session/".into(),
+        label: None,
         unsubscribe: "https://example.org/session/unsubscribe?token=preview".into(),
     };
     let (title, body) = if english {

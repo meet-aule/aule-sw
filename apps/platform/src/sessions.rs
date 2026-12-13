@@ -1536,8 +1536,9 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
         let checked = crate::practice::checked(&state.db, session.id).await?;
         // What the family asked for: its date is the only one the summary may name.
         let objective = objective_of(&state.db, session.id).await?;
-        let reviewing =
-            supervisor::review(llm.as_ref(), &context, &brief, &turns, &known, &checked, objective.as_ref());
+        let language = crate::families::language(&state.db, child.family_id).await?;
+        let family = supervisor::ReviewFamily { language: &language, objective: objective.as_ref() };
+        let reviewing = supervisor::review(llm.as_ref(), &context, &brief, &turns, &known, &checked, family);
         let review = llm::SESSION
             .scope(session_id, reviewing)
             .await
@@ -1605,7 +1606,7 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
         session_review::Entity::insert(session_review::ActiveModel {
             session_id: Set(session.id),
             child_id: Set(Some(child_id)),
-            guardian_summary: Set(review.for_the_family(&child.language, &child.nickname)),
+            guardian_summary: Set(review.for_the_family(&language, &child.nickname)),
             next_step: Set(review.next_step.clone()),
             flags: Set(review.flags.clone()),
             ..Default::default()

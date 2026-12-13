@@ -26,6 +26,9 @@ pub struct Model {
     pub beta_accepted_by: Option<String>,
     /// Optional fixed length of a new student session, in minutes.
     pub session_minutes: Option<i16>,
+    /// Claimed once before attempting the trial email. Also records old
+    /// expirations so the worker never backfills mail to those families.
+    pub trial_end_seen_at: Option<TimeDateTimeWithTimeZone>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

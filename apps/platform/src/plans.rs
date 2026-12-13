@@ -500,6 +500,95 @@ pub async fn trial(state: &AppState, family_id: Uuid) -> ApiResult<Trial> {
     Ok(Trial { starts_at: Some(start), ends_at: Some(trial_ends(start, &plans)), used })
 }
 
+// Recheck at the claim in case the family bought a plan during the scan.
+const WITHOUT_PLAN: &str = "not exists (select 1 from subscriptions
+    where subscriptions.family_id = families.id
+      and subscriptions.starts_at <= now() and subscriptions.ends_at > now())";
+
+/// Find a page of possible trial endings. The date test is only a lower bound in
+/// closed enrollment because grants may pause the trial. `standing` decides.
+/// Keep the time the quota was reached, even if more sessions followed.
+pub(crate) async fn trials_to_close(
+    state: &AppState,
+    after: Option<Uuid>,
+) -> ApiResult<Vec<(Uuid, Option<OffsetDateTime>)>> {
+    let rows = state
+        .db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!(
+                "select families.id,
+                    (array_agg(sessions.ended_at order by sessions.ended_at))[$1] as used_at
+             from families
+             join children on children.family_id = families.id
+             join sessions on sessions.child_id = children.id
+             where families.trial_end_seen_at is null and sessions.ended_at is not null and {COUNTS}
+               and ($7::uuid is null or families.id > $7) and {WITHOUT_PLAN}
+               and (not $5 or (sessions.started_at >= families.beta_accepted_at
+                 and not exists (select 1 from subscriptions
+                   where subscriptions.family_id = families.id
+                     and subscriptions.starts_at <= sessions.started_at
+                     and subscriptions.ends_at > sessions.started_at)))
+               and not exists (select 1 from sessions waiting
+                 join children theirs on theirs.id = waiting.child_id
+                 where theirs.family_id = families.id and waiting.audience = 'child'
+                   and (waiting.ended_at is null
+                     or (waiting.created_at > now() - make_interval(hours => $4)
+                       and (waiting.reviewed_at is null or exists (
+                         select 1 from outbox where outbox.subject = waiting.id::text
+                           and outbox.type = $6 and outbox.delivered_at is null)))))
+             group by families.id
+             having count(*) >= $1
+                 or (case when $5 then families.beta_accepted_at else min(sessions.started_at) end)
+                    <= now() - make_interval(days => $2)
+             order by families.id limit $8"
+            ),
+            [
+                i32::try_from(TRIAL_SESSIONS).unwrap_or(i32::MAX).into(),
+                i32::try_from(TRIAL_DAYS).unwrap_or(i32::MAX).into(),
+                SHORT_MINUTES.into(),
+                // Allow a lost session to close and its summary to go first.
+                (crate::jobs::STALE_SESSION_HOURS + 1).into(),
+                state.config.closed_beta.into(),
+                crate::events::SESSION_REVIEWED.into(),
+                after.into(),
+                FAMILIES_PAGE.into(),
+            ],
+        ))
+        .await?;
+    rows.iter().map(|row| Ok((row.try_get("", "id")?, row.try_get("", "used_at")?))).collect()
+}
+
+/// Claim before contacting the mail server. Even a concurrent worker or
+/// restart after an uncertain SMTP response must not repeat the notice.
+pub(crate) async fn claim_trial_end(state: &AppState, family_id: Uuid) -> ApiResult<bool> {
+    use sea_orm::sea_query::Expr;
+    let claim = family::Entity::update_many()
+        .col_expr(family::Column::TrialEndSeenAt, Expr::current_timestamp())
+        .filter(family::Column::Id.eq(family_id))
+        .filter(family::Column::TrialEndSeenAt.is_null())
+        .filter(Expr::cust(WITHOUT_PLAN))
+        .exec(&state.db)
+        .await?;
+    Ok(claim.rows_affected == 1)
+}
+
+/// Whether a plan of the family held at any time from `from` to `until`.
+pub(crate) async fn held_between(
+    state: &AppState,
+    family_id: Uuid,
+    from: OffsetDateTime,
+    until: OffsetDateTime,
+) -> ApiResult<bool> {
+    let plan = subscription::Entity::find()
+        .filter(subscription::Column::FamilyId.eq(family_id))
+        .filter(subscription::Column::StartsAt.lte(until))
+        .filter(subscription::Column::EndsAt.gt(from))
+        .one(&state.db)
+        .await?;
+    Ok(plan.is_some())
+}
+
 /// Whether one of the family's guardians is on Aule's team.
 async fn is_team(db: &impl ConnectionTrait, family_id: Uuid, team: &[String]) -> ApiResult<bool> {
     if team.is_empty() {

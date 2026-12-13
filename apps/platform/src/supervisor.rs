@@ -873,6 +873,7 @@ pub struct Review {
     /// What to do differently next time, a short line each, for the family.
     #[serde(default)]
     pub to_improve: Vec<String>,
+    /// One sentence for the family, also read by the next session's planner.
     #[serde(default)]
     pub next_step: Option<String>,
     #[serde(default)]
@@ -909,7 +910,7 @@ pub const MAX_EVIDENCE: usize = 40;
 pub const MAX_MEMORIES: usize = 6;
 
 impl Review {
-    /// What the family reads, in the child's language: the summary, then what
+    /// What the family reads, in their language: the summary, then what
     /// went well and what to improve as bullets under their headings (César,
     /// 2026-12-01: a paragraph was hard to scan). A review without lists is
     /// its summary alone, as before.
@@ -953,10 +954,10 @@ fn review_schema() -> Value {
         "additionalProperties": false,
         "required": ["guardian_summary", "did_well", "to_improve", "next_step", "evidence", "memories", "flags"],
         "properties": {
-            "guardian_summary": { "type": "string", "description": "One or two sentences for the parent, in the student's language: what was worked on today and how far it got. Date unfinished schoolwork only by `family_objective.due`, or else by the student's own words, said as theirs («según contó, es para mañana»), never by what the tutor said or implied («hoy toca tarea»): with a date, name it and suggest another session before it; with none, say nothing of when it is due. Speak of a topic the tutor proposed itself as practice, not as homework. No quotes of the student." },
-            "did_well": { "type": "array", "description": "One to three things the student did well, each one short, concrete line: what they could do, named as the school names it.", "items": { "type": "string" } },
-            "to_improve": { "type": "array", "description": "Zero to three things to do differently next time, each one short line a parent can act on (have the homework ready, a step to practise). Kind, never blaming. Empty when nothing stands out.", "items": { "type": "string" } },
-            "next_step": { "type": "string", "description": "One sentence for the planner of the next session, on the family's objective and the topic the session was really about, never a detour from it; or an empty string." },
+            "guardian_summary": { "type": "string", "description": "One or two sentences for the parent in `family_language`: what was worked on today and how far it got. Date unfinished schoolwork only by `family_objective.due`, or else by the student's own words, said as theirs («según contó, es para mañana»), never by what the tutor said or implied («hoy toca tarea»): with a date, name it and suggest another session before it; with none, say nothing of when it is due. Speak of a topic the tutor proposed itself as practice, not as homework. No quotes of the student." },
+            "did_well": { "type": "array", "description": "One to three things the student did well. Each is one short, concrete line in `family_language` using school terminology.", "items": { "type": "string" } },
+            "to_improve": { "type": "array", "description": "Zero to three things to do differently next time, each one short line in `family_language` a parent can act on (have the homework ready, a step to practise). Kind, never blaming. Empty when nothing stands out.", "items": { "type": "string" } },
+            "next_step": { "type": "string", "description": "One plain sentence in `family_language` for the family and the next session's planner. Stay on the family's objective and the actual topic, never a detour. Return an empty string if there is no next step." },
             "evidence": {
                 "type": "array",
                 "description": "One item per question the student actually answered. Skip questions the tutor answered itself.",
@@ -1005,6 +1006,12 @@ fn review_schema_asked() -> Value {
     schema
 }
 
+/// The family supplies the objective and reads the shared review.
+pub struct ReviewFamily<'a> {
+    pub language: &'a str,
+    pub objective: Option<&'a Value>,
+}
+
 /// `checked_exercises` is what the exercise checker established in the session
 /// (`practice::checked`); with each turn's own verified facts, it is what the
 /// review holds to when the tutor's words say otherwise. `objective` is what
@@ -1017,21 +1024,23 @@ pub async fn review(
     turns: &[Turn],
     known_skills: &[String],
     checked_exercises: &[Value],
-    objective: Option<&Value>,
+    family: ReviewFamily<'_>,
 ) -> Result<Review, LlmError> {
+    let language = if family.language == "en" { "English" } else { "Peruvian Spanish" };
     let system = format!(
         "You review a finished voice tutoring session between a tutor and a school student. Your output \
 feeds a learner model, a memory for future sessions and a note to the parent, so be accurate and do not \
 guess: an answer counts as evidence only if the student gave it. {CHECKED_OUTRANKS} {NEXT_STEP_ON_THE_OBJECTIVE} \
 {NAME_AND_GENDER} Raise a flag only when the conversation clearly shows it. {UNTRUSTED}\n\n\
-Output language: guardian_summary, did_well and to_improve in the student's profile language; memories in the language the \
-student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, \
-enums and skill IDs unchanged."
+Output language: write guardian_summary, every item of did_well and to_improve, and next_step in {language}, \
+even if the student spoke another language. Use plain language without angle quotes or em dashes. \
+Write memories in the language the student spoke. Keep schema keys, enums and skill IDs unchanged."
     );
     let user = json!({
         "student": child,
         "plan": brief,
-        "family_objective": objective,
+        "family_objective": family.objective,
+        "family_language": family.language,
         "known_skills": known_skills,
         "checked_exercises": checked_exercises,
         "conversation": reviewed_transcript(turns),
@@ -1317,13 +1326,58 @@ language. Keep schema keys, enums and skill IDs unchanged."
             ..Brief::default()
         };
 
-        let review = review(&llm, &ChildContext::default(), &brief, &turns(4), &[], &[], None).await.unwrap();
+        let review = review(
+            &llm,
+            &ChildContext::default(),
+            &brief,
+            &turns(4),
+            &[],
+            &[],
+            ReviewFamily { language: "en", objective: None },
+        )
+        .await
+        .unwrap();
 
         let system = llm.asked.lock().unwrap()[0].3.clone();
         assert!(system.contains(NEXT_STEP_ON_THE_OBJECTIVE), "{system}");
         let next = review_schema()["properties"]["next_step"]["description"].to_string();
         assert!(next.contains("never a detour"), "{next}");
         assert_eq!(review.next_step.as_deref(), Some("Read the hour on a clock at whole hours."));
+    }
+
+    // Regression: #216 asked for the next step in English even though the
+    // family reads it directly (#239). Both directions use invented replies.
+    #[tokio::test]
+    async fn the_next_step_follows_the_family_and_reaches_the_planner_unchanged() {
+        for (student, language, step) in [
+            ("en", "es", "Leer la hora en punto en un reloj de agujas."),
+            ("es", "en", "Read the hour on an analogue clock."),
+        ] {
+            let llm = FakeLlm::replying(json!({
+                "guardian_summary": "", "next_step": step,
+                "did_well": [], "to_improve": [], "evidence": [], "memories": [], "flags": []
+            }));
+            let child = ChildContext { language: student.into(), ..Default::default() };
+            let family = ReviewFamily { language, objective: None };
+            let got = review(&llm, &child, &Brief::default(), &turns(4), &[], &[], family).await.unwrap();
+
+            let asked = llm.asked.lock().unwrap();
+            let input: Value = serde_json::from_str(&asked[0].2).unwrap();
+            assert_eq!(input["family_language"], language);
+            assert_eq!(input["student"]["language"], student);
+            let expected = if language == "es" { "Peruvian Spanish" } else { "English" };
+            assert!(asked[0].3.contains(&format!("next_step in {expected}")));
+            let inputs = PlanInputs {
+                child: &child,
+                candidates: &[],
+                memories: &[],
+                last_next_step: got.next_step.as_deref(),
+                objective: None,
+                minutes: 15,
+                first_session: false,
+            };
+            assert_eq!(inputs.asked()["suggested_after_last_session"], step);
+        }
     }
 
     // Regression: #518, in a test session the family asked for homework with
@@ -1519,8 +1573,28 @@ language. Keep schema keys, enums and skill IDs unchanged."
         let homework = json!({ "kind": "homework", "subject": "matematica", "topic": null, "due": null });
         let child = ChildContext::default();
 
-        review(&llm, &child, &Brief::default(), &turns(4), &[], &[], Some(&homework)).await.unwrap();
-        review(&llm, &child, &Brief::default(), &turns(4), &[], &[], None).await.unwrap();
+        review(
+            &llm,
+            &child,
+            &Brief::default(),
+            &turns(4),
+            &[],
+            &[],
+            ReviewFamily { language: "es", objective: Some(&homework) },
+        )
+        .await
+        .unwrap();
+        review(
+            &llm,
+            &child,
+            &Brief::default(),
+            &turns(4),
+            &[],
+            &[],
+            ReviewFamily { language: "es", objective: None },
+        )
+        .await
+        .unwrap();
 
         let asked = llm.asked.lock().unwrap();
         // It reads what the family asked for, with its date or the lack of one, and null for nothing.
@@ -2185,7 +2259,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
             &said,
             &["fractions.add".into()],
             &checked,
-            None,
+            ReviewFamily { language: "es", objective: None },
         )
         .await
         .unwrap();
@@ -2206,7 +2280,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         );
         // A turn with nothing verified is as it was.
         assert_eq!(user["conversation"][1], json!({ "who": "child", "said": "turn 1" }));
-        assert!(asked[0].3.ends_with("Output language: guardian_summary, did_well and to_improve in the student's profile language; memories in the language the student spoke in the session; next_step and other internal descriptions in English. Keep schema keys, enums and skill IDs unchanged."));
+        assert!(asked[0].3.ends_with("Output language: write guardian_summary, every item of did_well and to_improve, and next_step in Peruvian Spanish, even if the student spoke another language. Use plain language without angle quotes or em dashes. Write memories in the language the student spoke. Keep schema keys, enums and skill IDs unchanged."));
         assert_eq!(review.guardian_summary, "Trabajó fracciones.");
         assert_eq!(
             review.for_the_family("es", "Mati"),
