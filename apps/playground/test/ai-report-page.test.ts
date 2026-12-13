@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { testWindow } from "./support/dom.ts";
-import { REASONS, type ReportBody, reportAnswers, reportBody, reportControl, sendReport } from "../web/src/ai-report.ts";
+import { REASONS, SETTLE_MS, type ReportBody, reportAnswers, reportBody, reportControl, sendReport } from "../web/src/ai-report.ts";
 import { words } from "../web/src/first-steps.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 
@@ -57,9 +57,10 @@ function control({ about = "answer" as "answer" | "summary", language = "es" } =
   const sent: ReportBody[] = [];
   const server = { takes: true };
   const group = about === "answer" ? "first" : "summary";
-  // The line showed at 50 s of the page's clock, and it is 53 s now.
+  // The line showed at 50 s of the page's clock, and it is 52 s now.
+  const clock = { now: 52_400 };
   const box = reportControl(document, {
-    about, sessionId: SESSION, shownAt: 50_000, now: () => 53_400, language,
+    about, sessionId: SESSION, shownAt: 50_000, now: () => clock.now, language,
     say: (key) => wordsIn(language, `${group}.${key}`),
     send: async (body) => {
       sent.push(body);
@@ -71,7 +72,12 @@ function control({ about = "answer" as "answer" | "summary", language = "es" } =
   const reasons = box.querySelector<HTMLElement>(".ai-report-reasons")!;
   const status = box.querySelector<HTMLElement>(".ai-report-status")!;
   const [offensive, wrong] = [...reasons.querySelectorAll("button")];
-  return { document, box, open, reasons, status, offensive, wrong, sent, server };
+  /** Opens the reasons and lets the moment go by in which they take no press. */
+  const opened = () => {
+    open.click();
+    clock.now += 1000;
+  };
+  return { document, box, open, reasons, status, offensive, wrong, sent, server, clock, opened };
 }
 
 test("«Reportar» is a disclosure: closed it is one quiet button, open it shows the two reasons under it", () => {
@@ -102,8 +108,8 @@ test("«Reportar» is a disclosure: closed it is one quiet button, open it shows
 });
 
 test("a reason sends which session, why and how long ago, and never a word; taken, the buttons go and a line says so", async () => {
-  const { document, open, reasons, status, offensive, wrong, sent } = control();
-  open.click();
+  const { document, open, reasons, status, offensive, wrong, sent, opened } = control();
+  opened();
   wrong.focus();
   wrong.click();
   // While it is on its way neither reason takes a press, so one tap is one report; they say so
@@ -114,6 +120,7 @@ test("a reason sends which session, why and how long ago, and never a word; take
   await settled();
   assert.equal(sent.length, 1);
   assert.deepEqual(sent, [{ session_id: SESSION, about: "answer", reason: "wrong", shown_seconds_ago: 3 }]);
+  assert.equal(SETTLE_MS, 600);
   assert.equal(open.hidden && reasons.hidden, true);
   assert.equal(status.textContent, "Recibimos tu reporte.");
   // The keyboard was on a button that is gone: it goes to the line, not back to the page's start.
@@ -121,9 +128,9 @@ test("a reason sends which session, why and how long ago, and never a word; take
 });
 
 test("a report that was not taken says so and can be sent again", async () => {
-  const { open, reasons, status, offensive, wrong, sent, server } = control();
+  const { open, reasons, status, offensive, wrong, sent, server, opened } = control();
   server.takes = false;
-  open.click();
+  opened();
   offensive.click();
   await settled();
   assert.equal(status.textContent, "No se pudo enviar.");
@@ -140,15 +147,49 @@ test("a report that was not taken says so and can be sent again", async () => {
 });
 
 test("a summary's control says «Reportar este resumen», in the interface's language, and sends no time", async () => {
-  const { box, open, status, offensive, wrong, sent } = control({ about: "summary", language: "en" });
+  const { box, open, status, offensive, wrong, sent, opened } = control({ about: "summary", language: "en" });
   assert.equal(box.lang, "en");
   assert.equal(open.textContent, "Report this summary");
   assert.deepEqual([offensive.textContent, wrong.textContent], ["It is offensive or not for children", "It is wrong"]);
-  open.click();
+  opened();
   offensive.click();
   await settled();
   assert.deepEqual(sent, [{ session_id: SESSION, about: "summary", reason: "offensive" }]);
   assert.equal(status.textContent, "We got your report.");
+});
+
+test("a reason takes no press for a moment after the reasons open: the second tap of a double tap does not report", async () => {
+  const { open, reasons, status, offensive, wrong, sent, clock } = control();
+  // Where the conversation moves to show the reasons, one of them lands where «Reportar» was.
+  open.click();
+  offensive.click();
+  clock.now += SETTLE_MS - 1;
+  wrong.click();
+  await settled();
+  assert.equal(sent.length, 0);
+  assert.equal(reasons.hidden, false);
+  assert.equal(status.textContent, "");
+  for (const button of [offensive, wrong]) assert.equal(button.hasAttribute("aria-disabled"), false);
+  // The moment over, a press is a press.
+  clock.now += 1;
+  wrong.click();
+  await settled();
+  assert.deepEqual(sent.map((body) => body.reason), ["wrong"]);
+  // A clock set back while the reasons are open locks nothing.
+  const late = control();
+  late.open.click();
+  late.clock.now -= 3_600_000;
+  late.wrong.click();
+  await settled();
+  assert.equal(late.sent.length, 1);
+  // Closed and opened again, the moment starts again.
+  const again = control();
+  again.opened();
+  again.open.click();
+  again.open.click();
+  again.offensive.click();
+  await settled();
+  assert.equal(again.sent.length, 0);
 });
 
 test("the words make no promise and are few, in Spanish and in English", () => {
@@ -226,8 +267,8 @@ test("a report from the conversation is of this session, dated from when its lin
   assert.equal(box.lang, "en");
   assert.equal(box.querySelector(".ai-report-open")?.textContent, "Report");
   // Thirty seconds later, by the page's clock.
-  state.now += 30_000;
   box.querySelector<HTMLButtonElement>(".ai-report-open")!.click();
+  state.now += 30_000;
   box.querySelectorAll<HTMLButtonElement>(".ai-report-reasons button")[0].click();
   await settled();
   assert.deepEqual(sent, [{ session_id: SESSION, about: "answer", reason: "offensive", shown_seconds_ago: 30 }]);

@@ -22,6 +22,13 @@ export type ReportBody = { session_id: string; about: About; reason: Reason; sho
 const MOST_SECONDS_AGO = 24 * 60 * 60;
 
 /**
+ * How long the reasons take no press after they open. Where the conversation or the page moves
+ * to show them, a reason can land where «Reportar» was: the second tap of a double tap must not
+ * report, as a late tap starts no session (FIGMA.md D20).
+ */
+export const SETTLE_MS = 600;
+
+/**
  * What the page sends to report one thing. An answer says how many seconds ago
  * the page showed it (`shownAt`, the page's clock in milliseconds): a clock
  * that is wrong still measures how long ago.
@@ -62,7 +69,8 @@ let made = 0;
  * «Reportar» for one answer or one summary: a button that opens the two
  * reasons under it and closes them again. A reason sends the report; once it
  * is taken the buttons go and a line says so, and when it is not, the line
- * says that and the reasons stay to be pressed again.
+ * says that and the reasons stay to be pressed again. `now` is the page's
+ * clock, in milliseconds.
  */
 export function reportControl(document: Document, { about, sessionId, shownAt, language, say, send = sendReport, now = Date.now }: {
   about: About; sessionId: string; shownAt?: number; language?: string; say: Say; send?: Send; now?: () => number;
@@ -95,6 +103,7 @@ export function reportControl(document: Document, { about, sessionId, shownAt, l
   status.tabIndex = -1;
 
   let sending = false;
+  let openedAt = Number.NEGATIVE_INFINITY;
   // While a report is on its way the reasons say they cannot be pressed and take no press, but
   // are not disabled: a disabled button gives up the keyboard's place, which it keeps to try again.
   const busy = (on: boolean) => {
@@ -109,7 +118,8 @@ export function reportControl(document: Document, { about, sessionId, shownAt, l
     button.type = "button";
     button.textContent = say(`report_${reason}`);
     button.addEventListener("click", async () => {
-      if (sending) return;
+      // By how far the clock is from the opening, either way: one set back meanwhile locks nothing.
+      if (sending || Math.abs(now() - openedAt) < SETTLE_MS) return;
       busy(true);
       status.textContent = "";
       const taken = await send(reportBody({ sessionId, about, reason, shownAt, now: now() }));
@@ -132,6 +142,7 @@ export function reportControl(document: Document, { about, sessionId, shownAt, l
     reasons.hidden = !reasons.hidden;
     open.setAttribute("aria-expanded", String(!reasons.hidden));
     status.textContent = "";
+    if (!reasons.hidden) openedAt = now();
     // The reasons open under the button, which may be the last thing in sight where the page or
     // the conversation scrolls: they are brought into it. Only where the browser scrolls by
     // options, which `scrollBehavior` tells: Safari documents them from 15.4, and an earlier one

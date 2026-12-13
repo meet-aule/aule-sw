@@ -711,12 +711,14 @@ html[data-screen="session"] body {
 }
 
 /* «Reportar» under a line of Aule's (ai-report.ts, D57) is no bubble and has no name: it sits
-   close under the line it is about, lower than on a family's page so that the conversation
-   stays the lines'. */
+   close under the line it is about, in line with its words, lower than on a family's page so
+   that the conversation stays the lines'. Open, the two reasons stand side by side, each on
+   two lines where the column is narrow: stacked, they would take the room a phone's
+   conversation has for the line they are about. */
 .session-chat #transcript li.report-line {
   max-width: 100%;
   margin-top: -8px;
-  padding: 0 4px;
+  padding: 0 13px;
   background: none;
   white-space: normal;
 }
@@ -725,8 +727,18 @@ html[data-screen="session"] body {
   content: none;
 }
 
-.session-chat .ai-report-open {
+.session-chat .ai-report-open,
+.session-chat .ai-report .ai-report-status {
   min-height: 32px;
+}
+
+.session-chat .ai-report-reasons {
+  flex-wrap: nowrap;
+}
+
+.session-chat .ai-report-reasons button {
+  flex: 0 1 auto;
+  padding: 6px 12px;
 }
 
 .session-chat .type {

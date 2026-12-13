@@ -273,7 +273,9 @@ has the control and its words.
   for an answer, how many seconds ago it showed it: never the words, and
   nothing is kept in the browser. In a session the control is an item of its
   own in the conversation, so a line of Aule's stays its words alone; Space
-  still holds the bar to talk there. A summary names its session
+  still holds the bar to talk there. The reasons take no press for 0.6 s
+  after they open (`SETTLE_MS`), so the second tap of a double tap on
+  «Reportar» reports nothing. A summary names its session
   (`session_id` in `api/student/known`) so that it can be reported. An
   access-code session has no «Reportar».
 - **The server** (`src/ai-report.ts`, and `api/ai-report` in `src/server.ts`)

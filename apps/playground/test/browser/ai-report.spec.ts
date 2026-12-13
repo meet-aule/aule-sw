@@ -49,6 +49,8 @@ async function summaries(page: Page, language = "es") {
 }
 
 const first = (page: Page) => page.locator("#summary-list > li").first();
+// The reasons take no press for a moment after they open (SETTLE_MS, FIGMA.md D20): a person reads them first.
+const read = (page: Page) => page.waitForTimeout(700);
 
 test("under a summary, «Reportar este resumen» opens the two reasons, and a reason sends which session and why", async ({ page }) => {
   const sent = await reportsTo(page);
@@ -69,10 +71,24 @@ test("under a summary, «Reportar este resumen» opens the two reasons, and a re
   await expect(reasons).toBeHidden();
   expect(sent).toEqual([]);
 
+  // A reason pressed as the reasons open is the second tap of a double tap, and reports nothing.
+  // Both presses in one script, so no slow machine puts the moment between them.
+  await first(page).locator(".ai-report").evaluate((box) => {
+    box.querySelector<HTMLButtonElement>(".ai-report-open")!.click();
+    box.querySelector<HTMLButtonElement>(".ai-report-reasons button")!.click();
+  });
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await page.waitForTimeout(200);
+  await expect(first(page).getByRole("status")).toBeHidden();
+  expect(sent).toEqual([]);
+  await open.click();
+  await expect(reasons).toBeHidden();
+
   // By keyboard: Enter opens them and Enter on a reason sends it; the keyboard's place is then the line that says so.
   await open.focus();
   await page.keyboard.press("Enter");
   await expect(open).toHaveAttribute("aria-expanded", "true");
+  await read(page);
   await reasons.getByRole("button", { name: "Está equivocado" }).focus();
   await page.keyboard.press("Enter");
   const status = first(page).getByRole("status");
@@ -93,6 +109,7 @@ test("a report the server does not take says so, stays open, and goes at the nex
   await summaries(page, "en");
   const open = first(page).getByRole("button", { name: "Report this summary" });
   await open.click();
+  await read(page);
   const offensive = first(page).getByRole("button", { name: "It is offensive or not for children" });
   await offensive.click();
   const status = first(page).getByRole("status");
@@ -195,14 +212,16 @@ test.describe("in a session", () => {
       expect(box.top).toBeGreaterThanOrEqual(chat.y - 1);
       expect(box.bottom).toBeLessThanOrEqual(chat.y + chat.height + 1);
     }
+    await read(page);
     await reasons.first().click();
     await expect(reports.last().getByRole("status")).toHaveText("Recibimos tu reporte.");
     await expect(open).toBeHidden();
     expect(sent).toHaveLength(1);
     const body = sent[0].body as { shown_seconds_ago: number };
     expect(body).toEqual({ session_id: SESSION, about: "answer", reason: "offensive", shown_seconds_ago: body.shown_seconds_ago });
+    // More than a second went by since the line came, and less than the test may take.
     expect(body.shown_seconds_ago).toBeGreaterThanOrEqual(1);
-    expect(body.shown_seconds_ago).toBeLessThanOrEqual(30);
+    expect(body.shown_seconds_ago).toBeLessThanOrEqual(90);
     // The other line's control is as it was.
     await expect(reports.first().getByRole("button", { name: "Reportar" })).toHaveAttribute("aria-expanded", "false");
 

@@ -351,8 +351,9 @@
 
 /* A web addition (ai-report.ts, FIGMA.md D57): «Reportar» under a summary and under a line of
    Aule's in a session. Closed, a quiet link with a 44 px target; open, the two reasons under
-   it, each a 44 px button that wraps onto its own row on a phone; then the line that says
-   what happened. */
+   it, each a 44 px button with «Terminar»'s outline, which wraps onto its own row on a phone;
+   then the line that says what happened, in the link's place and as tall, so nothing under it
+   moves. */
 .ai-report {
   display: grid;
   justify-items: start;
@@ -382,27 +383,35 @@
 .ai-report-reasons button {
   min-height: 44px;
   padding: 8px 14px;
-  border: 1.5px solid var(--line);
+  border: 1.5px solid var(--ink);
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
   font: 500 14px/1.3 var(--sans);
   text-align: left;
+  /* Where a reason takes two lines, neither is left with one word, and no word is cut: the
+     conversation breaks a long word anywhere, which would let a narrow button cut this one's. */
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 
 /* While a report is on its way (ai-report.ts). */
 .ai-report-reasons button[aria-disabled="true"] {
+  border-color: var(--line);
   color: var(--muted);
   cursor: default;
 }
 
 .ai-report .ai-report-status {
-  padding-block: 4px;
-  color: var(--muted);
-  font: 400 13px/1.5 var(--sans);
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  font: 500 13px/1.4 var(--sans);
+  white-space: normal;
 }
 
-.ai-report-status:empty {
+.ai-report .ai-report-status:empty {
   display: none;
 }
 
