@@ -11,7 +11,7 @@ import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import ts from "typescript";
+import { type ESTree, parseSync, Visitor } from "vite";
 
 // The page's scripts as the browser receives them: what Vite builds into public/ from web/src/.
 const pub = new URL("../public/", import.meta.url);
@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 const own = (await readdir(pub, { recursive: true }))
   .filter((name) => name.endsWith(".js"))
   .map((name) => name.split(sep).join("/"));
-const sources = Object.fromEntries(await Promise.all(own.map(async (name) => [name, await readFile(new URL(name, pub), "utf8")])));
+const sources = Object.fromEntries(await Promise.all(own.map(async (name) => [name, await readFile(new URL(name, pub), "utf8")] as const)));
 // The two bundles the page loads from packages, as src/server.ts serves them.
 const bundles = {
   "livekit-client.js": await readFile(join(dirname(require.resolve("livekit-client")), "livekit-client.umd.js"), "utf8"),
@@ -27,90 +27,117 @@ const bundles = {
 };
 
 // Methods and functions newer than Safari 15.0, with the version that has them.
-const METHODS = {
+const METHODS: Record<string, string> = {
   at: "15.4", findLast: "15.4", findLastIndex: "15.4", showModal: "15.4",
   toSorted: "16", toReversed: "16", toSpliced: "16", with: "16", requestSubmit: "16",
   isWellFormed: "16.4", toWellFormed: "16.4", fromAsync: "16.4",
   showPopover: "17", hidePopover: "17", togglePopover: "17", canParse: "17",
   groupBy: "17.4", withResolvers: "17.4", checkVisibility: "17.4",
 };
-const STATICS = { "Object.hasOwn": "15.4", "AbortSignal.timeout": "16", "AbortSignal.any": "17.4", "Promise.try": "18.2" };
-const FUNCTIONS = { structuredClone: "15.4", requestIdleCallback: "none" };
+const STATICS: Record<string, string> = { "Object.hasOwn": "15.4", "AbortSignal.timeout": "16", "AbortSignal.any": "17.4", "Promise.try": "18.2" };
+const FUNCTIONS: Record<string, string> = { structuredClone: "15.4", requestIdleCallback: "none" };
 // crypto.randomUUID (15.4) is called by LiveKit, out of reach: app.js gives
 // the page one before anything calls it, so any call is covered.
-const COVERED = ["randomUUID"];
+const COVERED = ["randomUUID"] as const;
 
-const mentions = (node, name, file) => node.getText(file).includes(name);
-const within = (node, outer) => outer && node.pos >= outer.pos && node.end <= outer.end;
-const leaves = (statement) => {
-  const last = ts.isBlock(statement) ? statement.statements[statement.statements.length - 1] : statement;
-  return Boolean(last && (ts.isReturnStatement(last) || ts.isThrowStatement(last)));
-};
+type Guard = ESTree.IfStatement | ESTree.ConditionalExpression | ESTree.LogicalExpression | ESTree.TryStatement | ESTree.BlockStatement | ESTree.Program;
 
-/**
- * Whether a call of `name` cannot run where `name` is missing: it is optional
- * (?.), sits on the side of a test that names it, follows an if that names it
- * and leaves, or sits in a try that catches.
- */
-function guarded(call, name, file) {
-  if (call.questionDotToken || (ts.isPropertyAccessExpression(call.expression) && call.expression.questionDotToken)) return true;
-  for (let node = call, parent = call.parent; parent; node = parent, parent = parent.parent) {
-    if (ts.isConditionalExpression(parent) && node !== parent.condition && mentions(parent.condition, name, file)) return true;
-    if (ts.isIfStatement(parent) && node !== parent.expression && mentions(parent.expression, name, file)) return true;
-    if (ts.isBinaryExpression(parent) && node === parent.right && mentions(parent.left, name, file) &&
-        [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(parent.operatorToken.kind)) return true;
-    if (ts.isTryStatement(parent) && parent.catchClause && within(node, parent.tryBlock)) return true;
-    if (ts.isBlock(parent) || ts.isSourceFile(parent)) {
-      const before = parent.statements.slice(0, parent.statements.indexOf(node));
-      if (before.some((statement) => ts.isIfStatement(statement) && mentions(statement.expression, name, file) && leaves(statement.thenStatement))) return true;
-    }
-  }
-  return false;
+function leaves(statement: ESTree.Statement) {
+  const last = statement.type === "BlockStatement" ? statement.body.at(-1) : statement;
+  return last?.type === "ReturnStatement" || last?.type === "ThrowStatement";
 }
 
 /** What in `text` Safari 15.0 cannot run, one line each, as "file:line what (Safari version)". */
-function breakers(name, text) {
-  const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const found = [];
-  const at = (node, what) => found.push(`${name}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1} ${what}`);
-  for (const problem of file.parseDiagnostics) at(file, `does not parse: ${ts.flattenDiagnosticMessageText(problem.messageText, " ")}`);
-  const pattern = (node, source, flags = "") => {
-    if (/\(\?<[=!]/.test(source)) at(node, "a regular expression with lookbehind (Safari 16.4)");
+function breakers(name: string, text: string) {
+  const { program, errors } = parseSync(name, text);
+  const found: string[] = [];
+  const source = (node: ESTree.Node) => text.slice(node.start, node.end);
+  const at = (node: ESTree.Node, what: string) => {
+    const line = text.slice(0, node.start).split(/\r\n?|[\n\u2028\u2029]/).length;
+    found.push(`${name}:${line} ${what}`);
+  };
+  for (const problem of errors) at(program, `does not parse: ${problem.message}`);
+  const pattern = (node: ESTree.Node, expression: string, flags = "") => {
+    if (/\(\?<[=!]/.test(expression)) at(node, "a regular expression with lookbehind (Safari 16.4)");
     if (flags.includes("v")) at(node, "a regular expression with the v flag (Safari 17)");
   };
-  (function visit(node) {
-    if (ts.isClassStaticBlockDeclaration(node)) at(node, "a class static block (Safari 16.4)");
-    if (ts.isDecorator(node)) at(node, "a decorator (no Safari)");
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.attributes) at(node, "import attributes (Safari 17.2)");
-    // AwaitUsing is Const | Using: the kind is the whole of the block-scoped bits.
-    if (ts.isVariableDeclarationList(node) && [ts.NodeFlags.Using, ts.NodeFlags.AwaitUsing].includes(node.flags & ts.NodeFlags.BlockScoped)) {
-      at(node, "a using declaration (no Safari)");
+  const literal = (arg?: ESTree.Argument) => {
+    if (arg?.type === "Literal" && typeof arg.value === "string") return arg.value;
+    if (arg?.type === "TemplateLiteral" && !arg.expressions.length) return arg.quasis[0].value.cooked;
+  };
+  function regexp(node: ESTree.CallExpression | ESTree.NewExpression) {
+    if (source(node.callee) !== "RegExp") return;
+    const expression = literal(node.arguments[0]);
+    if (expression != null) pattern(node, expression, literal(node.arguments[1]) ?? "");
+  }
+  // An empty "with {}" also needs a browser that can parse import attributes.
+  function attributes(node: ESTree.ImportDeclaration | ESTree.ExportNamedDeclaration | ESTree.ExportAllDeclaration) {
+    if (node.source && (node.attributes.length || /^\s*(with|assert)\s*\{/.test(text.slice(node.source.end, node.end)))) {
+      at(node, "import attributes (Safari 17.2)");
     }
-    if (ts.isRegularExpressionLiteral(node)) {
-      const slash = node.text.lastIndexOf("/");
-      pattern(node, node.text.slice(1, slash), node.text.slice(slash + 1));
-    }
-    if ((ts.isNewExpression(node) || ts.isCallExpression(node)) && node.expression.getText(file) === "RegExp" && node.arguments?.[0] && ts.isStringLiteralLike(node.arguments[0])) {
-      const flags = node.arguments[1] && ts.isStringLiteralLike(node.arguments[1]) ? node.arguments[1].text : "";
-      pattern(node, node.arguments[0].text, flags);
-    }
-    if (ts.isCallExpression(node)) {
-      const callee = node.expression;
-      if (ts.isIdentifier(callee) && Object.hasOwn(FUNCTIONS, callee.text) && !guarded(node, callee.text, file)) {
-        at(node, `${callee.text}() (Safari ${FUNCTIONS[callee.text]})`);
+  }
+
+  // Track only the enclosing statements and expressions that could guard a call:
+  // optional calls, a branch that tests the name, an early return or a try with a catch.
+  const guards: Guard[] = [];
+  const enter = (node: Guard) => { guards.push(node); };
+  const exit = () => { guards.pop(); };
+  function guarded(call: ESTree.CallExpression, name: string) {
+    if (call.optional || (call.callee.type === "MemberExpression" && call.callee.optional)) return true;
+    const within = (outer: ESTree.Node) => call.start >= outer.start && call.end <= outer.end;
+    return guards.some((parent) => {
+      switch (parent.type) {
+        case "ConditionalExpression":
+        case "IfStatement":
+          return !within(parent.test) && source(parent.test).includes(name);
+        case "LogicalExpression":
+          return within(parent.right) && source(parent.left).includes(name);
+        case "TryStatement":
+          return parent.handler && within(parent.block);
+        case "BlockStatement":
+        case "Program":
+          return parent.body.some((before) => before.end <= call.start && before.type === "IfStatement" &&
+            source(before.test).includes(name) && leaves(before.consequent));
       }
-      if (ts.isPropertyAccessExpression(callee)) {
-        const method = callee.name.text;
-        const whole = `${callee.expression.getText(file)}.${method}`;
-        if (Object.hasOwn(STATICS, whole) && !guarded(node, method, file)) at(node, `${whole}() (Safari ${STATICS[whole]})`);
+    });
+  }
+
+  new Visitor({
+    Program: enter, "Program:exit": exit,
+    BlockStatement: enter, "BlockStatement:exit": exit,
+    IfStatement: enter, "IfStatement:exit": exit,
+    ConditionalExpression: enter, "ConditionalExpression:exit": exit,
+    LogicalExpression: enter, "LogicalExpression:exit": exit,
+    TryStatement: enter, "TryStatement:exit": exit,
+    StaticBlock(node) { at(node, "a class static block (Safari 16.4)"); },
+    Decorator(node) { at(node, "a decorator (no Safari)"); },
+    ImportDeclaration: attributes,
+    ExportNamedDeclaration: attributes,
+    ExportAllDeclaration: attributes,
+    VariableDeclaration(node) {
+      if (node.kind === "using" || node.kind === "await using") at(node, "a using declaration (no Safari)");
+    },
+    Literal(node) {
+      if ("regex" in node) pattern(node, node.regex.pattern, node.regex.flags);
+    },
+    NewExpression: regexp,
+    CallExpression(node) {
+      regexp(node);
+      const callee = node.callee;
+      if (callee.type === "Identifier" && Object.hasOwn(FUNCTIONS, callee.name) && !guarded(node, callee.name)) {
+        at(node, `${callee.name}() (Safari ${FUNCTIONS[callee.name]})`);
+      }
+      if (callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier") {
+        const method = callee.property.name;
+        const whole = `${source(callee.object)}.${method}`;
+        if (Object.hasOwn(STATICS, whole) && !guarded(node, method)) at(node, `${whole}() (Safari ${STATICS[whole]})`);
         // this.at() is a class's own method (LiveKit's RTP clock has one), not the array's.
-        else if (Object.hasOwn(METHODS, method) && callee.expression.kind !== ts.SyntaxKind.ThisKeyword && !guarded(node, method, file)) {
+        else if (Object.hasOwn(METHODS, method) && callee.object.type !== "ThisExpression" && !guarded(node, method)) {
           at(node, `.${method}() (Safari ${METHODS[method]})`);
         }
       }
-    }
-    ts.forEachChild(node, visit);
-  })(file);
+    },
+  }).visit(program);
   return found;
 }
 
@@ -126,8 +153,9 @@ test("where the browser has no crypto.randomUUID, app.js gives it one that makes
     const start = app.indexOf(`\nif (typeof crypto.${name} !== "function") {`);
     assert.notEqual(start, -1, `app.js gives ${name} its fallback`);
     const fallback = app.slice(start, app.indexOf("\n}\n", start) + 3);
-    const crypto = { getRandomValues: (bytes) => bytes.map((_, i) => (i * 37 + 11) % 256) };
+    const crypto: { randomUUID?: () => string; getRandomValues(bytes: Uint8Array): Uint8Array } = { getRandomValues: (bytes) => bytes.map((_, i) => (i * 37 + 11) % 256) };
     runInNewContext(fallback, { crypto, Uint8Array, Array });
+    assert.ok(crypto[name]);
     const made = crypto[name]();
     assert.match(made, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     // And a browser that has its own keeps it.
@@ -155,6 +183,18 @@ test("the check finds what would break Safari 15.0, and lets a guarded call thro
     "function open() { if (typeof dialog.showModal !== 'function') return; dialog.showModal(); }",
     "try { dialog.showModal(); } catch { restore(); }",
     "form.requestSubmit?.();",
+    "form?.requestSubmit();",
+    "Promise.withResolvers && Promise.withResolvers();",
+    "class Clock { read() { return this.at(); } }",
+    "import data from './data.json' with { type: 'json' };",
+    "export * from './data.json' with {};",
+    "using handle = get();",
+    "await using another = get();",
+    "@decorate class View {}",
+    "const set = /[a-z]/v;",
+    "RegExp(`[a-z]`, 'v');",
+    "if (dialog.showModal()) close();",
+    "try { restore(); } catch { dialog.showModal(); }",
   ].join("\n"));
   assert.deepEqual(found, [
     "sample.js:1 a regular expression with lookbehind (Safari 16.4)",
@@ -168,11 +208,21 @@ test("the check finds what would break Safari 15.0, and lets a guarded call thro
     "sample.js:9 .toSorted() (Safari 16)",
     "sample.js:10 AbortSignal.timeout() (Safari 16)",
     "sample.js:11 .withResolvers() (Safari 17.4)",
+    "sample.js:20 import attributes (Safari 17.2)",
+    "sample.js:21 import attributes (Safari 17.2)",
+    "sample.js:22 a using declaration (no Safari)",
+    "sample.js:23 a using declaration (no Safari)",
+    "sample.js:24 a decorator (no Safari)",
+    "sample.js:25 a regular expression with the v flag (Safari 17)",
+    "sample.js:26 a regular expression with the v flag (Safari 17)",
+    "sample.js:27 .showModal() (Safari 15.4)",
+    "sample.js:28 .showModal() (Safari 15.4)",
   ]);
+  assert.match(breakers("sample.js", "const broken = ;").join("\n"), /does not parse/);
 });
 
 // Each rule's declarations, with the selector list before it; comments gone.
-function rules(css) {
+function rules(css: string) {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   return [...text.matchAll(/([^{};]*)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({
     selectors: selectors.trim(),
@@ -184,7 +234,7 @@ function rules(css) {
 }
 
 /** A selector list split at its own commas, not those inside :is() or :not(). */
-function selectorList(selectors) {
+function selectorList(selectors: string) {
   const parts = [];
   let depth = 0, start = 0;
   for (let i = 0; i < selectors.length; i++) {
