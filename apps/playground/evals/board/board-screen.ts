@@ -5,12 +5,13 @@
 // visible lines and the tutor's line. One JSON message a line on stdin, one answer on stdout.
 //
 //   AULE_EVAL_BROWSER=<chromium> node board-screen.ts
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Board } from '../../web/src/board.ts';
 import { registerBoard } from '../../web/src/board-rpc.ts';
 import { renderVisual } from '../../web/src/visuals.ts';
-import { boardImageCases, boardJudgeInput } from './board-image.ts';
+import { boardImageCases, boardImagePairs, boardJudgeInput } from './board-image.ts';
 import { readTurn } from './observe.ts';
 import type { Visual } from '../../web/src/board-types.ts';
 
@@ -18,6 +19,19 @@ const TUTOR = 'tutor';
 type Room = Parameters<typeof registerBoard>[0];
 type Handler = Parameters<Room['localParticipant']['registerRpcMethod']>[1];
 type Message = { cases?: true; open?: string; rpc?: string; shows?: Visual; judge?: string };
+
+// What the page's stylesheet says of a drawing's tap targets: they paint nothing until one is
+// marked or pressed. An interactive drawing has one over every part, and without these rules
+// each is filled with the drawing's ink: a circle with one slice shaded comes out all black,
+// and the judge reads a picture no student sees.
+const SESSION_CSS = new URL('../../web/src/screens/LiveSession/LiveSession.module.css', import.meta.url);
+export const boardRules = [...readFileSync(SESSION_CSS, 'utf8')
+  .matchAll(/^[^{}\n]*(?:\.board-(?:hit|outline|trace)|\[data-collapsed)[^{}\n]*\{[^{}]*\}/gm)]
+  .map(([rule]) => rule).join('\n');
+
+// The page that holds a drawing for its picture: the board's own element, with those rules.
+export const boardPage = (markup: string) =>
+  `<style>${boardRules}</style><body style="margin:0"><div id="board" class="board">${markup}</div></body>`;
 
 // A board as a tab holds it, in sight and free to change, with the tutor's requests answered
 // by the handler the page registers.
@@ -50,14 +64,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await page.route('**/*', route => route.abort());
   let open = screen('es');
   const answer = async (message: Message) => {
-    if (message.cases) return { cases: boardImageCases };
+    if (message.cases) return { cases: boardImageCases, pairs: boardImagePairs };
     if (message.open) { open = screen(message.open); return {}; }
     if (message.rpc) return { reply: await open.rpc(message.rpc) };
     if (message.shows) { open.shows(message.shows); return {}; }
     if (typeof message.judge !== 'string') throw Error('unknown message');
     const { markup, kind } = open.drawing();
     if (!markup) return { kind, input: null };
-    await page.setContent(`<body style="margin:0"><div id="board">${markup}</div></body>`);
+    await page.setContent(boardPage(markup));
     const { lines } = await page.evaluate(readTurn, '');
     const picture = await page.locator('#board').screenshot({ type: 'png' });
     return { kind, input: boardJudgeInput(picture, lines, message.judge) };

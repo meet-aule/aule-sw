@@ -125,3 +125,8 @@ they name the same things (AUL-7). A turn passes only on `consistent`. The
 judge, its questions and what it costs are in
 [agent/evals/images](../../../agent/evals/images/README.md), as is
 `homework-photos.ts`, which draws the synthetic homework pages read there.
+
+`board-screen.ts` is the page's board with no tab and no room, for
+`board_play.py` there: it plays these cases, and the known pairs beside them,
+through a tutor that is not deployed. Its picture carries the page's own rules
+for a drawing's tap targets, which paint nothing until one is marked.

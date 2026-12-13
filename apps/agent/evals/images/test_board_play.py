@@ -52,3 +52,21 @@ def test_only_event_counts_and_the_claim_are_kept() -> None:
         )
         handler.emit(record)
     assert handler.found == {"asked_again:thing": 1}
+
+
+def test_known_pairs_count_false_alarms_and_misses_apart() -> None:
+    def read(expected: str, verdict: str | None) -> dict[str, object]:
+        return dict(id="synthetic", expected=expected, verdict=verdict, input_tokens=5)
+
+    report = board_play.pairs_summary(
+        [
+            read("consistent", "consistent"),
+            read("consistent", "mismatch"),
+            read("mismatch", "mismatch"),
+            read("mismatch", "unclear"),
+            read("mismatch", None),
+        ]
+    )
+    assert report["pairs"] == 5 and report["judge_input_tokens"] == 25
+    assert report["matches"] == {"consistent": 1, "mismatch": 1}
+    assert report["mismatches"] == {"mismatch": 1, "unclear": 1, "None": 1}

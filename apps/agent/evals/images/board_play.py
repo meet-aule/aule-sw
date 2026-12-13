@@ -15,6 +15,13 @@ The report retains counts and scores only. The requested shape (stands) and
 the broader image verdict (board_judge) are separate measures. Pass --say
 to print the synthetic dialogue locally. The ledger in the output directory
 bounds cumulative cost across runs, including calls with unknown usage.
+
+Read the image verdict only as far as the judge reads the known pairs of
+board-image.ts: --pairs gives it each invented line over its drawing, with no
+tutor and no model, and counts the matches it calls a mismatch (false alarms)
+and the mismatches it lets through.
+
+    uv run python evals/images/board_play.py --live --pairs --output /tmp/board-pairs
 """
 
 import argparse
@@ -136,6 +143,20 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def pairs_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """How the judge read the known pairs, by the verdict a person gives each."""
+    read = {
+        expected: dict(Counter(str(row["verdict"]) for row in rows if row["expected"] == expected))
+        for expected in ("consistent", "mismatch")
+    }
+    return {
+        "pairs": len(rows),
+        "matches": read["consistent"],
+        "mismatches": read["mismatch"],
+        "judge_input_tokens": sum(row["input_tokens"] or 0 for row in rows),
+    }
+
+
 async def live(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(HERE.parent / "pedagogy"))
     import budget as ledger
@@ -224,6 +245,15 @@ async def live(args: argparse.Namespace) -> int:
             "input_tokens": found["input_tokens"],
         }
 
+    async def pair(known: dict[str, Any]) -> dict[str, Any]:
+        """A known line over its drawing, read by the judge."""
+        await screen.ask({"open": known.get("language", "es")})
+        # Put up as the tutor puts a drawing up, so it is drawn as a session draws it.
+        view = json.loads(await screen.exchange({"read": True}))["view"]
+        await screen.exchange({"expect": view["revision"], "replace": known["visual"]})
+        found = await judged(known["line"])
+        return {"id": known["id"], "expected": known["verdict"], **found}
+
     async def play(case: dict[str, Any], repetition: int) -> dict[str, Any]:
         label = f"{case['id']}:{repetition}"
         language = case.get("language", "es")
@@ -289,11 +319,14 @@ async def live(args: argparse.Namespace) -> int:
 
     rows: list[dict[str, Any]] = []
     try:
-        cases = (await screen.ask({"cases": True}))["cases"]
-        chosen = [case for case in cases if args.case in (None, case["id"])]
+        known = await screen.ask({"cases": True})
+        chosen = [case for case in known["cases"] if args.case in (None, case["id"])]
         if not chosen:
             raise ValueError("unknown case")
-        for repetition in range(args.repetitions):
+        for each in known["pairs"] if args.pairs else ():
+            rows.append(await pair(each))
+            print(json.dumps(rows[-1], ensure_ascii=False), flush=True)
+        for repetition in range(0 if args.pairs else args.repetitions):
             for case in chosen:
                 row = await play(case, repetition)
                 rows.append(row)
@@ -305,12 +338,13 @@ async def live(args: argparse.Namespace) -> int:
         cost = budget.summary()
         cost["run_upper_bound_usd"] = budget.committed - before
         budget.close()
-    report = {"model": MODEL, "judge": jev_images.MODEL, **summary(rows), "cost": cost}
+    found = pairs_summary(rows) if args.pairs else {"model": MODEL, **summary(rows)}
+    report = {"judge": jev_images.MODEL, **found, "cost": cost}
     (args.output / "report.json").write_text(
         json.dumps({"summary": report, "rows": rows}, indent=2) + "\n"
     )
     print(json.dumps(report, indent=2), flush=True)
-    return 1 if report["errors"] else 0
+    return 1 if report.get("errors") else 0
 
 
 if __name__ == "__main__":
@@ -321,6 +355,7 @@ if __name__ == "__main__":
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--budget", type=float, default=1.0, help="USD, at most")
     parser.add_argument("--say", action="store_true", help="print the synthetic conversation")
+    parser.add_argument("--pairs", action="store_true", help="read the known pairs, no tutor")
     args = parser.parse_args()
     if not 1 <= args.repetitions <= 5:
         parser.error("repetitions 1..5 only")

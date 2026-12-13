@@ -48,9 +48,9 @@ def test_the_example_fits_the_drawing(line: str, matching: tuple[str, ...], show
     "language,line,showing",
     [
         ("es", "¿Cuántos dedos tienes en un pie?", "bars"),
-        ("es", "Imagina una pizza.", "bars"),
+        ("es", "Imagina que esta barra es una pizza larga.", "bars"),
         ("en", "Look at your clock.", "circles"),
-        ("en", "Think of a ribbon.", "clock"),
+        ("en", "Think of the clock in your room.", "bars"),
         ("es", "Mira el gráfico de barras.", "plot"),
         ("en", "Look at the bar chart.", "bar_chart"),
         ("en", "The ribbon and the pizza have equal shares.", "bars"),
@@ -61,6 +61,49 @@ def test_the_example_fits_the_drawing(line: str, matching: tuple[str, ...], show
 def test_unrelated_mentions_and_comparisons(language: str, line: str, showing: str) -> None:
     state = State(showing=showing, screen=True, language=language)
     assert resolve(line, state, asked_again=False) == line
+
+
+# Regression: #592, the rectangle that stands for a chocolate bar is said once, in
+# the table of things; the table of what a screen draws stays as the board's
+# families left it, so bars that are no such thing still need their own drawing.
+@pytest.mark.parametrize(
+    "language,line,backed",
+    [
+        ("es", "Mira la barra de chocolate.", True),
+        ("en", "Here is the ribbon. Can we split this strip of paper?", True),
+        ("es", "Mira estas tiras de colores: ¿cuál es más larga?", False),
+    ],
+)
+def test_a_rectangle_backs_only_the_thing_it_stands_for(
+    language: str, line: str, backed: bool
+) -> None:
+    state = State(showing="rectangle", screen=True, language=language, tools=frozenset({"show"}))
+    result = resolve(line, state, asked_again=False)
+    if backed:
+        assert result == line
+    else:
+        assert isinstance(result, Again) and result.claim == "look"
+        assert "show(kind=fraction_bars)" in result.note
+
+
+# Regression: #592, a thing the student is asked to imagine is the example all
+# the same: a pizza to imagine over a bar was said as written.
+@pytest.mark.parametrize(
+    "language,line,showing,kind",
+    [
+        ("es", "Imagina una pizza con cuatro partes de colores. ¿Cuántas ves?", "bars", "circle"),
+        ("en", "Think of a ribbon cut in five. How many pieces are shaded?", "clock", "bars"),
+    ],
+)
+def test_an_imagined_example_is_held_to_the_drawing_too(
+    language: str, line: str, showing: str, kind: str
+) -> None:
+    state = State(showing=showing, screen=True, language=language, tools=frozenset({"show"}))
+    again = resolve(line, state, asked_again=False)
+    assert isinstance(again, Again) and again.claim == "thing"
+    assert f"show(kind=fraction_{kind})" in again.note
+    # With nothing drawn there is no drawing to contradict: it is said as written.
+    assert resolve(line, State(screen=True, language=language), asked_again=False) == line
 
 
 def test_one_rewording_when_the_turn_has_drawn_then_only_supported_words() -> None:
