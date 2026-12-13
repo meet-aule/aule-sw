@@ -27,7 +27,7 @@ export type FamilyRow = {
   sessions_30d?: unknown;
   minutes_30d?: unknown;
   last_session?: string | null;
-  /** Absent from a platform that does not say where the family stands in the closed beta. */
+  /** Omitted by older platforms. A missing date alone does not mean the family waits. */
   beta_accepted_at?: string | null;
 };
 
@@ -102,7 +102,7 @@ export type Notice = {
   pushed_at?: string | null;
 };
 
-/** One of the closed beta's plans. */
+/** A plan the team can manage in «Planes». */
 export type Tier = {
   id?: unknown;
   name?: unknown;

@@ -266,8 +266,17 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
   assert.equal(opened.asked.length, before);
 });
 
+test("open enrollment does not put a family with a plan and no acceptance date on the waiting list", async () => {
+  const standing = { ...family().standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600 };
+  const opened = await open("/families", {
+    answer: () => ({ status: 200, body: page([family({ beta_accepted_at: null, standing })]) }),
+  });
+  assert.deepEqual(rows(opened.$("families"))[0].slice(4, 7), ["Regalado · Básico hasta 23 dic. · quedan 2 de 3", "Sin fecha de aceptación", "2.5 de 10 h"]);
+});
+
 test("the waiting list is a filter, each family's place in the beta and its hours are columns, and the beta's buttons ask first", async () => {
   let accepted: string | null = null;
+  const waiting = { plan: "waitlist", minutes_used: 150, minutes_allowed: 600 };
   const opened = await open("/families", {
     search: "?status=waitlist",
     confirms: [false, true, true],
@@ -276,21 +285,20 @@ test("the waiting list is a filter, each family's place in the beta and its hour
         accepted = path.endsWith("/beta") ? "2026-12-03T15:00:00Z" : null;
         return { status: 200, body: { beta_accepted_at: accepted } };
       }
-      if (path === `/api/families/${ID}`) return { status: 200, body: { id: ID, name: "Quispe", standing: family().standing, beta_accepted_at: accepted } };
-      const standing = { ...family().standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600 };
-      return { status: 200, body: page([family({ beta_accepted_at: null, standing })], { total: null }) };
+      if (path === `/api/families/${ID}`) return { status: 200, body: { id: ID, name: "Quispe", standing: accepted ? family().standing : waiting, beta_accepted_at: accepted } };
+      return { status: 200, body: page([family({ beta_accepted_at: null, standing: waiting })], { total: null }) };
     },
   });
   assert.deepEqual(asked(opened), ["GET /api/families?status=waitlist&limit=100"]);
   assert.equal(opened.$("status").value, "waitlist");
-  assert.deepEqual(rows(opened.$("families"))[0].slice(4, 7), ["Regalado · Básico hasta 23 dic. · quedan 2 de 3", "En espera", "2.5 de 10 h"]);
+  assert.deepEqual(rows(opened.$("families"))[0].slice(4, 7), ["En espera de la beta", "En espera", "2.5 de 10 h"]);
   assert.equal(opened.$("count").textContent, "1 familia en la lista de espera");
   const beta = () => opened.$("families").children[0].children.at(-1)!.children.at(-1)!;
   assert.equal(beta().textContent, "Aceptar en la beta");
   // A no is a no.
   await beta().fire("click");
   assert.deepEqual(opened.asked.filter(({ method }) => method === "POST"), []);
-  assert.equal(opened.dialogs[0], "¿Aceptar a «Quispe» en la beta?\n\nSale de la lista de espera y puede empezar sesiones con su plan.");
+  assert.equal(opened.dialogs[0], "¿Aceptar a «Quispe» en la beta?\n\nSi la beta está cerrada, saldrá de la lista de espera. Se mantienen los límites de su plan.");
   await beta().fire("click");
   await settle();
   assert.equal(rows(opened.$("families"))[0][5], "Aceptada el 3 dic. 2026");

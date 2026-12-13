@@ -2,7 +2,7 @@
 // small arithmetic of times and lengths. No page element here: kept apart from
 // the screens so it is tested on its own (test/labels.test.ts), like pilot.ts.
 
-import type { Buyer, Consent, Guardian, Live, Plan, Session, Standing, Tier, Trial } from "./platform.ts";
+import type { Buyer, Consent, FamilyRow, Guardian, Live, Plan, Session, Standing, Tier, Trial } from "./platform.ts";
 
 const LOCALE = "es-PE";
 /** What the page shows where there is nothing. */
@@ -157,14 +157,14 @@ export function hoursText(standing: Standing | null | undefined): string {
   return `${hours(used).slice(0, -2)} de ${hours(allowed)}`;
 }
 
-/**
- * Where a family stands in the closed beta: accepted on a day, waiting, or «—»
- * from a platform that does not say (the field is not there at all).
- */
-export function betaText(family: { beta_accepted_at?: string | null } | null | undefined): string {
+export const BETA_HINT = "Con la beta abierta, las familias no necesitan aprobación del equipo para iniciar sesiones.";
+
+/** Open enrollment lets a family use its plan even without a recorded acceptance. */
+export function betaText(family: FamilyRow | null | undefined): string {
   if (!family || !Object.hasOwn(family, "beta_accepted_at")) return NONE;
+  if (family.standing?.plan === "waitlist") return "En espera";
   const accepted = dayYear(family.beta_accepted_at);
-  return accepted ? `Aceptada el ${accepted}` : "En espera";
+  return accepted ? `Aceptada el ${accepted}` : "Sin fecha de aceptación";
 }
 
 /** A price in its currency, from cents: «S/ 49.90». */

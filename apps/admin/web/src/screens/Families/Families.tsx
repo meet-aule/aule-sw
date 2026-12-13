@@ -10,7 +10,7 @@ import { get, reason } from "../../api.ts";
 import { FamilyLink } from "../../components/FamilyLink/FamilyLink.tsx";
 import { FamilyButtons, type Grants, useGrants } from "../../components/Grant/Grant.tsx";
 import { Message, Page, panel } from "../../components/Page/Page.tsx";
-import { PLANS, betaText, day, hoursText, planText, text } from "../../labels.ts";
+import { BETA_HINT, PLANS, betaText, day, hoursText, planText, text } from "../../labels.ts";
 import type { FamilyPage, FamilyRow } from "../../platform.ts";
 import styles from "./Families.module.css";
 
@@ -180,6 +180,7 @@ export function Families() {
 
       <section aria-labelledby="families-title">
         <h2 id="families-title">Familias</h2>
+        <p className={panel.lead}>{BETA_HINT}</p>
         {/* The filters are kept in the page's address. */}
         <form id="filters" className={panel.filters} role="search" noValidate onSubmit={find}>
           <input

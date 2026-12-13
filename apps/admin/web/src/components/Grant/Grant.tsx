@@ -47,7 +47,7 @@ export type Grants = {
   ungrant(family: Grantee, done: Done): Promise<void>;
   /** «Aceptar en la beta»: the family leaves the waiting list and can start sessions on its plan. */
   acceptBeta(family: Grantee, done: Done): Promise<void>;
-  /** «Quitar de la beta»: the family goes back to the waiting list. */
+  /** «Quitar de la beta»: in closed mode the family waits again. */
   removeBeta(family: Grantee, done: Done): Promise<void>;
 };
 
@@ -63,7 +63,7 @@ export function useGrants(say: Say): { grants: Grants; dialog: ReactNode } {
       confirmed(`¿Quitar el plan regalado a ${dialogName(family.name)}?`, "ungrant", family, "No se pudo quitar el plan. Inténtalo otra vez.", done, say),
     acceptBeta: (family, done) =>
       confirmed(
-        `¿Aceptar a ${dialogName(family.name)} en la beta?\n\nSale de la lista de espera y puede empezar sesiones con su plan.`,
+        `¿Aceptar a ${dialogName(family.name)} en la beta?\n\nSi la beta está cerrada, saldrá de la lista de espera. Se mantienen los límites de su plan.`,
         "beta",
         family,
         "No se pudo aceptar a la familia en la beta. Inténtalo otra vez.",
@@ -246,8 +246,8 @@ function GrantDialog({ granting, closed, say }: { granting: Granting | null; clo
 
 /**
  * A table row's «Regalar plan», «Quitar» on a granted plan, and the beta's
- * button: «Aceptar en la beta» for a family waiting, «Quitar de la beta» for
- * one let in. `family` carries its standing and its beta_accepted_at.
+ * button: «Aceptar en la beta» to record acceptance, «Quitar de la beta» to
+ * clear it. `family` carries its standing and its beta_accepted_at.
  */
 export function FamilyButtons({ family, done, grants }: { family: Grantee; done: Done; grants: Grants }) {
   return (

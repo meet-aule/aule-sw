@@ -1,4 +1,4 @@
-// «Planes»: the closed beta's plans, each with its price, its hours a month
+// «Planes»: each plan with its price, its hours a month
 // and its sessions a week, made and changed here. The form shows soles and
 // hours; the platform keeps cents and minutes (labels.ts converts both ways,
 // and is tested). A plan is never deleted: it is turned off.
@@ -154,8 +154,8 @@ export function Plans() {
       <section aria-labelledby="tiers-title">
         <h2 id="tiers-title">Planes</h2>
         <p className={panel.lead}>
-          Los planes de la beta cerrada: cuánto cuesta cada uno y cuánto se puede usar. Un plan no se borra: se desactiva y deja de ofrecerse;
-          las familias que ya lo tienen lo siguen teniendo.
+          Define el precio y los límites de uso de cada plan. Los planes no se eliminan. Si desactivas uno, deja de ofrecerse y las familias
+          que ya lo tienen lo conservan.
         </p>
         <p id="status" role="status" hidden={!status}>
           {status}

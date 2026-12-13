@@ -11,6 +11,7 @@ import { FAMILY_ID, get, post, reason, statusOf } from "../../api.ts";
 import { type Grantee, knowsBeta, useGrants } from "../../components/Grant/Grant.tsx";
 import { Message, Page, panel } from "../../components/Page/Page.tsx";
 import {
+  BETA_HINT,
   CONSENTS,
   HEARINGS,
   LANGUAGES,
@@ -329,6 +330,7 @@ export function Family() {
         {/* Its place in the closed beta: hidden with a platform that does not say. */}
         <div id="beta-block" hidden={!page?.knowsBeta}>
           <h3>Beta</h3>
+          <p className={panel.lead}>{BETA_HINT}</p>
           <p id="beta">{page?.beta}</p>
           <p className={panel.actions}>
             <button type="button" id="beta-accept" hidden={!page?.knowsBeta || page.accepted} onClick={act((one) => grants.acceptBeta(one, done))}>
