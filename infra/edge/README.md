@@ -101,6 +101,13 @@ shared unknown. Cloudflare counts per location. If a counter is unavailable,
 the request continues to the platform's own per-address limits. The browser
 route also sets `X-Aule-Client-IP` from Cloudflare for the server's client limit.
 
+## Photo uploads per client
+
+A phone sends the homework's photo to `/session/api/capture/photo` with a code
+and no sign-in. The Worker lets each client send six a minute, counted and
+refused as a sign-in's steps are (429 with the page's `too_many_attempts`); the
+server holds the code's own rules.
+
 ## Devices
 
 | Request | Binding | Rate limit |

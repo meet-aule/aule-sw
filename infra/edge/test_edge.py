@@ -223,13 +223,15 @@ class SignInLimitTests(unittest.TestCase):
 
     def test_the_page_worker_has_one_count_for_codes_asked_and_one_for_codes_tried(self) -> None:
         limits = {limit["name"]: limit for limit in config("wrangler.playground.jsonc")["ratelimits"]}
-        self.assertEqual(sorted(limits), ["SIGNIN", "SIGNIN_CHECK"])
+        self.assertEqual(sorted(limits), ["CAPTURE", "SIGNIN", "SIGNIN_CHECK"])
         # Five codes a minute asked for, ten tried: the bindings count in 10 or 60 seconds.
         self.assertEqual(limits["SIGNIN"]["simple"], {"limit": 5, "period": 60})
         self.assertEqual(limits["SIGNIN_CHECK"]["simple"], {"limit": 10, "period": 60})
+        # Six photos a minute from a phone, which sends each with a code and no sign-in.
+        self.assertEqual(limits["CAPTURE"]["simple"], {"limit": 6, "period": 60})
         # A namespace is one count: each step has its own, written as a string of digits.
         namespaces = [limit["namespace_id"] for limit in limits.values()]
-        self.assertEqual(len(set(namespaces)), 2)
+        self.assertEqual(len(set(namespaces)), 3)
         for namespace in namespaces:
             self.assertRegex(namespace, r"^[1-9][0-9]*$")
         source = (HERE / "src" / "playground.ts").read_text()
@@ -238,6 +240,7 @@ class SignInLimitTests(unittest.TestCase):
             ("/session/api/v1/auth/start", "SIGNIN"),
             ("/session/api/signin/email/verify", "SIGNIN_CHECK"),
             ("/session/api/v1/auth/verify", "SIGNIN_CHECK"),
+            ("/session/api/capture/photo", "CAPTURE"),
         ):
             self.assertIn(f'["{route}", "{binding}"]', source)
         # By the address Cloudflare saw, and the wait a refused client is told is the counting period.
