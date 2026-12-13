@@ -2049,7 +2049,8 @@ async function startTalking() {
         report(`talk not started: ${asking} ${errorText(error, "name") ?? "Error"} ${Reflect.get(Object(error), "code") ?? ""}`);
         const language = sessionLanguage();
         // A microphone the browser did not give is said as A05 says it, not as the tutor's silence.
-        showMessage(words(asking === "microphone" ? micProblem(errorText(error, "name")) : "talk_not_started", language), "error", language);
+        // It passes: the line floats over the board (D58), and the next press may well work.
+        showPassingMessage(words(asking === "microphone" ? micProblem(errorText(error, "name")) : "talk_not_started", language), language);
       }
       return false;
     }
@@ -2078,7 +2079,7 @@ async function stopTalking(method = "end_turn") {
   } catch {
     if (method === "end_turn" && !connectionLost && room === speaking) {
       const language = sessionLanguage();
-      showMessage(words("turn_unheard", language), "error", language);
+      showPassingMessage(words("turn_unheard", language), language);
     }
   } finally {
     await speaking?.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);

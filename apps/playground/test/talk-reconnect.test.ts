@@ -30,6 +30,8 @@ function page() {
     $: () => button, document: { querySelector: () => ({ classList: { toggle() {} } }) },
     writeWords() {}, showCoach() {}, coachAfter() {}, startTalkMeter() {}, stopTalkMeter() {},
     watchTutor() {}, setTutorState() {}, showMessage: (message: string) => messages.push(message),
+    // A failed press says so in a line that passes (showPassingMessage), over the board.
+    showPassingMessage: (message: string) => messages.push(message),
     // The session's microphone is in the room, closed, before any press (ensureMicrophone).
     microphoneOpening: null as Promise<void> | null, ensureMicrophone: async () => {},
     report: (note: string) => { reports.push(note); }, errorText: (error: { name?: string }) => error?.name,

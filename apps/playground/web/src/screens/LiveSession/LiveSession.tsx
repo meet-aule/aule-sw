@@ -2,14 +2,14 @@ import styles from "../../Playground.module.css";
 import { Conversation } from "./Conversation.tsx";
 import { useT } from "../../hooks.ts";
 
-// The six tools of the board (D55), in the order the panel draws them, three to a row. Each presses a control
-// the page already has (session-tools.ts); its words are the student's own (words/, `first`).
+// The six tools of the board (D58), in the order the owner's sketch draws them, three to a row. Each presses a
+// control the page already has (session-tools.ts); its words are the student's own (words/, `first`).
 const TOOLS = [
   ["camera", "videocam", "Cámara"],
-  ["upload", "image", "Subir una foto"],
+  ["print", "print", "Imprimir"],
   ["replay", "replay", "Repetir"],
   ["expand", "fullscreen", "Agrandar"],
-  ["print", "print", "Imprimir"],
+  ["upload", "image", "Subir una foto"],
   ["exit", "logout", "Salir"],
 ] as const;
 
@@ -17,14 +17,16 @@ export function LiveSession() {
   const t = useT();
   return (
     <>
-      {/* Aule's card (D55): the session's title and, under Aule's face, the tutor's state as a chip. The
-           clock and «Terminar» are drawn in this card's corner, and come last in the page (below).
+      {/* Aule's card (D58): the session's title and the clock on one quiet row, then Aule's face and, under
+           it, the tutor's state as a chip.
            Figma: web-only, after A16 Hola, soy Aule (no longer in the file, only in its version history; no Vigente counterpart), first run: the title and the lines
            under the face, in the student's language. The first line is a status, never hidden, only empty:
            it is also where Aule not arriving is said, once. A16's second line follows it, not live: the
            family sees a summary of every session on its home (D35). */}
       <div className="avatar-card" id="avatar-card">
         <h2 className="session-title" id="session-title" tabIndex={-1}>La sesión empezó.</h2>
+        {/* Shown once the tutor is in. */}
+        <span id="clock" className="clock" aria-label="Reloj de la sesión" hidden></span>
         <div className="tutor" id="tutor" data-state="waiting">
           {/* Aule's face, drawn in this browser: a cuy with glasses (cuy.js) on the wobnimo mascot, shown in
                pixel art (pixels.js). The jelly is what shows if the cuy cannot load, and the dot where no
@@ -45,19 +47,23 @@ export function LiveSession() {
         <button type="button" className={`compact ${styles.sessionRetry}`} id="retry-session" hidden>Intentar otra vez</button>
       </div>
 
-      {/* The board's column: what the session has to say over it, then the whiteboard, which takes the rest. */}
+      {/* The board's column: an engine's route over it, then the whiteboard, which takes the rest. */}
       <div className="session-body">
-        <div className="session-message" data-message=""></div>
-        {/* Under a camera's problem, what an adult can do: smaller, and not live, since the line above is (D33). */}
-        <p className="device-note session-help" id="session-help"></p>
         {/* A session the engine runs says where it is now: the stop in hand, after a dot for each stop done.
              The stops still to come are not shown (D39). */}
         <p id="route" className="route" hidden></p>
-        {/* Figma: web-only state of the session: the whiteboard (D55), an aluminium frame around a white
-             surface, with a tab hanging from its bottom edge. The surface holds what Aule draws, the camera
-             while the child shows their work, and the exercise in hand; taller than the frame, it scrolls
-             as one page inside it (D30). */}
+        {/* Figma: web-only state of the session: the whiteboard (D58), a flat frame around a white surface,
+             with a tab hanging from its bottom edge. The surface holds what Aule draws, the camera while
+             the child shows their work, and the exercise in hand; taller than the frame, it scrolls as one
+             page inside it (D30). */}
         <div className="whiteboard" id="whiteboard">
+          {/* What the page has to say (a turn that failed, no internet, a camera's problem) floats over the
+               top of the board and moves nothing (D58). Under a camera's problem, what an adult can do:
+               smaller, and not live, since the line above is (D33). */}
+          <div className="session-notice">
+            <div className="session-message" data-message=""></div>
+            <p className="device-note session-help" id="session-help"></p>
+          </div>
           <div className="work">
             <div className="stage" id="stage" data-shows="face">
               <figure id="board" className="board" hidden aria-live="polite">
@@ -72,7 +78,8 @@ export function LiveSession() {
               {/* The camera on the board (SE07 Muéstrame tu cuaderno · Apuntar 974:858): its title, the line
                    that says what to do (a status, never hidden, only empty), what the camera sees, which
                    stays on this device until «Listo», then Botón/Negro 190:834 «Listo», which sends one
-                   picture, and the device link 410:1375 «Cancelar». */}
+                   picture, and the device link 410:1375 «Cancelar». The style sheet places each by the name
+                   of its area (title, aim, view, send, cancel), so another part takes an area of its own. */}
               <h3 className="camera-title" id="camera-title">Toma la foto</h3>
               <p className="camera-aim" id="camera-aim" role="status" tabIndex={-1}></p>
               <div className="camera-view" id="camera-view" hidden>
@@ -144,12 +151,12 @@ export function LiveSession() {
             <span className="icon" data-icon="apps" aria-hidden="true"></span>
             <span id="tools-tab-label">Herramientas</span>
           </button>
-          {/* The tools: six round magnets over the board's surface, each as large as a small hand needs. */}
+          {/* The tools: six square tiles over the board's surface, each with its icon and its word inside. */}
           <div className="board-tools" id="tools" role="group" aria-label="Herramientas" hidden>
             {TOOLS.map(([tool, icon, label]) => (
-              <button type="button" className="magnet" data-tool={tool} key={tool}>
-                <span className={styles.magnetDisc} aria-hidden="true"><span className="icon" data-icon={icon}></span></span>
-                <span className="magnet-label">{label}</span>
+              <button type="button" className="board-tool" data-tool={tool} key={tool}>
+                <span className={`icon ${styles.toolIcon}`} data-icon={icon} aria-hidden="true"></span>
+                <span className="board-tool-label">{label}</span>
               </button>
             ))}
             {/* For Aule's team only: the drawing as the device's panel would show it (D32). */}
@@ -158,8 +165,8 @@ export function LiveSession() {
         </div>
       </div>
 
-      {/* Under the board, one wide bar to talk (D55). The device does not listen all the time: a turn lasts
-           while the red bar is held, or the space bar.
+      {/* Under the board, one wide bar to talk (D58). The device does not listen all the time: a turn lasts
+           while the bar is held, or the space bar.
            Figma: web-only state of the talk button: the coach line above it on a first run, and a hint
            after a tap; inside it, while it is held, a bar with the level of the microphone, measured in
            this browser. */}
@@ -185,20 +192,16 @@ export function LiveSession() {
         </div>
       </div>
 
-      {/* Beside the board, under Aule's card: the conversation, with the box to type to Aule at its foot. */}
+      {/* Beside the board, under Aule's card: the conversation, with the box to type to Aule at its foot, on
+           the talk bar's row. */}
       <div className="talking">
         <Conversation />
       </div>
 
-      {/* Last in the page's order, first in Aule's card: a Tab never reaches «Terminar» before the talk bar,
-           where Space would end the session instead of holding to talk. The grid draws it in the card's
-           corner, where one tap ends the session whatever the board shows. */}
-      <div className="session-bar-end">
-        {/* Shown once the tutor is in. */}
-        <span id="clock" className="clock" aria-label="Reloj de la sesión" hidden></span>
-        {/* Figma: Botón/Compacto 191:1396, 44 px beside the clock */}
-        <button type="button" className="compact session-end" id="end">Terminar</button>
-      </div>
+      {/* What «Salir» among the tools presses (session-tools.ts): a session is left through the board's
+           tools (D58), so this is out of sight and out of a keyboard's way, and keeps the question it asks.
+           Figma: Botón/Compacto 191:1396 */}
+      <button type="button" className="compact" id="end" hidden>Terminar</button>
       {/* Figma: SE13 ¿Terminamos por hoy? · Aparato 974:903 (Vigente · Sesión · v3): «Terminar» asks before it ends the session. */}
       <dialog id="end-confirm" className="end-confirm" aria-labelledby="end-confirm-title">
         <p className="end-confirm-title" id="end-confirm-title" tabIndex={-1}>¿Terminamos por hoy?</p>

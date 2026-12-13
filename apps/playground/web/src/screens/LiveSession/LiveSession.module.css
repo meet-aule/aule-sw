@@ -2,14 +2,7 @@
 
 /* What the session's parts look like and how they behave. Where each sits on the screen
    (Aule's card, the whiteboard with its tab and tools, the bar to talk, the conversation)
-   is in Whiteboard.module.css (FIGMA.md D55). */
-
-/* Botón/Compacto 191:1396 in the corner of Aule's card: «Terminar», 44 px tall. */
-.session-end {
-  min-height: 44px;
-  padding: 0 14px;
-  font-size: 15px;
-}
+   is in Whiteboard.module.css (FIGMA.md D58). */
 
 /* A16 Hola, soy Aule (no longer in the Figma, only in its version history), on a first run: the lines in Aule's card; while Aule does not
    arrive, the line that says so. A status that is never hidden, only empty; empty, it takes
@@ -25,11 +18,6 @@
 
 /* Under a camera's problem, the adult's line (D33): empty, it takes no room. */
 .session-help:empty {
-  display: none;
-}
-
-/* The message line's place: no room (nor a gap of the grid) while it says nothing. */
-.session-message:not(:has(> :not([hidden]))) {
   display: none;
 }
 
@@ -604,63 +592,8 @@
   font: 400 14px/1.4 var(--sans);
 }
 
-/* While it is held, a short burst: a rainbow ring and sparks leave the disc, once a hold.
-   Drawn by the style sheet alone, over nothing that takes a pointer, as aria-pressed
-   follows the hold (showTalk); none with less motion asked for (below). */
-.talk-disc::before,
-.talk-disc::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.talk[aria-pressed="true"] .talk-disc::before {
-  background: conic-gradient(#e53935, #fb8c00, #fdd835, #43a047, #1e88e5, #8e24aa, #e53935);
-  -webkit-mask: radial-gradient(closest-side, transparent 80%, #000 82% 98%, transparent);
-  mask: radial-gradient(closest-side, transparent 80%, #000 82% 98%, transparent);
-  animation: talk-rainbow 900ms ease-out;
-}
-
-.talk[aria-pressed="true"] .talk-disc::after {
-  background:
-    radial-gradient(circle at 50% 4%, #fdd835 0 3px, transparent 4px),
-    radial-gradient(circle at 84% 16%, #fb8c00 0 3px, transparent 4px),
-    radial-gradient(circle at 96% 50%, #43a047 0 3px, transparent 4px),
-    radial-gradient(circle at 84% 84%, #1e88e5 0 3px, transparent 4px),
-    radial-gradient(circle at 50% 96%, #8e24aa 0 3px, transparent 4px),
-    radial-gradient(circle at 16% 84%, #e53935 0 3px, transparent 4px),
-    radial-gradient(circle at 4% 50%, #fdd835 0 3px, transparent 4px),
-    radial-gradient(circle at 16% 16%, #43a047 0 3px, transparent 4px);
-  animation: talk-sparks 900ms ease-out;
-}
-
-@keyframes talk-rainbow {
-  from {
-    opacity: 0.95;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.3);
-  }
-}
-
-@keyframes talk-sparks {
-  from {
-    opacity: 1;
-    transform: scale(0.9) rotate(0deg);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.35) rotate(25deg);
-  }
-}
-
 /* A web-only state of the talk button: while it is held, a 4 px bar along its bottom
-   follows the microphone's level, measured in this browser. */
+   follows the microphone's level, measured in this browser, in the bar's own words' colour. */
 .talk-level {
   position: absolute;
   right: 14px;
@@ -680,7 +613,7 @@
   display: block;
   width: 0;
   height: 100%;
-  background: var(--talk-red);
+  background: currentColor;
   transition: width 80ms linear;
 }
 
@@ -707,12 +640,6 @@
 @keyframes coach-in {
   from {
     opacity: 0;
-  }
-}
-
-@media (forced-colors: active) {
-  .talk-disc {
-    border: 2px solid ButtonText;
   }
 }
 
@@ -786,8 +713,7 @@
   }
 }
 
-/* With less motion asked for, the bars jump to each level, the coach appears at once and a
-   hold of the talk button bursts into nothing: the disc only darkens. */
+/* With less motion asked for, the bars jump to each level and the coach appears at once. */
 @media (prefers-reduced-motion: reduce) {
   .level span,
   .talk-level span {
@@ -795,11 +721,6 @@
   }
 
   .talk-coach {
-    animation: none;
-  }
-
-  .talk[aria-pressed="true"] .talk-disc::before,
-  .talk[aria-pressed="true"] .talk-disc::after {
     animation: none;
   }
 }

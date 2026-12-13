@@ -39,7 +39,9 @@ test("a short phone held upright tightens the session's gaps and keeps its butto
   const rule = (selector: string) => rules.filter(([found]) => found === selector).map(([, body]) => body).join("\n");
   // Since D55 the conversation keeps a row of the screen's own; the gaps around it are the smallest.
   assert.match(rule('.screen[data-screen="session"]'), /gap: 6px;/);
-  assert.match(rule(".talk"), /min-height: 48px;/);
+  // Since D58 the bar's height is the screen's own measure: 56 px here, where a taller phone has 64.
+  assert.match(rule('.screen[data-screen="session"]'), /--bar: 56px;/);
+  assert.match(css.replace(/\/\*[\s\S]*?\*\//g, "").match(/(?:^|\})\s*\.talk \{([^}]*)\}/)?.[1] ?? "", /min-height: var\(--bar\);/);
   // The camera's «Cancelar», on the board, keeps a finger's height at every size.
   assert.match(css.replace(/\/\*[\s\S]*?\*\//g, "").match(/\.stage > \.ink-link \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
 });
@@ -129,7 +131,7 @@ test("every press of the talk button asks the room to start its audio, even when
     performance: { now: () => 0 }, talkVoice: null, heldLines: [], talkStarted: null,
     showTalk() {}, turn: async () => undefined, startTalkMeter() {}, stopTalkMeter() {},
     ensureMicrophone: async () => undefined,
-    sessionLanguage: () => "es", showMessage() {}, words,
+    sessionLanguage: () => "es", showMessage() {}, showPassingMessage() {}, words,
   };
   const startTalking = runInNewContext(`${functionsSource(app, ["startTalking"])}\nstartTalking`, state);
   await startTalking();

@@ -67,8 +67,9 @@ answer and explanation boxes and six lines of conversation, at a phone's, a
 tablet's and a small laptop's size, and measures what a student can see and
 reach: the card (none of it cut in a box of its own, its question, answer box
 and «Responder» within one scroll of the page), Aule's latest line, the talk
-bar and the typing box (pressable, over nothing else), «Terminar» and the
-clock (in sight at the page's top and at its end), the drawing's size and the
+bar and the typing box (pressable, over nothing else), the board's tab, which
+leads to «Salir», and the clock (in sight at the page's top and at its end,
+with «Terminar» shown nowhere), the drawing's size and the
 scale its 800 × 480 is drawn at (on a phone, never under the 0.396 its
 smallest words count on), and that the conversation follows its newest words
 until a wheel is turned up over it. It exits nonzero when a required size fails. Nothing leaves the machine and no

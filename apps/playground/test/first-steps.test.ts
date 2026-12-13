@@ -161,7 +161,7 @@ const SPEC_KEYS = [
   // Under SE00's topic as it is typed: what Aule will read, and a paste that brought invisible characters (typed.js).
   "typed_kept",
   "typed_pasted",
-  // The whiteboard's tab and its tools (D55): the tab closed and open, the magnets with words of
+  // The whiteboard's tab and its tools (D55, D58): the tab closed and open, the tools with words of
   // their own, and the camera's title on the board.
   "tools",
   "tools_hide",
