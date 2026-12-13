@@ -91,7 +91,8 @@ def test_anything_else_is_not(said):
         ("Ya no quiero hacer este ejercicio.", False),
         ("I'm tired of fractions.", False),
         ("Can we do something else?", False),
-        # Said the other way round: never the key that closes a session.
+        # Regression: #580, said the other way round, the words of a goodbye are
+        # never the key that closes a session.
         ("No quiero terminar la sesión todavía, falta un ejercicio.", False),
         ("Todavía no me voy, espera que busco mi cuaderno.", False),
         ("I don't want to end the session, I want another problem.", False),
