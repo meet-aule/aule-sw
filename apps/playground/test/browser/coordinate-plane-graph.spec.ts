@@ -142,7 +142,7 @@ test("a point is dragged on, never onto the other point of its line", async ({ p
   expect(first).toEqual([0, 0]);
   expect(second).not.toEqual([0, 0]);
   // A finger reaches a point from 22 CSS pixels round it: a 44-pixel target on the smallest phone.
-  // Regression: the reach was sized for a board 360 px wide, and was 20 px there.
+  // Regression: #603, the reach was sized for a board 360 px wide, and was 20 px there.
   expect(await harness(page)(() => (window as unknown as Harness).reach())).toBeGreaterThanOrEqual(22);
   const band = await page.locator(".board-answer-plane .board-hit").boundingBox();
   expect(band?.height).toBeGreaterThanOrEqual(44);

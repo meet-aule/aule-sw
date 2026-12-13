@@ -199,7 +199,7 @@ test("a number line labels its ticks, marks points and draws jumps", () => {
   assert.equal(count(svg, "path") - 1, 1, "one jump, plus the arrow head's own path");
 });
 
-// Regression: a jump labelled with a mixed number was written flat, «+1 1/2», and read «+11/2» on a
+// Regression: #603, a jump labelled with a mixed number was written flat, «+1 1/2», and read «+11/2» on a
 // phone, beside ticks that write their fractions stacked.
 test("a jump's label stacks its fraction as the ticks do, with its foot where a plain label's is", () => {
   const visual = example<Visual<"number_line">>("number_line.mixed");

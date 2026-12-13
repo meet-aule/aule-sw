@@ -5,7 +5,7 @@
 // (`pointercancel`). On a 360 × 740 phone and a 390 × 664 one, «Listo» is in sight as each widget
 // shows, and the field a keypad writes in stays in sight while its lower keys are pressed; the
 // steps' strip of «Repetir» has targets of 44 px and «Volver al directo» in sight.
-// Regression: a drag that started on a board's handle was cancelled by the phone after a few
+// Regression: #603, a drag that started on a board's handle was cancelled by the phone after a few
 // pixels, and «Listo» was under the board's edge in most widgets.
 // Chromium as an Android phone: the touches go through CDP's Input.dispatchTouchEvent, the
 // browser's own gesture path, which a mouse and dispatched pointer events skip. The page is the

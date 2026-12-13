@@ -214,7 +214,7 @@ test("a picture's marker is chosen on it or by number, and named from the choice
   assert.deepEqual(several.state(), { labels: [[2], [], []] });
 });
 
-// Regression: markers near each other each took only half the gap between them, under a finger's
+// Regression: #603, markers near each other each took only half the gap between them, under a finger's
 // 44 px; and the names drawn beside the picture looked like buttons a tap did nothing on.
 test("a press goes to the nearest marker within a finger's reach, and the names beside the picture take a tap", () => {
   const near: Visual<"label_image"> = { ...PICTURE, markers: [{ x: 40, y: 50, label: "uno" }, { x: 55, y: 50, label: "dos" }] };
@@ -314,7 +314,7 @@ test("a group's questions are answered one option each, outlined on the picture,
   widget.destroy();
   assert.equal(made.panel.children.length, 0);
   assert.equal(made.svg.querySelector(".board-answer-picks"), null);
-  // Regression: the options drawn on the picture looked like buttons a tap did nothing on. A tap on
+  // Regression: #603, the options drawn on the picture looked like buttons a tap did nothing on. A tap on
   // one chooses it, as its button does, and outlines it; the buttons stay what a keyboard reaches.
   const drawnOn = host(GROUP);
   const picked = mountGradedGroup(drawnOn.host);

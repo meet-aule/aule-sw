@@ -72,7 +72,7 @@ test("the point stops on ticks, on snapDivisions places between, and at the end"
   }
 });
 
-// Regression: the bands were sized as if the board were 360 CSS px wide on a 360 px phone; it is
+// Regression: #603, the bands were sized as if the board were 360 CSS px wide on a 360 px phone; it is
 // drawn at PHONE_SCALE there, so each was under 44 px.
 test("every band a finger taps or drags on a drawing is 44 CSS pixels across on the smallest phone", () => {
   assert.ok(FINGER * PHONE_SCALE >= 44);
@@ -84,7 +84,7 @@ test("every band a finger taps or drags on a drawing is 44 CSS pixels across on 
   assert.equal(Number(layer()!.querySelector(".board-hit")!.getAttribute("height")), BAND);
 });
 
-// Regression: a phone took a drag that started on a handle for a pan of the board, and cancelled
+// Regression: #603, a phone took a drag that started on a handle for a pan of the board, and cancelled
 // the pointer after a few pixels; touch-action on an SVG's children does not stop it in Chromium.
 test("a finger that lands on a handle is held for the drag, anywhere else on the drawing it scrolls the board", () => {
   const { document, TouchEvent } = testWindow();
