@@ -1,0 +1,320 @@
+"""A session ends when its student asks for it, and only then.
+
+The model ends a session with ``end_session``, and code holds the call to what
+the student said: words that say goodbye or ask to stop close it at once, with
+the fixed farewell; after any other turn the student is asked once, with a
+fixed line, and only their answer closes it. Proved on the tool alone and on
+whole sessions: the real worker, session, tutor and gates, every provider
+stood in for (``fakes``) and the child scripted (``latency_harness``). Every
+case here is invented.
+"""
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass
+from typing import Any
+from unittest.mock import PropertyMock, patch
+
+import latency_harness as harness
+import pytest
+from fakes import CHILD_WORDS, Delays, Played, TurnPlan, World, words_of
+from livekit.agents import ToolResult, llm
+from test_tutor import (
+    ALLOW,
+    ScriptedEngine,
+    ScriptedGates,
+    Session,
+    a_call,
+    hear,
+    scripted_turn,
+    stream,
+    tool,
+)
+
+from aule_agent.prompts import response_language
+from aule_agent.replies import MEANWHILE, REPLIES
+from aule_agent.tutor import (
+    MAY_BE_LEAVING,
+    SESSION_CLOSING,
+    SESSION_GOES_ON,
+    STOP_ASKED,
+    Tutor,
+    checked,
+)
+
+
+@pytest.fixture(autouse=True)
+def no_waiting_for_a_missing_reply(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+
+
+FAST = Delays(scale=0.05)
+END = "/v1/agent/session/end"
+REPLY = "Muy bien, cuéntame cómo lo pensaste."
+# A turn that says they are leaving inside a longer sentence, and one that only
+# says they are tired of the topic.
+LEAVING = {
+    "es": "Ya llegó mi papá y me tengo que ir, cierra la sesión.",
+    "en": "My dad is here and I have to go, please close the session.",
+}
+TIRED_OF_IT = {"es": "Estoy cansada de las fracciones.", "en": "I'm tired of fractions."}
+
+
+def closing_tutor(language: str, *decisions: Any) -> tuple[Tutor, list[str]]:
+    """A tutor whose session can be closed, and each time it was."""
+    tutor = Tutor(language=language, gates=ScriptedGates(*decisions))
+    closed: list[str] = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+    return tutor, closed
+
+
+async def end_session(tutor: Tutor, session: Session) -> Any:
+    """The model's call, as the tool answers it, and the line said beside it."""
+    # What the turn left running, the report of a missing reply, is over first.
+    await asyncio.gather(*list(tutor._watches))
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        result = await tool(tutor, "end_session")({})
+        await asyncio.gather(*list(tutor._watches))
+    return result
+
+
+# Regression: #573, feedback from the pilot: a student asked to end the session
+# in a longer sentence, was told they were understood, and the session stayed
+# open until it asked whether they were still there.
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_a_student_who_asks_to_end_in_a_longer_sentence_closes_the_session(language):
+    tutor, closed = closing_tutor(language, ALLOW)
+    session = Session()
+
+    # Not a goodbye on its own: the turn goes to the model, which ends the session.
+    assert await hear(tutor, session, LEAVING[language])
+    result = await end_session(tutor, session)
+
+    assert closed == ["closed"]
+    # The call stays in the conversation and asks for no reply: the fixed
+    # farewell, which the worker says as it closes, is all the student hears.
+    assert result == ToolResult(SESSION_CLOSING, reply_required=False)
+    assert session.said == []
+
+
+# The earlier fault the other way round (#496): the tutor signed off by itself
+# minutes into a session. A call nobody's words back ends nothing.
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_a_student_tired_of_the_topic_is_asked_once_and_the_session_stays_open(language):
+    tutor, closed = closing_tutor(language, ALLOW)
+    session = Session()
+
+    assert await hear(tutor, session, TIRED_OF_IT[language])
+    result = await end_session(tutor, session)
+
+    assert closed == []
+    assert result == ToolResult(STOP_ASKED, reply_required=False)
+    # Asked with a fixed line, kept in the conversation for their answer.
+    assert session.said == [(REPLIES["stop_for_today"][language], True, True)]
+
+
+@pytest.mark.parametrize(("language", "yes"), [("es", "Sí."), ("en", "Yes please.")])
+async def test_their_answer_to_whether_to_stop_lets_the_model_end_the_session(language, yes):
+    tutor, closed = closing_tutor(language, ALLOW, ALLOW, ALLOW)
+    session = Session()
+    assert await hear(tutor, session, TIRED_OF_IT[language])
+    await end_session(tutor, session)
+    asked = llm.ChatContext.empty()
+    asked.add_message(role="user", content=TIRED_OF_IT[language])
+    asked.add_message(role="assistant", content=REPLIES["stop_for_today"][language])
+    await tutor.update_chat_ctx(asked)
+
+    # The model reads their answer: a yes, and it calls end_session again.
+    assert await hear(tutor, session, yes)
+    assert await end_session(tutor, session) == ToolResult(SESSION_CLOSING, reply_required=False)
+    assert closed == ["closed"]
+
+    # The question backs the turn that answers it and no later one.
+    asked.add_message(role="user", content=yes)
+    asked.add_message(role="assistant", content=REPLY)
+    await tutor.update_chat_ctx(asked)
+    assert await hear(tutor, session, "Mejor sigamos.")
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == ["closed"]
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_a_turn_that_may_be_leaving_tells_the_model_so_in_that_turns_notes_alone(language):
+    tutor, _ = closing_tutor(language, ALLOW, ALLOW)
+    session = Session()
+    usual = tutor._prompt()
+    assert MAY_BE_LEAVING not in usual.text
+
+    assert await hear(tutor, session, LEAVING[language])
+    told = tutor._prompt()
+    # Among the notes, before the language rule, which stays the last instruction.
+    assert told.notes == f"{MAY_BE_LEAVING}\n\n{response_language(language)}"
+    # The rules and the student's part, which the prompt cache keeps, are untouched.
+    assert (told.rules, told.student) == (usual.rules, usual.student)
+
+    # Answered, the note is gone; and a turn that says nothing of leaving has none.
+    await end_session(tutor, session)
+    assert MAY_BE_LEAVING not in tutor._prompt().text
+    assert await hear(tutor, session, TIRED_OF_IT[language])
+    assert MAY_BE_LEAVING not in tutor._prompt().text
+
+
+async def test_a_second_call_in_a_turn_and_a_tutor_with_no_session_to_close_end_nothing():
+    tutor, closed = closing_tutor("es", ALLOW)
+    session = Session()
+    assert await hear(tutor, session, LEAVING["es"])
+
+    await end_session(tutor, session)
+    assert await end_session(tutor, session) == SESSION_GOES_ON
+    assert closed == ["closed"]
+
+    alone = Tutor(language="es", gates=ScriptedGates(ALLOW))
+    assert await hear(alone, session, LEAVING["es"])
+    assert await end_session(alone, session) == SESSION_GOES_ON
+    assert session.said == []
+
+
+async def test_in_a_session_the_engine_runs_words_that_say_goodbye_close_it_and_nothing_is_asked():
+    # The engine leaves both turns to the model (it answers neither).
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW, ALLOW), engine=ScriptedEngine())
+    closed: list[str] = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+    session = Session()
+
+    # Only the engine asks in its session, and it would read the answer as one
+    # to its own question: a call nobody's words back is told the session goes on.
+    assert (await scripted_turn(tutor, session, TIRED_OF_IT["es"]))[0]
+    assert await end_session(tutor, session) == SESSION_GOES_ON
+    assert closed == [] and session.said == []
+
+    assert (await scripted_turn(tutor, session, LEAVING["es"]))[0]
+    assert await end_session(tutor, session) == ToolResult(SESSION_CLOSING, reply_required=False)
+    assert closed == ["closed"] and session.said == []
+
+
+async def test_the_step_that_ends_the_session_says_no_line_and_nothing_of_the_models():
+    gates, call = ScriptedGates(), a_call("end_session")
+    written = stream("¡Chau! Que descanses.", call)
+
+    released = [chunk async for chunk in checked(written, gates, "es", lambda: "A ver.")]
+
+    # No "a ver" before a farewell, and the model's own goodbye is not said.
+    assert released == [call] and gates.spoken_texts == []
+    # Beside another tool the line is said as for any step that works.
+    both = stream(a_call("show"), call)
+    assert [c async for c in checked(both, gates, "es", lambda: "A ver.")][0] == "A ver."
+
+
+def test_the_tool_takes_no_argument_and_the_question_exists_in_both_languages():
+    schema = tool(Tutor(language="es", gates=ScriptedGates()), "end_session").info.raw_schema
+    assert schema["parameters"] == {"type": "object", "properties": {}}
+    # What backs an end is read from the student's turn, never told by the model.
+    assert "never on your own" in schema["description"]
+    for language in ("es", "en"):
+        assert REPLIES["stop_for_today"][language].endswith("?")
+
+
+# --- whole sessions -----------------------------------------------------------
+
+
+@dataclass
+class Run:
+    world: World
+    results: list[harness.TurnResult]
+    lines: list[str]
+
+    def logged(self, message: str) -> list[dict[str, Any]]:
+        return [record for line in self.lines if (record := json.loads(line))["message"] == message]
+
+    def end_reason(self) -> str | None:
+        (body,) = [body for _, path, body in self.world.platform_calls if path == END]
+        return body.get("end_reason")
+
+
+def run(*turns: tuple[str, TurnPlan]) -> Run:
+    """One session in which the child says each of ``turns`` and the model
+    answers it as planned."""
+
+    async def session() -> Run:
+        records = harness.Records()
+        root = logging.getLogger()
+        level = root.level
+        root.addHandler(records)
+        root.setLevel(logging.INFO)
+        try:
+            with harness.offline():
+                world = World(seed=13, delays=FAST)
+                planned = []
+                for number, (extra, plan) in enumerate(turns, start=1):
+                    words = words_of(number, extra)
+                    world.plans[words] = plan
+                    planned.append(harness.Turn(number, "reply", words, 0.4, 0.1))
+                done = await harness.run_session(world, planned)
+        finally:
+            root.removeHandler(records)
+            root.setLevel(level)
+        return Run(done.world, done.results, records.lines)
+
+    return asyncio.run(session())
+
+
+def heard(segments: list[Played]) -> str:
+    return " ".join(" ".join(text for segment in segments for text in segment.texts).split())
+
+
+def spoken(key: str) -> str:
+    return " ".join(REPLIES[key]["es"].split())
+
+
+ENDS = TurnPlan(reply="", tool="end_session", preamble="¡Chau! Que descanses.")
+
+
+@pytest.fixture(scope="module")
+def left() -> Run:
+    """A student who says they have to go, in a longer sentence."""
+    return run(("ya llegó mi papá y me tengo que ir, cierra la sesión", ENDS))
+
+
+@pytest.fixture(scope="module")
+def asked_first() -> Run:
+    """A student tired of the topic: asked whether to stop, they say no, the
+    work goes on, and a later yes to the same question ends the session."""
+    return run(
+        ("estoy cansada de las fracciones", ENDS),
+        ("no, mejor sigamos", TurnPlan(reply=REPLY)),
+        ("ya no quiero más", ENDS),
+        ("sí", ENDS),
+    )
+
+
+def test_in_a_session_a_student_who_has_to_go_hears_the_farewell_and_it_closes(left):
+    (turn,) = left.results
+
+    # The farewell alone: no line while a tool works, nothing the model wrote.
+    assert heard(turn.played) == spoken("farewell")
+    assert len(turn.calls) == 1 and turn.calls[0].tool_calls == ["end_session"]
+    assert left.world.session.shutdown_asked
+    assert left.end_reason() == "child_ended"
+    assert left.world.metrics["closed_after_goodbye"] == 1
+    (told,) = left.logged("the model asked to end the session")
+    assert told["backed"] is True
+    # Counts and identifiers only: nothing of what the child said is logged.
+    assert not [line for line in left.lines if CHILD_WORDS in line or "papá" in line]
+
+
+def test_in_a_session_only_the_students_yes_ends_it_when_they_did_not_ask(asked_first):
+    tired, no, again, yes = asked_first.results
+
+    # Asked with the fixed line, and the session goes on with their no.
+    assert heard(tired.played) == spoken("stop_for_today")
+    assert heard(no.played) == " ".join(REPLY.split())
+    # A later call their words do not back asks again: the earlier question
+    # backs only the turn that answered it.
+    assert heard(again.played) == spoken("stop_for_today")
+    assert heard(yes.played) == spoken("farewell")
+    assert asked_first.world.session.shutdown_asked and asked_first.end_reason() == "child_ended"
+    backed = [told["backed"] for told in asked_first.logged("the model asked to end the session")]
+    assert backed == [False, False, True]
+    said = heard([segment for turn in asked_first.results for segment in turn.played])
+    assert not [key for key in MEANWHILE if spoken(key) in said]

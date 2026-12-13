@@ -334,17 +334,25 @@ async def test_once_the_clock_says_the_end_is_near_the_goodbye_is_the_tutors():
     assert words(said) == SIGNED_OFF and len(model.asked) == 1
 
 
-async def test_a_student_who_says_goodbye_in_passing_hears_the_tutors_goodbye():
+# Regression: #573, a student who said they had to go heard a goodbye of the
+# model's own, and the session stayed open with its clock running. Such a
+# goodbye is not said: the reply is asked again, told to end the session with
+# end_session, whose fixed farewell closes it (test_end_session.py).
+async def test_a_goodbye_of_the_models_to_a_student_who_is_leaving_is_asked_again_to_end_it():
     gates = ScriptedGates(ALLOW, ALLOW)
     tutor = Tutor(language="es", gates=gates)
     leaving = "Bueno, ya me tengo que ir, chau profe"
     assert await hear(tutor, Session(), leaving)
     goodbye = "¡Chau, Gonzalo! Hoy repasaste muy bien el reloj. ¡Hasta pronto!"
-    model = Model(goodbye)
+    model = Model(goodbye, GOES_ON)
 
-    said = await step(tutor, model, conversation(("user", leaving)))
+    await step(tutor, model, conversation(("user", leaving)))
 
-    assert words(said) == goodbye and len(model.asked) == 1
+    (before, _), (again, chosen) = model.asked
+    assert STILL_OPEN not in before.notes and STILL_OPEN in again.notes
+    # The model is told how a session ends, and is left to judge whether to.
+    assert "call end_session" in STILL_OPEN and chosen is NOT_GIVEN
+    assert gates.spoken_texts == [GOES_ON]
 
 
 async def test_a_students_chau_still_gets_the_fixed_farewell_and_no_reply_of_the_model():

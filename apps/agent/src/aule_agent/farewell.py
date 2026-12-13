@@ -20,7 +20,8 @@ GOODBYE = (
     r"|i (?:have|need) to go|i gotta go|(?:im|i am) (?:leaving|going now)"
 )
 SESSION_REQUEST_ES = (
-    r"(?:(?:quiero|quisiera|podemos|puedes) (?:terminar|acabar|cerrar)|terminemos|termina|cerremos)"
+    r"(?:(?:quiero|quisiera|podemos|puedes) (?:terminar|acabar|cerrar)"
+    r"|terminemos|termina|cerremos|cierra)"
     r" (?:la|esta) (?:sesion|clase|tutoria)(?: ahora| por hoy)?"
     r"|(?:no quiero (?:seguir|continuar)|quiero (?:terminar|parar)|paremos|terminemos)"
     r" (?:hoy|por hoy|aqui)"
@@ -28,7 +29,8 @@ SESSION_REQUEST_ES = (
     r"|(?:podemos dejarlo|dejemoslo) (?:aqui(?: por hoy)?|por hoy)"
 )
 SESSION_REQUEST_EN = (
-    r"(?:i want to |id like to |i would like to |can we |can you |lets )?(?:end|stop|finish)"
+    r"(?:i want to |id like to |i would like to |can we |can you |lets )?"
+    r"(?:end|stop|finish|close)"
     r" (?:the|this|my) (?:session|lesson|class)(?: now| for today)?"
     r"|(?:i want to stop|can we stop|lets stop"
     r"|i (?:dont|do not) want to (?:continue|keep going))"
@@ -58,6 +60,7 @@ def said_goodbye(text: str) -> bool:
 
 def mentions_leaving(text: str) -> bool:
     """Whether a goodbye or a request to end the session is anywhere in what
-    the student said, and not only all of it: the tutor may then say goodbye
-    too, which in any other turn of free talk it does not (``Tutor._ask_again``)."""
+    the student said, and not only all of it: the tutor's model may then end
+    the session at once (``Tutor._end_asked``), which after any other turn it
+    cannot do without asking them first."""
     return LEAVING.search(_words(re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold()))) is not None

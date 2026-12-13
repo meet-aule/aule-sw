@@ -51,7 +51,7 @@ def test_the_tutor_is_told_to_write_only_what_the_student_should_hear(language: 
 # gate's reply is covered by test_worker.py.
 @pytest.mark.parametrize("language", ["es", "en"])
 def test_the_tutor_is_told_to_say_at_most_two_short_sentences_a_turn(language: str) -> None:
-    rule = "At most two short sentences per turn, about thirty words in all"
+    rule = "At most two short sentences per turn, twenty-five words in all"
     assert rule in complete(language).instructions
 
 

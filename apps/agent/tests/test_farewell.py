@@ -1,6 +1,6 @@
 import pytest
 
-from aule_agent.farewell import said_goodbye
+from aule_agent.farewell import mentions_leaving, said_goodbye
 
 
 @pytest.mark.parametrize(
@@ -31,6 +31,8 @@ from aule_agent.farewell import said_goodbye
         "I’m leaving.",
         "I got 3/4. Bye!",
         "Me salió 31, chau Aule",
+        "Cierra la sesión, por favor.",
+        "Close the session, please.",
     ],
 )
 def test_a_clear_goodbye_is_one(said):
@@ -69,4 +71,27 @@ def test_a_clear_goodbye_is_one(said):
     ],
 )
 def test_anything_else_is_not(said):
+    assert not said_goodbye(said)
+
+
+# Regression: #573, a student who asked to end the session in a longer sentence
+# was told they were understood, and the session stayed open. Such a turn goes
+# to the model, and what it says of leaving lets the model's end_session close
+# the session at once; after any other turn the student is asked first.
+@pytest.mark.parametrize(
+    ("said", "leaving"),
+    [
+        ("Ya llegó mi papá y me tengo que ir, cierra la sesión.", True),
+        ("Bueno profe, ya me voy a almorzar, chau.", True),
+        ("My dad is here and I have to go, please close the session.", True),
+        ("That was fun but I need to go now, see you tomorrow!", True),
+        ("Estoy cansada de las fracciones.", False),
+        ("Ya no quiero hacer este ejercicio.", False),
+        ("I'm tired of fractions.", False),
+        ("Can we do something else?", False),
+    ],
+)
+def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):
+    assert mentions_leaving(said) is leaving
+    # None of them is a goodbye on its own: the model answers the turn.
     assert not said_goodbye(said)

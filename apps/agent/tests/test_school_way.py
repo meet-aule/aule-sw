@@ -14,7 +14,7 @@ from aule_agent.tutor import Tutor
 RULE = (
     "- Their school's way comes first: what they told or showed of how their class does it, then "
     'the plan\'s "How their school teaches" lines. With neither, before you show how to do '
-    "something, ask how their teacher does it, or to see their notebook, and follow that. Use "
+    "something, ask how their class does it, or to see their notebook, and follow that. Use "
     "their class's words. Never call another way better; offer one only as a check after theirs."
 )
 # How the platform starts the lines of a plan that say it
