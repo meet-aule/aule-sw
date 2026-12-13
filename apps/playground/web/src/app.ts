@@ -1845,9 +1845,50 @@ function tutorDeparted(connectedRoom: SessionRoom, participant: Participant) {
   else tutorLeft();
 }
 
+// At home there is a television and other people. The browser's own clean-up
+// costs nothing; voice isolation only acts where the system has it. A05 and the
+// session ask for the same microphone, since the session's is A05's.
+const MICROPHONE = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true };
+
+let microphoneOpening: Promise<void> | null = null;
+
+/**
+ * The session's microphone, published and closed, so that holding the talk button only opens it:
+ * the track A05 checked, or one asked for now where there is none (a session picked up again, a
+ * microphone turned on after joining by typing). Rejects with the browser's own error when it
+ * gives no microphone.
+ */
+function ensureMicrophone(connected: SessionRoom): Promise<void> {
+  const published = connected.localParticipant.getTrackPublication(Track.Source.Microphone);
+  if (published?.track && published.track.mediaStreamTrack.readyState === "live") return Promise.resolve();
+  microphoneOpening ??= (async () => {
+    let track = heldMicrophone;
+    heldMicrophone = null;
+    try {
+      // A microphone that ended (unplugged, or taken back by the browser) is published again.
+      if (published?.track) await connected.localParticipant.unpublishTrack(published.track);
+      if (track?.readyState !== "live") [track = null] = (await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })).getAudioTracks();
+      if (!track) throw new DOMException("no microphone", "NotFoundError");
+      // Closed until a press opens it: nothing of the room is heard before.
+      track.enabled = false;
+      if (room !== connected) return track.stop();
+      const publication = await connected.localParticipant.publishTrack(track, { source: Track.Source.Microphone });
+      await publication.mute();
+    } catch (error) {
+      track?.stop();
+      throw error;
+    } finally {
+      microphoneOpening = null;
+    }
+  })();
+  return microphoneOpening;
+}
+
 // Open only when the tutor is there and turns end by themselves; with a talk
 // button the microphone is closed between turns.
-function syncMicrophone() {
+function syncMicrophone(): Promise<unknown> | undefined {
+  // A microphone on its way in is waited for: the room opens that one, not a second of its own.
+  if (microphoneOpening) return microphoneOpening.then(syncMicrophone, syncMicrophone);
   return room?.localParticipant.setMicrophoneEnabled(!connectionLost && wanted.mic && tutorReady && !manualTurns);
 }
 
@@ -1973,16 +2014,21 @@ async function startTalking() {
   heldLines = [];
   showTalk();
   talkStarted = (async () => {
+    // What a failed press is about: the microphone, or telling the tutor.
+    let asking = "microphone";
     try {
+      // Published since the session joined; a press asks only where that failed or it ended.
+      await ensureMicrophone(speaking);
       await speaking.localParticipant.setMicrophoneEnabled(true);
       if (room !== speaking || generation !== turnGeneration || !talking || connectionLost) {
         await speaking.localParticipant.setMicrophoneEnabled(false);
         return false;
       }
+      asking = "tutor";
       await turn("start_turn");
       if (generation === turnGeneration && talking) startTalkMeter();
       return room === speaking && generation === turnGeneration && !connectionLost;
-    } catch {
+    } catch (error) {
       await speaking.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
       if (room !== speaking || generation !== turnGeneration) return false;
       turnGeneration += 1;
@@ -1990,8 +2036,11 @@ async function startTalking() {
       stopTalkMeter();
       showTalk();
       if (!connectionLost) {
+        // For the log, the error's kind only: which half failed and its name or code.
+        report(`talk not started: ${asking} ${errorText(error, "name") ?? "Error"} ${Reflect.get(Object(error), "code") ?? ""}`);
         const language = sessionLanguage();
-        showMessage(words("talk_not_started", language), "error", language);
+        // A microphone the browser did not give is said as A05 says it, not as the tutor's silence.
+        showMessage(words(asking === "microphone" ? micProblem(errorText(error, "name")) : "talk_not_started", language), "error", language);
       }
       return false;
     }
@@ -2379,14 +2428,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
     ...connection.options,
     adaptiveStream: true,
     dynacast: true,
-    // At home there is a television and other people. The browser's own
-    // clean-up costs nothing; voice isolation only acts where the system has it.
-    audioCaptureDefaults: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-      voiceIsolation: true,
-    },
+    audioCaptureDefaults: MICROPHONE,
     videoCaptureDefaults: CAMERA,
     // On an iPhone or an iPad the tutor's voice goes through the page's own
     // Web Audio, the one its chimes play in, which the person's tap started:
@@ -2511,6 +2553,10 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   if (inkMode) showInk();
   play(hello);
 
+  // The microphone goes in now, closed: the first press finds it there. Without it the session
+  // goes on by typing, and a press asks again and says what the browser answered.
+  if (wanted.mic) await ensureMicrophone(connectedRoom).catch((error) => report(`microphone not ready: ${errorText(error, "name") ?? "Error"}`));
+  if (room !== connectedRoom) return;
   try {
     await syncMicrophone();
   } catch (error) {
@@ -2597,12 +2643,36 @@ function showCheck(now = performance.now()) {
   if ($("check-face").getAttribute("state") !== face) $("check-face").setAttribute("state", face);
 }
 
-function stopLobbyMicrophone() {
+// The microphone A05 checked, kept open for the session that follows: the room publishes this
+// same track, closed until the talk button is held. A press that had to ask the browser for the
+// microphone first could fail before its first word (2026-12-13, Safari on a Mac: every press
+// said the tutor could not be told, and the session never had a microphone).
+let heldMicrophone: MediaStreamTrack | null = null;
+
+function stopLobbyMicrophone(keep = false) {
   stopMeter(meter);
   meter = null;
   check = null;
+  const checked = keep && wanted.mic ? preview?.getAudioTracks()[0] : undefined;
+  if (checked && checked.readyState === "live") {
+    releaseMicrophone();
+    preview?.removeTrack(checked);
+    // Closed until a press opens it: nothing of the room is heard before.
+    checked.enabled = false;
+    heldMicrophone = checked;
+  }
   preview?.getTracks().forEach((track) => track.stop());
   preview = null;
+}
+
+/**
+ * Lets go of the microphone: one kept for a session that did not take it, and the one the room
+ * `left` had, which is A05's own track and so not the room's to close.
+ */
+function releaseMicrophone(left?: SessionRoom | null) {
+  heldMicrophone?.stop();
+  heldMicrophone = null;
+  left?.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack.stop();
 }
 
 function stopLobbyCamera() {
@@ -2611,8 +2681,9 @@ function stopLobbyCamera() {
   $("preview").srcObject = null;
 }
 
-function stopPreview() {
-  stopLobbyMicrophone();
+/** Closes A05's devices; with `session`, its checked microphone stays open for the session (heldMicrophone). */
+function stopPreview(session = false) {
+  stopLobbyMicrophone(session);
   stopLobbyCamera();
 }
 
@@ -2727,7 +2798,7 @@ async function askMicrophone() {
   let trouble = null;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: MICROPHONE,
     });
   } catch (error) {
     trouble = micProblem(errorText(error, "name"));
@@ -2791,6 +2862,7 @@ onHide("a05", (next) => {
   if (next !== "session") {
     lobbyEntry.cancel();
     if (room) teardown({ quiet: true });
+    releaseMicrophone();
   }
   mediaReady = false;
   micTrouble = null;
@@ -2978,6 +3050,8 @@ function soundRight(light = false) {
  * none. `quiet`: without the goodbye, for an attempt Aule never came to.
  */
 function teardown({ quiet = false } = {}) {
+  // The microphone goes off with the session, and one kept for a room that never opened too.
+  releaseMicrophone(room);
   if (!room) return false;
   const leaving = room;
   // The last report while the tutor is still named, then no more readings.
@@ -3302,8 +3376,8 @@ async function startSession(signal: AbortSignal) {
     const body: Session = await response.json();
     createdId = body.session_id;
     if (signal.aborted) return;
-    // The room opens the devices itself, with what was chosen here.
-    stopPreview();
+    // The session takes the microphone checked here; the camera opens only when the child asks.
+    stopPreview(true);
     await join(body, signal);
   } catch (error) {
     if (signal.aborted) return;
@@ -3366,7 +3440,7 @@ async function resumeSession(signal: AbortSignal) {
     tellEnded(recoveryText("ended", language), endedMessage(reason, language), endedOptions(reason, language));
     return go("session-end", { replace: true, fresh: true });
   }
-  stopPreview();
+  stopPreview(true);
   $("transcript").replaceChildren();
   lines.clear();
   following = true;
@@ -3387,6 +3461,9 @@ $("mic").addEventListener("click", async () => {
   setTutorState();
   if (manualTurns) {
     if (!wanted.mic) await stopTalking("cancel_turn");
+    // Turned on with a click: the browser is asked now, not in the middle of the first press,
+    // which says what it answered if this fails.
+    else await ensureMicrophone(activeRoom).catch(() => undefined);
     showTalk();
   } else {
     $("mic").disabled = true;
