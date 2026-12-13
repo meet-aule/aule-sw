@@ -1,9 +1,28 @@
 import styles from "../../Playground.module.css";
-import { localeOf } from "../../i18n.ts";
+import { useLayoutEffect, useRef } from "preact/hooks";
+
+import { reportControl } from "../../ai-report.ts";
+import { localeOf, wordsIn } from "../../i18n.ts";
 import { load } from "../../reviews.ts";
 import { useStore } from "../../store.ts";
 import { summaries } from "./state.ts";
 import { useLanguage, useT } from "../../hooks.ts";
+
+/**
+ * «Reportar este resumen» (ai-report.ts, FIGMA.md D57): the summary was written by Aule's AI, so the
+ * family can say it is offensive or wrong. The control is the one under a line of Aule's in a session,
+ * drawn here once for a summary and again when the language changes.
+ */
+function ReportSummary({ sessionId }: { sessionId: string }) {
+  const language = useLanguage();
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    host.current?.replaceChildren(
+      reportControl(document, { about: "summary", sessionId, say: key => wordsIn(language, `summary.${key}`) }),
+    );
+  }, [sessionId, language]);
+  return <div ref={host}></div>;
+}
 
 export function FamilySummaries() {
   const t = useT();
@@ -42,6 +61,7 @@ export function FamilySummaries() {
                 <li key={i}>
                   <h3>{when}</h3><p>{session.summary}</p>
                   {session.next && <><h4>{t("summary.next_session")}</h4><p>{session.next}</p></>}
+                  {session.session_id && <ReportSummary sessionId={session.session_id} />}
                 </li>
               );
             })}

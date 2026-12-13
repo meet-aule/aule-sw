@@ -4,7 +4,8 @@
 import type { Visual } from '../../web/src/board-types.ts';
 
 type Attributes = Record<string, string>;
-type Tutor = { identity: string; kind: string; trackPublications: Map<string, never>; attributes: Attributes };
+type Publication = { track: { mediaStreamTrack: MediaStreamTrack; getRTCStatsReport(): Promise<undefined> }; isMuted: boolean; mute(): Promise<void> };
+type Tutor = { identity: string; kind: string; trackPublications: Map<string, never>; audioTrackPublications: Map<string, never>; attributes: Attributes };
 type Stream = AsyncIterable<string> & { info: { id: string; attributes: Attributes }; readAll(): Promise<string> };
 type StreamHandler = (reader: Stream, sender: { identity: string }) => void;
 
@@ -33,6 +34,9 @@ declare global {
   class Room {
     #handlers = new Map<string, (participant: Tutor) => void>();
     #streams = new Map<string, StreamHandler>();
+    // The microphone the page publishes as a session joins, closed, for a press to open (app.js,
+    // ensureMicrophone). A camera's picture is published and taken back, and kept nowhere.
+    #microphone: Publication | undefined;
     canPlaybackAudio = true;
     remoteParticipants = new Map<string, Tutor>();
     localParticipant = {
@@ -41,11 +45,18 @@ declare global {
       isCameraEnabled: false,
       trackPublications: new Map<string, never>(),
       registerRpcMethod() {},
-      getTrackPublication() {},
+      getTrackPublication: (source: string) => (source === "microphone" ? this.#microphone : undefined),
       setMicrophoneEnabled: async () => undefined,
       setCameraEnabled: async () => undefined,
-      publishTrack: async () => undefined,
-      unpublishTrack: async () => undefined,
+      publishTrack: async (track: MediaStreamTrack, options?: { source?: string }) => {
+        if (options?.source !== "microphone") return undefined;
+        // The link's statistics read nothing from a room that connects to nothing.
+        this.#microphone = { track: { mediaStreamTrack: track, getRTCStatsReport: async () => undefined }, isMuted: true, mute: async () => undefined };
+        return this.#microphone;
+      },
+      unpublishTrack: async (track: unknown) => {
+        if (track === this.#microphone?.track) this.#microphone = undefined;
+      },
       performRpc: async () => "",
       sendText: async () => undefined,
     };
@@ -73,6 +84,8 @@ declare global {
         identity: TUTOR,
         kind: ParticipantKind.AGENT,
         trackPublications: new Map<string, never>(),
+        // No voice of its own: what a session's end and the link's readings look through.
+        audioTrackPublications: new Map<string, never>(),
         attributes: { "lk.agent.state": "listening", "aule.turns": "manual", "aule.show_work": "rpc", "aule.board.v1": "1", ...attributes },
       };
       this.remoteParticipants.set(TUTOR, tutor);

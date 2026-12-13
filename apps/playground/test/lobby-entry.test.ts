@@ -33,7 +33,7 @@ function lobby() {
     recoverable: undefined as Recovery | undefined,
     lobbyEntry: new LobbyEntry(), readySounds() {}, showMessage() {}, current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,
     wanted: { mic: true }, mediaReady: false, micTrouble: null, preview: null,
-    checkLine: null, check: null, meter: null, micProblem,
+    checkLine: null, check: null, meter: null, micProblem, MICROPHONE: { echoCancellation: true },
     navigator: { mediaDevices: { getUserMedia: () => permission.promise } },
     write: (element: Control, text: string) => { element.textContent = text; },
     writeWords: (element: Control, key: string) => { element.textContent = words(key, "es"); },

@@ -80,6 +80,8 @@ function page({ apple = false, team = false, old = false } = {}) {
     report: (note: string) => calls.push(["report", note]),
     onTranscription: async (...args: unknown[]) => { calls.push(["onTranscription", ...args]); },
     syncMicrophone: async () => undefined,
+    // The session's microphone goes in closed as it joins (ensureMicrophone), with A05's constraints.
+    MICROPHONE: {}, ensureMicrophone: async () => undefined, errorText: () => undefined,
     attachVoice: (voice: ReturnType<typeof track>) => voice.attach(),
     beforeIOS16: () => old,
   };

@@ -11,7 +11,7 @@ const deferred = () => Promise.withResolvers<void>();
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function page() {
-  const mic: boolean[] = [], rpc: string[] = [], messages: string[] = [];
+  const mic: boolean[] = [], rpc: string[] = [], messages: string[] = [], reports: string[] = [];
   const button = { disabled: false, setAttribute() {} };
   const state = {
     progressiveBoard: null, sounds: null,
@@ -30,6 +30,12 @@ function page() {
     $: () => button, document: { querySelector: () => ({ classList: { toggle() {} } }) },
     writeWords() {}, showCoach() {}, coachAfter() {}, startTalkMeter() {}, stopTalkMeter() {},
     watchTutor() {}, setTutorState() {}, showMessage: (message: string) => messages.push(message),
+    // A failed press says so in a line that passes (showPassingMessage), over the board.
+    showPassingMessage: (message: string) => messages.push(message),
+    // The session's microphone is in the room, closed, before any press (ensureMicrophone).
+    microphoneOpening: null as Promise<void> | null, ensureMicrophone: async () => {},
+    report: (note: string) => { reports.push(note); }, errorText: (error: { name?: string }) => error?.name,
+    micProblem: (name?: string) => (name === "NotAllowedError" ? "mic_blocked" : "mic_unavailable"),
     // What went wrong with a turn is said in the student's language (first-steps.js).
     sessionLanguage: () => "es", words: (key: string) => key,
   };
@@ -38,7 +44,7 @@ function page() {
     stopTalking(): Promise<void>;
     showConnection(lost: boolean): Promise<void>;
   } = runInNewContext(`${handlers}\n({ startTalking, stopTalking, showConnection })`, state);
-  return { state: Object.assign(state, actions), mic, rpc, messages, button };
+  return { state: Object.assign(state, actions), mic, rpc, messages, reports, button };
 }
 
 test("a signalling cut mutes immediately, cancels the held turn and needs a fresh press", async () => {
@@ -147,6 +153,23 @@ test("another cut while clearing the old turn keeps controls disabled", async ()
   assert.equal(button.disabled, true);
 });
 
+// Regression: a press whose microphone the browser refused said «No pudimos avisarle a Aule»,
+// the tutor's line, and nothing reached the log (2026-12-13, Safari on a Mac).
+test("a press without a microphone says the microphone's own problem, tells the log which half failed, and sends the tutor nothing", async () => {
+  const { state, rpc, mic, messages, reports } = page();
+  state.ensureMicrophone = async () => { throw Object.assign(new Error("synthetic refusal"), { name: "NotAllowedError" }); };
+  await state.startTalking();
+  assert.deepEqual(rpc, [], "no turn starts without a microphone");
+  assert.deepEqual(messages, ["mic_blocked"]);
+  assert.match(reports[0], /^talk not started: microphone NotAllowedError/);
+  assert.equal(state.talking, false);
+  assert.equal(mic.at(-1), false);
+  // The next press asks again, and with a microphone it starts.
+  state.ensureMicrophone = async () => {};
+  await state.startTalking();
+  assert.deepEqual(rpc, ["start_turn"]);
+});
+
 test("a failed start cannot commit an end, and the child can try a fresh press", async () => {
   const { state, rpc, mic, messages } = page();
   state.room.localParticipant.performRpc = async ({ method }) => {
@@ -159,7 +182,7 @@ test("a failed start cannot commit an end, and the child can try a fresh press",
   await pressed;
   assert.deepEqual(rpc, ["start_turn"]);
   assert.equal(mic.at(-1), false);
-  assert.equal(messages.length, 1);
+  assert.deepEqual(messages, ["talk_not_started"]);
   assert.equal(state.talking, false);
   assert.equal(state.closingTurn, false);
 });

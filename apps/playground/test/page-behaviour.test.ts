@@ -521,6 +521,8 @@ test("Space holds to talk on the talk button and on the camera's buttons, and ne
   assert.equal(typing({ tagName: "P", id: "camera-aim" }), false);
   // On an answer to tap, or «Listo» under several, Space talks too (D44).
   assert.equal(typing({ tagName: "BUTTON", id: "", closest: (selector: string) => (selector === ".choices" ? {} : null) }), false);
+  // And on «Reportar» under a line of Aule's, and the reasons it opens: Space never reports (D57).
+  assert.equal(typing({ tagName: "BUTTON", id: "", closest: (selector: string) => (selector === ".report-line" ? {} : null) }), false);
   assert.equal(typing({ tagName: "BUTTON", id: "end", closest: () => null }), true);
 
   // Held on «Listo», the key repeats: every keydown is stopped (no scroll, no press), the turn starts once,

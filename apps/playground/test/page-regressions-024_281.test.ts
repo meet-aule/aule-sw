@@ -33,6 +33,7 @@ test("the microphone stays closed until the tutor is in the session and ready, t
     ParticipantKind: { AGENT: 4 }, AGENT_STATE: "state", TURNS: "turns", BOARD_RPC: "board", SHOW_WORK: "photos",
     clearTimeout, tutorTimer: null, tutorGone: { back() {} }, tutorIdentity: null, progressiveBoard: null, tutorCame: true,
     tutorReady: false, manualTurns: false, talking: false, connectionLost: false, wanted: { mic: true },
+    microphoneOpening: null,
     room: { localParticipant: { setMicrophoneEnabled: (on: boolean) => mic.push(on) } },
     setTutorState() {}, usePhotos() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, tutorArrived() {},
   };
@@ -140,7 +141,7 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
     },
   };
   const join: (session: { session_id: string }, signal: AbortSignal) => Promise<void> = runInNewContext(
-    `${statementSource(app, "const CAMERA = ")}\n${functionSource(app, "roomConnection")}\n${functionSource(app, "join")}\njoin`, state,
+    `${statementSource(app, "const CAMERA = ")}\n${statementSource(app, "const MICROPHONE = ")}\n${functionSource(app, "roomConnection")}\n${functionSource(app, "join")}\njoin`, state,
   );
   await assert.rejects(join({ session_id: "s1" }, new AbortController().signal), /enough/);
   const [options] = rooms;

@@ -161,7 +161,7 @@ const SPEC_KEYS = [
   // Under SE00's topic as it is typed: what Aule will read, and a paste that brought invisible characters (typed.js).
   "typed_kept",
   "typed_pasted",
-  // The whiteboard's tab and its tools (D55): the tab closed and open, the magnets with words of
+  // The whiteboard's tab and its tools (D55, D58): the tab closed and open, the tools with words of
   // their own, and the camera's title on the board.
   "tools",
   "tools_hide",
@@ -170,6 +170,12 @@ const SPEC_KEYS = [
   "tool_print",
   "tool_exit",
   "camera_title",
+  // «Reportar» under an answer of Aule's (D57): the button, the two reasons, and what happened.
+  "report",
+  "report_offensive",
+  "report_wrong",
+  "report_sent",
+  "report_failed",
 ];
 
 // How many times a line says the name it is given.

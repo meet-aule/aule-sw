@@ -1,18 +1,21 @@
-/* ---- The session's screen (FIGMA.md D55): a whiteboard, Aule's card, the conversation ---- */
+/* ---- The session's screen (FIGMA.md D58): a whiteboard, Aule's card, the conversation ---- */
 
-/* From the owner's sketch of 12 Dec. On a laptop or a tablet on its side, two columns: on the
-   left the whiteboard, an aluminium frame around a white surface with a tab hanging from its
-   bottom edge, and under it one wide bar to talk; on the right Aule's card (its face, the
-   tutor's state as a chip, the clock and «Terminar») over the conversation, with the box to
-   type in at its foot. On a phone held upright, one column: Aule's card with its latest line
-   beside its face, the board at the screen's full width, the conversation, and the bar to
-   talk at the bottom.
-   The session is the screen's height. Aule's card, the lines over the board and the bar to
-   talk stay where they are; the conversation scrolls in its own box. What the board holds
-   (a drawing, an exercise's card under it) scrolls as one page inside the frame when it is
-   taller than the frame, so a card is never cut in a box of its own (D30).
-   The page's order puts the clock and «Terminar» last, so a Tab never reaches «Terminar»
-   before the bar to talk; the grid draws them in the corner of Aule's card. */
+/* The owner's sketch of 12 Dec, in the page's own look: paper, surfaces, lines and ink, flat,
+   with no gradient and no relief, and no shadow but a faint one under the board. On a laptop
+   or a tablet on its side, two columns: on the left the whiteboard, a flat frame around a
+   white surface with a tab hanging from its bottom edge, and under it one wide bar to talk;
+   on the right Aule's card (the session's title and the clock, Aule's face, the tutor's state
+   as a chip) over the conversation, whose card ends with the box to type in, on the bar's
+   row and as tall as the bar. On a phone held upright, one column: Aule's card as a strip,
+   with its latest line beside its face, the board at the screen's width, the conversation
+   with the box to type in, and the bar to talk at the bottom.
+   The session is the screen's height. Aule's card and the bar to talk stay where they are;
+   the conversation scrolls in its own box. What the board holds (a drawing, an exercise's
+   card under it) scrolls as one page inside the frame when it is taller than the frame, so a
+   card is never cut in a box of its own (D30). What the page has to say floats over the top
+   of the board and moves nothing.
+   A session is left through the board's tools: «Terminar» is out of sight, for «Salir» to
+   press (session-tools.ts). */
 
 /* The paper behind the session is plain: the whiteboard is what stands on it. */
 html[data-screen="session"] body {
@@ -22,17 +25,18 @@ html[data-screen="session"] body {
 
 .screen[data-screen="session"] {
   /* The frame's thickness, the page's own edge, and the least the conversation keeps. */
-  --frame: 7px;
+  --frame: 6px;
   --edge: 10px;
   --chat-least: 208px;
-  /* The frame and the tab are brushed aluminium; the caps at its corners, the darker plastic. */
-  --aluminium: linear-gradient(180deg, #eceef0 0%, #c5cace 46%, #e2e5e8 100%);
-  --aluminium-edge: #8d9399;
-  --cap: #596066;
+  /* The frame and its tab, one flat warm grey; the fillet between the frame and the surface. */
+  --board-frame: #cfc8b8;
+  --board-fillet: #b7b0a0;
   /* nivel/blanco VariableID:162:430: the board is white, whatever paper the page is on. */
   --board-white: #fff;
-  /* The bar to talk, and «Salir»: the red of the device's talk button, and its shade. */
-  --talk-red: #c62828;
+  /* How tall the bar to talk is, and the box to type in; and the two cards' padding. */
+  --bar: 64px;
+  --typed: 56px;
+  --card: 14px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   /* One column: Aule's card, the board, which takes what it holds and gives up its own first,
@@ -73,38 +77,46 @@ html[data-screen="session"] body {
 
 /* ---- Aule's card ---------------------------------------------------------------- */
 
-/* Aule's face in a rounded box with the tutor's state under it as a chip; the title over
-   them, and on a first run A16's lines under them. */
+/* One quiet row, the session's title and the clock; then Aule's face in a rounded box with
+   the tutor's state under it as a chip, and on a first run A16's lines under them. */
 .avatar-card {
-  position: relative;
   display: grid;
-  justify-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-content: start;
-  gap: 10px;
-  padding: 12px 16px 16px;
+  justify-items: center;
+  gap: 10px 12px;
+  padding: var(--card);
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--surface);
   color: var(--ink);
 }
 
-/* The title, small, on the row the clock and «Terminar» are drawn on: a long one never
-   runs under them. */
-.session-title {
-  display: flex;
-  align-items: center;
+.avatar-card > * {
+  grid-column: 1 / -1;
+}
+
+/* The title is also where Aule not arriving is said (D29). */
+.avatar-card > .session-title {
+  grid-column: 1;
   justify-self: start;
-  min-height: 44px;
   margin: 0;
-  padding-right: 150px;
   color: var(--muted);
-  font: 600 14px/1.25 var(--sans);
+  font: 500 12px/1.35 var(--sans);
+}
+
+.avatar-card > .clock {
+  grid-column: 2;
+  justify-self: end;
+  color: var(--muted);
+  font: 500 12px/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .tutor {
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -112,9 +124,9 @@ html[data-screen="session"] body {
 .mascot {
   display: none;
   flex: none;
-  width: 168px;
-  height: 120px;
-  border-radius: 60px;
+  width: 148px;
+  height: 104px;
+  border-radius: 52px;
   background: #efe6d4;
 }
 
@@ -157,7 +169,7 @@ html[data-screen="session"] body {
 
 .avatar-card .session-intro {
   max-width: 34ch;
-  font: 400 15px/1.4 var(--sans);
+  font: 400 14px/1.4 var(--sans);
   text-align: center;
 }
 
@@ -165,36 +177,9 @@ html[data-screen="session"] body {
   justify-self: center;
 }
 
-/* The clock and «Terminar», in the corner of Aule's card: its border and its padding in. */
-.session-bar-end {
-  z-index: 1;
-  display: flex;
-  grid-column: 1;
-  grid-row: 1;
-  align-items: center;
-  align-self: start;
-  justify-self: end;
-  gap: 10px;
-  margin: 13px 13px 0 0;
-}
-
-.session-bar-end .clock {
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.session-bar-end .session-end {
-  border-width: 1.5px;
-  border-color: var(--ink);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 14px;
-}
-
 /* ---- The board's column ----------------------------------------------------------- */
 
-/* What the session has to say over the board (a message, an engine's route), then the
-   whiteboard. The lines are outside what scrolls, so a message stays in sight. */
+/* An engine's route, then the whiteboard. The route is outside what scrolls. */
 .session-body {
   display: flex;
   flex-direction: column;
@@ -205,41 +190,30 @@ html[data-screen="session"] body {
   flex: none;
 }
 
-/* The whiteboard: the frame, with a cap at each corner under the surface's own corners. Its
-   tab hangs under it, so it keeps that room clear of what comes next. */
+/* The whiteboard: a flat frame around the surface. Its tab hangs under it, so it keeps that
+   room clear of what comes next. */
 .whiteboard {
-  --tab: 44px;
+  --tab: 34px;
   position: relative;
   display: flex;
   flex: 0 1 auto;
   min-height: 0;
-  margin-bottom: calc(var(--tab) - var(--frame) - 4px);
+  margin-bottom: calc(var(--tab) - var(--frame));
   padding: var(--frame);
-  border-radius: 14px;
-  background: var(--aluminium);
-  box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 30px rgb(60 45 25 / 0.2),
-    0 2px 4px rgb(0 0 0 / 0.16);
+  border-radius: calc(var(--frame) + 8px);
+  background: var(--board-frame);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
-.whiteboard::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background:
-    linear-gradient(var(--cap), var(--cap)) top left,
-    linear-gradient(var(--cap), var(--cap)) top right,
-    linear-gradient(var(--cap), var(--cap)) bottom left,
-    linear-gradient(var(--cap), var(--cap)) bottom right;
-  background-repeat: no-repeat;
-  background-size: calc(var(--frame) * 2) calc(var(--frame) * 2);
-  pointer-events: none;
+/* A finger needs a taller tab than a mouse. */
+@media (pointer: coarse) {
+  .whiteboard {
+    --tab: 44px;
+  }
 }
 
-/* The surface. What it holds is one page: taller than the frame, it scrolls inside it, and
-   the frame and its tab stay where they are. */
+/* The surface, a fillet between it and the frame. What it holds is one page: taller than the
+   frame, it scrolls inside it, and the frame and its tab stay where they are. */
 .work {
   --device-paper: var(--board-white);
   position: relative;
@@ -253,12 +227,10 @@ html[data-screen="session"] body {
   overscroll-behavior: contain;
   scroll-padding-block: 8px;
   scrollbar-width: thin;
-  scrollbar-color: #c5b6a1 transparent;
-  border-radius: 4px;
+  scrollbar-color: var(--line) transparent;
+  border: 1px solid var(--board-fillet);
+  border-radius: 9px;
   background: var(--board-white);
-  box-shadow:
-    0 0 0 1px var(--aluminium-edge),
-    inset 0 0 28px rgb(0 0 0 / 0.05);
 }
 
 /* The stage: what Aule draws, or the camera while the child shows their work; empty, the
@@ -271,19 +243,19 @@ html[data-screen="session"] body {
   color: var(--device-ink);
 }
 
-/* On one column the board is the screen's width less the frame, at 800 × 480's shape, and
-   what a drawing has under it (a hint, a widget's «Listo») adds its own rows: the drawing
-   is never made smaller for them (PHONE_SCALE, visuals/design.ts). The page scrolls. */
+/* On one column the board is the screen's width less the frame and its fillet, at 800 × 480's
+   shape, and what a drawing has under it (a hint, a widget's «Listo») adds its own rows: the
+   drawing is never made smaller for them (PHONE_SCALE, visuals/design.ts). The page scrolls. */
 .work > .stage {
   flex: none;
-  min-height: calc((100vw - 2 * (var(--edge) + var(--frame))) * 0.6);
+  min-height: calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6);
 }
 
 .work > .stage .board svg {
   height: auto;
 }
 
-/* One column of rows: what shares a row (the camera and its buttons) lies one over the other. */
+/* One column of rows; the camera names its own areas (below). */
 .stage > * {
   grid-column: 1;
 }
@@ -312,6 +284,43 @@ html[data-screen="session"] body {
   background: transparent;
 }
 
+/* ---- What the page has to say ------------------------------------------------------- */
+
+/* A turn that failed, no internet, a camera's problem: a pill over the top of the board, in
+   its middle. It takes no room and no press, so nothing under it moves or goes out of reach.
+   An error has a fillet on its left; under a camera's problem, the adult's line (D33). */
+.session-notice {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.whiteboard .session-notice .message,
+.whiteboard .session-notice .session-help {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 14px/1.4 var(--sans);
+}
+
+.whiteboard .session-notice .message:not([data-tone="info"]) {
+  border-left: 3px solid var(--danger);
+}
+
+.whiteboard .session-notice .session-help {
+  color: var(--muted);
+  font: 400 13px/1.4 var(--sans);
+}
+
 /* ---- The board's steps ------------------------------------------------------------ */
 
 /* A slim strip under the drawing, only while the child goes back over the steps («Repetir»
@@ -331,8 +340,9 @@ html[data-screen="session"] body {
 
 /* ---- The tab and the tools ---------------------------------------------------------- */
 
-/* The tab hangs from the frame's bottom edge, over the frame and never over the surface:
-   «Herramientas», «Ocultar» with the tools open, «Volver» while the camera shows. */
+/* The tab hangs from the frame's bottom edge, in the frame's own grey, over the frame and
+   never over the surface: «Herramientas», «Ocultar» with the tools open, «Volver» while the
+   camera shows. It is as wide for its shortest word as for its longest, as the sketch's is. */
 .board-tab {
   position: absolute;
   top: calc(100% - var(--frame));
@@ -340,44 +350,45 @@ html[data-screen="session"] body {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 6px;
+  min-width: 144px;
   height: var(--tab);
   padding: 0 18px;
-  border: 1px solid #9aa0a6;
-  border-radius: 0 0 14px 14px;
-  background: var(--aluminium);
-  box-shadow: 0 4px 8px rgb(40 30 15 / 0.18);
-  color: #7a4520;
-  font: 600 15px/1 var(--sans);
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--board-frame);
+  color: var(--ink);
+  font: 600 13px/1 var(--sans);
   white-space: nowrap;
   transform: translateX(-50%);
 }
 
 .board-tab .icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
-/* The tools cover the board's surface: six round magnets, three to a row, each with its
-   word under it. What is under them waits out of reach, for a pointer and for a keyboard. */
+/* The tools cover the board's surface: six square tiles, three to a row, each with its icon
+   and its word inside. What is under them waits out of reach, for a pointer and for a keyboard. */
 .board-tools {
+  /* A tile's side: 104 px, down to 88 on a 360 px phone. */
+  --tile: 104px;
   position: absolute;
   inset: var(--frame);
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, max-content));
+  grid-template-columns: repeat(3, minmax(0, var(--tile)));
   /* `safe` where the browser has it: tools taller than the board start at its top, in reach. */
   align-content: center;
   align-content: safe center;
   justify-content: center;
-  gap: 12px clamp(12px, 6vw, 96px);
-  padding: 8px 8px 24px;
+  gap: 16px;
+  padding: 12px 8px;
   overflow: auto;
-  border-radius: 4px;
+  border: 1px solid var(--board-fillet);
+  border-radius: 9px;
   background: var(--board-white);
-  box-shadow:
-    0 0 0 1px var(--aluminium-edge),
-    inset 0 0 28px rgb(0 0 0 / 0.05);
   color: var(--ink);
 }
 
@@ -385,65 +396,46 @@ html[data-screen="session"] body {
   visibility: hidden;
 }
 
-.magnet {
-  --disc: 56px;
+.board-tool {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  min-width: 88px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  aspect-ratio: 1;
+  padding: 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 18px;
+  background: var(--board-white);
   color: var(--ink);
-  font: 600 14px/1.2 var(--sans);
+  font: 600 13px/1.2 var(--sans);
   text-align: center;
 }
 
-:local(.magnetDisc) {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--disc);
-  height: var(--disc);
-  border-radius: 50%;
-  background: var(--ink);
-  box-shadow:
-    inset 0 3px 0 rgb(255 255 255 / 0.22),
-    0 4px 0 rgb(0 0 0 / 0.28),
-    0 8px 14px rgb(0 0 0 / 0.2);
-  color: #fff;
+:local(.toolIcon) {
+  width: 30px;
+  height: 30px;
 }
 
-:local(.magnetDisc) .icon {
-  width: 42%;
-  height: 42%;
+.board-tool:active:not(:disabled) {
+  background: var(--picked);
 }
 
-.magnet[data-tool="exit"] :local(.magnetDisc) {
-  background: var(--talk-red);
+@media (hover: hover) {
+  .board-tool:hover:not(:disabled) {
+    background: var(--picked);
+  }
 }
 
-.magnet:active:not(:disabled) :local(.magnetDisc) {
-  box-shadow:
-    inset 0 3px 0 rgb(255 255 255 / 0.22),
-    0 1px 0 rgb(0 0 0 / 0.28);
-  transform: translateY(3px);
-}
-
-/* A tool that cannot be used now stays in its place, flat and dashed (D14). */
-.magnet:disabled {
+/* A tool that cannot be used now stays in its place, dashed and quiet (D14). */
+.board-tool:disabled {
+  border-style: dashed;
+  border-color: var(--muted);
   color: var(--muted);
 }
 
-.magnet:disabled :local(.magnetDisc) {
-  border: 2px dashed var(--muted);
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-}
-
-/* «Modo tinta», for the team, under the magnets. */
+/* «Modo tinta», for the team, under the tiles. */
 .board-tools > #device {
   grid-column: 1 / -1;
   justify-self: center;
@@ -451,10 +443,27 @@ html[data-screen="session"] body {
 
 /* ---- The camera on the board -------------------------------------------------------- */
 
+/* While the camera shows, the board is a plain white panel with a fine edge, as the sketch
+   draws that screen: its frame is not drawn, and its tab stays (session-tools.ts marks it). */
+.whiteboard[data-camera] {
+  background: var(--board-white);
+  box-shadow:
+    inset 0 0 0 1px var(--board-fillet),
+    0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+.whiteboard[data-camera] .work {
+  border-color: transparent;
+}
+
 .camera-title {
   display: none;
   margin: 0;
-  font: 600 20px/1.1 var(--serif);
+  color: var(--ink);
+  font: 700 13px/1.3 var(--sans);
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
 }
 
 /* The camera's line while the child aims, under the title. With the camera off it is a
@@ -478,76 +487,71 @@ html[data-screen="session"] body {
   border: 0;
 }
 
-/* The title, the line, then what the camera sees: a dark viewfinder with «Listo» on it, round
-   and red as a shutter, and «Cancelar» in its corner. */
+/* The title, the line, what the camera sees, 16 px from the surface's edge, and under it
+   «Listo» and «Cancelar». Each part has an area by name: another takes one of its own. */
 .stage[data-shows="camera"] {
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 6px;
-  padding: 12px 12px 16px;
+  grid-template:
+    "title title title title" auto
+    "aim aim aim aim" auto
+    "view view view view" minmax(0, 1fr)
+    ". send cancel ." auto / minmax(0, 1fr) auto auto minmax(0, 1fr);
+  gap: 8px 16px;
+  padding: 16px;
 }
 
 .stage[data-shows="camera"] > .camera-title {
   display: block;
-  grid-row: 1;
+  grid-area: title;
 }
 
 .stage[data-shows="camera"] > .camera-aim {
   position: static;
-  grid-row: 2;
+  grid-area: aim;
   padding: 0;
   border: 0;
   background: none;
-  font-weight: 500;
-  text-align: left;
+  color: var(--ink);
+  font: 500 14px/1.35 var(--sans);
 }
 
-.stage > .camera-view {
-  grid-row: 3;
+.stage[data-shows="camera"] > .camera-view {
+  grid-area: view;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
   border-radius: 14px;
-  background: radial-gradient(circle at 50% 40%, #4a443c, #1d1b18);
+  background: var(--picked);
 }
 
 .stage > .ink-button.send {
-  z-index: 1;
-  grid-row: 3;
-  align-self: end;
-  justify-self: center;
-  width: 76px;
-  min-width: 76px;
-  height: 76px;
-  min-height: 76px;
-  margin: 0 0 14px;
-  padding: 0;
-  border: 5px solid #fff;
-  border-radius: 50%;
-  background: var(--talk-red);
-  box-shadow: 0 6px 16px rgb(0 0 0 / 0.5);
-  color: #fff;
-  font: 700 16px/1 var(--sans);
+  grid-area: send;
+  min-width: 132px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 600 16px/1.2 var(--sans);
 }
 
+/* While the picture goes («Aule está mirando…») neither can be pressed. */
 .stage > .ink-button.send:disabled {
-  border-style: dashed;
-  background: #5c5650;
-  color: #fff;
+  background: var(--line);
+  color: var(--muted);
 }
 
 .stage > .ink-link {
-  z-index: 1;
-  grid-row: 3;
-  align-self: end;
-  justify-self: end;
+  grid-area: cancel;
+  align-self: center;
   min-height: 44px;
-  margin: 0 12px 14px 0;
-  padding: 0 14px;
-  border-radius: 22px;
-  /* Over whatever the camera sees, the word keeps a dark ground of its own. */
-  background: rgb(0 0 0 / 0.6);
-  color: #fff;
+  color: var(--ink);
   font: 600 15px/1.3 var(--sans);
+}
+
+.stage > .ink-link:disabled {
+  color: var(--muted);
 }
 
 /* ---- The bar to talk ---------------------------------------------------------------- */
@@ -564,27 +568,23 @@ html[data-screen="session"] body {
   flex: none;
 }
 
-/* Hold to talk (AUL-9, D55): one wide red bar, the microphone beside its words, and the
-   whole bar the target. It clips what it draws, so a burst never widens the page. */
+/* Hold to talk (AUL-9, D58): one wide bar in ink, the microphone beside its words, and the
+   whole bar the target. */
 .talk {
-  --talk-disc: 36px;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   width: 100%;
-  min-height: 60px;
+  min-height: var(--bar);
   overflow: hidden;
-  padding: 6px 16px 10px;
+  padding: 6px 16px;
   border: 0;
-  border-radius: 18px;
-  background: var(--talk-red);
-  box-shadow:
-    inset 0 2px 0 rgb(255 255 255 / 0.2),
-    inset 0 -5px 0 var(--danger);
-  color: #fff;
-  font: 600 18px/1.2 var(--sans);
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 600 17px/1.2 var(--sans);
   text-align: center;
   touch-action: none;
   user-select: none;
@@ -592,43 +592,40 @@ html[data-screen="session"] body {
 }
 
 .talk-disc {
-  position: relative;
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--talk-disc);
-  height: var(--talk-disc);
-  border-radius: 50%;
-  color: #fff;
+  width: 22px;
+  height: 22px;
 }
 
 .talk-disc .icon {
-  width: 80%;
-  height: 80%;
+  width: 100%;
+  height: 100%;
 }
 
-/* Held, the bar goes down into its shade. */
+/* Held, it is copper and says so; its level runs along its bottom edge (LiveSession.module.css). */
 .talk[aria-pressed="true"] {
-  padding: 8px 16px;
-  background: #a51f1f;
-  box-shadow: inset 0 3px 0 rgb(0 0 0 / 0.25);
+  background: var(--copper);
 }
 
-/* It cannot be pressed now (the microphone is off, Aule is not ready): grey and dashed (D14). */
+/* It cannot be pressed now (the microphone is off, Aule is not ready): the line's grey, with
+   quiet words. */
 .talk:disabled {
-  border: 2px dashed #fff;
-  background: var(--muted);
-  box-shadow: none;
-}
-
-.talk .talk-level span {
-  background: #fff;
+  background: var(--line);
+  color: var(--muted);
 }
 
 .mic-group,
 .mic-group .compact,
 .session-actions > #enable-playback {
   width: 100%;
+}
+
+/* The open microphone's switch stands where the bar would, at its height. */
+.mic-group .compact {
+  min-height: var(--bar);
+  border-radius: 14px;
 }
 
 /* ---- The conversation --------------------------------------------------------------- */
@@ -638,12 +635,13 @@ html[data-screen="session"] body {
   flex-direction: column;
 }
 
+/* A card as Aule's: the lines, which scroll in their own box, and at its foot the box to type in. */
 .session-chat {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--surface);
   color: var(--ink);
 }
@@ -677,12 +675,26 @@ html[data-screen="session"] body {
 .session-chat .chat-latest {
   border: 1px solid var(--line);
   background: var(--surface);
+  color: var(--ink);
 }
 
-/* Aule's lines and the student's are bubbles, each on its side. */
+@media (pointer: coarse) {
+  .session-chat .chat-latest {
+    min-height: 44px;
+  }
+}
+
+.session-chat .chat-empty {
+  inset: var(--card) var(--card) auto;
+  color: var(--muted);
+}
+
+/* Aule's lines and the student's are bubbles, each on its side, the name small over the words
+   in the bubble's own ink. */
 .session-chat #transcript {
   gap: 10px;
-  padding: 12px;
+  padding: var(--card);
+  scrollbar-color: var(--line) transparent;
 }
 
 .session-chat #transcript li:not(.choices) {
@@ -698,44 +710,143 @@ html[data-screen="session"] body {
 .session-chat #transcript li[data-who="you"] {
   border-radius: 16px 16px 4px 16px;
   background: var(--ink);
-  color: var(--surface);
+  color: var(--bg);
 }
 
 .session-chat #transcript li::before {
-  color: var(--muted);
+  color: inherit;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+/* «Reportar» under a line of Aule's (ai-report.ts, D57) is no bubble and has no name: it sits
+   close under the line it is about, in line with its words, lower than on a family's page so
+   that the conversation stays the lines'. Open, the two reasons stand side by side, each on
+   two lines where the column is narrow: stacked, they would take the room a phone's
+   conversation has for the line they are about. */
+.session-chat #transcript li.report-line {
+  max-width: 100%;
+  margin-top: -8px;
+  padding: 0 13px;
+  background: none;
+  white-space: normal;
+}
+
+.session-chat #transcript li.report-line::before {
+  content: none;
+}
+
+.session-chat .ai-report-open,
+.session-chat .ai-report .ai-report-status {
+  min-height: 32px;
+}
+
+.session-chat .ai-report-open {
   font-size: 12px;
 }
 
-.session-chat #transcript li[data-who="you"]::before {
-  color: #d3ccbc;
+/* Under a finger the link takes 44 px, and no more room than before. */
+@media (pointer: coarse) {
+  .session-chat .ai-report-open {
+    min-height: 44px;
+    margin-block: -6px;
+  }
 }
 
+.session-chat .ai-report-reasons {
+  flex-wrap: nowrap;
+}
+
+.session-chat .ai-report-reasons button {
+  flex: 0 1 auto;
+  padding: 6px 12px;
+}
+
+/* The box to type to Aule: one box, the words and in it, at its right, the arrow that sends
+   them. On two columns it is on the bar's row and as tall as the bar (below). */
 .session-chat .type {
-  margin: 0 10px 10px;
+  gap: 6px;
+  height: var(--typed);
+  margin: 0 var(--card) var(--card);
+  padding: 0 6px 0 4px;
   border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
 }
 
-.session-chat .type .compact {
+/* In ink while it is written in. */
+.session-chat .type:focus-within {
   border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+  outline: 0;
+}
+
+.session-chat .type input {
+  padding: 0 10px;
+  color: var(--ink);
+}
+
+.session-chat .type input::placeholder {
+  color: var(--muted);
+}
+
+/* «Enviar»: its word stays, as the button's name, outside what the button shows; the arrow
+   is a mask in the button's colour (Material Icons' arrow_upward, Apache License 2.0), kept
+   where colours are forced. */
+.session-chat .type .compact {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius);
   background: var(--ink);
+  color: var(--bg);
+  text-align: left;
+  text-indent: 100%;
+  white-space: nowrap;
+}
+
+.session-chat .type .compact::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z'/%3E%3C/svg%3E") center / 22px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z'/%3E%3C/svg%3E") center / 22px no-repeat;
+  forced-color-adjust: none;
+  pointer-events: none;
 }
 
 .session-chat .type .compact:hover {
   background: #33312d;
 }
 
+@media (pointer: coarse) {
+  .session-chat .type .compact {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
 /* ---- Aule's card where room is short: one column, and a short screen ---------------- */
 
-/* Aule's face on the left, the chip beside it on the row of the clock and «Terminar», and
+/* A strip: Aule's face on the left, the chip beside it with the clock at the row's end, and
    under the chip the title, or Aule's latest line once it has said one. */
 @media (max-width: 900px), (max-height: 639px) {
   .avatar-card {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     justify-items: start;
-    /* The row under the chip starts clear of «Terminar», which is drawn over the chip's row. */
-    gap: 10px;
-    padding: 8px 10px;
+    gap: 4px 10px;
+    padding: 8px 12px;
   }
 
   .tutor {
@@ -746,39 +857,38 @@ html[data-screen="session"] body {
   .orb {
     grid-row: 1 / 3;
     grid-column: 1;
-    align-self: start;
   }
 
   .mascot {
-    width: 64px;
-    height: 52px;
-    border-radius: 26px;
+    width: 56px;
+    height: 56px;
+    border-radius: 28px;
   }
 
   .orb {
     width: 44px;
     height: 44px;
-    margin: 6px 14px;
+    margin: 6px;
   }
 
-  /* The chip leaves the clock and «Terminar» their room; long, it takes a second line. */
   .tile-state {
     grid-row: 1;
     grid-column: 2;
     min-height: 28px;
-    margin: 8px 0;
-    max-width: calc(100% - 132px);
     padding: 4px 12px;
     font-size: 13px;
   }
 
-  .session-title,
-  .tutor-line {
+  .avatar-card > .clock {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .avatar-card > .session-title,
+  .avatar-card > .tutor-line {
     grid-row: 2;
-    grid-column: 2;
-    min-height: 0;
+    grid-column: 2 / -1;
     margin: 0;
-    padding: 0;
     color: var(--ink);
     font: 500 15px/1.35 var(--sans);
   }
@@ -792,7 +902,7 @@ html[data-screen="session"] body {
   }
 
   /* Out of sight only: the title is where the keyboard's place goes, and what the screen is named by. */
-  .avatar-card[data-said] .session-title {
+  .avatar-card[data-said] > .session-title {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -807,15 +917,6 @@ html[data-screen="session"] body {
     justify-self: start;
     text-align: left;
   }
-
-  .session-bar-end {
-    gap: 6px;
-    margin: 9px 11px 0 0;
-  }
-
-  .session-bar-end .session-end {
-    padding: 0 8px;
-  }
 }
 
 /* ---- Two columns -------------------------------------------------------------------- */
@@ -823,12 +924,14 @@ html[data-screen="session"] body {
 /* From 901 px, and from 560 px on a short screen (a phone on its side, the device's
    800 × 480): the board and the bar to talk on the left, Aule's card and the conversation
    on the right. The board takes its column's height, less the bar; the conversation, what
-   Aule's card leaves. */
+   Aule's card leaves, down to the screen's foot. The bar stands that card's padding above
+   the foot, so the box to type in, at the card's foot, is on its row and as tall. */
 @media (min-width: 901px), (min-width: 560px) and (max-width: 900px) and (max-height: 639px) {
   .screen[data-screen="session"] {
-    grid-template-columns: minmax(0, 1fr) clamp(260px, 25vw, 340px);
+    --bar: 56px;
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 26vw, 360px);
     grid-template-rows: auto minmax(0, 1fr) auto;
-    gap: 8px 16px;
+    gap: 8px 14px;
     padding: 8px 12px;
   }
 
@@ -845,15 +948,12 @@ html[data-screen="session"] body {
   .session-actions {
     grid-column: 1;
     grid-row: 3;
+    padding-bottom: calc(var(--card) + 1px);
   }
 
   .talking {
     grid-column: 2;
     grid-row: 2 / 4;
-  }
-
-  .session-bar-end {
-    grid-column: 2;
   }
 
   .whiteboard {
@@ -870,76 +970,21 @@ html[data-screen="session"] body {
   .work > .stage .board svg {
     height: 100%;
   }
-
-  .talk {
-    min-height: 48px;
-    font-size: 16px;
-  }
 }
 
-/* From 901 px the board is most of the screen (AUL-9), in a frame as thick as a real one. */
+/* From 901 px the board is most of the screen (AUL-9), in a frame 8 px thick, with 14 px
+   between the parts and the page's margin around them. */
 @media (min-width: 901px) {
   .screen[data-screen="session"] {
-    --frame: 10px;
-    gap: 16px 20px;
-    padding: 20px;
-  }
-
-  .whiteboard {
-    border-radius: 18px;
-  }
-
-  .board-tab {
-    padding: 0 20px;
-  }
-
-  .board-tools {
-    gap: clamp(16px, 5vh, 56px) clamp(24px, 6vw, 96px);
-    padding: 16px 16px 32px;
-  }
-
-  .magnet {
-    --disc: clamp(64px, 11vh, 92px);
-    gap: 12px;
-    font-size: 17px;
-  }
-
-  :local(.magnetDisc) {
-    box-shadow:
-      inset 0 3px 0 rgb(255 255 255 / 0.22),
-      0 7px 0 rgb(0 0 0 / 0.28),
-      0 14px 22px rgb(0 0 0 / 0.2);
-  }
-
-  .camera-title {
-    font-size: 28px;
-  }
-
-  .stage[data-shows="camera"] {
-    gap: 10px;
-    padding: 24px 28px 36px;
-  }
-
-  .stage[data-shows="camera"] > .camera-aim {
-    font-size: 17px;
-  }
-
-  .talk {
-    --talk-disc: 40px;
-    min-height: 72px;
-    border-radius: 20px;
-    font-size: 22px;
+    --frame: 8px;
+    gap: 14px;
+    padding: 16px;
   }
 }
 
-/* A tall screen from 901 px: Aule's card has the room the sketch gives it. */
-@media (min-width: 901px) and (min-height: 640px) {
-  .avatar-card {
-    min-height: 216px;
-  }
-
-  .session-bar-end .session-end {
-    padding: 0 12px;
+@media (min-width: 1280px) {
+  .screen[data-screen="session"] {
+    padding: 20px;
   }
 }
 
@@ -950,7 +995,7 @@ html[data-screen="session"] body {
      leaves, up to a square at the full width, an exercise's card waits under it with what
      was typed in it, and the conversation keeps only its newest words in sight (D31). */
   .stage[data-shows="camera"] > .camera-view {
-    height: clamp(160px, min(calc(100vw - 2 * (var(--edge) + var(--frame)) - 24px), calc(100vh - 470px)), 520px);
+    height: clamp(160px, min(calc(100vw - 2 * (var(--edge) + var(--frame) + 1px) - 32px), calc(100vh - 520px)), 520px);
   }
 
   .screen[data-screen="session"]:has(.stage[data-shows="camera"]) {
@@ -960,12 +1005,25 @@ html[data-screen="session"] body {
   .stage[data-shows="camera"] ~ .card {
     display: none;
   }
+
+  /* The tools open on a board tall enough to hold them whole, however little it shows: two
+     rows of tiles, each a third of the surface's width less the gaps, between 88 and 104 px;
+     and for the team, where the browser can tell, the row of «Modo tinta» under them. */
+  .whiteboard[data-tools] .work > .stage {
+    --tools: calc(2 * clamp(88px, (100vw - 2 * (var(--edge) + var(--frame) + 9px) - 32px) / 3, 104px) + 40px);
+    min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), var(--tools));
+  }
+
+  .whiteboard[data-tools]:has(#device:not([hidden])) .work > .stage {
+    min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), calc(var(--tools) + 64px));
+  }
 }
 
 /* A short phone held upright: the gaps and the bar to talk are smaller, so the board and
    the conversation have more of the screen. The bar keeps a finger's height. */
 @media (max-width: 559px) and (max-height: 700px) {
   .screen[data-screen="session"] {
+    --bar: 56px;
     gap: 6px;
     padding-top: 6px;
   }
@@ -978,28 +1036,27 @@ html[data-screen="session"] body {
     -webkit-line-clamp: 1;
   }
 
-  .talk {
-    min-height: 48px;
-    font-size: 16px;
-  }
-
   .talk-coach:not(:empty) {
     padding: 3px 8px;
     font-size: 14px;
   }
 }
 
-/* With less motion asked for, a pressed magnet and a held bar change at once and do not move. */
-@media (prefers-reduced-motion: reduce) {
-  .magnet:active:not(:disabled) :local(.magnetDisc) {
-    transform: none;
-  }
-}
-
+/* Where colours are forced, what was told apart by its fill keeps an edge, the arrow that
+   sends is drawn in the button's own text colour, and the box being written in has a ring. */
 @media (forced-colors: active) {
-  :local(.magnetDisc),
   .board-tab,
-  .talk {
+  .talk,
+  .session-chat .type .compact {
     border: 2px solid ButtonText;
+  }
+
+  .session-chat .type .compact::before {
+    background: ButtonText;
+  }
+
+  .session-chat .type:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
   }
 }

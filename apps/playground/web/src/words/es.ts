@@ -593,6 +593,13 @@ export default {
     back_home: "Volver al inicio",
     refresh: "Actualizar",
     retry: "Intentar otra vez",
+    // «Reportar este resumen» under each summary (ai-report.ts, D57): the button, the two
+    // reasons it opens, and the line that says what happened. No promise of what comes next.
+    report: "Reportar este resumen",
+    report_offensive: "Es ofensivo o no es para niños",
+    report_wrong: "Está equivocado",
+    report_sent: "Recibimos tu reporte.",
+    report_failed: "No se pudo enviar.",
   },
 
   // A child's first steps and the session's own words (first-steps.js), in the
@@ -772,8 +779,8 @@ export default {
     // that brought characters that show nothing.
     typed_kept: "Aule lo leerá así: {text}",
     typed_pasted: "Lo que pegaste traía caracteres invisibles: Aule no los leerá.",
-    // The whiteboard's tab and its tools (session-tools.ts, D55): the tab closed and open
-    // (while the camera shows it says `back`), the magnets with words of their own (the
+    // The whiteboard's tab and its tools (session-tools.ts, D55, D58): the tab closed and open
+    // (while the camera shows it says `back`), the tools with words of their own (the
     // camera's is `cam_label` and the photo's `upload_photo`), and the camera's title.
     tools: "Herramientas",
     tools_hide: "Ocultar",
@@ -782,6 +789,13 @@ export default {
     tool_print: "Imprimir",
     tool_exit: "Salir",
     camera_title: "Toma la foto",
+    // «Reportar» under each answer of Aule's (ai-report.ts, D57): the button, the two reasons
+    // it opens, and the line that says what happened. No promise of what comes next.
+    report: "Reportar",
+    report_offensive: "Es ofensiva o no es para niños",
+    report_wrong: "Está equivocada",
+    report_sent: "Recibimos tu reporte.",
+    report_failed: "No se pudo enviar.",
   },
 
   // Each ending under the end screen's «La sesión terminó.», by the platform's
