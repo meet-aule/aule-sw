@@ -36,7 +36,11 @@ use crate::{ahead, engine, events, jobs, learning, llm, memory, primary_pace};
 
 pub const AUDIENCES: [&str; 2] = ["child", "operator"];
 
-async fn owned_session(state: &AppState, caller: &Caller, id: Uuid) -> ApiResult<session_row::Model> {
+pub(crate) async fn owned_session(
+    state: &AppState,
+    caller: &Caller,
+    id: Uuid,
+) -> ApiResult<session_row::Model> {
     let session =
         session_row::Entity::find_by_id(id).one(&state.db).await?.ok_or(ApiError::NotFound("session"))?;
     if *caller != Caller::Operator {
