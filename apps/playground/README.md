@@ -235,7 +235,11 @@ request is a POST from the page's own origin.
   session if that is less. The server keeps its SHA-256 and a hash of the
   guardian's token, never either one. It takes three photos, one waiting at a
   time; a session has six codes and ten photos. It ends when the screen revokes
-  it, when another is asked for, when the session ends, and with a restart.
+  it, when another is asked for, when the session is ended from the page, and
+  with a restart. The server does not hear of a session that ends any other
+  way (the tutor, the family app): its code still takes a photo until its five
+  minutes pass. That photo is never handed over: when the screen next asks
+  for it the platform says the session is over, and the photo is dropped.
 - **A photo** is a whole JPEG of a megabyte at most, with no side over 1024
   pixels, read from its segments without decoding. One with an APP1 segment
   (Exif or XMP: the place, the time and the phone) is refused. It is kept in
