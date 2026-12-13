@@ -69,6 +69,7 @@ import {
 } from "./signin.ts";
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
+import { reportOf } from "./ai-report.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
@@ -331,6 +332,39 @@ export function createPlayground(
   const clientName = clientNamer(settings);
   const daily = new DailyLimit(settings.dailySessions);
   const recoveries = new RecoveryTickets(settings);
+
+  // A family reports what the AI said (ai-report.ts): a signed-in guardian, from
+  // the page's own origin, as a photo's code is asked for. Only the report's
+  // fixed fields go on to the platform, with the guardian's own token, and the
+  // platform says whether the session is that family's. Nothing of it is logged.
+  async function aiReport(request: IncomingMessage, response: ServerResponse) {
+    const token = guardianToken(request);
+    if (!settings.platform || !token) return json(response, 401, { error: "not_signed_in" });
+    const origin = request.headers.origin;
+    if (!origin || !ownOrigin(origin, settings.publicUrl, request.headers.host)) {
+      return json(response, 403, { error: "wrong_origin" });
+    }
+    if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
+      return json(response, 400, { error: "bad_request" });
+    }
+    let sent: Record<string, unknown>;
+    try {
+      sent = await readJson(request);
+    } catch {
+      return json(response, 400, { error: "bad_request" });
+    }
+    const report = reportOf(sent);
+    if (!report) return json(response, 400, { error: "bad_request" });
+    try {
+      await platform(settings, `/v1/sessions/${report.sessionId}/reports`, report.body, token);
+    } catch (error) {
+      if (!(error instanceof PlatformError) || error.status >= 500) throw error;
+      if (error.status === 401) return json(response, 401, { error: "not_signed_in" });
+      // Reported as often as a session can be; or not the family's session, or no summary yet.
+      return error.status === 429 ? json(response, 429, { error: "too_many_reports" }) : json(response, 404, { error: "not_reported" });
+    }
+    return json(response, 201, { reported: true });
+  }
 
   async function lifecycle(path: string, request: IncomingMessage, response: ServerResponse) {
     const token = guardianToken(request);
@@ -1024,6 +1058,10 @@ export function createPlayground(
       if (CAPTURE_PATHS.has(path)) {
         if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
         return capture(path, request, response);
+      }
+      if (path === "/api/ai-report") {
+        if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
+        return aiReport(request, response);
       }
       if (path === "/api/session/report" && request.method === "POST") {
         // Whether the tutor's voice plays, and in which browser (app.js reportVoice):
