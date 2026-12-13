@@ -250,7 +250,7 @@ function selectorList(selectors: string) {
 
 test("the style sheets keep working on Safari 15.0: each newer value has an older one before it", async () => {
   const problems = [];
-  for (const sheet of ["style.css", "docs.css"]) {
+  for (const sheet of ["style.css", "docs.css", "foto.css"]) {
     for (const { selectors, declarations } of rules(await readFile(new URL(sheet, pub), "utf8"))) {
       declarations.forEach(({ property, value }, i) => {
         const before = declarations.slice(0, i);

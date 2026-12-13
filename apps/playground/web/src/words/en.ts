@@ -1012,4 +1012,19 @@ export default {
     privacy: "Privacy",
     terms: "Terms",
   },
+
+  phone: {
+    tab: "Aule · Homework photo",
+    title: "Take a photo of your homework",
+    take: "Open the camera",
+    preview: "The photo of your homework",
+    send: "Send",
+    again: "Take another",
+    retry: "Try again",
+    sending: "Sending the photo…",
+    sent: "Done. Look at the screen.",
+    failed: "The photo could not be sent.",
+    unreadable: "The photo could not be opened. Take another one.",
+    expired: "This code has expired. Scan the new one on the screen.",
+  },
 };

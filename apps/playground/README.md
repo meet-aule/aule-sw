@@ -230,11 +230,11 @@ app what was bought elsewhere.
 
 ## A photo from a phone
 
-The server's side of taking the homework's photo with a phone
-(`src/capture.ts`, and its routes in `src/server.ts`). No page asks for a code
-yet: the screen's panel and the phone's page come later. It is offered only
-with a platform and `PLAYGROUND_PUBLIC_URL`, under `<base path>/api`; every
-request is a POST from the page's own origin.
+Taking the homework's photo with a phone: the server's side (`src/capture.ts`,
+and its routes in `src/server.ts`) and the page the phone opens. No screen asks
+for a code yet: its panel, and the QR code it shows (`web/src/qr.ts`), come
+later. Codes are offered only with a platform and `PLAYGROUND_PUBLIC_URL`, under
+`<base path>/api`; every request is a POST from the page's own origin.
 
 | Request | Who | What it does |
 |---|---|---|
@@ -267,6 +267,27 @@ request is a POST from the page's own origin.
   never was, an expired one and a spent one get the same 401, and ten wrong
   codes in a minute lock the phone's route for everyone until the minute
   passes, on a count apart from the access code's.
+- **The phone's page**, `<base path>/foto` (`web/src/pages/PhonePhoto.tsx` and
+  `web/src/phone-photo-page.ts`): Aule's logo, «Toma la foto de tu tarea», a
+  button that opens the phone's camera, the photo, «Enviar» and «Tomar otra».
+  It reads the code from the address's fragment and sends it only as the
+  bearer of `capture/photo`, with no cookie and no referrer. It first draws the
+  photo again on a canvas, the right way up and no longer than 1024 pixels on
+  a side, and sends that as a JPEG within the megabyte, with any APP1 the
+  browser's own encoder wrote taken out: only the pixels leave the phone. A
+  204 says «Listo. Mira la pantalla.»; the 401, that the code expired and to
+  scan the new one; anything else offers «Intentar otra vez». The page is the
+  same for everyone: a GET or a HEAD gets it whole, nothing of the request is
+  read and no cookie is set, and it is never kept or indexed. Its policy
+  allows its own files, its one request and the camera's file (`blob:`), and
+  nothing else. `test/browser/phone-photo.spec.ts` takes a photo with it on an
+  iPhone and in Chromium.
+- **The QR code** a screen shows is drawn by `web/src/qr.ts`, with no
+  dependency: `qrModules(text)` gives the modules and `qrPath(text)` one SVG
+  path to set on a `<path>` the screen creates. Byte mode, level M, versions 1
+  to 10 (up to 213 bytes; a code's address takes version 5), and the mask the
+  standard's penalty chooses. `test/qr.test.ts` holds it to two reference
+  encoders' symbols.
 
 ## Reporting what the AI said
 
