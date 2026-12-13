@@ -11,6 +11,8 @@ import { ChildName } from "./screens/ChildName/ChildName.tsx";
 import { Code } from "./screens/Code/Code.tsx";
 import { Consent } from "./screens/Consent/Consent.tsx";
 import { Entry } from "./screens/Entry/Entry.tsx";
+import { FamilyAccount } from "./screens/FamilyAccount/FamilyAccount.tsx";
+import { FamilyBilling } from "./screens/FamilyBilling/FamilyBilling.tsx";
 import { FamilyHome } from "./screens/FamilyHome/FamilyHome.tsx";
 import { FamilySummaries } from "./screens/FamilySummaries/FamilySummaries.tsx";
 import { Farewell } from "./screens/Farewell/Farewell.tsx";
@@ -34,6 +36,8 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "p06": InterviewExpectation,
   "p07": InterviewInterests,
   "home": FamilyHome,
+  "billing": FamilyBilling,
+  "account": FamilyAccount,
   "summaries": FamilySummaries,
   "editor": StudentEditor,
   "a02": Handoff,

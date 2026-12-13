@@ -20,6 +20,17 @@ language controls child-facing screens and speech. Translation keys live in
 `web/src/words/` and `test/i18n.test.ts` checks parity. Both languages share
 documentation fragments such as `/docs?lang=en#developers`.
 
+### The family's pages
+
+A signed-in family moves between its students, billing (`?page=billing`) and
+its account (`?page=account`) in a sidebar headed by Aule's logo
+(`web/src/components/FamilySidebar`, `web/src/family-navigation.ts`; FIGMA.md
+D56). The links are addresses: a reload stays on the page, and a link opened
+signed out leads there after the sign-in. `?billing=return`, where a payment
+comes back and where a plan's notice links, opens billing and asks the
+provider once. «Documentación» opens the guides' index in the page's
+language. Under 720 px the sidebar is a rail of icons with short names.
+
 ### What families type
 
 `web/src/typed.ts` mirrors the platform's normalization. The UI shows the
@@ -204,7 +215,7 @@ Guidelines, 3.1.1). So a page the family app opens shows no web checkout:
   payments but no plans to buy, no Mercado Pago and no «¿Ya pagaste?»; a payment
   still pending says so without sending anyone to Mercado Pago. The plan's
   words for an ended trial, and the refusals `trial_used` and `trial_over`, say
-  what happened without the web's price or «Mi plan y mis pagos» (`steps.ts`
+  what happened without the web's price or «Pagos» (`steps.ts`
   `planLine` and `limitKey`). What the markup marks `data-web-only` is hidden:
   the footer's link to the landing. The family guides leave out what is
   between `<!-- web-payments -->` and `<!-- /web-payments -->`: the plan's price

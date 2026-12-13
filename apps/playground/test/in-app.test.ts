@@ -36,11 +36,11 @@ test("what only the web shows is hidden inside the app, and left alone on the we
   }
 });
 
-test("inside the app an ended trial says what happened, without the web's price or «Mi plan y mis pagos»", () => {
+test("inside the app an ended trial says what happened, without the web's price or «Pagos»", () => {
   const ended = { plan: "none", left: 0, tier: { price_cents: 5900, sessions_per_week: 3, minutes_per_month: null } };
   for (const [lang, web, app] of [
-    ["es", /S\/59.*Mi plan y mis pagos/, "Tu prueba gratis terminó."],
-    ["en", /S\/59.*My plan and payments/, "Your free trial has ended."],
+    ["es", /S\/59.*Abre «Pagos»/, "Tu prueba gratis terminó."],
+    ["en", /S\/59.*Open “Billing”/, "Your free trial has ended."],
   ] as const) {
     assert.match(planLine(ended, lang, Date.now(), null).text, web);
     assert.deepEqual(planLine(ended, lang, Date.now(), "android"), { text: app, open: false });

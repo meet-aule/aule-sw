@@ -5,6 +5,8 @@ import "./language.ts";
 import "./hydrate.tsx";
 import "./onboarding.ts";
 import "./home.ts";
+import "./family-navigation.ts";
+import "./billing.ts";
 
 // The face's engine is the wobnimo package's own bundle, which the server serves
 // beside this one (src/server.ts); it is not built in.

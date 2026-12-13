@@ -5,9 +5,8 @@ import { store } from "../../store.ts";
 type Home = {
   signedIn: boolean;
   name: string;
-  team: boolean;
   plan?: Plan | null;
   students: Student[];
   sessions: ReadonlyMap<string, SessionFacts[]>;
 };
-export const familyHome = store<Home>({ signedIn: false, name: "", team: false, students: [], sessions: new Map() });
+export const familyHome = store<Home>({ signedIn: false, name: "", students: [], sessions: new Map() });

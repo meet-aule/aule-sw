@@ -15,7 +15,6 @@ export function $(id: "student-note"): HTMLTextAreaElement;
 export function $(id: "student-grade" | "student-language" | "student-relationship"): HTMLSelectElement;
 export function $(id: "student-name" | "interest-new" | "student-remembers" | "student-transcripts" | "billing-consent" | "billing-way-card" | "billing-way-month"): HTMLInputElement;
 export function $(id: "save-student" | "billing-subscribe"): HTMLButtonElement;
-export function $(id: "billing-panel" | "home-menu"): HTMLDetailsElement;
 export function $(id: "billing-plans" | "billing-ways"): HTMLFieldSetElement;
 export function $(id: "billing-card"): HTMLTemplateElement;
 export function $(id: string): HTMLElement;

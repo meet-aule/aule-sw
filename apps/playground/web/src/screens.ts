@@ -68,14 +68,45 @@ export function sessionNamed(path: string) {
   return SESSION_ID.test(id) ? id : null;
 }
 
-/** The address of the session `id`, or the session page's own for anything that is no id; the query and the hash stay. */
-export function sessionAddress(id: string | null | undefined) {
-  return `${PAGE}${SESSION_ID.test(id ?? "") ? id : ""}${location.search}${location.hash}`;
+// The family's pages that an address names with ?page=; its students' is the session page's own.
+const FAMILY_PAGES = ["billing", "account"];
+
+/**
+ * The family page the address names, or null. A payment that comes back from the provider and
+ * the link of a plan's notice (?billing=return) name billing.
+ */
+export function familyPage() {
+  const query = new URL(location.href).searchParams;
+  if (query.get("billing") === "return") return "billing";
+  const page = query.get("page");
+  return page !== null && FAMILY_PAGES.includes(page) ? page : null;
+}
+
+/**
+ * The address of the session `id`, or the session page's own for anything that is no id; the query and the hash stay.
+ * With `screen`, the query names it when it is a family page, and names none for any other screen.
+ */
+export function sessionAddress(id: string | null | undefined, screen?: string | null) {
+  const path = `${PAGE}${SESSION_ID.test(id ?? "") ? id : ""}`;
+  if (!screen) return `${path}${location.search}${location.hash}`;
+  const url = new URL(location.href);
+  const query = url.searchParams;
+  const named = FAMILY_PAGES.includes(screen) ? screen : null;
+  // Written only where it changes: a query left alone stays as it was typed.
+  if (query.get("page") !== named) {
+    query.delete("page");
+    if (named) query.set("page", named);
+  }
+  if (query.get("billing") === "return") query.delete("billing");
+  return `${path}${url.search}${url.hash}`;
 }
 
 /** Says what each screen's address is: `of(id)` gives it, or undefined to leave the address as it is. */
 export function addressFor(of: AddressOf) {
   addressOf = of;
+  // The session's script says the addresses, and it loads after the first screen shows: a family
+  // page that showed meanwhile gets its address now. A session's screens say theirs as they ask.
+  if (showing === "home" || (showing && FAMILY_PAGES.includes(showing))) readdress();
 }
 
 /** Writes the address of the screen showing in place of its entry's, so no entry is added. */
@@ -260,7 +291,9 @@ addEventListener("popstate", (event) => {
     return;
   }
   const behind = !state || n < floor;
-  const target = behind ? settle(landing()) : settle(state.screen);
+  // An entry of an earlier load has no screen of this visit's: a family page's address still names it.
+  const named = !state && signedIn() ? familyPage() : null;
+  const target = behind ? settle(named ?? landing()) : settle(state.screen);
   if (behind || target !== state.screen) {
     const at = behind ? (state?.n ?? 1) : n;
     history.replaceState({ visit, screen: target, n: at }, "");

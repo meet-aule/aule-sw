@@ -35,7 +35,6 @@ export function FamilySummaries() {
     <div className="frame">
       <header className="screen-head">
         <div className="head-row">
-          <p className="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
           <button type="button" className="link back" id="summaries-back" data-back="" data-i18n="summary.back_home">{t("summary.back_home")}</button>
         </div>
         <ol className="progress plain" aria-hidden="true"></ol>

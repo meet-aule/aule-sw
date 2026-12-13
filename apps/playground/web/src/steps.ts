@@ -61,6 +61,9 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
   p15: { code: "", name: "Escríbenos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "out", progress: null, back: "p14" },
   home: { code: "", name: "Tus alumnos", nodes: ["161:2101", "161:2110", "161:2104", "161:2096"], surface: "paper", auth: "in", progress: null, back: null },
+  // The family's pages beside its students, each a link of the sidebar with an address of its own (screens.js familyPage).
+  billing: { code: "", name: "Pagos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
+  account: { code: "", name: "Cuenta", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
   summaries: { code: "", name: "Resúmenes", nodes: ["161:2101", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "summaries" },
   editor: { code: "", name: "Configurar", nodes: ["161:2101", "160:1355", "160:1374", "160:1397", "160:1392", "161:2104"], surface: "paper", auth: "in", progress: null, back: "home", needs: "editing" },
   // The hand-off from p10-name's «Empezar su primera sesión»: the parent's browser becomes the child's screen.
@@ -238,13 +241,13 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
     sessions_per_week: plan.price ? plan.price.sessions_per_week ?? null : 3,
     minutes_per_month: null,
   };
-  // Inside the family app the web's price and its «Mi plan y mis pagos» are not offered (in-app.js).
+  // Inside the family app the web's price and its «Pagos» are not offered (in-app.js).
   if (app) return { text: wordsIn(lang, "plan.over_app"), open: false };
   const { price, includes } = tierWords(tier, lang);
   return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
 }
 
-// The limits whose words send the family to «Mi plan y mis pagos» to buy:
+// The limits whose words send the family to «Pagos» to buy:
 // inside the family app they say only what happened (in-app.js).
 const BOUGHT_ON_THE_WEB = ["trial_used", "trial_over"];
 

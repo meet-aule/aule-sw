@@ -376,6 +376,8 @@ function screenAddress(screen: string | null) {
   if (screen === "session") return sessionAddress(sessionId);
   if (screen === "a05") return recoverable === undefined ? undefined : sessionAddress(recoverable?.session_id);
   if (screen === "home" && openedSession()) return undefined;
+  // The family's students and its pages beside them: the address names the page (?page=billing), or none.
+  if (screen === "home" || screen === "billing" || screen === "account") return sessionAddress(null, screen);
   return sessionAddress(null);
 }
 addressFor(screenAddress);

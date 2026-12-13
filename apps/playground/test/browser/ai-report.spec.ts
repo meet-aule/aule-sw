@@ -126,14 +126,20 @@ test("on a 360 px phone the reasons fit the screen, each large enough to tap", a
   await page.setViewportSize({ width: 360, height: 740 });
   await reportsTo(page);
   await summaries(page);
+  // The family's sidebar is a narrow rail on a phone (D56): the control stands clear of it.
+  const rail = (await page.locator("#family-sidebar").boundingBox())!;
+  const clear = rail.x + rail.width;
+  expect(clear).toBeGreaterThan(0);
   const open = first(page).getByRole("button", { name: "Reportar este resumen" });
-  expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const link = (await open.boundingBox())!;
+  expect(link.height).toBeGreaterThanOrEqual(44);
+  expect(link.x).toBeGreaterThanOrEqual(clear);
   await open.click();
   await expect(first(page).getByRole("group", { name: "Reportar este resumen" }).getByRole("button")).toHaveCount(2);
   const buttons = first(page).locator(".ai-report-reasons button");
   for (const box of await buttons.evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, right, height }) => ({ left, right, height })))) {
     expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.left).toBeGreaterThanOrEqual(clear);
     expect(box.right).toBeLessThanOrEqual(360);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);

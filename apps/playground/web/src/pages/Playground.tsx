@@ -2,6 +2,7 @@ import styles from "../Playground.module.css";
 import { Fragment } from "preact";
 import { SCREENS } from "../steps.ts";
 import { components } from "./screen-components.ts";
+import { FamilySidebar } from "../components/FamilySidebar/FamilySidebar.tsx";
 import { Metadata, BuildMetadata, Footer, comment } from "./Document.tsx";
 
 export function Playground() {
@@ -28,6 +29,7 @@ export function Playground() {
         <link rel="modulepreload" href="wobnimo.js" />
       </head>
       <body>
+        <FamilySidebar />
         <main>
           {Object.entries(SCREENS).map(([id, screen]) => {
             const Screen = components[id];

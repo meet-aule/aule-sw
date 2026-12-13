@@ -1,7 +1,7 @@
 // The guardian's billing controls. Provider redirects never stand in for a receipt.
 import type { Billing, SaleTier } from "./api.ts";
 import { $, call } from "./students.ts";
-import { current, getAccount, onAccount } from "./screens.ts";
+import { current, getAccount, onAccount, onHide, onShow } from "./screens.ts";
 import { language, locale, onLanguage, t } from "./i18n.ts";
 import { tierWords } from "./steps.ts";
 import { openedFromApp } from "./in-app.ts";
@@ -9,9 +9,8 @@ import { openedFromApp } from "./in-app.ts";
 const panel = $("billing-panel");
 let state: Billing | null = null;
 let busy = false;
-let refreshOnOpen = false;
-// Reads supersede older reads. Account changes also invalidate actions and
-// callbacks that have not started their next read yet.
+// Reads supersede older reads. Leaving the page or the account also invalidates
+// actions and callbacks that have not started their next read yet.
 let latestRead = 0;
 let accountVersion = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -125,11 +124,11 @@ function draw() {
   }));
 }
 async function read(refresh = false) {
-  if (current() !== "home" || getAccount().signed_in !== true) return;
+  if (current() !== "billing" || getAccount().signed_in !== true) return;
   const request = ++latestRead;
   try {
     const result = await call(refresh ? "api/billing/refresh" : "api/billing", refresh ? {} : undefined);
-    if (request !== latestRead || current() !== "home" || getAccount().signed_in !== true) return;
+    if (request !== latestRead || current() !== "billing" || getAccount().signed_in !== true) return;
     state = result; draw();
   } catch { if (request === latestRead) message("error"); }
 }
@@ -159,11 +158,10 @@ async function act(action: "redeem" | "cancel" | "subscribe" | "month", body: Re
     }
   }
 }
-panel.addEventListener("toggle", () => {
-  $("home-menu").classList.toggle("billing-open", panel.open);
-  if (panel.open) read(refreshOnOpen);
-  refreshOnOpen = false;
-});
+// The page reads the plan as it shows. Back from the provider, or from the link of a plan's
+// notice (?billing=return), it asks the provider first; the address then names the page alone,
+// so a reload reads without asking again.
+onShow("billing", () => read(new URLSearchParams(location.search).get("billing") === "return"));
 $("billing-refresh").addEventListener("click", async () => {
   const version = accountVersion;
   clearTimeout(refreshTimer);
@@ -188,46 +186,25 @@ for (const id of ["billing-way-card", "billing-way-month"]) {
 }
 consent.addEventListener("change", drawCheckout);
 $("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
-export function showBilling(openMenu: () => void) {
-  if (new URLSearchParams(location.search).get("billing") === "return") {
-    // The router focuses the home title after showing the screen. Open and
-    // focus billing together so that intermediate focus cannot dismiss it.
-    const version = accountVersion;
-    queueMicrotask(() => {
-      if (version !== accountVersion || current() !== "home" || getAccount().signed_in !== true) return;
-      openMenu();
-      if (!panel.open) {
-        // The toggle refreshes once; retain the result of that read.
-        refreshOnOpen = true;
-        panel.open = true;
-      } else {
-        read(true);
-      }
-      panel.querySelector("summary")?.focus();
-    });
-  } else if (panel.open) {
-    read(true);
-  }
-}
-onAccount((account) => {
-  if (account.signed_in === true) return;
+// Leaving the page, or the account, forgets what was read and what was still being asked.
+function clearBilling() {
   accountVersion++;
   latestRead++;
   clearTimeout(refreshTimer);
   state = null;
   busy = false;
-  refreshOnOpen = false;
-  panel.open = false;
   $("billing-state").textContent = "";
   $("billing-offer").hidden = true;
   $("billing-cancel").hidden = true;
   $("billing-history").replaceChildren();
   $("billing-devices").replaceChildren();
   for (const button of panel.querySelectorAll("button")) button.disabled = false;
-  // The next family starts from the subscription, as the page loads.
+  // The next visit starts from the subscription, as the page loads.
   way = "card";
   $("billing-way-card").checked = true;
   $("billing-way-month").checked = false;
   drawTiers([]);
-});
+}
+onHide("billing", clearBilling);
+onAccount((account) => { if (account.signed_in !== true) clearBilling(); });
 onLanguage(draw);
