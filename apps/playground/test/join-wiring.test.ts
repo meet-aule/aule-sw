@@ -82,6 +82,7 @@ function page({ apple = false, team = false, old = false } = {}) {
     syncMicrophone: async () => undefined,
     // A photo of the homework (homework-photo.ts): its topic, and the controller join() connects.
     HOMEWORK_TOPIC: "aule.homework", HOMEWORK_RPC: "homework", streamPhoto: async () => "photo",
+    sessionTools: { close() {} },
     homework: { connect() {}, told() {}, covering: () => false },
     // The session's microphone goes in closed as it joins (ensureMicrophone), with A05's constraints.
     MICROPHONE: {}, ensureMicrophone: async () => undefined, errorText: () => undefined,

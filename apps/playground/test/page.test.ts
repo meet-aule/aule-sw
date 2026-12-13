@@ -559,7 +559,7 @@ test("a microphone A05 cannot use is said in a status line, and its button drawn
 test("the talk bar keeps its label in a span of its own, next to its level, and its coach is a status above it", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
   // The microphone, then the words (AUL-9, D58).
-  assert.match(talk, /<span class="talk-disc" aria-hidden="true"><span class="icon" data-icon="mic"><\/span><\/span><span id="talk-label">Mantén pulsado para hablar<\/span>/);
+  assert.match(talk, /<span class="icon" data-icon="mic" aria-hidden="true"><\/span><span id="talk-label">Mantén pulsado para hablar<\/span>/);
   assert.match(talk, /<span class="talk-level" aria-hidden="true"><span id="talk-bar"><\/span><\/span>/);
   const coach = html.match(/<p[^>]*\bid="talk-coach"[^>]*>/)?.[0] ?? "";
   assert.match(coach, /role="status"/);
@@ -569,7 +569,7 @@ test("the talk bar keeps its label in a span of its own, next to its level, and 
   // width (D58): a growing conversation or a tall exercise never pushes it out of reach (#152),
   // so nothing needs to be fixed over the page. With an open microphone its switch is in its place.
   const actions = html.slice(html.indexOf('<div class="session-actions">'), html.indexOf('<div class="talking">'));
-  assert.match(actions, /id="talk-coach"[\s\S]+id="talk"[\s\S]+id="mic-group"/);
+  assert.match(actions, /id="talk-coach"[\s\S]+id="talk"[\s\S]+id="mic"/);
   assert.ok(html.indexOf('id="talk"') < html.indexOf('class="session-chat"'));
   const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
   assert.deepEqual(media.filter(([, body]) => /\.talk(-coach)?\b[^{]*\{[^}]*position: fixed/.test(body)).map(([query]) => query), []);
@@ -607,7 +607,7 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
   const shadows = [...sheet.matchAll(/box-shadow:([^;]+);/g)].map(([, value]) => value.replace(/\s+/g, " ").trim());
   assert.deepEqual(shadows, [
     "0 1px 2px rgb(0 0 0 / 0.06)",
-    "inset 0 0 0 1px var(--board-fillet), 0 1px 2px rgb(0 0 0 / 0.06)",
+    "inset 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.06)",
     "0 1px 2px rgb(0 0 0 / 0.06)",
     "0 0 0 1px var(--ink)",
   ]);
@@ -630,7 +630,7 @@ test("when Aule does not arrive the page says so in a status line that is never 
   const [, empty] = rules(css).find(([selector]) => selector === ".session-intro:empty") ?? [];
   assert.match(empty ?? "", /position: absolute;/);
   // The clock shows once the tutor is in.
-  assert.match(html, /<span id="clock" class="clock" aria-label="Reloj de la sesión" hidden><\/span>/);
+  assert.match(html, /<span id="clock" class="clock" role="timer" aria-label="Reloj de la sesión" hidden><\/span>/);
 });
 
 test("the family's pages share one sidebar of links, written once outside the screens, with activities reached through documentation", async () => {
@@ -1194,7 +1194,7 @@ test("a session is left through the board's tools: «Terminar» is in the page f
   // The clock is in Aule's card, small and quiet at the end of the title's row.
   assert.ok(document.querySelector("#avatar-card > #session-title + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
-  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--muted\);\s*font: 500 12px\/1\.35 var\(--sans\);/);
+  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--muted\);\s*font: 500 var\(--text-caption\)\/1\.35 var\(--sans\);/);
   assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;\s*color: var\(--muted\);[\s\S]*font-variant-numeric: tabular-nums;/);
   const two = css.match(/@media \(min-width: 901px\), \(min-width: 560px\) and \(max-width: 900px\) and \(max-height: 639px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)?.[1] ?? "";
   assert.match(two, /\.avatar-card \{\s*grid-column: 2;\s*grid-row: 1;/);
@@ -1219,9 +1219,9 @@ test("«Mostrar mi tarea» shows what the camera sees on this device first; «Li
 test("the chip under Aule's face says whose turn it is, and follows the hold", () => {
   // What the chip says for each state and each moment of a held turn is run in page-behaviour.test.ts
   // (setTutorState); talk-reconnect.test.ts runs the hold itself through showTalk and stopTalking.
-  assert.match(sessionHtml(), /<div class="mic-group" id="mic-group" hidden>/);
+  // With an open microphone its switch stands in the bar's place, hidden until then.
   const actions = sessionHtml().slice(sessionHtml().indexOf('<div class="session-actions">'), sessionHtml().indexOf('<div class="talking">'));
-  assert.match(actions, /id="talk"[\s\S]+id="mic-group"[\s\S]+id="mic"/);
+  assert.match(actions, /id="talk"[\s\S]+<button type="button" class="compact" id="mic" hidden/);
   // A state with nothing to say (Aule did not arrive: the title says so) has no chip.
   assert.match(css, /\.tile-state:empty \{\s*display: none;/);
 });
@@ -1313,7 +1313,8 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // clock, the way to «Salir» and the bar stay in sight.
   const screen = rule('.screen[data-screen="session"]');
   assert.match(screen, /grid-template-rows: auto minmax\(160px, auto\) minmax\(var\(--chat-least\), 1fr\) auto;/);
-  assert.match(screen, /height: 100vh;\s*height: 100dvh;/);
+  // Safari before 15.4 gets the window's inner height from app.ts (--viewport) before dvh.
+  assert.match(screen, /height: 100vh;[\s\S]*?height: var\(--viewport, 100vh\);\s*height: 100dvh;/);
   assert.match(rule(".session-body"), /display: flex;\s*flex-direction: column;/);
   assert.doesNotMatch(rule(".session-body"), /overflow/);
   assert.doesNotMatch(rule(".whiteboard"), /overflow/);

@@ -137,15 +137,17 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
     close({ focus: true });
   });
 
-  // The camera takes the board: the tools go, and the tab is «Volver» until it is off. A camera that
-  // went off with the keyboard's place on one of its buttons leaves it on the tab, not on nothing.
-  new Observer(() => {
+  // The camera or the ways to take a photo take the board: the tools go, and the tab is «Volver»
+  // until they close. One that closed with the keyboard's place on one of its buttons leaves it on
+  // the tab, not on nothing; a new drawing alone moves no one's place.
+  new Observer((records) => {
     if (away()) panel.hidden = true;
     show();
-    if (!away() && page.activeElement === page.body && page.documentElement.dataset.screen === "session") {
+    const left = records.some((record) => record.oldValue === "camera" || record.oldValue === "choose");
+    if (left && !away() && page.activeElement === page.body && page.documentElement.dataset.screen === "session") {
       tab.focus({ preventScroll: true });
     }
-  }).observe(stage, { attributes: true, attributeFilter: ["data-shows"] });
+  }).observe(stage, { attributes: true, attributeFilter: ["data-shows"], attributeOldValue: true });
 
   // The steps' strip shows while the child goes back over them: «Volver al directo» is there only then.
   const live = $("board-live");

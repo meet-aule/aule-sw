@@ -34,10 +34,14 @@ function elements(document: { activeElement: object | null } = { activeElement: 
     return {
       id, hidden: false, disabled: false, textContent: "", value: "", min: "", lang: "",
       dataset: {} as Record<string, string>, listeners: {} as Record<string, Handler>,
+      // An inline style's custom properties (showStage's --held), and a box of no size.
+      style: { values: new Map<string, string>(), setProperty(name: string, value: string) { this.values.set(name, value); }, removeProperty(name: string) { this.values.delete(name); } },
+      getBoundingClientRect: () => ({ width: 0, height: 0, x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0 }),
       cleared: 0, log: [] as string[],
       replaceChildren() { this.cleared += 1; },
       setAttribute: (name: string, value: string) => attributes.set(name, String(value)),
       removeAttribute: (name: string) => attributes.delete(name),
+      toggleAttribute: (name: string, on: boolean) => (on ? attributes.set(name, "") : attributes.delete(name), on),
       getAttribute: (name: string) => attributes.get(name) ?? null,
       querySelectorAll(_selector: string): object[] { return []; },
       addEventListener(type: string, handler: Handler) {
@@ -389,8 +393,11 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   assert.equal($("session-parent").textContent, "");
   assert.equal($("retry-session").hidden, false);
   assert.deepEqual(title.log, ["blur", "focus"], "a screen reader on the title hears the new one");
+  // The card's title is its first thing to read while Aule has not arrived (the style sheet's data-late).
+  assert.equal($("avatar-card").getAttribute("data-late"), "");
   tutorArrived();
   assert.equal(state.tutorLate, false);
+  assert.equal($("avatar-card").getAttribute("data-late"), null);
   assert.equal($("clock").hidden, false);
   assert.equal($("retry-session").hidden, true);
   assert.equal(title.textContent, recoveryMessage("started", "es"));

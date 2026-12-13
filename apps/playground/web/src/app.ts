@@ -1629,9 +1629,19 @@ $("board").addEventListener("keydown", event => selectVisualPart(event, progress
  * homework (D59), else a drawing, else Aule's face. The board's drawing stops where either covers it.
  */
 function showStage() {
-  const covered = !$("camera-view").hidden || !$("photo-choose").hidden;
-  if (["camera", "choose"].includes($("stage").dataset.shows ?? "") !== covered) progressiveBoard?.interrupt();
-  $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" : !$("board").hidden ? "drawing" : "face";
+  const stage = $("stage");
+  const shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" : !$("board").hidden ? "drawing" : "face";
+  const covered = shows === "camera" || shows === "choose";
+  if (["camera", "choose"].includes(stage.dataset.shows ?? "") !== covered) progressiveBoard?.interrupt();
+  // On a phone the ways to take a photo keep the board's height: what is under them does not jump.
+  if (shows === "choose" && stage.dataset.shows !== "choose") {
+    const chooser = $("photo-choose");
+    chooser.hidden = true;
+    stage.style.setProperty("--held", `${stage.getBoundingClientRect().height}px`);
+    chooser.hidden = false;
+  } else if (shows !== "choose") stage.style.removeProperty("--held");
+  // Written only when it changes: who watches it (session-tools.ts) hears of changes alone.
+  if (stage.dataset.shows !== shows) stage.dataset.shows = shows;
 }
 
 function draw(visual: Visual) {
@@ -1652,8 +1662,10 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
   boardShows = visual.kind;
   if (!boardHistory.selected) drawBoardFrame({ visual, options }, false, drawing);
   showStage();
-  // Something new on the board: it comes back big over an approved homework (D59).
+  // Something new on the board: it comes back big over an approved homework (D59), and open tools
+  // go, so the child sees what Aule just put up.
   homework.painted();
+  sessionTools.close();
 }
 
 /** Mount a single set of native buttons for a live tutor question. Graded cards keep their answer form. */
@@ -1726,7 +1738,7 @@ function renderBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewi
     const { min, max } = perimeterWidths(visual);
     const slider = $("board-width"), value = `${visual.width} ${visual.unit}`;
     adjust.lang = sessionLanguage();
-    const widthLabel = adjust.querySelector("span");
+    const widthLabel = adjust.querySelector("label");
     if (widthLabel) widthLabel.textContent = wordsIn(adjust.lang, "session.board_width");
     slider.min = String(min);
     slider.max = String(max);
@@ -1913,6 +1925,14 @@ function syncMicrophone(): Promise<unknown> | undefined {
   return room?.localParticipant.setMicrophoneEnabled(!connectionLost && wanted.mic && tutorReady && !manualTurns);
 }
 
+// Safari before 15.4 has no dvh: there the session's screen is the window's inner height, kept as
+// it changes (the style sheet's --viewport), so the bar to talk is never under the browser's toolbar.
+if (typeof CSS !== "undefined" && !CSS.supports("height", "100dvh")) {
+  const fit = () => document.documentElement.style.setProperty("--viewport", `${innerHeight}px`);
+  fit();
+  addEventListener("resize", fit);
+}
+
 // A phone has no space bar to mention.
 const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches;
 
@@ -1920,14 +1940,19 @@ const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(point
 function showTalk() {
   const holdToTalk = manualTurns && wanted.mic;
   $("talk").hidden = !holdToTalk;
-  $("mic-group").hidden = holdToTalk || !tutorReady;
+  $("mic").hidden = holdToTalk || !tutorReady;
   // Then the talk button is the wide bar under the board (style.css).
   document.querySelector("main")?.classList.toggle("push-to-talk", holdToTalk);
   $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn;
   $("talk").setAttribute("aria-pressed", String(talking));
   // The label has a span of its own: the level bar sits next to it, in the
   // button. In the student's language, like the coach above it.
-  writeWords($("talk-label"), !wanted.mic ? "talk_off" : talking ? "talk_listening" : touchOnly ? "talk_hold" : "talk_hold_key");
+  const said = !wanted.mic ? "talk_off" : talking ? "talk_listening" : touchOnly ? "talk_hold" : "talk_hold_key";
+  // On a keyboard the space bar's way is an aside after the action, set apart (the style sheet's).
+  const spoken = sessionLanguage(), action = words("talk_hold", spoken);
+  writeWords($("talk-label"), said === "talk_hold_key" ? "talk_hold" : said);
+  $("talk-key").textContent = said === "talk_hold_key" ? words("talk_hold_key", spoken).slice(action.length) : "";
+  $("talk-key").lang = spoken;
   // The line under Aule's face follows the hold: «Tu turno», then «Te escucho».
   setTutorState();
   showCoach();
@@ -2204,6 +2229,8 @@ function showIntro() {
   }
   // True for every family: the home shows a summary of each session (D35).
   writeWords($("session-parent"), firstSession && !tutorLate ? "intro_parent" : "");
+  // Aule not arriving is the card's first thing to read: its title is set in ink (the style sheet's).
+  $("avatar-card").toggleAttribute("data-late", tutorLate);
 }
 
 // «Mostrar mi tarea» in two steps (D31). First the camera turns on and the stage

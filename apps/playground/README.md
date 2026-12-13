@@ -231,9 +231,13 @@ app what was bought elsewhere.
 ## A photo from a phone
 
 Taking the homework's photo with a phone: the server's side (`src/capture.ts`,
-and its routes in `src/server.ts`) and the page the phone opens. No screen asks
-for a code yet: its panel, and the QR code it shows (`web/src/qr.ts`), come
-later. Codes are offered only with a platform and `PLAYGROUND_PUBLIC_URL`, under
+and its routes in `src/server.ts`), the page the phone opens, and the session's
+screen, which asks for a code as «Cámara» opens the ways to take the photo,
+draws it as a QR code (`web/src/qr.ts`), asks every two seconds for the photo,
+and ends the code as the ways close or the photo comes (`web/src/homework-photo.ts`,
+FIGMA.md D59). The photo then goes to the tutor as any photo the student
+chooses, to be read into a sheet the student approves (contracts/homework).
+Codes are offered only with a platform and `PLAYGROUND_PUBLIC_URL`, under
 `<base path>/api`; every request is a POST from the page's own origin.
 
 | Request | Who | What it does |

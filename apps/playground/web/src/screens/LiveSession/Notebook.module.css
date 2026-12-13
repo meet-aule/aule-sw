@@ -192,7 +192,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
 /* A dot and a comma are a speck at the keys' size. */
 .keypad-key:is([data-key="times"], [data-key="mark"]) { font-size: 2rem; font-weight: 800; }
 .keypad-key:disabled, .keypad-field:disabled { opacity: 0.55; }
-#board-adjust {
+#board-adjust:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 10px;

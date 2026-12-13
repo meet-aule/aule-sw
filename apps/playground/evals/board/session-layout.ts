@@ -397,7 +397,7 @@ async function session(browser: Browser, size: Size) {
     step = 'joining';
     await page.waitForFunction(() => document.documentElement.dataset.screen === 'session' && window.standIn);
     await page.evaluate((turns) => window.standIn.tutorJoins({ 'aule.turns': turns }), flag('--open') ? '' : 'manual');
-    await page.locator(flag('--open') ? '#mic-group:not([hidden])' : '#talk:not([hidden])').waitFor();
+    await page.locator(flag('--open') ? '#mic:not([hidden])' : '#talk:not([hidden])').waitFor();
     // A student's screen ignores taps for a moment after it shows (D20).
     await page.waitForTimeout(500);
     step = 'the conversation';

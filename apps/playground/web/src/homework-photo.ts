@@ -78,7 +78,7 @@ export function photoCanvas(document: Document, source: CanvasImageSource, width
  * runs), «¿Dice esto?» beside an exercise that may have been read wrong, and a quiet line where one
  * could not be read.
  */
-export function drawSheet(into: HTMLElement, sheet: Sheet, say: (key: string) => string) {
+export function drawSheet(into: HTMLElement, sheet: Sheet, say: (key: string) => string, language?: string) {
   const document = into.ownerDocument;
   const element = (tag: string, className?: string, text?: string) => {
     const made = document.createElement(tag);
@@ -86,12 +86,18 @@ export function drawSheet(into: HTMLElement, sheet: Sheet, say: (key: string) =>
     if (text !== undefined) made.textContent = text;
     return made;
   };
+  // The screen's own words, in the session's language; the homework's are the photo's.
+  const own = (tag: string, className: string, key: string) => {
+    const made = element(tag, className, say(key));
+    if (language) made.lang = language;
+    return made;
+  };
   const parts: HTMLElement[] = [];
   if (sheet.title) parts.push(element("h3", "homework-title", sheet.title));
   const list = element("ol", "homework-items");
   for (const item of sheet.items) list.append(exercise(item));
   parts.push(list);
-  if (sheet.more) parts.push(element("p", "homework-more", say("homework_more")));
+  if (sheet.more) parts.push(own("p", "homework-more", "homework_more"));
   into.replaceChildren(...parts);
 
   function exercise(item: SheetItem) {
@@ -99,7 +105,7 @@ export function drawSheet(into: HTMLElement, sheet: Sheet, say: (key: string) =>
     row.dataset.read = item.read;
     row.append(element("span", "homework-label", item.label));
     if (item.read === "illegible") {
-      row.append(element("span", "homework-illegible", say("homework_illegible")));
+      row.append(own("span", "homework-illegible", "homework_illegible"));
       return row;
     }
     const text = element("span", "homework-text");
@@ -108,14 +114,15 @@ export function drawSheet(into: HTMLElement, sheet: Sheet, say: (key: string) =>
       else {
         const fraction = element("span", "homework-fraction");
         fraction.append(element("span", "homework-num", run.num), element("span", "homework-den", run.den));
-        // A screen reader hears the fraction as written.
+        // A screen reader hears the fraction as written: a name needs a role that takes one.
+        fraction.setAttribute("role", "img");
         fraction.setAttribute("aria-label", `${run.num}/${run.den}`);
         text.append(fraction);
       }
     }
     row.append(text);
     if (item.expression) row.append(element("span", "homework-answer"));
-    if (item.read === "unsure") row.append(element("small", "homework-unsure", say("homework_unsure")));
+    if (item.read === "unsure") row.append(own("small", "homework-unsure", "homework_unsure"));
     return row;
   }
 }
@@ -140,31 +147,48 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
   const button = (id: string) => $(id) as HTMLButtonElement;
 
   function draw() {
+    const document = $("whiteboard").ownerDocument;
+    // Where the keyboard is now: if what had it goes out of sight, it moves to what took its place.
+    const active = document.activeElement as HTMLElement | null;
     const review = view === "reading" || view === "proposed";
     $("photo-choose").hidden = view !== "choosing";
     $("homework-review").hidden = !review;
-    $("session-body").toggleAttribute("data-homework", review);
+    // The session's screen gives the two boards its board's place (the style sheet's).
+    $("session-body").closest(".screen")?.toggleAttribute("data-homework-review", review);
+    // What the page has to say floats over whichever board shows: the boards hide the whiteboard.
+    const notice = $("session-body").querySelector<HTMLElement>(".session-notice");
+    const home = review ? $("homework-review") : $("whiteboard");
+    if (notice && notice.parentElement !== home) home.prepend(notice);
     $("homework-reading").hidden = view !== "reading";
     $("homework-sheet").hidden = view !== "proposed";
     button("homework-approve").disabled = view !== "proposed";
-    // Frames 7 and 8: an approved sheet is a tile in the board's corner, or the board's own page.
+    // Frames 7 and 8: an approved sheet is a tile in the board's corner, or the board's own page. On
+    // a phone the tile hangs from the frame as a second tab, so it covers nothing (the style sheet's).
     const tile = Boolean(accepted) && view === "closed";
     $("board-swap").hidden = !tile;
+    $("whiteboard").toggleAttribute("data-swap", tile);
     $("homework-big").hidden = !(tile && homeworkBig);
-    $("whiteboard").toggleAttribute("data-homework", tile && homeworkBig);
-    $("board-swap-label").textContent = page.say(homeworkBig ? "homework_tab_board" : "homework_tab_sheet");
-    $("board-swap").dataset.shows = homeworkBig ? "board" : "sheet";
+    $("whiteboard").toggleAttribute("data-sheet", tile && homeworkBig);
     const swapIcon = $("board-swap").querySelector<HTMLElement>(".icon");
     if (swapIcon) swapIcon.dataset.icon = homeworkBig ? "school" : "assignment";
     for (const [id, key] of [
+      ["board-swap-label", homeworkBig ? "homework_tab_board" : "homework_tab_sheet"],
       ["photo-here-label", "cam_label"], ["photo-phone-label", "photo_phone"], ["homework-reading", "homework_reading"],
       ["homework-retake-label", "homework_retake"], ["homework-approve-label", "homework_approve"],
     ] as const) {
-      $(id).textContent = page.say(key);
+      // Written only when it changes: a live region is not read out again for the same words.
+      const words = page.say(key);
+      if ($(id).textContent !== words) $(id).textContent = words;
       $(id).lang = page.language();
     }
     $("homework-photo").setAttribute("aria-label", page.say("homework_photo"));
+    $("homework-photo").lang = page.language();
     page.staged();
+    if (document.documentElement.dataset.screen === "session" && (!active || active === document.body || !active.getClientRects().length)) {
+      const next = view === "reading" ? "homework-reading" : view === "proposed" ? "homework-approve"
+        : view === "choosing" ? "photo-here" : accepted ? "board-swap" : "tools-tab";
+      $(next).focus({ preventScroll: true });
+    }
   }
 
   // ---- The phone: a code to scan, and the photo it sends --------------------------------------
@@ -310,10 +334,9 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     if (state.state === "proposed" && view === "reading") {
       clearTimeout(readTimer);
       proposed = state.sheet;
-      drawSheet($("homework-sheet"), state.sheet, page.say);
+      drawSheet($("homework-sheet"), state.sheet, page.say, page.language());
       view = "proposed";
       draw();
-      $("homework-approve").focus({ preventScroll: true });
     } else if (state.state === "failed") failed(state.reason);
     else if (state.state === "discarded") {
       generation += 1;
@@ -335,13 +358,12 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       if (mine !== generation) return;
       if (answer?.state !== "approved") return failed(answer?.state === "failed" ? answer.reason : "unavailable");
       accepted = sheet;
-      drawSheet($("homework-big"), sheet, page.say);
+      drawSheet($("homework-big"), sheet, page.say, page.language());
       homeworkBig = false;
       revision = null;
       proposed = null;
       view = "closed";
       draw();
-      $("board-swap").focus({ preventScroll: true });
     } catch {
       if (mine === generation) failed("unavailable");
     }
