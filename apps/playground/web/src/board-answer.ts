@@ -120,7 +120,7 @@ export class BoardAnswer {
   readonly #send: (answer: AnswerEnvelope) => Promise<AnswerReply | null>;
   readonly #changed: () => void;
   #widget: AnswerWidget | null = null;
-  #controls: { done: HTMLButtonElement; note: HTMLElement } | null = null;
+  #controls: { done: HTMLButtonElement; note: HTMLElement; page: HTMLElement } | null = null;
   #kept: AnswerState | null = null;
   #phase: Phase = "open";
   // The state the tutor last took with «Listo»: unchanged since, it is still the one sent.
@@ -168,7 +168,12 @@ export class BoardAnswer {
       submit: () => void this.submit(),
     });
     panel.append(done, note);
-    this.#controls = { done, note };
+    // While a widget is on the board, the page says so: on a phone the board then takes the room the
+    // conversation can give, as it does for the camera (Whiteboard.module.css). An attribute, not
+    // :has(), which Safari 15.0 to 15.3 lack.
+    const page = document.documentElement;
+    page.toggleAttribute("data-answering", true);
+    this.#controls = { done, note, page };
     this.#widget.lock(this.#phase !== "open");
     if (this.#reviewed) this.#widget.review?.(this.#reviewed);
     this.#update(false);
@@ -181,6 +186,7 @@ export class BoardAnswer {
     this.#widget = null;
     this.#controls?.done.remove();
     this.#controls?.note.remove();
+    this.#controls?.page.removeAttribute("data-answering");
     this.#controls = null;
   }
 

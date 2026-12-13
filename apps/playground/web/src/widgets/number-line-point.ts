@@ -18,10 +18,10 @@
 // point's number unless `showTooltips` asks for it: then it is written beside
 // the point, and said, as the student moves it.
 
-import { GREY, INK, W } from "../board-svg.ts";
+import { GREY, holdTouch, INK, W } from "../board-svg.ts";
 import { boardTop } from "../visuals/index.ts";
 import { inequality, nearestPlace, scale, snapPlaces, tickLabels, toFraction } from "../visuals/number-line.ts";
-import { numericLabel, places as decimals, SPACE, textWidth, TYPE } from "../visuals/design.ts";
+import { FINGER, numericLabel, places as decimals, SPACE, textWidth, TYPE } from "../visuals/design.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
 import type { Visual } from "../board-types.ts";
@@ -29,8 +29,8 @@ import type { Visual } from "../board-types.ts";
 const SVG = "http://www.w3.org/2000/svg";
 // Where the point can stop is the renderer's, as is where the line is.
 export { nearestPlace, SNAP_DIVISIONS, snapPlaces, TICK } from "../visuals/number-line.ts";
-// The band a finger can grab, in drawing units: 104 of 800 is 47 CSS pixels on a 360-pixel phone.
-export const BAND = 104;
+// The band a finger can grab, a finger's height (visuals/design.ts).
+export const BAND = FINGER;
 
 export type Rel = "lt" | "le" | "ge" | "gt";
 // Perseus's two buttons: one turns the ray to the other side, the other opens or fills the dot.
@@ -318,6 +318,8 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     [layer, "blur", () => focus.setAttribute("visibility", "hidden")],
   ];
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener);
+  // A finger on the band drags the point; the style's touch-action does not reach an SVG's children.
+  const release = holdTouch(svg, ".board-answer-line", () => locked);
   if (parts !== startParts(visual)) redraw();
   show();
 
@@ -334,6 +336,7 @@ export function mountNumberLinePoint(host: AnswerHost): AnswerWidget {
     },
     destroy() {
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
+      release();
       layer.remove();
       for (const control of controls) control.remove();
       if (ticks) ticks.innerHTML = drawn;

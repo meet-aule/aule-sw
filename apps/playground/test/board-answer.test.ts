@@ -14,8 +14,15 @@ import { Board } from "../web/src/board.ts";
 import type { Visual } from "../web/src/board-types.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { BAND, lineGeometry, nearestPlace, snapPlaces, TICK } from "../web/src/widgets/number-line-point.ts";
+import { REACH as PLANE_REACH } from "../web/src/widgets/coordinate-plane-graph.ts";
+import { REACH as MARKER_REACH } from "../web/src/widgets/label-image-label.ts";
+import { holdTouch } from "../web/src/board-svg.ts";
+import { FINGER, PHONE_SCALE } from "../web/src/visuals/design.ts";
+import { REACH } from "../web/src/visuals/reveal.ts";
+import { GRIP } from "../web/src/visuals/tools.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { random } from "./support/board-cases.ts";
+import { testWindow } from "./support/dom.ts";
 
 type Exercise = Visual<"exercise"> & { options: string[] };
 const LINE = example<Visual<"number_line">>("number_line.point");
@@ -65,10 +72,70 @@ test("the point stops on ticks, on snapDivisions places between, and at the end"
   }
 });
 
-test("a finger has a band at least 44 CSS pixels high on a 360-pixel phone", () => {
-  assert.ok((BAND * 360) / 800 >= 44);
+// Regression: the bands were sized as if the board were 360 CSS px wide on a 360 px phone; it is
+// drawn at PHONE_SCALE there, so each was under 44 px.
+test("every band a finger taps or drags on a drawing is 44 CSS pixels across on the smallest phone", () => {
+  assert.ok(FINGER * PHONE_SCALE >= 44);
+  for (const [name, across] of [["a number line's band", BAND], ["what a tap opens", REACH], ["a tool's grip", GRIP],
+    ["a plane's point", 2 * PLANE_REACH], ["a picture's marker", 2 * MARKER_REACH]] as const) {
+    assert.ok(across * PHONE_SCALE >= 44, `${name}: ${across * PHONE_SCALE} px`);
+  }
   const { layer } = page(LINE);
   assert.equal(Number(layer()!.querySelector(".board-hit")!.getAttribute("height")), BAND);
+});
+
+// Regression: a phone took a drag that started on a handle for a pan of the board, and cancelled
+// the pointer after a few pixels; touch-action on an SVG's children does not stop it in Chromium.
+test("a finger that lands on a handle is held for the drag, anywhere else on the drawing it scrolls the board", () => {
+  const { document, TouchEvent } = testWindow();
+  const touch = (target: Element) => {
+    const event = new TouchEvent("touchstart", { bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  document.body.innerHTML = '<svg><text>Título</text><g class="handle"><rect/></g></svg>';
+  const svg = document.querySelector("svg")!, [text, handle] = [document.querySelector("text")!, document.querySelector("rect")!];
+  let locked = false;
+  const release = holdTouch(svg, ".handle", () => locked);
+  assert.equal(touch(handle), true);
+  assert.equal(touch(text), false);
+  locked = true;
+  assert.equal(touch(handle), false);
+  locked = false;
+  release();
+  assert.equal(touch(handle), false);
+  // Each widget that drags holds its own handles, while it takes an answer and until it goes.
+  for (const [name, own] of [["number_line.point", ".board-answer-line"], ["coordinate_plane.linear", ".board-answer-plane"],
+    ["plot.values", "g.board-answer-plot"], ["sorter.arrange", ".board-answer-arrange"]] as const) {
+    const board = page(example(name));
+    const svg = board.element.querySelector("svg")!;
+    const hit = svg.querySelector(`${own} .board-hit`)!;
+    const layer = hit.closest(own)!;
+    const held = (target: Element) => {
+      const event = new board.window.TouchEvent("touchstart", { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    assert.equal(held(hit), true, name);
+    assert.equal(held(svg), false, name);
+    board.answers.drawn(null);
+    // Gone with the widget: its layer put back on the drawing holds nothing.
+    svg.append(layer);
+    assert.equal(held(hit), false, name);
+  }
+});
+
+test("while a widget is on the board the page says so, for a phone's board to take the room it needs", () => {
+  const board = page(LINE);
+  const root = board.document.documentElement;
+  assert.equal(root.hasAttribute("data-answering"), true);
+  // Reviewing the history takes the widget off, and the mark with it; the live drawing brings both back.
+  board.draw(false);
+  assert.equal(root.hasAttribute("data-answering"), false);
+  board.draw(true);
+  assert.equal(root.hasAttribute("data-answering"), true);
+  board.answers.drawn(null);
+  assert.equal(root.hasAttribute("data-answering"), false);
 });
 
 // --- The number line widget ---------------------------------------------------

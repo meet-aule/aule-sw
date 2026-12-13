@@ -1254,6 +1254,9 @@ test("the board gives a drawing and the camera the room they need, and the camer
   const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
   assert.match(one, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, min\(calc\(100vw - 2 \* \(var\(--edge\) \+ var\(--frame\) \+ 1px\) - 32px\), calc\(100vh - 520px\)\), 520px\);/);
   assert.match(one, /:has\(\.stage\[data-shows="camera"\]\) \{\s*--chat-least: 112px;/);
+  // While the board takes an answer it has the same room; the page marks it, as :has() is missing
+  // before Safari 15.4 (board-answer.ts). test/browser/board-finger.spec.ts measures it.
+  assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 112px;/);
   assert.match(one, /\.stage\[data-shows="camera"\] ~ \.card \{\s*display: none;/);
   // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
   // camera shows: out of sight, not out of the tree, since the first is a status.
@@ -1306,9 +1309,17 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // What the board holds is one page, which scrolls inside the frame: the frame and its tab stay.
   assert.match(rule(".work"), /overflow-y: auto;[\s\S]*scroll-padding-block: 8px;/);
   // The conversation scrolls in its own box, at every size; nothing pins it to a share of the
-  // screen, nor sticks a part of the page over another.
+  // screen, nor sticks a part of the session over another. Only inside the board's own page, which
+  // scrolls in its frame, do a widget's «Listo», the field its keypad writes in and the steps' strip
+  // stick to that frame, so that a phone's board keeps them in sight (Notebook.module.css).
   assert.match(rule(".talking #transcript"), /flex: 1 1 0;[\s\S]*overflow-y: auto;/);
-  assert.doesNotMatch(css, /max-height: 50vh|position: sticky/);
+  assert.doesNotMatch(css, /max-height: 50vh/);
+  const sticky = rules(css).filter(([, body]) => /position: sticky/.test(body)).map(([selector]) => selector).sort();
+  assert.deepEqual(sticky, [
+    ".board-answer > .keypad-field",
+    ".whiteboard[data-review] .work > .board-controls",
+    ":is(.board-answer, .board-question) > .board-answer-done",
+  ]);
   // A card is always whole: it neither shrinks nor scrolls in a box of its own.
   const [, card] = rules(css).find(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".work > .card") ?? [];
   assert.match(card ?? "", /^\s*flex: none;/);

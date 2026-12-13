@@ -15,7 +15,7 @@
 // for a change. The state holds the cards' own words; the tutor scores it
 // (apps/agent/src/aule_agent/board_answers/arrange.py).
 
-import { GREY, INK } from "../board-svg.ts";
+import { GREY, holdTouch, INK } from "../board-svg.ts";
 import {
   ARRANGED, bankOrder, binHolds, categorizerScene, firstOrder, HIT, matcherScene, MOST, MOST_UPRIGHT, ordererScene, sorterScene,
 } from "../visuals/arrange.ts";
@@ -388,6 +388,8 @@ export function mountArrange(host: AnswerHost): AnswerWidget {
     }],
   ];
   for (const [element, type, listener] of listeners) element.addEventListener(type, listener);
+  // A finger on a card, a place or a box drags; the style's touch-action does not reach an SVG's children.
+  const release = holdTouch(svg, ".board-answer-arrange [data-spot]", () => locked);
   draw();
 
   return {
@@ -400,6 +402,7 @@ export function mountArrange(host: AnswerHost): AnswerWidget {
     },
     destroy() {
       for (const [element, type, listener] of listeners) element.removeEventListener(type, listener);
+      release();
       layer.remove();
       note.remove();
       first?.removeAttribute("visibility");

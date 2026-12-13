@@ -11,17 +11,18 @@
 // (measurer.ts), so their marks stay exact and their numbers upright. On the
 // device, in the team's ink preview and in printed notes they are not
 // mounted: there they lie where the tutor put them.
+import { holdTouch } from "../board-svg.ts";
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { H, INK, W } from "./design.ts";
+import { FINGER, H, INK, W } from "./design.ts";
 import { boardTop } from "./index.ts";
 import { mountReveals } from "./reveal.ts";
 import { armMarkup, protractorMarkup, protractorPlace, protractorPoint, RULER_HEIGHT, rulerMarkup, rulerPlace } from "./measurer.ts";
 import type { ProtractorPlace, RulerPlace } from "./measurer.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
-// A finger's band: 98 of 800 drawing units is 44 CSS pixels on a 360-pixel phone.
-export const GRIP = 98;
+// A grip is a finger's band across (design.ts).
+export const GRIP = FINGER;
 const STEP = 4, LEAP = 20, TURN = Math.PI / 180;
 
 type Say = (key: string, values?: Record<string, string | number>) => string;
@@ -311,6 +312,8 @@ export function mountMeasuring(svg: SVGSVGElement, visual: Visual, say: Say, lan
   if (movedProtractor) mounted.push(movedProtractor);
   // A drawing that is an image to a screen reader hides its controls; one with controls is a group.
   if (mounted.length) svg.setAttribute("role", "group");
+  // A finger on a grip or on the arm drags it; the style's touch-action does not reach an SVG's children.
+  if (mounted.length) mounted.push({ destroy: holdTouch(svg, "[data-tool] [data-grip], .board-arm") });
   return () => {
     for (const tool of mounted.splice(0)) tool.destroy();
   };

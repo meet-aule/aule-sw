@@ -12,7 +12,7 @@ import type { Frame } from "./types.ts";
 export const LETTERS = "ABCD";
 const ROOM = W - 2 * SPACE.edge;
 // Between two options of a row, and between two rows of a question.
-const GAP = 12;
+export const GAP = 12;
 
 /**
  * The hint's button and its text beside it, at the foot of the board, and how

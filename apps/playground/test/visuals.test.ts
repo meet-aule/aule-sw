@@ -199,6 +199,28 @@ test("a number line labels its ticks, marks points and draws jumps", () => {
   assert.equal(count(svg, "path") - 1, 1, "one jump, plus the arrow head's own path");
 });
 
+// Regression: a jump labelled with a mixed number was written flat, «+1 1/2», and read «+11/2» on a
+// phone, beside ticks that write their fractions stacked.
+test("a jump's label stacks its fraction as the ticks do, with its foot where a plain label's is", () => {
+  const visual = example<Visual<"number_line">>("number_line.mixed");
+  const svg = renderVisual(visual, undefined, "es");
+  const texts = [...svg.matchAll(/<text x="([^"]+)" y="([^"]+)" font-size="([^"]+)" font-weight="600" text-anchor="(\w+)">([^<]*)<\/text>/g)]
+    .map(([, x, y, size, anchor, value]) => ({ x: Number(x), y: Number(y), size: Number(size), anchor, value }));
+  assert.doesNotMatch(svg, />\+1 1\/2</);
+  const whole = texts.find((t) => t.value === "+1");
+  assert.ok(whole, "«+1» on its own");
+  // Its 1 over its 2, right after the whole, with the bar between them.
+  const [over, under] = [texts.find((t) => t.value === "1" && t.x > whole.x), texts.find((t) => t.value === "2" && t.x > whole.x)];
+  assert.ok(over && under && over.x === under.x && over.y < whole.y && under.y > whole.y);
+  const bars = [...svg.matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2" stroke="#111" stroke-width="2"\/>/g)]
+    .map(([, x1, y, x2]) => ({ x1: Number(x1), y: Number(y), x2: Number(x2) }));
+  assert.ok(bars.some((bar) => bar.x1 < over.x && over.x < bar.x2 && over.y < bar.y && bar.y < under.y), "a bar between them");
+  // A plain label on the same jump has its foot (its baseline and its descent) where the denominator has its own.
+  const plain = renderVisual({ ...visual, jumps: [{ ...visual.jumps![0], label: "+3" }] }, undefined, "es");
+  const [, y, size] = plain.match(/<text x="[^"]+" y="([^"]+)" font-size="([^"]+)" font-weight="600" text-anchor="middle">\+3<\/text>/)!.map(Number);
+  assert.ok(Math.abs(y + 0.2 * size - (under.y + 0.2 * under.size)) < 0.5, `${y + 0.2 * size} and ${under.y + 0.2 * under.size}`);
+});
+
 test("a long number line thins its ticks, and a backwards one is refused", () => {
   const svg = renderVisual({ kind: "number_line", from: 0, to: 1000, step: 1 });
   assert.ok(count(svg, "text") <= 21);

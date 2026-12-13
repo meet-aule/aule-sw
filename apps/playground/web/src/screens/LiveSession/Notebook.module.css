@@ -192,6 +192,15 @@ html[data-screen="session-end"] .site-footer a:first-child {
 /* A dot and a comma are a speck at the keys' size. */
 .keypad-key:is([data-key="times"], [data-key="mark"]) { font-size: 2rem; font-weight: 800; }
 .keypad-key:disabled, .keypad-field:disabled { opacity: 0.55; }
+/* On one column the board's page scrolls inside its frame (Whiteboard.module.css): the field a keypad
+   writes in stays at the frame's top and «Listo» at its foot while the child goes down the keys, as
+   long as the widget's part of the page is in sight. Neither the board nor an exercise's card is a
+   box that scrolls there, so they let the two stick to the frame. */
+@media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
+  html[data-answering] .work > .stage > .board, html[data-answering] .work .board-question { overflow: visible; }
+  .board-answer > .keypad-field { position: sticky; top: 0; z-index: 1; }
+  :is(.board-answer, .board-question) > .board-answer-done { position: sticky; bottom: 8px; z-index: 1; }
+}
 #board-adjust {
   display: flex;
   align-items: center;
@@ -274,16 +283,22 @@ html[data-screen="session-end"] .site-footer a:first-child {
 @media (max-width: 559px) {
   #board-toggle-label { display: none; }
   .board-controls { gap: 0; padding-inline: 2px; }
-  .board-controls :is(button, select) { height: 44px; min-width: 40px; }
   .board-controls #board-position { font-size: 12px; }
   .board-controls #board-live { order: 2; margin-inline-start: auto; }
   #board-focus[open] { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 }
-/* On a phone under 375 px its buttons are narrower, so the row does not wrap into two. */
+/* Under a finger, on the board and with it enlarged, each of its buttons is 44 px each way. */
+@media (max-width: 559px), (pointer: coarse) {
+  .board-controls :is(button, select) { height: 44px; min-width: 44px; }
+}
+/* On a phone under 375 px its buttons have less air round their icons, so the row wraps less. */
 @media (max-width: 374px) {
-  .board-controls :is(button, select) { min-width: 34px; padding-inline: 2px; }
+  .board-controls :is(button, select) { padding-inline: 2px; }
   .board-controls select { width: 46px; }
 }
+/* While the child goes back over the steps, the strip stays at the foot of the board's frame, and
+   «Volver al directo» with it, however much of the board's page is above it. */
+.whiteboard[data-review] .work > .board-controls { position: sticky; bottom: 0; z-index: 1; }
 .board-controls :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .board:has(#board-narration:not([hidden])) { grid-template-rows: minmax(0, 1fr) auto; }
 #board-narration {
