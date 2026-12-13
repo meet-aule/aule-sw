@@ -97,7 +97,8 @@ and blurred, and two also beyond reading. The same seed gives the same pictures.
 The evaluation compares each sheet with the page that was drawn.
 
 - `read` allows differences in spacing, accents, punctuation and how a sign
-  is written. `read_but_unsure` counts the copies the reader doubted.
+  is written, but not in a space between two digits: `1 1/2` is not `11/2`.
+  `read_but_unsure` counts the copies the reader doubted.
 - `misread_as_clear` counts changed digits, signs or words the reader marked clear.
 - `crossed_marked` counts crossed-out exercises marked `illegible`. `invented`
   counts text for a crossed-out exercise or one the page does not have.

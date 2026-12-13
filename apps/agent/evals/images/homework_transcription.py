@@ -60,10 +60,11 @@ _BLANKS = re.compile(r"_+")
 
 def exact(text: str) -> str:
     """A text as it is compared: without spaces, a run of blanks as one, and
-    an answer still to be written the same as none."""
+    an answer still to be written the same as none. A space between two
+    digits stays, because it tells two numbers apart: 1 1/2 is not 11/2."""
     plain = unicodedata.normalize("NFKC", text).casefold()
-    plain = _BLANKS.sub("_", "".join(plain.split()))
-    return re.sub(r"=[_?]*$", "=", plain)
+    plain = re.sub(r"(?<![0-9]) | (?![0-9])", "", " ".join(plain.split()))
+    return re.sub(r"=[_?]*$", "=", _BLANKS.sub("_", plain))
 
 
 def loose(text: str) -> str:

@@ -153,10 +153,14 @@ def problems(sheet: object) -> list[str]:
 
 
 def text_of(sheet: dict[str, Any]) -> str:
-    """Every word of the homework a student would read on the sheet, a line
-    each, for the gates. Labels and marks are not words of theirs."""
+    """Everything on the sheet that came from the photo and a student would
+    read, a line each, for the gates: the title, and each exercise's label
+    with its text. A label is the page's writing too, up to three letters of
+    it, so it is judged with the rest, also for an exercise that could not be
+    read. The marks code writes (how an exercise was read, where the photo
+    came from) are not the page's."""
     lines = [sheet["title"]] if "title" in sheet else []
-    lines += [item["text"] for item in sheet["items"] if "text" in item]
+    lines += [f"{item['label']}) {item.get('text', '')}".rstrip() for item in sheet["items"]]
     return "\n".join(lines)
 
 

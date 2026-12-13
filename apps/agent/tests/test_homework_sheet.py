@@ -124,17 +124,43 @@ def test_a_sheet_the_contract_does_not_take_says_why():
     assert problems("1/2 + 1/4 =")
 
 
-def test_the_words_a_student_would_read_are_the_title_and_each_text():
+def test_the_words_a_student_would_read_are_the_title_and_each_label_with_its_text():
     sheet = json.loads((EXAMPLES / "sheet.fractions.json").read_text())
 
     assert text_of(sheet).split("\n") == [
         "Tarea de fracciones",
-        "1/2 + 1/4 =",
-        "3/4 - 1/8 =",
-        "Pinta 2/3 de la barra",
-        "Rosa tiene 12 canicas y regala 1/3. ¿Cuántas le quedan?",
+        "1) 1/2 + 1/4 =",
+        "2) 3/4 - 1/8 =",
+        "3) Pinta 2/3 de la barra",
+        "4)",
+        "5) Rosa tiene 12 canicas y regala 1/3. ¿Cuántas le quedan?",
     ]
-    assert text_of({"items": [{"label": "1", "read": "illegible"}]}) == ""
+    assert text_of({"items": [{"label": "1", "read": "illegible"}]}) == "1)"
+
+
+# Regression: #581, a label is copied from the photo and drawn on the screen, and
+# was left out of the words the gates judge.
+async def test_everything_the_photo_wrote_on_a_sheet_is_in_the_words_the_gates_judge():
+    reading = await read(
+        page(item("abc", "3 + 4 ="), item("xyz", "", read="illegible"), title="Para el lunes")
+    )
+    judged = text_of(reading.sheet)
+
+    def written(value, key=None):
+        # What code writes itself: how an exercise was read, where the photo came from.
+        if isinstance(value, str) and key not in ("read", "source"):
+            yield value
+        elif isinstance(value, dict):
+            for name, inner in value.items():
+                yield from written(inner, name)
+        elif isinstance(value, list):
+            for inner in value:
+                yield from written(inner)
+
+    words = list(written(reading.sheet))
+    assert {"Para el lunes", "abc", "xyz", "3 + 4 =", "3 + 4"} == set(words)
+    for word in words:
+        assert word in judged, word
 
 
 @pytest.mark.parametrize(
