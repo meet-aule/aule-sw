@@ -856,7 +856,7 @@ test("every kind has a name in Spanish and in English, which a drawing with no t
         // A drawing that says nothing more about itself (these do) is called by its kind's name;
         // one to write in says its box and what goes around it after that name, and one of the
         // measure-and-label kinds says the name first, then what it shows.
-        const more = ["number_line", "bar_model", "column_operation", "long_division", "clock", "coordinate_plane"];
+        const more = ["number_line", "bar_model", "column_operation", "long_division", "clock", "coordinate_plane", "categorizer", "matcher", "orderer", "sorter", "plot"];
         const first = ["definition", "explanation", "graded_group", "label_image"];
         const writes = ["expression", "matrix", "numeric_input"].includes(kind);
         if (writes && !named.startsWith(`${names[l]}: `)) fail(`named "${named}", not after "${names[l]}"`, visual);

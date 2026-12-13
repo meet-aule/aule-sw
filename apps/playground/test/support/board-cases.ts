@@ -598,6 +598,8 @@ export function mustPart(visual: Visual) {
     if (a.size <= 8 || b.size <= 8 || visual.kind === "diagram") return false;
     if (a.title || b.title) return true;
     if (visual.kind === "label_image") return false;
+    // A ruler or a protractor lies over the drawing, as on paper: its scale passes under the drawing's names.
+    if ("ruler" in visual || "protractor" in visual) return false;
     if (visual.kind === "number_line") return !(a.weight === "600" && b.weight === "600");
     if (visual.kind === "polygon") return !visual.points;
     return true;
