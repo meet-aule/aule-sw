@@ -322,6 +322,9 @@ test("«Familias» and a family's page say what they are, in the panel's words",
     ["waitlist", "En espera de la beta"],
   ]);
   const family = (await drawn("/family")).window.document;
+  for (const page of [families, family]) {
+    assert.match(page.body.textContent, /Con la beta abierta, las familias no necesitan aprobación del equipo/);
+  }
   assert.equal(family.querySelector("main > header")!.nextElementSibling!.innerHTML, '<a href="/families">← Familias</a>');
   for (const words of ["Adultos", "Alumnos", "Plan", "Sesiones", "Avisos", "Más sesiones", "Más avisos", "Regalar plan", "Quitar"]) {
     assert.ok(family.body.textContent.includes(words), words);
@@ -414,6 +417,9 @@ test("«Planes» labels every field above it, and says a plan is turned off, nev
   const active = document.getElementById("tier-active")!;
   assert.equal(active.getAttribute("type"), "checkbox");
   assert.equal(active.nextElementSibling!.getAttribute("for"), "tier-active");
-  assert.match(document.body.textContent, /Un plan no se borra: se\s+desactiva/);
+  const lead = document.getElementById("tiers-title")!.nextElementSibling!.textContent;
+  assert.doesNotMatch(lead, /beta cerrada/i);
+  assert.match(lead, /Los planes no se eliminan\. Si desactivas uno, deja de ofrecerse/);
+  assert.match(lead, /las familias\s+que ya lo tienen lo conservan/);
   assert.doesNotMatch(code["screens/Plans/Plans.tsx"], /"DELETE"|\/delete/);
 });

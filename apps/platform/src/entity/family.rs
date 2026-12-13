@@ -19,9 +19,8 @@ pub struct Model {
     /// sessions (`hearing::FAMILY_CHOICES`); none is the agent's own setting.
     #[sea_orm(column_type = "Text")]
     pub hearing: Option<String>,
-    /// When Aule's team accepted the family into the closed beta, and who
-    /// (`plans::accept_into_beta`); none is a family still waiting, which
-    /// matters only while `AULE_CLOSED_BETA` is on.
+    /// Acceptance can be automatic at sign-up or recorded by the team.
+    /// Only closed enrollment uses this date to decide who waits.
     pub beta_accepted_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(column_type = "Text")]
     pub beta_accepted_by: Option<String>,

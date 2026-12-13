@@ -132,10 +132,12 @@ family. The bare-host, base-path and guide redirects preserve the query.
 
 The family guides are `<base path>/guia` in Spanish and `<base path>/guide`
 in English. The server prepares the HTML for both when it loads the assets.
-They work without JavaScript. With `AULE_FREE_ACCESS=1`, they explain the
-current free access and the possible daily limit. In paid mode they explain
-the trial, its start and the plan. Keep the wording in both languages aligned
-with [the billing configuration](../platform/BILLING.md).
+They work without JavaScript. In the open beta, families can sign up without
+an invitation. The guides explain when the trial starts and how plans work.
+Only the [platform](../platform/README.md#api) controls the optional waiting
+list. With `AULE_FREE_ACCESS=1`, the guides instead describe temporary free
+access and the possible daily limit. Keep both languages aligned with the
+[billing configuration](../platform/BILLING.md).
 
 Rooms wait up to two minutes after a network disconnect so LiveKit can rejoin
 the same session. This applies both with the platform and to operator sessions

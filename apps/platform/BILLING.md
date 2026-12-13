@@ -12,19 +12,21 @@ the hosted checkout; shipping details remain in Aule and its company email.
   buyer is written to with the date once the first batch passes its bench tests,
   and may cancel before delivery for a full refund), delivery included, only
   Lima Metropolitana and Callao. Three calendar months of tutoring per device.
-- Tutoring: S/59 with explicit monthly renewal consent, when paid access opens
-  (the `paid` tier; the team may add others). Or one month at a time, at the
-  same price: no renewal, no Mercado Pago account, Yape, a card or cash
-  (below, **A month paid at once**). Before a plan, a family has a
-  trial of 4 sessions within 30 days. A tier at price 0 is one the team
-  grants and nobody buys: the playground names it and says it is free, and
-  offers nothing to buy while it lasts.
-- **Keep `AULE_FREE_ACCESS=1` in platform and playground.** The current owner
-  offer is free tutoring with no trial expiry or weekly plan quota. The platform
-  can still limit how many sessions each family starts per day with
-  `AULE_FREE_SESSIONS_PER_DAY`. Monthly checkout and device-month redemption
-  return 409 while free access is on. Included months remain reserved.
-- Later, the verified purchase-email account activates included months from
+- The browser tutor is in open beta. Families can sign up without approval.
+  With the default settings (`AULE_CLOSED_BETA=0` and `AULE_FREE_ACCESS=0`),
+  [trial and plan limits](README.md#api) apply. The trial includes 4 sessions
+  within 30 days of the first session that counts.
+- The [family guides](../playground/README.md) describe the S/59 monthly
+  plan with three sessions in any seven days. The team manages tiers in
+  the console. Changes there do not update the guides automatically.
+  A family can authorize monthly renewal or pay for one month at a time
+  without renewal or a Mercado Pago account, using Yape, a card or cash.
+- For temporary free access, set `AULE_FREE_ACCESS=1` on both platform and
+  playground. The platform bypasses trial and plan limits but still records
+  usage. It can limit daily sessions with `AULE_FREE_SESSIONS_PER_DAY`. Monthly
+  checkout and device-month redemption return 409 while free access is on.
+  Included months remain reserved.
+- The verified purchase-email account activates included months from
   **My plan and payments**. An explicit confirmation cancels existing renewal,
   preserves time already paid for and starts the included period after it.
   Redemption does not enroll the account in future charges.
@@ -87,27 +89,28 @@ paid, in the checkout's language, without an unsubscribe link.
 Store token: `GET /v1/store/catalog`, `POST /v1/store/orders`,
 `GET /v1/store/order?id=<uuid>`.
 
-The catalog keeps the device's fields and says the plans on sale, the trial
-and whether the beta is closed:
+The catalog includes the device, plans for sale, trial limits and enrollment
+mode. This example shows open enrollment with illustrative prices.
 
 ```json
 { "available": true, "price_cents": 10000, "shipping_cents": 0, "currency": "PEN",
   "delivery": "…", "included_months": 3, "coverage": ["Lima Metropolitana", "Callao"],
-  "plans": [{ "id": "beta", "name": "Beta cerrada", "price_cents": 500, "currency": "PEN",
+  "plans": [{ "id": "mensual", "name": "Mensual", "price_cents": 5900, "currency": "PEN",
               "sessions_per_week": 3, "minutes_per_month": null }],
   "trial": { "sessions": 4, "days": 30 },
-  "closed_beta": true }
+  "closed_beta": false }
 ```
 
 `plans` are the tiers a family can buy (`plans::buyable_tiers`, as
 `GET /v1/me/billing` lists them): active, with a price, by `position` and then
-`id`. A tier at no cost, which the team only grants (a free closed beta), is
-never there. `trial` is the trial every family without a plan has (the
-platform's README, API): 4 sessions within 30 days of its start, which is
-the team's acceptance while `closed_beta` is true. Orders persist before an external checkout is
-created. The caller supplies a random UUID once per attempt; replaying it with
-different buyer details or quantity is rejected. Prices and delivery coverage
-are checked by the platform, not accepted from the browser.
+`id`. Only the team can grant a tier at no cost, so the catalog omits it.
+With `closed_beta: false`, families need no approval and the trial starts
+with the first session that counts. With `closed_beta: true`, it starts at
+acceptance. The [trial and plan limits](README.md#api) still apply in open mode.
+
+Orders persist before an external checkout is created. The caller supplies
+a random UUID once per attempt. The platform rejects a replay with different
+buyer details or quantity. The platform checks prices and delivery coverage.
 
 A device order may carry `terms_version`: the date of the Terms the buyer
 accepted, as the store publishes it (`2026-11-30`). It is optional, so an
@@ -244,7 +247,8 @@ where version = 32` in one transaction.
    checkout and verify the signed callback, persisted receipt, email, return
    status and the verified buyer's reserved months. Use provider test accounts.
 5. Confirm production account readiness and collector ID before live mode.
-   Keep free access enabled. No real charge is part of the automated tests.
+   Payment activation is independent of enrollment and temporary free access.
+   Automated tests make no real charges.
 
 ## Processing and recovery
 

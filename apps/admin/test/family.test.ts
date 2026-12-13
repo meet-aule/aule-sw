@@ -337,7 +337,7 @@ test("a family's place in the beta and its month's hours are shown, and it is le
   assert.equal($("hours").textContent, "Horas en los últimos 30 días: 2.5 de 10 h.");
   assert.equal($("hours").hidden, false);
   assert.equal($("beta-block").hidden, false);
-  assert.equal($("beta").textContent, "En espera");
+  assert.equal($("beta").textContent, "Sin fecha de aceptación");
   assert.deepEqual([$("beta-accept").hidden, $("beta-remove").hidden], [false, true]);
   await $("beta-accept").fire("click");
   await settle();
@@ -345,7 +345,7 @@ test("a family's place in the beta and its month's hours are shown, and it is le
   assert.deepEqual([$("beta-accept").hidden, $("beta-remove").hidden], [true, false]);
   await $("beta-remove").fire("click");
   await settle();
-  assert.equal($("beta").textContent, "En espera");
+  assert.equal($("beta").textContent, "Sin fecha de aceptación");
   assert.deepEqual(
     opened.asked.filter(({ method }) => method === "POST").map(({ path }) => path),
     [`/api/families/${ID}/beta`, `/api/families/${ID}/unbeta`],

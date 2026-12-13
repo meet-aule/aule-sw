@@ -209,9 +209,13 @@ test("the hours of the last 30 days, used of allowed, from minutes", () => {
   for (const odd of [undefined, {}, { minutes_used: "75" }, { minutes_used: null, minutes_allowed: 600 }]) assert.equal(hoursText(odd), NONE, JSON.stringify(odd));
 });
 
-test("where a family stands in the beta: accepted, waiting, or not said", () => {
+test("only a waitlisted family is shown as waiting, even without an acceptance date", () => {
   assert.equal(betaText({ beta_accepted_at: "2026-12-03T15:00:00Z" }), "Aceptada el 3 dic. 2026");
-  assert.equal(betaText({ beta_accepted_at: null }), "En espera");
+  assert.equal(betaText({ beta_accepted_at: null, standing: { plan: "waitlist" } }), "En espera");
+  for (const plan of ["trial", "paid", "granted", "team", "none", "free"]) {
+    assert.equal(betaText({ beta_accepted_at: null, standing: { plan } }), "Sin fecha de aceptación", plan);
+  }
+  assert.equal(betaText({ beta_accepted_at: null }), "Sin fecha de aceptación");
   assert.equal(betaText({}), NONE);
   assert.equal(betaText(undefined), NONE);
 });

@@ -39,7 +39,7 @@ export const READS: ReadonlyMap<string, string | null> = new Map([
   ["/api/sessions/open", "/v1/admin/sessions/open"],
   // The team member's own passkeys, for «Passkeys».
   ["/api/passkeys", "/v1/admin/passkeys"],
-  // The closed beta's plans, for «Planes» and the grant's choice of one.
+  // Plan tiers for «Planes» and the grant form.
   ["/api/tiers", "/v1/admin/tiers"],
 ]);
 
