@@ -584,7 +584,7 @@ export default {
   },
 
   // A child's first steps and the session's own words (first-steps.js), in the
-  // student's language. «presionado» is the live button's word. What only an
+  // student's language. «pulsado» is the live button's word. What only an
   // adult can fix has a line of its own, for them (*_help).
   first: {
     // a02: the question, with the student's name, its two tiles and the way back.
@@ -674,13 +674,13 @@ export default {
     // A16's second line, true now that the home shows each session's summary (D35).
     intro_parent: "Tu papá o mamá recibe un resumen de lo que hacemos.",
     // The talk button, as the coach speaks of it.
-    talk_hold: "Mantén presionado para hablar",
-    talk_hold_key: "Mantén presionado para hablar (o la barra espaciadora)",
+    talk_hold: "Mantén pulsado para hablar",
+    talk_hold_key: "Mantén pulsado para hablar (o la barra espaciadora)",
     talk_listening: "Te escucho… suelta para enviar",
     talk_off: "El micrófono está apagado",
     // The talk button's coach: what the button's own words do not say.
-    coach: "Mantenlo presionado y luego suelta.",
-    coach_tap: "Déjalo presionado mientras hablas.",
+    coach: "Mantenlo pulsado y luego suelta.",
+    coach_tap: "Déjalo pulsado mientras hablas.",
     coach_done: "Eso es.",
     // The line under Aule's face in the session, by the tutor's state; with held
     // turns, «Tu turno» until the button is held.
@@ -710,7 +710,7 @@ export default {
     camera_blocked_help: "Un adulto puede permitir la cámara junto a la dirección de la página (en iPhone, «aA»).",
     camera_missing: "No hay cámara, pero puedes seguir con tu voz.",
     camera_busy: "Otra app está usando la cámara.",
-    camera_busy_help: "Un adulto puede cerrarla y volver a tocar «Tómale foto a tu cuaderno o libro».",
+    camera_busy_help: "Un adulto puede cerrarla y volver a tocar «Cámara».",
     camera_unseen: "Acerca tu tarea a la cámara e inténtalo otra vez.",
     // «Subir una foto»: a photo the child already has, and what is said when it was not seen.
     upload_photo: "Subir una foto",
@@ -749,7 +749,7 @@ export default {
     board_bottom: "Lado inferior",
     board_left: "Lado izquierdo",
     talk_not_started: "No pudimos avisarle a Aule que estás hablando; inténtalo otra vez.",
-    turn_unheard: "Aule no lo escuchó; mantén presionado el botón y dilo otra vez.",
+    turn_unheard: "Aule no lo escuchó; mantén pulsado el botón y dilo otra vez.",
     message_failed: "No se pudo enviar el mensaje.",
     // The answers to tap under Aule's question (choices.js, D44): the name of their
     // group, the line where several may be marked, and the button that sends them.
@@ -760,6 +760,16 @@ export default {
     // that brought characters that show nothing.
     typed_kept: "Aule lo leerá así: {text}",
     typed_pasted: "Lo que pegaste traía caracteres invisibles: Aule no los leerá.",
+    // The whiteboard's tab and its tools (session-tools.ts, D55): the tab closed and open
+    // (while the camera shows it says `back`), the magnets with words of their own (the
+    // camera's is `cam_label` and the photo's `upload_photo`), and the camera's title.
+    tools: "Herramientas",
+    tools_hide: "Ocultar",
+    tool_replay: "Repetir",
+    tool_expand: "Agrandar",
+    tool_print: "Imprimir",
+    tool_exit: "Salir",
+    camera_title: "Toma la foto",
   },
 
   // Each ending under the end screen's «La sesión terminó.», by the platform's

@@ -8,4 +8,5 @@
 @value builds from "./pages/Document.module.css";
 @value guideFoot, guideLead, guideNote, guideNumber, guidePlan, guidePrice, resourceActions, resourceGuide, resourcePicker, resourcePrompt from "./pages/FamilyGuide.module.css";
 @value boardPauseIcon, boardPlayIcon, farewellArt from "./screens/LiveSession/Notebook.module.css";
+@value magnetDisc from "./screens/LiveSession/Whiteboard.module.css";
 @value petsTitle from "./screens/DeviceLobby/DeviceLobby.module.css";

@@ -161,6 +161,15 @@ const SPEC_KEYS = [
   // Under SE00's topic as it is typed: what Aule will read, and a paste that brought invisible characters (typed.js).
   "typed_kept",
   "typed_pasted",
+  // The whiteboard's tab and its tools (D55): the tab closed and open, the magnets with words of
+  // their own, and the camera's title on the board.
+  "tools",
+  "tools_hide",
+  "tool_replay",
+  "tool_expand",
+  "tool_print",
+  "tool_exit",
+  "camera_title",
 ];
 
 // How many times a line says the name it is given.
@@ -195,7 +204,7 @@ test("every word is there in Spanish and in English, calm, with the name in the 
   );
 });
 
-test("the words are César's where he wrote them, and say «presionado» as the live button does (AUL-9)", () => {
+test("the words are César's where he wrote them, and say «pulsado» as the live bar does (AUL-9, D55)", () => {
   assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
@@ -204,8 +213,9 @@ test("the words are César's where he wrote them, and say «presionado» as the 
   assert.equal(words("intro_title", "en"), "Hi, my name is Aule");
   assert.equal(words("intro_line", "es"), "Soy tu tutor. Soy una inteligencia artificial.");
   assert.equal(words("intro_parent", "es"), "Tu papá o mamá recibe un resumen de lo que hacemos.");
-  assert.match(words("coach", "es"), /presionado/);
-  assert.match(words("coach_tap", "es"), /presionado/);
+  assert.match(words("coach", "es"), /pulsado/);
+  assert.match(words("coach_tap", "es"), /pulsado/);
+  assert.match(words("turn_unheard", "es"), /pulsado/);
   // The line under Aule's face: whose turn it is, in the words the live session used.
   assert.equal(words("state_your_turn", "es"), "Tu turno");
   assert.equal(words("state_listening", "es"), "Te escucho");
@@ -235,7 +245,7 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
   // Both entry modes are available to the student.
   assert.equal(words("a05_line", "es"), "Puedes hablar con Aule o escribirle.");
   // The coach says what the talk button's own words do not: let go when you are done.
-  assert.equal(words("coach", "es"), "Mantenlo presionado y luego suelta.");
+  assert.equal(words("coach", "es"), "Mantenlo pulsado y luego suelta.");
   for (const language of ["es", "en"]) {
     assert.ok(!words("coach", language).includes(words("talk_hold", language)), `the coach does not repeat the button in ${language}`);
   }
@@ -385,9 +395,9 @@ test("a camera the browser will not give for «Mostrar mi tarea» is named as su
   assert.equal(words("camera_blocked", "es"), "Aule no puede usar tu cámara.");
   assert.equal(words("camera_busy", "es"), "Otra app está usando la cámara.");
   assert.doesNotMatch(words("camera_blocked", "es"), /Acerca/);
-  // The busy camera's adult line names the button to press again, in each language.
-  assert.ok(words("camera_busy_help", "es").includes(`«${words("show_work", "es")}»`));
-  assert.ok(words("camera_busy_help", "en").includes(`“${words("show_work", "en")}”`));
+  // The busy camera's adult line names the tool to press again, in each language (D55).
+  assert.ok(words("camera_busy_help", "es").includes(`«${words("cam_label", "es")}»`));
+  assert.ok(words("camera_busy_help", "en").includes(`“${words("cam_label", "en")}”`));
   // «Apuntar» is to write something down at school: the line says to show it to the camera.
   assert.equal(words("camera_aim", "es"), "Muestra tu tarea a la cámara y toca «Listo».");
 });
@@ -398,8 +408,8 @@ test("the talk button's words are the page's own, and the line «Mostrar mi tare
   assert.ok(html.includes(`<span id="talk-label">${words("talk_hold", "es")}</span>`));
   assert.ok(words("talk_hold_key", "es").startsWith(words("talk_hold", "es")));
   assert.ok(words("talk_hold_key", "en").startsWith(words("talk_hold", "en")));
-  // The two large buttons under the board, as the pilot's review named them (AUL-9).
-  assert.equal(words("talk_hold", "es"), "Mantén presionado para hablar");
+  // The bar under the board, in the words of the owner's sketch of 12 Dec (D55; «presionado» until then, AUL-9).
+  assert.equal(words("talk_hold", "es"), "Mantén pulsado para hablar");
   assert.equal(words("talk_hold", "en"), "Hold to talk");
   assert.equal(words("show_work", "es"), "Tómale foto a tu cuaderno o libro");
   assert.equal(words("show_work", "en"), "Take a photo of your notebook or book");

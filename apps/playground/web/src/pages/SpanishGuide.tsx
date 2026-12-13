@@ -48,7 +48,7 @@ export function SpanishGuide() {
           <li>Con tu cuenta abierta, elige a tu hijo y qué quiere hacer hoy: terminar una tarea, repasar para una evaluación o aprender algo nuevo.</li>
           <li>Antes de empezar, el navegador pide permiso para usar el micrófono. Si la barra se mueve cuando tu hijo habla, Aule lo escucha.</li>
           <li>La cámara es opcional y el navegador la pide solo cuando se enciende: sirve para que tu hijo le muestre su cuaderno a Aule.</li>
-          <li>Tu hijo conversa con Aule por voz. Si en la pantalla aparece «Mantén presionado para hablar», mantiene presionado ese botón rojo mientras habla. También puede escribirle.</li>
+          <li>Tu hijo conversa con Aule por voz. Si en la pantalla aparece «Mantén pulsado para hablar», mantiene pulsado ese botón rojo mientras habla. También puede escribirle.</li>
           <li>Aule le muestra ejercicios en la pantalla y le da pistas, sin darle la respuesta.</li>
           <li>La sesión termina cuando tu hijo se despide o presiona «Terminar», o cuando se acaba el tiempo.</li>
           <li>Después, toca «Ver resúmenes» junto a tu hijo: puedes leer las últimas sesiones y qué trabajar después, sin abrir su configuración.</li>
