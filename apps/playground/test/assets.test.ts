@@ -134,7 +134,7 @@ test("without the right version a file is checked every time, and a match is a 3
 
 test("every first-party module dependency is served at one fingerprinted address", async () => {
   const pending: URL[] = [];
-  for (const page of ["/", "/docs", "/resources"]) {
+  for (const page of ["/", "/docs", "/resources", "/foto"]) {
     const response = await fetch(base + page);
     assert.equal(response.status, 200);
     const html = await response.text();
@@ -165,7 +165,7 @@ test("every first-party module dependency is served at one fingerprinted address
     }
   }
   // Every chunk the build writes is reached from a page, the session's included.
-  for (const chunk of ["main.js", "family.js", "app.js", "language.js", "teaching-resources.js", "teaching-content.js", "docs.js", "resources.js"]) {
+  for (const chunk of ["main.js", "family.js", "app.js", "language.js", "teaching-resources.js", "teaching-content.js", "docs.js", "resources.js", "foto.js", "capture.js"]) {
     assert.ok(visited.has(new URL(`${base}/${chunk}`).pathname), `${chunk} is reachable from a page`);
   }
 });

@@ -6,6 +6,7 @@ import { writtenIn } from "./hooks.ts";
 import { SOURCE } from "./i18n.ts";
 import { Documentation } from "./pages/Documentation.tsx";
 import { FamilyGuide } from "./pages/FamilyGuide.tsx";
+import { PhonePhoto } from "./pages/PhonePhoto.tsx";
 import { Playground } from "./pages/Playground.tsx";
 import { Resources } from "./pages/Resources.tsx";
 import { unsubscribePages } from "./pages/Unsubscribe.tsx";
@@ -29,6 +30,7 @@ export function documents(): Record<string, string> {
     "resources.html": documentHtml(<Resources />),
     "guia.html": documentHtml(<FamilyGuide language="es" />),
     "guide.html": documentHtml(<FamilyGuide language="en" />),
+    "foto.html": documentHtml(<PhonePhoto />),
     "unsubscribe-pages.json": JSON.stringify(unsubscribePages()),
   };
 }

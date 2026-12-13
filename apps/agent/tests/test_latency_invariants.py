@@ -1372,8 +1372,11 @@ VERDICTS = {
     # Changed on purpose: a line that asks whether to stop for today
     # ("stop_for_today"), said when the tutor's model wants to end a session its
     # student did not ask to end in so many words; no other line changed.
+    # Changed on purpose: a line said once a photo of the homework was read
+    # into a sheet whose words passed the gates ("homework_read"), with no word
+    # of the sheet in it; no other line changed.
     "replies": (
-        "db1cb68a1588e0541a96441f02bc3f73724a059e7b797a15260d667f745b47e8",
+        "d40e812c3f9770b5f919908cf040a1e8e0100344671a10917dd91fd8bbb59253",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,

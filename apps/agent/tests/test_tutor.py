@@ -1524,6 +1524,10 @@ async def background(tutor):
     """Until what the tutor does in the background is over."""
     while tutor._watches:
         await asyncio.gather(*list(tutor._watches))
+        # A task leaves the set in its done callback, on the loop's next turn.
+        # Gathering tasks that are all over does not wait for one, so without
+        # this the loop would spin on a task that ended a moment ago.
+        await asyncio.sleep(0)
 
 
 def texts(session):

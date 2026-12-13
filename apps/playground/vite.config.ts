@@ -8,7 +8,10 @@
 // - family.js, the screens a family sees, and what the session's code shares with them;
 // - app.js, the session's code, which the entry loads;
 // - language.js and teaching-resources.js, which the docs and the activity library
-//   (docs.js, resources.js) share with the page.
+//   (docs.js, resources.js) share with the page;
+// - foto.js, the page a phone opens from a session's QR (web/src/phone-photo-page.ts),
+//   which loads the language and capture.js, the photo's contract
+//   (web/src/contracts/capture.ts), and none of the family's screens.
 //
 // No chunk names another that names it back: the server's fingerprints are worked
 // out from the files they name, so a cycle would never settle.
@@ -28,8 +31,8 @@ const BROWSERS = ["safari15", "chrome100", "edge100", "firefox115"];
 
 // A module of web/src/, by its path there.
 const source = (pattern: string) => new RegExp(`[\\\\/]web[\\\\/]src[\\\\/]${pattern}`);
-// The entries' own modules, and what only the docs and the activity library use.
-const ENTRIES = source("(main\\.tsx|docs-page\\.ts|resources-page\\.ts|docs\\.ts|resources\\.ts)$");
+// The entries' own modules, and what only the docs, the activity library and the phone's page use.
+const ENTRIES = source("(main\\.tsx|docs-page\\.ts|resources-page\\.ts|docs\\.ts|resources\\.ts|phone-photo-page\\.ts|phone-photo\\.ts)$");
 
 const page: UserConfig["build"] = {
   outDir: at("public"),
@@ -46,6 +49,7 @@ const page: UserConfig["build"] = {
       main: at("web/src/main.tsx"),
       docs: at("web/src/docs-page.ts"),
       resources: at("web/src/resources-page.ts"),
+      foto: at("web/src/phone-photo-page.ts"),
     },
     // Written by the server for each installation (src/server.ts); the face's
     // engine, which it serves from the wobnimo package; and the typefaces and
@@ -62,6 +66,8 @@ const page: UserConfig["build"] = {
         groups: [
           { name: "language", test: source("(i18n\\.ts|language\\.ts|preact-roots\\.ts|words[\\\\/].*)$"), priority: 2 },
           { name: "teaching-resources", test: source("teaching-resources\\.ts$"), priority: 2 },
+          // The phone's page and the session's screen both say the photo's shapes.
+          { name: "capture", test: source("contracts[\\\\/]capture\\.ts$"), priority: 2 },
           // What the entry loads before the session: every module it reaches without waiting.
           { name: "family", test: (id) => source(".*\\.(js|ts|tsx)$").test(id) && !ENTRIES.test(id), tags: ["$initial"], priority: 1 },
         ],

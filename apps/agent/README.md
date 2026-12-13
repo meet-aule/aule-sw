@@ -28,6 +28,8 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `brief` | A long reply of the model's said short, by rule and with no second call: its last request to the student and what leads to it, within the two sentences or twenty-five words its rules ask for. The gate judges what is said, and the conversation keeps only that |
 | `farewell` | A student's own goodbye or request to end the session, read by rule: said alone it closes the session with a fixed farewell; inside a longer turn it lets the model's `end_session` close it without asking first |
 | `homework` | What a photo of the homework shows, read by a model for the session engine; nothing it writes is said, and the photo is never kept |
+| `homework_sheet` | A photo of the homework copied into a sheet of typed text by a model that only copies; code decides the rest, and the sheet is the shared contract's |
+| `homework_states` | What a screen asks about a photo of the homework and what it is told: one reading at a time, its sheet shown only after the gates and accepted by its number ([below](#a-photo-of-the-homework-read-and-accepted)) |
 | `prosody` | Whether the voice went up or down at the end of an utterance, measured from the audio by rule, for pronunciation drills |
 | `providers` | Builds the speech and language models from the settings, and says which speech recognition provider hears a session: the worker's own or [the family's](#a-familys-hearing) |
 | `platform` | Gets the student's profile and the supervisor's plan, reports turns and safety flags in the background, applies guidance |
@@ -163,6 +165,75 @@ session's review, where the platform works it out again. Free text a
 future family takes passes the input gates before it is judged
 (`Family.typed`). Logs carry the reason a response was refused and whether
 it was sent, never the answer or the verdict.
+
+## A photo of the homework, read and accepted
+
+In a session the tutor runs, a screen can have a photo of the homework read
+into a sheet of text, show it next to the photo and let the student accept it
+before the tutor works on it ([contracts/homework](../../contracts/README.md#homework)).
+The tutor says so with the participant attribute `aule.homework` set to `1`
+and answers the RPC `homework`. A screen that never asks keeps the path of
+today, «Mostrar mi tarea» and a chosen photo, which is unchanged. In a session
+the engine runs neither the attribute nor the RPC is there: a photo is the
+engine's, read for its level (`homework`).
+
+`read` names the byte stream of a photo the screen has just sent
+(`contracts/photo`). The photo is taken with the faces in it covered, as any
+chosen photo is, and goes through the gate on what a student shows
+(`Gates.seen`). One the gate flags or cannot check is answered `failed`
+(`declined`, `unavailable`), the student hears the gate's fixed line as for the
+button, and the photo is never read. Only then is the RPC answered `reading`,
+«Veamos.» is said and a model copies the page (`homework_sheet`: Haiku 5.5,
+the photo and a fixed question, nothing of the student or the conversation).
+The sheet's words pass two gates before any screen gets them. The input gates
+judge them as a turn of the student's own, through the door a typed message
+goes through: a page that tells of harm gets the caring line and its flag, as
+if the student had typed it. Then the gate on what the tutor says judges them
+as text on a screen, which is stricter: a page that swears passes the first
+and is stopped by the second. Stopped by either, or with no clear answer from
+a gate or the reader, the screen is told `failed` and no sheet; so is a
+reading that took more than 20 seconds. Otherwise it is told `proposed`, with
+the sheet, on the text-stream topic `aule.homework`, sent to the participant
+that asked and nobody else, and a fixed line asks whether it was read right
+(«Ya la leí. ¿Quedó bien?»). When the page has no homework or cannot be
+read, when the second gate stops its words or when the reading takes too
+long, nothing more is said: the screen says why.
+
+`approve` names the reading by its number and carries nothing else: the tutor
+works from the sheet it kept, never from text a screen sent. The sheet joins
+the conversation as a turn of the student's own (`homework_sheet.turn_of`: a
+fixed line, the page's heading and each exercise with the page's label, «(no
+se lee)» for one that could not be read) once it has passed the input gates
+again, and its photo goes to the model with it once, as with the button.
+`retake` drops the sheet and its photo. A request that names another reading
+than the one waiting changes nothing (`stale`), and a payload that is not the
+contract's is refused as an RPC error, with nothing of it said back.
+
+One photo is read at a time (`busy`) and twelve in a session (`limit`). A
+sheet nobody answers is dropped after three minutes and the screen told
+`discarded`. Everything is held in memory only: the photo until its sheet is
+accepted, taken again or dropped; the sheet the student accepted, for a screen
+that was reloaded (`sync`), until the session ends. Accepted, a sheet is a
+turn of the conversation, and the platform keeps it as it keeps any turn. The
+model that copies the page gets the photo, and the gates' providers get the
+page's words as they get what the student says. Logs carry what was asked,
+what came of it, where the photo came from, counts and times: never a word of
+the page, the photo or who asked.
+
+A page of exercises is not a turn of talk, so what reads one does not read
+it: accepted, it is no goodbye, no answer to the exercise open and no result
+of the student's own. Read as one, the label of each next exercise would
+stand as the result of the one before. What the student says afterwards is
+checked as ever, with the page as their own work: an exercise of it that the
+tutor poses is a problem they brought (`claims.brought`), for the rest of the
+session, and a result they say is verified against its operations while it is
+among the last messages. The homework verifier solves one word problem the
+student stated, and never takes the page for it: a result said right after
+the sheet would be compared with whichever exercise a model solved.
+
+The tutor's model is told nothing of a sheet that waits. A student who says
+«sí» instead of using the screen is answered as on any turn, and the sheet
+still waits.
 
 ## When a session ends
 

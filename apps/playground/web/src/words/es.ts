@@ -1137,4 +1137,21 @@ export default {
     privacy: "Privacidad",
     terms: "Términos",
   },
+
+  // The page a phone opens from the QR on a session's screen to send the homework's
+  // photo (pages/PhonePhoto.tsx), in the phone's language: whoever holds it, child or adult.
+  phone: {
+    tab: "Aule · Foto de la tarea",
+    title: "Toma la foto de tu tarea",
+    take: "Abrir la cámara",
+    preview: "La foto de tu tarea",
+    send: "Enviar",
+    again: "Tomar otra",
+    retry: "Intentar otra vez",
+    sending: "Enviando la foto…",
+    sent: "Listo. Mira la pantalla.",
+    failed: "No se pudo enviar la foto.",
+    unreadable: "No se pudo abrir la foto. Toma otra.",
+    expired: "Este código ya venció. Escanea el nuevo en la pantalla.",
+  },
 };

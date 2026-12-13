@@ -192,6 +192,13 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "No pude mirar tu tarea. ¿Me la muestras otra vez?",
         "en": "I couldn't look at your homework. Can you show it to me again?",
     },
+    # Said once a photo of the homework was read into a sheet and its words
+    # passed the gates, when the screen has the sheet: the student accepts it
+    # there or takes another photo. Never a word of the sheet.
+    "homework_read": {
+        "es": "Ya la leí. ¿Quedó bien?",
+        "en": "I've read it. Did I get it right?",
+    },
     "context_limit": {
         "es": "Necesito ayuda de un adulto para seguir con seguridad. Pídele que revise lo que "
         "pasa y vuelva a iniciar la sesión.",
