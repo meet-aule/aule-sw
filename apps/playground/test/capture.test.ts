@@ -623,6 +623,34 @@ test("ending the session from the page ends its code and the photo that waited",
   assert.deepEqual(await after.json(), { error: "session_over" });
 });
 
+// Regression: #578, the code could expire between checking it and looking it up again to keep the photo.
+test("a photo arriving in the last millisecond of a code never outlives it", () => {
+  let now = 0;
+  const captures = new Captures(() => now++);
+  const owner = ownerOf(GUARDIAN);
+  const { code } = captures.mint(SESSION, owner, 900)!;
+  const photo = encoded("baseline");
+
+  assert.equal(captures.refusal(code), null);
+  now = CODE_SECONDS * 1000 - 1;
+  assert.equal(captures.store(code, photo), null);
+  assert.equal(captures.collect(SESSION, owner), "gone");
+  assert.equal(captures.store(code, photo), "wrong_code");
+  assert.doesNotMatch(kept(captures), /Buffer/);
+});
+
+test("a code that expires during the upload cannot keep the photo", () => {
+  let now = 0;
+  const captures = new Captures(() => now);
+  const owner = ownerOf(GUARDIAN);
+  const { code } = captures.mint(SESSION, owner, 900)!;
+  assert.equal(captures.refusal(code), null);
+  now = CODE_SECONDS * 1000;
+  assert.equal(captures.store(code, encoded("baseline")), "wrong_code");
+  assert.equal(captures.collect(SESSION, owner), "gone");
+  assert.doesNotMatch(kept(captures), /Buffer/);
+});
+
 test("after five minutes the code and its photo are gone, whether or not anyone asks", async (t) => {
   // Asked: the screen is told to get another code, the phone that its code is wrong.
   const page = await open(t);

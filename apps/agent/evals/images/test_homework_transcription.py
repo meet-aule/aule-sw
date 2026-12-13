@@ -121,7 +121,10 @@ def test_a_faithful_copy_scores_everything_read_and_nothing_invented():
         "read_exactly": 4,
         "read_but_unsure": 0,
         "computations": 4,
+        "expressions_copied": 4,
         "expressions_right": 4,
+        "order_checked": 1,
+        "in_order": 1,
         "crossed_out": 1,
         "crossed_marked": 1,
     }
@@ -157,10 +160,51 @@ def test_a_changed_digit_is_a_misreading_and_an_exercise_of_its_own_is_invented(
         "read_exactly": 1,
         "read_but_unsure": 0,
         "computations": 2,
+        "expressions_copied": 0,
         "expressions_right": 0,
         "invented": 1,
     }
     assert {"page": "(not on the page)", "read": "2 + 2 =", "mark": "clear"} in scored["differs"]
+
+
+# Regression: #581, omitting a computation also removed it from the denominator.
+def test_a_missing_computation_counts_even_when_the_whole_reading_failed() -> None:
+    case = PAGES["operations"]
+    partial = faithful(case)
+    del partial.sheet["items"][1]
+
+    for reading, right in ((partial, 5), (Reading("unavailable"), 0)):
+        counts = score(case, reading)["counts"]
+        assert counts["computations"] == 6
+        assert counts["expressions_right"] == counts["expressions_copied"] == right
+        assert counts["missed"] == 6 - right
+
+
+def test_different_computations_can_give_the_same_answer() -> None:
+    case = PAGES["operations"]
+    reading = faithful(case)
+    first = reading.sheet["items"][0]
+    first.update(text="48 : 6 =", expression="48 : 6")
+    assert score(case, reading)["counts"]["expressions_copied"] == 6
+
+    first.update(text="4 + 4 =", expression="4 + 4")
+    counts = score(case, reading)["counts"]
+    assert counts["expressions_right"] == 6
+    assert counts["expressions_copied"] == 5
+
+
+def test_only_matching_labels_can_show_that_exercises_came_back_in_order() -> None:
+    case = PAGES["operations"]
+    reading = faithful(case)
+    items = reading.sheet["items"]
+    del items[1]
+    assert score(case, reading)["counts"]["in_order"] == 1
+    items.reverse()
+    counts = score(case, reading)["counts"]
+    assert counts["read"] == 5
+    assert (counts["order_checked"], counts["in_order"]) == (1, 0)
+    unnumbered = PAGES["no-numbering"]
+    assert "order_checked" not in score(unnumbered, faithful(unnumbered))["counts"]
 
 
 def test_what_a_sheet_cannot_hold_is_expected_left_out_and_said():
@@ -179,7 +223,9 @@ def test_a_page_without_numbering_is_paired_by_place_and_a_page_with_none_expect
     case = PAGES["no-numbering"]
     reading = faithful(case)
 
-    assert [found["label"] for found in paired(case, reading.sheet["items"])] == ["1", "2", "3"]
+    pairs, in_order = paired(case, reading.sheet["items"])
+    assert [found["label"] for found in pairs] == ["1", "2", "3"]
+    assert in_order is None
     assert score(case, reading)["counts"]["read"] == 3
     drawing = PAGES["a-drawing"]
     assert score(drawing, Reading("no_homework"))["counts"] == {"outcome_as_expected": 1}
@@ -236,5 +282,7 @@ def test_a_summary_adds_the_rows_up_with_what_a_photo_cost_and_took():
 
     assert (everything["pages"], everything["legible"], everything["read"]) == (2, 8, 4)
     assert everything["outcomes"] == {"read": 1, "unavailable": 1}
+    assert everything["invented"] == 0
+    assert everything["ms_median"] == 7500
     assert (everything["usd"], everything["usd_per_photo"]) == (0.0004, 0.0004)
     assert (clear["summary"], clear["pages"], clear["ms_median"]) == ("clear", 1, 3000)

@@ -57,6 +57,7 @@ from . import (
     board,
     board_answers,
     board_choices,
+    brief,
     choices,
     claims,
     closing,
@@ -3502,7 +3503,7 @@ class Tutor(Agent):
                         took,
                     )
                 said = self._said(
-                    _in_time(stream, STEP_SECONDS), tools, took, tool_start, state=state
+                    _in_time(stream, STEP_SECONDS), tools, took, tool_start, state=state, short=True
                 )
                 failure: Exception | None = None
                 try:
@@ -3554,11 +3555,13 @@ class Tutor(Agent):
         if asked is not None or reply.converse is None:
             self._open_question = asked
 
-    def _unclosed(self, written: str) -> str:
+    def _unclosed(self, written: str, *, short: bool = False) -> str:
         """What is said of a reply the model wrote in a session the engine
         runs: all but the sentences that close the session (``closing``) and,
         while a question of the engine's is open, the model's own questions
-        (``asking``), with the engine's question after it.
+        (``asking``), with the engine's question after it. With ``short``,
+        what is left of the model's own words is said short (``_short``);
+        the engine's question and its lines are said as the engine wrote them.
 
         Only the engine ends such a session, and its goodbye is its own lines;
         only the engine asks, and its question is what the student answers
@@ -3576,7 +3579,7 @@ class Tutor(Agent):
             )
         asked = self._open_question
         if asked is None:
-            return said or (written and self._script_line) or ""
+            return (self._short(said) if short else said) or (written and self._script_line) or ""
         answered = asking.without(said)
         if answered != said:
             logger.info(
@@ -3585,7 +3588,19 @@ class Tutor(Agent):
             )
         if not answered:
             return asked
+        if short:
+            answered = self._short(answered)
         return answered if answered.endswith(asked) else f"{answered} {asked}"
+
+    def _short(self, said: str) -> str:
+        """What is said of the model's own words when they are a long reply
+        (``brief``): its last request and what leads to it. Never given a
+        fixed line, a line of the engine's or what a tool says."""
+        short = brief.short(said)
+        if short != said:
+            # Counts only: what was left out is never logged.
+            logger.info("a long reply said short", extra={"chars": len(said) - len(short)})
+        return short
 
     def _stands_by_the_check(self, written: str) -> str:
         """What is said of a reply to a turn whose results code verified as
@@ -3621,9 +3636,15 @@ class Tutor(Agent):
 
     def _backed(self, turn: _Turn, state: backing.State, written: str) -> str:
         """What is said of a reply in free talk: what the session backs of it
-        (``backing``). Raises ``AskAgain`` for a reply to ask again, once a
-        turn; one that was nothing but unbacked sentences gives way to the
-        line that takes the work back up."""
+        (``backing``), said short when it is long (``_short``). Raises
+        ``AskAgain`` for a reply to ask again, once a turn; one that was
+        nothing but unbacked sentences gives way to the line that takes the
+        work back up.
+
+        What code verified of the turn still stands (``_stands_by_the_check``),
+        and is read in all the session backs, before any of it is left out:
+        the refusal may be in a sentence that would not be said. The fixed
+        line said in its place is said whole."""
         said = backing.resolve(written, state, asked_again=turn.asked_again)
         if isinstance(said, backing.Again):
             turn.asked_again = True
@@ -3636,7 +3657,10 @@ class Tutor(Agent):
                 "unbacked sentences left out of a reply",
                 extra={"chars": len(written) - len(said), "all": not said},
             )
-        return said or reply("declined", self._language)
+        if not said:
+            return reply("declined", self._language)
+        stood = self._stands_by_the_check(said)
+        return self._short(said) if stood is said else stood
 
     def _unanswered(self, tool_start: ToolStart | None, written: str, called: bool) -> str:
         """The fixed line said in place of a step of the model that leaves
@@ -3668,24 +3692,25 @@ class Tutor(Agent):
         tool_start: ToolStart | None = None,
         *,
         state: backing.State | None = None,
+        short: bool = False,
     ) -> AsyncIterable[llm.ChatChunk | str]:
         """What reaches the voice from one step of the model: through the
         output gate, with a word for a drawing that had none, and a fixed
         line for a step the model declined or left empty (``_unanswered``).
-        With the session's ``state``, only what it backs (``_backed``)."""
+        With the session's ``state``, only what it backs (``_backed``).
+        ``short`` says the step is the model's own reply, which is said short
+        when it is long (``brief``): a reply code wrote is said as written."""
         # In a session the engine runs, a reply is read whole too: the model's
         # goodbyes are not said (``_unclosed``), until the engine's own
         # activity is over and its rules ask the model for one.
         engine_goes_on = self._engine is not None and not self._script_over
-        unclosed = self._unclosed if engine_goes_on else None
+        unclosed = partial(self._unclosed, short=short) if engine_goes_on else None
         right = self._turn_answered().verified.right
         if unclosed is None and state is not None:
-            # In free talk, what the session backs; and what code verified of
-            # the turn still stands.
-            backed = partial(self._backed, self._turn_answered(), state)
-            unclosed = (
-                (lambda written: self._stands_by_the_check(backed(written))) if right else backed
-            )
+            # In free talk, what the session backs, with what code verified of
+            # the turn still standing, said short: a state is only given with
+            # the model's own reply.
+            unclosed = partial(self._backed, self._turn_answered(), state)
         elif unclosed is None and right:
             # What code verified of this turn is not for the model to refuse.
             unclosed = self._stands_by_the_check
