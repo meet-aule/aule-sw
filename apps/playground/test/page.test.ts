@@ -607,7 +607,7 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
   const shadows = [...sheet.matchAll(/box-shadow:([^;]+);/g)].map(([, value]) => value.replace(/\s+/g, " ").trim());
   assert.deepEqual(shadows, [
     "0 1px 2px rgb(0 0 0 / 0.06)",
-    "inset 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.06)",
+    "inset 0 0 0 1px var(--board-fillet), 0 1px 2px rgb(0 0 0 / 0.06)",
     "0 1px 2px rgb(0 0 0 / 0.06)",
     "0 0 0 1px var(--ink)",
   ]);

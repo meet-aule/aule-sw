@@ -3,8 +3,8 @@
 // The tab hangs from the board's frame and says what it does now: «Herramientas» opens six square
 // tiles over the board, «Ocultar» puts them away, and while the camera shows it is «Volver», which
 // turns the camera off; while the board offers the ways to take a photo of the homework (D59) it is
-// «Volver» too, which closes them. A tool does nothing of its own: it presses the control the page already has
-// for it (the camera's and the photo's buttons, the board's «Ampliar» and «Imprimir», «Terminar»), so
+// «Volver» too, which closes them. A tool does nothing of its own: it presses the control the page
+// already has for it (the camera's and the photo's buttons, the board's «Ampliar» and «Imprimir», «Terminar»), so
 // each keeps its one way of working, its states and its checks; «Repetir» goes back over the board's
 // step in hand, which brings the steps' strip. «Salir» is the one way out of a session: «Terminar»
 // itself is out of sight, and still asks before it ends anything. Nothing here reads or keeps what a
@@ -76,7 +76,8 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
     say($("tools-tab-label"), away() ? "back" : open ? "tools_hide" : "tools");
     const icon = tab.querySelector<HTMLElement>(".icon");
     if (icon) icon.dataset.icon = away() || open ? "chevron_left" : "apps";
-    // While the camera shows the tab opens nothing: it is a plain button, and says so to a screen reader.
+    // While the camera or the ways to take a photo show the tab opens nothing: it is a plain button, and
+    // says so to a screen reader.
     if (away()) {
       tab.removeAttribute("aria-expanded");
       tab.removeAttribute("aria-controls");
@@ -85,7 +86,8 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
       tab.setAttribute("aria-controls", panel.id);
     }
     board.toggleAttribute("data-tools", open);
-    // While the camera shows the board is a plain panel, with no frame drawn around it (the style sheet's).
+    // While the camera or the ways to take a photo show the board is a plain panel, with no frame drawn
+    // around it (the style sheet's).
     board.toggleAttribute("data-camera", away());
     say($("camera-title"), "camera_title");
     panel.setAttribute("aria-label", words("tools", language()));

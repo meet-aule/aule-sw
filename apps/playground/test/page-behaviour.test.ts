@@ -34,9 +34,6 @@ function elements(document: { activeElement: object | null } = { activeElement: 
     return {
       id, hidden: false, disabled: false, textContent: "", value: "", min: "", lang: "",
       dataset: {} as Record<string, string>, listeners: {} as Record<string, Handler>,
-      // An inline style's custom properties (showStage's --held), and a box of no size.
-      style: { values: new Map<string, string>(), setProperty(name: string, value: string) { this.values.set(name, value); }, removeProperty(name: string) { this.values.delete(name); } },
-      getBoundingClientRect: () => ({ width: 0, height: 0, x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0 }),
       cleared: 0, log: [] as string[],
       replaceChildren() { this.cleared += 1; },
       setAttribute: (name: string, value: string) => attributes.set(name, String(value)),

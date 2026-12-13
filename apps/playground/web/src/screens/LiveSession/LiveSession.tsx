@@ -191,7 +191,7 @@ export function LiveSession() {
              with its tab: «Volver a tomar foto» under the photo, «Aprobar contenido» under the homework,
              which can be pressed once the homework is there. */}
         <div className="homework-review" id="homework-review" hidden>
-          <section className="homework-panel">
+          <div className="homework-panel">
             <div className="homework-surface homework-photo-surface">
               <canvas id="homework-photo" role="img" aria-label="Tu foto" width="0" height="0"></canvas>
             </div>
@@ -199,9 +199,9 @@ export function LiveSession() {
               <span className="icon" data-icon="replay" aria-hidden="true"></span>
               <span id="homework-retake-label">Volver a tomar foto</span>
             </button>
-          </section>
-          <section className="homework-panel" aria-live="polite">
-            <div className="homework-surface">
+          </div>
+          <div className="homework-panel">
+            <div className="homework-surface" aria-live="polite">
               <p className="homework-reading" id="homework-reading" tabIndex={-1}>Aule está dibujando…</p>
               <article className="homework-sheet" id="homework-sheet" hidden></article>
             </div>
@@ -209,7 +209,7 @@ export function LiveSession() {
               <span className="icon" data-icon="check" aria-hidden="true"></span>
               <span id="homework-approve-label">Aprobar contenido</span>
             </button>
-          </section>
+          </div>
         </div>
       </div>
 

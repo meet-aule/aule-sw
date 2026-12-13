@@ -350,7 +350,9 @@ html[data-screen="session"] body {
 
 /* The tab hangs from the frame's bottom edge, in the frame's own grey, over the frame and
    never over the surface: «Herramientas», «Ocultar» with the tools open, «Volver» while the
-   camera shows. It is as wide for its shortest word as for its longest, as the sketch's is. */
+   camera or the ways to take a photo show. It is as wide for its shortest word as for its
+   longest, as the sketch's is. The photo's boards hang theirs the same way: «Volver a tomar
+   foto» and «Aprobar contenido». */
 .board-tab {
   position: absolute;
   top: calc(100% - var(--frame));
@@ -460,20 +462,14 @@ html[data-screen="session"] body {
 
 /* ---- The camera on the board -------------------------------------------------------- */
 
-/* While the camera shows, the board is a plain white panel with a fine edge, as the sketch
-   draws that screen: its frame is not drawn, and its tab stays (session-tools.ts marks it). */
+/* While the camera or the ways to take a photo show, the board is a plain white panel with a
+   fine edge, as the sketch draws those screens: its frame is not drawn, and its tab stays, drawn
+   as every tab of the sketch is (session-tools.ts marks it). */
 .whiteboard[data-camera] {
   background: var(--board-white);
   box-shadow:
-    inset 0 0 0 1px var(--line),
+    inset 0 0 0 1px var(--board-fillet),
     0 1px 2px rgb(0 0 0 / 0.06);
-}
-
-/* Its tab is part of the panel: white, with the panel's edge round its three free sides. */
-.whiteboard[data-camera] > .board-tab {
-  border: 1px solid var(--line);
-  border-top: 0;
-  background: var(--board-white);
 }
 
 .whiteboard[data-camera] .work {
@@ -760,7 +756,7 @@ html[data-screen="session"] body {
 }
 
 .homework-item {
-  --label: 2rem;
+  --label: 24px;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -774,11 +770,13 @@ html[data-screen="session"] body {
   flex: none;
   min-width: var(--label);
   color: var(--muted);
-  font: 600 1em/1.5 var(--sans);
+  font: 600 var(--text-body)/1.5 var(--sans);
 }
 
+/* At least 8ch beside the number, so a narrow board (a phone's, frames 5 and 6) keeps the words
+   on the number's line and sends the answer's box to the next. */
 .homework-text {
-  flex: 1 1 12ch;
+  flex: 1 1 8ch;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -802,23 +800,20 @@ html[data-screen="session"] body {
   padding: 1px 3px 0;
 }
 
-/* A box for the answer where code can check one; drawn, not a field (v1). */
+/* A box for the answer where code can check one; drawn, not a field (v1). At the line's end,
+   on the words' line or, where they take it, on the next. */
 .homework-answer {
   flex: none;
+  align-self: center;
   width: 56px;
   height: 30px;
+  margin-left: auto;
   border: 1.5px dashed var(--muted);
   border-radius: 6px;
 }
 
-/* Read, perhaps not right: a dotted line under the whole of it, fractions included, and the
-   question under it. */
-.homework-item[data-read="unsure"] .homework-text {
-  flex: 0 1 auto;
-  padding-bottom: 3px;
-  border-bottom: 1.5px dotted var(--copper);
-}
-
+/* Read, perhaps not right: the question under it, in copper. (A dotted line under the words
+   cannot run under a stacked fraction.) */
 .homework-unsure {
   flex-basis: 100%;
   padding-left: calc(var(--label) + 12px);
@@ -826,6 +821,7 @@ html[data-screen="session"] body {
   font: 600 13px/1.3 var(--sans);
 }
 
+/* Quiet and upright: a slanted line is harder for a child who has just learnt to read. */
 .homework-illegible {
   color: var(--muted);
 }
@@ -886,23 +882,18 @@ html[data-screen="session"] body {
   visibility: hidden;
 }
 
-/* One column: the two boards have the screen while the photo is read, as the camera has it:
-   the conversation keeps its newest words and the box to type in. The photo is over what was
-   read, and takes less of the room; each has its tab under it. */
+/* One column: the photo beside what was read, as frames 5 and 6 draw them. The review asks for
+   most of the screen (its flex basis is what grows the board's row) and takes the row it gets,
+   so it never runs onto the conversation, which keeps its least. */
 @media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
-  .screen[data-screen="session"][data-homework-review] {
-    --chat-least: 112px;
-    grid-template-rows: auto minmax(0, 1fr) var(--chat-least) auto;
-  }
-
   .homework-review:not([hidden]) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+    flex: 0 1 min(70vh, 640px);
   }
 
-  /* The tile of frames 7 and 8 would cover the end of a phone's board, where an exercise keeps its
-     answer boxes and «Listo»: here it hangs from the frame as a second tab, at the right, and
-     «Herramientas» moves to the left. */
+  /* Frames 7 and 8 on one column: the tile that swaps the board and the homework hangs from the
+     frame's bottom edge at its right as a second tab, so it covers nothing of the surface, where
+     an exercise keeps its answers and «Listo». The tools' tab keeps the middle and makes room for
+     it: no wider than its words. */
   .board-swap:not([hidden]) {
     top: calc(100% - var(--frame));
     right: var(--frame);
@@ -912,15 +903,45 @@ html[data-screen="session"] body {
     gap: 6px;
     width: auto;
     height: var(--tab);
-    padding: 0 16px;
+    padding: 0 8px;
     border: 0;
     border-radius: 0 0 12px 12px;
     background: var(--board-frame);
   }
 
+  .board-swap .icon {
+    width: 16px;
+    height: 16px;
+  }
+
   .whiteboard[data-swap] > .board-tab {
-    left: var(--frame);
-    transform: none;
+    min-width: 0;
+    padding-inline: 14px;
+  }
+}
+
+/* A phone: each of the photo's tabs keeps to its own board, its words on two lines rather than
+   wider than it, and the surfaces give their padding to the photo and the sheet's words. */
+@media (max-width: 559px) {
+  .homework-review:not([hidden]) {
+    gap: 10px;
+  }
+
+  .homework-panel > .board-tab {
+    width: calc(100% - 2 * var(--frame) - 16px);
+    min-width: 0;
+    padding-inline: 10px;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .homework-surface {
+    padding: 12px;
+  }
+
+  .homework-photo-surface {
+    padding: 4px;
   }
 }
 
@@ -1368,11 +1389,6 @@ html[data-screen="session"] body {
     min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), var(--tools));
   }
 
-  /* The ways to take a photo open on the board at the height it had (app.ts showStage). */
-  .work > .stage[data-shows="choose"] {
-    min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), var(--held, 0px));
-  }
-
   .whiteboard[data-tools]:has(#device:not([hidden])) .work > .stage {
     min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), calc(var(--tools) + 64px));
   }
@@ -1405,6 +1421,7 @@ html[data-screen="session"] body {
    sends is drawn in the button's own text colour, and the box being written in has a ring. */
 @media (forced-colors: active) {
   .board-tab,
+  .board-swap:not([hidden]),
   .talk,
   .session-chat .type .compact {
     border: 2px solid ButtonText;

@@ -1629,19 +1629,11 @@ $("board").addEventListener("keydown", event => selectVisualPart(event, progress
  * homework (D59), else a drawing, else Aule's face. The board's drawing stops where either covers it.
  */
 function showStage() {
-  const stage = $("stage");
-  const shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" : !$("board").hidden ? "drawing" : "face";
-  const covered = shows === "camera" || shows === "choose";
-  if (["camera", "choose"].includes(stage.dataset.shows ?? "") !== covered) progressiveBoard?.interrupt();
-  // On a phone the ways to take a photo keep the board's height: what is under them does not jump.
-  if (shows === "choose" && stage.dataset.shows !== "choose") {
-    const chooser = $("photo-choose");
-    chooser.hidden = true;
-    stage.style.setProperty("--held", `${stage.getBoundingClientRect().height}px`);
-    chooser.hidden = false;
-  } else if (shows !== "choose") stage.style.removeProperty("--held");
-  // Written only when it changes: who watches it (session-tools.ts) hears of changes alone.
-  if (stage.dataset.shows !== shows) stage.dataset.shows = shows;
+  const covered = !$("camera-view").hidden || !$("photo-choose").hidden;
+  if (["camera", "choose"].includes($("stage").dataset.shows ?? "") !== covered) progressiveBoard?.interrupt();
+  // Written on every call, the same value too: the enlarged board (board-focus.ts) closes on these
+  // records when a drawing comes without its controls. session-tools.ts reads the old value.
+  $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" : !$("board").hidden ? "drawing" : "face";
 }
 
 function draw(visual: Visual) {
