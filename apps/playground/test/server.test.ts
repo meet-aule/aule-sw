@@ -93,12 +93,18 @@ for (const freeAccess of [true, false]) {
       {
         path: "/guia", title: "Guía para familias", price: "S/59 al mes", quota: "3 sesiones cada 7 días",
         free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "un máximo de sesiones al día", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
-        paid: ["4 sesiones gratis", "vencen a los 30 días", "incluso si fue durante el acceso gratuito", "Continuar a Mercado Pago"],
+        paid: [
+          "En la beta abierta puedes empezar sin invitación", "4 sesiones gratis", "vencen a los 30 días",
+          "incluso si fue durante el acceso gratuito o con un plan", "Si hay lista de espera", "Continuar a Mercado Pago",
+        ],
       },
       {
         path: "/guide", title: "A guide for families", price: "S/59 a month", quota: "3 sessions in any 7 days",
         free: ["Tutoring is free for now", "No card is needed", "a daily limit", "When free access ends", "won’t be charged during free access"],
-        paid: ["4 free sessions", "within 30 days", "even if it took place during free access", "Continue to Mercado Pago"],
+        paid: [
+          "In the open beta you can start without an invitation", "4 free sessions", "within 30 days",
+          "even if it took place during free access or under a plan", "If there is a waiting list", "Continue to Mercado Pago",
+        ],
       },
     ];
     for (const { path, title, price, quota, free, paid } of guides) {

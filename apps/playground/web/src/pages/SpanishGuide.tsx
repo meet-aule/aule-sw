@@ -35,9 +35,13 @@ export function SpanishGuide() {
         {comment("paid-access")}
         <h2 id="prueba-title"><span className={styles.guideNumber}>2</span>La prueba gratis</h2>
         <p>
-          La prueba incluye <strong>4 sesiones gratis</strong>, sin tarjeta, que vencen a los 30 días.
-          Los 30 días empiezan cuando el equipo de Aule le da acceso a tu familia o, si no hay lista de espera,
-          con su primera sesión que dure al menos dos minutos, incluso si fue durante el acceso gratuito.
+          En la beta abierta puedes empezar sin invitación. La prueba incluye <strong>4 sesiones gratis</strong>,
+          sin tarjeta, que vencen a los 30 días. El plazo empieza con la primera sesión de tu familia que dure
+          al menos dos minutos, incluso si fue durante el acceso gratuito o con un plan.
+        </p>
+        <p>
+          Si hay lista de espera, el plazo empieza cuando el equipo de Aule le da acceso a tu familia.
+          En ese caso, los días y las sesiones con un plan no se descuentan de la prueba.
         </p>
         {comment("/access")}
       </section>
