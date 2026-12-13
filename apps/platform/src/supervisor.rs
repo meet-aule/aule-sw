@@ -2064,7 +2064,7 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert_eq!(answered("tiempo.leer-horas-y-minutos", &[]).await.0, None);
     }
 
-    // Regression: #573, in first sessions tried by the team a child who opened
+    // Regression: #577, in first sessions tried by the team a child who opened
     // with a request was asked what they like instead, a child who told of a
     // game heard no more of it, and the tutor guessed who teaches their class.
     #[test]

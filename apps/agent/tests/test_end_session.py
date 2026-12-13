@@ -79,7 +79,7 @@ async def end_session(tutor: Tutor, session: Session) -> Any:
     return result
 
 
-# Regression: #573, feedback from the pilot: a student asked to end the session
+# Regression: #577, feedback from the pilot: a student asked to end the session
 # in a longer sentence, was told they were understood, and the session stayed
 # open until it asked whether they were still there.
 @pytest.mark.parametrize("language", ["es", "en"])

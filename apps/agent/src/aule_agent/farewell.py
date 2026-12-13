@@ -43,6 +43,14 @@ TURN = re.compile(rf"(?:{NUMERIC_ANSWER} )?(?:{COURTESY} )*{INTENT}(?: (?:{COURT
 
 
 LEAVING = re.compile(rf"\b{INTENT}\b")
+# What turns such words round when it comes just before them in the same
+# clause: «todavía no me voy», "I don't want to end the session".
+NEGATED = re.compile(r"\b(?:no|not|dont|doesnt|never|nunca|tampoco)(?: \w+){0,2} $")
+CLAUSE = re.compile(r"[,.;:!?¡¿\n]+")
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold())
 
 
 def _words(text: str) -> str:
@@ -52,7 +60,7 @@ def _words(text: str) -> str:
 
 
 def said_goodbye(text: str) -> bool:
-    text = re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold())
+    text = _plain(text)
     if any(mark in text for mark in "\"'“”‘’«»"):
         return False
     return TURN.fullmatch(_words(text)) is not None
@@ -62,5 +70,11 @@ def mentions_leaving(text: str) -> bool:
     """Whether a goodbye or a request to end the session is anywhere in what
     the student said, and not only all of it: the tutor's model may then end
     the session at once (``Tutor._end_asked``), which after any other turn it
-    cannot do without asking them first."""
-    return LEAVING.search(_words(re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold()))) is not None
+    cannot do without asking them first. Not when the words just before it,
+    in its clause, say the opposite: a session is never closed on a "no"."""
+    for clause in CLAUSE.split(_plain(text)):
+        words = _words(clause)
+        for found in LEAVING.finditer(words):
+            if NEGATED.search(words[: found.start()]) is None:
+                return True
+    return False

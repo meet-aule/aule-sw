@@ -1043,7 +1043,7 @@ async def test_a_session_zero_opens_asking_what_they_like():
         assert not hasattr(session, "replies_to")
 
 
-# Regression: #573, a first session's greeting ran past sixty words. Heard, not
+# Regression: #577, a first session's greeting ran past sixty words. Heard, not
 # read: every greeting fits in about twenty-five words, and the first one still
 # says the tutor is an AI and that the family gets a summary.
 def test_every_greeting_is_short_enough_to_be_heard():

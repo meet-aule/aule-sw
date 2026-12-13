@@ -74,7 +74,7 @@ def test_anything_else_is_not(said):
     assert not said_goodbye(said)
 
 
-# Regression: #573, a student who asked to end the session in a longer sentence
+# Regression: #577, a student who asked to end the session in a longer sentence
 # was told they were understood, and the session stayed open. Such a turn goes
 # to the model, and what it says of leaving lets the model's end_session close
 # the session at once; after any other turn the student is asked first.
@@ -85,10 +85,18 @@ def test_anything_else_is_not(said):
         ("Bueno profe, ya me voy a almorzar, chau.", True),
         ("My dad is here and I have to go, please close the session.", True),
         ("That was fun but I need to go now, see you tomorrow!", True),
+        ("No, ya me tengo que ir.", True),
+        ("Ya no quiero seguir hoy, tengo sueño.", True),
         ("Estoy cansada de las fracciones.", False),
         ("Ya no quiero hacer este ejercicio.", False),
         ("I'm tired of fractions.", False),
         ("Can we do something else?", False),
+        # Regression: #580, said the other way round, the words of a goodbye are
+        # never the key that closes a session.
+        ("No quiero terminar la sesión todavía, falta un ejercicio.", False),
+        ("Todavía no me voy, espera que busco mi cuaderno.", False),
+        ("I don't want to end the session, I want another problem.", False),
+        ("I do not want to stop the lesson yet.", False),
     ],
 )
 def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):

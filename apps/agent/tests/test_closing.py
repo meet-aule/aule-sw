@@ -89,7 +89,7 @@ CLOSED = [
         "Right, five sixths.",
     ),
     ("What we did today was compare fractions. Keep practising!", ""),
-    # Regression: #573, invented after what typed sessions with the model
+    # Regression: #577, invented after what typed sessions with the model
     # showed: asked to stop, it offered the end in words of its own, which
     # closed nothing. Only the fixed line asks whether to stop (end_session).
     (
