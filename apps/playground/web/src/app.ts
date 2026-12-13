@@ -2410,7 +2410,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
     answer: () => boardAnswers.response(),
     refused: revision => boardAnswers.refused(revision),
     visible: () => room === connectedRoom && !connectionLost && !document.hidden &&
-      current() === "session" && $("camera-view").hidden,
+      current() === "session" && Boolean($("camera-view").hidden),
   });
   progressiveBoard = surface;
   const isTutor = (identity: string) => room === connectedRoom &&

@@ -17,7 +17,7 @@ function showNavigation(open: boolean) {
 
 showNavigation(false);
 mobile.addEventListener("change", () => showNavigation(false));
-toggle.addEventListener("click", () => showNavigation(navigation.hidden));
+toggle.addEventListener("click", () => showNavigation(Boolean(navigation.hidden)));
 navigation.addEventListener("click", (event) => {
   const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
   if (link && mobile.matches) {
