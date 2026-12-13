@@ -131,8 +131,14 @@ In free talk, what a reply says is held to what the session holds
 ([backing.py](src/aule_agent/backing.py)): a table of claims, each found by
 pattern in Spanish and English and each with the state it needs. A request to
 look at, observe or point to something needs a matching drawing on the screen
-(a clock for the clock's hands); a goodbye, the day summed up or the session
-said to be over needs the clock to have said the end is near. Fixed lines say
+(a clock for the clock's hands); a fraction told of needs its value drawn, or to
+be the whole, or to be one part of a row cut in as many that is not said to be
+shaded; an object counted («¿cuántas pelotas hay?») on a screen that pictures
+objects needs counters that picture it, or plain ones; a goodbye, the day summed
+up or the session said to be over needs the clock to have said the end is near.
+The checks stay on after the tutor's own line said while a tool works ("Let me
+see.") and when the student asks what something looks like: neither shows work
+to the camera. Fixed lines say
 the goodbyes of the student, the clock and inactivity, and nothing here
 touches them. An
 unbacked claim is resolved one way for all: when the reply stands without its
@@ -143,7 +149,8 @@ what is written is said without the unbacked sentences. Once a learner turn,
 so never in a loop. The same is said in three sentences of the policy: draw
 what they are asked to look at, with its values (screen rules); an interest
 names an example's objects and never replaces the topic's own; only the
-student or the clock ends the session.
+student or the clock ends the session. No sentence of the policy was added for
+the fractions or the objects counted.
 
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
@@ -215,9 +222,10 @@ thresholds are unchanged, and pinned apart from the filter's.
 the notes before the language rule, in both languages, leaves the cached rules and
 student part byte for byte, stays for the rest of the session and is in no other one.
 [test_backing.py](tests/test_backing.py) checks the table of claims with invented replies,
-and that the tutor asks such a reply again once (with `show` chosen for a look), or leaves
-its unbacked sentences out, while the fixed lines of the student's goodbye and of the clock
-still play.
+and that the tutor asks such a reply again once (with `show` chosen for a look, a value or
+an object counted that the board does not show), or leaves its unbacked sentences out, with
+the line that points to the drawing when nothing is left after one, while the fixed lines of
+the student's goodbye and of the clock still play.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks once and closes nothing, and only the answer to that

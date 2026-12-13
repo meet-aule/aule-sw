@@ -21,9 +21,17 @@ and of a new time on a clock still drawn at the old one. A sentence that says
 what the screen shows, or a clock's time while a clock is up, must name what is
 drawn, with its values (the time, the fractions); otherwise it is drawn first.
 
+A fraction it tells of is drawn when its value is, when it is the whole («tres
+tercios hacen la torta entera»), or when it is one part of a row cut in as many
+and the sentence does not say that part is shaded («un quinto» over three
+fifths is one of its parts; «un cuarto pintado» over three fourths is not).
+
 An example also has a shape. If a reply describes a pizza over a fraction
 bar, draw a circle first or, when this turn has drawn already, ask for words
-that fit the confirmed drawing.
+that fit the confirmed drawing. What counters picture is held the same way:
+a sentence that counts balls, or tells of them on the screen, over counters
+of apples (AUL-52: the student changed the apples for balls and the board
+kept the apples). Praise and talk that name an object count nothing.
 
 The same table can take, with no new machinery, a reply that says the student
 chose something (a choice was recorded), that an answer is right (the checker
@@ -37,7 +45,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from . import depiction
-from .answers import fractions_named
+from .answers import Said, fractions_said
 from .asking import asks
 from .closing import SENTENCE, closes, plain
 
@@ -63,6 +71,9 @@ class State:
     # The session's language, for nouns that are one thing in Spanish and
     # another in English; None reads both.
     language: str | None = None
+    # Whether the screen pictures objects to count (``count_objects``): only
+    # then is an object counted over counters held to the one they picture.
+    pictures: bool = False
 
 
 @dataclass(frozen=True)
@@ -341,19 +352,27 @@ def _drawn_time(drawn: Mapping[str, object]) -> tuple[int, int] | None:
 
 def _drawn_fractions(drawn: Mapping[str, object]) -> set[Fraction]:
     """The values a drawing of fractions shows: a visual's fractions or a
-    board's rows of bars."""
-    found = set()
-    fractions, rows = drawn.get("fractions"), drawn.get("rows")
-    for each in fractions if isinstance(fractions, list) else ():
-        if isinstance(each, Mapping):
-            top, bottom = each.get("numerator"), each.get("denominator")
-            if type(top) is int and type(bottom) is int and bottom > 0:
-                found.add(Fraction(top, bottom))
-    for row in rows if isinstance(rows, list) else ():
-        if isinstance(row, list) and len(row) == 2 and all(type(n) is int for n in row):
-            if row[1] > 0:
-                found.add(Fraction(row[0], row[1]))
-    return found
+    board's rows of bars (``depiction.rows``)."""
+    return {Fraction(top, bottom) for top, bottom in depiction.rows(drawn)}
+
+
+# A sentence that says a part is shaded: one part of a row cut in as many is
+# then no longer any of its parts («un cuarto pintado» over three fourths).
+_SHADED = re.compile(r"\b(?:pintad|sombread|coloread)[oa]s?\b|\b(?:shaded|painted|colou?red)\b")
+
+
+def _shown(said: Said, sentence: str, rows: tuple[tuple[int, int], ...]) -> bool:
+    """Whether a fraction the sentence tells of is in the drawing: its value
+    is drawn, it is the whole, or it is one part of a row cut in as many and
+    the sentence does not say that part is shaded."""
+    value = Fraction(said.top, said.bottom)
+    if value == 1 or any(Fraction(top, bottom) == value for top, bottom in rows):
+        return True
+    return (
+        said.top == 1
+        and any(bottom == said.bottom for _, bottom in rows)
+        and _SHADED.search(plain(sentence)) is None
+    )
 
 
 def _tells(sentence: str) -> bool:
@@ -388,15 +407,18 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
                 f"a clock at {other[0] or 12}:{other[1]:02d}, while it shows "
                 f"{at[0] or 12}:{at[1]:02d}"
             )
-    shown = _drawn_fractions(drawn)
-    named = {value for each in told for value in fractions_named(each)}
-    if shown and named - shown:
+    rows = depiction.rows(drawn)
+    unshown = [
+        said for each in told for said in fractions_said(each) if not _shown(said, each, rows)
+    ]
+    if rows and unshown:
         kind = (
             "fraction_circle"
             if state.showing in ("fraction_circle", "circles")
             else "fraction_bars"
         )
-        values = ", ".join(str(value) for value in sorted(named - shown))
+        # Named as said: «dos cuartos» over a third is 2/4, not 1/2.
+        values = ", ".join(dict.fromkeys(f"{said.top}/{said.bottom}" for said in unshown))
         return kind, f"{values}, which the drawing does not show"
     return None
 
@@ -419,25 +441,59 @@ STILL_OPEN = (
 )
 
 
+# A question of how many: «¿cuántas pelotas hay?», "how many balls".
+_COUNTS = re.compile(r"\bcuant[oa]s\b|\bhow many\b")
+
+
+def _counts_an_object(sentence: str) -> bool:
+    """Whether the sentence counts an object counters can picture: it names
+    one and asks how many, or tells what the screen shows. Praise and talk
+    that name one count nothing («¡Ganaste tres estrellas!»)."""
+    read = plain(sentence)
+    return bool(depiction.counted(sentence)) and (
+        _COUNTS.search(read) is not None or _TELLS.search(read) is not None
+    )
+
+
 def _names_a_thing(sentence: str) -> bool:
-    """Whether the sentence names an everyday thing as the example: one to
-    imagine too (a pizza told of over a bar is no less another thing for being
-    imagined), not one of the student's own or around them."""
+    """Whether the sentence names an everyday thing as the example, or counts
+    an object: one to imagine too (a pizza told of over a bar is no less
+    another thing for being imagined), not one of the student's own or around
+    them."""
     read = re.sub(_IMAGINED, " ", plain(sentence))
-    return _ELSEWHERE.search(read) is None and bool(depiction.named(sentence))
+    return _ELSEWHERE.search(read) is None and (
+        bool(depiction.named(sentence)) or _counts_an_object(sentence)
+    )
 
 
-def _other_thing(sentences: tuple[str, ...], state: State) -> depiction.Thing | None:
-    """The thing the sentences name that the drawing cannot stand for."""
+def _other_thing(
+    sentences: tuple[str, ...], state: State
+) -> depiction.Thing | depiction.Counted | None:
+    """The thing the sentences name that the drawing cannot stand for, or the
+    object they count that the counters up do not picture."""
     for sentence in sentences:
         if thing := depiction.unfit(sentence, state.language, state.showing):
             return thing
+        if (
+            state.pictures
+            and _counts_an_object(sentence)
+            and (
+                other := depiction.unfit_counted(
+                    sentence, state.language, state.showing, state.drawn
+                )
+            )
+        ):
+            return other
     return None
 
 
 def _same_thing(sentences: tuple[str, ...], state: State) -> str:
     thing = _other_thing(sentences, state)
     assert thing is not None and state.showing is not None
+    if isinstance(thing, depiction.Counted):
+        seen = depiction.pictured(state.showing, state.drawn, state.language)
+        assert seen is not None
+        return depiction.counted_note(thing, seen, draws="show" in state.tools)
     return depiction.note(thing, state.showing, draws="show" in state.tools)
 
 

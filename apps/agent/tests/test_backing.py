@@ -4,12 +4,14 @@ or leaves out what the session does not back. Every case here is invented."""
 
 import asyncio
 import json
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 from livekit.agents import Agent, ModelSettings, llm
 from livekit.agents.types import NOT_GIVEN
-from test_board import Screen
+from test_board import Screen, counter_view
 from test_pace import pace
 from test_tutor import ALLOW, ScriptedGates, Session, hear, tool
 
@@ -433,6 +435,16 @@ NEW_TIME = "¿Y si fueran las cuatro y media, dónde estaría la aguja larga?"
             {"kind": "clock", "hour": 7},
             False,
         ),
+        # Regression: AUL-52, one part of a row cut in as many is one of its parts,
+        # and the whole is the whole; a part said to be shaded is held all the same.
+        (
+            "One fifth is one of the five equal pieces of the bar.",
+            {"kind": "bars", "rows": [[3, 5]]},
+            False,
+        ),
+        ("Tres tercios hacen la torta entera.", {"kind": "circles", "rows": [[1, 3]]}, False),
+        ("La barra tiene un cuarto pintado.", {"kind": "bars", "rows": [[3, 4]]}, True),
+        ("La torta muestra dos tercios.", {"kind": "circles", "rows": [[1, 3]]}, True),
     ],
 )
 def test_what_a_reply_tells_of_the_drawing_is_what_it_shows_with_its_values(said, drawn, unbacked):
@@ -479,3 +491,165 @@ async def test_bars_told_of_over_a_number_line_are_drawn_before_they_are_said():
     assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
     assert "not what their screen shows" in again.notes
     assert again.notes.endswith(response_language("es"))
+
+
+def test_a_value_the_drawing_does_not_show_is_named_as_said():
+    drawn = {"kind": "circles", "rows": [[1, 2]]}
+    state = State(showing="circles", drawn=drawn, screen=True, tools=frozenset({"show"}))
+
+    again = resolve("La pizza muestra dos cuartos y tres cuartos.", state, asked_again=False)
+
+    # Two fourths are a half, which is drawn; three fourths are not, and are named as said.
+    assert isinstance(again, Again) and "told of 3/4, which the drawing" in again.note
+
+
+# Regression: AUL-52, a reply wholly left out after the turn drew gave way to the
+# line that takes the work back up, as if nothing had been drawn.
+async def test_a_reply_wholly_left_out_after_a_drawing_points_to_the_drawing():
+    gates = ScriptedGates(ALLOW, ALLOW, ALLOW, ALLOW)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(return_value=None))
+    asked = "¿Cómo se ve a las tres?"
+    assert await hear(tutor, Session(), asked)
+    assert await tool(tutor, "show")(AT_THREE) == SHOWN
+    model = Model(NEW_TIME, NEW_TIME)
+
+    said = await step(tutor, model, conversation(("user", asked)))
+
+    assert words(said) == REPLIES["look_at_screen"]["es"] and len(model.asked) == 2
+
+
+# Regression: AUL-52, the English line said while a tool works, "Let me see.", read
+# as asking to see the student's work: the reply after a drawing was not held to it.
+async def test_the_reply_after_a_drawing_is_held_to_it_after_the_line_said_meanwhile():
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(return_value=None))
+    asked = "Show me three o'clock."
+    assert await hear(tutor, Session(), asked)
+    assert await tool(tutor, "show")(AT_THREE) == SHOWN
+    later = "What if it were half past four? Where would the minute hand go?"
+    kept = "It is three o'clock now. Where is the short hand?"
+    model = Model(later, kept)
+    drawn = conversation(("user", asked), ("assistant", reply("meanwhile_look", "en")))
+
+    said = await step(tutor, model, drawn)
+
+    assert words(said) == kept and gates.spoken_texts[-1] == kept
+    (_, auto), (_, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+
+
+# --- what counters picture (AUL-52) ------------------------------------------
+
+APPLES = {
+    "kind": "counters",
+    "icon": "🍎",
+    "groups": [{"count": 7}],
+    "title": "¿Cuántas manzanas hay?",
+}
+PICTURED = State(
+    showing="counters",
+    drawn=APPLES,
+    screen=True,
+    tools=frozenset({"show"}),
+    language="es",
+    pictures=True,
+)
+BALLS_ASKED = "¿Cuántas pelotas hay en total?"
+
+
+def test_balls_counted_over_a_picture_of_apples_are_drawn_first():
+    again = resolve(BALLS_ASKED, PICTURED, asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("thing", "show")
+    assert "show(kind=count_objects, icon=⚽)" in again.note
+    assert "counters of apples" in again.note and BALLS_ASKED not in again.note
+    balls = {"kind": "counters", "icon": "⚽", "groups": [{"count": 5}]}
+    english = replace(PICTURED, drawn=balls, language="en")
+    again = resolve("How many apples are there?", english, asked_again=False)
+    assert isinstance(again, Again) and "show(kind=count_objects, icon=🍎)" in again.note
+    titled = {
+        "kind": "counters",
+        "title": "Manzanas rojas y verdes",
+        "groups": [{"count": 4, "label": "rojas"}, {"count": 3, "label": "verdes"}],
+    }
+    assert isinstance(
+        resolve(BALLS_ASKED, replace(PICTURED, drawn=titled), asked_again=False), Again
+    )
+
+
+@pytest.mark.parametrize(
+    "said,state",
+    [
+        # Plain counters stand for anything.
+        (BALLS_ASKED, replace(PICTURED, drawn={"kind": "counters", "groups": [{"count": 7}]})),
+        # The change itself, and what is pictured, counted.
+        ("Cambiamos las manzanas por pelotas.", PICTURED),
+        ("¡Eres una estrella! ¿Cuántas manzanas hay?", PICTURED),
+        # Praise and talk count nothing.
+        ("¡Ganaste tres estrellas!", PICTURED),
+        ("Me gustan las pelotas.", PICTURED),
+        # Over a drawing of fractions there is no picture of objects to contradict.
+        (
+            BALLS_ASKED,
+            replace(
+                PICTURED,
+                showing="fraction_circle",
+                drawn={
+                    "kind": "fraction_circle",
+                    "fractions": [{"numerator": 1, "denominator": 2}],
+                },
+            ),
+        ),
+        # A screen that does not picture objects holds none to its counters.
+        (BALLS_ASKED, replace(PICTURED, pictures=False)),
+    ],
+)
+def test_what_counters_do_not_contradict_is_said_as_written(said, state):
+    assert resolve(said, state, asked_again=False) == said
+
+
+def test_with_no_drawing_possible_balls_over_apples_are_reworded_once():
+    state = replace(PICTURED, tools=frozenset())
+    line = f"¡Muy bien! {BALLS_ASKED}"
+
+    again = resolve(line, state, asked_again=False)
+
+    assert isinstance(again, Again) and again.tool is None
+    assert "Describe what is already drawn" in again.note
+    assert resolve(line, state, asked_again=True) == "¡Muy bien!"
+
+
+async def test_balls_asked_about_over_apples_are_drawn_and_their_own_question_said():
+    before, apples, balls = (str(uuid4()) for _ in range(3))
+    exchange = AsyncMock(
+        side_effect=[
+            counter_view(before),
+            counter_view(apples, applied=True),
+            counter_view(apples),
+            counter_view(balls, applied=True),
+        ]
+    )
+    gates = ScriptedGates(*[ALLOW] * 8)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    show = tool(tutor, "show")
+    assert await hear(tutor, Session(), "Pon siete manzanas para contarlas.")
+    assert await show({"kind": "count_objects", "count": 7, "icon": "🍎"}) == SHOWN
+    asked = "Ahora son pelotas."
+    assert await hear(tutor, Session(), asked)
+    model = Model(BALLS_ASKED, {"kind": "count_objects", "count": 7, "icon": "⚽"})
+
+    first = await step(tutor, model, conversation(("user", asked)))
+
+    # Nothing of the draft was said or judged: the step was asked again, show chosen.
+    assert calls(first) == ["show"] and BALLS_ASKED not in words(first)
+    assert BALLS_ASKED not in gates.spoken_texts
+    (before_notes, auto), (again, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+    assert "show(kind=count_objects, icon=⚽)" in again.notes
+    assert "count_objects" not in before_notes.notes
+    # The balls go up, and the question said is the one code writes for them.
+    assert await show({"kind": "count_objects", "count": 7, "icon": "⚽"}) == SHOWN
+    spoken = "".join(
+        [part async for part in tutor.llm_node(tutor.chat_ctx, tutor.tools, ModelSettings())]
+    )
+    assert spoken == "¿Cuántas pelotas hay?" == gates.spoken_texts[-1]

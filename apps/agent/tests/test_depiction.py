@@ -8,7 +8,9 @@ from test_backing import Model, conversation, step, words
 from test_board import Screen
 from test_tutor import ALLOW, HAZARD, ScriptedGates, Session, hear, tool
 
+from aule_agent import depiction, visuals
 from aule_agent.backing import Again, State, resolve
+from aule_agent.depiction import COUNTED, counted, pictured
 from aule_agent.tutor import SHOWN, Tutor
 
 # Independent labels for comparing both versions of the reply checker.
@@ -257,3 +259,72 @@ async def test_a_mismatched_spoken_example_is_reworded_before_the_voice(
     assert words(said) == right and gates.spoken_texts[-1] == right
     assert len(model.asked) == 2 and model.asked[-1][1] is NOT_GIVEN
     assert screen.actions == 1
+
+
+# --- objects counters picture (AUL-52) ---------------------------------------
+
+APPLES, BALLS = (next(each for each in COUNTED if each.icon == icon) for icon in ("🍎", "⚽"))
+
+
+def test_every_icon_of_the_contract_names_its_object():
+    assert {each.icon for each in COUNTED} == set(visuals.COUNTING_SUBJECTS)
+    assert len(COUNTED) == len({each.icon for each in COUNTED})
+
+
+@pytest.mark.parametrize(
+    "words,language,found",
+    [
+        ("¿Cuántas pelotas hay?", "es", ("⚽",)),
+        ("¿Cuántas pelotas hay?", "en", ()),
+        ("How many balls are there?", "en", ("⚽",)),
+        ("Cambia las manzanas por globos.", None, ("🎈", "🍎")),
+        # Only the plural counts: a star of praise, an apple pie, a cake of apples.
+        ("¡Eres una estrella!", "es", ()),
+        ("Can you teach me what one half is with an apple pie?", "en", ()),
+        ("Mi mamá hizo una torta de manzana.", "es", ()),
+        ("Here are five pencils and two kites.", "en", ("✏️", "🪁")),
+    ],
+)
+def test_an_object_to_count_is_named_in_the_plural_of_the_sessions_language(words, language, found):
+    assert tuple(each.icon for each in counted(words, language)) == tuple(
+        each.icon for each in COUNTED if each.icon in found
+    )
+
+
+@pytest.mark.parametrize(
+    "showing,drawn,seen",
+    [
+        ("counters", {"kind": "counters", "icon": "🍎", "groups": [{"count": 4}]}, APPLES),
+        (
+            "counters",
+            {
+                "kind": "counters",
+                "title": "Manzanas rojas y verdes",
+                "groups": [{"count": 4, "label": "rojas"}, {"count": 3, "label": "verdes"}],
+            },
+            APPLES,
+        ),
+        ("counters", {"kind": "counters", "groups": [{"count": 4}]}, None),
+        (
+            "counters",
+            {
+                "kind": "counters",
+                "title": "¿Qué grupo tiene más?",
+                "groups": [{"count": 4, "label": "manzanas"}, {"count": 3, "label": "pelotas"}],
+            },
+            None,
+        ),
+        ("fraction_circle", {"kind": "fraction_circle", "title": "Manzanas"}, None),
+        ("counters", None, None),
+    ],
+)
+def test_counters_picture_their_icons_object_or_the_one_their_words_name(showing, drawn, seen):
+    assert pictured(showing, drawn, "es") == seen
+
+
+def test_a_cake_of_apples_is_still_a_round_example():
+    assert depiction.named("Mi mamá hizo una torta de manzana.", "es") == (depiction.ROUND,)
+    assert (
+        depiction.example("Can you teach me what one half is with an apple pie?", "", "en")
+        == depiction.ROUND
+    )

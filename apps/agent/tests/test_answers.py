@@ -4,6 +4,7 @@ with the model: it would be misread, or it is not an answer or a request for
 help with the exercise."""
 
 import time
+from fractions import Fraction
 
 import pytest
 
@@ -11,7 +12,10 @@ from aule_agent.answers import (
     HELP_SENT,
     MAX_SAID_CHARS,
     Reading,
+    Said,
     asked_computation,
+    fractions_named,
+    fractions_said,
     names_other_numbers,
     number_words,
     spoken_integer,
@@ -487,3 +491,38 @@ def test_only_standalone_amounts_go_to_the_checker(text, kind):
     reading = to_check(text, "1,25 + 1,25", "es")
     assert reading.kind == kind
     assert reading.said == (text if kind == "answer" else None)
+
+
+# A fraction is kept as said, where it was said: «dos cuartos» is 2 over 4, and the
+# backing of a reply (``backing``) says it back so. Its value is still a half.
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("Ahora mira dos cuartos.", [(2, 4, "dos cuartos")]),
+        ("Two fourths is the same.", [(2, 4, "Two fourths")]),
+        ("Pinta 2/4 de la barra.", [(2, 4, "2/4")]),
+        ("Te muestro la mitad.", [(1, 2, "la mitad")]),
+        ("Here is a half.", [(1, 2, "a half")]),
+        ("Un medio y tres tercios.", [(1, 2, "Un medio"), (3, 3, "tres tercios")]),
+        ("Mira el cuarto de la pizza, y media hora después.", []),
+        ("Tengo 3/0 caramelos.", []),
+    ],
+)
+def test_a_fraction_is_found_as_said_and_where(text, said):
+    found = fractions_said(text)
+    assert [(each.top, each.bottom, text[each.start : each.end]) for each in found] == said
+    assert all(isinstance(each, Said) for each in found)
+
+
+@pytest.mark.parametrize(
+    ("text", "values"),
+    [
+        ("dos cuartos y un medio", {Fraction(1, 2)}),
+        ("three fifths, not one fifth", {Fraction(3, 5), Fraction(1, 5)}),
+        ("3/4 de la pizza", {Fraction(3, 4)}),
+        ("un centésimo", set()),
+        ("el cuarto día", set()),
+    ],
+)
+def test_the_values_named_are_those_said(text, values):
+    assert fractions_named(text) == values

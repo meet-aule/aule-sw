@@ -482,11 +482,13 @@ ANSWER_BY_VOICE = SHOWN + " This screen cannot take the answer on it: ask for it
 # each one is paid in full.
 #
 # Words with which a student shows something. Naming the homework or the
-# notebook is not showing it, so the nouns alone do not count.
+# notebook is not showing it, so the nouns alone do not count, and neither
+# does asking what something looks like ("what does one fifth look like?").
 _SHOWS = re.compile(
     r"\b(mira|mire|miren|f[íi]jate|foto|dibuj[ée]|escrib[íi]|aqu[íi] est[áa]|"
     r"te (lo )?(muestro|ense[ñn]o)|ya (lo hice|termin[ée]|est[áa])|a la c[áa]mara|"
-    r"look|photo|picture|here it is|i (wrote|drew|did) it|to the camera)\b",
+    r"look(?! like\b)|(?:this|that) looks? like|photo|picture|here it is|"
+    r"i (wrote|drew|did) it|to the camera)\b",
     re.IGNORECASE,
 )
 # Words with which a tutor asks to see it. A tutor says "mira la pantalla" and
@@ -495,6 +497,10 @@ _ASKS_TO_SEE = re.compile(
     r"\b(mu[ée]strame|ens[ée][ñn]ame|d[ée]jame ver|ac[ée]rcal[oa]|a la c[áa]mara|"
     r"show me|let me see|hold it up|bring it closer|to the camera)\b",
     re.IGNORECASE,
+)
+# The tutor's own lines said while a tool works: none asks to see the work.
+_WHILE_A_TOOL_WORKS = frozenset(
+    REPLIES[key][language] for key in MEANWHILE for language in ("es", "en")
 )
 # What the button that shows the work stands for, as the student's own turn.
 SHOWN_WORK = {"es": "Mira mi trabajo.", "en": "Look at my work."}
@@ -521,8 +527,15 @@ def shows_something(chat_ctx: llm.ChatContext) -> bool:
         if item.role == "user" and _SHOWS.search(item.text_content or ""):
             return True
         if item.role == "assistant":
+            said = (item.text_content or "").strip()
+            if said in _WHILE_A_TOOL_WORKS:
+                # AUL-52: "Let me see.", the English line said while a tool
+                # works (after the session's 2nd, 5th, 8th… call), read as
+                # asking to see the work: it took a camera frame and turned
+                # off every check of the reply against the board.
+                continue
             # The tutor's line before the student's: nothing further back counts.
-            return bool(_ASKS_TO_SEE.search(item.text_content or ""))
+            return bool(_ASKS_TO_SEE.search(said))
     return False
 
 
@@ -3617,6 +3630,7 @@ class Tutor(Agent):
                 closing=self._closing(chat_ctx),
                 tools=frozenset({"show"} if draws else ()),
                 language=self._language,
+                pictures=bool(turn.view and turn.view.counter_icons),
             )
         try:
             while True:
@@ -3776,7 +3790,7 @@ class Tutor(Agent):
         (``backing``), said short when it is long (``_short``). Raises
         ``AskAgain`` for a reply to ask again, once a turn; one that was
         nothing but unbacked sentences gives way to the line that takes the
-        work back up.
+        work back up, or after a drawing to the line that points to it.
 
         What code verified of the turn still stands (``_stands_by_the_check``),
         and is read in all the session backs, before any of it is left out:
@@ -3795,7 +3809,8 @@ class Tutor(Agent):
                 extra={"chars": len(written) - len(said), "all": not said},
             )
         if not said:
-            return reply("declined", self._language)
+            # After a drawing, the line that points to it, as for an empty step.
+            return reply("look_at_screen" if self._drew else "declined", self._language)
         stood = self._stands_by_the_check(said)
         return self._short(said) if stood is said else stood
 
