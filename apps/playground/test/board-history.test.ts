@@ -80,6 +80,16 @@ test("playback starts at the first step, changes pace immediately, pauses and di
   assert.equal(history.speed, 1);
 });
 
+test("the default playback timer starts and stops without a browser window", () => {
+  const history = new BoardHistory(() => {});
+  for (const width of [1, 2]) history.record({ visual: rectangle(width), scene: rectangle(width), point: null });
+  history.toggle();
+  assert.notEqual(history.timer, null);
+  history.stop();
+  assert.equal(history.timer, null);
+  assert.equal(history.index, 0);
+});
+
 test("a card can be reviewed while its original live surface stays with the engine", () => {
   const history = new BoardHistory(() => {});
   const card: BoardFrame = { visual: { kind: "exercise", lines: ["2 + 2"] }, scene: null, point: null };
