@@ -881,8 +881,30 @@ without sending mail. Synthetic mobile previews: [Spanish](https://github.com/me
 and [English](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/screenshots/mail-en.png). The SMTP sender remains `AULE_MAIL_FROM`; use the company
 address, `Aule <admin@meetaule.com>`.
 
-Family notices include an Open Aule action and an unsubscribe button. The
-button reaches `AULE_MAIL_PUBLIC_URL/unsubscribe` (default: the public session
+The supervisor writes the shared summary and the next step in the first
+guardian's language, independently of the student's language. Each guardian's
+email uses their own language for its greeting, subject and actions. Only the
+first student session per child adds practice suggestions and the family's
+remaining trial sessions to the summary email. The suggestions are the first
+three distinct names among the learner model's candidates. They appear only
+in Spanish because that is the catalog's language. Neither addition changes
+the in-app summary.
+
+After the last counted session or the trial deadline, the worker checks for
+an offer once a minute. It waits for open sessions and recent reviews, then
+uses the same plan status and first buyable tier as the family page. Only
+families with a counted session, no current plan and a working checkout can
+get the email. It skips team accounts, the waitlist and free access. The
+button opens `AULE_MAIL_PUBLIC_URL/?billing=return`. It never starts a payment.
+
+The worker claims each ending once in `families.trial_end_seen_at` before
+sending. Entity sync adds this nullable column. Only guardians who still
+receive email notices get a copy. An ending at least a day old, a missing
+offer or a failed delivery does not trigger a later mailing. This favors
+avoiding duplicate mail if the worker stops during delivery.
+
+Family notices include an action and an unsubscribe button. The latter
+reaches `AULE_MAIL_PUBLIC_URL/unsubscribe` (default: the public session
 page). Deploy the playground route **before** the platform and worker start
 sending these links. A GET only shows confirmation; a POST validates a signed
 capability and turns off that guardian's existing `notices_by_email` preference.

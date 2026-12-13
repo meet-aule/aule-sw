@@ -7,6 +7,9 @@ use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, PaginatorTrait};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use uuid::Uuid;
 
+#[path = "trial_notices.rs"]
+mod trial_notices;
+
 #[derive(Default)]
 struct Provider {
     agreements: Mutex<HashMap<Uuid, Agreement>>,

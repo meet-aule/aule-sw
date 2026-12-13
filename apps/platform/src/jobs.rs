@@ -257,26 +257,40 @@ pub async fn close_lost_agents(
 }
 
 pub async fn run_worker(state: AppState) {
+    // Slow SMTP must not delay session reviews, safety events or room checks.
+    tokio::join!(run_jobs(&state), trial_notices(&state));
+}
+
+async fn trial_notices(state: &AppState) {
+    loop {
+        if let Err(error) = crate::notices::tell_trials_over(state).await {
+            tracing::error!(%error, "trial end notices could not be processed");
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+}
+
+async fn run_jobs(state: &AppState) {
     let mut last_housekeeping = tokio::time::Instant::now() - Duration::from_secs(3600);
     let mut last_agent_check = tokio::time::Instant::now() - AGENT_CHECK_EVERY;
     let mut unattended = Unattended::new();
     loop {
         if last_agent_check.elapsed() >= AGENT_CHECK_EVERY {
-            if let Err(error) = close_lost_agents(&state, &mut unattended, Instant::now()).await {
+            if let Err(error) = close_lost_agents(state, &mut unattended, Instant::now()).await {
                 tracing::error!(%error, "sessions without their tutor could not be checked");
             }
             last_agent_check = tokio::time::Instant::now();
         }
         if last_housekeeping.elapsed() >= Duration::from_secs(60) {
-            if let Err(error) = housekeeping(&state).await {
+            if let Err(error) = housekeeping(state).await {
                 tracing::error!(%error, "housekeeping failed");
             }
-            if let Err(error) = crate::billing::schedule(&state).await {
+            if let Err(error) = crate::billing::schedule(state).await {
                 tracing::error!(%error, "billing reconciliation could not be scheduled");
             }
             last_housekeeping = tokio::time::Instant::now();
         }
-        let worked = match (work_once(&state).await, events::deliver_once(&state).await) {
+        let worked = match (work_once(state).await, events::deliver_once(state).await) {
             (Ok(job), Ok(event)) => Ok(job || event),
             (Err(error), _) | (_, Err(error)) => Err(error),
         };

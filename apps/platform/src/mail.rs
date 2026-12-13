@@ -23,8 +23,7 @@ pub trait Mailer: Send + Sync {
         body: &str,
         links: &NoticeLinks,
     ) -> Result<(), MailError> {
-        let text = format!("{body}\n\n{}: {}", links.unsubscribe_label(), links.unsubscribe);
-        self.send(to, subject, &text).await
+        self.send(to, subject, &links.under(body)).await
     }
 }
 
@@ -47,17 +46,34 @@ impl SmtpMailer {
 /// Links are built by the platform, never taken from a child's words.
 pub struct NoticeLinks {
     pub language: String,
+    /// Where the mail's one button goes: Aule, or a page of it.
     pub app: String,
+    /// The button's words, when it does not just open Aule.
+    pub label: Option<String>,
     pub unsubscribe: String,
 }
 
 impl NoticeLinks {
+    fn label(&self) -> &str {
+        match (&self.label, self.language.as_str()) {
+            (Some(label), _) => label,
+            (None, "en") => "Open Aule",
+            (None, _) => "Abrir Aule",
+        }
+    }
+
     fn unsubscribe_label(&self) -> &str {
         if self.language == "en" {
             "Unsubscribe from email notices"
         } else {
             "Dejar de recibir avisos por correo"
         }
+    }
+
+    /// The plain text of a notice: its body, then the links.
+    fn under(&self, body: &str) -> String {
+        let action = self.label.as_deref().unwrap_or("Aule");
+        format!("{body}\n\n{action}: {}\n{}: {}", self.app, self.unsubscribe_label(), self.unsubscribe)
     }
 }
 
@@ -82,7 +98,7 @@ pub fn html(subject: &str, body: &str, links: Option<&NoticeLinks>) -> String {
         })
         .collect::<String>();
     let (language, actions) = links.map_or(("und", String::new()), |links| {
-        let label = if links.language == "en" { "Open Aule" } else { "Abrir Aule" };
+        let label = escape(links.label());
         (if links.language == "en" { "en" } else { "es" }, format!(r#"<p style="margin:28px 0"><a href="{}" style="display:inline-block;background:#242521;color:#f5f4ed;padding:15px 24px;border-radius:10px;text-decoration:none;font:16px Arial,sans-serif">{label}</a></p><hr style="border:0;border-top:1px solid #deddd5;margin:32px 0"><p style="margin:0"><a href="{}" style="color:#5d6058;font:13px/1.6 Arial,sans-serif;text-decoration:underline">{}</a></p>"#, escape(&links.app), escape(&links.unsubscribe), links.unsubscribe_label()))
     });
     format!(
@@ -111,7 +127,7 @@ fn message(
                 HeaderName::new_from_ascii_str("List-Unsubscribe-Post"),
                 "List-Unsubscribe=One-Click".into(),
             ));
-        format!("{body}\n\nAule: {}\n{}: {}", links.app, links.unsubscribe_label(), links.unsubscribe)
+        links.under(body)
     } else {
         body.to_string()
     };
@@ -172,9 +188,10 @@ mod tests {
         assert!(raw.contains("text/plain; charset=utf-8"));
         assert!(raw.contains("text/html; charset=utf-8"));
         assert!(!raw.contains("List-Unsubscribe"));
-        let links = NoticeLinks {
+        let mut links = NoticeLinks {
             language: "en".into(),
             app: "https://example.org/session/".into(),
+            label: None,
             unsubscribe: "https://example.org/session/unsubscribe?token=test".into(),
         };
         let notice = message(&from, "family@example.org", "Session", text, Some(&links)).unwrap();
@@ -187,5 +204,15 @@ mod tests {
         assert!(!page.contains("border:1px solid #77796e"));
         assert!(!page.contains("stay active"));
         assert_eq!(page.matches(">Aule<").count(), 1, "the brand once, above the card");
+        // The one button opens Aule, unless the notice names another page of it.
+        assert!(
+            page.contains(r#"<a href="https://example.org/session/" "#) && page.contains(">Open Aule</a>")
+        );
+        links.app = "https://example.org/session/?billing=return".into();
+        links.label = Some("View plan".into());
+        let page = html("Trial", text, Some(&links));
+        assert!(page.contains(r#"<a href="https://example.org/session/?billing=return" "#), "{page}");
+        assert!(page.contains(">View plan</a>") && !page.contains("Open Aule"));
+        assert!(links.under(text).contains("\n\nView plan: https://example.org/session/?billing=return\n"));
     }
 }
