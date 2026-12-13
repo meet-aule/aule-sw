@@ -1,6 +1,6 @@
 // The page's scripts are browser code with no exports for most of what they do,
 // so a behavioural test takes the functions it needs from the file and runs them
-// with node:vm against stand-ins (see lobby-entry.test.ts, camera-aim.test.mjs).
+// with node:vm against stand-ins (see lobby-entry.test.ts, camera-aim.test.ts).
 // Only the function's name and that it is declared at the top level are relied
 // on, never the words inside it.
 import assert from "node:assert/strict";

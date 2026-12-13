@@ -7,43 +7,46 @@
 // unpublishTrack waits for a publish still on its way. The keyboard's place is
 // never left on «Listo» or «Cancelar», where Space, the talk key, would press them.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionsSource, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 const app = await pageScript("app.ts");
-const handlers = ["errorText", "cameraTrouble", "aimCamera", "focusTalk", "stopAiming", "showWork"]
-  .map((name) => {
-    const source = app.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-    assert.ok(source, name);
-    return source;
-  })
-  .join("\n");
+const handlers = functionsSource(app, ["errorText", "cameraTrouble", "aimCamera", "focusTalk", "stopAiming", "showWork"]);
 const AIM_MS = Number(app.match(/const AIM_MS = ([\d_]+);/)?.[1].replaceAll("_", ""));
 const SHOWN_MS = Number(app.match(/const SHOWN_MS = (\d+);/)?.[1]);
 const PASSING_MS = Number(app.match(/const PASSING_MS = (\d+);/)?.[1]);
 
-const deferred = () => {
-  let resolve;
-  let reject;
-  const promise = new Promise((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-};
+interface Control {
+  id: string; hidden: boolean; disabled: boolean; focused: boolean; scrolled: boolean;
+  words: string; said: string[];
+  focus(): void;
+  scrollIntoView(): void;
+  append?(): void;
+}
+
+type Track = { stopped: boolean; stop(): void };
+type Publication = { track: Track; source: string; isMuted: boolean };
+type Room = { localParticipant: {
+  publications: Publication[];
+  getTrackPublication(source: string): Publication | undefined;
+  publishTrack(track: Track, options: { source: string }): Promise<Publication>;
+  unpublishTrack(track: Track): Promise<void>;
+  performRpc(request: { method: string }): Promise<string>;
+} };
+
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** The handlers with a room, a camera and timers the test holds; `events` is everything that reached them, in order. */
 function page() {
-  const events = [];
-  const published = [];
-  const tracks = [];
-  const messages = [];
-  const elements = new Map();
-  const document = { body: { id: "body" }, activeElement: null };
-  document.activeElement = document.body;
-  const element = (id) => {
+  const events: string[] = [];
+  const published: { track: Track; options: { source: string } }[] = [];
+  const tracks: Track[] = [];
+  const messages: string[] = [];
+  const elements = new Map<string, Control>();
+  const body = { id: "body" };
+  const document = { body, activeElement: body as { id: string; focused?: boolean } };
+  const element = (id: string) => {
     if (!elements.has(id)) {
       elements.set(id, {
         id,
@@ -51,7 +54,7 @@ function page() {
         disabled: false,
         focused: false,
         scrolled: false,
-        words: "",
+        words: "", said: [],
         focus() {
           if (this.hidden || this.disabled) return;
           if (document.activeElement?.focused !== undefined) document.activeElement.focused = false;
@@ -63,7 +66,7 @@ function page() {
         },
       });
     }
-    return elements.get(id);
+    return elements.get(id)!;
   };
   // The session's own controls, as they are while it runs with held turns; the camera's line is
   // never hidden, only empty.
@@ -71,7 +74,7 @@ function page() {
   element("session-title").hidden = false;
   element("camera-aim").hidden = false;
   // The wait for «Listo» is held by the test; the moment after the picture passes at once.
-  const timers = new Map();
+  const timers = new Map<number, () => void>();
   let nextTimer = 0;
   const camera = () => {
     const track = {
@@ -88,9 +91,9 @@ function page() {
     return track;
   };
   // A publish is done when the test says (`publishing`), or at once; only then does the room have it.
-  let publishing = null;
-  const pending = new Map();
-  const participant = {
+  let publishing: PromiseWithResolvers<void> | null = null;
+  const pending = new Map<Track, Promise<Publication>>();
+  const participant: Room["localParticipant"] = {
     publications: [],
     getTrackPublication(source) {
       return this.publications.find((publication) => publication.source === source);
@@ -111,7 +114,10 @@ function page() {
       if (pending.has(track)) await pending.get(track);
       const publication = this.publications.find((one) => one.track === track);
       // livekit-client warns, and does nothing else, for a track it never published.
-      if (!publication) return events.push("unpublish of nothing");
+      if (!publication) {
+        events.push("unpublish of nothing");
+        return;
+      }
       events.push("unpublish");
       this.publications = this.publications.filter((one) => one !== publication);
     },
@@ -120,27 +126,27 @@ function page() {
       return "ok";
     },
   };
-  const state = {
+  const context = {
     showing: false,
     aiming: false,
     aimTimer: 0,
-    aimTrack: null,
+    aimTrack: null as Track | null,
     aimNoteTimer: 0,
-    sent: null,
+    sent: null as { track: Track; room: Room } | null,
     manualTurns: true,
     document,
-    room: { localParticipant: participant },
+    room: { localParticipant: participant } as Room | null,
     tutorIdentity: "synthetic-tutor",
     Track: { Source: { Camera: "camera" } },
     CAMERA: { facingMode: "environment" },
     AIM_MS,
     SHOWN_MS,
     PASSING_MS,
-    async createLocalVideoTrack() {
+    async createLocalVideoTrack(): Promise<Track> {
       events.push("camera");
       return camera();
     },
-    setTimeout(done, ms) {
+    setTimeout(done: () => void, ms: number) {
       if (ms === AIM_MS) {
         nextTimer += 1;
         timers.set(nextTimer, done);
@@ -148,15 +154,15 @@ function page() {
       }
       return setTimeout(done, 0);
     },
-    clearTimeout(id) {
+    clearTimeout(id: number) {
       timers.delete(id);
     },
     $: element,
-    writeWords(target, key) {
+    writeWords(target: { words?: string; said?: string[] }, key: string) {
       target.words = key;
       (target.said ??= []).push(key);
     },
-    hideKeepingFocus(button) {
+    hideKeepingFocus(button: Control) {
       button.hidden = true;
     },
     showCamera() {},
@@ -164,17 +170,19 @@ function page() {
       events.push(`coach:${state.aiming ? "waits" : "back"}`);
     },
     showMessage() {},
-    showPassingMessage(text) {
+    showPassingMessage(text: string) {
       messages.push(text);
     },
-    words: (key) => key,
-    cameraProblem: (name) => (name === "NotAllowedError" ? "camera_blocked" : "camera_unseen"),
+    words: (key: string) => key,
+    cameraProblem: (name: string) => (name === "NotAllowedError" ? "camera_blocked" : "camera_unseen"),
     sessionLanguage: () => "es",
     item: () => ({ dataset: {} }),
     followTranscript() {},
   };
-  state.$("transcript").append = () => events.push("transcript");
-  runInNewContext(handlers, state);
+  context.$("transcript").append = () => events.push("transcript");
+  const actions: { aimCamera(): Promise<void>; stopAiming(): Promise<void>; showWork(): Promise<void> } =
+    runInNewContext(`${handlers}\n({ aimCamera, stopAiming, showWork })`, context);
+  const state = Object.assign(context, actions);
   /** The wait for «Listo» runs out. */
   const waitRunsOut = async () => {
     for (const [id, done] of timers) {
@@ -185,15 +193,15 @@ function page() {
   };
   /** The next publish is done only when `publishing.resolve()` is called. */
   const holdPublish = () => {
-    publishing = deferred();
+    publishing = Promise.withResolvers<void>();
     return publishing;
   };
   return { state, events, published, tracks, messages, element, timers, waitRunsOut, holdPublish, document };
 }
 
-const publishes = (events) => events.filter((event) => event === "publish").length;
+const publishes = (events: string[]) => events.filter((event) => event === "publish").length;
 // The coach's waits and returns, which the camera's steps say on the way.
-const camera = (events) => events.filter((event) => !event.startsWith("coach:"));
+const camera = (events: string[]) => events.filter((event) => !event.startsWith("coach:"));
 
 test("«Mostrar mi tarea» asks for the camera once and shows it here, publishing nothing", async () => {
   const { state, events, element, timers, document } = page();
@@ -300,8 +308,8 @@ test("«Listo» publishes the same camera, asks the tutor at once, and turns it 
 
 test("while «Listo» sends the picture, neither «Listo» nor «Cancelar» can be pressed, and the wait cannot turn the camera off", async () => {
   const { state, events, timers, element } = page();
-  const answer = deferred();
-  state.room.localParticipant.performRpc = async ({ method }) => {
+  const answer = Promise.withResolvers<string>();
+  state.room!.localParticipant.performRpc = async ({ method }) => {
     events.push(`rpc:${method}`);
     return answer.promise;
   };
@@ -337,14 +345,14 @@ test("a camera turned off while «Listo» is still publishing it is taken back o
   assert.equal(events.some((event) => event.startsWith("rpc:")), false, "the tutor is not asked to look");
   assert.equal(events.includes("unpublish of nothing"), false);
   assert.equal(tracks[0].stopped, true);
-  assert.equal(state.room.localParticipant.publications.length, 0, "no publication is left in the room");
+  assert.equal(state.room!.localParticipant.publications.length, 0, "no publication is left in the room");
   assert.equal(state.sent, null);
   assert.equal(document.activeElement, element("talk"));
 });
 
 test("a publish that fails is said as a picture not seen, and nothing is taken back that was never there", async () => {
   const { state, events, messages, tracks } = page();
-  state.room.localParticipant.publishTrack = async () => {
+  state.room!.localParticipant.publishTrack = async () => {
     events.push("publish");
     throw new Error("synthetic failure");
   };
@@ -375,7 +383,7 @@ test("a camera the browser refuses is said as such, and nothing is published", a
 
 test("a session that ends while the browser asks for the camera turns it off at once, unshown and unpublished", async () => {
   const { state, events, tracks, element } = page();
-  const asked = deferred();
+  const asked = Promise.withResolvers<Track>();
   state.createLocalVideoTrack = () => {
     events.push("camera");
     return asked.promise;
@@ -396,7 +404,7 @@ test("a session that ends while the browser asks for the camera turns it off at 
 
 test("a picture the tutor could not see is said, and the camera still goes off", async () => {
   const { state, events, messages } = page();
-  state.room.localParticipant.performRpc = async ({ method }) => {
+  state.room!.localParticipant.performRpc = async ({ method }) => {
     events.push(`rpc:${method}`);
     return "no_frame";
   };
