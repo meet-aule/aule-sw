@@ -664,8 +664,8 @@ def fractions_said(text: str) -> list[Said]:
     """The fractions a text names, in digits ("3/4") or in words in Spanish
     or English ("tres cuartos", "un medio", "la mitad", "two thirds", "a
     half"), in the order said. A part's name alone ("el cuarto", "y media")
-    is none. The offsets are the text's own: ``_plain`` reads it one
-    character for one."""
+    is none. The offsets are into ``text``: ``_plain`` keeps one character
+    for each of a text in Spanish or English."""
     plain = _plain(text)
     found = [
         Said(int(digits[1]), int(digits[2]), digits.start(), digits.end())

@@ -15,7 +15,7 @@ from test_board import Screen, counter_view
 from test_pace import pace
 from test_tutor import ALLOW, ScriptedGates, Session, hear, tool
 
-from aule_agent import backing
+from aule_agent import backing, depiction
 from aule_agent.backing import STILL_OPEN, Again, State, resolve
 from aule_agent.prompts import response_language
 from aule_agent.providers import REQUEST
@@ -653,3 +653,73 @@ async def test_balls_asked_about_over_apples_are_drawn_and_their_own_question_sa
         [part async for part in tutor.llm_node(tutor.chat_ctx, tutor.tools, ModelSettings())]
     )
     assert spoken == "¿Cuántas pelotas hay?" == gates.spoken_texts[-1]
+
+
+# --- what the student asked to see (AUL-52) ----------------------------------
+
+TWO_THIRDS = State(
+    showing="circles",
+    drawn={"kind": "circles", "rows": [[1, 3]]},
+    screen=True,
+    tools=frozenset({"show"}),
+    language="es",
+    wanted=depiction.Wanted(amount=(2, 3)),
+)
+TWO_FOURTHS = replace(
+    TWO_THIRDS,
+    drawn={"kind": "circles", "rows": [[1, 4]]},
+    wanted=depiction.Wanted(amount=(2, 4)),
+)
+
+
+@pytest.mark.parametrize(
+    "said,state",
+    [
+        ("Si nos comemos dos tercios, queda un tercio.", TWO_THIRDS),
+        ("Imagina que nos comemos dos tercios.", TWO_THIRDS),
+        # By its value: a half is two fourths.
+        ("Dos cuartos son lo mismo que un medio.", TWO_FOURTHS),
+        ("Eso es un medio.", TWO_FOURTHS),
+    ],
+)
+def test_a_reply_that_speaks_of_what_was_asked_to_see_draws_it_first(said, state):
+    again = resolve(said, state, asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("asked", "show")
+    top, bottom = state.wanted.amount
+    assert f"speaks of {top}/{bottom}" in again.note and "show(kind=fraction_circle)" in again.note
+    assert said not in again.note
+    # Once asked again, it is said as written, never cut.
+    assert resolve(said, state, asked_again=True) == said
+
+
+def test_only_the_sentences_that_speak_of_what_was_asked_are_held():
+    reply = "Ahora tenemos un tercio pintado. Si nos comemos dos tercios, ¿cuánto queda?"
+
+    found = backing.unbacked(reply, TWO_THIRDS)
+
+    assert [(claim.name, [each.strip() for each in said]) for claim, said in found] == [
+        ("asked", ["Si nos comemos dos tercios, ¿cuánto queda?"])
+    ]
+
+
+@pytest.mark.parametrize(
+    "said,state",
+    [
+        # Said not to be so.
+        ("No son dos tercios: es un tercio.", TWO_THIRDS),
+        # Nothing to draw it with, no screen, or nothing asked.
+        ("Si nos comemos dos tercios, queda un tercio.", replace(TWO_THIRDS, tools=frozenset())),
+        ("Si nos comemos dos tercios, queda un tercio.", replace(TWO_THIRDS, screen=False)),
+        ("Si nos comemos dos tercios, queda un tercio.", replace(TWO_THIRDS, wanted=None)),
+        # Drawn already.
+        (
+            "Si nos comemos dos tercios, queda un tercio.",
+            replace(TWO_THIRDS, drawn={"kind": "circles", "rows": [[1, 3], [2, 3]]}),
+        ),
+        # The student's own.
+        ("¿Pintaste dos tercios en tu cuaderno?", TWO_THIRDS),
+    ],
+)
+def test_a_reply_about_what_was_asked_is_said_as_written_when_nothing_is_to_draw(said, state):
+    assert resolve(said, state, asked_again=False) == said

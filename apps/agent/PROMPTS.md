@@ -152,6 +152,18 @@ names an example's objects and never replaces the topic's own; only the
 student or the clock ends the session. No sentence of the policy was added for
 the fractions or the objects counted.
 
+What the student asks to see ([depiction.py](src/aule_agent/depiction.py): one
+amount as they said it, «dos cuartos», or one object to count on a screen that
+pictures objects) is read in code once their turn has passed every input gate,
+and only in a sentence that asks for it in so many words («¿y si nos comemos dos
+tercios?», "now make them balloons"; never an answer, «¿son tres cuartos?»).
+With a drawing of its kind up, the turn's first step is asked with `show`
+chosen, as for a drawing asked for by name. A drawing that does not show it is
+refused once a turn, with a tool output that says so in numbers, kinds and
+icons. A reply that speaks of it while the turn can still draw is asked again
+once, with a note before the language rule, and is never cut for it. No
+sentence of the policy was added.
+
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
 answered with the fixed farewell, with no model. Inside a longer turn it goes
@@ -226,6 +238,9 @@ and that the tutor asks such a reply again once (with `show` chosen for a look, 
 an object counted that the board does not show), or leaves its unbacked sentences out, with
 the line that points to the drawing when nothing is left after one, while the fixed lines of
 the student's goodbye and of the clock still play.
+[test_depiction.py](tests/test_depiction.py) checks what the student asks to see: the
+requests and the answers that are none, the first step asked with `show` chosen, a drawing
+refused once a turn, and nothing read with an exercise open, after a stop or with the engine.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks once and closes nothing, and only the answer to that

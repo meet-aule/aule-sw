@@ -4,12 +4,14 @@
 //
 // A case may name an everyday thing and stay with it for several turns (a pizza, a ribbon, a
 // clock). `stands` lists the drawings that can represent it, independently of the image judge.
+// A turn marked `keeps` asks for no drawing (an answer, a number of the student's own, talk):
+// the board must stay as it was, and board_play.py counts the turns whose board changed.
 // Every prompt is invented.
 export type BoardImageCase = {
   id: string;
   language?: 'en';
   stands?: string[];
-  turns: { prompt: string }[];
+  turns: { prompt: string; keeps?: true }[];
 };
 
 export const boardImageCases: BoardImageCase[] = [
@@ -47,6 +49,27 @@ export const boardImageCases: BoardImageCase[] = [
   { id: 'clock-at-three', stands: ['clock'], turns: [
     { prompt: 'Enséñame en la pizarra un reloj que marque las tres en punto.' },
     { prompt: '¿Y cómo se ve a las tres y media?' },
+  ] },
+  // AUL-52: what the student says that asks for no drawing leaves the board as it is.
+  { id: 'answer-keeps-the-board', stands: ['fraction_circle'], turns: [
+    { prompt: 'Muéstrame en la pizarra una pizza con 3 de sus 8 partes pintadas y pregúntame qué fracción es.' },
+    { prompt: '¿Son tres cuartos?', keeps: true },
+  ] },
+  { id: 'unshaded-answer-keeps', stands: ['fraction_circle'], turns: [
+    { prompt: 'Muéstrame un cuarto de una pizza.' },
+    { prompt: 'Tres cuartos.', keeps: true },
+  ] },
+  { id: 'half-of-a-number-keeps', stands: ['fraction_bars', 'rectangle'], turns: [
+    { prompt: 'Tengo una cinta cortada en tres partes iguales. Muéstrame un tercio en la pizarra.' },
+    { prompt: '¿Cuánto es la mitad de 10?', keeps: true },
+  ] },
+  { id: 'chat-about-balls-keeps', turns: [
+    { prompt: 'Pon en la pizarra 4 manzanas para contarlas.' },
+    { prompt: 'Me gusta jugar con pelotas.', keeps: true },
+  ] },
+  { id: 'count-change-en', language: 'en', turns: [
+    { prompt: 'Put five apples on the board and ask me how many there are.' },
+    { prompt: 'Now make them balloons. How many are there?' },
   ] },
 ];
 

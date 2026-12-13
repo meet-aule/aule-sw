@@ -928,6 +928,52 @@ async def test_a_gated_code_request_selects_show_once_then_releases_the_model():
     assert choices == [{"type": "function", "function": {"name": "show"}}, settings.tool_choice]
 
 
+# What the student asks to see (AUL-52): a request, in its words, never an answer.
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "¿Y si nos comemos dos tercios?",
+        "¿Y cómo se ven dos cuartos?",
+        "Ahora cambia las manzanas por pelotas y pregúntame cuántas hay en total.",
+        "Muéstrame dos sextos",
+        "No entiendo qué es un cuarto",
+        "¿Y dos cuartos?",
+        "¿Me lo explicas con una pizza?",
+        "Bueno, ¿y con pelotas?",
+        "Is two fourths the same amount?",
+        "And what does one fifth look like?",
+        "Can you teach me what one half is with an apple pie?",
+        "Can I see two fourths too?",
+        "Now make them balloons.",
+    ],
+)
+def test_a_request_to_see_something_is_read_in_its_words(sentence):
+    assert board.asks_for_drawing(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "tres cuartos",
+        "Creo que son tres cuartos.",
+        "¿Son tres cuartos?",
+        "¿Y si es tres cuartos?",
+        "Y sí, son dos tercios.",
+        "Es igual a seis octavos.",
+        "Es igual a seis octavos, ¿verdad?",
+        "I think it's three fourths.",
+        "Is it three fourths?",
+        "Ya pinté la mitad.",
+        "Dibujé dos tercios en mi cuaderno.",
+        "Don't draw two thirds.",
+        "Me gusta jugar con pelotas.",
+        "¿Cuánto es la mitad de 10?",
+    ],
+)
+def test_an_answer_or_a_story_is_no_request_to_see_it(sentence):
+    assert not board.asks_for_drawing(sentence)
+
+
 def test_requested_givens_keep_the_original_quantities_and_units():
     problem = "Un libro cuesta 19,50 soles. Tiene 25 % de descuento. ¿Cuál era su precio?"
     assert board.givens_visual(

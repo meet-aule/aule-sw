@@ -93,6 +93,84 @@ def requests_display(words: str) -> bool:
     return False
 
 
+# What a student says to see something drawn (``asks_for_drawing``), read
+# without accents. A clause opens it, after «y», "and" or a word such as
+# «ahora» or "please": «muéstrame», «ahora cambia las manzanas por pelotas»,
+# "now make them balloons". Only the forms of a request: «pinté», «dibujé» and
+# "I drew" are none of them.
+_OPENS = (
+    r"(?:^|[¿¡,;:]|\b(?:y|pero|and|but|then)\b)\s*"
+    r"(?:(?:ahora|ya|bueno|ok|okay|oye|porfa|por favor|entonces|tambien|now|please|so|also"
+    r"|just)[\s,]+)*"
+)
+_CLITICS = r"(?:(?:me|te|se|nos)(?:lo|la|los|las)?|lo|la|los|las|le|les)?"
+_VERBS_EN = r"(?:show|draw|shade|colou?r|paint|change|make|turn|teach|explain|put)"
+_ASKS = re.compile(
+    "|".join(
+        (
+            _OPENS
+            + r"(?:muestra|ensena|explica|dibuja|pinta|pon|marca|cambia|convierte|haz)"
+            + _CLITICS
+            + r"\b",
+            _OPENS + _VERBS_EN + r"\b",
+            # «¿me lo muestras?», «¿puedes dibujar…?», «quiero ver», "can you show".
+            r"\bme (?:(?:lo|la|los|las) )?(?:muestras|ensenas|explicas|dibujas|pintas|pones"
+            r"|marcas|haces|cambias)\b",
+            r"\b(?:puedes|podrias|podemos|puedo) (?:(?:me|nos|lo|la|los|las) )?(?:mostrar|ensenar"
+            r"|explicar|dibujar|pintar|poner|marcar|hacer|cambiar|ver)" + _CLITICS + r"\b",
+            r"\b(?:quiero|quisiera|me gustaria) ver\b",
+            rf"\b(?:can|could|would|will) you (?:please )?{_VERBS_EN}\b",
+            r"\bcan (?:i|we) see\b|\bi(?: would|'d)? (?:want|like) to see\b",
+            # What if, how it looks, what is not understood, another instead.
+            r"\bque (?:pasa|pasaria|pasara) si\b|\bwhat if\b|\b(?:what|how) about\b",
+            r"\bcomo se (?:ve|ven|veria|verian)\b|\bcomo (?:seria|serian)\b",
+            r"\bno entiendo (?:que|como)\b|\bi (?:don'?t|do not) (?:understand|get) (?:what|how)\b",
+            r"\ben (?:vez|lugar) de\b|\binstead of\b",
+        )
+    )
+)
+# Forms an answer can take too, so only in a question: «¿y si…?», «¿qué es…?»,
+# «¿es lo mismo…?», "is … the same", «¿y con…?», "look like", and a question
+# that opens with «y» or "and" («¿Y dos cuartos?»).
+_ASKS_IN_A_QUESTION = re.compile(
+    "|".join(
+        (
+            r"\by (?:si|con)\b",
+            r"(?:^|¿)\s*(?:y )?que (?:es|son)\b|(?:^|¿)\s*(?:and )?what(?: is|'s| are)\b",
+            r"\b(?:es|son) (?:lo mismo|igual(?:es)?)\b",
+            r"\b(?:is|are)\b.*\b(?:the same|equal)\b",
+            r"\blooks? like\b",
+            r"(?:^|¿)\s*(?:y|and)\b",
+        )
+    )
+)
+# An answer, whatever its form: what the student thinks or guesses, or one put
+# as a question («¿son tres cuartos?», «¿y si es…?», "is it…?").
+_ANSWERS = re.compile(
+    r"\b(?:creo que|tal vez|quizas?|a lo mejor|i think|maybe|perhaps)\b"
+    r"|(?:^|¿)\s*(?:(?:y|and) )?(?:si (?:es|son)\b|son\b|es\b(?! (?:lo mismo|igual))"
+    r"|is (?:it|that)\b|are (?:they|those)\b)"
+    r"|\bwhat if (?:it'?s|it is|they are|they'?re)\b"
+)
+# A question put only by a closing check is an answer offered: «…, ¿verdad?».
+_CHECKED = re.compile(r",\s*¿?\s*(?:verdad|no|cierto|right|correct|isn'?t it)\s*\?$")
+
+
+def asks_for_drawing(sentence: str) -> bool:
+    """Whether a sentence of the student's asks to see something drawn: in
+    the words of a request, never of an answer («tres cuartos», «creo que son
+    tres cuartos», «¿son tres cuartos?», "is it three fourths?"). The forms an
+    answer can also take («¿y si…?», «¿es lo mismo…?», «¿y dos cuartos?»)
+    count only in a question."""
+    read = plain(sentence).strip()
+    if _ANSWERS.search(read):
+        return False
+    if _ASKS.search(read):
+        return True
+    question = (read.endswith("?") or read.startswith("¿")) and not _CHECKED.search(read)
+    return question and _ASKS_IN_A_QUESTION.search(read) is not None
+
+
 def givens_visual(words: str, language: str) -> dict[str, Any] | None:
     """Copy a short worksheet's givens when the learner explicitly asks for them on the board."""
     if not requests_display(words):

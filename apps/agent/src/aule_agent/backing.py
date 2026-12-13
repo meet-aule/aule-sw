@@ -33,6 +33,12 @@ a sentence that counts balls, or tells of them on the screen, over counters
 of apples (AUL-52: the student changed the apples for balls and the board
 kept the apples). Praise and talk that name an object count nothing.
 
+What the student asked to see and the screen does not show (``State.wanted``,
+read in code from their words after the input gates) is drawn before a reply
+speaks of it: such a reply is asked again once, with ``show`` chosen, while the
+turn can draw, and said as written otherwise. Each sentence is judged on its
+own, and none is left out for it.
+
 The same table can take, with no new machinery, a reply that says the student
 chose something (a choice was recorded), that an answer is right (the checker
 verified it, beyond the screen's own mark, ``right_answer``) or that something
@@ -74,6 +80,9 @@ class State:
     # Whether the screen pictures objects to count (``count_objects``): only
     # then is an object counted over counters held to the one they picture.
     pictures: bool = False
+    # What the student's turn asks to see that the drawing up does not show
+    # (``depiction.wanted``), read from their words after the input gates.
+    wanted: depiction.Wanted | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +103,12 @@ class Claim:
     apart: bool = False
     # A reply about a drawing can still be reworded after the last tool call.
     reworded: bool = False
+    # Whether each sentence is judged on its own: only the sentences the state
+    # does not back one by one are the claim's.
+    each: bool = False
+    # Whether it only asks a reply again, once: after that its sentences are
+    # said as written, never left out.
+    once: bool = False
 
 
 @dataclass(frozen=True)
@@ -277,13 +292,18 @@ _TELLS = re.compile(
         )
     )
 )
-# Before a time: no claim about the drawing now. The student's reading said
-# back or confirmed, said not to be so, or a time before, compared with.
-_NOT_SO = re.compile(
+# Before a value: no claim about the drawing now. Said not to be so, said back
+# to the student, or one before, compared with.
+_DENIED = (
     r"\b(?:no|not|isn'?t)(?: \w+){0,2} ?$"
     r"|\b(?:dijiste|dices|you said|diferente (?:de|a)|distint[oa] (?:de|a)|different from"
     r"|en vez de|instead of|than|antes|before|earlier)\b(?: \w+){0,3} ?$"
-    r"|^\W*(?:si|correcto|exacto|muy bien|bien|eso es|tienes razon|yes|right|correct|exactly"
+)
+# Before a time, also the student's reading confirmed. Not before an amount:
+# without its accent, the «sí» that confirms is the «si» of «¿y si…?».
+_NOT_SO = re.compile(
+    _DENIED
+    + r"|^\W*(?:si|correcto|exacto|muy bien|bien|eso es|tienes razon|yes|right|correct|exactly"
     r"|that'?s right|well done)\b"
 )
 _HOURS = {
@@ -497,6 +517,53 @@ def _same_thing(sentences: tuple[str, ...], state: State) -> str:
     return depiction.note(thing, state.showing, draws="show" in state.tools)
 
 
+def _names_an_amount_or_object(sentence: str) -> bool:
+    """Whether the sentence names a fraction or an object to count."""
+    return bool(fractions_said(sentence)) or bool(depiction.counted(sentence))
+
+
+def _names_wanted(sentence: str, wanted: depiction.Wanted, language: str | None) -> bool:
+    """Whether the sentence speaks of what the student asked to see: the
+    amount by its value («un medio» for two fourths), or the object. One to
+    imagine too, not one of the student's own, and not one said not to be so
+    («no son dos tercios»)."""
+    if _ELSEWHERE.search(re.sub(_IMAGINED, " ", plain(sentence))) is not None:
+        return False
+    if wanted.amount is not None:
+        value = Fraction(*wanted.amount)
+        before = [
+            plain(sentence[: said.start])
+            for said in fractions_said(sentence)
+            if Fraction(said.top, said.bottom) == value
+        ]
+    elif wanted.counted is not None:
+        read = plain(sentence)
+        before = [read[:at] for at in wanted.counted.at(read, language)]
+    else:
+        return False
+    return any(re.search(_DENIED, text) is None for text in before)
+
+
+def _not_drawn_asked(said: tuple[str, ...], state: State) -> bool:
+    """Whether the sentences speak of what the student asked to see while
+    the screen does not show it and this turn can still draw it."""
+    return (
+        state.screen
+        and "show" in state.tools
+        and state.wanted is not None
+        and any(_names_wanted(sentence, state.wanted, state.language) for sentence in said)
+        and not depiction.shows(state.showing, state.drawn, state.wanted, state.language)
+    )
+
+
+def _draw_asked(said: tuple[str, ...], state: State) -> str:
+    assert state.wanted is not None
+    things = depiction.named(" ".join(said), state.language)
+    example = things[0] if len(things) == 1 else None
+    kind = depiction.drawn_as(state.wanted, example, state.showing)
+    return depiction.asked_note(state.wanted, kind)
+
+
 CLAIMS = (
     # First so a look can be reworded when this turn has already drawn.
     Claim(
@@ -506,6 +573,16 @@ CLAIMS = (
         note=_same_thing,
         tool="show",
         reworded=True,
+    ),
+    # What the student asked to see, spoken of: it is drawn first (AUL-52).
+    Claim(
+        name="asked",
+        says=_names_an_amount_or_object,
+        backed=lambda said, state: not _not_drawn_asked(said, state),
+        note=_draw_asked,
+        tool="show",
+        each=True,
+        once=True,
     ),
     # A look at the screen: what it asks for is drawn there.
     Claim(
@@ -545,7 +622,11 @@ def unbacked(reply: str, state: State) -> list[tuple[Claim, tuple[str, ...]]]:
     found = []
     for claim in CLAIMS:
         said = tuple(sentence for sentence in sentences if claim.says(sentence))
-        if said and not claim.backed(said, state):
+        if claim.each:
+            said = tuple(sentence for sentence in said if not claim.backed((sentence,), state))
+            if said:
+                found.append((claim, said))
+        elif said and not claim.backed(said, state):
             found.append((claim, said))
     return found
 
@@ -554,7 +635,9 @@ def resolve(reply: str, state: State, *, asked_again: bool) -> str | Again:
     """What is said of the reply: itself when the state backs all it says, or
     without the sentences of its unbacked claims ("" when it was nothing else);
     or ``Again``, to ask it again, once a turn, for the model to back them."""
-    found = unbacked(reply, state)
+    found = [
+        (claim, said) for claim, said in unbacked(reply, state) if not (claim.once and asked_again)
+    ]
     if not found:
         return reply
     left_out = {sentence for _, said in found for sentence in said}

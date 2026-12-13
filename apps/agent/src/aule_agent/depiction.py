@@ -7,14 +7,20 @@ object, backing checks that reply against the confirmed drawing instead.
 Counters can picture what is counted: an icon, or a title that names it.
 Balls counted over a picture of apples are another drawing (AUL-52: the
 student changed the apples for balls, and the board kept the apples).
+
+What a student asks to see is read here too (``wanted``): one amount as they
+said it, or one object to count, that the drawing up does not show. The tutor
+then draws it before it speaks of it.
 """
 
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Literal
 
-from .closing import plain
+from . import answers, board
+from .closing import SENTENCE, plain
 
 # Both a complete visual and the scene a screen acknowledges for it.
 FIGURES = {
@@ -27,11 +33,13 @@ FIGURES = {
 }
 
 
-def _named_in(text: str, es: str, en: str, language: str | None) -> bool:
-    """Whether ``text``, read with ``plain``, says one of the words: in the
+def _where(text: str, es: str, en: str, language: str | None) -> list[int]:
+    """Where ``text``, read with ``plain``, says one of the words: in the
     session's language, or in either when None. In Spanish “pie” is a foot."""
     words = {"es": (es,), "en": (en,)}.get(language or "", (es, en))
-    return any(re.search(rf"\b(?:{pattern})\b", text) for pattern in words)
+    return sorted(
+        found.start() for pattern in words for found in re.finditer(rf"\b(?:{pattern})\b", text)
+    )
 
 
 @dataclass(frozen=True)
@@ -45,7 +53,7 @@ class Thing:
     scenes: frozenset[Literal["circles", "bars", "rectangle"]]
 
     def named_in(self, text: str, language: str | None) -> bool:
-        return _named_in(text, self.es, self.en, language)
+        return bool(_where(text, self.es, self.en, language))
 
     def fits(self, kind: str) -> bool:
         return kind == self.draw or kind in self.scenes
@@ -139,7 +147,11 @@ class Counted:
         return "count_objects"
 
     def named_in(self, text: str, language: str | None) -> bool:
-        return _named_in(text, self.es, self.en, language)
+        return bool(self.at(text, language))
+
+    def at(self, text: str, language: str | None) -> list[int]:
+        """Where ``text``, read with ``plain``, names it."""
+        return _where(text, self.es, self.en, language)
 
 
 # One for each icon of the contract (``visuals.COUNTING_SUBJECTS``). Kept apart
@@ -211,7 +223,7 @@ def counted_note(other: Counted, seen: Counted, *, draws: bool) -> str:
 
 def rows(drawn: Mapping[str, object] | None) -> tuple[tuple[int, int], ...]:
     """The fractions a drawing shows, as drawn (2/6 stays 2 over 6): a
-    visual's fractions or a board's rows. None for any other drawing."""
+    visual's fractions or a board's rows. Nothing for any other drawing."""
     found: list[tuple[int, int]] = []
     fractions = drawn.get("fractions") if drawn else None
     scene = drawn.get("rows") if drawn else None
@@ -225,3 +237,143 @@ def rows(drawn: Mapping[str, object] | None) -> tuple[tuple[int, int], ...]:
             if row[1] > 0:
                 found.append((row[0], row[1]))
     return tuple(found)
+
+
+# After a fraction, a number it is a part of («la mitad de 10», "a third of
+# nine") or an hour («un cuarto de hora», "a quarter past four"): no amount to draw.
+_NUMBER = (
+    r"(?:\d|(?:"
+    + "|".join(answers.number_words("es", 99) + answers.number_words("en", 99))
+    + r")\b)"
+)
+_OF_A_NUMBER = re.compile(
+    rf"\s*(?:(?:de|of)\s+(?:(?:los|las|the)\s+)?{_NUMBER}|(?:past|to|after)\s+{_NUMBER}"
+    r"|de hora\b)"
+)
+
+
+def amounts(text: str) -> tuple[tuple[int, int], ...]:
+    """The fractions the text names as amounts to see, as said («dos cuartos»
+    is 2 over 4), of twelve parts at most: not a part of a number nor of an hour."""
+    return tuple(
+        (said.top, said.bottom)
+        for said in answers.fractions_said(text)
+        if 0 < said.top <= said.bottom <= 12 and not _OF_A_NUMBER.match(plain(text[said.end :]))
+    )
+
+
+@dataclass(frozen=True)
+class Wanted:
+    """What the student asks to see that the drawing up does not show: one
+    amount as they said it, or one object to count."""
+
+    amount: tuple[int, int] | None = None
+    counted: Counted | None = None
+
+
+def shows(
+    showing: str | None,
+    drawn: Mapping[str, object] | None,
+    wanted: Wanted,
+    language: str | None,
+) -> bool:
+    """Whether the drawing shows what is wanted. A diagram may show anything.
+    An amount is shown by a row of its value cut in a multiple of its parts
+    (three sixths show «la mitad»; a half does not show «dos cuartos»), a
+    part also by one part of a row cut in as many (a fifth over three fifths);
+    never by what is left unshaded. An object is shown by counters that
+    picture it, or by plain counters, which stand for anything."""
+    if showing == "diagram":
+        return True
+    if wanted.amount is not None:
+        top, bottom = wanted.amount
+        value = Fraction(top, bottom)
+        return any(
+            (Fraction(n, d) == value and d % bottom == 0) or (top == 1 and d == bottom)
+            for n, d in rows(drawn)
+        )
+    if wanted.counted is not None:
+        return showing == "counters" and pictured(showing, drawn, language) in (
+            None,
+            wanted.counted,
+        )
+    return True
+
+
+def wanted(
+    words: str,
+    language: str,
+    showing: str | None,
+    drawn: Mapping[str, object] | None,
+    *,
+    pictures: bool = False,
+) -> Wanted | None:
+    """What the student's words ask to see that the drawing up does not
+    show, when that is one thing: read only in the sentences that ask to see
+    something (``board.asks_for_drawing``), an amount as said or an object
+    other than the one the counters up picture. An object only on a screen
+    that pictures objects (``pictures``). Nothing while a clock is up."""
+    if showing == "clock":
+        return None
+    seen = pictured(showing, drawn, language) if pictures else None
+    found: dict[Wanted, None] = {}
+    for sentence in SENTENCE.findall(words):
+        if not board.asks_for_drawing(sentence):
+            continue
+        for amount in amounts(sentence):
+            if not shows(showing, drawn, Wanted(amount=amount), language):
+                found[Wanted(amount=amount)] = None
+        if seen is not None:
+            for other in counted(sentence, language):
+                if other != seen:
+                    found[Wanted(counted=other)] = None
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def replaces(wanted: Wanted | None, showing: str | None) -> bool:
+    """Whether what is wanted takes the place of the drawing up: an amount
+    over a drawing of fractions, an object over counters."""
+    if wanted is None:
+        return False
+    if wanted.amount is not None:
+        return showing in ("fraction_circle", "fraction_bars", "circles", "bars")
+    return wanted.counted is not None and showing == "counters"
+
+
+def drawn_as(wanted: Wanted, example: Thing | None, showing: str | None) -> str:
+    """The kind of drawing that shows what is wanted: counters of the object,
+    or the amount in the shape of the example, else of the drawing up, else
+    a circle."""
+    if wanted.counted is not None:
+        return wanted.counted.draw
+    if example is not None and example is not CLOCK:
+        return example.draw
+    return LONG.draw if showing is not None and LONG.fits(showing) else ROUND.draw
+
+
+def _asked(wanted: Wanted, kind: str) -> tuple[str, str]:
+    """What is wanted, as a note names it, and the call that draws it: only
+    numbers, kinds and icons, never the student's words."""
+    if wanted.counted is not None:
+        return wanted.counted.name, f"show(kind={kind}, icon={wanted.counted.icon})"
+    assert wanted.amount is not None
+    top, bottom = wanted.amount
+    return f"{top}/{bottom}", f"show(kind={kind}) with that value"
+
+
+def refusal(wanted: Wanted, kind: str) -> str:
+    """The tool's answer to a drawing that does not show what is wanted."""
+    what, call = _asked(wanted, kind)
+    return (
+        f"Not drawn: the student's turn asks to see {what}, and this drawing does not show "
+        f"it. If they asked to see it, draw it with {call}; otherwise go on without it."
+    )
+
+
+def asked_note(wanted: Wanted, kind: str) -> str:
+    """The note of a reply asked again because it speaks of what is wanted."""
+    what, call = _asked(wanted, kind)
+    return (
+        f"Your reply speaks of {what}, which the student asked to see and their screen does "
+        f"not show. Draw it now with {call}; then say your reply about it."
+    )
