@@ -9,18 +9,19 @@ import { runInNewContext } from "node:vm";
 const save = functionSource(await pageScript("screens/ChildName/save.ts"), "saveChild");
 
 /** Runs saveChild with the page in `pageLanguage` and returns what it asked the server to make. */
-async function made(pageLanguage) {
-  const sent = [];
+async function made(pageLanguage: string) {
+  type Student = { name: string; language?: string };
+  const sent: { path: string; body: Student }[] = [];
   const page = runInNewContext(`${save}; saveChild`, {
     consent: { get: () => ({ permission: "accepted", keep: false }), set() {} },
     say() {},
-    call: async (path, body) => {
+    call: async (path: string, body: Student) => {
       sent.push({ path, body });
       return path === "api/student" ? { id: "new", name: body.name } : { signed_in: true, students: [] };
     },
     GRADES: ["P4"],
     language: () => pageLanguage,
-    t: (key) => key,
+    t: (key: string) => key,
     setAccount() {},
     currentScreen: () => "p10-name",
     handOff: () => false,

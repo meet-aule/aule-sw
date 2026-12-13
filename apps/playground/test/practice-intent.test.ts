@@ -5,10 +5,10 @@ import { teachingResource } from "../web/src/teaching-resources.ts";
 import teachingContent from "../../../.test-content/public/teaching-resources.json" with { type: "json" };
 
 function tab(search = "") {
-  const entries = new Map();
-  const page = {
+  const entries = new Map<string, string>();
+  const page: Parameters<typeof linkedPractice>[0] = {
     location: { href: `https://example.test/session/${search}` },
-    history: { replaceState: (_state, _title, url) => { page.location.href = url.href; } },
+    history: { state: null, replaceState: (_state, _title, url) => { if (url != null) page.location.href = String(url); } },
     sessionStorage: {
       getItem: (key) => entries.get(key) ?? null,
       setItem: (key, value) => entries.set(key, value),
@@ -26,7 +26,8 @@ test("only the public sheet ID survives a sign-in redirect, once and in the sele
   page.location.href = "https://example.test/session/";
   const take = linkedPractice(page, teachingContent);
   const sheet = take("en");
-  assert.equal(sheet.practiceTopic, teachingResource(teachingContent, "compare-fractions", "en").practiceTopic);
+  assert.ok(sheet);
+  assert.equal(sheet.practiceTopic, teachingResource(teachingContent, "compare-fractions", "en")?.practiceTopic);
   assert.equal(take("es"), null);
   assert.equal(linkedPractice(page, teachingContent)("es"), null, "another student or a fresh load gets no sheet");
 });
@@ -46,13 +47,15 @@ test("an explicit link can be used without allowing browser storage", () => {
   const { page } = tab("?practice=add-fractions");
   Object.defineProperty(page, "sessionStorage", { get() { throw new Error("blocked"); } });
   const take = linkedPractice(page, teachingContent);
-  assert.equal(take("es").id, "add-fractions");
+  assert.equal(take("es")?.id, "add-fractions");
   assert.equal(take("es"), null);
 });
 
 test("only the matching topic, subject, kind and session language can use the guided activity", () => {
   const id = "add-fractions";
-  const objective = { kind: "explore", subject: "matematica", topic: teachingResource(teachingContent, id, "es").practiceTopic, due: null };
+  const sheet = teachingResource(teachingContent, id, "es");
+  assert.ok(sheet);
+  const objective = { kind: "explore", subject: "matematica", topic: sheet.practiceTopic, due: null };
   assert.equal(matchesPractice(teachingContent, id, "es", objective), true);
   assert.equal(matchesPractice(teachingContent, id, "en", objective), false);
   assert.equal(matchesPractice(teachingContent, "compare-fractions", "es", objective), false);

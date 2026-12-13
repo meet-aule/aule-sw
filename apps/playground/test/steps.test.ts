@@ -1,6 +1,4 @@
-// The rules the page follows between the Figma's screens (web/src/steps.js).
-// An .mjs test: tsc would refuse a typed import of the page's untyped module,
-// and Node runs the server's .ts module it checks the objectives against.
+// The rules the page follows between the Figma's screens (web/src/steps.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -26,7 +24,7 @@ import {
 import { objectiveFrom } from "../src/students.ts";
 import { words } from "../web/src/first-steps.ts";
 
-const drawn = (id, flow) =>
+const drawn = (id: string, flow?: string) =>
   progressAt(id, flow)
     ?.map((part) => `${part.done}/${part.steps}${part.current ? "*" : ""}`)
     .join(" ") ?? "plain";
@@ -88,7 +86,7 @@ test("each tile of A04 asks for its kind, a review for a past exam and an undeci
     ],
   );
   // Their words are first-steps.js's, the Figma's in Spanish, and in English too.
-  assert.equal(words(KINDS.at(-1).key, "es"), "No lo sé, ayúdame a elegir");
+  assert.equal(words(KINDS.at(-1)!.key, "es"), "No lo sé, ayúdame a elegir");
   assert.equal(words(REVIEW.key, "es"), "Revisar una evaluación que ya di");
   for (const tile of KINDS) {
     assert.ok(words(tile.key, "es") && words(tile.key, "en") && words(tile.key, "es") !== words(tile.key, "en"), tile.key);
@@ -97,6 +95,7 @@ test("each tile of A04 asks for its kind, a review for a past exam and an undeci
   assert.equal(REVIEW.kind, "exam_review");
   for (const kind of ["homework", "exam_prep", "explore", REVIEW.kind]) {
     const objective = objectiveFor(kind, { subject: "matematica", topic: " fracciones ", due: "2026-11-27" });
+    assert.ok(objective);
     assert.equal(objective.kind, kind);
     assert.equal(objective.topic, "fracciones");
     assert.deepEqual(objectiveFrom(objective), objective, `${kind} passes the server's check`);
@@ -116,11 +115,11 @@ test("a student's next session is their session zero only when they are known to
 test("a day goes only with homework and evaluations", () => {
   assert.deepEqual(DATED, ["homework", "exam_prep"]);
   const due = "2026-11-27";
-  assert.equal(objectiveFor("homework", { due }).due, due);
-  assert.equal(objectiveFor("exam_prep", { due }).due, due);
-  assert.equal(objectiveFor("explore", { due }).due, null);
-  assert.equal(objectiveFor("exam_review", { due }).due, null);
-  assert.equal(objectiveFor("homework", { due: "" }).due, null);
+  assert.equal(objectiveFor("homework", { due })?.due, due);
+  assert.equal(objectiveFor("exam_prep", { due })?.due, due);
+  assert.equal(objectiveFor("explore", { due })?.due, null);
+  assert.equal(objectiveFor("exam_review", { due })?.due, null);
+  assert.equal(objectiveFor("homework", { due: "" })?.due, null);
 });
 
 test("a session starts on a subject the family wants, Matemática first, then the first the platform keeps, then «other»", () => {
@@ -142,7 +141,7 @@ test("what a child likes is what was picked and typed, in lower case, without re
     "ajedrez",
   ]);
   assert.deepEqual(interestsFrom([], " , ;").interests, [], "nothing chosen is fine");
-  assert.equal(interestsFrom(LIKES, "a, b, c, d").interests.length, 10);
+  assert.equal(interestsFrom(LIKES, "a, b, c, d").interests?.length, 10);
   assert.deepEqual(interestsFrom(LIKES, "a, b, c, d, e"), { error: "too_many" });
   assert.deepEqual(interestsFrom([], "x".repeat(41)), { error: "too_long" });
 });
@@ -236,7 +235,8 @@ test("the plan line says the plan in its own words: «el plan Aule», S/59 al me
 test("the plan line of a tier without a weekly cap counts minutes, never closes on a null, and says when the month is used", () => {
   const now = Date.parse("2026-11-23T12:00:00Z");
   const hours = { plan: "paid", ends_at: "2026-12-20T12:00:00Z", used: 4, allowed: null, left: null, minutes_allowed: 600 };
-  assert.deepEqual(planLine({ ...hours, minutes_used: 125, minutes_left: 475 }, "es", now), {
+  const usage = { ...hours, minutes_used: 125, minutes_left: 475 };
+  assert.deepEqual(planLine(usage, "es", now), {
     text: "El plan Aule hasta el 20 de diciembre: te quedan 475 minutos de 600 en estos 30 días.",
     open: true,
   });
@@ -274,13 +274,15 @@ test("tier labels and renewal consent use the quoted terms in both languages", (
   });
   // An ended trial is offered the tier on sale, not the old plan's words.
   const now = Date.parse("2026-11-23T12:00:00Z");
-  const over = planLine({ plan: "none", left: 0, allowed: 0, price: { amount_cents: 6900, currency: "PEN", sessions_per_week: null }, tier: hours }, "es", now);
+  const price = { amount_cents: 6900, currency: "PEN", sessions_per_week: null };
+  const over = planLine({ plan: "none", left: 0, allowed: 0, price, tier: hours }, "es", now);
   assert.equal(over.text, "Tu prueba gratis terminó. El plan Aule cuesta S/69 al mes e incluye 600 minutos cada 30 días. Abre «Mi plan y mis pagos» en el menú para ver tus opciones.");
 });
 
 test("a family on the beta's waitlist is told so in both languages, and cannot start", () => {
-  for (const [lang, pattern] of [["es", /lista de espera/], ["en", /waiting list/]]) {
-    const line = planLine({ plan: "waitlist", allowed: 0, left: 0, waitlist: true }, lang);
+  const plan = { plan: "waitlist", allowed: 0, left: 0, waitlist: true };
+  for (const [lang, pattern] of [["es", /lista de espera/], ["en", /waiting list/]] as const) {
+    const line = planLine(plan, lang);
     assert.equal(line.open, false);
     assert.match(line.text, pattern);
   }

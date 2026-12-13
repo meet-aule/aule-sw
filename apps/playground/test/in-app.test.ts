@@ -1,6 +1,5 @@
 // Inside the family app the page offers no web checkout and says nothing that
-// sends people to pay on the web (web/src/in-app.js). An .mjs test: the page's
-// modules are untyped.
+// sends people to pay on the web (web/src/in-app.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -20,21 +19,20 @@ test("the app is the address's, else the cookie's, and only android or ios", () 
 
 test("what only the web shows is hidden inside the app, and left alone on the web", () => {
   const marked = [{ hidden: false }, { hidden: false }];
-  const root = { querySelectorAll: (selector) => (selector === "[data-web-only]" ? marked : []) };
-  const page = (search, cookie) => {
-    globalThis.location = { search };
-    globalThis.document = { cookie };
+  const querySelectorAll = (selector: string) => (selector === "[data-web-only]" ? marked : []);
+  const page = (search: string, cookie: string) => {
+    Object.assign(globalThis, { location: { search }, document: { cookie, querySelectorAll } });
   };
   try {
     page("", "");
-    hideWebOnly(root);
+    hideWebOnly();
     assert.deepEqual(marked.map((element) => element.hidden), [false, false]);
     page("?app=android", "");
-    hideWebOnly(root);
+    hideWebOnly();
     assert.deepEqual(marked.map((element) => element.hidden), [true, true]);
   } finally {
-    delete globalThis.location;
-    delete globalThis.document;
+    Reflect.deleteProperty(globalThis, "location");
+    Reflect.deleteProperty(globalThis, "document");
   }
 });
 
@@ -43,7 +41,7 @@ test("inside the app an ended trial says what happened, without the web's price 
   for (const [lang, web, app] of [
     ["es", /S\/59.*Mi plan y mis pagos/, "Tu prueba gratis terminó."],
     ["en", /S\/59.*My plan and payments/, "Your free trial has ended."],
-  ]) {
+  ] as const) {
     assert.match(planLine(ended, lang, Date.now(), null).text, web);
     assert.deepEqual(planLine(ended, lang, Date.now(), "android"), { text: app, open: false });
   }

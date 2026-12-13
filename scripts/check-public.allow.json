@@ -53,7 +53,7 @@
   },
   {
     "rules": ["contact"],
-    "paths": ["apps/playground/test/steps.test.mjs"],
+    "paths": ["apps/playground/test/steps.test.ts"],
     "text": "maskEmail(",
     "reason": "Invented addresses for the test of how an address is masked on screen."
   },

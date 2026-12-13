@@ -21,45 +21,61 @@ const MATHS = {
 };
 
 /** A stand-in for an element of the page: what the editor sets on it, and the listeners it adds. */
-function element(tag) {
-  const listeners = {};
+function element(tag: string) {
+  const listeners: Record<string, () => void> = {};
   return {
     tag,
-    children: [],
+    children: [] as object[],
     dataset: {},
-    attributes: {},
-    setAttribute(name, value) {
+    attributes: {} as Record<string, string>,
+    setAttribute(name: string, value: string) {
       this.attributes[name] = value;
     },
-    addEventListener(type, handler) {
+    addEventListener(type: string, handler: () => void) {
       listeners[type] = handler;
     },
-    fire(type) {
+    fire(type: string) {
       listeners[type]?.();
     },
-    append(...nodes) {
+    append(...nodes: object[]) {
       this.children.push(...nodes);
     },
-    replaceChildren(...nodes) {
+    replaceChildren(...nodes: object[]) {
       this.children = nodes;
     },
   };
 }
 
-/** students.js's fields for the school's method, run with stand-ins for the page, its words and the account. */
-function page({ language = "es", offered = [MATHS], lists = [] } = {}) {
+type Selection = { value: string; dataset: { subject: string } };
+type Field = Omit<ReturnType<typeof element>, "children"> & {
+  id: string;
+  htmlFor: string;
+  textContent: string;
+  value: string;
+  dataset: Record<string, string>;
+  children: { text: string; value: string }[];
+};
+interface Methods {
+  methodsOffered(): (typeof MATHS)[];
+  methodsChosen(): Record<string, string> | null;
+  methodField(subject: typeof MATHS, value?: string): { tag: string; children: Field[] };
+}
+
+/** students.ts's fields for the school's method, run with stand-ins for the page, its words and the account. */
+function page({ language = "es", offered = [MATHS], lists = [] }: { language?: string; offered?: unknown; lists?: Selection[] } = {}) {
   const context = {
-    document: { createElement: element, querySelectorAll: (selector) => (selector === 'select[name="school-method"]' ? lists : []) },
+    document: { createElement: element, querySelectorAll: (selector: string) => (selector === 'select[name="school-method"]' ? lists : []) },
     Option: class {
-      constructor(text, value) {
+      constructor(text: string, value: string) {
         Object.assign(this, { text, value });
       }
     },
-    t: (key, places) => wordsIn(language, key, places),
+    t: (key: string, places?: Parameters<typeof wordsIn>[2]) => wordsIn(language, key, places),
     getAccount: () => ({ school_methods: offered }),
   };
-  runInNewContext(functionsSource(editor, ["methodsOffered", "methodField", "methodsChosen"]), context);
-  return context;
+  const names = ["methodsOffered", "methodField", "methodsChosen"];
+  const methods: Methods = runInNewContext(`${functionsSource(editor, names)}\n({ ${names.join(", ")} })`, context);
+  return methods;
 }
 
 const WORDS = {
@@ -75,7 +91,7 @@ const WORDS = {
   },
 };
 
-for (const language of ["es", "en"]) {
+for (const language of ["es", "en"] as const) {
   test(`in ${language}, the school's method is a labelled list of the platform's methods, with «No lo sé» first and chosen`, () => {
     const { methodField } = page({ language });
     const field = methodField(MATHS, undefined);
@@ -125,8 +141,8 @@ test("the lists are the subjects the account says have methods, and none otherwi
 });
 
 test("what is saved is each subject's method by its id, and null when «No lo sé» is all there is", () => {
-  const list = (subject, value) => ({ value, dataset: { subject } });
-  const chosen = (lists) => page({ lists }).methodsChosen();
+  const list = (subject: string, value: string) => ({ value, dataset: { subject } });
+  const chosen = (lists: Selection[]) => page({ lists }).methodsChosen();
   assert.deepEqual({ ...chosen([list("math", "fichas")]) }, { math: "fichas" });
   assert.deepEqual({ ...chosen([list("math", "fichas"), list("ciencia", "")]) }, { math: "fichas" });
   assert.equal(chosen([list("math", "")]), null);

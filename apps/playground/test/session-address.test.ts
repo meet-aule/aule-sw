@@ -2,7 +2,7 @@
 // with the functions of home.js and app.js that say each screen's address, run
 // against a stand-in for the browser's history.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionSource as source, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -16,33 +16,27 @@ const screens = (await read("screens.ts")).replace(/^import .*$/gm, "").replace(
 const app = await read("app.ts");
 const home = await read("home.ts");
 
-/** A function of a page's script, as written there. */
-function source(text, name) {
-  const found = text.match(new RegExp(`\\n(?:export )?(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0];
-  assert.ok(found, name);
-  return found.replace("export ", "");
-}
-
 const SESSION = "01a215c0-9f37-718e-b5cf-bb3c99184cdd";
 const OTHER = "01a215c0-9f37-718e-b5cf-bb3c99184cde";
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** The page loaded at `address`, with `recovery` as what api/session/recovery answers (an Error: it fails). */
-function page(address, recovery = { available: false }) {
-  const entries = [{ state: null, url: new URL(address) }];
+function page(address: string, recovery: Error | { available: boolean; [key: string]: unknown } = { available: false }) {
+  const entries: { state: unknown; url: URL }[] = [{ state: null, url: new URL(address) }];
   let at = 0;
-  const popped = [];
-  const clone = (state) => (state == null ? null : structuredClone(state));
-  const moved = (url) => (url == null ? entries[at].url : new URL(url, entries[at].url));
+  type PopListener = (event: { state: unknown }) => void;
+  const popped: PopListener[] = [];
+  const clone = (state: unknown) => (state == null ? null : structuredClone(state));
+  const moved = (url?: string | URL | null) => (url == null ? entries[at].url : new URL(url, entries[at].url));
   const history = {
     get state() {
       return clone(entries[at].state);
     },
-    pushState(state, _title, url) {
+    pushState(state: unknown, _title: string, url?: string | URL | null) {
       entries.splice(at + 1, Infinity, { state: clone(state), url: moved(url) });
       at += 1;
     },
-    replaceState(state, _title, url) {
+    replaceState(state: unknown, _title: string, url?: string | URL | null) {
       entries[at] = { state: clone(state), url: moved(url) };
     },
     back() {
@@ -66,17 +60,21 @@ function page(address, recovery = { available: false }) {
       return entries[at].url.hash;
     },
   };
-  const section = (screen) => ({
+  const section = (screen: string) => ({
     dataset: { screen }, hidden: true, classList: { add() {}, remove() {} }, querySelector: () => null,
-    contains: (target) => target.screen === screen,
+    contains: (target: { screen: string }) => target.screen === screen,
   });
-  const capture = [];
+  type Click = Pick<MouseEvent, "clientX" | "clientY" | "detail" | "preventDefault" | "stopImmediatePropagation"> & {
+    target: { id: string; screen: string; closest(selector: string): boolean };
+    pointerType: string;
+  };
+  const capture: ((event: Click) => void)[] = [];
   let now = 0;
   const document = {
     querySelectorAll: () => Object.keys(SCREENS).map(section),
     getElementById: () => null,
     documentElement: { dataset: {} },
-    addEventListener(type, listener, capturing) {
+    addEventListener(type: string, listener: (typeof capture)[number], capturing: boolean) {
       if (type === "click" && capturing) capture.push(listener);
     },
   };
@@ -84,7 +82,7 @@ function page(address, recovery = { available: false }) {
     if (recovery instanceof Error) throw recovery;
     return structuredClone(recovery);
   };
-  const studied = [];
+  const studied: string[] = [];
   const browser = runInNewContext(
     `${screens}
     let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false;
@@ -121,7 +119,7 @@ function page(address, recovery = { available: false }) {
     })`,
     {
       SCREENS, progressAt, onLanguage, t, URL, performance: { now: () => now }, history, location, document, studied,
-      addEventListener: (type, listener) => type === "popstate" && popped.push(listener),
+      addEventListener: (type: string, listener: PopListener) => type === "popstate" && popped.push(listener),
       window: { scrollTo() {} },
       call: answer,
       fetch: async () => ({ ok: true, json: answer }),
@@ -130,16 +128,17 @@ function page(address, recovery = { available: false }) {
       $: () => ({}),
       write() {},
       writeWords() {},
-      recoveryText: (key) => key,
+      recoveryText: (key: string) => key,
     },
   );
   return Object.assign(browser, {
     history,
     studied,
-    click(id, time, clientX, clientY, detail = 1, pointerType = "mouse") {
+    click(id: string, time: number, clientX: number, clientY: number, detail = 1, pointerType = "mouse") {
       now = time;
       const event = {
-        target: { id, screen: browser.current(), closest: selector => selector === "#" + id }, clientX, clientY, detail, pointerType,
+        target: { id, screen: browser.current(), closest: (selector: string) => selector === "#" + id }, clientX, clientY, detail, pointerType,
+        defaultPrevented: false, stopped: false,
         preventDefault() { this.defaultPrevented = true; },
         stopImmediatePropagation() { this.stopped = true; },
       };
@@ -234,7 +233,7 @@ test("at any other session's address, or a malformed one, the page is as at /ses
     ["ended", { available: false, session_id: SESSION, end_reason: "child_ended", language: "es" }],
     ["the family's open session is another one", { available: true, session_id: OTHER, student_id: "k1", remaining_seconds: 300 }],
     ["the check failed", new Error("offline")],
-  ]) {
+  ] as const) {
     const browser = page(`https://playground.meetaule.com/session/${SESSION}?src=feria`, recovery);
     browser.setAccount({ signed_in: true, students: [{ id: "k1" }] });
     browser.go("home", { fresh: true });
