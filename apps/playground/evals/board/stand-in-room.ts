@@ -1,8 +1,26 @@
-// A stand-in for livekit-client.js, for session-layout.mjs: a room that connects
+// A stand-in for session-client.js, for session-layout.ts: a room that connects
 // to nothing, with a tutor the script moves by hand. It has only what app.js
 // calls. `window.standIn` is the script's handle on the room the page opened.
+import type { Visual } from '../../web/src/board-types.ts';
+
+type Attributes = Record<string, string>;
+type Tutor = { identity: string; kind: string; trackPublications: Map<string, never>; attributes: Attributes };
+type Stream = AsyncIterable<string> & { info: { id: string; attributes: Attributes }; readAll(): Promise<string> };
+type StreamHandler = (reader: Stream, sender: { identity: string }) => void;
+
+declare global {
+  interface Window {
+    standIn: {
+      tutorJoins(attributes?: Attributes): void;
+      says(text: string): void;
+      offers(choices: { options: string[] }): void;
+      shows(visual: Visual): void;
+    };
+  }
+}
+
 (() => {
-  const names = (list) => Object.fromEntries(list.map((name) => [name, name]));
+  const names = (list: string[]) => Object.fromEntries(list.map((name) => [name, name]));
   const RoomEvent = names([
     "AudioPlaybackStatusChanged", "ActiveSpeakersChanged", "ParticipantConnected", "ParticipantAttributesChanged",
     "ParticipantDisconnected", "TrackSubscribed", "TrackUnsubscribed", "LocalTrackPublished", "TrackMuted",
@@ -13,15 +31,15 @@
   let segments = 0;
 
   class Room {
-    #handlers = new Map();
-    #streams = new Map();
+    #handlers = new Map<string, (participant: Tutor) => void>();
+    #streams = new Map<string, StreamHandler>();
     canPlaybackAudio = true;
-    remoteParticipants = new Map();
+    remoteParticipants = new Map<string, Tutor>();
     localParticipant = {
       identity: "student",
       isSpeaking: false,
       isCameraEnabled: false,
-      trackPublications: new Map(),
+      trackPublications: new Map<string, never>(),
       registerRpcMethod() {},
       getTrackPublication() {},
       setMicrophoneEnabled: async () => undefined,
@@ -36,12 +54,12 @@
       window.standIn = this;
     }
 
-    on(event, handler) {
+    on(event: string, handler: (participant: Tutor) => void) {
       this.#handlers.set(event, handler);
       return this;
     }
 
-    registerTextStreamHandler(topic, handler) {
+    registerTextStreamHandler(topic: string, handler: StreamHandler) {
       this.#streams.set(topic, handler);
     }
 
@@ -50,18 +68,18 @@
     disconnect() {}
 
     /** The tutor comes in, ready: turns held by a button, a camera it can be shown, a board to tap. */
-    tutorJoins(attributes = {}) {
+    tutorJoins(attributes: Attributes = {}) {
       const tutor = {
         identity: TUTOR,
         kind: ParticipantKind.AGENT,
-        trackPublications: new Map(),
+        trackPublications: new Map<string, never>(),
         attributes: { "lk.agent.state": "listening", "aule.turns": "manual", "aule.show_work": "rpc", "aule.board.v1": "1", ...attributes },
       };
       this.remoteParticipants.set(TUTOR, tutor);
       this.#handlers.get(RoomEvent.ParticipantConnected)?.(tutor);
     }
 
-    #send(topic, text, attributes) {
+    #send(topic: string, text: string, attributes?: Attributes) {
       const info = { id: `segment-${++segments}`, attributes: { "lk.transcription_final": "true", ...attributes } };
       const reader = {
         info,
@@ -74,22 +92,22 @@
     }
 
     /** A whole line of the tutor's, as its transcription brings it. */
-    says(text) {
+    says(text: string) {
       this.#send("lk.transcription", text);
     }
 
     /** Answers to tap under the tutor's last line (contracts/choices). */
-    offers(choices) {
+    offers(choices: { options: string[] }) {
       this.#send("aule.choices", JSON.stringify(choices));
     }
 
     /** Something for the board (contracts/visuals). */
-    shows(visual) {
+    shows(visual: Visual) {
       this.#send("aule.visual", JSON.stringify(visual));
     }
   }
 
-  window.LivekitClient = {
+  const LivekitClient = {
     Room,
     RoomEvent,
     ParticipantKind,
@@ -103,4 +121,5 @@
       stop() {},
     }),
   };
+  Object.assign(window, { LivekitClient });
 })();

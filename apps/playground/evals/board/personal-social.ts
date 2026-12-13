@@ -1,6 +1,8 @@
 // Spanish fourth-grade classroom scenarios. Reply checks are narrow regression
 // signals for the final turn, not a general measure of teaching quality.
-export const personalSocial = [
+import type { BoardCase } from './cases.ts';
+
+export const personalSocial: BoardCase[] = [
   { id: 'playground-agreement', turns: [
     { prompt: 'Estoy en cuarto de primaria. En Personal Social, dos compañeros quieren usar la única pelota en el recreo. Pon en la pizarra estas dos opciones para que pueda tocarlas: «Jugar por turnos» y «Decide quien grita más». Déjame elegir.',
       labels: ['Jugar por turnos', 'Decide quien grita más'] },
@@ -14,11 +16,11 @@ export const personalSocial = [
   ] },
 ];
 
-export function plain(text) {
+export function plain(text: string) {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-export function followsUp(kind, text) {
+export function followsUp(kind: 'fairness' | 'repair', text: string) {
   const answer = plain(text);
   if (kind === 'fairness') {
     return /\b(ambos|los dos|cada (uno|quien)|todos|nadie)\b/.test(answer)

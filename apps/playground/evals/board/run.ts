@@ -2,21 +2,25 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright-core';
-import { readTurn } from './observe.mjs';
-import { personalSocial, plain, followsUp } from './personal-social.mjs';
-import { cases, matches } from './cases.mjs';
-import { mgsmCases, mgsmScore } from './mgsm.mjs';
-import { boardImageCases, boardJudgeInput, VERDICTS } from './board-image.mjs';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { readTurn } from './observe.ts';
+import { personalSocial, plain, followsUp } from './personal-social.ts';
+import { cases, matches, type BoardCase, type Turn } from './cases.ts';
+import { mgsmCases, mgsmScore } from './mgsm.ts';
+import { boardImageCases, boardJudgeInput, VERDICTS } from './board-image.ts';
 
 const mgsm = process.argv.includes('--mgsm');
 const personal = process.argv.includes('--personal-social');
 const boardImage = process.argv.includes('--board-image');
-if (mgsm + personal + boardImage > 1) throw Error('Choose a single suite');
-let suite = cases;
+if ([mgsm, personal, boardImage].filter(Boolean).length > 1) throw Error('Choose a single suite');
+let suite: BoardCase[] = cases;
 if (personal) suite = personalSocial;
 if (boardImage) suite = boardImageCases;
-if (mgsm) suite = mgsmCases(process.env.AULE_EVAL_MGSM_TSV);
+if (mgsm) {
+  const path = process.env.AULE_EVAL_MGSM_TSV;
+  if (!path) throw Error('--mgsm needs AULE_EVAL_MGSM_TSV');
+  suite = mgsmCases(path);
+}
 const caseId = process.env.AULE_EVAL_CASE;
 const queue = caseId ? suite.filter(testCase => testCase.id === caseId) : suite;
 if (!queue.length) throw Error('Unknown case ID');
@@ -26,22 +30,55 @@ if (!process.argv.includes('--live')) {
 }
 const env = process.env;
 if (boardImage && !env.AULE_EVAL_BOARD_JUDGE) throw Error('--board-image needs AULE_EVAL_BOARD_JUDGE');
+if (!env.AULE_EVAL_PLAYGROUND_URL) throw Error('--live needs AULE_EVAL_PLAYGROUND_URL');
 const target = new URL(env.AULE_EVAL_PLAYGROUND_URL);
 const startedAt = new Date().toISOString();
 const output = env.AULE_EVAL_REPORT || 'board-' + Date.now() + '.json';
-const results = [];
+type Room = { session_id: string };
+type Judgement = { verdict: string; answers: unknown; input_tokens: number };
+type Observation = {
+  reply: boolean;
+  board?: boolean | null;
+  tapped?: boolean;
+  sawBoardText?: boolean;
+  followUp?: boolean | null;
+  requestedPrefix?: boolean;
+  decision?: string;
+  acceptedReference?: boolean;
+  consistent?: boolean;
+  verdict?: string | null;
+  answers?: unknown;
+  inputTokens?: number;
+};
+type Result = {
+  id: string;
+  status: 'error' | 'pass' | 'fail';
+  turns: Observation[];
+  closed: boolean;
+  failedStage?: string;
+  elapsedMs?: number;
+};
+const results: Result[] = [];
 const execute = promisify(execFile);
-async function broker(action, id) {
+function broker(action: 'create'): Promise<Room>;
+function broker(action: 'end', id: string): Promise<void>;
+async function broker(action: 'create' | 'end', id?: string): Promise<Room | void> {
   const command = env.AULE_EVAL_SESSION_BROKER || process.execPath;
-  const args = env.AULE_EVAL_SESSION_BROKER ? [] : [fileURLToPath(new URL('./broker.mjs', import.meta.url))];
+  const args = env.AULE_EVAL_SESSION_BROKER ? [] : [fileURLToPath(new URL('./broker.ts', import.meta.url))];
   const { stdout } = await execute(command, [...args, action, ...(id ? [id] : [])], { timeout: 30000 });
-  if (action === 'create') return JSON.parse(stdout);
+  if (action === 'create') {
+    const room: unknown = JSON.parse(stdout);
+    if (!room || typeof room !== 'object' || !('session_id' in room) || typeof room.session_id !== 'string') {
+      throw Error('Invalid broker response');
+    }
+    return { ...room, session_id: room.session_id };
+  }
 }
-async function judgeReference(prompt, reply) {
-  const child = spawn(env.AULE_EVAL_MGSM_JUDGE, [], {stdio:['pipe','pipe','ignore'], timeout:45000});
+async function judgeReference(command: string, prompt: string, reply: string) {
+  const child = spawn(command, [], {stdio:['pipe','pipe','ignore'], timeout:45000});
   let output = '';
   child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
-  const result = new Promise((resolve, reject) => {
+  const result = new Promise<string>((resolve, reject) => {
     child.on('error', reject);
     child.stdin.on('error', reject);
     child.on('close', code => {
@@ -53,16 +90,17 @@ async function judgeReference(prompt, reply) {
   child.stdin.end(JSON.stringify({prompt, reply}));
   return result;
 }
-async function judgeBoard(input) {
+async function judgeBoard(input: ReturnType<typeof boardJudgeInput>) {
+  if (!env.AULE_EVAL_BOARD_JUDGE) throw Error('Missing board judge');
   const child = spawn(env.AULE_EVAL_BOARD_JUDGE, [], {stdio:['pipe','pipe','ignore'], timeout:60000});
   let output = '';
   child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
-  const result = new Promise((resolve, reject) => {
+  const result = new Promise<Judgement>((resolve, reject) => {
     child.on('error', reject);
     child.stdin.on('error', reject);
     child.on('close', code => {
       try {
-        const judged = JSON.parse(output);
+        const judged: Judgement = JSON.parse(output);
         if (code === 0 && VERDICTS.includes(judged.verdict)) return resolve(judged);
       } catch {}
       reject(Error('board judge unavailable'));
@@ -71,13 +109,13 @@ async function judgeBoard(input) {
   child.stdin.end(JSON.stringify(input));
   return result;
 }
-async function observe(page, turn, problem) {
-  if (turn.tap) {
+async function observe(page: Page, turn: Turn, problem: string): Promise<Observation> {
+  if (turn.tap !== undefined) {
     const option = page.locator('#board-drawing').getByRole('button', {name:turn.tap, exact:true});
     try {
       await option.tap({timeout:5000});
     } catch (error) {
-      if (error.name !== 'TimeoutError') throw error;
+      if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
       return {reply:false, tapped:false, board:null, sawBoardText:false, followUp:null};
     }
   } else {
@@ -85,11 +123,11 @@ async function observe(page, turn, problem) {
     await page.locator('#type-send').click();
   }
   const until = Date.now() + 35000;
-  let criteria = {};
+  let criteria: Partial<ReturnType<typeof mgsmScore>> = {};
   let reply = false;
-  let board = false;
+  let board: boolean | null = false;
   let sawBoardText = false;
-  let followUp = null;
+  let followUp: boolean | null = null;
   let lastAnswer = '';
   let changedAt = Date.now();
   do {
@@ -120,12 +158,12 @@ async function observe(page, turn, problem) {
     await page.waitForTimeout(500);
   } while (Date.now() < until);
   if (mgsm && turn.verdict && env.AULE_EVAL_MGSM_JUDGE && lastAnswer) {
-    const decision = await judgeReference(problem + ' ' + turn.prompt, lastAnswer);
+    const decision = await judgeReference(env.AULE_EVAL_MGSM_JUDGE, problem + ' ' + turn.prompt, lastAnswer);
     return {reply, requestedPrefix:criteria.acceptedReference, decision, acceptedReference:decision === 'correcto'};
   }
   if (mgsm) return {reply, ...criteria};
   if (boardImage) {
-    const state = await page.evaluate(readTurn, turn.prompt);
+    const state = await page.evaluate(readTurn, turn.tap ?? turn.prompt);
     if (!reply || !state.lines.length) return {reply, consistent:false, verdict:null};
     // Only the verdict and the probabilities reach the report: no picture and no words.
     const picture = await page.locator('#board').screenshot({type:'png'});
@@ -141,9 +179,11 @@ const browser = await chromium.launch({
 });
 try {
   for (const fixture of queue) {
-    const result = {id: fixture.id, status:'error', turns:[], closed:false};
+    const result: Result = {id: fixture.id, status:'error', turns:[], closed:false};
     results.push(result);
-    let room, ctx, stage = 'provision';
+    let room: Room | undefined;
+    let ctx: BrowserContext | undefined;
+    let stage = 'provision';
     const start = Date.now();
     try {
       room = await broker('create');
@@ -154,7 +194,7 @@ try {
       await page.route('**/api/**', async route => {
         const url = new URL(route.request().url());
         if (url.origin !== target.origin) return route.continue();
-        let data = {available:false};
+        let data: unknown = {available:false};
         if (url.href === new URL('api/account', target).href) data = {signed_in:true,team:false,students:[{id:'synthetic',name:'Prueba',language:'es'}]};
         if (url.href === new URL('api/session', target).href && route.request().method() === 'POST') data = room;
         await route.fulfill({json:data});
@@ -166,10 +206,10 @@ try {
       if (await page.locator('#lobby-mic').getAttribute('aria-pressed') === 'true') await page.locator('#lobby-mic').click();
       await page.locator('#join').click();
       stage = 'connect';
-      await page.waitForFunction(() => document.querySelector('#tutor')?.dataset.state === 'listening', null, {timeout:60000});
+      await page.waitForFunction(() => document.querySelector<HTMLElement>('#tutor')?.dataset.state === 'listening', null, {timeout:60000});
       await page.waitForTimeout(1200);
       stage = 'turn';
-      const problem = fixture.turns[0].prompt;
+      const problem = fixture.turns[0].prompt ?? '';
       for (const turn of fixture.turns) {
         result.turns.push(await observe(page, turn, problem));
       }

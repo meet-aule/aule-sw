@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { plain } from './personal-social.mjs';
+import type { BoardCase, Turn } from './cases.ts';
+import { plain } from './personal-social.ts';
 
 // Every twelfth source row, starting at one. Each row has its own board
 // quantities, topic stem and concept expected in a hint after a wrong answer.
@@ -27,7 +28,7 @@ const criteria = [
   { row: 229, quantities: [360, 4], topic: /pieza|rompecabeza/, hint: /minuto|ritmo|junta|hora/ },
 ];
 
-export function mgsmCases(path) {
+export function mgsmCases(path: string): BoardCase[] {
   const bytes = readFileSync(path);
   if (createHash('sha256').update(bytes).digest('hex') !== '5bd27ebdf00140cec845c5298dc17715f5cd57d8edda6df1976db40bf3f0750a') {
     throw Error('Expected the pinned Spanish MGSM TSV');
@@ -49,9 +50,12 @@ export function mgsmCases(path) {
   });
 }
 
-export function mgsmScore(turn, state) {
+export function mgsmScore(
+  turn: Pick<Turn, 'quantities' | 'topic' | 'hint' | 'verdict'>,
+  state: { answer: string; lines: { text: string }[] },
+) {
   const text = plain(state.answer);
-  if (turn.quantities) {
+  if (turn.quantities && turn.topic) {
     const board = plain(state.lines.map(line => line.text).join(' '));
     const matches = board.matchAll(/\d+(?:[.,]\d+)?/g);
     const numbers = Array.from(matches, match => Number(match[0].replace(',', '.')));

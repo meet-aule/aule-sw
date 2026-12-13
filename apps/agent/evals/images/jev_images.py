@@ -6,7 +6,7 @@ and the limits may change between releases, and the provider says it is not
 ready for production. So nothing in the tutor sends an image to TypeSafe
 (``physical_safety.py`` sends text only), and only synthetic pictures are
 sent from here: the board the deployed tutor draws for a synthetic student,
-and pages of homework drawn by ``homework-photos.mjs``.
+and pages of homework drawn by ``homework-photos.ts``.
 
 Images are billed as input tokens, and every report says how many there were.
 """

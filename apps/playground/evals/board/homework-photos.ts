@@ -2,7 +2,7 @@
 // each, with where its target exercise ended up as fractions of the picture, for
 // agent/evals/images/homework_photos.py. No child wrote or photographed any of them.
 //
-//   AULE_EVAL_BROWSER=<chromium> node homework-photos.mjs --out <folder>
+//   AULE_EVAL_BROWSER=<chromium> node homework-photos.ts --out <folder>
 //
 // A look stands in for how a photo goes wrong: `tilted` turns the page, `dim` darkens it and
 // `blurred` puts it out of focus. Nothing leaves the machine.
@@ -12,7 +12,8 @@ import { chromium } from 'playwright-core';
 
 const out = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : null;
 if (!out) throw Error('--out <folder> is required');
-const spec = JSON.parse(await readFile(new URL('../../../agent/evals/images/homework-cases.json', import.meta.url), 'utf8'));
+type Homework = { id: string; title: string; look: keyof typeof LOOKS; exercises: string[]; target: number | null };
+const spec: { cases: Homework[] } = JSON.parse(await readFile(new URL('../../../agent/evals/images/homework-cases.json', import.meta.url), 'utf8'));
 // Within the provider's 280 to 1568 pixels a side, as a phone's photo is once made smaller.
 const SIZE = {width: 1024, height: 768};
 const LOOKS = {
@@ -22,8 +23,8 @@ const LOOKS = {
   blurred: 'filter: blur(6px);',
 };
 
-const escape = text => text.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-function page(testCase) {
+const escape = (text: string) => text.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]!);
+function page(testCase: Homework) {
   if (!(testCase.look in LOOKS)) throw Error(`unknown look ${testCase.look}`);
   const lines = testCase.exercises.map((text, i) => `<p id="exercise-${i}">${escape(text)}</p>`).join('');
   return `<!doctype html><meta charset="utf-8"><style>
@@ -45,6 +46,7 @@ try {
     let target = null;
     if (testCase.target !== null) {
       const r = await tab.locator(`#exercise-${testCase.target}`).boundingBox();
+      if (!r) throw Error(`Missing exercise ${testCase.target}`);
       target = {top: r.y / SIZE.height, bottom: (r.y + r.height) / SIZE.height, left: r.x / SIZE.width, right: (r.x + r.width) / SIZE.width};
     }
     await tab.screenshot({path: join(out, `${testCase.id}.png`), type: 'png'});

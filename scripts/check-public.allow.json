@@ -25,7 +25,7 @@
   },
   {
     "rules": ["id"],
-    "paths": ["apps/playground/evals/board/session-layout.mjs"],
+    "paths": ["apps/playground/evals/board/session-layout.ts"],
     "text": "00000000-0000",
     "reason": "The stand-in session of the browser evaluation: zeros but for its last digit."
   },

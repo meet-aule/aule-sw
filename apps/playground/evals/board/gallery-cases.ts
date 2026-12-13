@@ -1,12 +1,14 @@
-// The board gallery's cases (gallery.mjs): invented drawings of every kind, the
+// The board gallery's cases (gallery.ts): invented drawings of every kind, the
 // ordinary ones and the ones that strain a layout. Add a kind's cases in its own
 // block when the kind is added; each case is `{ kind, name, visual }`, with
 // `language` ("en") when the case is about how English writes it. All of it is
 // synthetic.
+import type { Visual } from '../../web/src/board-types.ts';
 import { readFileSync } from 'node:fs';
 
-const C = (kind, name, visual, language) => ({ kind, name, visual: { kind, ...visual }, ...(language ? { language } : {}) });
-const example = (name) => JSON.parse(readFileSync(new URL(`../../../../contracts/visuals/examples/${name}.json`, import.meta.url), 'utf8'));
+const C = <K extends Visual['kind']>(kind: K, name: string, visual: Omit<Visual<K>, 'kind'>, language?: string) =>
+  ({ kind, name, visual: { kind, ...visual } as Visual<K>, language });
+const example = (name: string): Visual<'contour'> => JSON.parse(readFileSync(new URL(`../../../../contracts/visuals/examples/${name}.json`, import.meta.url), 'utf8'));
 
 export const CASES = [
   // fraction_bars

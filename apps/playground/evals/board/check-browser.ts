@@ -1,8 +1,8 @@
 // Offline positive and negative controls for the browser-side evaluator.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { cases, matches } from './cases.mjs';
-import { readTurn } from './observe.mjs';
+import { cases, matches } from './cases.ts';
+import { readTurn } from './observe.ts';
 
 const browser = await chromium.launch({executablePath: process.env.AULE_EVAL_BROWSER});
 try {
@@ -20,11 +20,11 @@ try {
   assert.equal(matches(initial.lines, wrong), true);
   assert.equal(matches(initial.lines, corrected), false);
   await page.evaluate(() => {
-    document.querySelector('text:last-child').style.whiteSpace = 'pre';
+    document.querySelector<SVGTextElement>('text:last-child')!.style.whiteSpace = 'pre';
     const row = document.createElement('li');
     row.dataset.who = 'tutor';
     row.textContent = 'Current reply';
-    document.querySelector('ul').append(row);
+    document.querySelector('ul')!.append(row);
   });
   const changed = await inspect();
   assert.equal(changed.reply, true);
@@ -33,7 +33,7 @@ try {
   await page.locator('#board').evaluate(el => el.insertAdjacentHTML('beforeend',
     '<div id="board-drawing"><button class="choice-option">First</button><button class="choice-option" hidden>Second</button></div>'));
   assert.deepEqual((await inspect()).options, ['First']);
-  await page.locator('#board').evaluate(el => { el.hidden = true; });
+  await page.locator('#board').evaluate(el => { el.setAttribute('hidden', ''); });
   assert.deepEqual((await inspect()).lines, []);
   assert.deepEqual((await inspect()).options, []);
   console.log('Browser controls passed');

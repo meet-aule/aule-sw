@@ -1,10 +1,10 @@
 // The session screen at a phone's, a tablet's and a small laptop's size, with no server: the
-// page's own files, a stand-in room (stand-in-room.js) and fixed answers for the routes it
+// page's own files, a stand-in room (stand-in-room.ts) and fixed answers for the routes it
 // calls. It puts the page in a session with a drawing on the board, a question card with its
 // answer and explanation boxes, six lines of conversation, an answered choice and a superseded
 // one; measures what a child can see and reach; and saves a picture of each size.
 //
-//   AULE_EVAL_BROWSER=<chromium> node session-layout.mjs [--out <folder>] [--state card|face|drawing|camera]
+//   AULE_EVAL_BROWSER=<chromium> node session-layout.ts [--out <folder>] [--state card|face|drawing|camera]
 //     [--words] [--open] [--returning] [--team] [--also] [--only <size>] [--webkit] [--public <folder>]
 //
 // --state: what the session shows. `card` (the default) is the engine's exercise with its
@@ -15,34 +15,34 @@
 // «Modo tinta» on. --also: the sizes around the required ones too, --only <size>: one size by
 // its name. --webkit: in Playwright's WebKit (AULE_EVAL_BROWSER is then not used). --public:
 // another copy of public/, to compare with. Exits 1 when a required size fails a check.
-import { createRequire } from 'node:module';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, webkit } from 'playwright-core';
+import type { Visual } from '../../web/src/board-types.ts';
+import { chromium, webkit, type Route, type Page, type Browser } from 'playwright-core';
 
-const flag = (name) => process.argv.includes(name);
-const option = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
+const flag = (name: string) => process.argv.includes(name);
+const option = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
 const out = option('--out');
 const state = option('--state') ?? 'card';
 if (!['card', 'face', 'drawing', 'camera'].includes(state)) throw Error('--state is card, face, drawing or camera');
 const exercise = state === 'card' || state === 'camera';
 const playground = fileURLToPath(new URL('../../', import.meta.url));
 const pub = option('--public') ?? join(playground, 'public');
-const packageDir = (name) => dirname(createRequire(join(playground, 'package.json')).resolve(`${name}/package.json`));
+const packageDir = (name: string) => dirname(createRequire(join(playground, 'package.json')).resolve(`${name}/package.json`));
 const ORIGIN = 'http://localhost';
 const BASE = `${ORIGIN}/session/`;
 
 // What the server serves from a package (src/server.ts); every other file is public/'s own.
-const FROM_PACKAGES = {
-  'livekit-client.js': fileURLToPath(new URL('./stand-in-room.js', import.meta.url)),
+const FROM_PACKAGES: Record<string, string> = {
   'wobnimo.js': join(packageDir('wobnimo'), 'dist', 'wobnimo.js'),
   'fonts/sans.woff2': join(packageDir('@fontsource-variable/inter'), 'files', 'inter-latin-wght-normal.woff2'),
   'fonts/sans-italic.woff2': join(packageDir('@fontsource-variable/inter'), 'files', 'inter-latin-wght-italic.woff2'),
   'fonts/serif.woff2': join(packageDir('@fontsource-variable/source-serif-4'), 'files', 'source-serif-4-latin-wght-normal.woff2'),
   'fonts/serif-italic.woff2': join(packageDir('@fontsource-variable/source-serif-4'), 'files', 'source-serif-4-latin-wght-italic.woff2'),
 };
-const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 
 const STATEMENT = 'Mira el círculo. ¿Qué fracción del círculo está pintada? Luego explica qué significa cada número de tu fracción.';
 const STEP = {
@@ -56,7 +56,7 @@ const STEP = {
   },
 };
 // What the stage shows once the scenario is played.
-const shows = { face: 'face', camera: 'camera' }[state] ?? (state === 'card' && flag('--words') ? 'face' : 'drawing');
+const shows = state === 'camera' ? 'camera' : state === 'face' || (state === 'card' && flag('--words')) ? 'face' : 'drawing';
 const account = () => ({
   signed_in: true,
   team: flag('--team'),
@@ -65,16 +65,16 @@ const account = () => ({
   ...(flag('--returning') ? {} : { plan: { plan: 'trial' } }),
 });
 const SESSION = { session_id: '00000000-0000-4000-8000-000000000001', serverUrl: 'wss://stand-in.invalid', token: 'stand-in', engine: exercise, expiresInSeconds: 1200 };
-const DRAWING = { kind: 'fraction_circle', title: 'Tres octavos', fractions: [{ numerator: 3, denominator: 8, labelled: false }] };
+const DRAWING: Visual = { kind: 'fraction_circle', title: 'Tres octavos', fractions: [{ numerator: 3, denominator: 8, labelled: false }] };
 
-async function serve(route) {
+async function serve(route: Route) {
   const url = new URL(route.request().url());
   // What the browser makes for itself (a blob, a data address) is its own; nothing else leaves the machine.
   if (url.protocol !== 'http:') return url.protocol === 'https:' ? route.abort() : route.continue();
   if (url.origin !== ORIGIN) return route.abort();
   const path = url.pathname.replace(/^\/session\//, '');
   if (path.startsWith('api/')) {
-    const answers = { 'api/account': account(), 'api/session': SESSION, 'api/step': STEP };
+    const answers: Record<string, unknown> = { 'api/account': account(), 'api/session': SESSION, 'api/step': STEP };
     // Only an engine's session has steps; any other is told so, as the server does.
     if (path === 'api/step' && !exercise) return route.fulfill({ status: 409, json: { error: 'not_engine' } });
     return route.fulfill({ json: answers[path] ?? { available: false } });
@@ -82,8 +82,12 @@ async function serve(route) {
   // The session's own address (D41) is the page too.
   const name = path === '' || /^[0-9a-f-]{36}$/.test(path) ? 'index.html' : path;
   try {
-    const body = await readFile(FROM_PACKAGES[name] ?? join(pub, name));
-    return route.fulfill({ body, contentType: TYPES[name.split('.').pop()] ?? 'application/octet-stream' });
+    // The server normally supplies this module. No guides are needed for a synthetic session.
+    if (name === 'teaching-content.js') return route.fulfill({ body: 'export default [];', contentType: TYPES.js });
+    const body = name === 'session-client.js' || name === 'livekit-client.js'
+      ? stripTypeScriptTypes(await readFile(new URL('./stand-in-room.ts', import.meta.url), 'utf8'))
+      : await readFile(FROM_PACKAGES[name] ?? join(pub, name));
+    return route.fulfill({ body, contentType: TYPES[name.split('.').pop()!] ?? 'application/octet-stream' });
   } catch {
     return route.fulfill({ status: 404, body: '' });
   }
@@ -91,20 +95,20 @@ async function serve(route) {
 
 // What a student can see and reach, read in the page. Lengths are CSS pixels.
 function measure() {
-  const $ = (id) => document.getElementById(id);
+  const $ = (id: string) => document.getElementById(id)!;
   const view = { width: innerWidth, height: innerHeight };
-  const box = (element) => element.getBoundingClientRect();
-  const shown = (element) => Boolean(element) && element.checkVisibility({ checkVisibilityCSS: true }) && box(element).height > 0;
-  const fixed = (element) => shown(element) && getComputedStyle(element).position === 'fixed';
+  const box = (element: Element) => element.getBoundingClientRect();
+  const shown = (element: Element | null): element is Element => element !== null && element.checkVisibility({ checkVisibilityCSS: true }) && box(element).height > 0;
+  const fixed = (element: Element) => shown(element) && getComputedStyle(element).position === 'fixed';
   // What is fixed over the bottom of the page: the talk button, its coach and the shelf under them.
-  const shelf = getComputedStyle(document.querySelector('.screen[data-screen="session"]'), '::after');
+  const shelf = getComputedStyle(document.querySelector('.screen[data-screen="session"]')!, '::after');
   const floor = Math.min(
     view.height,
     ...[$('talk'), $('talk-coach')].filter(fixed).map((element) => box(element).top),
     shelf.position === 'fixed' && shelf.content !== 'none' ? view.height - parseFloat(shelf.height) + 16 : view.height,
   );
   /** The part of `element` that is drawn: its box, cut by every box that clips it. */
-  const drawn = (element) => {
+  const drawn = (element: Element) => {
     let { top, bottom, left, right } = box(element);
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
       const style = getComputedStyle(parent);
@@ -115,16 +119,16 @@ function measure() {
     return { top, bottom, left, right };
   };
   /** The part of `element` in sight: what is drawn of it, above the talk button and its shelf. */
-  const inSight = (element) => {
+  const inSight = (element: Element) => {
     const { top, bottom, left, right } = drawn(element);
     return {
       height: Math.max(0, Math.round(Math.min(bottom, floor) - Math.max(top, 0))),
       width: Math.max(0, Math.round(right - left)),
     };
   };
-  const whole = (element) => shown(element) && inSight(element).height >= Math.round(box(element).height) - 1;
+  const whole = (element: Element) => shown(element) && inSight(element).height >= Math.round(box(element).height) - 1;
   /** Whether a press on `element` reaches it: nothing lies over its middle or its corners. */
-  const pressable = (element) => {
+  const pressable = (element: Element) => {
     const { left, right, top, bottom } = box(element);
     const points = [[(left + right) / 2, (top + bottom) / 2], [left + 6, top + 6], [right - 6, bottom - 6]];
     return points.every(([x, y]) => {
@@ -132,12 +136,12 @@ function measure() {
       return hit !== null && (hit === element || element.contains(hit));
     });
   };
-  const scrollers = () => [document.scrollingElement, ...document.querySelectorAll('.screen[data-screen="session"] *')]
+  const scrollers = () => [document.scrollingElement!, ...document.querySelectorAll('.screen[data-screen="session"] *')]
     .filter((element) => element.scrollHeight > element.clientHeight + 1 && (element === document.scrollingElement || /auto|scroll/.test(getComputedStyle(element).overflowY)));
   /** Brings `element` into sight as a Tab would, and says what had to scroll, how far, and in a box how tall. */
-  const reach = (element) => {
+  const reach = (element: Element) => {
     // Every box, not only those made to scroll: a box that clips can be scrolled by this too.
-    const before = [document.scrollingElement, ...document.querySelectorAll('.screen[data-screen="session"] *')].map((scroller) => [scroller, scroller.scrollTop]);
+    const before = [document.scrollingElement!, ...document.querySelectorAll('.screen[data-screen="session"] *')].map((scroller) => [scroller, scroller.scrollTop] as const);
     element.scrollIntoView({ block: 'nearest' });
     const moved = before
       .filter(([scroller, top]) => scroller.scrollTop !== top)
@@ -150,11 +154,11 @@ function measure() {
     for (const [scroller, top] of before) if (scroller.scrollTop !== top) scroller.scrollTop = top;
     return result;
   };
-  const rect = (element) => {
+  const rect = (element: Element) => {
     const { left, top, width, height } = box(element);
     return { x: Math.round(left), y: Math.round(top), width: Math.round(width), height: Math.round(height) };
   };
-  const overlap = (a, b) => {
+  const overlap = (a: Element, b: Element) => {
     if (!shown(a) || !shown(b)) return 0;
     const [p, q] = [drawn(a), drawn(b)];
     const width = Math.min(p.right, q.right) - Math.max(p.left, q.left);
@@ -162,6 +166,8 @@ function measure() {
     return width > 0 && height > 0 ? Math.round(width * height) : 0;
   };
 
+  // A fixed control must work in place. A control in the flow is reached like the typing box.
+  const talk = $('talk');
   const card = $('card');
   const face = document.querySelector('#tutor .mascot');
   const tutorLines = [...document.querySelectorAll('#transcript li[data-who="tutor"]')];
@@ -173,7 +179,7 @@ function measure() {
     ? { width: Math.round(Math.max(...parts.map((part) => part.right)) - Math.min(...parts.map((part) => part.left))),
         height: Math.round(Math.max(...parts.map((part) => part.bottom)) - Math.min(...parts.map((part) => part.top))) }
     : null;
-  const choiceButtons = [...document.querySelectorAll('#transcript .choice-option')];
+  const choiceButtons = [...document.querySelectorAll<HTMLButtonElement>('#transcript .choice-option')];
   const pressTargets = [$('answer-text'), $('explanation-text'), $('answer-send'), $('typed'), $('type-send'), $('cam'), $('cam-send'), $('cam-cancel'), $('end')].filter(shown);
   // The talk button and its coach lie over nothing a child presses, wherever the page is scrolled to.
   const covered = [];
@@ -184,7 +190,7 @@ function measure() {
 
   return {
     view,
-    document: { height: document.scrollingElement.scrollHeight, scrolls: document.scrollingElement.scrollHeight > view.height + 1 },
+    document: { height: document.scrollingElement!.scrollHeight, scrolls: document.scrollingElement!.scrollHeight > view.height + 1 },
     // What scrolls as a page inside the session, its room and how much of it is out of sight.
     pages: scrollers().filter((scroller) => scroller.id !== 'transcript' && scroller !== document.scrollingElement)
       .map((scroller) => ({ box: scroller.id || scroller.className, room: scroller.clientHeight, more: scroller.scrollHeight - scroller.clientHeight })),
@@ -204,7 +210,10 @@ function measure() {
       inSight: inSight($('transcript')).height,
       latest: latest ? { height: Math.round(box(latest).height), inSight: inSight(latest).height, reach: reach(latest) } : null,
     },
-    talk: shown($('talk')) ? { ...rect($('talk')), fixed: fixed($('talk')), pressable: pressable($('talk')) } : null,
+    talk: shown(talk) ? {
+      ...rect(talk),
+      ...(fixed(talk) ? { fixed: true as const, pressable: pressable(talk) } : { fixed: false as const, ...reach(talk) }),
+    } : null,
     typed: { ...rect($('typed')), ...reach($('typed')) },
     covered,
     overlaps: {
@@ -230,11 +239,11 @@ function measure() {
 
 /** The bar after the page has gone to its end, and the newest line there. */
 function atTheEnd() {
-  for (const scroller of [document.scrollingElement, ...document.querySelectorAll('.screen[data-screen="session"] *')]) {
+  for (const scroller of [document.scrollingElement!, ...document.querySelectorAll('.screen[data-screen="session"] *')]) {
     if (scroller.scrollHeight > scroller.clientHeight + 1) scroller.scrollTop = scroller.scrollHeight;
   }
-  const end = document.getElementById('end').getBoundingClientRect();
-  const clock = document.getElementById('clock').getBoundingClientRect();
+  const end = document.getElementById('end')!.getBoundingClientRect();
+  const clock = document.getElementById('clock')!.getBoundingClientRect();
   return { endInSight: end.top >= 0 && end.bottom <= innerHeight, clockInSight: clock.top >= 0 && clock.bottom <= innerHeight };
 }
 
@@ -243,12 +252,12 @@ function atTheEnd() {
  * with its link. Driven with a wheel over the list; null where the browser has none to drive
  * (Playwright's mobile WebKit).
  */
-async function follows(page) {
+async function follows(page: Page) {
   const short = () => page.evaluate(() => {
-    const list = document.getElementById('transcript');
+    const list = document.getElementById('transcript')!;
     return Math.round(list.scrollHeight - list.scrollTop - list.clientHeight);
   });
-  const said = { atFirst: await short() };
+  const atFirst = await short();
   try {
     await page.locator('#transcript').hover();
     await page.mouse.wheel(0, -150);
@@ -256,23 +265,25 @@ async function follows(page) {
     return null;
   }
   await page.waitForTimeout(300);
-  said.wentUp = await short();
-  said.linkShows = await page.locator('#chat-latest').isVisible();
+  const wentUp = await short();
+  const linkShows = await page.locator('#chat-latest').isVisible();
   // Words that arrive while the student reads something earlier do not take the list away.
   await page.evaluate(() => window.standIn.says('Tómate tu tiempo.'));
   await page.waitForTimeout(300);
-  said.stayed = (await short()) >= said.wentUp;
+  const stayed = (await short()) >= wentUp;
   await page.locator('#chat-latest').click();
   await page.waitForTimeout(300);
-  said.back = await short();
-  return said;
+  return { atFirst, wentUp, linkShows, stayed, back: await short() };
 }
 
+type Measurement = ReturnType<typeof measure>;
+type Reach = NonNullable<Measurement['card']>['answer'];
+
 /** What must hold at a required size; each failure is a sentence. */
-function failures(m, end, following) {
-  const said = [];
+function failures(m: Measurement, end: ReturnType<typeof atTheEnd>, following: Awaited<ReturnType<typeof follows>>) {
+  const said: string[] = [];
   // Reached whole, under nothing, and never by scrolling a strip; `near`, within one scroll of the page.
-  const far = (reached, what, near = false) => {
+  const far = (reached: Reach, what: string, near = false) => {
     if (!reached.whole) said.push(`${what} cannot be brought into sight`);
     if (!reached.pressable) said.push(`${what} is under something else`);
     for (const step of reached.moved) {
@@ -299,7 +310,9 @@ function failures(m, end, following) {
     far(m.conversation.latest.reach, "Aule's latest line");
     if (m.conversation.height < Math.min(m.conversation.latest.height, 120)) said.push(`the conversation is ${m.conversation.height} px tall`);
   }
-  if (m.talk && !m.talk.pressable) said.push('the talk button is under something else');
+  if (m.talk?.fixed) {
+    if (!m.talk.pressable) said.push('the talk button is under something else');
+  } else if (m.talk) far(m.talk, 'the talk button');
   far(m.typed, 'the typing box');
   for (const [name, area] of Object.entries(m.overlaps)) if (area > 0) said.push(`${name}: ${area} px² overlap`);
   for (const one of m.covered) said.push(`#${one.id} cannot be pressed once scrolled to`);
@@ -323,7 +336,8 @@ function failures(m, end, following) {
   return said;
 }
 
-const SIZES = [
+type Size = { name: string; width: number; height: number; phone?: boolean; required?: boolean };
+const SIZES: Size[] = [
   { name: '360x740', width: 360, height: 740, phone: true, required: true },
   { name: '360x660-toolbar', width: 360, height: 660, phone: true, required: true },
   { name: '390x844', width: 390, height: 844, phone: true, required: true },
@@ -339,7 +353,7 @@ const SIZES = [
   { name: '1920x1080', width: 1920, height: 1080 },
 ];
 
-async function session(browser, size) {
+async function session(browser: Browser, size: Size) {
   let step = 'opening';
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
@@ -393,12 +407,12 @@ async function session(browser, size) {
       step = 'the card';
       await page.evaluate((statement) => window.standIn.says(statement), STATEMENT);
       await page.locator('#card:not([hidden])').waitFor();
-      await page.waitForFunction((drawn) => document.getElementById('stage').dataset.shows === (drawn ? 'drawing' : 'face'), !flag('--words'));
+      await page.waitForFunction((drawn) => document.getElementById('stage')!.dataset.shows === (drawn ? 'drawing' : 'face'), !flag('--words'));
     } else {
       step = 'the stage';
       if (state === 'drawing') await page.evaluate((drawing) => window.standIn.shows(drawing), DRAWING);
       await page.evaluate(() => window.standIn.says('Tres de las ocho partes están pintadas: eso es tres octavos. ¿Cuál de los dos números dice en cuántas partes se cortó el círculo?'));
-      await page.waitForFunction((shows) => document.getElementById('stage').dataset.shows === shows, state);
+      await page.waitForFunction((shows) => document.getElementById('stage')!.dataset.shows === shows, state);
     }
     if (flag('--team')) await page.locator('#device').click();
     if (state === 'camera') {
@@ -408,13 +422,13 @@ async function session(browser, size) {
     }
     // The keyboard's place goes back to the page, as after a tap elsewhere. The page is where the
     // session left it: at its top with a new exercise, at «Listo» with the camera.
-    await page.evaluate(() => document.activeElement?.blur());
+    await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
     await page.waitForTimeout(600);
     const lines = await page.locator('#transcript li:not(.choices)').count();
     if (lines !== 6) throw Error(`expected six lines of conversation, found ${lines}`);
     const measured = await page.evaluate(measure);
     // Three pictures: where the session left the page, at «Responder», and at the page's end.
-    const shot = (name) => (out ? page.screenshot({ path: join(out, `${size.name}-${name}.png`) }) : null);
+    const shot = (name: string) => (out ? page.screenshot({ path: join(out, `${size.name}-${name}.png`) }) : null);
     await shot('1-top');
     if (state === 'card') {
       await page.locator('#answer-send').scrollIntoViewIfNeeded();
@@ -427,7 +441,7 @@ async function session(browser, size) {
     const following = await follows(page);
     return { size: size.name, required: Boolean(size.required), ...measured, end, following, failures: failures(measured, end, following) };
   } catch (error) {
-    throw Error(`at ${step}: ${error.message.split('\n')[0]}`);
+    throw Error(`at ${step}: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`);
   } finally {
     await context.close();
   }
@@ -444,7 +458,7 @@ try {
     try {
       results.push(await session(browser, size));
     } catch (error) {
-      results.push({ size: size.name, required: Boolean(size.required), failures: [`the session could not be shown: ${error.message.split('\n')[0]}`] });
+      results.push({ size: size.name, required: Boolean(size.required), failures: [`the session could not be shown: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`] });
     }
   }
 } finally {
@@ -452,9 +466,9 @@ try {
   await browser.close();
 }
 
-const moved = (reached) => (reached.moved.length ? reached.moved.map((step) => `${step.by} px of ${step.box} (${step.room})`).join(' + ') : 'in sight');
+const moved = (reached: Reach) => (reached.moved.length ? reached.moved.map((step) => `${step.by} px of ${step.box} (${step.room})`).join(' + ') : 'in sight');
 for (const r of results) {
-  if (!r.view) {
+  if (!('view' in r)) {
     console.log(`\n${r.size}\n  ${r.failures.join('\n  ')}`);
     continue;
   }

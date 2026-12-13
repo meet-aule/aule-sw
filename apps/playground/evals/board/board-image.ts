@@ -16,7 +16,7 @@ export const boardImageCases = [
 
 // What the judge reads: the picture, the board's visible lines and what the tutor said. All of
 // it comes from a synthetic session.
-export function boardJudgeInput(picture, lines, tutorLine) {
+export function boardJudgeInput(picture: Buffer, lines: { text: string; x: number; y: number }[], tutorLine: string) {
   return {board: picture.toString('base64'), board_text: lines.map(line => line.text), tutor_line: tutorLine};
 }
 

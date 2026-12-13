@@ -1,6 +1,6 @@
-// A picture of each kind of the board gallery (gallery.mjs), one PNG per kind.
+// A picture of each kind of the board gallery (gallery.ts), one PNG per kind.
 //
-//   AULE_EVAL_BROWSER=<chromium> node gallery-shot.mjs <gallery.html> <folder>
+//   AULE_EVAL_BROWSER=<chromium> node gallery-shot.ts <gallery.html> <folder>
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const [gallery, folder] = process.argv.slice(2);
-if (!gallery || !folder) throw Error('usage: node gallery-shot.mjs <gallery.html> <folder>');
+if (!gallery || !folder) throw Error('usage: node gallery-shot.ts <gallery.html> <folder>');
 mkdirSync(folder, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.AULE_EVAL_BROWSER });
 try {

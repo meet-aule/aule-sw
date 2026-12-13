@@ -1,29 +1,29 @@
-// The board gallery: every case of gallery-cases.mjs drawn by the page's own
+// The board gallery: every case of gallery-cases.ts drawn by the page's own
 // renderer (web/src/visuals.ts) three ways, as a child sees it on a phone, on a
 // laptop, and as the device's e-ink panel shows it (its four greys). The look
 // is the page's: its built stylesheet (public/style.css, so run `vite build`
 // first) and its four-greys filter from public/index.html, with the Inter the
 // page ships. Nothing leaves the machine and no model is called.
 //
-//   node gallery.mjs [--out <file.html>] [--public <folder>] [--kind <kind>]
+//   node gallery.ts [--out <file.html>] [--public <folder>] [--kind <kind>]
 //
 // --public draws with another build's stylesheet, for a before and after;
-// --kind keeps one kind. gallery-shot.mjs takes a picture of each kind.
+// --kind keeps one kind. gallery-shot.ts takes a picture of each kind.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { CASES } from './gallery-cases.mjs';
+import { renderVisual } from '../../web/src/visuals.ts';
+import { CASES } from './gallery-cases.ts';
 
-const option = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
+const option = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
 const playground = fileURLToPath(new URL('../../', import.meta.url));
 const out = option('--out') ?? join(tmpdir(), 'aule-board-gallery.html');
 const pub = option('--public') ?? join(playground, 'public');
 const only = option('--kind');
 
-const { renderVisual } = await import(pathToFileURL(join(playground, 'web/src/visuals.ts')).href);
 const inter = join(dirname(createRequire(join(playground, 'package.json')).resolve('@fontsource-variable/inter/package.json')), 'files', 'inter-latin-wght-normal.woff2');
 
 let style;
@@ -38,7 +38,7 @@ const filter = page.match(/<filter id="four-greys"[\s\S]*?<\/filter>/)?.[0];
 if (!filter) throw Error('public/index.html has no four-greys filter');
 
 // As a child sees it: the width the board's drawing gets on a 360 × 740 phone
-// (evals/board/session-layout.mjs measured 0.396 of 800 × 480), a laptop's
+// (evals/board/session-layout.ts measured 0.396 of 800 × 480), a laptop's
 // 800 px, and the device's panel at half its size.
 const SIZES = [
   { name: 'teléfono 360', width: Math.round(800 * 0.396), device: false },
@@ -46,7 +46,7 @@ const SIZES = [
   { name: 'aparato (½)', width: 400, device: true },
 ];
 
-const esc = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const esc = (value: unknown) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const kinds = [...new Set(CASES.map((c) => c.kind))].filter((kind) => !only || kind === only);
 const sections = kinds.map((kind) => {
   const rows = CASES.filter((c) => c.kind === kind).map(({ name, visual, language }) => {
@@ -54,7 +54,7 @@ const sections = kinds.map((kind) => {
     try {
       svg = renderVisual(visual, undefined, language ?? 'es');
     } catch (error) {
-      svg = `<p class="gallery-error">${esc(error.message)}</p>`;
+      svg = `<p class="gallery-error">${esc(error instanceof Error ? error.message : error)}</p>`;
     }
     const figures = SIZES.map(({ width, device }) =>
       `<figure class="board${device ? ' device' : ''}" style="width:${width}px">${svg}</figure>`).join('');
