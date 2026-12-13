@@ -1677,11 +1677,16 @@ class Tutor(Agent):
                 return (item.text_content or "").strip() == asked
         return False
 
-    async def _session_choice(self, turn: _Turn, text: str) -> bool:
+    def _reads_leaving(self, turn: _Turn, text: str) -> None:
+        """Reads, as the turn begins, whether its words may say the student is
+        leaving, for the model's own end_session should it call it: before a
+        reply is asked while the gates judge the turn (``_ask_early``), so
+        that request and the one after the gates carry the same notes."""
+        turn.leaving = farewell.mentions_leaving(text) or self._answers_whether_to_stop()
+
+    async def _session_choice(self, text: str) -> bool:
         if self._goodbye(text):
             return True
-        # For the model's own end_session, should it call it for this turn.
-        turn.leaving = farewell.mentions_leaving(text) or self._answers_whether_to_stop()
         if self.accept_extension is None or not self.accept_extension(text):
             return False
         await self.session.say(
@@ -2717,6 +2722,7 @@ class Tutor(Agent):
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
         turn = self._starts_a_turn()
+        self._reads_leaving(turn, new_message.text_content or "")
         # A spoken turn during a drill is the student's try (a typed one never comes here).
         self._drill.took()
         self._drop_voice()
@@ -2730,7 +2736,7 @@ class Tutor(Agent):
             if self._given_up:
                 # The model cannot answer any more and the session is closing.
                 raise StopResponse()
-            if await self._session_choice(turn, new_message.text_content or ""):
+            if await self._session_choice(new_message.text_content or ""):
                 raise StopResponse()
             await self._read_board(turn)
             if await self._scripted(new_message.text_content or ""):
@@ -2785,11 +2791,12 @@ class Tutor(Agent):
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
         turn = self._starts_a_turn()
+        self._reads_leaving(turn, text)
         await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
             return None
-        if await self._session_choice(turn, text):
+        if await self._session_choice(text):
             return None
         await self._read_board(turn)
         if await self._scripted(text):
