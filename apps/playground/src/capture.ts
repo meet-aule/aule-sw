@@ -83,17 +83,14 @@ export class Captures {
 
   /** Why the phone that presents `code` may not send a photo now, before any of it is read; null when it may. */
   refusal(code: string): Refusal | null {
-    const found = this.presented(code);
-    if (!found) return "wrong_code";
-    if (found.waiting) return "photo_pending";
-    return this.pending >= PENDING_PHOTOS ? "busy" : null;
+    const found = this.forUpload(code);
+    return typeof found === "string" ? found : null;
   }
 
   /** Keeps `photo` for the screen that asked for `code`, or says why not. */
   store(code: string, photo: Buffer): Refusal | null {
-    const refused = this.refusal(code);
-    if (refused) return refused;
-    const found = this.presented(code)!;
+    const found = this.forUpload(code);
+    if (typeof found === "string") return found;
     found.waiting = photo;
     found.photos += 1;
     const count = this.counts.get(found.session);
@@ -136,16 +133,19 @@ export class Captures {
     return code.photos >= PHOTOS_PER_CODE || (this.counts.get(code.session)?.photos ?? 0) >= PHOTOS_PER_SESSION;
   }
 
-  // A code as a phone presents it: looked up by its hash, never compared as text.
-  private presented(code: string): Code | null {
+  // Check again when the upload finishes. Use the very code we checked:
+  // a second lookup could see it expire between the two clock readings.
+  private forUpload(code: string): Code | Refusal {
     const key = digest(code);
     const found = CODE.test(code) ? this.codes.get(key) : undefined;
-    if (!found) return null;
+    if (!found) return "wrong_code";
     if (found.expires <= this.now()) {
       this.drop(key);
-      return null;
+      return "wrong_code";
     }
-    return this.spent(found) ? null : found;
+    if (this.spent(found)) return "wrong_code";
+    if (found.waiting) return "photo_pending";
+    return this.pending >= PENDING_PHOTOS ? "busy" : found;
   }
 
   // The session's code as the screen that asked for it reaches it. A spent
