@@ -46,7 +46,9 @@ const platform = createServer(async (request, response) => {
   if (unreachable) return request.socket.destroy();
   response.setHeader("Content-Type", "application/json");
   const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1] ?? "";
-  if (![GUARDIAN, SAME_FAMILY, STRANGER].includes(token)) {
+  // The server can ask about a session's lifecycle. A phone cannot choose that session.
+  const lifecycle = token === OPERATOR && request.method === "GET" && /^\/v1\/sessions\/[^/]+$/.test(request.url ?? "");
+  if (!lifecycle && ![GUARDIAN, SAME_FAMILY, STRANGER].includes(token)) {
     response.writeHead(401);
     return response.end('{"error":{"code":"unauthorized","message":"missing or wrong credentials"}}');
   }
@@ -56,7 +58,7 @@ const platform = createServer(async (request, response) => {
   const named = /^\/v1\/sessions\/([^/]+)(\/end)?$/.exec(request.url ?? "");
   const found = named ? sessions.get(named[1]!) : undefined;
   // As the platform answers: another family's session is not found, like nobody's.
-  if (!found || !found.owners.includes(token)) {
+  if (!found || (!lifecycle && !found.owners.includes(token))) {
     response.writeHead(404);
     return response.end('{"error":{"code":"not_found","message":"session not found"}}');
   }
@@ -601,6 +603,87 @@ test("a code ends when the screen says so, when the session ends, and when the p
   assert.equal((await take(page)).status, 404);
   assert.doesNotMatch(kept(page.captures), /Buffer/);
   assert.equal((await phone(page, lost)).status, 401);
+});
+
+// Regression: #578, a phone could still send a photo after the session ended elsewhere (#591).
+test("an early end, lost consent or a missing session stops uploads before the screen asks", async (t) => {
+  const page = await open(t);
+  const never = await said(await phone(page, "A".repeat(22)));
+  assert.equal(asked.length, 0, "an unknown code sends no request to the platform");
+  for (const change of [{ status: "ended" }, { can_resume: false }, { remaining_seconds: 0 }, { remaining_seconds: "1" }, null]) {
+    sessions.set(SESSION, running([GUARDIAN]));
+    const code = await mint(page);
+    if (change) Object.assign(sessions.get(SESSION)!.state, change);
+    else sessions.delete(SESSION);
+    assert.deepEqual(await said(await phone(page, code)), never);
+    assert.equal(page.captures.waiting(SESSION, ownerOf(GUARDIAN)), "gone");
+    assert.doesNotMatch(kept(page.captures), /Buffer/);
+  }
+
+  // A second upload after an external stop also clears a photo waiting for its screen.
+  sessions.set(SESSION, running([GUARDIAN]));
+  const pending = await mint(page);
+  assert.equal((await phone(page, pending)).status, 204);
+  sessions.get(SESSION)!.state.status = "ended";
+  assert.deepEqual(await said(await phone(page, pending)), never);
+  assert.doesNotMatch(kept(page.captures), /Buffer/);
+});
+
+test("a session ending as the phone finishes its upload leaves no waiting photo", async (t) => {
+  const page = await open(t);
+  const code = await mint(page);
+  page.server.once("request", (request) => request.once("end", () => {
+    sessions.get(SESSION)!.state.status = "ended";
+  }));
+  const sent = await phone(page, code);
+  assert.equal(sent.status, 401);
+  assert.deepEqual(await sent.json(), { error: "wrong_code" });
+  assert.doesNotMatch(kept(page.captures), /Buffer/);
+  assert.equal((await take(page)).status, 410);
+});
+
+test("a failed status check keeps no new photo, and a retry still belongs to the same sign-in", async (t) => {
+  const page = await open(t);
+  const code = await mint(page);
+  unreachable = true;
+  const failed = await phone(page, code);
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { error: "busy" });
+  assert.doesNotMatch(kept(page.captures), /Buffer/);
+  unreachable = false;
+  page.server.once("request", (request) => request.once("end", () => { unreachable = true; }));
+  const interrupted = await phone(page, code);
+  assert.equal(interrupted.status, 503);
+  assert.deepEqual(await interrupted.json(), { error: "busy" });
+  assert.doesNotMatch(kept(page.captures), /Buffer/);
+  unreachable = false;
+  asked.length = 0;
+  const photo = encoded("baseline");
+  assert.equal((await phone(page, code, photo)).status, 204);
+  assert.ok(asked.length > 0);
+  for (const check of asked) {
+    assert.deepEqual(check, { method: "GET", url: `/v1/sessions/${SESSION}`, authorization: `Bearer ${OPERATOR}` });
+  }
+  assert.equal((await take(page, SESSION, { token: SAME_FAMILY })).status, 410);
+  assert.deepEqual(await bytesOf(await take(page)), photo);
+  assert.equal(asked.at(-1)?.authorization, `Bearer ${GUARDIAN}`);
+});
+
+test("a status reply in flight cannot revive an old code or revoke its replacement", async () => {
+  const owner = ownerOf(GUARDIAN);
+  for (const answer of [true, false, null]) {
+    const captures = new Captures();
+    const old = captures.mint(SESSION, owner, 900)!;
+    const check = captures.confirm(old.code, async (id) => {
+      assert.equal(id, SESSION);
+      return answer;
+    });
+    const next = captures.mint(SESSION, owner, 900)!;
+    assert.equal(await check, "wrong_code");
+    assert.equal(captures.store(old.code, jpeg()), "wrong_code");
+    assert.equal(captures.store(next.code, jpeg()), null);
+    assert.deepEqual(captures.collect(SESSION, owner), jpeg());
+  }
 });
 
 test("ending the session from the page ends its code and the photo that waited", async (t) => {

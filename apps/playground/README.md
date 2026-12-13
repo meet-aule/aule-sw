@@ -234,12 +234,17 @@ request is a POST from the page's own origin.
 - **A code** is 128 random bits and lasts five minutes, or what is left of the
   session if that is less. The server keeps its SHA-256 and a hash of the
   guardian's token, never either one. It takes three photos, one waiting at a
-  time; a session has six codes and ten photos. It ends when the screen revokes
-  it, when another is asked for, when the session is ended from the page, and
-  with a restart. The server does not hear of a session that ends any other
-  way (the tutor, the family app): its code still takes a photo until its five
-  minutes pass. That photo is never handed over: when the screen next asks
-  for it the platform says the session is over, and the photo is dropped.
+  time. A session has six codes and ten photos. A replacement, a revocation,
+  ending the session from the page or restarting the server ends the code.
+- **An upload** requires an active session. Before reading the body and again
+  before keeping a valid photo, the server uses its own credential to check
+  the session recorded with the code. The phone cannot choose a session. An
+  ended or missing session or withdrawn voice consent invalidates the code
+  with the usual 401. A failed connection returns `busy` (503) for a retry.
+  There is no push notification of an external stop. A photo already waiting
+  is discarded when the server learns of the stop or when the code expires.
+  Only the original sign-in can collect it, after a fresh check with the
+  guardian's own token.
 - **A photo** is a whole JPEG of a megabyte at most, with no side over 1024
   pixels, read from its segments without decoding. One with an APP1 segment
   (Exif or XMP: the place, the time and the phone) is refused. It is kept in
