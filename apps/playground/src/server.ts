@@ -191,9 +191,10 @@ const PHOTO_REFUSALS: Record<Exclude<PhotoError, "too_many_attempts" | "wrong_or
 // The page a phone opens from a session's QR (web/src/pages/PhonePhoto.tsx), at
 // the address a code goes out in. It is the same for everyone: a GET or a HEAD
 // gets it whole, with nothing of the request read (no cookie, query or body)
-// and no cookie set. Its policy is narrower than the page's: its own files,
-// the one request it makes, and the camera's file it draws the photo from
-// (blob:); no Google, no LiveKit, no frame, and no markup written from a string.
+// and no cookie set. Its policy is narrower than securityHeaders': its own
+// files, the one request it makes, and the camera's file it draws the photo
+// from (blob:); no Google, no LiveKit, no frame, and no markup written from a
+// string.
 const PHONE_PAGE = "/foto";
 const PHONE_PAGE_HEADERS: Record<string, string> = {
   "Content-Security-Policy": [
