@@ -9,10 +9,10 @@ read (``expression``), so that their answers can be checked in code later.
 The model never says what can be checked, and what it could not read stays
 marked as such, with no text: a guess written for it is dropped here.
 
-Nothing here is connected to a session yet. Whoever calls it hands over a
-photo that already passed the gate on what a student shows, with the faces in
-it covered, and puts the sheet's words (``text_of``) through the gates before
-any screen or model gets them.
+A session reads a photo through ``homework_states``, which hands over one
+that already passed the gate on what a student shows, with the faces in it
+covered, and puts the sheet's words (``text_of``, ``turn_of``) through the
+gates before any screen or model gets them.
 
 The photo becomes a JPEG in memory for this one request, sent once and never
 marked for the prompt cache, logged or kept. Anything but a clear answer in
@@ -116,6 +116,13 @@ SCHEMA: dict[str, Any] = {
     },
 }
 
+# A sheet the student accepted, as their own turn of the conversation: the line
+# that says what follows, and what stands for an exercise that could not be
+# read, which the tutor asks about and never fills in. Fixed words in each
+# language, like the turn the button that shows work stands for.
+MINE = {"es": "Esta es mi tarea:", "en": "This is my homework:"}
+UNREAD = {"es": "(no se lee)", "en": "(cannot be read)"}
+
 _LABEL = re.compile(r"[0-9A-Za-z]{1,3}")
 # What stands after an equals sign for an answer still to be written.
 _BLANK = " \t?_…□.¿"
@@ -162,6 +169,24 @@ def text_of(sheet: dict[str, Any]) -> str:
     lines = [sheet["title"]] if "title" in sheet else []
     lines += [f"{item['label']}) {item.get('text', '')}".rstrip() for item in sheet["items"]]
     return "\n".join(lines)
+
+
+def turn_of(sheet: dict[str, Any], language: str) -> str:
+    """The sheet as the student's own turn, once they accept it: ``MINE``,
+    then the page as ``text_of`` writes it, with ``UNREAD`` in place of an
+    exercise that has no text. Everything in it but those fixed words came
+    from the photo, so it is judged whole before it is said to be theirs."""
+    lines = [MINE[language]]
+    if "title" in sheet:
+        lines.append(sheet["title"])
+    lines += [f"{item['label']}) {item.get('text', UNREAD[language])}" for item in sheet["items"]]
+    return "\n".join(lines)
+
+
+def exercises_of(sheet: dict[str, Any]) -> tuple[str, ...]:
+    """The exercises that were read, each as written: without the label the
+    page numbers it with, which is no number of the exercise."""
+    return tuple(item["text"] for item in sheet["items"] if "text" in item)
 
 
 def expression_of(text: str) -> str | None:

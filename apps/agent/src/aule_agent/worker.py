@@ -26,13 +26,23 @@ from livekit.agents import (
 )
 from livekit.plugins import silero
 
-from . import board, board_answers, choices, faces, observability, right_answer, visuals
+from . import (
+    board,
+    board_answers,
+    choices,
+    faces,
+    homework_states,
+    observability,
+    right_answer,
+    visuals,
+)
 from ._version import __version__
 from .camera import Camera
 from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatch_key, dispatched
 from .dispatch import open_dispatch
 from .events import contracts_dir
 from .homework import HomeworkReader
+from .homework_sheet import HomeworkTranscriber
 from .link import ClientLink, Link
 from .logs import keep_personal_fields_out, quiet_idle_hearing
 from .observability import Observability
@@ -522,6 +532,14 @@ async def entrypoint(ctx: JobContext) -> None:
         # playground plays a short sound before the tutor says so.
         await ctx.room.local_participant.send_text(json.dumps(message), topic=right_answer.TOPIC)
 
+    async def tell_of_homework(state: str, identity: str) -> None:
+        # Where the reading of a photo of the homework stands, with its sheet
+        # once it may be shown: for the screen that asked, and nobody else
+        # in the room.
+        await ctx.room.local_participant.send_text(
+            state, topic=homework_states.TOPIC, destination_identities=[identity]
+        )
+
     # The persona: the dispatch metadata is always present; the platform's GET
     # body wins when it set one (it is read from the database). The family note
     # is moderated once here and dropped if it is unsafe or the gate is down, so
@@ -603,6 +621,20 @@ async def entrypoint(ctx: JobContext) -> None:
         early_reply=settings.early_reply,
         voice=voice,
         voice_ahead=settings.voice_ahead,
+    )
+    # A photo of the homework read into a sheet the student accepts before the
+    # tutor works on it (contracts/homework), in a session the tutor runs. In
+    # one the engine runs, a photo is the engine's, read against its course
+    # (``reader``). What each read uses is counted with the tutor's own calls.
+    readings = (
+        None
+        if platform and platform.scripted
+        else homework_states.Readings(
+            take=lambda stream: photos.take(stream, FRESH_PHOTO_SECONDS),
+            tutor=tutor,
+            transcriber=lambda: HomeworkTranscriber(counted=usage.looked),
+            tell=tell_of_homework,
+        )
     )
     model = build_llm(settings)
     model.on("metrics_collected", usage.add)
@@ -782,6 +814,9 @@ async def entrypoint(ctx: JobContext) -> None:
         await asyncio.gather(*tasks, *asides, return_exceptions=True)
         camera.stop()
         photos.stop()
+        if readings is not None:
+            # Before the gates close: a reading under way stops with them.
+            await readings.close()
         logger.info("session usage", extra=usage.summary())
         logger.info("session timing", extra=timing.summary())
         logger.info("session audio link", extra={**link.summary(), **client_link.summary()})
@@ -900,9 +935,31 @@ async def entrypoint(ctx: JobContext) -> None:
 
     ctx.room.local_participant.register_rpc_method("answered", answered)
     # Tells the page that the button has somebody to answer it.
-    await ctx.room.local_participant.set_attributes(
-        {"aule.show_work": "rpc", "aule.photos": "stream", "aule.version": build_commit()}
-    )
+    capabilities = {
+        "aule.show_work": "rpc",
+        "aule.photos": "stream",
+        "aule.version": build_commit(),
+    }
+    if readings is not None:
+
+        async def homework(data: rtc.RpcInvocationData) -> str:
+            # What a screen asks about a photo of the homework, answered with
+            # where its reading stands (contracts/homework). A payload that is
+            # no request of the contract changes nothing, and nothing of it is
+            # said back.
+            request = homework_states.request_from(data.payload)
+            if request is None:
+                raise rtc.RpcError(homework_states.NOT_A_REQUEST, "not a homework request")
+            if request["action"] != "sync":
+                # A photo sent, accepted or taken again is the student's doing;
+                # a screen that asks where things stand may only have reloaded.
+                pace.student_spoke()
+            return await readings.asked(request, data.caller_identity)
+
+        ctx.room.local_participant.register_rpc_method(homework_states.RPC, homework)
+        # And that the tutor reads homework: a page offers it only then.
+        capabilities[homework_states.ATTRIBUTE] = "1"
+    await ctx.room.local_participant.set_attributes(capabilities)
     if progressive_board:
 
         async def board_answer(data: rtc.RpcInvocationData) -> str:
