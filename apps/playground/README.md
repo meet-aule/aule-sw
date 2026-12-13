@@ -46,8 +46,14 @@ answer stays with the tutor. `web/src/board-answer.ts` is the controller,
 and `web/src/widgets/` holds one widget per kind and mode, named in
 `widgets/index.ts`. A widget adds its own layer to the drawing (or its
 controls to the exercise card), keeps the state in the contract's shape,
-moves by pointer and by keyboard, and leaves a target at least 44 CSS pixels
-high on a 360-pixel phone. The controller gives every widget the same
+moves by pointer and by keyboard, and leaves a target a finger's band across
+(`FINGER` in `visuals/design.ts`, 44 CSS pixels on the smallest phone). A
+handle it drags holds the finger's touch (`holdTouch` in `board-svg.ts`): a
+phone otherwise takes the drag for a pan of the board and cancels it, and
+Chromium does not apply touch-action to an SVG's children. While a widget is
+up the page is marked `data-answering`: on a phone the board then takes the
+conversation's spare room, as the camera does, and «Listo» and the field a
+keypad writes in stick to the board's frame. The controller gives every widget the same
 «Listo»; it sends the answer with the tutor's RPC `board_answer` and keeps it
 in the board view, so the tutor reads it at every turn and «ya lo puse», said
 aloud, works without the button. A number line's point is dragged or tapped,
@@ -61,7 +67,8 @@ nothing to answer on), and a session's end forgets it. A new family is a
 file in `widgets/` and a line in its index. `test/board-answer.test.ts`
 pins the widget's line to the one `visuals.ts` draws and checks every state
 against the contract. `test/browser/board-answers.spec.ts` drags and taps in
-Chromium.
+Chromium, and `test/browser/board-finger.spec.ts` drags every handle with a
+finger in a session, in Chromium as an Android phone.
 
 ## Browsers
 
