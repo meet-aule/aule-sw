@@ -733,7 +733,8 @@ html[data-screen="session"] body {
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     justify-items: start;
-    gap: 2px 10px;
+    /* The row under the chip starts clear of «Terminar», which is drawn over the chip's row. */
+    gap: 10px;
     padding: 8px 10px;
   }
 

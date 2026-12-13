@@ -92,6 +92,15 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(end.y).toBeGreaterThanOrEqual(card.y);
   expect(bottom(end)).toBeLessThanOrEqual(bottom(card));
   expect(end.height).toBeGreaterThanOrEqual(44);
+  // Regression: #587, Aule's latest line started a pixel under «Terminar», which is drawn
+  // over the row above it, and read as crowded: the line keeps clear room under the button.
+  await page.evaluate(() => {
+    (document.getElementById("tutor-line") as HTMLElement).textContent = "Pinté tres de las ocho partes. ¿Qué fracción del círculo está pintada?";
+    (document.getElementById("avatar-card") as HTMLElement).setAttribute("data-said", "");
+  });
+  const [line, ended] = await Promise.all(["#tutor-line", "#end"].map((selector) => box(page, selector)));
+  expect(line.y - bottom(ended)).toBeGreaterThanOrEqual(6);
+  expect(bottom(line)).toBeLessThanOrEqual(bottom(await box(page, "#avatar-card")));
   const widths = await page.evaluate(() => {
     const surface = document.querySelector(".work") as HTMLElement;
     return { page: document.documentElement.scrollWidth, surface: surface.scrollWidth - surface.clientWidth };
