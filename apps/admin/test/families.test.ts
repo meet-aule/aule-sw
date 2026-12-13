@@ -266,6 +266,7 @@ test("the grant's dialog offers the beta's plans on sale, in order, says a wrong
   assert.equal(opened.asked.length, before);
 });
 
+// Regression: #442 used a missing acceptance date to identify a waiting family.
 test("open enrollment does not put a family with a plan and no acceptance date on the waiting list", async () => {
   const standing = { ...family().standing, tier: { id: "basico", name: "Básico" }, minutes_used: 150, minutes_allowed: 600 };
   const opened = await open("/families", {
