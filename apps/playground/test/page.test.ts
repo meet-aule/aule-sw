@@ -8,7 +8,7 @@ import { posix, sep } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { Window } from "happy-dom";
+import { testWindow } from "./support/dom.ts";
 
 import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
@@ -16,7 +16,7 @@ import { createSignIn } from "../web/src/signin.ts";
 
 const pub = new URL("../public/", import.meta.url);
 const files = await readdir(pub);
-const read = (name) => readFile(new URL(name, pub), "utf8");
+const read = (name: string) => readFile(new URL(name, pub), "utf8");
 const html = await read("index.html");
 const css = await read("style.css");
 const guides = { es: await read("guia.html"), en: await read("guide.html") };
@@ -25,10 +25,10 @@ const src = new URL("../web/src/", import.meta.url);
 const ownScripts = (await readdir(src, { recursive: true }))
   .filter((name) => /\.(js|ts|tsx)$/.test(name) && !name.endsWith(".d.ts"))
   .map((name) => name.split(sep).join("/"));
-const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await pageScript(name)])));
+const scripts = Object.fromEntries(await Promise.all(ownScripts.map(async (name) => [name, await pageScript(name)] as const)));
 
 /** The body of every block that starts with `opening`, braces and all. */
-function blocks(text, opening) {
+function blocks(text: string, opening: string) {
   const found = [];
   for (let at = text.indexOf(opening); at !== -1; at = text.indexOf(opening, at + 1)) {
     const start = text.indexOf("{", at);
@@ -70,7 +70,7 @@ test("the page's fonts are its own: Inter and Source Serif 4 from fonts/, nothin
   assert.ok(urls.length > 0);
   for (const url of urls) assert.ok(url.startsWith("data:") || url.startsWith("#") || /^[\w./-]+$/.test(url), url);
   const faces = blocks(css, "@font-face");
-  const face = (family, file) => faces.some((body) => body.includes(`font-family: "${family}"`) && body.includes(`url("fonts/${file}")`));
+  const face = (family: string, file: string) => faces.some((body) => body.includes(`font-family: "${family}"`) && body.includes(`url("fonts/${file}")`));
   assert.ok(face("Inter", "sans.woff2"));
   assert.ok(face("Inter", "sans-italic.woff2"));
   assert.ok(face("Source Serif 4", "serif.woff2"));
@@ -94,7 +94,7 @@ test("motion stops for those who ask for less: the screens change without moving
     [/\.talk-level span/, "transition: none"],
     [/\.talk-coach/, "animation: none"],
     [/\.talk-disc::before/, "animation: none"],
-  ]) {
+  ] as const) {
     const rule = [...reduced.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, found]) => selector.test(found));
     assert.ok(rule, String(selector));
     assert.match(rule[2], new RegExp(what), String(selector));
@@ -113,7 +113,7 @@ test("no inline script and no style attribute in the page, so the policy stays s
   const loaded = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
   // The page's own script (web/src/main.tsx), then LiveKit's client, which the session's script reads when
   // main.tsx loads it. The language comes first there, and the face's engine after the session's script
-  // (face.test.mjs).
+  // (face.test.ts).
   assert.deepEqual(loaded, ["main.js", "session-client.js"]);
 });
 
@@ -142,9 +142,9 @@ test("the page's own modules import each other without a cycle, and only i18n.js
   assert.deepEqual(graph["language.ts"], ["i18n.ts", "preact-roots.ts"]);
   assert.deepEqual(graph["preact-roots.ts"], []);
   // And none, followed through, comes back to itself.
-  const visiting = new Set();
-  const done = new Set();
-  const walk = (name, path) => {
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const walk = (name: string, path: string[]) => {
     assert.ok(!visiting.has(name), `a cycle: ${[...path, name].join(" → ")}`);
     if (done.has(name)) return;
     visiting.add(name);
@@ -169,15 +169,15 @@ test("storage is limited to sign-in, the language choice and a public activity s
   // The language a person chose is the one other thing kept, under a key of its own, and never removed
   // or sent. Nothing about who they are goes with it.
   const picker = scripts["language.ts"];
-  assert.equal(picker.match(/\.getItem\(/g).length, 1);
-  assert.equal(picker.match(/\.setItem\(/g).length, 1);
+  assert.equal(picker.match(/\.getItem\(/g)?.length, 1);
+  assert.equal(picker.match(/\.setItem\(/g)?.length, 1);
   assert.ok(picker.includes('"aule.language"'));
   assert.doesNotMatch(picker, /sessionStorage|fetch\(|sendBeacon|document\.cookie|removeItem/);
   // Sign-in keeps one thing through one helper of each kind; no identity is persisted (signin-page.ts, where the
   // sign-in meets the page).
   const signin = scripts["signin-page.ts"];
   assert.doesNotMatch(signin, /sessionStorage|document\.cookie/);
-  for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(signin.match(use).length, 1, String(use));
+  for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(signin.match(use)?.length, 1, String(use));
 });
 
 test("Google's sign-in script is fetched only where a guardian signs in, never on signed-in family or student screens", () => {
@@ -190,10 +190,10 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
   }
   const google = scripts["screens/Entry/google.ts"];
   // One function fetches it, and nothing at the top of the module does.
-  assert.equal(google.match(/\bloadGoogleScript\(\)/g).length, 2, "its definition and one call");
+  assert.equal(google.match(/\bloadGoogleScript\(\)/g)?.length, 2, "its definition and one call");
   assert.match(blocks(google, "export function needGoogle()")[0], /\bloadGoogleScript\(\)/);
   // The shared entry is now the sign-in screen (Entry.tsx), which asks for it as it shows, and nothing else does (D42).
-  const asked = (text) => (text.match(/\bneedGoogle\(\)/g) ?? []).length;
+  const asked = (text: string) => (text.match(/\bneedGoogle\(\)/g) ?? []).length;
   const entry = scripts["screens/Entry/Entry.tsx"];
   assert.equal(asked(blocks(entry, 'useOnShow("p01"')[0]), 1);
   for (const [name, text] of Object.entries(scripts)) {
@@ -204,10 +204,10 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
 });
 
 /** Every innermost rule of a stylesheet: [what comes before its brace, its body]. */
-const rules = (text) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
+const rules = (text: string) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
 
 test("what is kept about a child is the parent's to choose: one optional box shows before «Autorizo», not ticked for them (D5)", () => {
-  const box = (id) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
+  const box = (id: string) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
   // Remembering between sessions and the written conversation both start unticked, on P04 as in the
   // editor: consent is the parent's own tick (Ley 29733, DS 016-2024-JUS), never one made for them.
   for (const id of ["keep", "student-remembers", "student-transcripts"]) {
@@ -265,7 +265,7 @@ test("a control reached by Tab is scrolled clear of the cookie notice", () => {
 });
 
 /** The body of `function name(…)` in a script, past its parameters, which may hold braces of their own. */
-function bodyOf(text, name) {
+function bodyOf(text: string, name: string) {
   const start = text.indexOf(`function ${name}(`);
   assert.notEqual(start, -1, `function ${name}`);
   let i = text.indexOf("(", start);
@@ -277,11 +277,11 @@ function bodyOf(text, name) {
 }
 
 // A session started from an A05 reached past A04 is asked its purpose first, and a resumed one is not:
-// page-behaviour.test.mjs runs startSession, resumeSession and home.js purposeAsked.
+// page-behaviour.test.ts runs startSession, resumeSession and home.js purposeAsked.
 
 test("a session's words go with it when it ends and on signing out", () => {
   // Source check kept: a child's words never outlive the session in the page. What forgetWords empties,
-  // and signing out calling it, are run in page-behaviour.test.mjs; teardown(), which every ending passes
+  // and signing out calling it, are run in page-behaviour.test.ts; teardown(), which every ending passes
   // through, holds the whole room and is read here for the one call that matters.
   const app = scripts["app.ts"];
   assert.match(bodyOf(app, "teardown"), /\bforgetWords\(\)/);
@@ -304,14 +304,14 @@ test("A05's web-only state names itself to a screen reader: its status line is i
   const [, empty] = rules(css).find(([selector]) => selector.endsWith("#recovery-note:empty")) ?? [];
   assert.match(empty ?? "", /position: absolute;/, "empty, it takes no room");
   assert.doesNotMatch(empty ?? "", /display: none|visibility: hidden/, "and stays in the tree");
-  // The title taking the focus again once the state is drawn is run in page-behaviour.test.mjs (offerRecovery).
+  // The title taking the focus again once the state is drawn is run in page-behaviour.test.ts (offerRecovery).
 });
 
 test("the family guide is a page of its own, in Spanish and in English, with the same parts and links", () => {
-  const ids = (page) => [...page.matchAll(/<section id="([^"]+)"/g)].map(([, id]) => id);
+  const ids = (page: string) => [...page.matchAll(/<section id="([^"]+)"/g)].map(([, id]) => id);
   assert.deepEqual(ids(guides.es), ["entrar", "prueba", "sesion", "plan", "seguir", "privacidad"]);
   assert.equal(ids(guides.en).length, ids(guides.es).length);
-  const links = (page, lang) => [...page.matchAll(/href="([^"]+)"/g)]
+  const links = (page: string, lang: string) => [...page.matchAll(/href="([^"]+)"/g)]
     .map(([, href]) => href === `resources?lang=${lang}` ? "resources" : href)
     .filter((href) => !/^(guia|guide)$/.test(href));
   assert.deepEqual(links(guides.en, "en"), links(guides.es, "es"), "the same links, in the same order");
@@ -352,7 +352,7 @@ test("every «…» a guide quotes is the page's own words, and the English guid
 });
 
 test("the guide says the plan in the landing's words, and the child's needs", () => {
-  const text = (page) => page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const text = (page: string) => page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const es = text(guides.es);
   for (const words of [
     "El plan Aule",
@@ -392,7 +392,7 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
 
 test("a full service is said in calm words; a used free day is said as the plan's limits are, with no charge implied", () => {
   // That a full service stays on the lobby, and that a plan's reason is said in the plan's words, is run in
-  // page-behaviour.test.mjs (startSession, startError); lobby-entry.test.ts frees the buttons for a retry.
+  // page-behaviour.test.ts (startSession, startError); lobby-entry.test.ts frees the buttons for a retry.
   // Its words: what is so, and when to try again, in one calm sentence a language (session-messages.test.ts holds every such line to that).
   assert.equal(es.recovery.service_full, "Aule está lleno en este momento; prueba otra vez en unos minutos.");
   assert.equal(en.recovery.service_full, "Aule is full right now; try again in a few minutes.");
@@ -401,7 +401,7 @@ test("a full service is said in calm words; a used free day is said as the plan'
   // A family's free day used up: one of the plan's reasons, said by the same rule as the others.
   assert.equal(es.plan.limit_free_day_used, "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.");
   assert.equal(en.plan.limit_free_day_used, "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.");
-  for (const [language, words] of [["es", es], ["en", en]]) {
+  for (const [language, words] of [["es", es], ["en", en]] as const) {
     const line = words.plan.limit_free_day_used;
     // Kind, for a parent, and nothing that reads as a bill: no price, plan, trial or payment, and no number of sessions.
     assert.doesNotMatch(line, /S\/|\d|plan|prueba|trial|pag|pay|cobr|charg|suscri|subscri|[!¡]/i, language);
@@ -460,12 +460,12 @@ test("the cookie notice is a slim bar along the bottom edge on a phone and a sho
   // edge down, the card's inset included, so the footer after a paper screen starts behind it
   // instead of across its edge (the old card's fixed 32 px left the phone's bar cutting a line).
   assert.match(css, /html\[data-surface="ink"\] \.cookie-notice \{\s*display: none;/);
-  // How the room is measured is run in page-behaviour.test.mjs (signin.js noticeRoom).
+  // How the room is measured is run in page-behaviour.test.ts (signin.js noticeRoom).
 });
 
 test("A05 asks for the microphone alone; the camera is asked for when it is turned on, and a session never turns it on as it joins (D12)", () => {
   // Source check kept: a child's camera is never turned on or sent without the child's own press (D12, D31).
-  // camera-aim.test.mjs runs «Mostrar mi tarea» and «Listo»; that nothing else anywhere in app.js turns the
+  // camera-aim.test.ts runs «Mostrar mi tarea» and «Listo»; that nothing else anywhere in app.js turns the
   // camera on or publishes it can only be bounded over the whole file.
   const app = scripts["app.ts"];
   const asks = [...app.matchAll(/getUserMedia\(\{([\s\S]*?)\}\)/g)].map(([, constraints]) => constraints);
@@ -489,7 +489,7 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   // tutor looks like one that takes none (the review of 24 Nov saw the camera sent then).
   // «Mostrar mi tarea» asks for a camera of this device only; «Listo» (showWork) publishes
   // that same one and asks for no other (D31).
-  const turnsOn = (text) =>
+  const turnsOn = (text: string) =>
     [...text.matchAll(/setCameraEnabled\(([^)]*)\)/g)].filter(([, on]) => on.trim() !== "false").length +
     (text.match(/\bcreateLocalVideoTrack\(/g) ?? []).length;
   const [toggle] = blocks(app, '$("cam").addEventListener("click"');
@@ -519,7 +519,7 @@ test("the microphone check stays on the device: a meter never reaches the speake
   assert.match(meter, /\.connect\(analyser\)/);
   assert.doesNotMatch(meter, /destination|connect\(context/, "the analyser goes nowhere");
   // Only the join chime's synth reaches the speakers.
-  assert.equal(app.match(/\.destination\b/g).length, 1);
+  assert.equal(app.match(/\.destination\b/g)?.length, 1);
   assert.match(bodyOf(app, "readySounds"), /sounds\.destination/);
   // What runs on A05 sends nothing: no request, no message, no data.
   for (const name of ["askMicrophone", "onLobbyLevel", "showCheck", "startMeter", "showPreview", "openLobby"]) {
@@ -534,14 +534,14 @@ test("a microphone A05 cannot use is said in a status line, and its button drawn
   assert.doesNotMatch(status, /\bhidden\b/);
   assert.match(html, /<div id="level" class="level" aria-hidden="true">/);
   assert.match(html, /<wobnimo-mascot id="check-face"[^>]*aria-hidden="true"/);
-  // A microphone that cannot be used is not drawn as on and cannot be pressed: page-behaviour.test.mjs runs
+  // A microphone that cannot be used is not drawn as on and cannot be pressed: page-behaviour.test.ts runs
   // showPreview; lobby-entry.test.ts runs a denied microphone through to typing; first-steps.test.ts
   // holds the words for each cause.
   assert.match(css, /\.round-toggle:disabled \{\s*border-style: dashed;/);
   assert.match(html, /id="join-status"[^>]*role="status"/);
 });
 
-// The sound test's chime cannot pass the microphone check for the child: page-behaviour.test.mjs runs it.
+// The sound test's chime cannot pass the microphone check for the child: page-behaviour.test.ts runs it.
 
 test("the talk button keeps its label in a span of its own, next to its bar, and its coach is a status above it", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
@@ -572,13 +572,13 @@ test("the talk button keeps its label in a span of its own, next to its bar, and
   // A hold bursts once, drawn by the style sheet over nothing that takes a pointer.
   assert.match(css, /\.talk-disc::before,\n\.talk-disc::after \{[^}]*pointer-events: none;/);
   assert.match(css, /\.talk\[aria-pressed="true"\] \.talk-disc::after \{[^}]*animation: talk-sparks/);
-  // When the coach speaks is run in page-behaviour.test.mjs (showCoach).
+  // When the coach speaks is run in page-behaviour.test.ts (showCoach).
 });
 
 test("when Aule does not arrive the page says so in a status line that is never hidden", () => {
   // What the title, the lines and «Intentar otra vez» do when Aule does not arrive and when it comes, the
   // retry closing the attempt quietly, and a new session waiting for that close, are run in
-  // page-behaviour.test.mjs (tutorMissing, showIntro, tutorArrived, finishSession, startSession, offerRecovery).
+  // page-behaviour.test.ts (tutorMissing, showIntro, tutorArrived, finishSession, startSession, offerRecovery).
   const line = html.match(/<p[^>]*\bid="session-intro"[^>]*>/)?.[0] ?? "";
   assert.match(line, /role="status"/);
   assert.doesNotMatch(line, /\bhidden\b/, "never hidden, only empty");
@@ -607,7 +607,7 @@ test("the family's secondary actions are in one header disclosure, with activiti
 });
 
 test("the home reads the family's account again each time it shows", () => {
-  // What readAgain does with each answer is run in page-behaviour.test.mjs; a closed sign-in is said on the
+  // What readAgain does with each answer is run in page-behaviour.test.ts; a closed sign-in is said on the
   // entry in the page's language, in these words.
   assert.deepEqual([en.common.session_closed, es.common.session_closed], ["Your session has ended. Sign in again.", "Tu sesión se cerró. Vuelve a entrar."]);
 });
@@ -627,7 +627,7 @@ const LOGO = '<img src="aule-logo.svg" alt="Aule" width="81" height="40" />';
 
 test("the wordmark is Aule's logo: one image named «Aule» at the head of every paper screen and of the guide (D49)", async () => {
   // A paragraph that holds the logo and nothing else: no name in type beside it, not a heading, not a link.
-  const wordmarks = (page) => [...page.matchAll(/<(\w+) class="wordmark">([\s\S]*?)<\/\1>/g)].map(([, tag, inside]) => [tag, inside]);
+  const wordmarks = (page: string) => [...page.matchAll(/<(\w+) class="wordmark">([\s\S]*?)<\/\1>/g)].map(([, tag, inside]) => [tag, inside]);
   for (const [name, page] of [["index.html", html], ["guia.html", guides.es], ["guide.html", guides.en]]) {
     assert.equal(page.split('class="wordmark"').length - 1, wordmarks(page).length, name);
     for (const mark of wordmarks(page)) assert.deepEqual(mark, ["p", LOGO], name);
@@ -648,11 +648,12 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
     assert.match(guide, /<header class="guide-head">\s*<p class="wordmark">/);
   }
   // The markup's size is the logo's own proportion (1502 by 745), to the pixel.
-  const [, viewBox] = (await read("aule-logo.svg")).match(/<svg [^>]*viewBox="0 0 (\d+ \d+)"/);
+  const viewBox = (await read("aule-logo.svg")).match(/<svg [^>]*viewBox="0 0 (\d+ \d+)"/)?.[1];
+  assert.ok(viewBox);
   const [wide, tall] = viewBox.split(" ").map(Number);
   assert.equal(Math.round((40 * wide) / tall), 81);
   // Drawn by its height, the width following: 40 px, and on the entry 52 px from 960 px.
-  const rule = (text, selector) => rules(text).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
+  const rule = (text: string, selector: string) => rules(text).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule(css, ".wordmark img"), /display: block;\s*width: auto;\s*height: 40px;/);
   assert.match(rule(css, ".entry .wordmark img"), /height: 40px;/);
   const wide960 = blocks(css, "@media (min-width: 960px) {").join("\n");
@@ -687,7 +688,7 @@ test("the logo's letters are cream on the entry's near-dark and nowhere else: th
   // Only the entry's wordmark is drawn from the token; every other screen shows the image its markup names.
   const users = rules(css).filter(([, body]) => body.includes("var(--entry-logo)"));
   assert.equal(users.length, 1);
-  assert.equal(users[0][0].split("\n").pop().trim(), ".entry .wordmark img");
+  assert.equal(users[0][0].split("\n").at(-1)?.trim(), ".entry .wordmark img");
   assert.match(users[0][1], /content: var\(--entry-logo\);/);
   assert.equal(css.split("content: var(").length - 1, 1);
   const entries = [...html.matchAll(/<section class="screen entry" data-screen="([\w-]+)"/g)].map(([, id]) => id);
@@ -724,7 +725,7 @@ test("the logo and the icon are drawings and nothing else: no script, no address
   const [light, dark] = [await read("aule-logo.svg"), await read("aule-logo-dark.svg")];
   assert.equal(dark.replace('<g id="letters" fill="#fdf3e6">', '<g id="letters">'), light);
   // The installed app's icons are the logo's cuy, in the sizes the manifest and the page say.
-  const size = async (name) => { const png = await readFile(new URL(name, pub)); return [png.subarray(1, 4).toString("latin1"), png.readUInt32BE(16), png.readUInt32BE(20)]; };
+  const size = async (name: string) => { const png = await readFile(new URL(name, pub)); return [png.subarray(1, 4).toString("latin1"), png.readUInt32BE(16), png.readUInt32BE(20)]; };
   assert.deepEqual(await size("apple-touch-icon.png"), ["PNG", 180, 180]);
   assert.deepEqual(await size("icon-192.png"), ["PNG", 192, 192]);
   assert.deepEqual(await size("icon-512.png"), ["PNG", 512, 512]);
@@ -751,7 +752,7 @@ test("the entry is one card of ways in beside Aule's face, and its code step is 
   // The head is Aule's logo, as on every paper screen (D49): each has no other image, and nothing from elsewhere.
   for (const screen of [entry, code]) assert.deepEqual(screen.match(/<img\b[^>]*>/g), [LOGO]);
   // One picture for both screens, after them in the page, so it stays as they change: the session's cuy, dancing.
-  assert.equal(html.match(/class="entry-picture face-box"/g).length, 1);
+  assert.equal(html.match(/class="entry-picture face-box"/g)?.length, 1);
   assert.ok(html.indexOf('class="entry-picture face-box"') > html.lastIndexOf("<section"));
   assert.ok(html.indexOf('class="entry-picture face-box"') < html.indexOf("</main>"));
   assert.match(html, /<wobnimo-mascot id="entry-face" character="mochi" state="celebrating" floor="0" aria-hidden="true">/);
@@ -766,13 +767,13 @@ test("the entry is one card of ways in beside Aule's face, and its code step is 
 
 test("every way in is a row of one size, and Google's is ours with Google's own button unseen over it (D46)", () => {
   const entry = html.slice(html.indexOf('data-screen="p01"'), html.indexOf('data-screen="p03"'));
-  const rule = (selector) => rules(css).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
+  const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   // One rule gives every row its box: Google's row carries the same class as GitHub's, Apple's and Facebook's.
   assert.match(rule(".provider"), /width: 100%;\s*min-height: 54px;/);
   assert.match(rule(".provider"), /border-radius: 12px;/);
   assert.match(rule(".entry-card .field input"), /height: 54px;[^}]*border-radius: 12px;/);
   assert.match(rule(".entry-card .primary"), /min-height: 54px;\s*border-radius: 12px;/);
-  assert.equal(entry.match(/class="provider(?: google-row)?"/g).length, 4);
+  assert.equal(entry.match(/class="provider(?: google-row)?"/g)?.length, 4);
   // Google's row: the mark in Google's four colours and the words, hidden from a screen reader, which is left
   // with the one button Google's script draws in the slot.
   const row = entry.match(/<div class="provider google-row" data-google hidden>([\s\S]*?)<\/div>\s*<\/div>/)?.[1] ?? "";
@@ -786,7 +787,7 @@ test("every way in is a row of one size, and Google's is ours with Google's own 
   assert.match(rule(".provider"), /position: relative;/);
   assert.match(rule(".google-row"), /overflow: hidden;/);
   assert.match(rule(".google-row:focus-within"), /outline: 3px solid var\(--focus\);\s*outline-offset: 2px;/);
-  // With no client id, or when Google's script does not load, the row is not there: family-flow.test.mjs runs showWays.
+  // With no client id, or when Google's script does not load, the row is not there: family-flow.test.ts runs showWays.
 });
 
 test("GitHub, Apple and Facebook always have their row: a link where the server has them, «Pronto» where it does not (D46)", () => {
@@ -800,10 +801,10 @@ test("GitHub, Apple and Facebook always have their row: a link where the server 
     assert.match(row, /<span class="provider-soon" data-i18n="entry\.soon">Pronto<\/span>\s*$/, provider);
   }
   assert.doesNotMatch(entry, /href="api\/signin\//, "no way in is a link before the server says so");
-  const rule = (selector) => rules(css).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
+  const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule('.provider[aria-disabled="true"]'), /color: var\(--muted\);\s*cursor: default;/);
   assert.match(rule(".provider-soon"), /grid-column: 3;\s*justify-self: end;/);
-  // Which rows become links, and «o» before the email field, is run in family-flow.test.mjs (showWays).
+  // Which rows become links, and «o» before the email field, is run in family-flow.test.ts (showWays).
 });
 
 test("the small print says that continuing is with Aule's privacy policy known, and links it (D46)", () => {
@@ -853,7 +854,7 @@ test("family and student greetings use the landing's handwriting and the footer 
 });
 
 test("the entry's type is the brand site's: its eyebrow in handwriting, its serif statement, its button's Inter", () => {
-  const rule = (selector) => rules(css).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
+  const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(css, /--hand: "Caveat", var\(--sans\);/);
   assert.match(rule(".entry .question-step"), /font: 600 22px\/1\.3 var\(--hand\);\s*letter-spacing: 0;/);
   assert.match(rule(".entry .question-title"), /font: 400 40px\/1\.08 var\(--serif\);\s*letter-spacing: -0\.025em;/);
@@ -863,7 +864,7 @@ test("the entry's type is the brand site's: its eyebrow in handwriting, its seri
 });
 
 test("the entry leaves less air above its title on a screen that is not tall, so the small print ends above the cookie notice", () => {
-  const rule = (text, selector) => rules(text).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
+  const rule = (text: string, selector: string) => rules(text).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   // A phone: 64 px above the eyebrow, clear of Aule's logo (16 px down, 40 tall), and the card 24 under the help.
   assert.match(rule(css, ".screen.entry:not([hidden])"), /padding: 64px 24px 32px;/);
   assert.match(rule(css, ".entry-card"), /margin-top: 24px;/);
@@ -879,7 +880,7 @@ test("the entry leaves less air above its title on a screen that is not tall, so
 
 test("the entry's near-dark palette is the entry's alone, behind one switch (D45)", () => {
   // One place asks whether the system is dark, and all it holds is the entry's tokens.
-  assert.equal(css.match(/prefers-color-scheme/g).length, 1);
+  assert.equal(css.match(/prefers-color-scheme/g)?.length, 1);
   const dark = blocks(css, "@media (prefers-color-scheme: dark)")[0];
   const scoped = rules(dark);
   assert.equal(scoped.length, 1);
@@ -910,7 +911,7 @@ test("the entry's help is at the end of the email field, which asks for the addr
   assert.deepEqual([es.entry.email_placeholder, en.entry.email_placeholder], ["Ingresa tu correo electrónico", "Enter your email address"]);
   assert.match(entry, /<input id="email-address"[^>]*placeholder="Ingresa tu correo electrónico" data-i18n-attr="placeholder:entry\.email_placeholder"/);
   // The words written in the field stop short of the help: its 44 px and the 5 it stands off the edge.
-  const rule = (selector) => rules(css).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
+  const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule(".entry-card .field .entry-email input"), /padding-right: 54px;/);
   assert.match(rule(".entry-help-control"), /position: absolute;[\s\S]*right: 5px;/);
   assert.match(rule(".entry-tooltip"), /right: 0;\s*bottom: calc\(100% \+ 9px\);/);
@@ -925,7 +926,7 @@ test("an email that is missing or is not one is said under the field: a red edge
   assert.deepEqual([es.entry.email_required, en.entry.email_required], ["Escribe tu correo electrónico.", "Enter your email address."]);
   assert.deepEqual([es.entry.email_invalid, en.entry.email_invalid], ["Revisa el correo: no parece una dirección válida.", "Check the email: it does not look like a valid address."]);
   // A 1 px edge in the error's colour, and the line under it: a ringed «!» and the words from the left.
-  const rule = (selector) => rules(css).find(([found]) => found.split("\n").pop().trim() === selector)?.[1] ?? "";
+  const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule('.entry-card .field [aria-invalid="true"]'), /border-color: var\(--danger\);/);
   assert.match(rule(".entry-card .field input"), /border: 1px solid transparent;/);
   assert.match(rule(".entry-card .field-error"), /display: flex;[^}]*font: 400 15px\/20px var\(--sans\);[^}]*text-align: left;/);
@@ -938,7 +939,7 @@ test("a02 hands the browser to the child: first-steps.js's words in the child's 
   assert.match(a02, /aria-labelledby="a02-title"/);
   for (const id of ["a02-yes", "a02-no", "a02-back"]) assert.match(a02, new RegExp(`<button type="button"[^>]*id="${id}"`), id);
   assert.doesNotMatch(html, /done-start/);
-  // What a first run is runs in page-behaviour.test.mjs (firstRun).
+  // What a first run is runs in page-behaviour.test.ts (firstRun).
   // Source check kept: the child's name does not stay on the page once the family signs out. Signing out is
   // handled by a listener of home.js that no Node test can load, so its emptying of the name is read.
   assert.ok(scripts["screens/Handoff/Handoff.tsx"].includes("useFamilyReset(() => setStudent(null))"));
@@ -970,7 +971,7 @@ test("a child's screen says one short sentence an element, and what only an adul
 test("signed out, A04's greeting, which names the child, goes", () => {
   // Source check kept: the child's name does not stay on the page once the family signs out (home.js's
   // sign-out listener cannot be loaded in Node). Which words A04 and A05 write in the student's language
-  // is the code's own business: page-behaviour.test.mjs runs write() and showMessage() marking the language.
+  // is the code's own business: page-behaviour.test.ts runs write() and showMessage() marking the language.
   assert.ok(scripts["screens/ActivityChoices/ActivityChoices.tsx"].includes("useFamilyReset(() => setChosen(null))"));
 });
 
@@ -993,7 +994,7 @@ test("the home says what each child did in their latest sessions, facts only, an
 });
 
 test("A16's second line shows on a first run, now that the home says what each session was", () => {
-  // When it shows is run in page-behaviour.test.mjs (showIntro).
+  // When it shows is run in page-behaviour.test.ts (showIntro).
   const line = html.match(/<p[^>]*\bid="session-parent"[^>]*>/)?.[0] ?? "";
   assert.match(line, /class="session-intro"/);
   assert.doesNotMatch(line, /role=|aria-live/, "not live: the line above is");
@@ -1062,8 +1063,8 @@ const sessionHtml = () => html.slice(html.indexOf('<section class="screen" data-
 test("the session puts Aule's face on a stage, which a drawing or the camera takes while it shows (D30)", () => {
   const session = sessionHtml();
   // The stage holds the face, the board and the camera, in that order; the section no longer is #stage.
-  assert.doesNotMatch(session.match(/<section[^>]*>/)[0], /id="stage"/);
-  const { document } = new Window();
+  assert.doesNotMatch(session.match(/<section[^>]*>/)![0], /id="stage"/);
+  const { document } = testWindow();
   document.body.innerHTML = session;
   const stage = document.querySelector("#stage.stage[data-shows=face]");
   assert.ok(stage);
@@ -1084,8 +1085,8 @@ test("the session puts Aule's face on a stage, which a drawing or the camera tak
   for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre"]) {
     assert.ok(!html.includes(gone), `index.html: ${gone}`);
   }
-  // What the stage shows is run in page-behaviour.test.mjs (showStage); a new exercise bringing the board
-  // back to it in engine-session.test.mjs (boardToCard).
+  // What the stage shows is run in page-behaviour.test.ts (showStage); a new exercise bringing the board
+  // back to it in engine-session.test.ts (boardToCard).
   // While the camera shows, a drawing waits under it.
   assert.match(css, /\.stage\[data-shows="camera"\] > \.board \{\s*display: none;/);
   // «Modo tinta» is the team's: hidden in the markup.
@@ -1101,7 +1102,7 @@ test("«Terminar» comes last in the page, after the talk button and the typed m
   assert.ok(session.indexOf('class="session-bar-end"') > session.indexOf('class="talking"'));
   assert.match(scripts["screens/LiveSession/LiveSession.tsx"], /Last in the page's order, first in the bar: a Tab never reaches «Terminar» before the talk button/);
   // Every rule for exactly this selector, wherever it is in the sheet.
-  const row = (selector) =>
+  const row = (selector: string) =>
     rules(css)
       .filter(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === selector)
       .map(([, body]) => body)
@@ -1121,8 +1122,8 @@ test("«Mostrar mi tarea» shows what the camera sees on this device first; «Li
   assert.match(session, /<p class="camera-aim" id="camera-aim" role="status" tabindex="-1"><\/p>/);
   assert.match(session, /<button type="button" class="ink-button send" id="cam-send" hidden>Listo<\/button>/);
   assert.match(session, /<button type="button" class="ink-link" id="cam-cancel" hidden>Cancelar<\/button>/);
-  // What the camera's buttons, the wait, the focus and the publish do is run in camera-aim.test.mjs; the
-  // coach waiting while the child aims, in page-behaviour.test.mjs (showCoach).
+  // What the camera's buttons, the wait, the focus and the publish do is run in camera-aim.test.ts; the
+  // coach waiting while the child aims, in page-behaviour.test.ts (showCoach).
   // Source check kept: a camera the child was pointing goes off with the session. teardown() holds the
   // whole room, so it is read for the calls that stop the camera and hide what it saw.
   const teardown = bodyOf(scripts["app.ts"], "teardown");
@@ -1131,8 +1132,8 @@ test("«Mostrar mi tarea» shows what the camera sees on this device first; «Li
 });
 
 test("the line under Aule's face says whose turn it is, and follows the hold", () => {
-  // What the line says for each state and each moment of a held turn is run in page-behaviour.test.mjs
-  // (setTutorState); talk-reconnect.test.mjs runs the hold itself through showTalk and stopTalking.
+  // What the line says for each state and each moment of a held turn is run in page-behaviour.test.ts
+  // (setTutorState); talk-reconnect.test.ts runs the hold itself through showTalk and stopTalking.
   assert.match(sessionHtml(), /<div class="mic-group" id="mic-group" hidden>/);
   const actions = sessionHtml().slice(sessionHtml().indexOf('<div class="session-actions">'), sessionHtml().indexOf('<section id="card"'));
   assert.match(actions, /id="cam"[\s\S]+id="mic-group"[\s\S]+id="mic"/);
@@ -1140,7 +1141,7 @@ test("the line under Aule's face says whose turn it is, and follows the hold", (
 
 test("the session's typed message has its send button, whose word follows the student's language", () => {
   // The session's words are written through write() and writeWords(), which mark each element with the
-  // language they are in: page-behaviour.test.mjs runs them; i18n.test.mjs holds every key to the Spanish.
+  // language they are in: page-behaviour.test.ts runs them; i18n.test.ts holds every key to the Spanish.
   assert.match(sessionHtml(), /<button type="submit" class="compact" id="type-send">Enviar<\/button>/);
 });
 
@@ -1149,17 +1150,17 @@ test("a camera the session cannot use says so to the child, and under it, smalle
   assert.match(help, /class="device-note session-help"/);
   assert.doesNotMatch(help, /role=|aria-live/, "the message line above it is the alert");
   assert.ok(sessionHtml().indexOf("data-message") < sessionHtml().indexOf('id="session-help"'));
-  // What is said, and the adult's line going with the child's, is run in camera-aim.test.mjs (cameraTrouble)
-  // and page-behaviour.test.mjs (showMessage).
+  // What is said, and the adult's line going with the child's, is run in camera-aim.test.ts (cameraTrouble)
+  // and page-behaviour.test.ts (showMessage).
 });
 
-// Space holding to talk and never pressing the camera's buttons is run in page-behaviour.test.mjs.
+// Space holding to talk and never pressing the camera's buttons is run in page-behaviour.test.ts.
 
 test("the stage gives a drawing and the camera the room they need, and the camera shows all of its frame (D30, D31)", () => {
   const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
-  const block = (query) => media.filter(([found]) => found === query).map(([, body]) => body).join("\n");
+  const block = (query: string) => media.filter(([found]) => found === query).map(([, body]) => body).join("\n");
   // A rule by its selector, past the comment before it.
-  const rule = (selector) => rules(css).find(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === selector);
+  const rule = (selector: string) => rules(css).find(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === selector);
   // The preview is the whole frame, letterboxed on the stage's paper: the child aims with what Aule gets.
   const [, video] = rule(".camera-view video") ?? [];
   assert.match(video ?? "", /object-fit: contain;/);
@@ -1194,7 +1195,7 @@ test("the stage gives a drawing and the camera the room they need, and the camer
 
 test("the session is the screen's height: what does not fit scrolls as one page under the bar, the conversation in its own box, and a card is never cut (D30)", () => {
   const session = sessionHtml();
-  const at = (text) => session.indexOf(text);
+  const at = (text: string) => session.indexOf(text);
   // The top bar, then a body with the lines over the stage and the main part: the stage's column and the talk's.
   assert.ok(at('class="session-title"') < at('<div class="session-body">'));
   for (const [before, after] of [
@@ -1207,13 +1208,13 @@ test("the session is the screen's height: what does not fit scrolls as one page 
   ]) {
     assert.ok(at(before) !== -1 && at(before) < at(after), `${before} before ${after}`);
   }
-  const rule = (selector) =>
+  const rule = (selector: string) =>
     rules(css)
       .filter(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === selector)
       .map(([, body]) => body)
       .join("\n");
   const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
-  const block = (query) => media.filter(([found]) => found === query).map(([, body]) => body).join("\n");
+  const block = (query: string) => media.filter(([found]) => found === query).map(([, body]) => body).join("\n");
   // The screen's height, in two rows: the bar, and a body that takes the rest. The bar and the
   // lines under it are outside what scrolls, so «Terminar», the clock and a message stay in sight.
   const screen = rule('.screen[data-screen="session"]');
@@ -1275,8 +1276,8 @@ test("the session is the screen's height: what does not fit scrolls as one page 
 });
 
 // Where the session scrolls, a new exercise and answers to tap come into sight, and the conversation follows
-// until the student goes up: page-behaviour.test.mjs runs showFromTheTop, showChoices and the list's own
-// listeners; engine-session.test.mjs runs presentCard bringing a new exercise to the top.
+// until the student goes up: page-behaviour.test.ts runs showFromTheTop, showChoices and the list's own
+// listeners; engine-session.test.ts runs presentCard bringing a new exercise to the top.
 
 test("the team's link goes to the team's console, and the page names no other way to it", () => {
   // Source check kept: a family's page never calls the team's API; any script could, so all are read.

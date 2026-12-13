@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { pageScript } from "./support/page-code.ts";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
-import { Window } from "happy-dom";
+import { testWindow } from "./support/dom.ts";
 import { runInNewContext } from "node:vm";
 
 import { LANGUAGES, SOURCE, count, countIn, keysOf, language, languageFor, languageNamed, languageOf, localeOf, onLanguage, setLanguage, t, wordsIn } from "../web/src/i18n.ts";
@@ -17,11 +17,13 @@ const src = new URL("../web/src/", import.meta.url);
 const read = pageScript;
 const html = await read("index.html");
 const picker = await read("language.ts");
-const es = LANGUAGES[SOURCE];
+type Dictionary = Record<string, Record<string, string>>;
+const translations: Record<string, Dictionary> = LANGUAGES;
+const es = translations[SOURCE];
 const others = Object.keys(LANGUAGES).filter((code) => code !== SOURCE);
 // Every key of the Spanish, as "group.name".
 const KEYS = Object.entries(es).flatMap(([group, words]) => Object.keys(words).map((name) => `${group}.${name}`));
-const places = (text) => [...text.matchAll(/\{(\w+)\}/g)].map(([, place]) => place).sort();
+const places = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(([, place]) => place).sort();
 
 test("every language is a file of words/ and is registered in i18n.js", async () => {
   const files = (await readdir(new URL("words/", src))).sort();
@@ -33,14 +35,14 @@ test("every language is a file of words/ and is registered in i18n.js", async ()
 test("every key of the Spanish is in every other language, and no language has a key of its own", () => {
   assert.ok(KEYS.length > 400);
   for (const code of others) {
-    const words = LANGUAGES[code];
+    const words = translations[code];
     assert.deepEqual(Object.keys(words), Object.keys(es), `${code}: the same groups, in the same order`);
     for (const group of Object.keys(es)) assert.deepEqual(Object.keys(words[group]), Object.keys(es[group]), `${code}.${group}`);
   }
 });
 
 test("no word is empty or has space around it, and each language fills the same places", () => {
-  for (const [code, words] of Object.entries(LANGUAGES)) {
+  for (const [code, words] of Object.entries(translations)) {
     for (const key of KEYS) {
       const [group, name] = [key.slice(0, key.indexOf(".")), key.slice(key.indexOf(".") + 1)];
       const text = words[group][name];
@@ -102,7 +104,7 @@ test("words are said by key, with their places filled; Spanish stands in for a m
   assert.equal(languageOf("qu"), "es");
   assert.equal(languageOf("en"), "en");
   const said = LANGUAGES.en.home.title;
-  delete LANGUAGES.en.home.title;
+  assert.ok(Reflect.deleteProperty(LANGUAGES.en.home, "title"));
   try {
     assert.equal(wordsIn("en", "home.title"), es.home.title);
   } finally {
@@ -133,7 +135,7 @@ test("a visit's language: the address's, then the one chosen before, then the br
 });
 
 test("the interface's language starts as Spanish, changes only to a language the page has, and tells whoever drew words", () => {
-  const told = [];
+  const told: string[] = [];
   onLanguage((code) => told.push(code));
   assert.equal(language(), "es");
   assert.equal(t("home.title"), es.home.title);
@@ -156,9 +158,9 @@ test("the interface's language starts as Spanish, changes only to a language the
 const comments = /<!--[\s\S]*?-->/g;
 const body = html.replace(comments, "");
 /** Each element of `markup` that names its words, with the text it holds. */
-const named = (markup) => [...markup.matchAll(/<(\w+)\b[^>]*\bdata-i18n="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g)].map(([, tag, key, text]) => ({ tag, key, text }));
+const named = (markup: string) => [...markup.matchAll(/<(\w+)\b[^>]*\bdata-i18n="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g)].map(([, tag, key, text]) => ({ tag, key, text }));
 /** Each attribute of `markup` that names its words, with the value it holds. */
-const attributes = (markup) =>
+const attributes = (markup: string) =>
   [...markup.matchAll(/<\w+\b[^>]*\bdata-i18n-attr="([^"]+)"[^>]*>/g)].flatMap(([tag, pairs]) =>
     pairs.split(" ").map((pair) => {
       const [attribute, key] = pair.split(":");
@@ -185,7 +187,7 @@ test("every key the markup names is one of the words, and the markup's Spanish i
 });
 
 /** What a person reads in `markup` outside the elements that name their words: its text and its attributes' values. */
-function unnamed(markup) {
+function unnamed(markup: string) {
   const text = markup
     .replace(/<svg[\s\S]*?<\/svg>/g, "")
     .replace(/(<(\w+)\b[^>]*\bdata-i18n="[^"]+"[^>]*>)[\s\S]*?(<\/\2>)/g, "$1$3")
@@ -197,9 +199,13 @@ function unnamed(markup) {
   return [...text, ...values];
 }
 
-const { DOMParser } = new Window();
+const { DOMParser } = testWindow();
 const document = new DOMParser().parseFromString(body, "text/html");
-const section = (id) => document.querySelector(`section[data-screen="${id}"]`)?.outerHTML;
+function section(id: string) {
+  const node = document.querySelector(`section[data-screen="${id}"]`);
+  assert.ok(node, id);
+  return node.outerHTML;
+}
 const PAPER = ["p01", "p03", "p04", "p05", "p06-grade", "p06", "p07", "p10-name", "p14", "p15", "home", "summaries", "editor"];
 const INK = ["a02", "a04", "a04-details", "a05", "session", "session-end"];
 // What the page says the same in every language: its name, an arrow, a full stop, the support address,
@@ -211,9 +217,9 @@ test("on the family's screens, the notice and the footer, every word is one the 
     assert.ok(section(id), id);
     assert.deepEqual(unnamed(section(id)).filter((text) => !SAME.includes(text)), [], id);
   }
-  const notice = document.getElementById("cookies").outerHTML;
+  const notice = document.getElementById("cookies")!.outerHTML;
   assert.deepEqual(unnamed(notice), []);
-  const footer = body.match(/<footer class="site-footer">[\s\S]*?<\/footer>/)[0];
+  const footer = body.match(/<footer class="site-footer">[\s\S]*?<\/footer>/)![0];
   // Peru's complaints book keeps its name in every language, marked as Spanish.
   assert.match(footer, /<a href="https:\/\/meetaule\.com\/libro-de-reclamaciones" lang="es">Libro de Reclamaciones<\/a>/);
   assert.deepEqual(unnamed(footer).filter((text) => !SAME.includes(text)), ["Libro de Reclamaciones"]);
@@ -222,7 +228,7 @@ test("on the family's screens, the notice and the footer, every word is one the 
 // The words a student's screen holds as written are the Spanish of the student's own words, which the
 // scripts write over them in the student's or the session's language (first-steps.js, session-messages.js).
 const STUDENT_GROUPS = ["first", "recovery"];
-const studentKey = (text) => {
+const studentKey = (text: string) => {
   for (const group of STUDENT_GROUPS) {
     const name = Object.keys(es[group]).find((one) => es[group][one] === text);
     if (name) return `${group}.${name}`;
@@ -246,22 +252,22 @@ test("on a student's screens, a word the page does not name is one of the studen
 // --- Drawn in English ---------------------------------------------------------------
 
 /** The words of a text, in lower case: letters only, so «Aule,» and «(opcional)» are «aule» and «opcional». */
-const tokens = (text) => text.toLowerCase().match(/\p{L}+/gu) ?? [];
-const said = (words) => new Set(Object.values(words).flatMap((group) => Object.values(group)).flatMap(tokens));
+const tokens = (text: string) => text.toLowerCase().match(/\p{L}+/gu) ?? [];
+const said = (words: Dictionary) => new Set(Object.values(words).flatMap((group) => Object.values(group)).flatMap(tokens));
 
 test("drawn in each other language, no screen keeps a word that only the Spanish has", () => {
   for (const code of others) {
     // The Spanish words this language never says: «alumno», «sesión», «guardar»… but not «Aule», «audio» or «a».
-    const own = said(LANGUAGES[code]);
+    const own = said(translations[code]);
     const spanish = new Set([...said(es)].filter((word) => !own.has(word)));
     assert.ok(spanish.size > 300, `${code}: ${spanish.size} words are Spanish's alone`);
     for (const word of ["alumno", "sesión", "guardar", "correo", "hoy"]) assert.ok(spanish.has(word), word);
 
     // The page as language.js writes it (write): each named element and attribute in this language. A
     // student's screen, as its scripts write it for a student of this language.
-    const draw = (markup, student) => {
+    const draw = (markup: string, student: boolean) => {
       let drawn = markup.replace(/(<(\w+)\b[^>]*\bdata-i18n="([^"]+)"[^>]*>)[\s\S]*?(<\/\2>)/g, (_, open, tag, key, close) => `${open}${wordsIn(code, key)}${close}`);
-      drawn = drawn.replace(/<\w+\b[^>]*\bdata-i18n-attr="([^"]+)"[^>]*>/g, (tag, pairs) =>
+      drawn = drawn.replace(/<\w+\b[^>]*\bdata-i18n-attr="([^"]+)"[^>]*>/g, (tag, pairs: string) =>
         pairs.split(" ").reduce((open, pair) => {
           const [attribute, key] = pair.split(":");
           return open.replace(new RegExp(`(\\s${attribute}=")[^"]*"`), (_, start) => `${start}${wordsIn(code, key)}"`);
@@ -276,7 +282,7 @@ test("drawn in each other language, no screen keeps a word that only the Spanish
         return key ? wordsIn(code, key) : line;
       });
     };
-    const screens = [...PAPER.map((id) => [id, draw(section(id), false)]), ...INK.map((id) => [id, draw(section(id), true)])];
+    const screens = [...PAPER.map((id) => [id, draw(section(id), false)] as const), ...INK.map((id) => [id, draw(section(id), true)] as const)];
     // And around the screens: the page's title and description, the cookie notice and the footer.
     screens.push(["head", draw(body.slice(0, body.indexOf("</head>")).replace(/<meta name="aule[^>]*>/g, ""), false)]);
     screens.push(["notice and footer", draw(body.slice(body.indexOf('<div id="cookies"'), body.indexOf("</footer>")), false)]);
@@ -340,58 +346,45 @@ test("the language is settled by the page's first script, from the address, the 
 });
 
 /** language.js as a script, run against a stand-in for the page: `address` is where it loaded, `kept` what the browser holds. */
-function load({ address = "https://aule.example/session/", kept = null, preferred = ["es-PE"], storage = true } = {}) {
+function load({ address = "https://aule.example/session/", kept, preferred = ["es-PE"], storage = true }: {
+  address?: string; kept?: string; preferred?: string[]; storage?: boolean;
+} = {}) {
+  const { document, KeyboardEvent, PointerEvent, Event } = testWindow();
+  document.body.innerHTML = `
+    <div hidden data-language></div><div hidden data-language></div>
+    <h1 data-i18n="home.title"></h1>
+    <input data-i18n-attr="placeholder:entry.email_placeholder aria-label:entry.email">
+    <a data-provider href="#signin"></a>`;
+  const places = [...document.querySelectorAll<HTMLElement>("[data-language]")];
   const store = new Map(kept ? [["aule.language", kept]] : []);
-  const listeners = { click: [], keydown: [], pointerdown: [] };
-  const element = (tag) => {
-    const node = {
-      tag, children: [], dataset: {}, attributes: {}, hidden: false, open: false, textContent: "", listeners: {},
-      append(...nodes) { this.children.push(...nodes); },
-      replaceChildren(...nodes) { this.children = nodes; },
-      setAttribute(name, value) { this.attributes[name] = String(value); },
-      removeAttribute(name) { delete this.attributes[name]; },
-      addEventListener(type, listener) { this.listeners[type] = listener; },
-      focus() { page.focused = this; },
-      contains(other) { return other === this || this.children.some((child) => child.contains?.(other)); },
-      querySelector(selector) { return this.all(selector)[0] ?? null; },
-      querySelectorAll(selector) { return this.all(selector); },
-      all(selector) { return this.children.flatMap((child) => [...(child.tag === selector ? [child] : []), ...(child.all?.(selector) ?? [])]); },
-    };
-    return node;
-  };
-  const places = [element("div"), element("div")];
-  for (const place of places) place.hidden = true;
-  const title = { dataset: { i18n: "home.title" }, textContent: es.home.title };
-  const field = { dataset: { i18nAttr: "placeholder:entry.email_placeholder aria-label:entry.email" }, attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } };
+  const replaced: string[] = [];
   const url = new URL(address);
-  const page = { store, places, title, field, root: { lang: "es" }, url, focused: null, replaced: [], listeners };
   const context = {
     LANGUAGES, language, languageFor, languageNamed, onLanguage, setLanguage, t,
-    URL, URLSearchParams,
-    location: { get href() { return url.href; }, get search() { return url.search; } },
-    history: { state: { n: 1 }, replaceState(state, _, next) { page.replaced.push(String(next)); url.href = String(next); } },
+    URL, URLSearchParams, document, location: url,
+    history: { state: { n: 1 }, replaceState(_state: unknown, _title: string, next: URL) { replaced.push(String(next)); url.href = String(next); } },
     navigator: { languages: preferred },
     localStorage: storage
-      ? { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) }
+      ? { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) }
       : { getItem() { throw new Error("refused"); }, setItem() { throw new Error("refused"); } },
-    document: {
-      documentElement: page.root,
-      get activeElement() { return page.focused; },
-      createElement: element,
-      addEventListener: (type, listener) => listeners[type].push(listener),
-      querySelectorAll: (selector) =>
-        selector === "[data-language]" ? places
-          : selector === "[data-language] details" ? places.flatMap((place) => place.children)
-          : selector === "[data-i18n]" ? [title]
-          : selector === "[data-i18n-attr]" ? [field] : [],
-    },
   };
   setLanguage("es");
   // As a script: its imports given above (the screens Preact draws are none here), and its one export a plain function.
   runInNewContext(picker.replace(/^import .*;\n/gm, "").replace(/^export /gm, ""), { ...context, drawnByPreact: () => false });
-  page.pick = (code, place = 0) => places[place].children[0].all("button").find((button) => button.dataset.code === code).listeners.click();
-  page.click = (target) => listeners.click.forEach((listener) => listener({ target }));
-  return page;
+  return {
+    store, places, root: document.documentElement, replaced,
+    field: document.querySelector("input")!,
+    title: document.querySelector("h1")!,
+    get focused() { return document.activeElement; },
+    pick(code: string, place = 0) {
+      const button = places[place].querySelector<HTMLButtonElement>(`button[data-code="${code}"]`);
+      assert.ok(button, code);
+      button.click();
+    },
+    escape() { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); },
+    press(target: Element) { target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); },
+    click(selector: string) { document.querySelector(selector)!.dispatchEvent(new Event("click", { bubbles: true })); },
+  };
 }
 
 test("a visit shows the address's language, else the kept one, else the browser's; the markup and the page's lang follow", () => {
@@ -400,7 +393,8 @@ test("a visit shows the address's language, else the kept one, else the browser'
     assert.equal(language(), "en");
     assert.equal(page.root.lang, "en");
     assert.equal(page.title.textContent, LANGUAGES.en.home.title);
-    assert.deepEqual(page.field.attributes, { placeholder: LANGUAGES.en.entry.email_placeholder, "aria-label": LANGUAGES.en.entry.email });
+    assert.equal(page.field.placeholder, LANGUAGES.en.entry.email_placeholder);
+    assert.equal(page.field.getAttribute("aria-label"), LANGUAGES.en.entry.email);
     // Arriving by a link stores nothing: the address still says it.
     assert.equal(page.store.get("aule.language"), "es");
 
@@ -429,17 +423,17 @@ test("the picker lists each language by its own name, changes the page at once, 
     for (const place of page.places) {
       assert.equal(place.hidden, false);
       const [details] = place.children;
-      assert.equal(details.tag, "details");
+      assert.equal(details.localName, "details");
       const [summary, list] = details.children;
-      assert.equal(summary.tag, "summary");
+      assert.equal(summary.localName, "summary");
       // Closed: «Language: » for a screen reader, then the language showing.
-      assert.deepEqual(summary.children.map((child) => [child.className ?? "", child.textContent]), [["sr-only", "Language: "], ["", "English"]]);
-      const buttons = list.all("button");
+      assert.deepEqual([...summary.children].map((child) => [child.className ?? "", child.textContent]), [["sr-only", "Language: "], ["", "English"]]);
+      const buttons = [...list.querySelectorAll("button")];
       assert.deepEqual(buttons.map((button) => [button.dataset.code, button.lang, button.textContent, button.type]), Object.entries(LANGUAGES).map(([code, words]) => [code, code, words.language.name, "button"]));
-      assert.deepEqual(buttons.map((button) => button.attributes["aria-current"]), [undefined, "true"]);
+      assert.deepEqual(buttons.map((button) => button.getAttribute("aria-current")), [null, "true"]);
     }
     assert.equal(page.store.size, 0);
-    const [first, second] = page.places.map((place) => place.children[0]);
+    const [first, second] = page.places.map((place) => place.querySelector("details")!);
     first.open = true;
     page.pick("es");
     assert.equal(language(), "es");
@@ -452,17 +446,17 @@ test("the picker lists each language by its own name, changes the page at once, 
     assert.equal(page.focused, first.children[0], "the focus stays on the picker");
     // Both pickers say the language showing now.
     for (const details of [first, second]) {
-      assert.deepEqual(details.children[0].children.map((child) => child.textContent), ["Idioma: ", "Español"]);
-      assert.deepEqual(details.all("button").map((button) => button.attributes["aria-current"]), ["true", undefined]);
+      assert.deepEqual([...details.children[0].children].map((child) => child.textContent), ["Idioma: ", "Español"]);
+      assert.deepEqual([...details.querySelectorAll("button")].map((button) => button.getAttribute("aria-current")), ["true", null]);
     }
     // Escape, or a press elsewhere, closes an open picker.
     second.open = true;
-    page.listeners.keydown.forEach((listener) => listener({ key: "Escape" }));
+    page.escape();
     assert.equal(second.open, false);
     second.open = true;
-    page.listeners.pointerdown.forEach((listener) => listener({ target: second.children[0] }));
+    page.press(second.children[0]);
     assert.equal(second.open, true);
-    page.listeners.pointerdown.forEach((listener) => listener({ target: {} }));
+    page.press(page.title);
     assert.equal(second.open, false);
   } finally {
     setLanguage("es");
@@ -472,13 +466,11 @@ test("the picker lists each language by its own name, changes the page at once, 
 test("leaving to sign in with a provider keeps the language the address asked for, since the way back drops it", async () => {
   // GitHub, Apple and Facebook come back to the page's bare address, or with ?signin= alone
   // (providers.test.ts follows those redirects).
-  const provider = { closest: (selector) => (selector === "a[data-provider][href]" ? {} : null) };
-  const other = { closest: () => null };
   try {
     let page = load({ address: "https://aule.example/session/?lang=en", preferred: ["es"] });
-    page.click(other);
+    page.click("h1");
     assert.equal(page.store.size, 0, "any other press keeps nothing");
-    page.click(provider);
+    page.click("a[data-provider]");
     assert.equal(page.store.get("aule.language"), "en");
     // Back at the bare address, the page shows it again.
     page = load({ kept: page.store.get("aule.language"), preferred: ["es"] });
@@ -486,7 +478,7 @@ test("leaving to sign in with a provider keeps the language the address asked fo
     // With no language in the address, or one the page lacks, leaving keeps nothing.
     for (const address of ["https://aule.example/session/", "https://aule.example/session/?lang=zz"]) {
       page = load({ address, preferred: ["en"] });
-      page.click(provider);
+      page.click("a[data-provider]");
       assert.equal(page.store.size, 0, address);
     }
   } finally {
@@ -501,11 +493,11 @@ test("leaving to sign in with a provider keeps the language the address asked fo
     ["https://aule.example/session/?signin=failed&lang=en", "/session/?lang=en", "failed"],
     ["https://aule.example/session/?lang=en&signin=cancelled", "/session/?lang=en", "cancelled"],
     ["https://aule.example/session/?lang=en", null, null],
-  ]) {
-    const replaced = [];
+  ] as const) {
+    const replaced: string[] = [];
     const outcome = runInNewContext(`${cleaning}\noutcome`, {
       URL, location: { href: address },
-      history: { replaceState: (_state, _title, next) => replaced.push(next) },
+      history: { replaceState: (_state: unknown, _title: string, next: string) => replaced.push(next) },
     });
     assert.equal(outcome, said, address);
     assert.deepEqual(replaced, cleaned ? [cleaned] : [], address);
