@@ -46,7 +46,7 @@ From the repository root, with dependencies installed:
 ```sh
 pnpm --filter @aule/playground exec tsc -p ../../infra/edge
 python3 -m unittest discover -s infra/edge -v
-node --test apps/playground/test/edge.test.mjs apps/playground/test/device-edge.test.ts \
+node --test apps/playground/test/edge.test.ts apps/playground/test/device-edge.test.ts \
   apps/playground/test/edge-signin-limit.test.ts apps/playground/test/ota-edge.test.ts
 ```
 

@@ -6,8 +6,9 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
+import type { FetchBinding } from "../../../infra/edge/src/bindings.ts";
 import admin from "../../../infra/edge/src/admin.ts";
 import playground from "../../../infra/edge/src/playground.ts";
 
@@ -15,7 +16,8 @@ import playground from "../../../infra/edge/src/playground.ts";
 // other way. Where a test only looks at what is sent on, this stands in for
 // the binding: it hands the request to the test's own fetch, which records it.
 // The tests of the tunnel itself use tunnel(), further down, which hands it to nobody.
-const viaFetch = { fetch: (input, init) => globalThis.fetch(input, init) };
+type ForwardInit = Omit<RequestInit, "headers"> & { headers: Headers };
+const viaFetch: FetchBinding = { fetch: (input, init) => globalThis.fetch(input, init) };
 // Where each server is inside the tunnel: its own port on that machine.
 const PAGE_INSIDE = "http://127.0.0.1:8090";
 const CONSOLE_INSIDE = "http://127.0.0.1:8092";
@@ -33,8 +35,8 @@ test("the bare address opens the session page with its query, on the same site",
 });
 
 test("the guide goes to the web origin with its query", async (t) => {
-  const asked = [];
-  t.mock.method(globalThis, "fetch", async (url) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
     asked.push(url);
     return new Response(null, { status: 204 });
   });
@@ -57,13 +59,13 @@ test("the session launch uses the configured regional speech hint and strips cal
     ["PE", "POST", "/session/api/session/resume", null],
     ["PE", "POST", "/session/api/student", null],
     ["PE", "POST", "/other/api/session", null],
-  ]) {
+  ] as const) {
     const request = new Request(`https://playground.meetaule.com${path}`, {
       method, headers: { "x-aule-speech-locale": "caller", "cf-ipcountry": "PE" },
     });
     if (country !== undefined) Object.defineProperty(request, "cf", { value: { country } });
     await playground.fetch(request, { ORIGIN: viaFetch });
-    assert.equal(asked.at(-1).headers.get("x-aule-speech-locale"), expected, `${method} ${path} from ${country}`);
+    assert.equal(asked.at(-1)!.headers.get("x-aule-speech-locale"), expected, `${method} ${path} from ${country}`);
   }
 });
 
@@ -77,15 +79,15 @@ test("adding a second locale to the configuration routes its session launches", 
   const workerFile = join(src, "playground.mts");
   await copyFile(new URL("../../../infra/edge/src/playground.ts", import.meta.url), workerFile);
   await writeFile(join(speech, "deepgram-regions.json"), JSON.stringify({ "es-419": ["PE"], "en-GB": ["GB"] }));
-  const { default: worker } = await import(pathToFileURL(workerFile));
+  const { default: worker }: { default: typeof playground } = await import(pathToFileURL(workerFile).href);
   const asked = forwarded(t);
-  for (const [country, expected] of [["GB", "en-GB"], ["PE", "es-419"], ["MX", null]]) {
+  for (const [country, expected] of [["GB", "en-GB"], ["PE", "es-419"], ["MX", null]] as const) {
     const request = new Request("https://playground.meetaule.com/session/api/session", {
       method: "POST", headers: { "x-aule-speech-locale": "caller" },
     });
     Object.defineProperty(request, "cf", { value: { country } });
     await worker.fetch(request, { ORIGIN: viaFetch });
-    assert.equal(asked.at(-1).headers.get("x-aule-speech-locale"), expected, country);
+    assert.equal(asked.at(-1)!.headers.get("x-aule-speech-locale"), expected, country);
   }
 });
 
@@ -97,8 +99,11 @@ const MOBILE_ENV = {
 const MOBILE = "https://playground.meetaule.com/session/api/v1";
 
 test("the mobile API carries its bearer and body over the protected origin with the Worker's own credentials", async (t) => {
-  const sent = [];
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+  const sent: {
+    url: string; method?: string; authorization: string | null; type: string | null;
+    originProof: string | null; keys: string[]; redirect?: string; cache?: string; body: string | null;
+  }[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init: ForwardInit) => {
     sent.push({
       url: String(input),
       method: init.method,
@@ -172,8 +177,8 @@ test("plain transport, a different public host or missing protected-origin setti
 });
 
 test("anonymous sign-in and paths normalized by the playground use the encrypted route; another prefix keeps its original route", async (t) => {
-  const sent = [];
-  t.mock.method(globalThis, "fetch", async (url, init) => {
+  const sent: [string, string | null, string | null][] = [];
+  t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init: ForwardInit) => {
     sent.push([String(url), init.headers.get("authorization"), init.headers.get("x-aule-mobile-origin")]);
     return new Response(null, { status: 204 });
   });
@@ -236,7 +241,7 @@ test("plain http is neither served nor forwarded: a browser is sent to the same 
     // A write is not passed on either: its body and cookie go no further than the edge.
     [playground, MOBILE_ENV, "http://playground.meetaule.com/session/api/session/end", "https://playground.meetaule.com/session/api/session/end",
       { method: "POST", headers: { "content-type": "application/json", cookie: GUARDIAN }, body: "{}" }],
-  ]) {
+  ] as const) {
     const response = await worker.fetch(new Request(address, init), env);
     assert.equal(response.status, 301, address);
     assert.equal(response.headers.get("location"), location, address);
@@ -338,7 +343,7 @@ test("the app's API answers carry the https-only and no-sniffing headers, the ed
     [MOBILE.replace("playground.meetaule.com", "preview.example.test") + "/me", MOBILE_ENV, 403],
     [MOBILE + "/me", { ...MOBILE_ENV, MOBILE_API_ORIGIN: undefined }, 503],
     [MOBILE + "/me", { ...MOBILE_ENV, MOBILE_API_ORIGIN_SECRET: "too-short" }, 503],
-  ]) {
+  ] as const) {
     const refused = await playground.fetch(new Request(address), env);
     assert.equal(refused.status, status, address);
     assert.equal(refused.headers.get("strict-transport-security"), HTTPS_ONLY, address);
@@ -377,12 +382,12 @@ const WORKERS = [
     "http://127.0.0.1:8092/api/families?q=ana",
     { "x-edge-secret": EDGE_SECRET },
   ],
-];
+] as const;
 
 /** The requests the Workers hand to fetch, as Requests, whether a Worker passes a Request or its parts. */
-function forwarded(t) {
-  const asked = [];
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+function forwarded(t: TestContext) {
+  const asked: Request[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     asked.push(input instanceof Request ? input : new Request(input, init));
     return new Response(null, { status: 204 });
   });
@@ -446,9 +451,9 @@ const COOKIES = [
   [`${NOT_POSTHOG}; ph_a_posthog=1`, NOT_POSTHOG],
   // No Cookie header at all.
   [null, null],
-];
+] as const;
 
-const othersThanCookie = (headers) => Object.fromEntries([...headers].filter(([name]) => name !== "cookie"));
+const othersThanCookie = (headers: Headers) => Object.fromEntries([...headers].filter(([name]) => name !== "cookie"));
 
 test("every forwarding Worker takes the analytics cookies out, keeps the other cookies in their order and every other header as it came", async (t) => {
   const asked = forwarded(t);
@@ -460,7 +465,7 @@ test("every forwarding Worker takes the analytics cookies out, keeps the other c
       });
       const before = [...incoming.headers];
       await worker.fetch(incoming, env);
-      const request = asked.at(-1);
+      const request = asked.at(-1)!;
       assert.equal(request.url, origin, what);
       assert.equal(request.method, "GET", what);
       assert.equal(request.headers.get("cookie"), kept, what);
@@ -483,7 +488,7 @@ test("a WebSocket upgrade still goes to the server as it came, less those cookie
   };
   for (const [file, worker, address, env, origin, added] of WORKERS) {
     await worker.fetch(new Request(address, { headers: { ...upgrade, cookie: `${GA}; ${GUARDIAN}; ${PH}; ${GA4}` } }), env);
-    const request = asked.at(-1);
+    const request = asked.at(-1)!;
     assert.equal(request.method, "GET", file);
     assert.equal(request.url, origin, file);
     assert.deepEqual(Object.fromEntries(request.headers), { ...upgrade, cookie: GUARDIAN, ...added }, file);
@@ -499,13 +504,13 @@ test("the console's bare address goes to the console as it came: its own sign-in
   ]) {
     const response = await admin.fetch(new Request(address), ADMIN_ENV);
     assert.equal(response.status, 204, address);
-    assert.equal(asked.at(-1).url, origin, address);
+    assert.equal(asked.at(-1)!.url, origin, address);
   }
 });
 
 test("the console's writes reach it with their body, and its answers come back as they are, never followed", async (t) => {
-  const sent = [];
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+  const sent: { url: string; method?: string; redirect?: string; body: string | null }[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init: RequestInit) => {
     // A Worker hands fetch a stream as the body; Node reads it the same way.
     sent.push({ url: String(input), method: init.method, redirect: init.redirect, body: init.body ? await new Response(init.body).text() : null });
     return new Response(null, { status: 303, headers: { location: "https://elsewhere.example/" } });
@@ -528,14 +533,14 @@ test("the console's Worker adds its secret and the address Cloudflare saw, over 
   const asked = forwarded(t);
   const forged = { "x-edge-secret": "forged", "x-client-ip": "198.51.100.66" };
   await admin.fetch(new Request("https://admin.meetaule.com/api/signin/verify", { headers: { ...forged, "cf-connecting-ip": "203.0.113.9" } }), ADMIN_ENV);
-  assert.equal(asked.at(-1).headers.get("x-edge-secret"), EDGE_SECRET);
-  assert.equal(asked.at(-1).headers.get("x-client-ip"), "203.0.113.9");
+  assert.equal(asked.at(-1)!.headers.get("x-edge-secret"), EDGE_SECRET);
+  assert.equal(asked.at(-1)!.headers.get("x-client-ip"), "203.0.113.9");
   await admin.fetch(new Request("https://admin.meetaule.com/", { headers: { "cf-connecting-ip": "2001:db8::7" } }), ADMIN_ENV);
-  assert.equal(asked.at(-1).headers.get("x-client-ip"), "2001:db8::7");
+  assert.equal(asked.at(-1)!.headers.get("x-client-ip"), "2001:db8::7");
   // With no address from Cloudflare, none goes on: never the one the request named.
   await admin.fetch(new Request("https://admin.meetaule.com/", { headers: forged }), ADMIN_ENV);
-  assert.equal(asked.at(-1).headers.get("x-client-ip"), null);
-  assert.equal(asked.at(-1).headers.get("x-edge-secret"), EDGE_SECRET);
+  assert.equal(asked.at(-1)!.headers.get("x-client-ip"), null);
+  assert.equal(asked.at(-1)!.headers.get("x-edge-secret"), EDGE_SECRET);
 });
 
 test("the console's Worker answers plain http, and a missing secret, itself: nothing reaches the server", async (t) => {
@@ -545,7 +550,7 @@ test("the console's Worker answers plain http, and a missing secret, itself: not
     ["http://admin.meetaule.com/api/signin/start", ADMIN_ENV, 403],
     ["https://admin.meetaule.com/", { ORIGIN: viaFetch }, 503],
     ["https://admin.meetaule.com/", { ORIGIN: viaFetch, EDGE_SECRET: "" }, 503],
-  ]) {
+  ] as const) {
     const response = await admin.fetch(new Request(address, { headers: { cookie: GUARDIAN } }), env);
     assert.equal(response.status, status, address);
     assert.equal(response.headers.get("cache-control"), "no-store");
@@ -562,10 +567,10 @@ test("the console's Worker answers plain http, and a missing secret, itself: not
  * `answer()` throws, as the binding does when the tunnel cannot be reached.
  */
 function tunnel(answer = () => new Response(null, { status: 204 })) {
-  const asked = [];
+  const asked: { request: Request; init: RequestInit }[] = [];
   return {
     asked,
-    async fetch(input, init) {
+    async fetch(input: string | Request, init: RequestInit = {}) {
       asked.push({ request: new Request(input, { ...init, ...(init?.body ? { duplex: "half" } : {}) }), init });
       return answer();
     },
@@ -573,7 +578,7 @@ function tunnel(answer = () => new Response(null, { status: 204 })) {
 }
 
 /** Any request a Worker makes for itself, around its binding, fails the test: the server's ports answer nobody from outside. */
-const noOtherWay = (t) => t.mock.method(globalThis, "fetch", () => assert.fail("a Worker fetched the server itself, around the tunnel"));
+const noOtherWay = (t: TestContext) => t.mock.method(globalThis, "fetch", () => assert.fail("a Worker fetched the server itself, around the tunnel"));
 
 test("a request goes through the tunnel's binding to the server's own port, with what the Worker sets and takes out, and by no other way", async (t) => {
   const send = noOtherWay(t);
@@ -586,7 +591,7 @@ test("a request goes through the tunnel's binding to the server's own port, with
         { "content-type": "application/json", origin: new URL(address).origin, cookie: GUARDIAN }],
       ["PUT", { "content-type": "application/json" }, "{}", { "content-type": "application/json" }],
       ["DELETE", {}, undefined, {}],
-    ]) {
+    ] as const) {
       const what = `${file}: ${method}`;
       const through = tunnel();
       const answer = await worker.fetch(new Request(address, { method, headers: more, body }), { ...env, ORIGIN: through });
@@ -653,8 +658,8 @@ test("the server's answer comes back through the tunnel as it is, never followed
 });
 
 test("the app's API keeps its own way, whatever binding the Worker is given", async (t) => {
-  const sent = [];
-  t.mock.method(globalThis, "fetch", async (input) => {
+  const sent: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
     sent.push(input instanceof Request ? input.url : String(input));
     return new Response(null, { status: 204 });
   });
