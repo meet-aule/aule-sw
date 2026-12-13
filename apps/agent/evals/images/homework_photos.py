@@ -11,7 +11,7 @@ whether there is one, since a box is always given).
 It is a measurement for comparison, not a change to the tutor: only the
 synthetic pages of ``homework-cases.json`` are sent, drawn by
 ``apps/playground/evals/board/homework-photos.ts``. A photo a child takes is
-never sent to TypeSafe (``jev_images``).
+never sent from here (``jev_images``).
 
     uv run python evals/images/homework_photos.py --photos <folder>
     uv run python evals/images/homework_photos.py --photos <folder> --live

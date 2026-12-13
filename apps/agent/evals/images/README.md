@@ -1,12 +1,18 @@
-# Image evaluations with TypeSafe's Jev
+# Image evaluations
 
-Two measurements that ask TypeSafe's Jev about pictures, with its image
-questions and its `box` question (Jev 1.14). Images sit behind the header
-`TypeSafe-Danger-Zone-Images: true`, which every request here sends
-(`jev_images.py`). TypeSafe says this is not ready for production and may
-change between releases (docs.typesafe.ai/images, read 2026-12-07). Nothing in
-the tutor sends an image to TypeSafe, and these evaluations send synthetic
-pictures only.
+Three measurements of how pictures are read, all on synthetic pictures only.
+Two ask TypeSafe's Jev, with its image questions and its `box` question (Jev
+1.14). Images sit behind the header `TypeSafe-Danger-Zone-Images: true`, which
+every request to it here sends (`jev_images.py`). TypeSafe says this is not
+ready for production and may change between releases (docs.typesafe.ai/images,
+read 2026-12-07). The third asks the tutor's own reader to copy a page of
+homework into a sheet.
+
+In a session, an image a student shows goes to Jev only through the gate on
+what a student shows (`safety.Gates.seen`), and only where a deployment sets
+both `AULE_MODERATION=jev` and `AULE_JEV_IMAGES=1`. With `jev` and without the
+second setting that gate answers that it could not check, and an image it
+could not check is never used.
 
 Each request is billed as input tokens, the pictures included. Every report
 says how many there were. Run by hand or on the trusted evaluation worker,
@@ -75,6 +81,43 @@ The output is one JSON line per page, then a summary. The summary gives how
 many pages were read as drawn, the level, the median overlap of the box with
 the exercise drawn (1 is the same box), and the input tokens.
 
-A photo a child takes is not sent to TypeSafe. That would need the provider's
-retention terms and the data protection assessment to cover it first, and the
-provider to call images ready for production.
+This evaluation never sends a photo a child takes: only the pages drawn for it.
+
+## Copying a page of homework into a sheet (`homework_transcription.py`)
+
+The tutor's reader (`aule_agent.homework_sheet`) copies a photo of the homework
+into a sheet of typed text (`contracts/homework/sheet.v1.schema.json`). This
+asks it for every page of `homework-transcription-cases.json`, drawn by
+`homework_pages.py` with no browser: ruled paper on a desk, exercises in a
+handwriting font with their fractions one number over the other, some crossed
+out until they cannot be read, one page with more exercises than a sheet holds
+and one with a drawing and no exercise. Each page is drawn clear, tilted, dim
+and blurred, and two also beyond reading. The same seed gives the same pictures.
+
+It counts, against what each page says:
+
+- exercises **read**: the sheet's text is the page's, spacing, accents and the
+  way a sign is written apart; those marked `unsure` are counted apart;
+- exercises **misread as clear**: a digit, a sign or a word changed, with no
+  doubt said;
+- crossed-out exercises **marked** `illegible`;
+- text **invented**: for a crossed-out exercise, or for one the page does not have;
+- `expression` right: there exactly where the exercise is a computation the
+  tutor's own arithmetic reads, with its value.
+
+Every call is admitted before it is sent by the ledger of the pedagogy
+evaluation (`../pedagogy/budget.py`), against `--cap` (USD 2 unless given), and
+settled with the usage the answer reports.
+
+```sh
+# from apps/agent
+uv run python evals/images/homework_pages.py --out /tmp/homework-sheets              # the pictures, to look at
+uv run python evals/images/homework_transcription.py --output /tmp/transcription     # the plan and its ceiling, no call
+uv run python evals/images/homework_transcription.py --output /tmp/transcription --live
+```
+
+The output is one JSON line per page and look, with counts only, then a summary
+for each look and for all: what was read, what a photo cost and how long it
+took. `--show` adds what a page said and what was read where they differ; every
+page is invented, so that is safe to print. A photo a child takes is never
+sent from here.
