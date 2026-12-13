@@ -66,11 +66,13 @@ from . import (
     drill,
     farewell,
     homework_math,
+    homework_sheet,
     right_answer,
     visuals,
 )
 from .greetings import greeting as written_greeting
 from .homework import Reading
+from .moderation import Decision
 from .observability import TURN, new_turn
 from .pace import requests_extension
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
@@ -1582,6 +1584,10 @@ class Tutor(Agent):
         self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
         # The frame taken when the student pressed the button, until it is used.
         self._shown: rtc.VideoFrame | None = None
+        # The sheets of homework the student accepted (``homework_accepted``):
+        # the exercises of each, by the id of the message it is in the
+        # conversation. They are theirs for the rest of the session.
+        self._homework: dict[str, tuple[str, ...]] = {}
         self._hazards_in_a_row = 0
         # Told how sure the speech recognition was of each final transcript,
         # and how long each stage of a push-to-talk turn took.
@@ -1940,7 +1946,7 @@ class Tutor(Agent):
             # the gate's line. A problem whole in this turn does not: it is
             # still a proposal. One that leans on what was said before is not.
             previous = [
-                message.text_content or ""
+                self._stated(message)
                 for message in self.chat_ctx.items
                 if message.type == "message" and message.role == "user" and not turn.after_a_stop
             ][-4:]
@@ -2238,11 +2244,27 @@ class Tutor(Agent):
         # Whether the checker took it: never the computation.
         logger.info("exercise posed in code", extra={"taken": told is not None})
 
+    def _stated(self, message: llm.ChatMessage) -> str:
+        """A message of the student's as the homework verifier reads it, for
+        the problem they stated (``homework_math``). A sheet of homework they
+        accepted is a page of exercises, not one problem: it is read as the
+        line that says what it is. Otherwise «me sale 3/4», said right after
+        it, would be compared with whichever of its exercises a model solved,
+        and a right answer to another one told wrong."""
+        if message.id in self._homework:
+            return homework_sheet.MINE[self._language]
+        return message.text_content or ""
+
     def _brought(self, expression: str) -> bool:
         """Whether what the tutor is about to pose belongs to a problem the
-        student brought, read from the last messages (``claims.brought``)."""
+        student brought, read from the last messages (``claims.brought``),
+        and from the homework they accepted: its exercises are theirs for the
+        rest of the session, each a line of its own and without the label the
+        page numbers it with, which is no number of the exercise."""
         said: list[tuple[bool, str]] = []
         for item in self.chat_ctx.items:
+            if item.type == "message" and item.id in self._homework:
+                continue
             if item.type == "message" and item.role in ("user", "assistant"):
                 said.append((item.role == "user", item.text_content or ""))
             elif item.type == "function_call" and item.name == "show":
@@ -2250,7 +2272,8 @@ class Tutor(Agent):
             elif item.type == "function_call" and item.name == "pose_exercise":
                 with contextlib.suppress(ValueError, AttributeError):
                     said.append((False, str(json.loads(item.arguments).get("expression", ""))))
-        said = said[-WORK_AT_HAND_MESSAGES:]
+        theirs = [(True, line) for exercises in self._homework.values() for line in exercises]
+        said = [*theirs, *said[-WORK_AT_HAND_MESSAGES:]]
         words = self._turn_answered().words
         if words:
             said.append((True, words))
@@ -3028,12 +3051,7 @@ class Tutor(Agent):
         # sets aside is answered with a fixed line and never seen by the model.
         seen = await self._gates.seen(frame)
         if not seen.allowed:
-            await self._interrupt(wait=UNCUT_WAIT_SECONDS)
-            self.session.say(
-                reply(seen.reply or "homework_unreachable", self._language),
-                add_to_chat_ctx=False,
-                allow_interruptions=False,
-            )
+            await self._set_aside(seen)
             return True
         homework = self._homework_wanted()
         if homework is None:
@@ -3053,6 +3071,119 @@ class Tutor(Agent):
             return True
         self.session.generate_reply(user_input=SHOWN_WORK[self._language])
         return True
+
+    async def _set_aside(self, seen: Decision) -> None:
+        """Says the fixed line for an image the gate set aside or could not
+        check, once what is being said may be cut."""
+        await self._interrupt(wait=UNCUT_WAIT_SECONDS)
+        self.session.say(
+            reply(seen.reply or "homework_unreachable", self._language),
+            add_to_chat_ctx=False,
+            allow_interruptions=False,
+        )
+
+    async def homework_sent(self, photo: rtc.VideoFrame) -> Decision:
+        """The student sent a photo of the homework to be read into a sheet
+        (``homework_states``): what the gate on what a student shows decides
+        of it, as for the button that shows work. One it sets aside or cannot
+        check gets the gate's fixed line and is never read; one it lets
+        through is being read, and «Veamos.» says so. Neither line is waited
+        for: the screen has its answer first."""
+        seen = await self._gates.seen(photo)
+        if seen.allowed:
+            self._in_background(self._beside(self._say_kept("meanwhile_look", cut=True)))
+        else:
+            self._in_background(self._beside(self._set_aside(seen)))
+        return seen
+
+    def _homework_turn(self, sheet: dict[str, Any]) -> llm.ChatMessage:
+        """A sheet of homework as the student's own turn. Its id is its
+        reading's, the same each time its words are judged and in the
+        conversation: the gates' own memory of what was said then holds a
+        page once, not once for each time they read it."""
+        return llm.ChatMessage(
+            id=f"item_homework_{sheet['revision']}",
+            role="user",
+            content=[homework_sheet.turn_of(sheet, self._language)],
+        )
+
+    async def homework_copied(self, sheet: dict[str, Any]) -> Decision:
+        """Whether a sheet copied from a photo of the homework may be shown to
+        the student: what stopped it, or a decision that allows. Before any
+        screen gets it, its words are judged twice. As the student's own, by
+        the input gates, as if they had typed the page: stopped there, they
+        hear the same fixed line (a caring one for a page that tells of
+        harm), and the platform gets the same flag. Then as text on a screen,
+        by the gate on what the tutor says (``present``)."""
+        heard = await self._heard(self.chat_ctx.copy(), self._homework_turn(sheet))
+        if not heard.allowed:
+            return heard
+        return await self._gates.spoken(homework_sheet.text_of(sheet))
+
+    def homework_offered(self) -> None:
+        """The screen has the sheet: the student is asked, with a fixed line,
+        whether it was read right. They answer on the screen."""
+        self._in_background(self._beside(self._say_kept("homework_read", cut=False)))
+
+    async def homework_accepted(
+        self, sheet: dict[str, Any], photo: rtc.VideoFrame | None
+    ) -> Decision:
+        """The student accepted a sheet read from a photo of their homework:
+        it joins the conversation as a turn of their own
+        (``homework_sheet.turn_of``) and the tutor answers it. Returns what
+        the input gates decided; stopped, their fixed line was said, the
+        model is not asked and nothing joins the conversation.
+
+        The sheet is the one the tutor kept (``homework_states``), never text
+        a screen sent, and it goes through the door a typed message goes
+        through (``typed``), whatever it passed when it was read. The photo,
+        which passed its gate then, goes to the model with it once, as with
+        the button that shows work: a drawing on the page is not in the sheet.
+
+        Its words are a page of exercises, not something said in a lesson, so
+        what reads one turn of talk does not read it: it is no goodbye, no
+        answer to the exercise open and no result of the student's
+        (``_check_after_the_gates`` would take the label of the next exercise
+        for the result of the one before). What the student says afterwards
+        is checked as ever, with the page's exercises as their own
+        (``_brought``, ``claims``)."""
+        new_turn()
+        if self.on_heard is not None:
+            self.on_heard()
+        self._meanwhile_due = self._hold_on_due = True
+        self._drew = False
+        turn = self._starts_a_turn()
+        await self._interrupt(wait=UNCUT_WAIT_SECONDS)
+        message = self._homework_turn(sheet)
+        decision = await self._heard(self.chat_ctx.copy(), message)
+        if not decision.allowed:
+            return decision
+        turn.passed = True
+        self._homework[message.id] = homework_sheet.exercises_of(sheet)
+        # The board is read for the reply, which may draw the first exercise.
+        await self._read_board(turn)
+        if photo is not None:
+            self._shown = photo
+        self.session.generate_reply(user_input=message)
+        return decision
+
+    async def _say_kept(self, key: str, *, cut: bool) -> None:
+        """Says a fixed line that stays in the conversation and may be cut,
+        with ``cut`` in place of whatever the tutor was saying."""
+        if cut:
+            await self._interrupt(wait=UNCUT_WAIT_SECONDS)
+        await self.session.say(
+            reply(key, self._language), add_to_chat_ctx=True, allow_interruptions=True
+        )
+
+    async def _beside(self, saying: Coroutine[Any, Any, None]) -> None:
+        """Says a fixed line about a photo of the homework beside what the
+        screen is told, which does not wait for it. Never raises: a line that
+        is not said changes nothing of what was decided."""
+        try:
+            await saying
+        except Exception as error:
+            logger.warning("homework line not said", extra={"error": type(error).__name__})
 
     def _homework_wanted(self) -> tuple[Reader, Engine] | None:
         """The reader and the engine, when the engine waits for a photo of
@@ -3208,6 +3339,12 @@ class Tutor(Agent):
     async def _may_answer(self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage) -> bool:
         """Judges what the person said or typed. When it must not reach the
         model, says the fixed reply for it and answers False."""
+        return (await self._heard(turn_ctx, new_message)).allowed
+
+    async def _heard(self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage) -> Decision:
+        """What the input gates decide of what the person said, typed or
+        showed in writing. When it must not reach the model, the fixed reply
+        for it is said before the decision is returned."""
         # Read and reset before waiting, so a cancelled or safe turn starts the
         # sequence of reminders over.
         hazards, self._hazards_in_a_row = self._hazards_in_a_row, 0
@@ -3216,7 +3353,7 @@ class Tutor(Agent):
         decision = await self._gates.heard(turn_ctx, new_message)
         took("gates_in", time.monotonic() - started)
         if decision.allowed:
-            return True
+            return decision
         # Before the fixed line is said, the model's request for this turn
         # stops: nothing it wrote goes on.
         early = self._early
@@ -3235,7 +3372,7 @@ class Tutor(Agent):
         if key in CARING and not self._cared:
             self._cared = True
             await self.update_instructions(self._instructions_now())
-        return False
+        return decision
 
     @property
     def awaiting_final(self) -> bool:

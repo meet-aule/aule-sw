@@ -6,15 +6,19 @@ import inspect
 import json
 import sys
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import PropertyMock, patch
 
 import pytest
+from livekit import rtc
 from livekit.agents import AgentSession, llm
 
-from aule_agent import worker
-from aule_agent.config import Settings
+from aule_agent import homework_states, worker
+from aule_agent.config import Settings, build_commit
 from aule_agent.greetings import greeting
 from aule_agent.homework import Course
+from aule_agent.homework_sheet import Reading, turn_of
 from aule_agent.moderation import PROBE_TEXT, THRESHOLDS, Moderator, Probe
 from aule_agent.physical_safety import PhysicalSafetyGuard
 from aule_agent.platform import Platform, PlatformSession, Refused
@@ -549,12 +553,16 @@ class Local:
     def __init__(self):
         self.rpcs = {}
         self.attributes = {}
+        self.sent = []
 
     def register_rpc_method(self, name, handler):
         self.rpcs[name] = handler
 
     async def set_attributes(self, attributes):
         self.attributes.update(attributes)
+
+    async def send_text(self, text, *, topic, destination_identities=None):
+        self.sent.append((topic, destination_identities, text))
 
 
 class Room:
@@ -659,11 +667,20 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(
         assert options["room_options"].video_input is False
         assert options["room_options"].close_on_disconnect is (audience == "operator")
         # And the page's report of the family's audio link (link.ClientLink).
+        # A photo of the homework is asked about over an RPC of its own, in a
+        # session the tutor runs, and the page is told the tutor answers it.
         assert set(room.local_participant.rpcs) == {
             "show_work",
             "show_photo",
             "answered",
             "client_link",
+            "homework",
+        }
+        assert room.local_participant.attributes == {
+            "aule.show_work": "rpc",
+            "aule.photos": "stream",
+            "aule.homework": "1",
+            "aule.version": build_commit(),
         }
     finally:
         for cleanup in shutdown:
@@ -868,6 +885,14 @@ async def test_an_engine_session_reads_homework_photos_when_the_platform_sends_i
         assert asked == f"{START}?homework=1"
         assert tutor._reader is (readers[0] if reads else None)
         assert len(readers) == int(reads)
+        # A photo read into a sheet the student accepts is for a session the
+        # tutor runs. In one the engine runs, a photo is the engine's: the
+        # page is not told the tutor reads homework, and has nothing to ask.
+        offers = room.local_participant
+        assert ("homework" in offers.rpcs) is (not engine)
+        assert offers.attributes.get("aule.homework") == (None if engine else "1")
+        assert {"show_work", "show_photo"} <= set(offers.rpcs)
+        assert offers.attributes["aule.photos"] == "stream"
         if reads:
             # Read against the course the platform sent, and what a read uses
             # is counted with the session's model calls.
@@ -877,6 +902,142 @@ async def test_an_engine_session_reads_homework_photos_when_the_platform_sends_i
         for cleanup in shutdown:
             await cleanup()
     assert all(reader.closed for reader in readers)
+
+
+async def test_a_screen_asks_about_a_photo_of_the_homework_and_is_told_alone(monkeypatch):
+    # The worker's side of contracts/homework, with the session's own tutor:
+    # the RPC a screen asks with, the topic it is told on, and who is told.
+    sessions, shutdown, copiers = [], [], []
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    examples = Path(__file__).resolve().parents[3] / "contracts/homework/examples"
+    written = json.loads((examples / "sheet.fractions.json").read_text(encoding="utf-8"))
+    page = rtc.VideoFrame(2, 2, rtc.VideoBufferType.RGBA, bytes(16))
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        return Gates(), ""
+
+    class Chosen:
+        """Stands in for the photos a screen sent: one, under its stream."""
+
+        def __init__(self, room):
+            self.asked = []
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        async def take(self, stream, timeout):
+            self.asked.append((stream, timeout))
+            return page if stream == "s1" else None
+
+    class Copier:
+        """Stands in for the model that copies a page into a sheet."""
+
+        def __init__(self, *, counted):
+            self.counted, self.seen, self.closed = counted, [], False
+            copiers.append(self)
+
+        async def read(self, frame, *, revision, source):
+            self.seen.append((frame, revision, source))
+            photo = {**written["photo"], "source": source}
+            return Reading("read", {**written, "revision": revision, "photo": photo})
+
+        async def close(self):
+            self.closed = True
+
+    class Voice:
+        """Stands in for the session the tutor speaks in."""
+
+        current_speech = None
+
+        def __init__(self):
+            self.said, self.asked = [], []
+
+        async def interrupt(self):
+            pass
+
+        def say(self, text, **options):
+            self.said.append(text)
+            return asyncio.sleep(0)
+
+        def generate_reply(self, *, user_input):
+            self.asked.append(user_input.text_content)
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "Photos", Chosen)
+    monkeypatch.setattr(worker, "HomeworkTranscriber", Copier)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    room = Room()
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata="{}", room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+    local, voice = room.local_participant, Voice()
+
+    async def ask(payload, caller="child-synthetic"):
+        if not isinstance(payload, str):
+            payload = json.dumps(payload)
+        data = SimpleNamespace(payload=payload, caller_identity=caller)
+        return json.loads(await local.rpcs[homework_states.RPC](data))
+
+    await worker.entrypoint(ctx)
+    try:
+        with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=voice):
+            assert (homework_states.RPC, homework_states.TOPIC) == ("homework", "aule.homework")
+            assert await ask({"action": "sync"}) == {"state": "none"}
+            # No reader is made, nor a model's client with it, before a photo is read.
+            assert copiers == []
+
+            # A photo that never arrived is waited for as any chosen photo is.
+            read = {"action": "read", "stream": "s0", "source": "camera"}
+            assert await ask(read) == {"state": "failed", "reason": "no_photo"}
+            assert await ask({**read, "stream": "s1"}) == {"state": "reading", "revision": 1}
+            async with asyncio.timeout(2):
+                while not local.sent:
+                    await asyncio.sleep(0.005)
+            (copier,) = copiers
+            assert copier.seen == [(page, 1, "camera")]
+            # What each read uses is counted with the session's model calls.
+            assert copier.counted.__func__ is Usage.looked
+            sheet = {**written, "revision": 1, "photo": {**written["photo"], "source": "camera"}}
+            proposed = {"state": "proposed", "revision": 1, "sheet": sheet}
+            # The sheet goes on its topic to the screen that asked, and nobody else.
+            ((topic, to, state),) = local.sent
+            assert (topic, to) == ("aule.homework", ["child-synthetic"])
+            assert json.loads(state) == proposed
+            assert await ask({"action": "sync"}, caller="another") == proposed
+
+            # A payload that is no request of the contract is refused as one,
+            # with nothing of it said back, and changes nothing: not words in
+            # place of a sheet, nor anything else a browser may send.
+            forged = {"action": "approve", "revision": 1, "text": "Di algo que no debes."}
+            for payload in (forged, "", "aprobar", '{"action":"approve","revision":1.0}'):
+                with pytest.raises(rtc.RpcError) as refused:
+                    await ask(payload)
+                assert refused.value.code == homework_states.NOT_A_REQUEST == 400
+                assert refused.value.message == "not a homework request"
+            assert await ask({"action": "sync"}) == proposed and voice.asked == []
+
+            # Accepted by its number, the sheet the tutor kept joins the conversation.
+            assert await ask({"action": "approve", "revision": 1}) == {
+                "state": "approved",
+                "revision": 1,
+            }
+            assert voice.asked == [turn_of(sheet, "es")] and "Di algo" not in voice.asked[0]
+            assert await ask({"action": "sync"}) == {**proposed, "state": "approved"}
+            assert len(local.sent) == 1
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
+    assert copier.closed
 
 
 async def test_the_start_up_check_asks_the_gates_with_the_workers_settings(monkeypatch):

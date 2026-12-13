@@ -109,6 +109,16 @@ The `show` tool's description has one sentence on `respond` and `answer`
 (`visuals.ANSWER_HELP`), and only with the progressive board. No sentence
 of the policy was added.
 
+A sheet of homework the student accepted on their screen
+([homework_states](src/aule_agent/homework_states.py)) joins the conversation
+as a message of theirs: a fixed line, then the page as a model copied it from
+their photo (`homework_sheet.turn_of`), with the photo once, as for «Mira mi
+trabajo.». The model that copies has a question of its own
+(`homework_sheet.QUESTION`, Haiku 5.5, a fixed JSON shape), and what it wrote
+reaches the tutor's model only after the gates read it, as a typed message
+does. No sentence of the policy was added, and no note: while a sheet waits
+for the student, the tutor's model is told nothing of it.
+
 A computation a reply asks plainly (`answers.asked_computation`: "¿Cuánto es
 siete por seis?", not a story, not one it proposes or works out itself), with
 nothing open, no pose of the model's in that step and no problem of the
