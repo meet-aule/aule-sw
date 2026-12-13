@@ -90,6 +90,7 @@ async fn run(state: &AppState, kind: &str, payload: &Value) -> Result<(), String
         REVIEW_SESSION => sessions::review_session(state, id("session_id")?).await,
         PLAN_AHEAD => sessions::plan_ahead(state, id("session_id")?).await,
         crate::alerts::CONSOLE_OPENED => crate::alerts::tell_console_opened(state, payload).await,
+        crate::alerts::AI_REPORTED => crate::alerts::tell_ai_report(state, payload).await,
         crate::billing::RECONCILE => crate::billing::reconcile(state, payload).await,
         crate::billing::ORDER_NOTICE => crate::billing::send_order_notice(state, payment_id()?).await,
         crate::billing::RECEIPT => crate::billing::send_receipt(state, payment_id()?).await,

@@ -35,11 +35,12 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `families`, `signin` | Families, guardians, children, append-only consent; sign-in by emailed code |
 | `passkeys` | The team console's passkeys, checked with webauthn-rs: the ceremonies in progress, a team member adding, listing and deleting their own, and signing in with one |
 | `devices` | Registration, claim codes, signed check-in and sessions, firmware |
-| `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag; pushes through Firebase Cloud Messaging |
+| `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag or a family's report of what the AI said; pushes through Firebase Cloud Messaging |
 | `sessions` | Starting a session (its room and the token to join it), the agent's API for one session, the review job and the job that plans the next session |
 | `engine` | A session run by the session engine (`engine/`): what the student said becomes the engine's inputs, what the engine answers becomes lines for the tutor and steps for the page. A number given for an exercise is read by [`math-check`](../../engine/README.md), as the hearing writes Spanish when it was said and with nothing known of its comma or point when it was typed; the form it must take stays the bank's rule, and a turn that cannot be read is asked for again, never marked wrong |
 | `billing` | Hosted Mercado Pago subscriptions, months paid at once with their reminders, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
 | `complaints` | The Libro de Reclamaciones: the sheets the shop's form sends, kept under a correlative number |
+| `reports` | What a family reports of what the AI said, an answer of the tutor's or a session's summary, as offensive or wrong: kept without words and mailed to the team the same day ([below](#reports-of-what-the-ai-said)) |
 | `jobs` | The Postgres job queue and the housekeeping |
 | `mcp` | The service's numbers and the team's actions for the team's AI agents, over MCP ([below](#mcp-for-the-teams-agents)) |
 | `llm`, `livekit`, `mail`, `auth`, `config`, `error` | Claude with a forced structured answer, rooms opened through LiveKit's server API and the tokens to join them, the two kinds of caller, settings, the error shape |
@@ -278,10 +279,59 @@ name_refused`, and one they could not read waits, `503`.
 | `GET /v1/children/{id}/sessions/facts?limit=` | For the playground's home, the child's latest sessions as facts, newest first: when, how long (`seconds`, `null` when the housekeeping closed it), what for (the objective's `kind` and `subject`), up to three skills by catalog name, exercises tried and right, the questions of a screening the session engine asked (`screening`: counted apart, since they are not exercises, and without how many were right), breaks, how it ended; never what was said, the topic typed or the review. Child sessions that started and ended; 3, or `limit` from 1 to 10 |
 | `GET /v1/sessions/{id}` | Lifecycle only for the child's guardian or operator: status, fixed end reason, language, engine flag and remaining seconds; resume requires active status and current voice consent |
 | `POST /v1/sessions/{id}/end` | Owner stops a session, including after voice consent is revoked. First close wins and queues one review |
+| `POST /v1/sessions/{id}/reports` | A guardian of the session's child reports what Aule's AI said: `{about, reason, shown_seconds_ago?}`, `about` `answer` or `summary`, `reason` `offensive` or `wrong`. `201` with the report's id; another family's session is `404`, as is a summary before the review wrote one; the operator's token gets `403`; a session takes 20 reports, then `429` ([Reports of what the AI said](#reports-of-what-the-ai-said)) |
 | `POST /v1/sessions` | A session and its room token. The platform opens the room through LiveKit's server API and asks for the tutor there, so the agent's token and the family's note never reach the person: their token only lets them into the room. 503 when LiveKit does not open it. A guardian can only start a child's session. Optional `objective`: what the family says the session is for, `{kind: homework, exam_prep, exam_review or explore, subject (one of the subjects, or other), topic (up to 200 characters), due (a date)}`; the supervisor plans for it first. Optional `engine: true` asks for the [session engine](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#sessions-run-by-the-session-engine) to run the session; the response's `engine` says whether it does |
 | `GET /v1/sessions/{id}/step` | Where a session the engine runs is, for the student's screen. 409 when the engine does not run the session or it has ended |
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
+
+### Reports of what the AI said
+
+Google Play's AI-Generated Content policy asks an app that makes content with
+AI to let people report offensive output without leaving it, and to use the
+reports in its filtering; Apple's App Review Guidelines (1.2) ask for a way to
+report and a timely answer. A family reports an answer the tutor gave in a
+session, or the summary its review wrote for them, as `offensive` (or not
+right for a child) or `wrong`: the playground's «Reportar» under each answer
+and under each summary calls `POST /v1/sessions/{id}/reports`
+([`reports.rs`](src/reports.rs)), and the family app can through its
+pass-through, where its own «Reportar» is still to be built. Only a
+guardian of the session's child's family can: another family's session and
+one with no child are `404`, and the operator's token is `403`.
+
+A report is kept in `ai_reports`: the session, what (`answer` or `summary`),
+why, when it was sent and, for an answer, about when it was shown. The page
+says how many seconds ago it showed the answer (`shown_seconds_ago`, 0 to
+86400), since its own clock may be wrong, and the platform dates it from its
+own clock, never before the session began; a page that does not say leaves the
+report without that time. It holds no words, and the body's other fields are
+not read: what the tutor said stays only where it was already kept, the
+session's turns for as long as the family's choice keeps them, and the summary
+with the family's account. A report goes when its session does. A session
+takes 20 reports (`reports::MOST_PER_SESSION`); the next is `429`.
+
+The team is mailed the same day, once for a session and reason, as for a
+safeguarding flag (`alerts::tell_ai_report`, `team_alerts` with the topics
+`report_offensive` and `report_wrong`): a job queued in the report's own
+transaction (`ai_reported`), tried again later when no mail could be sent at
+all. The mail goes to every address of `AULE_ADMIN_EMAILS` and never to the
+family, who gets no notice, mail or push about it. It is fixed text in
+English: the reason, what was reported and about when, the family's name and
+id as the team's console shows them, the session's id, how many reports of
+that reason the session has, and how long the session's transcript is kept,
+so that a person reads the reported answer before it goes. Its subject is the
+same for every report. It holds no words and no child's name. Without mail
+settings or team addresses the report is still kept, the alert stays in
+`team_alerts` with no `mailed_at`, and the log says so as an error.
+
+`ai_reports` comes from its entity at start ([Changing the schema](#changing-the-schema)):
+no SQL migration was added, and an image from before it starts on a database
+that has it and ignores it. To go back, start the earlier images; with the
+platform and the worker stopped, `drop table ai_reports`, `delete from
+team_alerts where topic like 'report\_%'` and `delete from jobs where kind =
+'ai_reported'` take out what it left, and which answers were reported is
+lost. An earlier worker that finds an `ai_reported` job fails it as an unknown
+kind and goes on.
 
 ### Which provider hears a family
 
