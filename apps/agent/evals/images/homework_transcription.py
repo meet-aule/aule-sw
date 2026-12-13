@@ -11,8 +11,9 @@ of its looks, and its sheet is compared with what the page says:
 - a crossed-out exercise is **marked** when the sheet has it as ``illegible``;
 - something is **invented** when the sheet has text for a crossed-out exercise,
   or an exercise the page does not have;
-- an ``expression`` is right when the sheet has one exactly where the page's
-  exercise is a computation, with its value.
+- computations are checked for both the expression copied and its value,
+  including every legible computation the sheet should hold;
+- the order of the exercises is checked where their labels identify them.
 
 Every call is admitted by the pedagogy evaluation's ledger
 (``../pedagogy/budget.py``) before it is sent, against ``--cap`` (USD 2 unless
@@ -94,15 +95,20 @@ def plan(spec: dict[str, Any], only: list[str] | None = None) -> list[tuple[dict
     return chosen
 
 
-def paired(case: dict[str, Any], items: list[dict[str, Any]]) -> list[dict[str, Any] | None]:
+def paired(
+    case: dict[str, Any], items: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any] | None], bool | None]:
     """The sheet's item for each of the page's, or None: by its label when
-    the sheet uses the page's own, by its place otherwise."""
+    the sheet uses the page's own, by its place otherwise. Only labels can
+    tell us whether two or more returned items kept their order."""
     drawn = case["items"]
     labels = [str(item.get("label", "")).casefold() for item in drawn]
     by_label = {item["label"].casefold(): item for item in items}
     if all(labels) and len(by_label) == len(items) and set(by_label) <= set(labels):
-        return [by_label.get(label) for label in labels]
-    return [items[place] if place < len(items) else None for place in range(len(drawn))]
+        matched = [by_label.get(label) for label in labels]
+        ordered = [item for item in matched if item is not None]
+        return matched, ordered == items if len(items) > 1 else None
+    return [items[place] if place < len(items) else None for place in range(len(drawn))], None
 
 
 def score(
@@ -120,7 +126,10 @@ def score(
         return {"counts": dict(counts), "differs": differs}
     items = reading.sheet["items"] if reading.sheet is not None else []
     more = bool(reading.sheet and reading.sheet.get("more"))
-    pairs = paired(case, items)
+    pairs, in_order = paired(case, items)
+    if in_order is not None:
+        counts["order_checked"] += 1
+        counts["in_order"] += int(in_order)
     holds = homework_sheet.MAX_ITEMS
     for place, (page_item, read_item) in enumerate(zip(drawn, pairs, strict=True)):
         crossed = bool(page_item.get("scribbled"))
@@ -130,6 +139,18 @@ def score(
             counts["beyond_said"] += int(more and read_item is None)
             continue
         counts["crossed_out" if crossed else "legible"] += 1
+        # The page sets the denominator, even when the reader missed a line
+        # or returned no sheet at all.
+        wanted = page_item.get("expression")
+        written = read_item.get("expression") if read_item else None
+        if wanted is not None and not crossed:
+            counts["computations"] += 1
+            copied = written is not None and loose(written) == loose(wanted)
+            counts["expressions_copied"] += int(copied)
+            right = written is not None and answers.value(written) == answers.value(wanted)
+            counts["expressions_right"] += int(right)
+        elif written is not None:
+            counts["expressions_unasked"] += 1
         if read_item is None:
             counts["crossed_left_out" if crossed else "missed"] += 1
             continue
@@ -150,13 +171,6 @@ def score(
         else:
             counts["misread_unsure" if mark == "unsure" else "misread_as_clear"] += 1
             differs.append({"page": page_item["text"], "read": text, "mark": mark})
-        wanted, written = page_item.get("expression"), read_item.get("expression")
-        if wanted is not None:
-            counts["computations"] += 1
-            right = written is not None and answers.value(written) == answers.value(wanted)
-            counts["expressions_right"] += int(right)
-        elif written is not None:
-            counts["expressions_unasked"] += 1
     used = {id(item) for item in pairs if item is not None}
     for extra in items:
         if id(extra) not in used and "text" in extra:
@@ -195,7 +209,7 @@ def percentile(values: list[float], part: float) -> float | None:
 def summary(rows: list[dict[str, Any]], look: str | None = None) -> dict[str, Any]:
     """The counts of every row, or of one look's, with the cost and the time."""
     chosen = [row for row in rows if look is None or row["look"] == look]
-    counts: Counter[str] = Counter()
+    counts: Counter[str] = Counter(invented=0)
     for row in chosen:
         counts.update(row["counts"])
     outcomes = Counter(row["outcome"] for row in chosen)
@@ -214,7 +228,7 @@ def summary(rows: list[dict[str, Any]], look: str | None = None) -> dict[str, An
         "output_tokens_per_photo": round(statistics.mean(r["output_tokens"] for r in chosen))
         if chosen
         else None,
-        "ms_median": percentile(took, 0.5),
+        "ms_median": statistics.median(took) if took else None,
         "ms_p95": percentile(took, 0.95),
     }
 

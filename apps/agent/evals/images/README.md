@@ -8,11 +8,11 @@ ready for production and may change between releases (docs.typesafe.ai/images,
 read 2026-12-07). The third asks the tutor's own reader to copy a page of
 homework into a sheet.
 
-In a session, an image a student shows goes to Jev only through the gate on
-what a student shows (`safety.Gates.seen`), and only where a deployment sets
-both `AULE_MODERATION=jev` and `AULE_JEV_IMAGES=1`. With `jev` and without the
-second setting that gate answers that it could not check, and an image it
-could not check is never used.
+In a session the agent covers detected faces locally before checking a
+student's photo. With both `AULE_MODERATION=jev` and `AULE_JEV_IMAGES=1`,
+`safety.Gates.seen` sends that image to Jev for moderation. With `jev`
+and the image setting off, the gate reports that it could not check the
+image and the tutor sets it aside.
 
 Each request is billed as input tokens, the pictures included. Every report
 says how many there were. Run by hand or on the trusted evaluation worker,
@@ -94,16 +94,18 @@ out until they cannot be read, one page with more exercises than a sheet holds
 and one with a drawing and no exercise. Each page is drawn clear, tilted, dim
 and blurred, and two also beyond reading. The same seed gives the same pictures.
 
-It counts, against what each page says:
+The evaluation compares each sheet with the page that was drawn.
 
-- exercises **read**: the sheet's text is the page's, spacing, accents and the
-  way a sign is written apart; those marked `unsure` are counted apart;
-- exercises **misread as clear**: a digit, a sign or a word changed, with no
-  doubt said;
-- crossed-out exercises **marked** `illegible`;
-- text **invented**: for a crossed-out exercise, or for one the page does not have;
-- `expression` right: there exactly where the exercise is a computation the
-  tutor's own arithmetic reads, with its value.
+- `read` allows differences in spacing, accents, punctuation and how a sign
+  is written. `read_but_unsure` counts the copies the reader doubted.
+- `misread_as_clear` counts changed digits, signs or words the reader marked clear.
+- `crossed_marked` counts crossed-out exercises marked `illegible`. `invented`
+  counts text for a crossed-out exercise or one the page does not have.
+- `expressions_copied` and `expressions_right` both use the number of legible
+  computations the sheet should hold. A missing exercise counts against both.
+  Writing `4 + 4` for `48 ÷ 6` gets the value right and the copy wrong.
+- `in_order` counts pages where the exercises kept their order, out of pages
+  with at least two returned exercises matched by label (`order_checked`).
 
 Every call is admitted before it is sent by the ledger of the pedagogy
 evaluation (`../pedagogy/budget.py`), against `--cap` (USD 2 unless given), and
@@ -114,6 +116,17 @@ settled with the usage the answer reports.
 uv run python evals/images/homework_pages.py --out /tmp/homework-sheets              # the pictures, to look at
 uv run python evals/images/homework_transcription.py --output /tmp/transcription     # the plan and its ceiling, no call
 uv run python evals/images/homework_transcription.py --output /tmp/transcription --live
+```
+
+For a short run with twelve synthetic photos, check this plan first. Add
+`--live` to the same command to make the calls.
+
+```sh
+uv run python evals/images/homework_transcription.py \
+  --output /tmp/transcription-sample --cap 0.10 --seed 42 --only \
+  fractions.clear operations.tilted word-problems.dim one-crossed-out.clear \
+  already-answered.clear decimals.blurred english.clear more-than-twelve.clear \
+  two-crossed-out.tilted no-numbering.dim a-drawing.clear operations.unreadable
 ```
 
 The output is one JSON line per page and look, with counts only, then a summary
