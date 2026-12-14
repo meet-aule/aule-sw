@@ -151,6 +151,13 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     // Where the keyboard is now: if what had it goes out of sight, it moves to what took its place.
     const active = document.activeElement as HTMLElement | null;
     const review = view === "reading" || view === "proposed";
+    // The approved sheet has its own copy. Neither an approved nor a discarded photo stays
+    // in a hidden canvas, and a new reading starts at the top of an empty panel.
+    if (!review && !$("homework-review").hidden) {
+      $("homework-sheet").replaceChildren();
+      const photo = $("homework-photo") as HTMLCanvasElement;
+      photo.width = photo.height = 0;
+    }
     $("photo-choose").hidden = view !== "choosing";
     $("homework-review").hidden = !review;
     // The session's screen gives the two boards its board's place (the style sheet's).
@@ -199,6 +206,15 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     return page.fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: session }) });
   }
 
+  async function decodedPhoto(file: Blob) {
+    const picture = await page.decode(file);
+    try {
+      return photoCanvas(document, picture, picture.width, picture.height);
+    } finally {
+      picture.close();
+    }
+  }
+
   /** Asks for a code and draws it, then asks for the photo until one comes or the chooser closes. */
   async function phoneOpen(mine: number) {
     clearTimeout(phoneTimer);
@@ -240,10 +256,9 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       if (response?.status === 200) {
         let canvas;
         try {
-          const picture = await page.decode(await response.blob());
-          canvas = photoCanvas(document, picture, picture.width, picture.height);
-          picture.close();
+          canvas = await decodedPhoto(await response.blob());
         } catch {
+          if (mine !== phone || view !== "choosing") return;
           page.passing("homework_unseen");
           phoneTimer = setTimeout(take, TAKE_MS);
           return;
@@ -262,6 +277,7 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     phone += 1;
     clearTimeout(phoneTimer);
     $("photo-phone").hidden = true;
+    $("photo-qr-path").removeAttribute("d");
     if (phoneCode) capture("api/capture/revoke")?.catch(() => undefined);
     phoneCode = false;
   }
@@ -323,6 +339,7 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
 
   /** Frame 3: the chooser, with a new code for the phone. */
   function choose() {
+    generation += 1;
     view = "choosing";
     draw();
     phoneOpen(phone);
@@ -356,7 +373,9 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     try {
       const answer = stateFrom(await asking.ask({ action: "approve", revision }));
       if (mine !== generation) return;
-      if (answer?.state !== "approved") return failed(answer?.state === "failed" ? answer.reason : "unavailable");
+      if (answer?.state !== "approved" || answer.revision !== sheet.revision) {
+        return failed(answer?.state === "failed" ? answer.reason : "unavailable");
+      }
       accepted = sheet;
       drawSheet($("homework-big"), sheet, page.say, page.language());
       homeworkBig = false;
@@ -374,7 +393,6 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     if (asking && revision !== null && (view === "reading" || view === "proposed")) {
       asking.ask({ action: "retake", revision }).catch(() => undefined);
     }
-    generation += 1;
     clearTimeout(readTimer);
     revision = null;
     proposed = null;
@@ -422,15 +440,18 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     },
     /** «Subir una foto»: a photo the student chose. */
     async fromFile(file: Blob) {
+      const joined = room;
+      if (!joined || view !== "closed") return;
+      // Decoding can finish in a different session, or after another photo was chosen.
+      const mine = ++generation;
       let canvas;
       try {
-        const picture = await page.decode(file);
-        canvas = photoCanvas(document, picture, picture.width, picture.height);
-        picture.close();
+        canvas = await decodedPhoto(file);
       } catch {
-        page.passing("homework_unseen");
+        if (joined === room && mine === generation) page.passing("homework_unseen");
         return;
       }
+      if (joined !== room || mine !== generation) return;
       return read(canvas, "file");
     },
     told,
@@ -457,11 +478,7 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       proposed = null;
       accepted = null;
       homeworkBig = false;
-      $("homework-sheet").replaceChildren();
       $("homework-big").replaceChildren();
-      const shown = $("homework-photo") as HTMLCanvasElement;
-      shown.width = 0;
-      shown.height = 0;
       draw();
     },
   };

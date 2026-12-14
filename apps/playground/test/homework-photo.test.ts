@@ -1,11 +1,13 @@
 // A photo of the homework read into a sheet the student approves (homework-photo.ts, D59): what the
 // screen takes from the tutor, and how it draws the sheet. The sheets and states here are invented.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 
 import { isSheet, stateFrom } from "../web/src/contracts/homework.ts";
-import { drawSheet } from "../web/src/homework-photo.ts";
+import { drawSheet, setupHomeworkPhoto, type HomeworkPage } from "../web/src/homework-photo.ts";
+import { testWindow } from "./support/dom.ts";
 
 const SHEET = {
   revision: 2,
@@ -25,6 +27,66 @@ const words: Record<string, string> = {
   homework_more: "Hay más ejercicios en la hoja: tómales otra foto.",
 };
 const say = (key: string) => words[key] ?? key;
+
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+
+function session(overrides: Partial<HomeworkPage> = {}) {
+  const document = new (testWindow().DOMParser)().parseFromString(html, "text/html");
+  // Only calls to draw count here. Browser tests check what the pixels show.
+  Object.defineProperty(Object.getPrototypeOf(document.createElement("canvas")), "getContext", {
+    configurable: true, value: () => ({ drawImage() {} }),
+  });
+  const $ = (id: string) => document.getElementById(id)!;
+  const notices: string[] = [];
+  const homework = setupHomeworkPhoto({
+    $, say, language: () => "es", session: () => "synthetic", passing: (key) => notices.push(key),
+    aim() {}, staged() {}, shown() {},
+    fetch: async () => new Response(null, { status: 404 }),
+    decode: async () => { throw new Error("no picture"); },
+    ...overrides,
+  });
+  return { homework, $, notices, document };
+}
+
+// Regression: #602, a file still decoding when the session ended went to the next room.
+test("a late file is closed without showing or sending it in the next session", async () => {
+  const picture = Promise.withResolvers<ImageBitmap>();
+  const { homework, notices, $ } = session({ decode: () => picture.promise });
+  const sent: string[] = [];
+  const room = (name: string) => ({
+    sendPhoto: async () => { sent.push(name); return "photo"; },
+    ask: async () => JSON.stringify({ state: "failed", reason: "no_photo" }),
+  });
+  homework.connect(room("first"));
+  const pending = homework.fromFile(new Blob());
+  homework.reset();
+  homework.connect(room("second"));
+  let closed = false;
+  picture.resolve({ width: 40, height: 50, close() { closed = true; } });
+  await pending;
+  assert.equal(closed, true);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(notices, []);
+  assert.equal(($("homework-photo") as HTMLCanvasElement).width, 0);
+});
+
+// Regression: #602, the page kept the photo after leaving review, and accepted a different revision.
+test("only approval of this reading can put up a sheet, and review releases the photo", async () => {
+  const { homework, document, $, notices } = session();
+  homework.connect({
+    sendPhoto: async () => "photo",
+    ask: async ({ action }) => JSON.stringify(action === "read" ? { state: "reading", revision: 2 } : { state: "approved", revision: 3 }),
+  });
+  await homework.fromCamera(document.createElement("canvas"));
+  homework.told(JSON.stringify({ state: "proposed", revision: 2, sheet: SHEET }));
+  assert.ok($("homework-sheet").childElementCount);
+  $("homework-approve").click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal($("board-swap").hidden, true);
+  assert.deepEqual(notices, ["homework_unseen"]);
+  assert.equal($("homework-sheet").childElementCount, 0);
+  assert.equal(($("homework-photo") as HTMLCanvasElement).width, 0);
+});
 
 test("a state is taken only as the contract has it, and anything else changes nothing", () => {
   const proposed = JSON.stringify({ state: "proposed", revision: 2, sheet: SHEET });

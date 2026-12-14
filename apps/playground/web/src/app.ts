@@ -3611,11 +3611,12 @@ $("device").addEventListener("click", () => {
 $("cam-send").addEventListener("click", async () => {
   // With a tutor that reads homework, «Listo» takes the frame the camera sees for the sheet (D59).
   if (!homeworkReady || !aiming || showing) return showWork();
+  const joined = room;
   const video = $("camera") as HTMLVideoElement;
-  if (!video.videoWidth) return showWork();
+  if (!joined || !video.videoWidth || !video.videoHeight) return;
   const still = photoCanvas(document, video, video.videoWidth, video.videoHeight);
   await stopAiming();
-  if (room) homework.fromCamera(still);
+  if (room === joined) homework.fromCamera(still);
 });
 $("upload").addEventListener("click", () => $("upload-file").click());
 $("upload-file").addEventListener("change", () => {
