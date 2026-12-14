@@ -895,12 +895,15 @@ html[data-screen="session"] body {
   .homework-review:not([hidden]) {
     flex: 0 1 min(70vh, 640px);
   }
+}
 
+/* A phone on its side has two columns but less space for the drawing than an upright tablet. */
+@media (max-width: 900px), (max-height: 639px) {
   .homework-big:not([hidden]) {
     padding-bottom: 24px;
   }
 
-  /* Frames 7 and 8 on one column: the tile that swaps the board and the homework hangs from the
+  /* Frames 7 and 8: the tile that swaps the board and the homework hangs from the
      frame's bottom edge at its right as a second tab, so it covers nothing of the surface, where
      an exercise keeps its answers and «Listo». The tools' tab keeps the middle and makes room for
      it: no wider than its words. */
@@ -925,7 +928,7 @@ html[data-screen="session"] body {
   }
 
   .whiteboard[data-swap] > .board-tab {
-    min-width: 0;
+    min-width: var(--tab);
     padding-inline: 14px;
   }
 }
@@ -956,7 +959,13 @@ html[data-screen="session"] body {
 }
 
 @media (max-width: 359px), (max-width: 639px) and (max-height: 639px) {
+  .whiteboard[data-swap] > .board-tab,
+  .board-swap:not([hidden]) {
+    padding-inline: 5px;
+  }
+
   .board-swap .icon,
+  .whiteboard[data-swap] > .board-tab .icon,
   .homework-panel > .board-tab .icon {
     display: none;
   }

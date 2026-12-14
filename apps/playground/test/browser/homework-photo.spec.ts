@@ -180,7 +180,7 @@ test("a page with no homework on it asks for another photo; «Volver» closes th
   await expect(page.locator("#tools-tab")).toContainText("Herramientas");
 });
 
-test("a photo the student chose is read the same way, and «Volver a tomar foto» drops it", async ({ page }) => {
+test("«Volver a tomar foto» drops the chosen file and the camera sends a single frame", async ({ page }) => {
   const capture: Capture = { minted: 0, revoked: 0, photo: null };
   await session(page, capture);
   await page.locator("#upload-file").setInputFiles({ name: "tarea.jpg", mimeType: "image/jpeg", buffer: await jpeg(page) });
@@ -190,6 +190,23 @@ test("a photo the student chose is read the same way, and «Volver a tomar foto�
   expect((await asked(page)).at(-1)).toEqual({ action: "retake", revision: 1 });
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
   await expect(page.locator("#homework-review")).toBeHidden();
+  await page.locator("#photo-here").click();
+  await expect(page.locator("#camera-view")).toBeVisible();
+  // A synthetic camera frame, without access to a camera.
+  await page.locator("#camera").evaluate(async (video: HTMLVideoElement) => {
+    const source = document.createElement("canvas");
+    source.width = 640;
+    source.height = 480;
+    video.srcObject = source.captureStream();
+    source.getContext("2d")!.fillRect(0, 0, 640, 480);
+    await video.play();
+  });
+  await page.locator("#cam-send").click();
+  await expect(page.locator("#homework-review")).toBeVisible();
+  await expect.poll(async () => (await asked(page)).at(-1)?.source).toBe("camera");
+  const sent = await page.evaluate(() => window.standIn.sent);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatchObject({ topic: "aule.photo", attributes: { width: "640", height: "480" }, bytes: 640 * 480 * 4 });
 });
 
 test.describe("the photo on a touch screen", () => {
@@ -200,7 +217,7 @@ test.describe("the photo on a touch screen", () => {
     const capture: Capture = { minted: 0, revoked: 0, photo: null };
     await session(page, capture);
     await page.evaluate(() => window.standIn.says("Muéstrame los ejercicios de tu cuaderno."));
-    const sizes = [[320, 568], [375, 812], [568, 320], [667, 375], [812, 375], [900, 640]];
+    const sizes = [[320, 568], [375, 812], [560, 320], [568, 320], [640, 360], [667, 375], [812, 375], [900, 640]];
     await page.locator("#tools-tab").tap();
     await page.locator('#tools [data-tool="camera"]').tap();
     await expect(page.locator("#photo-phone")).toBeVisible();
@@ -253,12 +270,20 @@ test.describe("the photo on a touch screen", () => {
       expect.soft(fit, String(width)).toEqual({ beside: true, tabs: true, lines: true, fits: true });
     }
     await page.locator("#homework-approve").tap();
-    await page.setViewportSize({ width: 320, height: 568 });
-    await page.locator("#board-swap").tap();
-    const tools = await page.locator("#tools-tab").boundingBox();
-    const swap = await page.locator("#board-swap").boundingBox();
-    expect(Math.abs(tools!.x + tools!.width / 2 - 160)).toBeLessThan(1);
-    expect.soft(tools!.x + tools!.width).toBeLessThanOrEqual(swap!.x);
+    // Neither tab can cover an instruction, even in the narrower column of a phone on its side.
+    for (const tab of ["Tarea", "Pizarra"]) {
+      if (tab === "Pizarra") await page.locator("#board-swap").tap();
+      await expect(page.locator("#board-swap")).toHaveText(tab);
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        const board = (await page.locator("#whiteboard").boundingBox())!;
+        const tools = (await page.locator("#tools-tab").boundingBox())!;
+        const swap = (await page.locator("#board-swap").boundingBox())!;
+        expect(Math.abs(tools.x + tools.width / 2 - board.x - board.width / 2)).toBeLessThan(1);
+        expect(tools.x + tools.width).toBeLessThanOrEqual(swap.x);
+        expect(swap.y).toBe(tools.y);
+      }
+    }
     // The desktop tile must leave the last answer in reach even on a full sheet.
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.locator("#homework-big").evaluate((article) => { article.scrollTop = article.scrollHeight; });
