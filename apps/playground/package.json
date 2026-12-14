@@ -1,6 +1,6 @@
 {
   "name": "@aule/playground",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "A web page to talk to the Aule tutor with a microphone and a camera, for the people running a server",

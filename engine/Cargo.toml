@@ -4,7 +4,7 @@ members = ["crates/aule-core", "crates/contenido", "crates/math-check"]
 
 [workspace.package]
 edition = "2021"
-version = "0.0.1"  # x-aule-version
+version = "0.0.2"  # x-aule-version
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
