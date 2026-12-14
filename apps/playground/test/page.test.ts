@@ -1264,7 +1264,7 @@ test("the board gives a drawing and the camera the room they need, and the camer
   // screen leaves, up to a square, the card waits and the conversation keeps its newest words.
   const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
   assert.match(one, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, min\(calc\(100vw - 2 \* \(var\(--edge\) \+ var\(--frame\) \+ 1px\) - 32px\), calc\(100vh - 520px\)\), 520px\);/);
-  assert.match(one, /:has\(\.stage\[data-shows="camera"\]\) \{\s*--chat-least: 112px;/);
+  assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 112px;/);
   assert.match(one, /\.stage\[data-shows="camera"\] ~ \.card \{\s*display: none;/);
   // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
   // camera shows: out of sight, not out of the tree, since the first is a status.

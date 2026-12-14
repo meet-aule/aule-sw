@@ -89,6 +89,8 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
     // While the camera or the ways to take a photo show the board is a plain panel, with no frame drawn
     // around it (the style sheet's).
     board.toggleAttribute("data-camera", away());
+    // The grid needs room for either panel even in browsers without :has().
+    board.closest(".screen")?.toggleAttribute("data-board-panel", open || away());
     say($("camera-title"), "camera_title");
     panel.setAttribute("aria-label", words("tools", language()));
     panel.lang = language();

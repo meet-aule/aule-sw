@@ -1417,9 +1417,7 @@ html[data-screen="session"] body {
     max-height: 100%;
   }
 
-  .screen[data-screen="session"]:has(.whiteboard[data-tools]),
-  .screen[data-screen="session"]:has(.stage[data-shows="choose"]),
-  .screen[data-screen="session"]:has(.stage[data-shows="camera"]) {
+  .screen[data-screen="session"][data-board-panel] {
     --chat-least: 112px;
   }
 

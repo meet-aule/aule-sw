@@ -62,12 +62,14 @@ test("the tab is a disclosure: «Herramientas» opens the tools, «Ocultar» put
   assert.equal(tab.querySelector<HTMLElement>(".icon")?.dataset.icon, "chevron_left");
   // The board under the tools is marked, for the style sheet to take it out of reach.
   assert.equal(board.hasAttribute("data-tools"), true);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
   tab.click();
   assert.equal(panel.hidden, true);
   assert.equal(tab.textContent.trim(), "Herramientas");
   assert.equal(tab.getAttribute("aria-expanded"), "false");
   assert.equal(tab.querySelector<HTMLElement>(".icon")?.dataset.icon, "apps");
   assert.equal(board.hasAttribute("data-tools"), false);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), false);
   // Six tiles, in the owner's sketch's order, each a button with its word.
   assert.deepEqual(Array.from(document.querySelectorAll("#tools .board-tool"), (one) => [one.tagName, one.getAttribute("data-tool"), one.textContent.trim()]), [
     ["BUTTON", "camera", "Cámara"], ["BUTTON", "print", "Imprimir"], ["BUTTON", "replay", "Repetir"],
@@ -163,6 +165,7 @@ test("while the camera shows the tab is «Volver», a plain button that turns th
   assert.equal(panel.hidden, true);
   // For the style sheet, which draws the board as a plain panel while the camera has it.
   assert.equal(board.hasAttribute("data-camera"), true);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
   assert.equal(tab.textContent.trim(), "Volver");
   assert.equal(tab.hasAttribute("aria-expanded"), false);
   assert.equal(tab.hasAttribute("aria-controls"), false);
@@ -191,6 +194,7 @@ test("while the ways to take a photo of the homework show, the tab is «Volver»
   await settled();
   assert.equal(panel.hidden, true, "the tools go");
   assert.equal(board.hasAttribute("data-camera"), true);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
   assert.equal(tab.textContent.trim(), "Volver");
   assert.equal(tab.hasAttribute("aria-expanded"), false);
   tab.click();
@@ -201,6 +205,7 @@ test("while the ways to take a photo of the homework show, the tab is «Volver»
   await settled();
   assert.equal(tab.textContent.trim(), "Herramientas");
   assert.equal(board.hasAttribute("data-camera"), false);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), false);
 });
 
 test("the steps' strip is marked to show only while the child goes back over the board", async () => {
