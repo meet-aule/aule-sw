@@ -192,14 +192,38 @@ html[data-screen="session-end"] .site-footer a:first-child {
 /* A dot and a comma are a speck at the keys' size. */
 .keypad-key:is([data-key="times"], [data-key="mark"]) { font-size: 2rem; font-weight: 800; }
 .keypad-key:disabled, .keypad-field:disabled { opacity: 0.55; }
-/* On one column the board's page scrolls inside its frame (Whiteboard.module.css): the field a keypad
-   writes in stays at the frame's top and «Listo» at its foot while the child goes down the keys, as
-   long as the widget's part of the page is in sight. Neither the board nor an exercise's card is a
-   box that scrolls there, so they let the two stick to the frame. */
-@media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
-  html[data-answering] .work > .stage > .board, html[data-answering] .work .board-question { overflow: visible; }
-  .board-answer > .keypad-field { position: sticky; top: 0; z-index: 1; }
-  :is(.board-answer, .board-question) > .board-answer-done { position: sticky; bottom: 8px; z-index: 1; }
+/* A widget's drawing, instructions and controls scroll together above «Listo». Reserving the
+   button's row keeps it in reach on a short screen without covering an option or a keypad key.
+   The field stays with the lower keys while the child writes. */
+html[data-answering] .whiteboard:not([data-tools]) .work > .stage[data-shows="drawing"] {
+  flex: 1 1 auto;
+  min-height: min(100%, 200px);
+}
+html[data-answering] .stage > .board { grid-template-rows: minmax(0, 1fr) auto; }
+html[data-answering] .stage #board-drawing {
+  display: block;
+  place-self: stretch;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 60px;
+}
+html[data-answering] .stage #board-drawing > svg { height: auto; max-height: 100%; }
+html[data-answering] .stage .board-question { overflow: visible; }
+.board-answer-note:empty { display: none; }
+.board-answer > .keypad-field { position: sticky; top: 0; z-index: 1; }
+.board > .board-answer-done { margin-block: 8px; }
+@media (min-width: 901px) and (min-height: 640px) {
+  /* Leave the corner of the board clear. Where :has() is available, also show the hint,
+     field and first row of keys below the drawing. The rest of the keypad scrolls. */
+  .board > .board-answer-done { margin-block: var(--card); }
+  html[data-answering] .stage #board-drawing:has(.board-answer button) > svg {
+    max-height: min(100%, max(196px, 100% - 156px));
+  }
+}
+@media (max-height: 440px) {
+  .board > .board-answer-done { min-height: 44px; }
+  .board-answer > .keypad-field { min-height: 44px; padding-block: 2px; }
 }
 #board-adjust {
   display: flex;

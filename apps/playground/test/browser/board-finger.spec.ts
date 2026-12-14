@@ -2,11 +2,11 @@
 // drags (a number line's point and an inequality's, a coordinate plane's point, a plot's bar, the
 // cards of a sorter, an orderer, a categorizer and a matcher, the ruler and the protractor's arm)
 // follows the finger to where it stops, and the browser never takes the drag for a pan
-// (`pointercancel`). On a 360 × 740 phone and a 390 × 664 one, «Listo» is in sight as each widget
+// (`pointercancel`). On phones in both orientations, «Listo» is in sight as each widget
 // shows, and the field a keypad writes in stays in sight while its lower keys are pressed; the
 // steps' strip of «Repetir» has targets of 44 px and «Volver al directo» in sight.
 // Regression: #603, a drag that started on a board's handle was cancelled by the phone after a few
-// pixels, and «Listo» was under the board's edge in most widgets.
+// pixels, and «Listo» was under the board's edge in most widgets, including on a phone on its side.
 // Chromium as an Android phone: the touches go through CDP's Input.dispatchTouchEvent, the
 // browser's own gesture path, which a mouse and dispatched pointer events skip. The page is the
 // built one; the room is the eval's stand-in (evals/board/stand-in-room.ts), moved by hand, and
@@ -124,7 +124,7 @@ async function session(page: Page) {
   });
 }
 
-/** A phone held upright, as Chrome on Android is: a finger for a pointer, and the page at three device pixels a CSS pixel. */
+/** Chrome on Android: a finger for a pointer, and the page at three device pixels a CSS pixel. */
 async function phone(browser: Browser, baseURL: string | undefined, viewport = ANDROID) {
   const context = await browser.newContext({ baseURL, viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -144,7 +144,7 @@ const shows = async (page: Page, visual: object) => {
 const frame = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 const watch = (page: Page) => page.evaluate(() => (window as unknown as { watch: Watch }).watch);
 const cancelled = (page: Page) => page.evaluate(() => (window as unknown as { watch: Watch }).watch.cancelled.splice(0));
-const scrolled = (page: Page) => page.evaluate(() => document.querySelector(".work")!.scrollTop);
+const scrolled = (page: Page) => page.evaluate(() => document.querySelector(".work")!.scrollTop + document.getElementById("board-drawing")!.scrollTop);
 
 /** A finger pressed at `from`, moved to `to` over a few frames, and lifted, through the browser's own touch input. */
 async function touchDrag(cdp: CDPSession, page: Page, from: Point, to: Point, steps = 12) {
@@ -309,23 +309,32 @@ test("the ruler follows a finger, and the protractor's arm is swung round by one
   await context.close();
 });
 
-for (const [name, viewport] of [["a 360 × 740 phone", ANDROID], ["a 390 × 664 phone", IPHONE]] as const) {
+for (const [name, viewport] of [
+  ["a 360 × 740 phone", ANDROID], ["a 390 × 664 phone", IPHONE],
+  ["a 667 × 375 phone", { width: 667, height: 375 }], ["a 560 × 320 phone", { width: 560, height: 320 }],
+  ["a 901 × 640 touch screen", { width: 901, height: 640 }],
+] as const) {
   test(`on ${name}, «Listo» is in sight as each widget shows, and the field a keypad writes in stays in sight`, async ({ browser }, info) => {
     const { context, page } = await phone(browser, info.project.use.baseURL, viewport);
     const hidden: string[] = [];
     for (const [family, visual] of FAMILIES) {
       await shows(page, visual);
       await page.locator(".board-answer-done").waitFor();
+      if (await scrolled(page)) hidden.push(`the start of ${family}`);
       if (!(await inSight(page, ".board-answer-done"))) hidden.push(`«Listo» of ${family}`);
       if (!family.endsWith(".typed")) continue;
-      // At the foot of the board's page, where its lower keys are, the field is still in sight.
-      await page.evaluate(() => {
-        const work = document.querySelector(".work")!;
-        work.scrollTop = work.scrollHeight;
-      });
+      const field = page.locator(".keypad-field");
+      if (viewport.width === 901 && !(await inSight(page, '.keypad-key[data-key="7"]'))) hidden.push(`the first key of ${family}`);
+      await page.locator('.keypad-key[data-key="7"]').tap({ timeout: 5000 });
+      await expect(field).toHaveValue("7");
+      // At the foot of the keypad the field must remain readable and the last key tappable.
+      await page.locator("#board-drawing").evaluate((drawing) => { drawing.scrollTop = drawing.scrollHeight; });
       await frame(page);
+      if (!(await inSight(page, '.keypad-key[data-key="back"]'))) hidden.push(`the last key of ${family}`);
       if (!(await inSight(page, ".keypad-field"))) hidden.push(`the field of ${family}, by the lower keys`);
       if (!(await inSight(page, ".board-answer-done"))) hidden.push(`«Listo» of ${family}, by the lower keys`);
+      await page.locator('.keypad-key[data-key="back"]').tap({ timeout: 5000 });
+      await expect(field).toHaveValue("");
     }
     expect(hidden).toEqual([]);
     // The page itself never scrolls: the board does, inside its frame.

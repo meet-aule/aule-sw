@@ -1309,16 +1309,14 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // What the board holds is one page, which scrolls inside the frame: the frame and its tab stay.
   assert.match(rule(".work"), /overflow-y: auto;[\s\S]*scroll-padding-block: 8px;/);
   // The conversation scrolls in its own box, at every size; nothing pins it to a share of the
-  // screen, nor sticks a part of the session over another. Only inside the board's own page, which
-  // scrolls in its frame, do a widget's «Listo», the field its keypad writes in and the steps' strip
-  // stick to that frame, so that a phone's board keeps them in sight (Notebook.module.css).
+  // screen, nor sticks a part of the session over another. The keypad's field and the steps' strip
+  // stick within the board. «Listo» has its own row below the drawing (board-finger.spec.ts).
   assert.match(rule(".talking #transcript"), /flex: 1 1 0;[\s\S]*overflow-y: auto;/);
   assert.doesNotMatch(css, /max-height: 50vh/);
   const sticky = rules(css).filter(([, body]) => /position: sticky/.test(body)).map(([selector]) => selector).sort();
   assert.deepEqual(sticky, [
     ".board-answer > .keypad-field",
     ".whiteboard[data-review] .work > .board-controls",
-    ":is(.board-answer, .board-question) > .board-answer-done",
   ]);
   // A card is always whole: it neither shrinks nor scrolls in a box of its own.
   const [, card] = rules(css).find(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".work > .card") ?? [];

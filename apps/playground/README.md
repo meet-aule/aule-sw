@@ -52,8 +52,9 @@ handle it drags holds the finger's touch (`holdTouch` in `board-svg.ts`): a
 phone otherwise takes the drag for a pan of the board and cancels it, and
 Chromium does not apply touch-action to an SVG's children. While a widget is
 up the page is marked `data-answering`: on a phone the board then takes the
-conversation's spare room, as the camera does, and «Listo» and the field a
-keypad writes in stick to the board's frame. The controller gives every widget the same
+conversation's spare room, as the camera does. In either orientation the
+drawing and its controls scroll above a separate row for «Listo». The keypad's
+field stays at the top while the lower keys are in use. The controller gives every widget the same
 «Listo»; it sends the answer with the tutor's RPC `board_answer` and keeps it
 in the board view, so the tutor reads it at every turn and «ya lo puse», said
 aloud, works without the button. A number line's point is dragged or tapped,

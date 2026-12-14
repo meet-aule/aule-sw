@@ -158,6 +158,7 @@ export class BoardAnswer {
     // Its own width, centred, in the question card's grid too.
     done.style.justifySelf = "center";
     done.textContent = this.#say("session.answer_done");
+    done.lang = this.#language;
     done.addEventListener("click", () => void this.submit());
     const note = document.createElement("p");
     note.className = "board-answer-note";
@@ -167,7 +168,10 @@ export class BoardAnswer {
       changed: () => this.#update(),
       submit: () => void this.submit(),
     });
-    panel.append(done, note);
+    // In a session the figure gives «Listo» a row below the scrolling drawing and its controls.
+    // A standalone widget has just its own panel.
+    (panel.closest("figure") ?? panel).append(done);
+    panel.append(note);
     // While a widget is on the board, the page says so: on a phone the board then takes the room the
     // conversation can give, as it does for the camera (Whiteboard.module.css). An attribute, not
     // :has(), which Safari 15.0 to 15.3 lack.
@@ -305,6 +309,7 @@ export class BoardAnswers {
     const answer = this.#current;
     if (!answer) return;
     if (!live || !this.#options.interactive() || JSON.stringify(visual) !== this.#drawn) return answer.detach();
+    const first = !answer.attached;
     const document = element.ownerDocument;
     const language = this.#options.language();
     if (visual.kind === "exercise") {
@@ -324,14 +329,16 @@ export class BoardAnswers {
       }
       element.replaceChildren(card);
       answer.attach(null, card);
-      return;
+    } else {
+      const svg = element.querySelector("svg");
+      const panel = document.createElement("figcaption");
+      panel.className = "board-answer";
+      panel.lang = language;
+      element.append(panel);
+      answer.attach(svg, panel);
     }
-    const svg = element.querySelector("svg");
-    const panel = document.createElement("figcaption");
-    panel.className = "board-answer";
-    panel.lang = language;
-    element.append(panel);
-    answer.attach(svg, panel);
+    // Each new exercise starts at its prompt. The drawing becomes a scroll box on attachment.
+    if (first) element.scrollTop = 0;
   }
 
   response() {
