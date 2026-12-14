@@ -52,7 +52,9 @@ jobs:
   browsers:
     name: Playground in Chromium, Firefox and WebKit
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The five profiles take 13 to 15 minutes of a runner now: under a limit of 15 a slow runner
+    # cancelled the job with every test passing so far.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: apps/playground
