@@ -91,7 +91,8 @@ async function record(page: Page) {
   await expect(visible(page)).toHaveAttribute("data-voice", "recording");
   await page.waitForFunction(() => window.probe.context!.currentTime >= 0.8);
   await visible(page).getByRole("button", { name: "Terminar" }).click();
-  await expect(visible(page).locator("audio")).toBeVisible();
+  await expect(visible(page).locator("audio")).toHaveCount(1);
+  await expect(visible(page).getByRole("button", { name: "Escuchar grabación" })).toBeVisible();
   const audio = await probe(page);
   expect(audio.tracks.every(track => track === "ended")).toBe(true);
   expect(audio.clips).toBe(1);
@@ -200,10 +201,20 @@ test("local playback, re-recording, page hide and cancellation discard clips wit
   const { clips } = await open(page);
   await page.locator("#interview-voice").click();
   await record(page);
-  await visible(page).locator("audio").evaluate(async (player: HTMLAudioElement) => {
+  const player = visible(page).locator("audio");
+  await player.evaluate((player: HTMLAudioElement) => {
     player.muted = true;
-    await player.play();
+    player.playbackRate = 0.5;
+    player.addEventListener("playing", () => { player.dataset.played = "yes"; }, { once: true });
   });
+  const listen = visible(page).getByRole("button", { name: "Escuchar grabación" });
+  expect((await listen.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await listen.click();
+  await expect(player).toHaveAttribute("data-played", "yes");
+  await visible(page).getByRole("button", { name: "Pausar audio" }).click();
+  await expect(listen).toBeVisible();
+  await expect(player).toHaveJSProperty("paused", true);
+  expect(clips).toEqual([]);
   await visible(page).getByText("Volver a grabar").click();
   await expect(visible(page)).toHaveAttribute("data-voice", "recording");
   expect((await probe(page)).clips).toBe(0);
@@ -220,6 +231,11 @@ test("local playback, re-recording, page hide and cancellation discard clips wit
   await expect(visible(page)).toHaveAttribute("data-voice", "ready");
   expect((await probe(page)).tracks).toEqual(["ended", "ended", "ended"]);
   await record(page);
+  await player.evaluate((audio: HTMLAudioElement) => {
+    audio.play = () => Promise.reject(new DOMException("synthetic denial", "NotAllowedError"));
+  });
+  await listen.click();
+  await expect(visible(page)).toContainText("No se pudo reproducir");
   await visible(page).getByText("Cancelar").click();
   await expect(visible(page)).toHaveAttribute("data-voice", "ready");
   expect((await probe(page)).clips).toBe(0);

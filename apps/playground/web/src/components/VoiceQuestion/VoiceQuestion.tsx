@@ -156,6 +156,8 @@ export function Microphone() {
 function Preview({ clip }: { clip: Blob }) {
   const t = useT();
   const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
   useLayoutEffect(() => {
     const player = audio.current!;
     const url = URL.createObjectURL(clip);
@@ -167,7 +169,32 @@ function Preview({ clip }: { clip: Blob }) {
       URL.revokeObjectURL(url);
     };
   }, [clip]);
-  return <audio ref={audio} controls controlsList="nodownload" preload="metadata" aria-label={t("voice.preview")} />;
+  async function toggle() {
+    const player = audio.current;
+    if (!player) return;
+    if (!player.paused) return player.pause();
+    setFailed(false);
+    try {
+      await player.play();
+    } catch {
+      if (audio.current === player) {
+        setPlaying(false);
+        setFailed(true);
+      }
+    }
+  }
+  return (
+    <>
+      <audio ref={audio} hidden preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
+      <button type="button" className="option" onClick={toggle}>
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path d={playing ? "M4 3h4v14H4zM12 3h4v14h-4z" : "M5 2l13 8-13 8z"} />
+        </svg>
+        {t(playing ? "voice.pause" : "voice.listen")}
+      </button>
+      {failed && <p role="status">{t("voice.play_failed")}</p>}
+    </>
+  );
 }
 
 function Recording({ stop }: { stop: () => void }) {

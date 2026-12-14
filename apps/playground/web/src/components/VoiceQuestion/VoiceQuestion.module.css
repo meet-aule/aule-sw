@@ -12,9 +12,11 @@
   overflow-wrap: anywhere;
 }
 
-:local(.voiceBox) audio {
-  width: 100%;
-  min-width: 0;
+:local(.voiceBox) .option {
+  justify-content: center;
+  min-height: 48px;
+  padding-inline: var(--space-2);
+  font-size: 15px;
 }
 
 :local(.voiceBox) q {
