@@ -220,11 +220,27 @@ export function VoiceQuestion({ voice, editing, children }: {
 }) {
   const t = useT();
   const { phase, pending } = voice;
+  const panel = useRef<HTMLDivElement>(null);
+  const keyboard = useRef(false);
+  useLayoutEffect(() => {
+    const box = panel.current;
+    if (!box) {
+      keyboard.current = false;
+      return;
+    }
+    // A keyboard action replaces its own button. Keep the next action in
+    // reach, unless the adult has already moved on to the written form.
+    if (!keyboard.current || document.hidden) return;
+    if (document.activeElement !== document.body && !box.contains(document.activeElement)) return;
+    const action = phase.kind === "recording" || phase.kind === "preview" || phase.kind === "ready";
+    box.querySelector<HTMLElement>(action ? "button" : '[role="status"]')?.focus();
+  }, [phase.kind]);
   if (!voice.enabled) return null;
   const limited = phase.kind === "error" && phase.reason === "limit";
   return (
-    <div className={styles.voiceBox} data-voice={phase.kind}>
-      <div role="status">
+    <div ref={panel} className={styles.voiceBox} data-voice={phase.kind}
+      onClickCapture={event => { keyboard.current = event.detail === 0; }}>
+      <div role="status" tabIndex={-1}>
         {phase.kind === "ready" && t(voice.quiet ? "voice.quiet" : "voice.hint", { seconds: ANSWER_SECONDS })}
         {phase.kind === "error" && t(`voice.${phase.reason}`)}
         {pending && t(`voice.${phase.kind}`)}

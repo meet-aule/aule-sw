@@ -269,7 +269,7 @@ test("no match, a long dictation and an unavailable provider keep manual correct
   await page.locator("#expect").fill("Más práctica");
   await page.locator('#expect-form button[type="submit"]').click();
   await record(page);
-  await visible(page).getByText("Transcribir").click();
+  await visible(page).getByRole("button", { name: "Transcribir" }).click();
   await expect(visible(page)).toContainText("No pudimos transcribir");
   await expect(visible(page)).not.toContainText("private");
   expect((await probe(page)).clips).toBe(0);
@@ -309,7 +309,7 @@ test("a response that arrives after skipping a question cannot edit the draft", 
   await page.locator("#interview-voice").click();
   await page.locator("#grade-skip").click();
   await record(page);
-  await visible(page).getByText("Transcribir").click();
+  await visible(page).getByRole("button", { name: "Transcribir" }).click();
   try {
     await started.promise;
     await expect(visible(page)).toHaveAttribute("data-voice", "sending");
@@ -321,5 +321,34 @@ test("a response that arrives after skipping a question cannot edit the draft", 
   await page.locator('section[data-screen="p07"] [data-back]').click();
   await expect(page.locator("#expect")).toHaveValue("");
   await expect(page.locator("#expect-form")).not.toContainText("Late answer");
+  expect(saved).toEqual([]);
+});
+
+test("the keyboard stays with replacement controls and reaches the suggestion in one step", async ({ page }) => {
+  // Safari can use Option-Tab for buttons. Check the browser's preference
+  // on plain controls before exercising the interview's own tab order.
+  const plain = await page.context().newPage();
+  await plain.setContent("<button>First</button><button>Second</button><input>");
+  await plain.getByText("First").press("Tab");
+  const next = await plain.getByText("Second").evaluate(el => el === document.activeElement) ? "Tab" : "Alt+Tab";
+  await plain.close();
+  const { clips, saved } = await open(page);
+  await page.locator("#interview-voice").press("Enter");
+  const panel = visible(page);
+  await panel.getByRole("button", { name: "Grabar respuesta" }).press("Enter");
+  await expect(panel.getByRole("button", { name: "Terminar" })).toBeFocused();
+  await page.waitForFunction(() => window.probe.context!.currentTime >= 0.8);
+  await page.keyboard.press("Space");
+  await expect(panel.getByRole("button", { name: "Escuchar grabación" })).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(panel.getByRole("button", { name: "Transcribir" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel).toHaveAttribute("data-voice", "review");
+  await expect(panel.getByRole("status")).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(page.locator("#voice-grade")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#p06-title")).toBeFocused();
+  expect(clips).toEqual(["grade"]);
   expect(saved).toEqual([]);
 });
