@@ -66,18 +66,28 @@ export function marker(x: number, y: number, number: number) {
     `<text x="${x}" y="${Math.round((y + 0.35 * TYPE.min) * 10) / 10}" font-size="${TYPE.min}" font-weight="700" text-anchor="middle">${number}</text>`;
 }
 
-/** The choices' list, one under another, all at one size: the largest their boxes and the list's width hold. */
-function bank(v: Visual<"label_image">, grid: ReturnType<typeof labelGrid>) {
+/**
+ * Where the choices' list is beside the picture: a box for each, one under
+ * another, and the one size all are written at, the largest their boxes and
+ * the list's width hold. The answer widget takes a tap on each box.
+ */
+export function bankBoxes(v: Pick<Visual<"label_image">, "choices">, grid: ReturnType<typeof labelGrid>) {
   const { left, right } = grid.bank;
   const room = right - left;
   const count = v.choices.length;
   const height = Math.min(Math.round(TYPE.label * 1.6), (grid.size - CHOICE_GAP * (count - 1)) / count);
   const first = grid.top + (grid.size - count * (height + CHOICE_GAP) + CHOICE_GAP) / 2;
   const size = Math.min(...v.choices.map((choice) => fitted(choice, Math.min(TYPE.label, height / 1.25), room - 24, TYPE.floor)));
+  return { size, gap: CHOICE_GAP, boxes: v.choices.map((_, i) => ({ x: left, y: first + i * (height + CHOICE_GAP), width: room, height })) };
+}
+
+/** The choices' list, as `bankBoxes` lays it out. */
+function bank(v: Visual<"label_image">, grid: ReturnType<typeof labelGrid>) {
+  const { size, boxes } = bankBoxes(v, grid);
   return v.choices.map((choice, i) => {
-    const y = first + i * (height + CHOICE_GAP);
-    return `<rect x="${left}" y="${y}" width="${room}" height="${height}" rx="10" fill="#fff" stroke="${INK}" stroke-width="${STROKE.thin}"/>` +
-      text(left + room / 2, Math.round((y + height / 2 + 0.35 * size) * 10) / 10, choice, { size, weight: 600, room: room - 24 + 1, least: TYPE.floor });
+    const { x, y, width, height } = boxes[i];
+    return `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="10" fill="#fff" stroke="${INK}" stroke-width="${STROKE.thin}"/>` +
+      text(x + width / 2, Math.round((y + height / 2 + 0.35 * size) * 10) / 10, choice, { size, weight: 600, room: width - 24 + 1, least: TYPE.floor });
   }).join("");
 }
 

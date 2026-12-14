@@ -13,8 +13,8 @@
 // as coordinates only when the plane writes them (plane.showTooltips): the
 // student reads them off the axes, as in Perseus without tooltips.
 
-import { GREY, H, INK, W } from "../board-svg.ts";
-import { rounded as r, SPACE } from "../visuals/design.ts";
+import { GREY, H, holdTouch, INK, W } from "../board-svg.ts";
+import { FINGER, rounded as r, SPACE } from "../visuals/design.ts";
 import { clipOf, writing } from "../visuals/coordinate-plane.ts";
 import { allowed, counts, drawGraph, graphRespond, MODES, snapped, snapStep } from "../visuals/plane-graph.ts";
 import { geometry, SIZE, written } from "../visuals/plane.ts";
@@ -25,9 +25,9 @@ import type { GraphRespond } from "../visuals/plane-graph.ts";
 import type { Coordinates, Geometry } from "../visuals/plane.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
-// A finger reaches a point from this far, in drawing units: 49 of 800 is 22
-// CSS pixels on a 360-pixel phone, a 44-pixel target round it.
-export const REACH = 49;
+// A finger reaches a point from this far, in drawing units: half a finger's
+// band (visuals/design.ts), a 44-pixel target round it on the smallest phone.
+export const REACH = FINGER / 2;
 
 /**
  * Where renderVisual drew this plane in `svg`: under its title, which takes one
@@ -306,6 +306,8 @@ export function mountPlaneGraph(host: AnswerHost): AnswerWidget {
     [remove, "click", () => take(points.length - 1)],
   ];
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener);
+  // A finger on the grid puts a point down and drags it; the style's touch-action does not reach an SVG's children.
+  const release = holdTouch(svg, ".board-answer-plane", () => locked);
   show();
 
   return {
@@ -321,6 +323,7 @@ export function mountPlaneGraph(host: AnswerHost): AnswerWidget {
     },
     destroy() {
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
+      release();
       layer.remove();
       status.remove();
       position.remove();

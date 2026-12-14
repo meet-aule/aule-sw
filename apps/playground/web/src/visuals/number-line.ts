@@ -2,7 +2,7 @@
 // inequality names.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { fitted, H, INK, inlineMath, line, lineBox, mathWidth, numericLabel, places, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
+import { fitted, H, INK, inlineMath, line, lineBox, mathWidth, numericLabel, places, round2, runs, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 type Style = NonNullable<Visual<"number_line">["labelStyle"]>;
@@ -216,9 +216,17 @@ export function numberLine(v: Visual<"number_line">, frame: Frame) {
     if (jump.label) {
       const label = numericLabel(jump.label, language);
       const room = Math.min(300, W - 2 * SPACE.edge);
-      const half = textWidth(label, fitted(label, TYPE.label, room)) / 2;
+      // A fraction in it is stacked, as the ticks' are, so that «+1 1/2» never
+      // reads «+11/2»: at the largest size that fits, with its foot where a
+      // plain label's is, the fraction rising from there.
+      const stacked = runs(label).some((run) => "num" in run);
+      let size: number = TYPE.label;
+      while (stacked && size > TYPE.floor && mathWidth(label, size) > room) size -= 1;
+      const half = (stacked ? mathWidth(label, size) : textWidth(label, fitted(label, TYPE.label, room))) / 2;
       const middle = Math.max(SPACE.edge + half, Math.min(W - SPACE.edge - half, (a + b) / 2));
-      out += text(Math.round(middle * 100) / 100, y - 24 - lift, label, { size: TYPE.label, weight: 600, room });
+      out += stacked
+        ? inlineMath(round2(middle), round2(y - 24 - lift - (lineBox(label, size).down - 0.2 * size)), label, size, { weight: 600 })
+        : text(Math.round(middle * 100) / 100, y - 24 - lift, label, { size: TYPE.label, weight: 600, room });
     }
   }
   const description = wordsIn(language, "session.board_number_labels", { labels: labels.join("; ") });

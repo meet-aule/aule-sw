@@ -14,7 +14,7 @@
 // page's 56-pixel answer buttons) do the same for a finger the plot is too
 // small for. The scale is the drawing's own, so it stays put while values change.
 
-import { GREY, INK, numericLabel } from "../board-svg.ts";
+import { GREY, holdTouch, INK, numericLabel } from "../board-svg.ts";
 import { plotDrawing, plotLayout, scaleOf, TILED } from "../visuals/plot.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
@@ -221,6 +221,8 @@ export function mountPlotValues(host: AnswerHost): AnswerWidget {
     [layer, "focusout", () => queueMicrotask(show)],
   ];
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener);
+  // A finger on the plot sets a bar and drags it; the style's touch-action does not reach an SVG's children.
+  const release = holdTouch(svg, "g.board-answer-plot", () => locked);
   show();
 
   return {
@@ -232,6 +234,7 @@ export function mountPlotValues(host: AnswerHost): AnswerWidget {
     },
     destroy() {
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
+      release();
       layer.remove();
       panel.remove();
     },

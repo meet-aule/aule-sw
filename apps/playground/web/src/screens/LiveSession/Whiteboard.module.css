@@ -1443,6 +1443,13 @@ html[data-screen="session"] body {
   .whiteboard[data-tools]:has(#device:not([hidden])) .work > .stage {
     min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), calc(var(--tools) + 64px));
   }
+
+  /* While the board takes an answer, it has the room the camera has: the conversation keeps its
+     newest words, and the widget and its «Listo» show (board-answer.ts marks the page, since
+     Safari 15.0 to 15.3 have no :has). */
+  html[data-answering] .screen[data-screen="session"] {
+    --chat-least: 112px;
+  }
 }
 
 /* A short phone held upright: the gaps and the bar to talk are smaller, so the board and
