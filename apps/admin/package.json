@@ -1,6 +1,6 @@
 {
   "name": "@aule/admin",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "The team's console at admin.meetaule.com: the families, the numbers and the plans, behind its own sign-in",

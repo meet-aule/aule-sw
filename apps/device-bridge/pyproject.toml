@@ -1,6 +1,6 @@
 [project]
 name = "aule-device-bridge"
-version = "0.0.1"  # x-aule-version
+version = "0.0.2"  # x-aule-version
 description = "Joins an Aule device to its session's LiveKit room: the firmware's WebSocket on one side, the room on the other"
 requires-python = ">=3.13,<3.15"
 license = "Apache-2.0"
