@@ -127,6 +127,8 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   // Approved: frame 7, the board big with the homework as a tile in its corner.
   await page.locator("#homework-approve").click();
   await expect(page.locator("#homework-review")).toBeHidden();
+  await expect(page.locator("#homework-photo")).toHaveJSProperty("width", 0);
+  await expect(page.locator("#homework-sheet")).toBeEmpty();
   await expect(page.locator("#whiteboard")).toBeVisible();
   await expect(page.locator("#board-swap")).toBeVisible();
   await expect(page.locator("#board-swap")).toContainText("Tarea");
@@ -136,6 +138,19 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   await expect(page.locator("#homework-big")).toBeVisible();
   await expect(page.locator("#homework-big .homework-item")).toHaveCount(3);
   await expect(page.locator("#board-swap")).toContainText("Pizarra");
+  // Regression: #602, asking for another photo while the sheet was big hid the camera behind it.
+  await page.locator("#tools-tab").click();
+  await page.locator('#tools [data-tool="camera"]').click();
+  await page.locator("#photo-here").click();
+  await expect(page.locator("#camera-view")).toBeVisible();
+  await expect(page.locator("#homework-big")).toBeHidden();
+  await expect(page.locator("#board-swap")).toBeHidden();
+  // The stand-in has no frame yet. An early tap must not publish video or fall back to show_work.
+  await page.locator("#cam-send").click();
+  await expect(page.locator("#camera-view")).toBeVisible();
+  expect(await page.evaluate(() => window.standIn.asked.some((call) => call.method === "show_work"))).toBe(false);
+  await page.locator("#cam-cancel").click();
+  await expect(page.locator("#homework-big")).toBeVisible();
   await page.evaluate((drawing) => window.standIn.shows(drawing as never), { ...CIRCLE, title: "Un cuarto" });
   await expect(page.locator("#homework-big")).toBeHidden();
   await expect(page.locator("#board-swap")).toContainText("Tarea");
@@ -161,6 +176,7 @@ test("a page with no homework on it asks for another photo; «Volver» closes th
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
   await expect(page.locator("#photo-choose")).toBeHidden();
   await expect.poll(() => capture.revoked).toBe(revoked + 1);
+  await expect(page.locator("#photo-qr-path")).not.toHaveAttribute("d", /./);
   await expect(page.locator("#tools-tab")).toContainText("Herramientas");
 });
 
@@ -174,4 +190,79 @@ test("a photo the student chose is read the same way, and «Volver a tomar foto�
   expect((await asked(page)).at(-1)).toEqual({ action: "retake", revision: 1 });
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
   await expect(page.locator("#homework-review")).toBeHidden();
+});
+
+test.describe("the photo on a touch screen", () => {
+  test.use({ hasTouch: true });
+
+  // Regression: #602, a short screen clipped the QR and the review tabs reached into the conversation.
+  test("both ways to take the photo fit, and each tab stays under its own panel in either orientation", async ({ page }) => {
+    const capture: Capture = { minted: 0, revoked: 0, photo: null };
+    await session(page, capture);
+    await page.evaluate(() => window.standIn.says("Muéstrame los ejercicios de tu cuaderno."));
+    const sizes = [[320, 568], [375, 812], [568, 320], [667, 375], [812, 375], [900, 640]];
+    await page.locator("#tools-tab").tap();
+    await page.locator('#tools [data-tool="camera"]').tap();
+    await expect(page.locator("#photo-phone")).toBeVisible();
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      const clipped = await page.locator(".work").evaluate((work) => {
+        const bounds = work.getBoundingClientRect();
+        return [...work.querySelectorAll("#camera-title, #photo-here, #photo-qr, #photo-phone-label")].filter((element) => {
+          const { left, right, top, bottom } = element.getBoundingClientRect();
+          return left < bounds.left || right > bounds.right || top < bounds.top || bottom > bounds.bottom;
+        }).map((element) => element.id);
+      });
+      expect.soft(clipped, String(width)).toEqual([]);
+    }
+    await page.locator("#photo-here").tap();
+    await expect(page.locator("#camera-view")).toBeVisible();
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator("#cam-send")).toBeInViewport({ ratio: 0.99 });
+      await expect(page.locator("#cam-cancel")).toBeInViewport({ ratio: 0.99 });
+    }
+    await page.locator("#cam-cancel").tap();
+    await page.locator("#tools-tab").tap();
+    await page.locator('#tools [data-tool="camera"]').tap();
+    await expect(page.locator("#photo-phone")).toBeVisible();
+    capture.photo = await jpeg(page);
+    await expect(page.locator("#homework-review")).toBeVisible({ timeout: 10_000 });
+    await expect.poll(async () => (await asked(page)).at(-1)?.action).toBe("read");
+    const items = Array.from({ length: 12 }, (_, i) => ({ ...SHEET.items[i === 2 ? 2 : 0], label: String(i + 1) }));
+    const sheet = { ...SHEET, items, title: "Fracciones".repeat(7) };
+    await page.evaluate((sheet) => window.standIn.tells("aule.homework", JSON.stringify({ state: "proposed", revision: 1, sheet })), sheet);
+    await expect(page.locator("#homework-sheet")).toBeVisible();
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      const fit = await page.locator("#homework-review").evaluate((review) => {
+        const [photo, sheet] = [...review.querySelectorAll(".homework-panel")];
+        const a = photo.getBoundingClientRect(), b = sheet.getBoundingClientRect();
+        const surface = sheet.querySelector(".homework-surface")!;
+        return {
+          beside: a.right <= b.left && a.top === b.top,
+          tabs: [photo, sheet].every((panel) => {
+            const tab = panel.querySelector("button")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
+            return tab.left >= box.left && tab.right <= box.right && tab.height >= 44 && tab.bottom <= review.getBoundingClientRect().bottom + 1;
+          }),
+          lines: [...sheet.querySelectorAll(".homework-item")].every((item) =>
+            item.children[0].getBoundingClientRect().bottom > item.children[1].getBoundingClientRect().top),
+          fits: surface.scrollWidth <= surface.clientWidth,
+        };
+      });
+      expect.soft(fit, String(width)).toEqual({ beside: true, tabs: true, lines: true, fits: true });
+    }
+    await page.locator("#homework-approve").tap();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.locator("#board-swap").tap();
+    const tools = await page.locator("#tools-tab").boundingBox();
+    const swap = await page.locator("#board-swap").boundingBox();
+    expect(Math.abs(tools!.x + tools!.width / 2 - 160)).toBeLessThan(1);
+    expect.soft(tools!.x + tools!.width).toBeLessThanOrEqual(swap!.x);
+    // The desktop tile must leave the last answer in reach even on a full sheet.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.locator("#homework-big").evaluate((article) => { article.scrollTop = article.scrollHeight; });
+    const answer = await page.locator("#homework-big .homework-answer").last().boundingBox();
+    expect(answer!.y + answer!.height).toBeLessThanOrEqual((await page.locator("#board-swap").boundingBox())!.y);
+  });
 });
