@@ -190,6 +190,47 @@ test("the adult hears each question, reviews each clip and confirms a corrected 
   await expect(page.locator("[data-voice]")).toHaveCount(0);
 });
 
+test("the interview keeps voice by the question and moves the answers alongside when they fit", async ({ page }) => {
+  const initial = page.viewportSize()!;
+  const defaults = { alongside: initial.width >= 660, logo: initial.width >= 768 };
+  const { clips, saved } = await open(page);
+  async function layout(id: string, answer: string, expected = defaults) {
+    const screen = page.locator(`section[data-screen="${id}"]`);
+    await expect(screen.locator("[data-back]")).toBeVisible();
+    await expect(screen.locator(".wordmark")).toBeVisible({ visible: expected.logo });
+    if (id !== "p05") await expect(screen.locator("[data-voice]")).toBeVisible();
+    const sizes = await screen.evaluate((root, control) => {
+      const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+      const title = box("h2");
+      const answers = box(control);
+      const voice = root.querySelector("[data-voice]")?.getBoundingClientRect();
+      return {
+        alongside: title.right <= answers.left && answers.top < title.bottom,
+        stacked: answers.left < title.right && (voice ?? title).bottom <= answers.top,
+        voiceWithTitle: !voice || (voice.left === title.left && voice.top >= title.bottom),
+        fits: document.documentElement.scrollWidth <= innerWidth,
+      };
+    }, answer);
+    expect(sizes).toEqual({ alongside: expected.alongside, stacked: !expected.alongside, voiceWithTitle: true, fits: true });
+  }
+  await layout("p05", "#voice-intro");
+  await page.locator("#interview-voice").click();
+  await layout("p06-grade", "#grade-options");
+  await page.locator("#grade-skip").click();
+  await layout("p06", "#expect");
+  await page.locator("#expect").fill("Que practique fracciones.");
+  for (const landscape of [{ width: 667, height: 375 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(landscape);
+    await layout("p06", "#expect", { alongside: true, logo: false });
+    await expect(page.locator("#expect")).toHaveValue("Que practique fracciones.");
+  }
+  await page.setViewportSize(initial);
+  await page.locator('#expect-form button[type="submit"]').click();
+  await layout("p07", "#likes");
+  expect(clips).toEqual([]);
+  expect(saved).toEqual([]);
+});
+
 test("a written interview never opens the microphone or speaks, even with voice enabled", async ({ page }) => {
   const { clips } = await open(page);
   await page.locator("#interview-start").click();

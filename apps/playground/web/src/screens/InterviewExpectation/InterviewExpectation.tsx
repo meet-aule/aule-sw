@@ -43,20 +43,20 @@ export function InterviewExpectation() {
   }
 
   return (
-    <form className="frame" id="expect-form" onSubmit={next} noValidate autoComplete="off">
+    <form className={`frame ${styles.interview}`} id="expect-form" onSubmit={next} noValidate autoComplete="off">
       <ScreenHead t={t} back progress="steps" />
       <div className="screen-body">
         <div className="question">
           <p className="question-step" data-i18n="interview.step_2">{t("interview.step_2")}</p>
           <h2 className="question-title" id="p06-title" tabIndex={-1} data-i18n="interview.expect_title">{t("interview.expect_title")}</h2>
-        </div>
-        <div className="controls">
           <VoiceQuestion voice={voice} editing={!replace}>
             {replace && <button type="button" className="primary" onClick={() => {
               if (voice.answer) fill(voice.answer.text);
               field.current?.focus();
             }}>{t("voice.replace")}</button>}
           </VoiceQuestion>
+        </div>
+        <div className="controls">
           <div className="field">
             <label className="sr-only" htmlFor="expect" data-i18n="interview.expect_label">{t("interview.expect_label")}</label>
             <textarea ref={field} onInput={event => {
@@ -69,13 +69,13 @@ export function InterviewExpectation() {
             </p>
             <TypedNote id="expect-typed" typed={typed} words={(key, values) => t(`typed.${key}`, values)} />
           </div>
+          <div className={styles.screenFoot}>
+            <button type="button" className="link" id="expect-skip" onClick={() => go("p07")} data-i18n="interview.skip">{t("interview.skip")}</button>
+            <button type="submit" className="primary" disabled={voice.pending || tooLong} data-i18n={voice.enabled ? "voice.confirm" : "common.next"}>
+              {t(voice.enabled ? "voice.confirm" : "common.next")}
+            </button>
+          </div>
         </div>
-      </div>
-      <div className={styles.screenFoot}>
-        <button type="button" className="link" id="expect-skip" onClick={() => go("p07")} data-i18n="interview.skip">{t("interview.skip")}</button>
-        <button type="submit" className="primary" disabled={voice.pending || tooLong} data-i18n={voice.enabled ? "voice.confirm" : "common.next"}>
-          {t(voice.enabled ? "voice.confirm" : "common.next")}
-        </button>
       </div>
     </form>
   );
