@@ -1,5 +1,5 @@
-// Invented family and answers, a generated tone in place of microphone input.
-// Keep the browser's real encoder, audio player, decoder and resampler.
+// Invented family and answers. Use a tone instead of a real microphone and
+// exercise the browser's player, decoder, resampler and any native encoder.
 import { expect, test, type Page } from "@playwright/test";
 import { MAX_AUDIO_BYTES } from "../../web/src/contracts/interview.ts";
 
@@ -14,7 +14,7 @@ const replies = {
 };
 
 type AudioProbe = {
-  spoken: string[]; cancelled: number; tracks: MediaStreamTrack[]; context?: AudioContext;
+  spoken: string[]; cancelled: number; tracks: MediaStreamTrack[]; clock?: AudioContext | HTMLAudioElement;
   urls: string[]; revoked: string[]; allow?: () => void;
 };
 declare global { interface Window { probe: AudioProbe } }
@@ -22,24 +22,75 @@ declare global { interface Window { probe: AudioProbe } }
 async function open(page: Page, mode: "ready" | "denied" | "late" | "unsupported" | "quiet" = "ready", lang = "es") {
   const clips: string[] = [];
   const saved: Record<string, unknown>[] = [];
-  await page.addInitScript(mode => {
+  const linuxWebKit = process.platform === "linux" && page.context().browser()?.browserType().name() === "webkit";
+  await page.addInitScript(({ mode, linuxWebKit }) => {
     const probe: AudioProbe = window.probe = { spoken: [], cancelled: 0, tracks: [], urls: [], revoked: [] };
     Object.defineProperty(window, "speechSynthesis", { value: mode === "quiet" ? undefined : {
       speak: (utterance: SpeechSynthesisUtterance) => probe.spoken.push(utterance.text),
       cancel: () => probe.cancelled++,
     } });
-    if (mode === "unsupported") Object.defineProperty(window, "MediaRecorder", { value: undefined });
-    Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => {
-      if (mode === "denied") throw new DOMException("denied", "NotAllowedError");
-      const context = probe.context = new AudioContext();
+    // A self-contained two-second mono WAV. No sound card or fixture file.
+    function tone() {
+      const rate = 24_000;
+      const samples = Int16Array.from({ length: 2 * rate }, (_, i) => Math.round(15000 * Math.sin(2 * Math.PI * 440 * i / rate)));
+      return new Blob([
+        "RIFF", new Uint32Array([36 + samples.byteLength]), "WAVEfmt ", new Uint32Array([16]),
+        new Uint16Array([1, 1]), new Uint32Array([rate, rate * 2]), new Uint16Array([2, 16]),
+        "data", new Uint32Array([samples.byteLength]), samples,
+      ], { type: "audio/wav" });
+    }
+    if (mode === "unsupported") {
+      Object.defineProperty(window, "MediaRecorder", { value: undefined });
+    } else if (linuxWebKit && typeof MediaRecorder === "undefined") {
+      // Playwright's Linux WebKit lacks the recorder. Supply only that API
+      // for the voice scenarios, keeping the unsupported case above separate.
+      class ToneRecorder extends EventTarget {
+        state = "inactive";
+        ondataavailable?: (chunk: { data: Blob }) => void;
+        onstop?: () => void;
+        constructor(stream: MediaStream) {
+          super();
+          if (!stream.getAudioTracks().some(track => track.readyState === "live")) throw new Error("no audio track");
+        }
+        start() { this.state = "recording"; }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable?.({ data: tone() });
+          this.dispatchEvent(new Event("stop"));
+          this.onstop?.();
+        }
+      }
+      Object.defineProperty(window, "MediaRecorder", { value: ToneRecorder });
+    }
+    async function input() {
+      // Firefox without a sound device leaves a real-time AudioContext
+      // suspended. Its muted media element still drives a native recorder.
+      const audio = new Audio() as HTMLAudioElement & { mozCaptureStream?: () => MediaStream };
+      if (audio.mozCaptureStream) {
+        probe.clock = audio;
+        audio.muted = true;
+        audio.src = URL.createObjectURL(tone());
+        try {
+          await audio.play();
+          return audio.mozCaptureStream();
+        } finally {
+          URL.revokeObjectURL(audio.src);
+        }
+      }
+      const context = probe.clock = new AudioContext();
       const target = context.createMediaStreamDestination();
       const source = context.createOscillator();
       source.connect(target);
       source.start();
       await context.resume();
-      probe.tracks.push(...target.stream.getTracks());
-      if (mode === "late") await new Promise<void>(resolve => { probe.allow = resolve; });
       return target.stream;
+    }
+    Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => {
+      if (mode === "denied") throw new DOMException("denied", "NotAllowedError");
+      const stream = await input();
+      probe.tracks.push(...stream.getTracks());
+      if (mode === "late") await new Promise<void>(resolve => { probe.allow = resolve; });
+      return stream;
     } });
     const create = URL.createObjectURL.bind(URL);
     URL.createObjectURL = blob => {
@@ -49,7 +100,7 @@ async function open(page: Page, mode: "ready" | "denied" | "late" | "unsupported
     };
     const revoke = URL.revokeObjectURL.bind(URL);
     URL.revokeObjectURL = url => { probe.revoked.push(url); revoke(url); };
-  }, mode);
+  }, { mode, linuxWebKit });
   await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students: [{ ...student, voiceInterview: true }] } }));
   await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
   await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
@@ -89,7 +140,7 @@ const probe = (page: Page) => page.evaluate(() => ({
 async function record(page: Page) {
   await visible(page).getByRole("button", { name: "Grabar respuesta" }).click();
   await expect(visible(page)).toHaveAttribute("data-voice", "recording");
-  await page.waitForFunction(() => window.probe.context!.currentTime >= 0.8);
+  await page.waitForFunction(() => window.probe.clock!.currentTime >= 0.8);
   await visible(page).getByRole("button", { name: "Terminar" }).click();
   await expect(visible(page).locator("audio")).toHaveCount(1);
   await expect(visible(page).getByRole("button", { name: "Escuchar grabación" })).toBeVisible();
@@ -337,7 +388,7 @@ test("the keyboard stays with replacement controls and reaches the suggestion in
   const panel = visible(page);
   await panel.getByRole("button", { name: "Grabar respuesta" }).press("Enter");
   await expect(panel.getByRole("button", { name: "Terminar" })).toBeFocused();
-  await page.waitForFunction(() => window.probe.context!.currentTime >= 0.8);
+  await page.waitForFunction(() => window.probe.clock!.currentTime >= 0.8);
   await page.keyboard.press("Space");
   await expect(panel.getByRole("button", { name: "Escuchar grabación" })).toBeFocused();
   await page.keyboard.press(next);
