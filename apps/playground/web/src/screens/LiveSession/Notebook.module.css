@@ -225,7 +225,7 @@ html[data-answering] .stage .board-question { overflow: visible; }
   .board > .board-answer-done { min-height: 44px; }
   .board-answer > .keypad-field { min-height: 44px; padding-block: 2px; }
 }
-#board-adjust {
+#board-adjust:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 10px;

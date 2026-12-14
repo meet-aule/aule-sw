@@ -28,8 +28,12 @@ function screen({ language = "es", steps = 1 } = {}) {
   for (const id of ["cam", "upload", "board-expand", "board-print", "end", "cam-cancel"]) {
     $(id).addEventListener("click", () => (pressed[id] = (pressed[id] ?? 0) + 1));
   }
-  const state = { language, steps, replayed: 0 };
-  const tools = setupSessionTools($, () => state.language, { canReplay: () => state.steps > 0, replay: () => (state.replayed += 1) });
+  const state = { language, steps, replayed: 0, closed: 0 };
+  const tools = setupSessionTools($, () => state.language, {
+    canReplay: () => state.steps > 0,
+    replay: () => (state.replayed += 1),
+    back: () => (state.closed += 1),
+  });
   const tile = (tool: string) => document.querySelector<HTMLButtonElement>(`#tools [data-tool="${tool}"]`)!;
   // What the session's page has done by the time a child opens the tools: the tutor is in, with a
   // camera to show and photos to take, and a drawing on the board with its steps.
@@ -58,12 +62,14 @@ test("the tab is a disclosure: «Herramientas» opens the tools, «Ocultar» put
   assert.equal(tab.querySelector<HTMLElement>(".icon")?.dataset.icon, "chevron_left");
   // The board under the tools is marked, for the style sheet to take it out of reach.
   assert.equal(board.hasAttribute("data-tools"), true);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
   tab.click();
   assert.equal(panel.hidden, true);
   assert.equal(tab.textContent.trim(), "Herramientas");
   assert.equal(tab.getAttribute("aria-expanded"), "false");
   assert.equal(tab.querySelector<HTMLElement>(".icon")?.dataset.icon, "apps");
   assert.equal(board.hasAttribute("data-tools"), false);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), false);
   // Six tiles, in the owner's sketch's order, each a button with its word.
   assert.deepEqual(Array.from(document.querySelectorAll("#tools .board-tool"), (one) => [one.tagName, one.getAttribute("data-tool"), one.textContent.trim()]), [
     ["BUTTON", "camera", "Cámara"], ["BUTTON", "print", "Imprimir"], ["BUTTON", "replay", "Repetir"],
@@ -159,6 +165,7 @@ test("while the camera shows the tab is «Volver», a plain button that turns th
   assert.equal(panel.hidden, true);
   // For the style sheet, which draws the board as a plain panel while the camera has it.
   assert.equal(board.hasAttribute("data-camera"), true);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
   assert.equal(tab.textContent.trim(), "Volver");
   assert.equal(tab.hasAttribute("aria-expanded"), false);
   assert.equal(tab.hasAttribute("aria-controls"), false);
@@ -176,6 +183,29 @@ test("while the camera shows the tab is «Volver», a plain button that turns th
   assert.equal(tab.getAttribute("aria-expanded"), "false");
   assert.equal(tab.getAttribute("aria-controls"), "tools");
   assert.equal(board.hasAttribute("data-camera"), false);
+});
+
+test("while the ways to take a photo of the homework show, the tab is «Volver», which closes them, and the board is a plain panel", async () => {
+  const { $, pressed, ready, settled, state } = screen();
+  ready();
+  const tab = $("tools-tab"), panel = $("tools"), stage = $("stage"), board = $("whiteboard");
+  tab.click();
+  stage.dataset.shows = "choose";
+  await settled();
+  assert.equal(panel.hidden, true, "the tools go");
+  assert.equal(board.hasAttribute("data-camera"), true);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
+  assert.equal(tab.textContent.trim(), "Volver");
+  assert.equal(tab.hasAttribute("aria-expanded"), false);
+  tab.click();
+  assert.equal(state.closed, 1, "the tab closes the ways, and presses nothing of the camera's");
+  assert.deepEqual(pressed, {});
+  assert.equal(panel.hidden, true);
+  stage.dataset.shows = "drawing";
+  await settled();
+  assert.equal(tab.textContent.trim(), "Herramientas");
+  assert.equal(board.hasAttribute("data-camera"), false);
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), false);
 });
 
 test("the steps' strip is marked to show only while the child goes back over the board", async () => {

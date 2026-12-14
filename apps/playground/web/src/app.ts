@@ -34,6 +34,8 @@ import { count, t, wordsIn } from "./i18n.ts";
 import { limitKey } from "./steps.ts";
 import { hideWebOnly } from "./in-app.ts";
 import { setupSessionTools } from "./session-tools.ts";
+import { photoCanvas, setupHomeworkPhoto } from "./homework-photo.ts";
+import { HOMEWORK_ATTRIBUTE, HOMEWORK_RPC, HOMEWORK_TOPIC } from "./contracts/homework.ts";
 import { reportAnswers } from "./ai-report.ts";
 
 import type { LocalVideoTrack, Participant, RemoteTrack, Room as SessionRoom, VideoCaptureOptions } from "livekit-client";
@@ -211,6 +213,9 @@ let connectionLost = false;
 let tutorVoiceCame = false;
 // Whether the tutor looks at a photo the child chose («Subir una foto»).
 let uploads = false;
+// Whether the tutor reads a photo of the homework into a sheet the student approves (D59,
+// homework-photo.ts): then «Cámara» offers this device's camera or the family's phone.
+let homeworkReady = false;
 let turnGeneration = 0;
 let talkStarted = Promise.resolve(false);
 let closingTurn = false;
@@ -1619,10 +1624,16 @@ $("board-print").addEventListener("click", () => printBoardSteps(boardHistory.st
 $("board").addEventListener("click", event => selectVisualPart(event, progressiveBoard));
 $("board").addEventListener("keydown", event => selectVisualPart(event, progressiveBoard));
 
-/** What the stage shows (D30): the camera while it is on, else a drawing, else Aule's face. */
+/**
+ * What the stage shows (D30): the camera while it is on, else the ways to take a photo of the
+ * homework (D59), else a drawing, else Aule's face. The board's drawing stops where either covers it.
+ */
 function showStage() {
-  if (($("stage").dataset.shows === "camera") !== !$("camera-view").hidden) progressiveBoard?.interrupt();
-  $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("board").hidden ? "drawing" : "face";
+  const covered = !$("camera-view").hidden || !$("photo-choose").hidden;
+  if (["camera", "choose"].includes($("stage").dataset.shows ?? "") !== covered) progressiveBoard?.interrupt();
+  // Written on every call, the same value too: the enlarged board (board-focus.ts) closes on these
+  // records when a drawing comes without its controls. session-tools.ts reads the old value.
+  $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" : !$("board").hidden ? "drawing" : "face";
 }
 
 function draw(visual: Visual) {
@@ -1643,6 +1654,10 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
   boardShows = visual.kind;
   if (!boardHistory.selected) drawBoardFrame({ visual, options }, false, drawing);
   showStage();
+  // Something new on the board: it comes back big over an approved homework (D59), and open tools
+  // go, so the child sees what Aule just put up.
+  homework.painted();
+  sessionTools.close();
 }
 
 /** Mount a single set of native buttons for a live tutor question. Graded cards keep their answer form. */
@@ -1715,7 +1730,7 @@ function renderBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewi
     const { min, max } = perimeterWidths(visual);
     const slider = $("board-width"), value = `${visual.width} ${visual.unit}`;
     adjust.lang = sessionLanguage();
-    const widthLabel = adjust.querySelector("span");
+    const widthLabel = adjust.querySelector("label");
     if (widthLabel) widthLabel.textContent = wordsIn(adjust.lang, "session.board_width");
     slider.min = String(min);
     slider.max = String(max);
@@ -1789,6 +1804,7 @@ function watchTutor(participant: Participant) {
   setTutorState(state);
   // A tutor that looks at a photo the child chose says so (contracts/photo).
   usePhotos(participant.attributes[SHOW_WORK] === "rpc", participant.attributes["aule.photos"] === "stream");
+  homeworkReady = participant.attributes[HOMEWORK_ATTRIBUTE] === "1";
   showTutorBuild(participant);
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
@@ -1901,6 +1917,14 @@ function syncMicrophone(): Promise<unknown> | undefined {
   return room?.localParticipant.setMicrophoneEnabled(!connectionLost && wanted.mic && tutorReady && !manualTurns);
 }
 
+// Safari before 15.4 has no dvh: there the session's screen is the window's inner height, kept as
+// it changes (the style sheet's --viewport), so the bar to talk is never under the browser's toolbar.
+if (typeof CSS !== "undefined" && !CSS.supports("height", "100dvh")) {
+  const fit = () => document.documentElement.style.setProperty("--viewport", `${innerHeight}px`);
+  fit();
+  addEventListener("resize", fit);
+}
+
 // A phone has no space bar to mention.
 const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches;
 
@@ -1908,14 +1932,19 @@ const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(point
 function showTalk() {
   const holdToTalk = manualTurns && wanted.mic;
   $("talk").hidden = !holdToTalk;
-  $("mic-group").hidden = holdToTalk || !tutorReady;
+  $("mic").hidden = holdToTalk || !tutorReady;
   // Then the talk button is the wide bar under the board (style.css).
   document.querySelector("main")?.classList.toggle("push-to-talk", holdToTalk);
   $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn;
   $("talk").setAttribute("aria-pressed", String(talking));
   // The label has a span of its own: the level bar sits next to it, in the
   // button. In the student's language, like the coach above it.
-  writeWords($("talk-label"), !wanted.mic ? "talk_off" : talking ? "talk_listening" : touchOnly ? "talk_hold" : "talk_hold_key");
+  const said = !wanted.mic ? "talk_off" : talking ? "talk_listening" : touchOnly ? "talk_hold" : "talk_hold_key";
+  // On a keyboard the space bar's way is an aside after the action, set apart (the style sheet's).
+  const spoken = sessionLanguage(), action = words("talk_hold", spoken);
+  writeWords($("talk-label"), said === "talk_hold_key" ? "talk_hold" : said);
+  $("talk-key").textContent = said === "talk_hold_key" ? words("talk_hold_key", spoken).slice(action.length) : "";
+  $("talk-key").lang = spoken;
   // The line under Aule's face follows the hold: «Tu turno», then «Te escucho».
   setTutorState();
   showCoach();
@@ -2192,6 +2221,8 @@ function showIntro() {
   }
   // True for every family: the home shows a summary of each session (D35).
   writeWords($("session-parent"), firstSession && !tutorLate ? "intro_parent" : "");
+  // Aule not arriving is the card's first thing to read: its title is set in ink (the style sheet's).
+  $("avatar-card").toggleAttribute("data-late", tutorLate);
 }
 
 // «Mostrar mi tarea» in two steps (D31). First the camera turns on and the stage
@@ -2346,13 +2377,32 @@ async function showWork() {
 // A photo upright, as its camera took it. Safari before 17 knows only "none"
 // and "flipY" and rejects "from-image" with a TypeError: there the photo is
 // decoded as that browser decodes it by default.
-async function decodePhoto(file: File) {
+async function decodePhoto(file: Blob) {
   try {
     return await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     return createImageBitmap(file);
   }
+}
+
+/**
+ * Sends a photo's RGBA pixels to the tutor as a byte stream (contracts/photo), so the tutor never
+ * reads an image format; resolves to the stream's id, which the request about it names.
+ */
+async function streamPhoto(sending: SessionRoom, canvas: HTMLCanvasElement) {
+  const drawing = canvas.getContext("2d");
+  if (!drawing || !tutorIdentity) throw new Error("No photo to send");
+  const pixels = drawing.getImageData(0, 0, canvas.width, canvas.height).data;
+  const writer = await sending.localParticipant.streamBytes({
+    topic: PHOTO_TOPIC,
+    attributes: { width: String(canvas.width), height: String(canvas.height) },
+    destinationIdentities: [tutorIdentity],
+    totalSize: pixels.byteLength,
+  });
+  await writer.write(new Uint8Array(pixels.buffer));
+  await writer.close();
+  return writer.info.id;
 }
 
 // «Subir una foto»: a photo the child already has. The page decodes it here, makes
@@ -2465,7 +2515,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
     answer: () => boardAnswers.response(),
     refused: revision => boardAnswers.refused(revision),
     visible: () => room === connectedRoom && !connectionLost && !document.hidden &&
-      current() === "session" && Boolean($("camera-view").hidden),
+      current() === "session" && Boolean($("camera-view").hidden) && !homework.covering(),
   });
   progressiveBoard = surface;
   const isTutor = (identity: string) => room === connectedRoom &&
@@ -2537,11 +2587,26 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   // The tutor says when code checked an answer and found it right: its sound, once an answer.
   hearRightAnswers(connectedRoom, isTutor, soundRight);
 
+  // Where the reading of a photo of the homework stands, from the tutor only (contracts/homework).
+  room.registerTextStreamHandler(HOMEWORK_TOPIC, (reader, participant) => {
+    if (!isTutor(participant.identity)) return;
+    reader.readAll().then((text) => {
+      if (room === connectedRoom) homework.told(text);
+    }, () => undefined);
+  });
+
   const playback = await connectFromLobby(connectedRoom, session, signal);
   if (signal.aborted || room !== connectedRoom) return;
   if (playback === "needs-gesture") $("enable-playback").hidden = false;
   report(`joined; playback ${playback ?? "ok"}; ${connection.name}`);
   link = followSessionLink(connectedRoom);
+  homework.connect({
+    sendPhoto: (canvas) => streamPhoto(connectedRoom, canvas),
+    ask: (request) => {
+      if (room !== connectedRoom || !tutorIdentity) return Promise.reject(new Error("No active tutor"));
+      return connectedRoom.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method: HOMEWORK_RPC, payload: JSON.stringify(request) });
+    },
+  });
   // The tutor came and its voice never reached this page: said once, for the log.
   setTimeout(() => {
     if (room === connectedRoom && tutorCame && !tutorVoiceCame) report("no tutor voice 20 s after joining");
@@ -3078,6 +3143,9 @@ function teardown({ quiet = false } = {}) {
   clearInterval(clock);
   clearTimeout(tutorTimer);
   tutorGone.stop();
+  // Nothing of this session's photo of the homework, its sheet or its phone's code stays.
+  homework.reset();
+  homeworkReady = false;
   stopSteps();
   delete $("stage").dataset.rightSounds;
   stopTalkMeter();
@@ -3540,12 +3608,26 @@ $("device").addEventListener("click", () => {
 // «Mostrar mi tarea» turns the camera on for the child to point it; «Listo»
 // sends one picture, «Cancelar» turns it off. With a tutor that takes no
 // pictures, the button turns the camera on and off.
-$("cam-send").addEventListener("click", () => showWork());
+$("cam-send").addEventListener("click", async () => {
+  // With a tutor that reads homework, «Listo» takes the frame the camera sees for the sheet (D59).
+  if (!homeworkReady || !aiming || showing) return showWork();
+  const joined = room;
+  const video = $("camera") as HTMLVideoElement;
+  if (!joined || !video.videoWidth || !video.videoHeight) return;
+  const still = photoCanvas(document, video, video.videoWidth, video.videoHeight);
+  await stopAiming();
+  if (room === joined) homework.fromCamera(still);
+});
 $("upload").addEventListener("click", () => $("upload-file").click());
-$("upload-file").addEventListener("change", () => sendPhoto($("upload-file").files?.[0]));
+$("upload-file").addEventListener("change", () => {
+  const file = $("upload-file").files?.[0];
+  if (!homeworkReady || !file) return sendPhoto(file);
+  $("upload-file").value = "";
+  homework.fromFile(file);
+});
 $("cam-cancel").addEventListener("click", () => stopAiming());
 $("cam").addEventListener("click", async () => {
-  if (photos) return aimCamera();
+  if (photos) return homeworkReady ? homework.open() : aimCamera();
   const turning = room;
   if (!turning) return;
   try {
@@ -3593,9 +3675,41 @@ $("retry-session").addEventListener("click", () => {
 // Each tool presses a control this page already has. «Repetir» goes back over the
 // step the board has in hand: its drawing again, with what Aule said of it under
 // it, and the steps' strip to go on from there.
+// --- A photo of the homework, read into a sheet the student approves (D59) ----------
+//
+// «Cámara» among the tools offers this device's camera or the family's phone; the photo
+// shows beside the sheet the tutor reads from it, and the approved sheet is a tile in
+// the board's corner that swaps with it (homework-photo.ts).
+const homework = setupHomeworkPhoto({
+  $,
+  say: (key) => words(key, sessionLanguage()),
+  language: sessionLanguage,
+  passing: (key) => {
+    const language = sessionLanguage();
+    showPassingMessage(words(key, language), language);
+  },
+  session: () => sessionId,
+  aim: () => {
+    aimCamera();
+  },
+  staged: showStage,
+  // The conversation says the student showed their homework, as for «Mostrar mi tarea».
+  shown: () => {
+    const line = item("");
+    writeWords(line, "shown_work");
+    line.dataset.who = "you";
+    line.dataset.name = words("you", sessionLanguage());
+    $("transcript").append(line);
+    followTranscript(true);
+  },
+  fetch: (input, init) => fetch(input, init),
+  decode: decodePhoto,
+});
+
 const sessionTools = setupSessionTools($, sessionLanguage, {
   canReplay: () => boardHistory.steps.length > 0,
   replay: () => boardHistory.move(0),
+  back: () => homework.close(),
 });
 // A session shows with its tools away, and their words in its language.
 onShow("session", () => sessionTools.reset());

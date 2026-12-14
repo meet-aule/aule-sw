@@ -38,6 +38,7 @@ function elements(document: { activeElement: object | null } = { activeElement: 
       replaceChildren() { this.cleared += 1; },
       setAttribute: (name: string, value: string) => attributes.set(name, String(value)),
       removeAttribute: (name: string) => attributes.delete(name),
+      toggleAttribute: (name: string, on: boolean) => (on ? attributes.set(name, "") : attributes.delete(name), on),
       getAttribute: (name: string) => attributes.get(name) ?? null,
       querySelectorAll(_selector: string): object[] { return []; },
       addEventListener(type: string, handler: Handler) {
@@ -335,6 +336,7 @@ test("the stage shows the camera while it is on, else a drawing, else Aule's fac
   const { showStage } = runInNewContext(`${functionSource(app, "showStage")}\n({ showStage })`, state);
   const stage = state.$("stage");
   stage.dataset.shows = "face";
+  state.$("photo-choose").hidden = true;
   for (const [camera, board, shows] of [[false, false, "face"], [false, true, "drawing"], [true, true, "camera"], [true, false, "camera"], [false, true, "drawing"]]) {
     state.$("camera-view").hidden = !camera;
     state.$("board").hidden = !board;
@@ -343,6 +345,14 @@ test("the stage shows the camera while it is on, else a drawing, else Aule's fac
   }
   // The camera coming and going interrupts a drawing being told, once each way.
   assert.equal(interrupted, 2);
+  // The ways to take a photo of the homework (D59) cover the board as the camera does.
+  state.$("photo-choose").hidden = false;
+  showStage();
+  assert.equal(stage.dataset.shows, "choose");
+  assert.equal(interrupted, 3);
+  state.$("photo-choose").hidden = true;
+  showStage();
+  assert.equal(stage.dataset.shows, "drawing");
 });
 
 test("when Aule does not arrive the title says so, «Intentar otra vez» shows, and Aule arriving brings the session's words back", () => {
@@ -380,8 +390,11 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   assert.equal($("session-parent").textContent, "");
   assert.equal($("retry-session").hidden, false);
   assert.deepEqual(title.log, ["blur", "focus"], "a screen reader on the title hears the new one");
+  // The card's title is its first thing to read while Aule has not arrived (the style sheet's data-late).
+  assert.equal($("avatar-card").getAttribute("data-late"), "");
   tutorArrived();
   assert.equal(state.tutorLate, false);
+  assert.equal($("avatar-card").getAttribute("data-late"), null);
   assert.equal($("clock").hidden, false);
   assert.equal($("retry-session").hidden, true);
   assert.equal(title.textContent, recoveryMessage("started", "es"));
