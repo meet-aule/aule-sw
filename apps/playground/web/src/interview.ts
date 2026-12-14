@@ -2,7 +2,7 @@
 import { LIKES } from "./steps.ts";
 
 type Student = { id: string; name: string; grade?: string | null; note?: string; interests?: string[] };
-type Draft = { id: string; name: string; grade: string | null; note: string; picked: string[]; typed: string };
+type Draft = { id: string; name: string; grade: string | null; note: string; picked: string[]; typed: string; voice?: boolean };
 
 export const interview: { current: Draft | null } = { current: null };
 
