@@ -13,6 +13,8 @@ import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stamp, stillFr
 import { appCookie, appNamed, appOf, withoutWebPayments } from "./from-app.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
+import { interviewAnswer } from "./interview.ts";
+import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, QUESTIONS } from "../web/src/contracts/interview.ts";
 import {
   account,
   answer,
@@ -262,7 +264,7 @@ function securityHeaders(settings: Settings): Record<string, string> {
   };
 }
 
-async function readText(request: IncomingMessage, limit: number): Promise<string> {
+async function readBytes(request: IncomingMessage, limit: number) {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
@@ -270,18 +272,15 @@ async function readText(request: IncomingMessage, limit: number): Promise<string
     if (size > limit) throw new Error("body too large");
     chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+async function readText(request: IncomingMessage, limit: number): Promise<string> {
+  return (await readBytes(request, limit)).toString("utf8");
 }
 
 async function readJson(request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += (chunk as Buffer).length;
-    if (size > limit) throw new Error("body too large");
-    chunks.push(chunk as Buffer);
-  }
-  const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const body: unknown = JSON.parse(await readText(request, limit));
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new Error("not an object");
   }
@@ -366,6 +365,8 @@ export function createPlayground(
   const captureGuesses = new GuessLimiter();
   const clientName = clientNamer(settings);
   const daily = new DailyLimit(settings.dailySessions);
+  // Three answers and room to retry. Independent of the tutoring allowance.
+  const interviewClips = new DailyLimit(12);
   const recoveries = new RecoveryTickets(settings);
 
   // A family reports what the AI said (ai-report.ts): a signed-in guardian, from
@@ -499,6 +500,47 @@ export function createPlayground(
   };
   const json = (response: ServerResponse, status: number, body: unknown) =>
     send(response, status, "application/json; charset=utf-8", JSON.stringify(body));
+
+  async function voiceInterview(request: IncomingMessage, response: ServerResponse) {
+    if (!settings.interview) return json(response, 404, { error: "unavailable" });
+    if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
+    const token = guardianToken(request);
+    if (!token) return json(response, 401, { error: "not_signed_in" });
+    const { origin } = request.headers;
+    if (!origin || !ownOrigin(origin, settings.publicUrl, request.headers.host)) {
+      return json(response, 403, { error: "wrong_origin" });
+    }
+    const id = request.headers["x-aule-student"];
+    const question = QUESTIONS.find(value => value === request.headers["x-aule-question"]);
+    const language = LANGUAGES.find(value => value === request.headers["x-aule-language"]);
+    if (typeof id !== "string" || !ID.test(id) || !question || !language || request.headers["content-type"] !== "audio/pcm") {
+      return json(response, 400, { error: "bad_request" });
+    }
+    if (Number(request.headers["content-length"]) > MAX_AUDIO_BYTES) return json(response, 413, { error: "too_large" });
+    let audio;
+    try {
+      audio = await readBytes(request, MAX_AUDIO_BYTES);
+    } catch {
+      return json(response, 413, { error: "too_large" });
+    }
+    if (audio.length < MIN_AUDIO_BYTES || audio.length % 2 !== 0) return json(response, 400, { error: "bad_audio" });
+    const controller = new AbortController();
+    response.once("close", () => controller.abort());
+    try {
+      const student = await readStudent(settings, token, id);
+      if (!student.voiceInterview) return json(response, 403, { error: "unavailable" });
+      if (response.destroyed) return;
+      if (!interviewClips.take(id)) return json(response, 429, { error: "daily_limit" });
+      const answer = await interviewAnswer(settings.interview, question, language, audio, controller.signal);
+      if (response.destroyed) return;
+      return answer ? json(response, 200, answer) : json(response, 422, { error: "no_speech" });
+    } catch (error) {
+      // No provider error body or transcript in the response or server log.
+      if (response.destroyed) return;
+      if (error instanceof PlatformError && error.status < 500) return json(response, 403, { error: "unavailable" });
+      return json(response, 502, { error: "unavailable" });
+    }
+  }
 
   // Who is signed in, for the page: never the token, only what it shows.
   async function whoIsHere(
@@ -1067,6 +1109,7 @@ export function createPlayground(
         return json(response, 200, { web: settings.commit, engine });
       }
       if (path === "/api/account" && request.method === "GET") return whoIsHere(request, response);
+      if (path === "/api/student/interview") return voiceInterview(request, response);
       if (["/api/session/recovery", "/api/session/resume", "/api/session/end"].includes(path)) {
         const expected = path === "/api/session/recovery" ? "GET" : "POST";
         if (request.method !== expected) return json(response, 405, { error: "method_not_allowed" });

@@ -3,13 +3,14 @@
 // the page, so the tests import it as it is. FIGMA.md maps it all to the file.
 
 import type { Plan, Tier } from "./account.ts";
+import { GRADES as gradeCodes } from "./contracts/student.ts";
 import { SOURCE, countIn, localeOf, wordsIn } from "./i18n.ts";
 // Whether the family app opened the page: it reads the address and a cookie, and
 // says null where there is no page, as in the tests, which pass it themselves.
 import { openedFromApp } from "./in-app.ts";
 
-/** The platform's grade codes, in school order. */
-export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"];
+export const GRADES: readonly string[] = gradeCodes;
+export { LIKES } from "./contracts/interview.ts";
 
 /** The Figma file the page follows (read-only; Code Connect is not on the team's plan). */
 export const FIGMA_FILE = "yOAIYJNl5nZ7NgWtESN0Fo";
@@ -152,8 +153,6 @@ export function defaultSubject(wanted: readonly string[] | null | undefined, kep
   return choices.includes(OWN_SUBJECT) ? OWN_SUBJECT : (choices[0] ?? "other");
 }
 
-/** P07's options, as the Figma wrote them (P07 was deleted on 1 Dec 2026); O02 974:1259 now has four. */
-export const LIKES = ["Deportes", "Videojuegos", "Animales y naturaleza", "Espacio y ciencia", "Música y arte", "Libros e historias"];
 const MAX_INTERESTS = 10;
 const MAX_INTEREST_CHARS = 40;
 
