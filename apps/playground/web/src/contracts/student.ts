@@ -65,7 +65,7 @@ export type Profile = {
 export type SchoolMethods = Record<string, string>;
 
 /** A student as the page shows them: the profile, and the mascot their latest session had. */
-export type Student = Profile & { id: string; mascot: Mascot };
+export type Student = Profile & { id: string; mascot: Mascot; voiceInterview?: boolean };
 
 /** What the family says a session is for, before it starts. */
 export type Objective = {

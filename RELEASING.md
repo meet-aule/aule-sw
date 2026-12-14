@@ -17,7 +17,7 @@ the last release, which is why they follow Conventional Commits ([CONTRIBUTING.m
 `version.txt` is the version. These copy it:
 
 - `apps/admin/package.json`, `apps/playground/package.json`, `contracts/package.json` and `curriculum/package.json`;
-- `apps/platform/Cargo.toml`, `engine/Cargo.toml` (`[workspace.package]`) and their own entries in `apps/platform/Cargo.lock` and `engine/Cargo.lock`;
+- `apps/platform/Cargo.toml`, `engine/Cargo.toml` (`[workspace.package]`) and the platform and engine packages in every `Cargo.lock`, including the agent's evaluation tools;
 - `apps/agent/pyproject.toml`, `apps/agent/src/aule_agent/_version.py` and the agent's own entry in `apps/agent/uv.lock`;
 - `apps/device-bridge/pyproject.toml`, `apps/device-bridge/src/aule_device_bridge/_version.py` and the bridge's own entry in `apps/device-bridge/uv.lock`.
 
@@ -37,6 +37,13 @@ It works out the next version from the commits since the last tag (`next` and `n
 show it beforehand), writes it everywhere, puts its section at the top of `CHANGELOG.md`,
 commits `chore(release): X.Y.Z` on the branch `release/X.Y.Z`, pushes it and opens the
 pull request with that section as its body. Without `--push` it stops after the commit.
+
+The agent pins the entire `apps/agent/evals/pedagogy/checker/Cargo.lock` in
+`apps/agent/tests/test_latency_invariants.py`. Review its diff against `main` on the
+release branch. Only the versions of `aule-core` and `math-check` should change.
+After verifying that diff, update the pinned SHA-256 in a follow-up commit on the
+same branch and push it before merging. Review any other change separately.
+
 Read the section, improve its words in the pull request if they need it, and merge it
 like any other. Merge it before anything else lands: if `main` moves first, close it,
 delete the branch and run the command again, or the commits in between are in no

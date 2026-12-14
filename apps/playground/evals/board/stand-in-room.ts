@@ -8,6 +8,9 @@ type Publication = { track: { mediaStreamTrack: MediaStreamTrack; getRTCStatsRep
 type Tutor = { identity: string; kind: string; trackPublications: Map<string, never>; audioTrackPublications: Map<string, never>; attributes: Attributes };
 type Stream = AsyncIterable<string> & { info: { id: string; attributes: Attributes }; readAll(): Promise<string> };
 type StreamHandler = (reader: Stream, sender: { identity: string }) => void;
+type Rpc = { destinationIdentity: string; method: string; payload: string };
+// A photo the page sent the tutor (contracts/photo): its stream's id, its size and its RGBA bytes' count.
+type Sent = { id: string; topic: string; attributes: Attributes; bytes: number };
 
 declare global {
   interface Window {
@@ -16,6 +19,10 @@ declare global {
       says(text: string): void;
       offers(choices: { options: string[] }): void;
       shows(visual: Visual): void;
+      answers(method: string, answer: (payload: string) => string | Promise<string>): void;
+      tells(topic: string, text: string): void;
+      asked: Rpc[];
+      sent: Sent[];
     };
   }
 }
@@ -57,9 +64,30 @@ declare global {
       unpublishTrack: async (track: unknown) => {
         if (track === this.#microphone?.track) this.#microphone = undefined;
       },
-      performRpc: async () => "",
+      // What the page asks the tutor, kept for a test to read, and answered as the test says.
+      performRpc: async (call: Rpc) => {
+        this.asked.push(call);
+        const answer = this.#answers.get(call.method);
+        return answer ? answer(call.payload) : "";
+      },
       sendText: async () => undefined,
+      // A photo the page sends the tutor: counted, and kept nowhere.
+      streamBytes: async ({ topic, attributes = {} }: { topic: string; attributes?: Attributes }) => {
+        const sent: Sent = { id: `photo-${++segments}`, topic, attributes, bytes: 0 };
+        return {
+          info: { id: sent.id },
+          write: async (bytes: Uint8Array) => {
+            sent.bytes += bytes.byteLength;
+          },
+          close: async () => {
+            this.sent.push(sent);
+          },
+        };
+      },
     };
+    #answers = new Map<string, (payload: string) => string | Promise<string>>();
+    asked: Rpc[] = [];
+    sent: Sent[] = [];
 
     constructor() {
       window.standIn = this;
@@ -117,6 +145,16 @@ declare global {
     /** Something for the board (contracts/visuals). */
     shows(visual: Visual) {
       this.#send("aule.visual", JSON.stringify(visual));
+    }
+
+    /** How the tutor answers an RPC of the page's (the photo of the homework's `homework`). */
+    answers(method: string, answer: (payload: string) => string | Promise<string>) {
+      this.#answers.set(method, answer);
+    }
+
+    /** A text the tutor sends on a topic of its own (`aule.homework`). */
+    tells(topic: string, text: string) {
+      this.#send(topic, text);
     }
   }
 

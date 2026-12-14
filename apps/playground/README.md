@@ -31,6 +31,35 @@ comes back and where a plan's notice links, opens billing and asks the
 provider once. «Documentación» opens the guides' index in the page's
 language. Under 720 px the sidebar is a rail of icons with short names.
 
+### Optional spoken interview
+
+The adult can choose voice at the start of the three questions on the home
+page. The browser reads only fixed prompts in the interface language. It
+requests the microphone on a separate action for each answer. The recording
+stops after 20 seconds or when the adult stops it. Playback and re-recording
+happen locally. Cancelling, leaving the question or hiding the page stops
+capture and discards the pending clip. The written form remains available.
+
+Only an explicit transcription request sends audio. The browser posts mono
+16 kHz signed 16-bit little-endian PCM to `api/student/interview`. The server
+checks the origin, guardian session, student's current voice consent, length
+and a separate limit of 12 clips per student per UTC day per server process.
+It sends only audio and format/language settings to AssemblyAI Sync. For
+grade and interests only, Jev receives that answer's text and the fixed
+choices. The expectation goes straight back to the adult for editing.
+Neither provider receives the student's profile or sign-in credentials.
+An answer can itself contain personal details, so the page asks adults to
+leave them out.
+
+Aule holds the clip in memory only during preview and processing. The
+endpoint never saves a response. Only the family's final confirmation
+updates the profile through the usual student form. Before enabling voice,
+verify the [AssemblyAI training opt-out for Sync](https://www.assemblyai.com/docs/data-retention-and-model-training)
+and [zero data retention in TypeSafe](https://help.typesafe.ai/articles/5974925716-how-is-submitted-data-used-or-retained)
+on the accounts behind the configured keys. The application cannot verify
+those account settings.
+The automated tests use a generated tone and simulated provider responses.
+
 ### What families type
 
 `web/src/typed.ts` mirrors the platform's normalization. The UI shows the
@@ -46,8 +75,15 @@ answer stays with the tutor. `web/src/board-answer.ts` is the controller,
 and `web/src/widgets/` holds one widget per kind and mode, named in
 `widgets/index.ts`. A widget adds its own layer to the drawing (or its
 controls to the exercise card), keeps the state in the contract's shape,
-moves by pointer and by keyboard, and leaves a target at least 44 CSS pixels
-high on a 360-pixel phone. The controller gives every widget the same
+moves by pointer and by keyboard, and leaves a target a finger's band across
+(`FINGER` in `visuals/design.ts`, 44 CSS pixels on the smallest phone). A
+handle it drags holds the finger's touch (`holdTouch` in `board-svg.ts`): a
+phone otherwise takes the drag for a pan of the board and cancels it, and
+Chromium does not apply touch-action to an SVG's children. While a widget is
+up the page is marked `data-answering`: on a phone the board then takes the
+conversation's spare room, as the camera does. In either orientation the
+drawing and its controls scroll above a separate row for «Listo». The keypad's
+field stays at the top while the lower keys are in use. The controller gives every widget the same
 «Listo»; it sends the answer with the tutor's RPC `board_answer` and keeps it
 in the board view, so the tutor reads it at every turn and «ya lo puse», said
 aloud, works without the button. A number line's point is dragged or tapped,
@@ -61,7 +97,8 @@ nothing to answer on), and a session's end forgets it. A new family is a
 file in `widgets/` and a line in its index. `test/board-answer.test.ts`
 pins the widget's line to the one `visuals.ts` draws and checks every state
 against the contract. `test/browser/board-answers.spec.ts` drags and taps in
-Chromium.
+Chromium, and `test/browser/board-finger.spec.ts` drags every handle with a
+finger in a session, in Chromium as an Android phone.
 
 ## Browsers
 
@@ -102,6 +139,7 @@ fallback plans from the matching skills and may offer another exercise.
 | `PLAYGROUND_BASE_PATH` | Default `/playground` |
 | `PLAYGROUND_SESSION_MINUTES` | How long a token lasts. Default 20 |
 | `PLAYGROUND_DAILY_SESSIONS` | Daily cap per signed-in account. Default 3; the platform also enforces the family's plan |
+| `PLAYGROUND_VOICE_INTERVIEW` | Set to `1` to offer the optional adult voice interview. Off by default. Requires a platform, `ASSEMBLYAI_API_KEY` and `TYPESAFE_API_KEY` on the server. |
 | `AULE_FREE_ACCESS` | `1` bypasses plan/trial quotas and the browser's daily cap when set on both platform and playground. Authentication, consent, safety gates and individual session deadlines remain enforced |
 | `PLAYGROUND_ENGINE` | `1` asks the platform to run supported topics through the session engine |
 | `AULE_AGENT_NAME` | The agent to ask for. Default `aule-tutor` |
@@ -231,9 +269,13 @@ app what was bought elsewhere.
 ## A photo from a phone
 
 Taking the homework's photo with a phone: the server's side (`src/capture.ts`,
-and its routes in `src/server.ts`) and the page the phone opens. No screen asks
-for a code yet: its panel, and the QR code it shows (`web/src/qr.ts`), come
-later. Codes are offered only with a platform and `PLAYGROUND_PUBLIC_URL`, under
+and its routes in `src/server.ts`), the page the phone opens, and the session's
+screen, which asks for a code as «Cámara» opens the ways to take the photo,
+draws it as a QR code (`web/src/qr.ts`), asks every two seconds for the photo,
+and ends the code as the ways close or the photo comes (`web/src/homework-photo.ts`,
+FIGMA.md D59). The photo then goes to the tutor as any photo the student
+chooses, to be read into a sheet the student approves (contracts/homework).
+Codes are offered only with a platform and `PLAYGROUND_PUBLIC_URL`, under
 `<base path>/api`; every request is a POST from the page's own origin.
 
 | Request | Who | What it does |
@@ -329,7 +371,7 @@ control, and `test/browser/ai-report.spec.ts` both screens in the browsers.
 
 - The platform owns accounts, consent, transcripts, retention and learning records. The browser server has no database; its cookies carry sign-in, source attribution and encrypted recovery state.
 - A photo sent from a phone waits in the server's memory for its screen, five minutes at most (see «A photo from a phone»).
-- The page does not record audio or camera frames. Live media and typed turns still reach the tutor and its configured providers; the platform processes turns for review under its retention rules.
+- The child's microphone check and tutoring page do not record audio or camera frames. Live media and typed turns still reach the tutor and its configured providers. The platform processes turns for review under its retention rules. Only the [adult interview](#optional-spoken-interview) can record a temporary answer.
 - Without a platform, only access-code operator tests are available. Ten wrong access codes in a minute lock that code endpoint until the minute passes.
 - A browser device-screen simulation does not validate physical firmware, a hardware microphone switch or an IoT network connection.
 

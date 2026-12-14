@@ -14,7 +14,7 @@ import { wordsIn } from "../web/src/i18n.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { mountControls } from "../web/src/visuals/tools.ts";
 import { mountGradedGroup } from "../web/src/widgets/graded-group-choice.ts";
-import { mountLabelImage, nextMarker } from "../web/src/widgets/label-image-label.ts";
+import { mountLabelImage, nextMarker, REACH } from "../web/src/widgets/label-image-label.ts";
 
 const window = testWindow();
 const { document } = window;
@@ -214,6 +214,46 @@ test("a picture's marker is chosen on it or by number, and named from the choice
   assert.deepEqual(several.state(), { labels: [[2], [], []] });
 });
 
+// Regression: #603, markers near each other each took only half the gap between them, under a finger's
+// 44 px; and the names drawn beside the picture looked like buttons a tap did nothing on.
+test("a press goes to the nearest marker within a finger's reach, and the names beside the picture take a tap", () => {
+  const near: Visual<"label_image"> = { ...PICTURE, markers: [{ x: 40, y: 50, label: "uno" }, { x: 55, y: 50, label: "dos" }] };
+  const { host: made, calls } = host(near);
+  // The page's pixels are the drawing's units here.
+  made.svg.getScreenCTM = () => new window.DOMMatrix();
+  const widget = mountLabelImage(made);
+  const targets = [...made.svg.querySelectorAll("[data-marker-target]")];
+  for (const target of targets) assert.ok(Number(target.querySelector(".board-hit")!.getAttribute("r")) >= REACH);
+  // Both circles take a press between the two markers: it goes to the nearer one, whichever is on top.
+  const [a, b] = targets.map((target) => Number(target.querySelector(".board-hit")!.getAttribute("cx")));
+  const y = Number(targets[0].querySelector(".board-hit")!.getAttribute("cy"));
+  targets[1].dispatchEvent(new window.MouseEvent("click", { bubbles: true, clientX: a + (b - a) * 0.4, clientY: y, detail: 1 }));
+  assert.equal(targets[0].getAttribute("aria-pressed"), "true");
+  targets[0].dispatchEvent(new window.MouseEvent("click", { bubbles: true, clientX: a + (b - a) * 0.6, clientY: y, detail: 1 }));
+  assert.equal(targets[1].getAttribute("aria-pressed"), "true");
+  // A name beside the picture names the marker in hand, as its button under the picture does, outlined.
+  const name = (c: number) => made.svg.querySelector(`.board-answer-names [data-name="${c}"]`)!;
+  assert.equal(made.svg.querySelector(".board-answer-names")!.getAttribute("aria-hidden"), "true");
+  click(name(1));
+  assert.deepEqual(widget.state(), { labels: [[], [1]] });
+  assert.equal(calls.changed, 1);
+  const outlined = () => [...made.svg.querySelectorAll('.board-answer-labels rect[stroke-width="6"]')];
+  assert.equal(outlined().length, 1);
+  // Tapped before any marker, it waits, dashed, for the next marker chosen.
+  const fresh = host(near);
+  const other = mountLabelImage(fresh.host);
+  click(fresh.host.svg.querySelector('.board-answer-names [data-name="2"]')!);
+  assert.equal(other.state(), null);
+  assert.equal(fresh.host.svg.querySelector('.board-answer-labels rect[stroke-dasharray]') !== null, true);
+  click(fresh.host.svg.querySelectorAll("[data-marker-target]")[0]);
+  assert.deepEqual(other.state(), { labels: [[2], []] });
+  // Locked, a tap names nothing.
+  widget.lock(true);
+  click(name(0));
+  assert.deepEqual(widget.state(), { labels: [[], [1]] });
+  assert.equal(outlined().length, 0);
+});
+
 test("the arrow keys go from a marker to the nearest one that way, and round, as Perseus's label-image does", () => {
   const row = [{ x: 10, y: 50 }, { x: 40, y: 50 }, { x: 70, y: 52 }, { x: 40, y: 10 }];
   const right = { x: 1, y: 0 }, left = { x: -1, y: 0 }, up = { x: 0, y: -1 }, down = { x: 0, y: 1 };
@@ -273,6 +313,21 @@ test("a group's questions are answered one option each, outlined on the picture,
   assert.deepEqual(widget.state(), { picks: [2, 1] });
   widget.destroy();
   assert.equal(made.panel.children.length, 0);
+  assert.equal(made.svg.querySelector(".board-answer-picks"), null);
+  // Regression: #603, the options drawn on the picture looked like buttons a tap did nothing on. A tap on
+  // one chooses it, as its button does, and outlines it; the buttons stay what a keyboard reaches.
+  const drawnOn = host(GROUP);
+  const picked = mountGradedGroup(drawnOn.host);
+  const picks = drawnOn.host.svg.querySelector(".board-answer-picks")!;
+  assert.equal(picks.getAttribute("aria-hidden"), "true");
+  assert.equal(picks.querySelectorAll("[data-pick]").length, 5);
+  click(picks.querySelector('[data-pick="1 1"]')!);
+  assert.deepEqual(picked.state(), { picks: [null, 1] });
+  assert.equal(drawnOn.calls.changed, 1);
+  assert.equal(drawnOn.host.svg.querySelectorAll("g > rect[stroke-width=\"6\"]").length, 1);
+  // Over its own box and half the gap round it, so that two options' targets never overlap.
+  const [first, second] = [...picks.querySelectorAll('[data-pick^="0 "]')].map((hit) => ["x", "width"].map((name) => Number(hit.getAttribute(name))));
+  assert.ok(first[0] + first[1] <= second[0] + 1e-9);
   // A state it is drawn again with is kept, and one it cannot hold is dropped.
   assert.deepEqual(mountGradedGroup(host(GROUP, { state: { picks: [0, 7] } }).host).state(), { picks: [0, null] });
 });

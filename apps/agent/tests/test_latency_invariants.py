@@ -1538,8 +1538,9 @@ EVALS = {
     # says the session's language.
     # Changed on purpose again: math-check has its own rational type, so
     # num-rational is gone and num-bigint is 0.5.
+    # Release 0.0.2 changed only the aule-core and math-check versions.
     "evals/pedagogy/checker/Cargo.lock": (
-        "a34efae1a85d5fa7ee84ba5e2d057e8f5416738f2ef884672f94a3c7711f16ac"
+        "50daf361ebf19ede1209e0b9d67ddafc64ba30ccb8caf43cc41389b25bc313b2"
     ),
     "evals/pedagogy/checker/Cargo.toml": (
         "8d3a0b69ce2cd932be615d596418f633767598f45b6114a30404f77801200060"

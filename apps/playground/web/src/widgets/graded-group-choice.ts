@@ -2,13 +2,14 @@
 // "choice"} on a graded_group), as Khan Academy's Perseus graded-group checks
 // the widgets inside it as one. Each question's options are the page's answer
 // buttons (.choice-option, at least 56 pixels high), lettered as on the
-// picture, where the chosen option is outlined too. The arrow keys move within
-// a question, Tab from one to the next; Space marks and Enter sends. «Listo»
+// picture, where the chosen option is outlined too, and where a tap on an
+// option chooses it as its button does. The arrow keys move within a
+// question, Tab from one to the next; Space marks and Enter sends. «Listo»
 // sends whatever is marked: a question left out makes it no answer yet, and
 // the tutor asks for the rest.
 
 import { INK } from "../board-svg.ts";
-import { LETTERS } from "../visuals/graded-group.ts";
+import { GAP, LETTERS } from "../visuals/graded-group.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
 import type { Visual } from "../board-types.ts";
@@ -53,6 +54,30 @@ export function mountGradedGroup(host: AnswerHost): AnswerWidget {
   if (host.svg && layer) {
     layer.setAttribute("pointer-events", "none");
     host.svg.append(layer);
+  }
+  // Each option drawn on the picture takes a tap, over its box and half the gap round it: for a
+  // pointer only, as the buttons are the same options for a keyboard and a screen reader.
+  const targets = host.svg?.ownerDocument.createElementNS(SVG, "g");
+  const tapped = (event: Event) => {
+    const option = (event.target as Element | null)?.closest?.("[data-pick]");
+    const [k, i] = (option?.getAttribute("data-pick") ?? "").split(" ").map(Number);
+    if (option && Number.isInteger(k) && Number.isInteger(i)) pick(k, i);
+  };
+  if (host.svg && targets) {
+    targets.setAttribute("class", "board-answer-picks");
+    targets.setAttribute("aria-hidden", "true");
+    for (const box of host.svg.querySelectorAll<SVGRectElement>("[data-question][data-option] > rect")) {
+      const drawn = box.parentElement!;
+      const hit = host.svg.ownerDocument.createElementNS(SVG, "rect");
+      const [x, y, width, height] = ["x", "y", "width", "height"].map((name) => Number(box.getAttribute(name)));
+      for (const [name, value] of Object.entries({ x: x - GAP / 2, y: y - GAP / 2, width: width + GAP, height: height + GAP })) hit.setAttribute(name, String(value));
+      hit.setAttribute("class", "board-hit");
+      hit.setAttribute("fill", "transparent");
+      hit.setAttribute("data-pick", `${drawn.getAttribute("data-question")} ${drawn.getAttribute("data-option")}`);
+      targets.append(hit);
+    }
+    targets.addEventListener("click", tapped);
+    host.svg.append(targets);
   }
 
   function show() {
@@ -115,6 +140,8 @@ export function mountGradedGroup(host: AnswerHost): AnswerWidget {
       note.remove();
       for (const { group } of groups) group.remove();
       layer?.remove();
+      targets?.removeEventListener("click", tapped);
+      targets?.remove();
     },
   };
 }

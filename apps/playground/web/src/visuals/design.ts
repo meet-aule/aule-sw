@@ -26,6 +26,13 @@ export const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
  */
 export const PHONE_SCALE = 0.396;
 
+/**
+ * A finger's band, in drawing units: 44 CSS px on that phone (112 units). What
+ * a finger taps or drags on a drawing is at least this across, wherever its
+ * ink is smaller.
+ */
+export const FINGER = Math.ceil(44 / PHONE_SCALE);
+
 /** The smallest text a child should have to read on a phone, in CSS px. */
 const READABLE_PX = 13;
 

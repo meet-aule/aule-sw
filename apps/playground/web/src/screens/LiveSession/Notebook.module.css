@@ -192,7 +192,40 @@ html[data-screen="session-end"] .site-footer a:first-child {
 /* A dot and a comma are a speck at the keys' size. */
 .keypad-key:is([data-key="times"], [data-key="mark"]) { font-size: 2rem; font-weight: 800; }
 .keypad-key:disabled, .keypad-field:disabled { opacity: 0.55; }
-#board-adjust {
+/* A widget's drawing, instructions and controls scroll together above «Listo». Reserving the
+   button's row keeps it in reach on a short screen without covering an option or a keypad key.
+   The field stays with the lower keys while the child writes. */
+html[data-answering] .whiteboard:not([data-tools]) .work > .stage[data-shows="drawing"] {
+  flex: 1 1 auto;
+  min-height: min(100%, 200px);
+}
+html[data-answering] .stage > .board { grid-template-rows: minmax(0, 1fr) auto; }
+html[data-answering] .stage #board-drawing {
+  display: block;
+  place-self: stretch;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 60px;
+}
+html[data-answering] .stage #board-drawing > svg { height: auto; max-height: 100%; }
+html[data-answering] .stage .board-question { overflow: visible; }
+.board-answer-note:empty { display: none; }
+.board-answer > .keypad-field { position: sticky; top: 0; z-index: 1; }
+.board > .board-answer-done { margin-block: 8px; }
+@media (min-width: 901px) and (min-height: 640px) {
+  /* Leave the corner of the board clear. Where :has() is available, also show the hint,
+     field and first row of keys below the drawing. The rest of the keypad scrolls. */
+  .board > .board-answer-done { margin-block: var(--card); }
+  html[data-answering] .stage #board-drawing:has(.board-answer button) > svg {
+    max-height: min(100%, max(196px, 100% - 156px));
+  }
+}
+@media (max-height: 440px) {
+  .board > .board-answer-done { min-height: 44px; }
+  .board-answer > .keypad-field { min-height: 44px; padding-block: 2px; }
+}
+#board-adjust:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -274,16 +307,22 @@ html[data-screen="session-end"] .site-footer a:first-child {
 @media (max-width: 559px) {
   #board-toggle-label { display: none; }
   .board-controls { gap: 0; padding-inline: 2px; }
-  .board-controls :is(button, select) { height: 44px; min-width: 40px; }
   .board-controls #board-position { font-size: 12px; }
   .board-controls #board-live { order: 2; margin-inline-start: auto; }
   #board-focus[open] { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 }
-/* On a phone under 375 px its buttons are narrower, so the row does not wrap into two. */
+/* Under a finger, on the board and with it enlarged, each of its buttons is 44 px each way. */
+@media (max-width: 559px), (pointer: coarse) {
+  .board-controls :is(button, select) { height: 44px; min-width: 44px; }
+}
+/* On a phone under 375 px its buttons have less air round their icons, so the row wraps less. */
 @media (max-width: 374px) {
-  .board-controls :is(button, select) { min-width: 34px; padding-inline: 2px; }
+  .board-controls :is(button, select) { padding-inline: 2px; }
   .board-controls select { width: 46px; }
 }
+/* While the child goes back over the steps, the strip stays at the foot of the board's frame, and
+   «Volver al directo» with it, however much of the board's page is above it. */
+.whiteboard[data-review] .work > .board-controls { position: sticky; bottom: 0; z-index: 1; }
 .board-controls :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .board:has(#board-narration:not([hidden])) { grid-template-rows: minmax(0, 1fr) auto; }
 #board-narration {

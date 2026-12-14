@@ -3,20 +3,26 @@
 // widget with multipleAnswers). A marker is chosen on the picture or by its
 // number under it; its choices then show as the page's answer buttons
 // (.choice-option, at least 56 pixels high), and what it was given is written
-// beside it on the picture. As in Perseus, the arrow keys go from a marker to
-// the nearest one that way (LabelImage.navigateToMarkerIndex); Enter on a
-// marker goes to its choices, and Enter on a choice sends.
+// beside it on the picture. The names listed beside the picture take a tap as
+// those buttons do, outlined while they are the marker's; one tapped before
+// any marker goes to the next marker tapped. As in Perseus, the arrow keys go
+// from a marker to the nearest one that way
+// (LabelImage.navigateToMarkerIndex); Enter on a marker goes to its choices,
+// and Enter on a choice sends.
 
 import { GREY, INK, textWidth, TYPE } from "../board-svg.ts";
+import { FINGER } from "../visuals/design.ts";
 import { boardTop } from "../visuals/index.ts";
-import { labelGrid, MARKER_RADIUS } from "../visuals/label-image.ts";
+import { bankBoxes, labelGrid, MARKER_RADIUS } from "../visuals/label-image.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
 import type { Visual } from "../board-types.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
-// A finger's band on a 360-pixel phone, 44 CSS pixels, unless the next marker is nearer.
-const REACH = 49;
+// A finger reaches a marker from half a finger's band (visuals/design.ts): a
+// 44-pixel target round it on the smallest phone. Where two markers are nearer
+// than that, a press goes to the nearer of them.
+export const REACH = FINGER / 2;
 
 type Direction = { x: number; y: number };
 
@@ -52,6 +58,8 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
     return Array.isArray(kept) ? kept.filter((c): c is number => Number.isInteger(c) && c >= 0 && c < visual.choices.length) : [];
   });
   let active: number | null = null;
+  // A name tapped beside the picture before any marker: the next marker chosen is given it.
+  let held: number | null = null;
   let locked = false;
 
   const element = (name: string, attributes: Record<string, string | number>) => {
@@ -62,16 +70,28 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
   const at = visual.markers.map((m) => ({ x: grid.x(m.x), y: grid.y(m.y) }));
   const layer = element("g", { class: "board-answer-labels" });
   const targets = at.map((p, i) => {
-    const room = Math.min(REACH, ...at.filter((_, j) => j !== i).map((q) => Math.hypot(q.x - p.x, q.y - p.y) / 2));
     const target = element("g", { role: "button", tabindex: 0, "data-marker-target": i, style: "outline: none" });
     target.append(
-      element("circle", { class: "board-hit", cx: p.x, cy: p.y, r: Math.max(room, MARKER_RADIUS + 4), fill: "transparent" }),
+      element("circle", { class: "board-hit", cx: p.x, cy: p.y, r: Math.max(REACH, MARKER_RADIUS + 4), fill: "transparent" }),
       element("circle", { class: "board-answer-ring", cx: p.x, cy: p.y, r: MARKER_RADIUS + 6, fill: "none", stroke: INK, "stroke-width": 3, "stroke-dasharray": "6 4", visibility: "hidden", "pointer-events": "none" }),
     );
     return target;
   });
   const names = element("g", { "pointer-events": "none" });
-  layer.append(names, ...targets);
+  // The names beside the picture, each a target over its box and the half of the gaps round it; for a
+  // pointer only, as the buttons under the picture are the same names for a keyboard and a screen reader.
+  const bank = visual.hideChoices ? null : bankBoxes(visual, grid);
+  const pills = element("g", { class: "board-answer-names", "aria-hidden": "true" });
+  const rings = element("g", { "pointer-events": "none" });
+  if (bank) {
+    for (const [c, box] of bank.boxes.entries()) {
+      pills.append(element("rect", {
+        class: "board-hit", "data-name": c, x: box.x - bank.gap / 2, y: box.y - bank.gap / 2,
+        width: box.width + bank.gap, height: box.height + bank.gap, fill: "transparent",
+      }));
+    }
+  }
+  layer.append(names, rings, pills, ...targets);
   svg.append(layer);
 
   // Under the picture: what to do, the markers by number, and the active one's choices.
@@ -140,13 +160,51 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
       button.setAttribute("aria-pressed", String(active !== null && labels[active].includes(c)));
       button.disabled = locked;
     });
+    // The names the marker in hand has, outlined beside the picture as a group's chosen option is; one
+    // held for the next marker, dashed.
+    rings.replaceChildren(...(bank?.boxes ?? []).flatMap((box, c) => {
+      const chosen = active !== null && labels[active].includes(c);
+      if (locked || (!chosen && held !== c)) return [];
+      return [element("rect", {
+        x: box.x, y: box.y, width: box.width, height: box.height, rx: 10, fill: "none", stroke: INK, "stroke-width": 6,
+        ...(chosen ? {} : { "stroke-dasharray": "10 6" }),
+      })];
+    }));
   }
 
   function activate(i: number, toChoices: boolean) {
     if (locked) return;
     active = i;
-    show();
+    const name = held;
+    held = null;
+    if (name !== null && !labels[i].includes(name)) choose(name);
+    else show();
     if (toChoices) choiceButtons[0]?.focus();
+  }
+
+  // A name beside the picture: the marker in hand's, as its button under the picture is; with none, held.
+  function tapName(c: number) {
+    if (locked) return;
+    if (active !== null) return choose(c);
+    held = held === c ? null : c;
+    show();
+  }
+
+  // A press goes to the marker nearest it: two markers nearer than a finger's band share it between them.
+  function nearest(event: MouseEvent, pressed: number) {
+    // A click the keyboard or a screen reader makes has no place of its own.
+    if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) return pressed;
+    const matrix = svg?.getScreenCTM?.();
+    if (!matrix) return pressed;
+    // The press in the drawing's units, through the SVG's own transform.
+    const m = matrix.inverse();
+    const p = { x: m.a * event.clientX + m.c * event.clientY + m.e, y: m.b * event.clientX + m.d * event.clientY + m.f };
+    let best = pressed, distance = Math.hypot(at[pressed].x - p.x, at[pressed].y - p.y);
+    at.forEach((q, i) => {
+      const away = Math.hypot(q.x - p.x, q.y - p.y);
+      if (away < distance) [best, distance] = [i, away];
+    });
+    return best;
   }
 
   function choose(c: number) {
@@ -167,8 +225,14 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
   }
 
   const keys: Record<string, Direction> = { ArrowUp: { x: 0, y: -1 }, ArrowRight: { x: 1, y: 0 }, ArrowDown: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 } };
-  const listeners: [EventTarget, string, (event: Event) => void][] = targets.flatMap((target, i) => [
-    [target, "click", () => activate(i, false)],
+  const listeners: [EventTarget, string, (event: Event) => void][] = [
+    [pills, "click", (event: Event) => {
+      const name = (event.target as Element | null)?.getAttribute?.("data-name");
+      if (name !== null && name !== undefined) tapName(Number(name));
+    }],
+  ];
+  listeners.push(...targets.flatMap((target, i) => [
+    [target, "click", (event: Event) => activate(nearest(event as MouseEvent, i), false)],
     [target, "keydown", (event: Event) => {
       const key = (event as KeyboardEvent).key;
       if (key in keys) (targets[nextMarker(keys[key], visual.markers, i)] as SVGGElement).focus();
@@ -178,7 +242,7 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
       event.preventDefault();
       event.stopPropagation();
     }],
-  ] as [EventTarget, string, (event: Event) => void][]);
+  ] as [EventTarget, string, (event: Event) => void][]));
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener);
   show();
 
@@ -186,6 +250,7 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
     state: () => (labels.some((given) => given.length) ? { labels: labels.map((given) => [...given]) } : null),
     lock(value) {
       locked = value;
+      held = null;
       show();
     },
     destroy() {

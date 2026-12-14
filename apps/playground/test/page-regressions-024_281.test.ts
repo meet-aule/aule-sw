@@ -30,7 +30,7 @@ function elements() {
 test("the microphone stays closed until the tutor is in the session and ready, then follows the switch", () => {
   const mic: boolean[] = [];
   const state = {
-    ParticipantKind: { AGENT: 4 }, AGENT_STATE: "state", TURNS: "turns", BOARD_RPC: "board", SHOW_WORK: "photos",
+    ParticipantKind: { AGENT: 4 }, AGENT_STATE: "state", TURNS: "turns", BOARD_RPC: "board", SHOW_WORK: "photos", HOMEWORK_ATTRIBUTE: "aule.homework", homeworkReady: false,
     clearTimeout, tutorTimer: null, tutorGone: { back() {} }, tutorIdentity: null, progressiveBoard: null, tutorCame: true,
     tutorReady: false, manualTurns: false, talking: false, connectionLost: false, wanted: { mic: true },
     microphoneOpening: null,
@@ -162,17 +162,17 @@ test("held turns show the talk button alone, marked for its place under the boar
   const state = {
     $, document: { querySelector: () => main }, manualTurns: true, wanted: { mic: true }, tutorReady: true,
     connectionLost: false, closingTurn: false, talking: false, touchOnly: true,
-    writeWords() {}, setTutorState() {}, showCoach() {},
+    writeWords() {}, setTutorState() {}, showCoach() {}, sessionLanguage: () => "es", words: (key: string) => key,
   };
   const showTalk: () => void = runInNewContext(`${functionSource(app, "showTalk")}\nshowTalk`, state);
   showTalk();
   assert.equal($("talk").hidden, false);
-  assert.equal($("mic-group").hidden, true, "no second microphone button next to the talk button");
+  assert.equal($("mic").hidden, true, "no second microphone button next to the talk button");
   assert.equal(main.classList.contains("push-to-talk"), true);
   state.manualTurns = false;
   showTalk();
   assert.equal($("talk").hidden, true);
-  assert.equal($("mic-group").hidden, false);
+  assert.equal($("mic").hidden, false);
   assert.equal(main.classList.contains("push-to-talk"), false);
 });
 

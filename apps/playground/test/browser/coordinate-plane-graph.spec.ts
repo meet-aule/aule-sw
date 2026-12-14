@@ -3,7 +3,8 @@
 // «Listo», a point dragged, the keyboard alone, an exponential's asymptote,
 // and the places the graph does not let a point go. The page's own modules
 // are served to a bare page, their types stripped, as board-answers.spec.ts
-// does. Once, in Chromium, at a phone's width. The drawings are invented.
+// does. Once, in Chromium, as wide as the board is on a 360 px phone (326 CSS
+// px, PHONE_SCALE in visuals/design.ts). The drawings are invented.
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
@@ -15,7 +16,7 @@ const src = new URL("../../web/src/", import.meta.url);
 const HOST = "http://board.test/";
 const REVISION = "6f1c2a4e-8b3d-4c5a-9e7f-0a1b2c3d4e5f";
 const HARNESS = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<style>body { margin: 0 } #board-drawing { width: 360px } svg { display: block; width: 100%; height: auto }</style>
+<style>body { margin: 0 } #board-drawing { width: 326px } svg { display: block; width: 100%; height: auto }</style>
 <div id="board-drawing"></div>
 <script type="module">
 import { renderVisual } from "./visuals.ts";
@@ -140,7 +141,8 @@ test("a point is dragged on, never onto the other point of its line", async ({ p
   const [first, second] = ((await state(page)) as { coords: Point[] }).coords;
   expect(first).toEqual([0, 0]);
   expect(second).not.toEqual([0, 0]);
-  // A finger reaches a point from 22 CSS pixels round it: a 44-pixel target.
+  // A finger reaches a point from 22 CSS pixels round it: a 44-pixel target on the smallest phone.
+  // Regression: #603, the reach was sized for a board 360 px wide, and was 20 px there.
   expect(await harness(page)(() => (window as unknown as Harness).reach())).toBeGreaterThanOrEqual(22);
   const band = await page.locator(".board-answer-plane .board-hit").boundingBox();
   expect(band?.height).toBeGreaterThanOrEqual(44);

@@ -62,8 +62,10 @@ JSON_COPIES = (
 # This repository's own packages in each lockfile. Nothing else in them is
 # touched: another package may well have the same version number.
 LOCKED = {
-    "apps/platform/Cargo.lock": ("aule-platform", "aule-core", "contenido"),
-    "engine/Cargo.lock": ("aule-core", "contenido"),
+    "apps/platform/Cargo.lock": ("aule-platform", "aule-core", "contenido", "math-check"),
+    "engine/Cargo.lock": ("aule-core", "contenido", "math-check"),
+    "apps/agent/evals/closed-decisions/intent/Cargo.lock": ("aule-core",),
+    "apps/agent/evals/pedagogy/checker/Cargo.lock": ("aule-core", "math-check"),
     "apps/agent/uv.lock": ("aule-agent",),
     "apps/device-bridge/uv.lock": ("aule-device-bridge",),
 }

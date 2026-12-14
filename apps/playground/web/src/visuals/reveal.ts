@@ -8,7 +8,7 @@
 // Aule reads it aloud to a child who does not read yet.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { balance, escape, H, inlineMath, lineBox, mathWidth, SPACE, TYPE, W } from "./design.ts";
+import { balance, escape, FINGER, H, inlineMath, lineBox, mathWidth, SPACE, TYPE, W } from "./design.ts";
 
 /** `toggle` opens `content`; `ask` is what the tap asks Aule, as the student's own words. */
 export function revealable(name: string, ask: string, toggle: string, content: string) {
@@ -16,8 +16,8 @@ export function revealable(name: string, ask: string, toggle: string, content: s
     `<g data-reveal="${escape(name)}">${content}</g>`;
 }
 
-// A finger's band: 98 of 800 drawing units is 44 CSS pixels on a 360-pixel phone.
-export const REACH = 98;
+// What a tap opens is a finger's band across at least (design.ts).
+export const REACH = FINGER;
 
 /**
  * A transparent area round what a tap opens, at least a finger's band each

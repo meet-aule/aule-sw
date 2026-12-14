@@ -341,7 +341,7 @@ test("the count of answers praised, and the meter on the tutor's voice, go with 
     room: { disconnect() {} }, progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
     play() {}, goodbye() {}, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0, clearInterval() {}, clearTimeout() {},
     tutorGone: { stop() {} }, stopSteps() {}, stopTalkMeter() {}, stopCoach() {}, writeWords() {}, showTalk() {},
-    forgetVoice: () => (released.voice += 1), showStage() {}, forgetWords() {}, releaseMicrophone() {},
+    forgetVoice: () => (released.voice += 1), showStage() {}, forgetWords() {}, releaseMicrophone() {}, homework: { reset() {} }, homeworkReady: false,
     tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
     aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
     boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame: true, link: null,

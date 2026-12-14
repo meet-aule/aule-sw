@@ -170,6 +170,21 @@ const SPEC_KEYS = [
   "tool_print",
   "tool_exit",
   "camera_title",
+  // A photo of the homework read into a sheet (D59): the chooser's phone side, the panels beside the
+  // photo and their tabs, the tile that swaps the sheet and the board, the notes beside an exercise,
+  // and what is said when no sheet came.
+  "photo_phone",
+  "homework_photo",
+  "homework_reading",
+  "homework_retake",
+  "homework_approve",
+  "homework_tab_sheet",
+  "homework_tab_board",
+  "homework_unsure",
+  "homework_illegible",
+  "homework_more",
+  "homework_unread",
+  "homework_unseen",
   // «Reportar» under an answer of Aule's (D57): the button, the two reasons, and what happened.
   "report",
   "report_offensive",

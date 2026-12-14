@@ -2,8 +2,9 @@
 //
 // The tab hangs from the board's frame and says what it does now: «Herramientas» opens six square
 // tiles over the board, «Ocultar» puts them away, and while the camera shows it is «Volver», which
-// turns the camera off. A tool does nothing of its own: it presses the control the page already has
-// for it (the camera's and the photo's buttons, the board's «Ampliar» and «Imprimir», «Terminar»), so
+// turns the camera off; while the board offers the ways to take a photo of the homework (D59) it is
+// «Volver» too, which closes them. A tool does nothing of its own: it presses the control the page
+// already has for it (the camera's and the photo's buttons, the board's «Ampliar» and «Imprimir», «Terminar»), so
 // each keeps its one way of working, its states and its checks; «Repetir» goes back over the board's
 // step in hand, which brings the steps' strip. «Salir» is the one way out of a session: «Terminar»
 // itself is out of sight, and still asks before it ends anything. Nothing here reads or keeps what a
@@ -23,9 +24,11 @@ interface Controls {
   canReplay: () => boolean;
   /** Shows the board's step in hand again, as a step of its history. */
   replay: () => void;
+  /** Closes the ways to take a photo of the homework (homework-photo.ts). */
+  back: () => void;
 }
 
-export function setupSessionTools($: (id: string) => HTMLElement, language: () => string, { canReplay, replay }: Controls) {
+export function setupSessionTools($: (id: string) => HTMLElement, language: () => string, { canReplay, replay, back }: Controls) {
   const board = $("whiteboard"), stage = $("stage"), tab = $("tools-tab"), panel = $("tools");
   const card = $("avatar-card"), line = $("tutor-line"), transcript = $("transcript");
   // The page the board is on, and its own observer: a test's page is not the global one.
@@ -35,6 +38,10 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
   for (const tile of panel.querySelectorAll<HTMLButtonElement>("[data-tool]")) tiles.set(tile.dataset.tool as Tool, tile);
   const button = (id: string) => $(id) as HTMLButtonElement;
   const aiming = () => stage.dataset.shows === "camera";
+  // The ways to take a photo of the homework, on the board as the camera is (frame 3).
+  const choosing = () => stage.dataset.shows === "choose";
+  // The board shows a panel of its own: the tab says «Volver», and the tools stay away.
+  const away = () => aiming() || choosing();
   const pressable = (id: string) => !button(id).hidden && !button(id).disabled;
 
   // What each tool presses, and whether it can be pressed now: the page's own control says.
@@ -66,11 +73,12 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
   /** The tab's words, icon and state for what it does now, and each tool's words and whether it can be pressed. */
   function show() {
     const open = !panel.hidden;
-    say($("tools-tab-label"), aiming() ? "back" : open ? "tools_hide" : "tools");
+    say($("tools-tab-label"), away() ? "back" : open ? "tools_hide" : "tools");
     const icon = tab.querySelector<HTMLElement>(".icon");
-    if (icon) icon.dataset.icon = aiming() || open ? "chevron_left" : "apps";
-    // While the camera shows the tab opens nothing: it is a plain button, and says so to a screen reader.
-    if (aiming()) {
+    if (icon) icon.dataset.icon = away() || open ? "chevron_left" : "apps";
+    // While the camera or the ways to take a photo show the tab opens nothing: it is a plain button, and
+    // says so to a screen reader.
+    if (away()) {
       tab.removeAttribute("aria-expanded");
       tab.removeAttribute("aria-controls");
     } else {
@@ -78,8 +86,11 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
       tab.setAttribute("aria-controls", panel.id);
     }
     board.toggleAttribute("data-tools", open);
-    // While the camera shows the board is a plain panel, with no frame drawn around it (the style sheet's).
-    board.toggleAttribute("data-camera", aiming());
+    // While the camera or the ways to take a photo show the board is a plain panel, with no frame drawn
+    // around it (the style sheet's).
+    board.toggleAttribute("data-camera", away());
+    // The grid needs room for either panel even in browsers without :has().
+    board.closest(".screen")?.toggleAttribute("data-board-panel", open || away());
     say($("camera-title"), "camera_title");
     panel.setAttribute("aria-label", words("tools", language()));
     panel.lang = language();
@@ -91,7 +102,7 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
   }
 
   function open() {
-    if (aiming()) return;
+    if (away()) return;
     panel.hidden = false;
     show();
   }
@@ -106,6 +117,7 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
   }
 
   tab.addEventListener("click", () => {
+    if (choosing()) return back();
     // «Volver»: «Cancelar» while the child aims, else the camera's own switch (a tutor that takes no pictures).
     if (aiming()) return (button("cam-cancel").hidden ? button("cam") : button("cam-cancel")).click();
     if (panel.hidden) open();
@@ -129,15 +141,17 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
     close({ focus: true });
   });
 
-  // The camera takes the board: the tools go, and the tab is «Volver» until it is off. A camera that
-  // went off with the keyboard's place on one of its buttons leaves it on the tab, not on nothing.
-  new Observer(() => {
-    if (aiming()) panel.hidden = true;
+  // The camera or the ways to take a photo take the board: the tools go, and the tab is «Volver»
+  // until they close. One that closed with the keyboard's place on one of its buttons leaves it on
+  // the tab, not on nothing; a new drawing alone moves no one's place.
+  new Observer((records) => {
+    if (away()) panel.hidden = true;
     show();
-    if (!aiming() && page.activeElement === page.body && page.documentElement.dataset.screen === "session") {
+    const left = records.some((record) => record.oldValue === "camera" || record.oldValue === "choose");
+    if (left && !away() && page.activeElement === page.body && page.documentElement.dataset.screen === "session") {
       tab.focus({ preventScroll: true });
     }
-  }).observe(stage, { attributes: true, attributeFilter: ["data-shows"] });
+  }).observe(stage, { attributes: true, attributeFilter: ["data-shows"], attributeOldValue: true });
 
   // The steps' strip shows while the child goes back over them: «Volver al directo» is there only then.
   const live = $("board-live");

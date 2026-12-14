@@ -510,18 +510,42 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   assert.match(sessions, /\.publishTrack\(track, \{ source: Track\.Source\.Microphone \}\);\s*await publication\.mute\(\);/);
   assert.match(sessions, /track\.enabled = false;[\s\S]*\.publishTrack\(/, "closed before it is published");
   assert.doesNotMatch(bodyOf(app, "aimCamera"), /publishTrack|setCameraEnabled/);
-  // The click turns it on, and only the click: «Mostrar mi tarea» is the one caller of aimCamera.
-  assert.equal((app.match(/\baimCamera\(\)/g) ?? []).length, 2, "its definition and the click");
+  // A press turns it on, and only a press: «Cámara» (the session's button, which the tools press)
+  // and, with a tutor that reads homework, the camera among the ways to take its photo (D59),
+  // which homework-photo.ts calls only from that button's own click.
+  assert.equal((app.match(/\baimCamera\(\)/g) ?? []).length, 3, "its definition, the click and the photo's «Cámara»");
+  assert.match(app, /aim: \(\) => \{\s*aimCamera\(\);\s*\}/);
+  const photo = scripts["homework-photo.ts"];
+  assert.equal((photo.match(/\bpage\.aim\(\)/g) ?? []).length, 1);
+  assert.match(photo, /\$\("photo-here"\)\.addEventListener\("click", \(\) => \{[^}]*page\.aim\(\);/);
   assert.doesNotMatch(bodyOf(app, "usePhotos") + bodyOf(app, "watchTutor"), /wanted\.cam/, "A05's camera is a preview, not a wish the session acts on");
 });
 
-test("the microphone check stays on the device: a meter never reaches the speakers, and no voice is synthesised, recognised or recorded", () => {
-  for (const [name, text] of Object.entries(scripts)) {
-    assert.doesNotMatch(text, /speechSynthesis|SpeechSynthesisUtterance|SpeechRecognition|MediaRecorder/, name);
+test("only the adult interview can record an answer or read a fixed question aloud", () => {
+  const owners = (pattern: RegExp) => Object.keys(scripts).filter(name => pattern.test(scripts[name])).sort();
+  const controls = "components/VoiceQuestion/VoiceQuestion.tsx";
+  const intro = "screens/InterviewIntro/InterviewIntro.tsx";
+  assert.deepEqual(owners(/SpeechRecognition/), []);
+  assert.deepEqual(owners(/speechSynthesis|SpeechSynthesisUtterance/), [controls]);
+  assert.deepEqual(owners(/MediaRecorder|api\/student\/interview/), ["interview-audio.ts"]);
+  assert.deepEqual(owners(/interview-audio\.ts/), [controls, intro]);
+  assert.deepEqual(owners(/VoiceQuestion\.tsx/), [
+    "screens/InterviewExpectation/InterviewExpectation.tsx",
+    "screens/InterviewGrade/InterviewGrade.tsx",
+    "screens/InterviewInterests/InterviewInterests.tsx",
+    intro,
+  ]);
+  assert.match(scripts[controls], /new SpeechSynthesisUtterance\(t\(title\)\)/);
+  for (const name of [controls, "interview-audio.ts"]) {
+    assert.doesNotMatch(scripts[name], /localStorage|sessionStorage|indexedDB|sendBeacon|WebSocket|publishData/, name);
   }
+});
+
+test("the child's microphone check stays on the device, without recording, recognition or playback", () => {
   // Source check kept: the child's voice never reaches the speakers and never leaves A05. Web Audio's graph
   // and the absence of a request cannot be observed in Node, and a stray connection could be written anywhere.
   const app = scripts["app.ts"];
+  assert.doesNotMatch(app, /speechSynthesis|SpeechSynthesisUtterance|SpeechRecognition|MediaRecorder|interview-audio|VoiceQuestion/);
   const meter = bodyOf(app, "startMeter");
   assert.match(meter, /\.connect\(analyser\)/);
   assert.doesNotMatch(meter, /destination|connect\(context/, "the analyser goes nowhere");
@@ -553,7 +577,7 @@ test("a microphone A05 cannot use is said in a status line, and its button drawn
 test("the talk bar keeps its label in a span of its own, next to its level, and its coach is a status above it", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
   // The microphone, then the words (AUL-9, D58).
-  assert.match(talk, /<span class="talk-disc" aria-hidden="true"><span class="icon" data-icon="mic"><\/span><\/span><span id="talk-label">Mantén pulsado para hablar<\/span>/);
+  assert.match(talk, /<span class="icon" data-icon="mic" aria-hidden="true"><\/span><span id="talk-label">Mantén pulsado para hablar<\/span>/);
   assert.match(talk, /<span class="talk-level" aria-hidden="true"><span id="talk-bar"><\/span><\/span>/);
   const coach = html.match(/<p[^>]*\bid="talk-coach"[^>]*>/)?.[0] ?? "";
   assert.match(coach, /role="status"/);
@@ -563,7 +587,7 @@ test("the talk bar keeps its label in a span of its own, next to its level, and 
   // width (D58): a growing conversation or a tall exercise never pushes it out of reach (#152),
   // so nothing needs to be fixed over the page. With an open microphone its switch is in its place.
   const actions = html.slice(html.indexOf('<div class="session-actions">'), html.indexOf('<div class="talking">'));
-  assert.match(actions, /id="talk-coach"[\s\S]+id="talk"[\s\S]+id="mic-group"/);
+  assert.match(actions, /id="talk-coach"[\s\S]+id="talk"[\s\S]+id="mic"/);
   assert.ok(html.indexOf('id="talk"') < html.indexOf('class="session-chat"'));
   const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
   assert.deepEqual(media.filter(([, body]) => /\.talk(-coach)?\b[^{]*\{[^}]*position: fixed/.test(body)).map(([query]) => query), []);
@@ -596,11 +620,13 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
   const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(sheet, /gradient\(|text-shadow|filter:|@keyframes|animation/);
   // The faint shadow under the board, the same with the fine edge the board has while the camera
-  // shows, and the ink line round the box to type in while it is written in.
+  // shows, the same under each board of the photo of the homework (D59), and the ink line round
+  // the box to type in while it is written in.
   const shadows = [...sheet.matchAll(/box-shadow:([^;]+);/g)].map(([, value]) => value.replace(/\s+/g, " ").trim());
   assert.deepEqual(shadows, [
     "0 1px 2px rgb(0 0 0 / 0.06)",
     "inset 0 0 0 1px var(--board-fillet), 0 1px 2px rgb(0 0 0 / 0.06)",
+    "0 1px 2px rgb(0 0 0 / 0.06)",
     "0 0 0 1px var(--ink)",
   ]);
   // Besides the page's tokens: the board's frame, its fillet and its white, the box behind Aule's
@@ -622,7 +648,7 @@ test("when Aule does not arrive the page says so in a status line that is never 
   const [, empty] = rules(css).find(([selector]) => selector === ".session-intro:empty") ?? [];
   assert.match(empty ?? "", /position: absolute;/);
   // The clock shows once the tutor is in.
-  assert.match(html, /<span id="clock" class="clock" aria-label="Reloj de la sesión" hidden><\/span>/);
+  assert.match(html, /<span id="clock" class="clock" role="timer" aria-label="Reloj de la sesión" hidden><\/span>/);
 });
 
 test("the family's pages share one sidebar of links, written once outside the screens, with activities reached through documentation", async () => {
@@ -1130,14 +1156,16 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // (board-focus.ts moves the first two into the third), and the exercise's card.
   const board = document.querySelector("#whiteboard.whiteboard");
   assert.ok(board);
-  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "tools-tab", "tools"]);
+  // After them, the homework the student approved and the tile that swaps it with the board (D59).
+  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "tools-tab", "tools", "homework-big", "board-swap"]);
   assert.deepEqual(Array.from(board.querySelector(".session-notice")!.children, child => child.id || child.className), ["session-message", "session-help"]);
   assert.deepEqual(Array.from(board.querySelector(".work")!.children, child => child.id), ["stage", "board-controls", "board-focus", "card"]);
   // The stage holds the board and the camera with its title, its line and its two buttons, in
   // that order: the line takes the keyboard's place right before «Listo».
   const stage = board.querySelector(".work > #stage.stage[data-shows=face]");
   assert.ok(stage);
-  assert.deepEqual(Array.from(stage.children, child => child.id), ["board", "camera-title", "camera-aim", "camera-view", "cam-send", "cam-cancel"]);
+  // Last, the ways to take a photo of the homework, under the camera's own title (D59).
+  assert.deepEqual(Array.from(stage.children, child => child.id), ["board", "camera-title", "camera-aim", "camera-view", "cam-send", "cam-cancel", "photo-choose"]);
   assert.ok(stage.querySelector("#camera-view[hidden] video#camera"));
   const emptyBoard = stage.querySelector("figure#board.board[hidden][aria-live=polite]");
   assert.ok(emptyBoard, "the session board starts hidden");
@@ -1156,7 +1184,8 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // What the stage shows is run in page-behaviour.test.ts (showStage); a new exercise bringing the board
   // back to it in engine-session.test.ts (boardToCard).
   // While the camera shows, a drawing waits under it.
-  assert.match(css, /\.stage\[data-shows="camera"\] > \.board \{\s*display: none;/);
+  // The same while the ways to take a photo of the homework show (D59).
+  assert.match(css, /\.stage\[data-shows="camera"\] > \.board,\s*\.stage\[data-shows="choose"\] > \.board \{\s*display: none;/);
   // «Modo tinta» is the team's: hidden in the markup, and among the tools when it shows (D32).
   assert.match(session, /<button type="button" class="compact" id="device" aria-pressed="false" hidden data-i18n="session\.ink_off">/);
   assert.ok(board.querySelector("#tools > button#device[hidden]"));
@@ -1183,7 +1212,7 @@ test("a session is left through the board's tools: «Terminar» is in the page f
   // The clock is in Aule's card, small and quiet at the end of the title's row.
   assert.ok(document.querySelector("#avatar-card > #session-title + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
-  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--muted\);\s*font: 500 12px\/1\.35 var\(--sans\);/);
+  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--muted\);\s*font: 500 var\(--text-caption\)\/1\.35 var\(--sans\);/);
   assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;\s*color: var\(--muted\);[\s\S]*font-variant-numeric: tabular-nums;/);
   const two = css.match(/@media \(min-width: 901px\), \(min-width: 560px\) and \(max-width: 900px\) and \(max-height: 639px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)?.[1] ?? "";
   assert.match(two, /\.avatar-card \{\s*grid-column: 2;\s*grid-row: 1;/);
@@ -1208,9 +1237,9 @@ test("«Mostrar mi tarea» shows what the camera sees on this device first; «Li
 test("the chip under Aule's face says whose turn it is, and follows the hold", () => {
   // What the chip says for each state and each moment of a held turn is run in page-behaviour.test.ts
   // (setTutorState); talk-reconnect.test.ts runs the hold itself through showTalk and stopTalking.
-  assert.match(sessionHtml(), /<div class="mic-group" id="mic-group" hidden>/);
+  // With an open microphone its switch stands in the bar's place, hidden until then.
   const actions = sessionHtml().slice(sessionHtml().indexOf('<div class="session-actions">'), sessionHtml().indexOf('<div class="talking">'));
-  assert.match(actions, /id="talk"[\s\S]+id="mic-group"[\s\S]+id="mic"/);
+  assert.match(actions, /id="talk"[\s\S]+<button type="button" class="compact" id="mic" hidden/);
   // A state with nothing to say (Aule did not arrive: the title says so) has no chip.
   assert.match(css, /\.tile-state:empty \{\s*display: none;/);
 });
@@ -1253,7 +1282,10 @@ test("the board gives a drawing and the camera the room they need, and the camer
   // screen leaves, up to a square, the card waits and the conversation keeps its newest words.
   const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
   assert.match(one, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, min\(calc\(100vw - 2 \* \(var\(--edge\) \+ var\(--frame\) \+ 1px\) - 32px\), calc\(100vh - 520px\)\), 520px\);/);
-  assert.match(one, /:has\(\.stage\[data-shows="camera"\]\) \{\s*--chat-least: 112px;/);
+  assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 112px;/);
+  // While the board takes an answer it has the same room; the page marks it, as :has() is missing
+  // before Safari 15.4 (board-answer.ts). test/browser/board-finger.spec.ts measures it.
+  assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 112px;/);
   assert.match(one, /\.stage\[data-shows="camera"\] ~ \.card \{\s*display: none;/);
   // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
   // camera shows: out of sight, not out of the tree, since the first is a status.
@@ -1273,14 +1305,17 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // Aule's card, then the board's column with an engine's route over the whiteboard, the bar to
   // talk, the conversation, and last «Terminar», which nothing shows.
   for (const [before, after] of [
-    ['id="avatar-card"', '<div class="session-body">'],
-    ['<div class="session-body">', 'id="route"'],
+    ['id="avatar-card"', '<div class="session-body" id="session-body">'],
+    ['<div class="session-body" id="session-body">', 'id="route"'],
     ['id="route"', 'id="whiteboard"'],
     ['id="whiteboard"', '<div class="work">'],
     ['<div class="work">', 'id="card"'],
     ['id="card"', 'id="tools-tab"'],
     ['id="tools-tab"', 'id="tools"'],
-    ['id="tools"', '<div class="session-actions">'],
+    ['id="tools"', 'id="homework-big"'],
+    ['id="homework-big"', 'id="board-swap"'],
+    ['id="board-swap"', 'id="homework-review"'],
+    ['id="homework-review"', '<div class="session-actions">'],
     ['<div class="session-actions">', '<div class="talking">'],
     ['<div class="talking">', 'id="end"'],
   ]) {
@@ -1299,16 +1334,23 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // clock, the way to «Salir» and the bar stay in sight.
   const screen = rule('.screen[data-screen="session"]');
   assert.match(screen, /grid-template-rows: auto minmax\(160px, auto\) minmax\(var\(--chat-least\), 1fr\) auto;/);
-  assert.match(screen, /height: 100vh;\s*height: 100dvh;/);
+  // Safari before 15.4 gets the window's inner height from app.ts (--viewport) before dvh.
+  assert.match(screen, /height: 100vh;[\s\S]*?height: var\(--viewport, 100vh\);\s*height: 100dvh;/);
   assert.match(rule(".session-body"), /display: flex;\s*flex-direction: column;/);
   assert.doesNotMatch(rule(".session-body"), /overflow/);
   assert.doesNotMatch(rule(".whiteboard"), /overflow/);
   // What the board holds is one page, which scrolls inside the frame: the frame and its tab stay.
   assert.match(rule(".work"), /overflow-y: auto;[\s\S]*scroll-padding-block: 8px;/);
   // The conversation scrolls in its own box, at every size; nothing pins it to a share of the
-  // screen, nor sticks a part of the page over another.
+  // screen, nor sticks a part of the session over another. The keypad's field and the steps' strip
+  // stick within the board. «Listo» has its own row below the drawing (board-finger.spec.ts).
   assert.match(rule(".talking #transcript"), /flex: 1 1 0;[\s\S]*overflow-y: auto;/);
-  assert.doesNotMatch(css, /max-height: 50vh|position: sticky/);
+  assert.doesNotMatch(css, /max-height: 50vh/);
+  const sticky = rules(css).filter(([, body]) => /position: sticky/.test(body)).map(([selector]) => selector).sort();
+  assert.deepEqual(sticky, [
+    ".board-answer > .keypad-field",
+    ".whiteboard[data-review] .work > .board-controls",
+  ]);
   // A card is always whole: it neither shrinks nor scrolls in a box of its own.
   const [, card] = rules(css).find(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".work > .card") ?? [];
   assert.match(card ?? "", /^\s*flex: none;/);
