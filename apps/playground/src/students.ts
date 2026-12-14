@@ -152,7 +152,7 @@ type Child = {
   subjects?: unknown;
   school_methods?: unknown;
 };
-type Consent = { memory?: unknown; transcripts?: unknown };
+type Consent = { voice?: unknown; memory?: unknown; transcripts?: unknown };
 
 function studentOf(child: Child, consent: Consent, relationship: unknown): Student {
   if (typeof child.id !== "string" || typeof child.nickname !== "string") {
@@ -198,7 +198,11 @@ async function fetchChild(
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  return studentOf(kept.child, kept.consent, kept.relationship);
+  const student = studentOf(kept.child, kept.consent, kept.relationship);
+  // Only offer the microphone on a readable, consenting profile. The
+  // transcription endpoint checks a fresh read for each clip as well.
+  if (settings.interview && student.id === id && kept.consent.voice === true) student.voiceInterview = true;
+  return student;
 }
 
 /** Each student of a family as the page shows them; one that cannot be read keeps only its name. */

@@ -13,6 +13,7 @@ async function openInterview(page: Page) {
 
 test("the family can postpone the interview and start it again from home", async ({ page }) => {
   await openInterview(page);
+  await expect(page.locator("#interview-voice")).toHaveCount(0);
   await page.locator("#interview-later").click();
   await expect(page.locator("#home-title")).toBeVisible();
   await page.locator("[data-interview]").click();

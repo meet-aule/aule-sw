@@ -521,13 +521,31 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   assert.doesNotMatch(bodyOf(app, "usePhotos") + bodyOf(app, "watchTutor"), /wanted\.cam/, "A05's camera is a preview, not a wish the session acts on");
 });
 
-test("the microphone check stays on the device: a meter never reaches the speakers, and no voice is synthesised, recognised or recorded", () => {
-  for (const [name, text] of Object.entries(scripts)) {
-    assert.doesNotMatch(text, /speechSynthesis|SpeechSynthesisUtterance|SpeechRecognition|MediaRecorder/, name);
+test("only the adult interview can record an answer or read a fixed question aloud", () => {
+  const owners = (pattern: RegExp) => Object.keys(scripts).filter(name => pattern.test(scripts[name])).sort();
+  const controls = "components/VoiceQuestion/VoiceQuestion.tsx";
+  const intro = "screens/InterviewIntro/InterviewIntro.tsx";
+  assert.deepEqual(owners(/SpeechRecognition/), []);
+  assert.deepEqual(owners(/speechSynthesis|SpeechSynthesisUtterance/), [controls]);
+  assert.deepEqual(owners(/MediaRecorder|api\/student\/interview/), ["interview-audio.ts"]);
+  assert.deepEqual(owners(/interview-audio\.ts/), [controls, intro]);
+  assert.deepEqual(owners(/VoiceQuestion\.tsx/), [
+    "screens/InterviewExpectation/InterviewExpectation.tsx",
+    "screens/InterviewGrade/InterviewGrade.tsx",
+    "screens/InterviewInterests/InterviewInterests.tsx",
+    intro,
+  ]);
+  assert.match(scripts[controls], /new SpeechSynthesisUtterance\(t\(title\)\)/);
+  for (const name of [controls, "interview-audio.ts"]) {
+    assert.doesNotMatch(scripts[name], /localStorage|sessionStorage|indexedDB|sendBeacon|WebSocket|publishData/, name);
   }
+});
+
+test("the child's microphone check stays on the device, without recording, recognition or playback", () => {
   // Source check kept: the child's voice never reaches the speakers and never leaves A05. Web Audio's graph
   // and the absence of a request cannot be observed in Node, and a stray connection could be written anywhere.
   const app = scripts["app.ts"];
+  assert.doesNotMatch(app, /speechSynthesis|SpeechSynthesisUtterance|SpeechRecognition|MediaRecorder|interview-audio|VoiceQuestion/);
   const meter = bodyOf(app, "startMeter");
   assert.match(meter, /\.connect\(analyser\)/);
   assert.doesNotMatch(meter, /destination|connect\(context/, "the analyser goes nowhere");

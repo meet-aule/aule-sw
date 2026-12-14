@@ -24,6 +24,8 @@ export type Settings = {
   sessionMinutes: number;
   /** Sessions one signed-in account may start in a day. */
   dailySessions: number;
+  /** Server-only credentials for the optional adult interview. */
+  interview: { assemblyKey: string; jevKey: string } | null;
   /** Temporary free access also bypasses the page's daily session cap. */
   freeAccess: boolean;
   /** Whether the session engine is asked to run the sessions this page starts. */
@@ -98,6 +100,13 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
   }
 
   const platformUrl = get("AULE_PLATFORM_URL").replace(/\/+$/, "");
+  const voice = get("PLAYGROUND_VOICE_INTERVIEW", "0");
+  if (voice !== "0" && voice !== "1") problems.push("PLAYGROUND_VOICE_INTERVIEW must be 1, 0 or left out");
+  if (voice === "1") {
+    for (const name of ["AULE_PLATFORM_URL", "ASSEMBLYAI_API_KEY", "TYPESAFE_API_KEY"]) {
+      if (!get(name)) problems.push(`${name} is needed with PLAYGROUND_VOICE_INTERVIEW`);
+    }
+  }
   const adminToken = get("AULE_ADMIN_TOKEN");
   const childId = get("PLAYGROUND_CHILD_ID");
   if (platformUrl && !/^https?:\/\/[^\s/]+/.test(platformUrl)) {
@@ -131,6 +140,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     agentName: get("AULE_AGENT_NAME", "aule-tutor"),
     sessionMinutes,
     dailySessions,
+    interview: voice === "1" ? { assemblyKey: get("ASSEMBLYAI_API_KEY"), jevKey: get("TYPESAFE_API_KEY") } : null,
     freeAccess: freeAccess === "1",
     engine: engine === "1",
     platform: platformUrl ? { url: platformUrl, adminToken, childId: childId || null } : null,

@@ -17,6 +17,14 @@ test("reads a complete environment with defaults", () => {
   assert.equal(settings.freeAccess, false);
 });
 
+test("interview audio requires an explicit opt-in and server credentials", () => {
+  const env = { ...COMPLETE, ASSEMBLYAI_API_KEY: "test-stt", TYPESAFE_API_KEY: "test-classifier" };
+  assert.equal(readSettings(env).interview, null);
+  assert.throws(() => readSettings({ ...env, PLAYGROUND_VOICE_INTERVIEW: "yes" }), /PLAYGROUND_VOICE_INTERVIEW/);
+  assert.throws(() => readSettings({ ...COMPLETE, PLAYGROUND_VOICE_INTERVIEW: "1" }), /ASSEMBLYAI_API_KEY.*TYPESAFE_API_KEY/);
+  assert.throws(() => readSettings({ ...env, PLAYGROUND_VOICE_INTERVIEW: "1" }), /AULE_PLATFORM_URL/);
+});
+
 test("temporary free access must be explicitly enabled", () => {
   assert.equal(readSettings({ ...COMPLETE, AULE_FREE_ACCESS: "1" }).freeAccess, true);
   assert.equal(readSettings({ ...COMPLETE, AULE_FREE_ACCESS: "0" }).freeAccess, false);
