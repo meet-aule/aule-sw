@@ -17,7 +17,7 @@ the last release, which is why they follow Conventional Commits ([CONTRIBUTING.m
 `version.txt` is the version. These copy it:
 
 - `apps/admin/package.json`, `apps/playground/package.json`, `contracts/package.json` and `curriculum/package.json`;
-- `apps/platform/Cargo.toml`, `engine/Cargo.toml` (`[workspace.package]`) and their own entries in `apps/platform/Cargo.lock` and `engine/Cargo.lock`;
+- `apps/platform/Cargo.toml`, `engine/Cargo.toml` (`[workspace.package]`) and the platform and engine packages in every `Cargo.lock`, including the agent's evaluation tools;
 - `apps/agent/pyproject.toml`, `apps/agent/src/aule_agent/_version.py` and the agent's own entry in `apps/agent/uv.lock`;
 - `apps/device-bridge/pyproject.toml`, `apps/device-bridge/src/aule_device_bridge/_version.py` and the bridge's own entry in `apps/device-bridge/uv.lock`.
 

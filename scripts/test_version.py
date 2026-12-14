@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -63,6 +64,18 @@ def commit(subject, body=""):
 class TheRepository(unittest.TestCase):
     def test_every_copy_and_the_changelog_agree(self):
         self.assertEqual(tool.check(tool.ROOT), [])
+
+    def test_a_bump_reaches_every_local_engine_crate_in_every_cargo_lock(self):
+        # Regression: #604, Cargo rejected the release with --locked.
+        engine = tomllib.loads(tool.read(tool.ROOT, "engine/Cargo.lock"))
+        crates = {p["name"] for p in engine["package"] if "source" not in p}
+        updated = tool.written(tool.ROOT, "2.3.4")
+        for path in tool.git(tool.ROOT, "ls-files", "*Cargo.lock").splitlines():
+            lock = tomllib.loads(updated.get(path, tool.read(tool.ROOT, path)))
+            for package in lock["package"]:
+                if package["name"] in crates and "source" not in package:
+                    with self.subTest(path=path, crate=package["name"]):
+                        self.assertEqual(package["version"], "2.3.4")
 
     def test_the_command_line_says_so_and_prints_a_recorded_section(self):
         out = io.StringIO()
