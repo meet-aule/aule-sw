@@ -146,7 +146,10 @@ test("one batched request for interests, only known, strongly affirmed options s
   } });
   assert.deepEqual(await (await send("interests")).json(), { text, likes: ["Deportes", "Música y arte"] });
   assert.equal(calls.length, 3);
-  assert.equal(Object.keys((await calls[2].json()).questions).length, 6);
+  const { questions } = await calls[2].json();
+  assert.equal(Object.keys(questions).length, 6);
+  assert.match(questions.like4.instructions, /painting/);
+  assert.match(questions.like1.criteria.false, /dislikes/);
 });
 
 test("ambiguous or invalid grades and provider failures leave the transcript for manual choice", async t => {

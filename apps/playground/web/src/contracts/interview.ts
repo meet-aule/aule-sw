@@ -2,7 +2,7 @@ import type { Grade } from "./student.ts";
 
 export const QUESTIONS = ["grade", "expectation", "interests"] as const;
 export type Question = (typeof QUESTIONS)[number];
-export const LIKES = ["Deportes", "Videojuegos", "Animales y naturaleza", "Espacio y ciencia", "Música y arte", "Libros e historias"];
+export const LIKES = ["Deportes", "Videojuegos", "Animales y naturaleza", "Espacio y ciencia", "Música y arte", "Libros e historias"] as const;
 
 // A single signed 16-bit little-endian mono track, so the server can bound
 // billable time by byte count without trusting container metadata.
