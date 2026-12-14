@@ -26,7 +26,7 @@ export function LiveSession() {
       <div className="avatar-card" id="avatar-card">
         <h2 className="session-title" id="session-title" tabIndex={-1}>La sesión empezó.</h2>
         {/* Shown once the tutor is in. */}
-        <span id="clock" className="clock" aria-label="Reloj de la sesión" hidden></span>
+        <span id="clock" className="clock" role="timer" aria-label="Reloj de la sesión" hidden></span>
         <div className="tutor" id="tutor" data-state="waiting">
           {/* Aule's face, drawn in this browser: a cuy with glasses (cuy.js) on the wobnimo mascot, shown in
                pixel art (pixels.js). The jelly is what shows if the cuy cannot load, and the dot where no
@@ -48,7 +48,7 @@ export function LiveSession() {
       </div>
 
       {/* The board's column: an engine's route over it, then the whiteboard, which takes the rest. */}
-      <div className="session-body">
+      <div className="session-body" id="session-body">
         {/* A session the engine runs says where it is now: the stop in hand, after a dot for each stop done.
              The stops still to come are not shown (D39). */}
         <p id="route" className="route" hidden></p>
@@ -68,11 +68,11 @@ export function LiveSession() {
             <div className="stage" id="stage" data-shows="face">
               <figure id="board" className="board" hidden aria-live="polite">
                 <div id="board-drawing"></div>
-                <label id="board-adjust" htmlFor="board-width" hidden>
-                  <span data-i18n="session.board_width">{t("session.board_width")}</span>
+                <div id="board-adjust" hidden>
+                  <label htmlFor="board-width" data-i18n="session.board_width">{t("session.board_width")}</label>
                   <input type="range" id="board-width" min="1" max="50" step="1" />
                   <output id="board-width-value" htmlFor="board-width"></output>
-                </label>
+                </div>
                 <p id="board-narration" hidden></p>
               </figure>
               {/* The camera on the board (SE07 Muéstrame tu cuaderno · Apuntar 974:858): its title, the line
@@ -87,12 +87,28 @@ export function LiveSession() {
               </div>
               <button type="button" className="ink-button send" id="cam-send" hidden>Listo</button>
               <button type="button" className="ink-link" id="cam-cancel" hidden>Cancelar</button>
+              {/* Frame 3 of the owner's sketch (D59), with a tutor that reads homework: under the camera's own
+                   title, this device's camera on the left and, past a line, a code the family's phone scans
+                   to take the photo with its own camera (homework-photo.ts). The code is drawn here, from
+                   the address the server gave, as one path: no markup comes from anywhere else. */}
+              <div className="photo-choose" id="photo-choose" hidden>
+                <button type="button" className="photo-here" id="photo-here">
+                  <span className="photo-here-square" aria-hidden="true"><span className="icon" data-icon="videocam"></span></span>
+                  <span id="photo-here-label">Cámara</span>
+                </button>
+                <figure className="photo-phone" id="photo-phone" hidden>
+                  <svg id="photo-qr" aria-hidden="true" viewBox="0 0 1 1" shapeRendering="crispEdges">
+                    <path id="photo-qr-path" d=""></path>
+                  </svg>
+                  <figcaption id="photo-phone-label">O tómala con tu celular</figcaption>
+                </figure>
+              </div>
             </div>
             {/* The board's steps, a slim strip under the drawing while the child goes back over them, and
                  with the board enlarged; «Repetir» among the tools opens it. */}
             <div className="board-controls" id="board-controls" role="group" aria-label={t("session.board_controls")}
                  data-i18n-attr="aria-label:session.board_controls" hidden>
-              <span id="board-position" aria-live="off"></span>
+              <span id="board-position"></span>
               <button type="button" id="board-prev" aria-label={t("session.board_previous")} title={t("session.board_previous")}
                       data-i18n-attr="aria-label:session.board_previous title:session.board_previous">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg>
@@ -146,7 +162,8 @@ export function LiveSession() {
             </section>
           </div>
           {/* The tab says what it does now: «Herramientas» opens the tools over the board and «Ocultar» puts
-               them away; while the camera shows it is «Volver», and turns the camera off (session-tools.ts). */}
+               them away; while the camera or the ways to take a photo show it is «Volver», which closes them
+               (session-tools.ts). */}
           <button type="button" className="board-tab" id="tools-tab" aria-expanded="false" aria-controls="tools">
             <span className="icon" data-icon="apps" aria-hidden="true"></span>
             <span id="tools-tab-label">Herramientas</span>
@@ -162,6 +179,37 @@ export function LiveSession() {
             {/* For Aule's team only: the drawing as the device's panel would show it (D32). */}
             <button type="button" className="compact" id="device" aria-pressed="false" hidden data-i18n="session.ink_off">{t("session.ink_off")}</button>
           </div>
+          {/* Frames 7 and 8 (D59): the homework the student approved, as the board's own page while it is
+               big, and a tile in the board's corner that swaps the two. */}
+          <article className="homework-sheet homework-big" id="homework-big" hidden></article>
+          <button type="button" className="board-swap" id="board-swap" hidden>
+            <span className="icon" data-icon="assignment" aria-hidden="true"></span>
+            <span id="board-swap-label">Tarea</span>
+          </button>
+        </div>
+        {/* Frames 5 and 6 (D59): the photo beside what the tutor reads from it, each on a board of its own
+             with its tab: «Volver a tomar foto» under the photo, «Aprobar contenido» under the homework,
+             which can be pressed once the homework is there. */}
+        <div className="homework-review" id="homework-review" hidden>
+          <div className="homework-panel">
+            <div className="homework-surface homework-photo-surface">
+              <canvas id="homework-photo" role="img" aria-label="Tu foto" width="0" height="0"></canvas>
+            </div>
+            <button type="button" className="board-tab" id="homework-retake">
+              <span className="icon" data-icon="replay" aria-hidden="true"></span>
+              <span id="homework-retake-label">Volver a tomar foto</span>
+            </button>
+          </div>
+          <div className="homework-panel">
+            <div className="homework-surface" aria-live="polite">
+              <p className="homework-reading" id="homework-reading" tabIndex={-1}>Aule está dibujando…</p>
+              <article className="homework-sheet" id="homework-sheet" hidden></article>
+            </div>
+            <button type="button" className="board-tab" id="homework-approve" disabled>
+              <span className="icon" data-icon="check" aria-hidden="true"></span>
+              <span id="homework-approve-label">Aprobar contenido</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -173,13 +221,17 @@ export function LiveSession() {
       <div className="session-actions">
         <button type="button" className="compact" id="enable-playback" hidden></button>
         <p id="talk-coach" className="talk-coach" role="status"></p>
-        <button type="button" id="talk" className="talk" hidden aria-pressed="false"><span className="talk-disc" aria-hidden="true"><span className="icon" data-icon="mic"></span></span><span id="talk-label">Mantén pulsado para hablar</span><span className="talk-level" aria-hidden="true"><span id="talk-bar"></span></span></button>
-        <div className="mic-group" id="mic-group" hidden>
-          <button type="button" className="compact" id="mic" aria-pressed="true" aria-label="Micrófono" aria-describedby="mic-text">
-            <span className="icon" data-icon="mic" aria-hidden="true"></span>
-            <span id="mic-text" data-on="mic_active_short" data-off="mic_off_short">Micrófono activo</span>
-          </button>
-        </div>
+        <button type="button" id="talk" className="talk" hidden aria-pressed="false">
+          <span className="icon" data-icon="mic" aria-hidden="true"></span>
+          <span id="talk-label">Mantén pulsado para hablar</span>
+          {/* On a keyboard, the space bar's way: an aside, quieter than the action it names. */}
+          <span className="talk-key" id="talk-key"></span>
+          <span className="talk-level" aria-hidden="true"><span id="talk-bar"></span></span>
+        </button>
+        <button type="button" className="compact" id="mic" hidden aria-pressed="true" aria-label="Micrófono" aria-describedby="mic-text">
+          <span className="icon" data-icon="mic" aria-hidden="true"></span>
+          <span id="mic-text" data-on="mic_active_short" data-off="mic_off_short">Micrófono activo</span>
+        </button>
         {/* What «Cámara» and «Subir una foto» among the tools press. The two keep their own states and words
              (showCamera), out of sight: Botón/Compacto 191:1396 with Ícono/videocam 410:1468, which with a
              tutor that takes no pictures is the camera's toggle (videocam_off 410:1471), and Botón/Compacto ·

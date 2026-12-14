@@ -789,6 +789,21 @@ export default {
     tool_print: "Imprimir",
     tool_exit: "Salir",
     camera_title: "Toma la foto",
+    // A photo of the homework read into a sheet (homework-photo.ts, D59): the chooser's phone side,
+    // the panels beside the photo and their tabs, the tile that swaps the sheet and the board, what
+    // is said beside an exercise, and what is said when no sheet came.
+    photo_phone: "O tómala con tu celular",
+    homework_photo: "Tu foto",
+    homework_reading: "Aule está dibujando…",
+    homework_retake: "Volver a tomar foto",
+    homework_approve: "Aprobar contenido",
+    homework_tab_sheet: "Tarea",
+    homework_tab_board: "Pizarra",
+    homework_unsure: "¿Dice esto?",
+    homework_illegible: "No pude leer esta parte.",
+    homework_more: "Hay más ejercicios en la hoja: tómales otra foto.",
+    homework_unread: "No pude leer tu tarea: toma otra foto.",
+    homework_unseen: "No pude mirar tu tarea; inténtalo otra vez.",
     // «Reportar» under each answer of Aule's (ai-report.ts, D57): the button, the two reasons
     // it opens, and the line that says what happened. No promise of what comes next.
     report: "Reportar",
