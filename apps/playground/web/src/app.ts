@@ -3627,7 +3627,9 @@ $("upload-file").addEventListener("change", () => {
 });
 $("cam-cancel").addEventListener("click", () => stopAiming());
 $("cam").addEventListener("click", async () => {
-  if (photos) return homeworkReady ? homework.open() : aimCamera();
+  // While this device's camera starts (the browser may be asking for it) «Cámara» opens nothing: the
+  // ways to take a photo came back over a camera about to show, and both had the board.
+  if (photos) return homeworkReady && !aiming ? homework.open() : aimCamera();
   const turning = room;
   if (!turning) return;
   try {
