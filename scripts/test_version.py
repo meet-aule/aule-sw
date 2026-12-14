@@ -43,6 +43,9 @@ class Copy(unittest.TestCase):
         for path in FILES:
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tool.ROOT / path, self.root / path)
+        # The test repositories start at the first tag, even after a new release.
+        tool.set_version(self.root, "0.0.1")
+        self.write(tool.CHANGELOG, "# Changelog\n\n## 0.0.1 (2026-11-24)\n\n* Initial release.\n")
 
     def text(self, path):
         return (self.root / path).read_text(encoding="utf-8")
@@ -66,17 +69,21 @@ class TheRepository(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(tool.main(["check"]), 0)
         self.assertIn("every copy and CHANGELOG.md agree", out.getvalue())
-        for argv in (["section", "0.0.1"], ["section"]):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                self.assertEqual(tool.main(argv), 0)
-            self.assertTrue(
-                out.getvalue().startswith("## 0.0.1 (2026-11-24)\n\nFirst numbered version."), argv
-            )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(tool.main(["section", "0.0.1"]), 0)
+        self.assertTrue(out.getvalue().startswith("## 0.0.1 (2026-11-24)\n\nFirst numbered version."))
         error = io.StringIO()
         with contextlib.redirect_stderr(error):
             self.assertEqual(tool.main(["section", "9.9.9"]), 1)
         self.assertIn("no section for 9.9.9", error.getvalue())
+
+    def test_section_defaults_to_the_current_release(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(tool.main(["section"]), 0)
+        changelog = tool.read(tool.ROOT, tool.CHANGELOG)
+        self.assertEqual(out.getvalue(), tool.recorded(changelog, tool.current(tool.ROOT)))
 
 
 class Set(Copy):
