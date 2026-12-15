@@ -183,10 +183,13 @@ export default {
     help_label: "Ayuda para entrar",
     or: "o",
     email: "Tu correo",
-    email_placeholder: "Ingresa tu correo electrónico",
+    email_placeholder: "Tu correo electrónico",
     email_required: "Escribe tu correo electrónico.",
     email_invalid: "Revisa el correo: no parece una dirección válida.",
     send: "Enviarme un código",
+    // Over the card in Facebook's or Instagram's own browser (social-browser.ts), where Google refuses to sign in
+    // and the microphone is unreliable: the way out their menu gives.
+    open_in_browser: "Para que Aule te escuche, abre este enlace en Chrome o Safari: toca ⋯ y elige «Abrir en el navegador».",
     privacy_lead: "Al continuar, confirmas que conoces la",
     privacy_link: "Política de privacidad de Aule",
     google_failed: "No se pudo cargar el botón de Google.",
@@ -229,19 +232,20 @@ export default {
   },
 
   // The entry opened from a campaign's link (FIGMA.md D60, the Figma's D01): what the free
-  // session is and how it goes, over the same ways in. Each step says what the product does:
-  // the sign-in's ways, S13's consent and the child's name, a session the platform ends at its
-  // AULE_SESSION_MINUTES (set to an hour for this page's promise), and the first summary's
-  // «Para reforzar» (written in Spanish only).
+  // session is and how it goes, over Google and the email. Each step says only what the product
+  // does: the sign-in's ways, S13's consent and the child's name, session zero (to know the child,
+  // then challenges), and the first summary's «Para reforzar», which lists the topics the child
+  // tried and found hardest (none when no challenge was done; written for Spanish speakers only).
+  // No length is promised: a session's length depends on the grade.
   campaign: {
     eyebrow: "Sesión gratuita de diagnóstico",
     title: "Descubre qué temas necesita reforzar tu hijo este verano",
-    help: "Cuando un año de matemática sale mal, muchas veces es porque quedaron dudas de temas anteriores que nadie resolvió. En una sesión, Aule encuentra cuáles son.",
+    help: "Cuando un año de matemática sale mal, muchas veces es porque quedaron dudas de temas anteriores. En una sesión, Aule le pone retos a tu hijo y ve en qué temas le cuesta más.",
     how: "Cómo funciona",
     step_1: "Entras con Google o con tu correo, sin contraseña.",
     step_2: "Autorizas la sesión y nos dices cómo llamar a tu hijo.",
-    step_3: "Tu hijo trabaja con Aule hasta 1 hora desde esta pantalla. Primero lo conoce; después le pone retos. No le da las respuestas.",
-    step_4: "Recibes por correo un informe con los temas que conviene reforzar.",
+    step_3: "Tu hijo trabaja con Aule desde esta pantalla. Primero lo conoce; después le pone retos. No le da las respuestas.",
+    step_4: "Al terminar, te llega por correo un resumen con los temas que conviene reforzar.",
     free: "Gratis y sin tarjeta.",
   },
 

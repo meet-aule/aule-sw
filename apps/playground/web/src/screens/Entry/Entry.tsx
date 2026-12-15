@@ -3,7 +3,7 @@ import styles from "../../Playground.module.css";
 // Login's L01 Entra a tu cuenta 160:1674 / 160:1920 and L02 Tu correo 454:520 / 454:553: one entry for both (D42).
 // The layout is web-only (D45): the title over one card of ways in, beside Aule's face.
 import type { ComponentChild } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { useAccount } from "../../account.ts";
 import { openedFromCampaign } from "../../campaign.ts";
@@ -12,10 +12,12 @@ import { useLanguageChange, useOnShow, useT } from "../../hooks.ts";
 import { current, onHide } from "../../screens.ts";
 import { returning, signIn } from "../../signin-page.ts";
 import { type CodeProvider, emailInvalid, providerLink, waysFor } from "../../signin.ts";
+import { openedInSocialBrowser } from "../../social-browser.ts";
 import { useStore } from "../../store.ts";
 import { googleTrouble, needGoogle, renderGoogle } from "./google.ts";
 import { entryHelp } from "./help.ts";
 import { greeting } from "./lines.ts";
+import { DrawnAs, type Opened, saysFree, shownWays } from "./opened.ts";
 
 // The rows of GitHub, Apple and Facebook, with their marks.
 const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
@@ -48,22 +50,25 @@ const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
 // D01's «Cómo funciona», in its order.
 const STEPS = ["step_1", "step_2", "step_3", "step_4"] as const;
 
-export function Entry({ campaign: drawnFromCampaign = false }: { campaign?: boolean } = {}) {
+export function Entry() {
   const t = useT();
   const account = useAccount();
   const state = useStore(signIn.state);
-  const ways = waysFor(account, state.googleFailed);
   // The eyebrow's line, picked as the entry shows (lines.ts); the markup's welcome until then.
   const [eyebrow, setEyebrow] = useState<string | null>(null);
-  // Opened from a campaign's link (campaign.ts), the entry is the Figma's D01 (FIGMA.md D60): its eyebrow, title
-  // and help, then how the free session goes, the same ways in, and that it is free. Read as the entry shows, as
-  // the eyebrow is: the markup is the page's, the same for every address.
-  const [campaign, setCampaign] = useState(drawnFromCampaign);
+  // Where the entry was opened (opened.ts, FIGMA.md D60), read as it shows, as the eyebrow's line is picked.
+  const drawnAs = useContext(DrawnAs);
+  const [opened, setOpened] = useState<Opened>(drawnAs);
+  const campaign = opened.campaign;
   const title = campaign ? "campaign.title" : "entry.title";
+  const ways = shownWays(waysFor(account, state.googleFailed), opened, ROWS.map(({ provider }) => provider));
 
   useOnShow("p01", () => {
-    setCampaign(openedFromCampaign());
-    setEyebrow(greeting(returning(), t));
+    const now: Opened = { campaign: openedFromCampaign(), returning: returning(), social: openedInSocialBrowser() };
+    setOpened(now);
+    setEyebrow(greeting(now.returning, t));
+    // Google refuses to sign in inside Facebook's or Instagram's browser: its script is not even loaded there.
+    if (now.social) return;
     needGoogle();
     renderGoogle();
     googleTrouble();
@@ -126,6 +131,8 @@ export function Entry({ campaign: drawnFromCampaign = false }: { campaign?: bool
             </ol>
           </section>
         )}
+        {/* In Facebook's or Instagram's browser, before the card: how to open the link where Aule can hear (D60). */}
+        {opened.social && <p className="entry-browser" data-i18n="entry.open_in_browser">{t("entry.open_in_browser")}</p>}
         {/* The card (D45, D46): the ways in, each a row of the same size, then the email field and its action. */}
         <div className="controls ways entry-card">
           {/* Figma: Botón/Google 168:991. Google's own button is drawn by Google's script in a frame of its own, at
@@ -149,7 +156,7 @@ export function Entry({ campaign: drawnFromCampaign = false }: { campaign?: bool
           {/* GitHub, Apple and Facebook always have their row (D46). Set up on the server, a row is a link to that
               provider's sign-in. Not yet, it stays in its place with «Pronto» at its end and is no link at all: no
               address, so nothing to follow or to reach with Tab, and said as unavailable. */}
-          {ROWS.map(({ provider, mark }) => {
+          {ROWS.filter(({ provider }) => ways.rows.includes(provider)).map(({ provider, mark }) => {
             const on = ways.links[provider];
             return (
               <a
@@ -166,7 +173,7 @@ export function Entry({ campaign: drawnFromCampaign = false }: { campaign?: bool
               </a>
             );
           })}
-          <p className="ways-or" id="ways-or" data-i18n="entry.or" hidden={!ways.email}>{t("entry.or")}</p>
+          <p className="ways-or" id="ways-or" data-i18n="entry.or" hidden={!ways.or}>{t("entry.or")}</p>
           {/* S11's email field and action, on the same screen as the other ways in (D42). */}
           <form id="email-start" className={styles.emailEntry} noValidate autoComplete="on" hidden={!ways.email} onSubmit={send}>
             <div className="field">
@@ -229,7 +236,7 @@ export function Entry({ campaign: drawnFromCampaign = false }: { campaign?: bool
             <a href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="entry.privacy_link">{t("entry.privacy_link")}</a>.
           </p>
         </div>
-        {campaign && <p className="small-help entry-free" data-i18n="campaign.free">{t("campaign.free")}</p>}
+        {saysFree(opened) && <p className="small-help entry-free" data-i18n="campaign.free">{t("campaign.free")}</p>}
       </div>
     </div>
   );

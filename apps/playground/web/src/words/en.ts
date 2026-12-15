@@ -171,10 +171,11 @@ export default {
     help_label: "Sign-in help",
     or: "or",
     email: "Your email",
-    email_placeholder: "Enter your email address",
+    email_placeholder: "Your email address",
     email_required: "Enter your email address.",
     email_invalid: "Check the email: it does not look like a valid address.",
     send: "Send me a code",
+    open_in_browser: "For Aule to hear you, open this link in Chrome or Safari: tap ⋯ and choose “Open in external browser”.",
     privacy_lead: "By continuing, you confirm that you are familiar with",
     privacy_link: "Aule’s Privacy Policy",
     google_failed: "Google’s button could not be loaded.",
@@ -213,17 +214,18 @@ export default {
     mail_body: "I tried to sign in with",
   },
 
-  // The first summary names the topics to work on in Spanish only (the catalogue's names are
-  // Spanish), so the last step promises the summary, not the topics.
+  // The first summary names topics to work on only for Spanish-speaking parents (the catalogue's
+  // names are Spanish), so in English the entry promises a free first session and its summary,
+  // never topics.
   campaign: {
-    eyebrow: "Free diagnostic session",
-    title: "Find out which topics your child needs to work on this summer",
-    help: "When a year of maths goes badly, it is often because doubts about earlier topics were never cleared up. In one session, Aule finds which ones.",
+    eyebrow: "Free first session",
+    title: "Try a free maths session with Aule this summer",
+    help: "Your child practises maths with Aule by voice, and you get a summary of the session by email.",
     how: "How it works",
     step_1: "Sign in with Google or your email, without a password.",
     step_2: "Give your consent for the session and tell us what to call your child.",
-    step_3: "Your child works with Aule for up to an hour on this screen. First it gets to know them; then it sets them challenges. It does not give them the answers.",
-    step_4: "You get a summary of the session by email.",
+    step_3: "Your child works with Aule on this screen. First it gets to know them; then it sets them challenges. It does not give them the answers.",
+    step_4: "When it ends, you get a summary of the session by email.",
     free: "Free, no card.",
   },
 

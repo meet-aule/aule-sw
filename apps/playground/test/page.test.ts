@@ -988,8 +988,9 @@ test("the entry's help is at the end of the email field, which asks for the addr
   assert.match(entry, /<div class="entry-email">\s*<input id="email-address"[^>]*\/>\s*<div class="entry-help-control" id="entry-help-control">\s*<button class="entry-help-trigger" id="entry-help-trigger" type="button" aria-describedby="entry-help" aria-expanded="false" aria-controls="entry-help">/);
   assert.match(entry, /<p class="entry-tooltip" id="entry-help" data-i18n="entry\.help" role="tooltip" hidden>Entra o crea tu cuenta, sin contraseña\.<\/p>/);
   assert.equal(entry.split('id="entry-help-control"').length, 2, "one help");
-  assert.deepEqual([es.entry.email_placeholder, en.entry.email_placeholder], ["Ingresa tu correo electrónico", "Enter your email address"]);
-  assert.match(entry, /<input id="email-address"[^>]*placeholder="Ingresa tu correo electrónico" data-i18n-attr="placeholder:entry\.email_placeholder"/);
+  // Short enough to show whole in the field at 375 px, beside the help's mark.
+  assert.deepEqual([es.entry.email_placeholder, en.entry.email_placeholder], ["Tu correo electrónico", "Your email address"]);
+  assert.match(entry, /<input id="email-address"[^>]*placeholder="Tu correo electrónico" data-i18n-attr="placeholder:entry\.email_placeholder"/);
   // The words written in the field stop short of the help: its 44 px and the 5 it stands off the edge.
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule(".entry-card .field .entry-email input"), /padding-right: 54px;/);
