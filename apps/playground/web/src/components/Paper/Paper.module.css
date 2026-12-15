@@ -323,6 +323,8 @@
    13 px above and below the line make a 44 px target for a finger. */
 .link {
   display: inline-block;
+  /* 44 px, as D21 asks of every paper control, at any size of its words. */
+  min-height: 44px;
   padding: 13px 0;
   border: 0;
   background: none;

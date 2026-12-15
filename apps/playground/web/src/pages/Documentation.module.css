@@ -92,6 +92,9 @@
   max-width: 760px;
   margin-inline: auto;
 }
+/* The page's footer, under the article's column and as wide, and in the footer's own grey. */
+:local(.docsLayout) > .site-footer { grid-row: 2; grid-column: 2; width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box; }
+:local(.docsPage) .site-footer a { color: var(--muted); }
 .docs-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -12px 0 26px; }
 .docs-copy[hidden] { display: none; }
 .docs-copy button {
@@ -120,6 +123,10 @@
 :local(.docsCode) figcaption { padding: 9px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font: 500 13px/1.5 var(--sans); }
 :local(.docsCode) pre { margin: 0; padding: 15px 16px; overflow-x: auto; font: 14px/1.65 ui-monospace, monospace; }
 :local(.docsLinks) { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+/* A link on a line of its own is a whole target under a finger (D21). */
+@media (pointer: coarse) {
+  .docs-article p + a, :local(.docsLinks) a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 @media (max-width: 1050px) {
   :local(.docsLayout) { grid-template-columns: minmax(160px, .8fr) minmax(0, 2.8fr); }
   .docs-navigation { display: grid; gap: 28px; position: sticky; top: calc(var(--docs-header) + 18px); grid-row: 1; grid-column: 1; max-height: calc(100vh - var(--docs-header) - 30px); max-height: calc(100dvh - var(--docs-header) - 30px); overflow-y: auto; }
