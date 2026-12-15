@@ -11,9 +11,16 @@ import { Playground } from "./pages/Playground.tsx";
 import { Resources } from "./pages/Resources.tsx";
 import { unsubscribePages } from "./pages/Unsubscribe.tsx";
 import { components } from "./pages/screen-components.ts";
+import { Entry } from "./screens/Entry/Entry.tsx";
+import { DrawnAs, type Opened } from "./screens/Entry/opened.ts";
 
 export function screens(language: string = SOURCE): Record<string, string> {
   return writtenIn(language, () => Object.fromEntries(Object.entries(components).map(([id, Screen]) => [id, renderToString(<Screen />)])));
+}
+
+/** The entry as it shows where it was opened (FIGMA.md D60), for the tests: the page's markup is the entry as written. */
+export function entryOpened(opened: Opened, language: string = SOURCE): string {
+  return writtenIn(language, () => renderToString(<DrawnAs.Provider value={opened}><Entry /></DrawnAs.Provider>));
 }
 
 function documentHtml(page: VNode): string {

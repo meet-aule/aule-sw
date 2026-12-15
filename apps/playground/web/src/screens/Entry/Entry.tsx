@@ -3,18 +3,21 @@ import styles from "../../Playground.module.css";
 // Login's L01 Entra a tu cuenta 160:1674 / 160:1920 and L02 Tu correo 454:520 / 454:553: one entry for both (D42).
 // The layout is web-only (D45): the title over one card of ways in, beside Aule's face.
 import type { ComponentChild } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { useAccount } from "../../account.ts";
+import { openedFromCampaign } from "../../campaign.ts";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
 import { useLanguageChange, useOnShow, useT } from "../../hooks.ts";
 import { current, onHide } from "../../screens.ts";
 import { returning, signIn } from "../../signin-page.ts";
 import { type CodeProvider, emailInvalid, providerLink, waysFor } from "../../signin.ts";
+import { openedInSocialBrowser } from "../../social-browser.ts";
 import { useStore } from "../../store.ts";
 import { googleTrouble, needGoogle, renderGoogle } from "./google.ts";
 import { entryHelp } from "./help.ts";
 import { greeting } from "./lines.ts";
+import { DrawnAs, type Opened, campaignKeys, saysFree, shownWays } from "./opened.ts";
 
 // The rows of GitHub, Apple and Facebook, with their marks.
 const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
@@ -44,16 +47,31 @@ const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
   },
 ];
 
+
 export function Entry() {
   const t = useT();
   const account = useAccount();
   const state = useStore(signIn.state);
-  const ways = waysFor(account, state.googleFailed);
   // The eyebrow's line, picked as the entry shows (lines.ts); the markup's welcome until then.
   const [eyebrow, setEyebrow] = useState<string | null>(null);
+  // Where the entry was opened (opened.ts, FIGMA.md D60), read as it shows, as the eyebrow's line is picked.
+  const drawnAs = useContext(DrawnAs);
+  const [shown, setShown] = useState<Opened>(drawnAs);
+  // Whether the beta is closed comes with the account, which may change while the entry shows.
+  const opened: Opened = { ...shown, closedBeta: shown.closedBeta || account.closed_beta === true };
+  const campaign = opened.campaign;
+  const said = campaignKeys(opened);
+  const title = campaign ? said.title : "entry.title";
+  // D01's «Cómo funciona», in its order.
+  const steps = [said.step_1, "campaign.step_2", "campaign.step_3", "campaign.step_4"];
+  const ways = shownWays(waysFor(account, state.googleFailed), opened, ROWS.map(({ provider }) => provider));
 
   useOnShow("p01", () => {
-    setEyebrow(greeting(returning(), t));
+    const now: Opened = { campaign: openedFromCampaign(), returning: returning(), social: openedInSocialBrowser(), closedBeta: false };
+    setShown(now);
+    setEyebrow(greeting(now.returning, t));
+    // Google refuses to sign in inside Facebook's or Instagram's browser: its script is not even loaded there.
+    if (now.social) return;
     needGoogle();
     renderGoogle();
     googleTrouble();
@@ -100,10 +118,25 @@ export function Entry() {
         <ol className="progress" aria-label={t("progress.label")} data-i18n-attr="aria-label:progress.label"></ol>
       </header>
       <div className="screen-body">
-        <div className="question">
-          <p className="question-step" id="entry-greeting" data-i18n="lines.welcome">{eyebrow ?? t("lines.welcome")}</p>
-          <h2 className="question-title" id="p01-title" tabIndex={-1} data-i18n="entry.title">{t("entry.title")}</h2>
+        {/* In Facebook's or Instagram's browser, first on the screen, before anything else is read or tried: how to
+            open the link where Aule can hear and Google can sign in (D60). */}
+        {opened.social && <p className="entry-browser" data-i18n="entry.open_in_browser">{t("entry.open_in_browser")}</p>}
+        <div className={campaign ? "question campaign" : "question"}>
+          {campaign
+            ? <p className="question-step" id="entry-greeting" data-i18n={said.eyebrow}>{t(said.eyebrow)}</p>
+            : <p className="question-step" id="entry-greeting" data-i18n="lines.welcome">{eyebrow ?? t("lines.welcome")}</p>}
+          <h2 className="question-title" id="p01-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
+          {campaign && <p className="question-help" data-i18n="campaign.help">{t("campaign.help")}</p>}
         </div>
+        {/* Figma: D01 Tu diagnóstico de matemática 1199:2, its «Cómo funciona» 1199:16. */}
+        {campaign && (
+          <section className="campaign-how" aria-labelledby="campaign-how">
+            <h3 id="campaign-how" data-i18n="campaign.how">{t("campaign.how")}</h3>
+            <ol>
+              {steps.map((step) => <li key={step} data-i18n={step}>{t(step)}</li>)}
+            </ol>
+          </section>
+        )}
         {/* The card (D45, D46): the ways in, each a row of the same size, then the email field and its action. */}
         <div className="controls ways entry-card">
           {/* Figma: Botón/Google 168:991. Google's own button is drawn by Google's script in a frame of its own, at
@@ -127,7 +160,7 @@ export function Entry() {
           {/* GitHub, Apple and Facebook always have their row (D46). Set up on the server, a row is a link to that
               provider's sign-in. Not yet, it stays in its place with «Pronto» at its end and is no link at all: no
               address, so nothing to follow or to reach with Tab, and said as unavailable. */}
-          {ROWS.map(({ provider, mark }) => {
+          {ROWS.filter(({ provider }) => ways.rows.includes(provider)).map(({ provider, mark }) => {
             const on = ways.links[provider];
             return (
               <a
@@ -144,7 +177,7 @@ export function Entry() {
               </a>
             );
           })}
-          <p className="ways-or" id="ways-or" data-i18n="entry.or" hidden={!ways.email}>{t("entry.or")}</p>
+          <p className="ways-or" id="ways-or" data-i18n="entry.or" hidden={!ways.or}>{t("entry.or")}</p>
           {/* S11's email field and action, on the same screen as the other ways in (D42). */}
           <form id="email-start" className={styles.emailEntry} noValidate autoComplete="on" hidden={!ways.email} onSubmit={send}>
             <div className="field">
@@ -207,6 +240,7 @@ export function Entry() {
             <a href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="entry.privacy_link">{t("entry.privacy_link")}</a>.
           </p>
         </div>
+        {saysFree(opened) && <p className="small-help entry-free" data-i18n="campaign.free">{t("campaign.free")}</p>}
       </div>
     </div>
   );
