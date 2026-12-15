@@ -4,7 +4,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 
 | File | On the server | What it does |
 |---|---|---|
-| `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`. It passes the console and the device bridge their own env files once they are there |
+| `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`, or CI's images once `/etc/aule/images.env` is there ([Deploying from CI's images](#deploying-from-cis-images)). It passes the console and the device bridge their own env files once they are there |
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
@@ -18,6 +18,76 @@ Each image carries the commit it is built from ([RELEASING.md](../../RELEASING.m
 after any new commit a rebuilt service restarts even when its own code did not change.
 Name only the services that changed. Restarting `agent` ends the sessions in progress,
 so name it, or no service (which rebuilds them all), only when no session is open.
+
+### Deploying from CI's images
+
+CI builds the five images (`admin`, `agent`, `device-bridge`, `playground`, `platform`) on
+every pull request, and on every push to `main` also publishes each as
+`ghcr.io/meet-aule/aule-<app>`, tagged with the commit's first 12 characters and with `main`,
+which moves. The 12 characters are the `AULE_COMMIT` the server's checkout gives and the image
+reports, in `/healthz` too. An image is published as soon as it builds (the platform's once it
+also starts and reads the test bank), whatever CI's other jobs say: deploy a commit only once
+CI is green for it.
+
+The server runs them instead of building once `/etc/aule/images.env` is there, readable by
+`aule-admin`. It may stay empty; a line `AULE_IMAGE_REGISTRY=<registry>/<owner>`, unquoted,
+pulls from somewhere other than `ghcr.io/meet-aule`. Create it once the images can be pulled
+([Access to the images](#access-to-the-images)) and this `aule-compose.sh` is in `/etc/aule/`:
+
+```sh
+# Once, as root
+install -o root -g aule-admin -m 640 /dev/null /etc/aule/images.env
+```
+
+From then on every `aule-compose.sh` command runs the images of the checkout's commit and
+builds none: it refuses `build` and `--build`, and `up` or `create` without `--no-build`,
+since Compose builds an image it cannot pull unless told not to. Deploying a commit is the
+checkout brought to it, as before, then:
+
+```sh
+sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
+```
+
+`pull` fetches while the services run; `up` then only swaps them. A deploy's rules stay: only
+the services that changed, `platform worker` together, `agent` with no session open, and
+`aule-smoke.sh` after. Elsewhere in this page, `up -d --build <service>` becomes this line.
+`"commit"` in `curl -s 127.0.0.1:8091/healthz` names the platform's commit, and
+`docker inspect -f '{{.Config.Image}}' aule-sw-<service>-1` the image a service runs.
+
+**The way back** is the tag that ran before: note the commit `/healthz` names before deploying.
+Its images stay in the registry. Bring the checkout back to that commit and run the same line,
+or give the tag for one command:
+
+```sh
+sudo -u aule-admin env AULE_IMAGE_TAG=<previous commit> bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
+```
+
+A later command without `AULE_IMAGE_TAG` runs the checkout's commit again, so for a way back
+that lasts, move the checkout back too. Commits merged before CI published images have none:
+going back to one of them is a build, as below.
+
+**Building here still works.** Without `/etc/aule/images.env`, or with it moved aside
+(`sudo mv /etc/aule/images.env /etc/aule/images.env.off`), every command is what it was:
+`up -d --build <services>` builds from the checkout, and the images keep their names of before
+(`aule-platform`, `aule-sw-<service>`). It is the way when CI has not published a commit or the
+registry does not answer; moving the file back returns to CI's images.
+
+#### Access to the images
+
+GitHub may create a new package as private. These images hold only this public repository's
+code (the content is mounted when they run, and no build reads a secret), so the simplest is
+to make each of the five packages public once, in its settings on GitHub (Package settings,
+Change visibility; the organization must allow public packages). The server then pulls them
+without signing in. To keep them private instead, sign `aule-admin` in once with a personal
+access token (classic) whose only scope is `read:packages`:
+
+```sh
+sudo -H -u aule-admin docker login ghcr.io -u <GitHub user> --password-stdin   # the token, then Ctrl-D
+```
+
+Docker keeps it in `/home/aule-admin/.docker/config.json`, and `docker logout ghcr.io` takes
+it away. Either way, check from the server before creating `images.env`:
+`sudo -u aule-admin docker pull ghcr.io/meet-aule/aule-admin:main`.
 
 ### Before a restart
 
@@ -263,7 +333,7 @@ start. Take the address out, then restart the console alone, with sessions
 open:
 
 ```sh
-sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh up -d --no-deps admin'
+sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh up -d --no-deps --no-build admin'
 ```
 
 That alone shuts them out at once: the console sends them no code, refuses

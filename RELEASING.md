@@ -72,7 +72,9 @@ nothing: the server is updated as before ([infra/server](infra/server/README.md)
   or `aule-agent/0.0.1 (+abc1234)`.
 
 The commit comes from the `AULE_COMMIT` build argument: `infra/server/aule-compose.sh`
-takes it from the checkout in `/opt/aule-sw`, and CI from the commit it builds; without
+takes it from the checkout in `/opt/aule-sw`, and CI from the commit it builds, its first
+12 characters as on the server, which also tag the images CI publishes from `main`
+([infra/server](infra/server/README.md#deploying-from-cis-images)); without
 it, the builds say `unknown`. The server runs its own copy of that script,
 `/etc/aule/aule-compose.sh`, a separate install: it passes the commit only once it is
 installed again from the repository. Because each build carries its commit, a rebuilt

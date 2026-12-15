@@ -35,20 +35,39 @@ fi
 # refuses to read it unless it is named safe; a setting given here counts.
 AULE_COMMIT="${AULE_COMMIT:-$(git -c safe.directory=/opt/aule-sw -C /opt/aule-sw rev-parse --short=12 HEAD 2>/dev/null || echo unknown)}"
 export AULE_COMMIT
+# The images CI publishes from main (README.md, «Deploying from CI's images»). Once
+# /etc/aule/images.env is there, every command runs those of the checkout's commit, tagged
+# with its first 12 characters, so that a later `up` of any service keeps to CI's images; a
+# command given AULE_IMAGE_TAG runs that tag's. The file may name their registry
+# (AULE_IMAGE_REGISTRY=), ghcr.io/meet-aule when it does not. Without the file or the
+# setting, every image is built here, as before.
+if [ -r /etc/aule/images.env ]; then
+  AULE_IMAGE_TAG="${AULE_IMAGE_TAG:-${AULE_COMMIT:0:12}}"
+  AULE_IMAGE_REGISTRY="${AULE_IMAGE_REGISTRY:-$(sed -n 's/^AULE_IMAGE_REGISTRY=//p' /etc/aule/images.env | tail -n 1)}"
+fi
+export AULE_IMAGE_TAG AULE_IMAGE_REGISTRY
 # The worker runs the platform's image: starting one of them alone leaves the
 # other on old code. On 2 December 2026 the platform alone was deployed, and
 # the worker sent alerts and mails from the day before's build for a day. So
 # `up` and `create` name both, or neither (every service).
-platform=0 worker=0 starting=0
+platform=0 worker=0 starting=0 building=0 no_build=0
 for arg in "$@"; do
   case "$arg" in
     up | create) starting=1 ;;
+    build | --build) building=1 ;;
+    --no-build) no_build=1 ;;
     platform) platform=1 ;;
     worker) worker=1 ;;
   esac
 done
 if [ "$starting" = 1 ] && [ "$platform" != "$worker" ]; then
   echo "aule-compose: the platform and its worker share one image; start them together: ... platform worker" >&2
+  exit 2
+fi
+# With CI's images nothing is built here: the checkout's code would run under the registry's
+# name, and Compose builds an image it cannot pull unless it is told not to build.
+if [ -n "$AULE_IMAGE_TAG" ] && { [ "$building" = 1 ] || { [ "$starting" = 1 ] && [ "$no_build" = 0 ]; }; }; then
+  echo "aule-compose: running CI's images ($AULE_IMAGE_TAG): pull, then up -d --no-build; to build here, without AULE_IMAGE_TAG or /etc/aule/images.env" >&2
   exit 2
 fi
 cd /opt/aule-sw && exec docker compose -p aule-sw "$@"

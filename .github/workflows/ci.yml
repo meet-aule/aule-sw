@@ -11,7 +11,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main publishes the images: cut off halfway, `main` would name some apps' new
+  # image and others' old one, and the commit would lack some of its own.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   runner-smoke:
@@ -199,10 +201,17 @@ jobs:
       - run: bash ../scripts/prepare-test-content.sh
       - run: cargo test --locked
 
+  # Every run builds the five images. A push to main also publishes each as
+  # ghcr.io/<owner>/aule-<app>, which the server pulls instead of building
+  # (infra/server/README.md, «Deploying from CI's images»).
   images:
     name: Images (${{ matrix.app }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+      # Used only by the push to main's publish step; a fork's pull request gets a read-only token.
+      packages: write
     strategy:
       matrix:
         app: [admin, agent, device-bridge, playground, platform]
@@ -210,7 +219,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --file apps/${{ matrix.app }}/Dockerfile --build-arg AULE_COMMIT=${{ github.sha }} --tag aule-${{ matrix.app }}:ci .
+      # The GitHub Actions cache needs a BuildKit builder of its own.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Tagged with the commit's first 12 characters, what the server's checkout gives as
+      # AULE_COMMIT and the image then reports in /healthz, and with main, which moves.
+      - name: Image names, and whether this run publishes them
+        id: image
+        env:
+          APP: ${{ matrix.app }}
+          OWNER: ${{ github.repository_owner }}
+          PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          commit=${GITHUB_SHA::12}
+          name="ghcr.io/${OWNER,,}/aule-$APP"
+          {
+            echo "commit=$commit"
+            echo "publish=$PUBLISH"
+            echo 'tags<<EOF'
+            echo "$name:$commit"
+            echo "$name:main"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = true ]; then said='Publishes'; else said='Would publish on a push to main (a dry run):'; fi
+          printf '%s %s:%s and %s:main\n' "$said" "$name" "$commit" "$name" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Main writes the cache; a pull request reads main's and writes none, so it cannot evict it.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          build-args: AULE_COMMIT=${{ steps.image.outputs.commit }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          tags: aule-${{ matrix.app }}:ci
+          load: true
+          cache-from: type=gha,scope=aule-${{ matrix.app }}
+          cache-to: ${{ steps.image.outputs.publish == 'true' && format('type=gha,mode=max,scope=aule-{0}', matrix.app) || '' }}
       # The platform's binary starts in its image: a library it links (OpenSSL,
       # for the team's passkeys) missing at run time fails here, not on the server.
       - if: matrix.app == 'platform'
@@ -220,6 +265,27 @@ jobs:
           docker run --rm --network none \
             --mount "type=bind,source=$PWD/.test-content,target=/run/aule-content,readonly" \
             aule-platform:ci check-content /run/aule-content
+      - name: Sign in to GitHub's registry
+        if: steps.image.outputs.publish == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The image built and checked above, from the builder's cache, under the registry's names.
+      # On anything but a push to main the same step runs without pushing: the names, labels and
+      # build it would publish are checked on every pull request.
+      - name: Publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          build-args: AULE_COMMIT=${{ steps.image.outputs.commit }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          tags: ${{ steps.image.outputs.tags }}
+          push: ${{ steps.image.outputs.publish == 'true' }}
 
   version:
     name: Version and changelog
