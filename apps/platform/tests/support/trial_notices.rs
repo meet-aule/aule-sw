@@ -86,8 +86,9 @@ async fn the_first_summary_uses_the_guardians_language_and_what_the_student_foun
     learning::upsert_skills(&app.state.db, &fractions()).await.unwrap();
 
     let first = app.past_session(&child, "3 days", 12).await;
-    // Halves mostly right, quarters mostly wrong; thirds and fifths never tried.
+    // Halves mostly right, quarters mostly wrong, thirds only right; fifths never tried.
     answered(&app, &first, "example.0", &[true, false, true, true]).await;
+    answered(&app, &first, "example.1", &[true, true]).await;
     answered(&app, &first, "example.2", &[false, false, true, false]).await;
     review(&app, &first).await;
     let input: Value = serde_json::from_str(&app.llm.reviewed.lock().unwrap()[0]).unwrap();
@@ -99,7 +100,9 @@ async fn the_first_summary_uses_the_guardians_language_and_what_the_student_foun
     let (_, subject, spanish) = mail.iter().find(|(to, _, _)| to == "family@example.org").unwrap();
     assert_eq!(subject, "La sesión de Mateo");
     assert!(spanish.starts_with("Hola, Tutor:\n\n"));
-    // The weakest first, and only what the student tried: no catalog filler.
+    // The weakest of what the student got wrong first. Thirds, two right
+    // answers and not mastered yet, are nothing to reinforce; nor is a skill
+    // never tried, so there is no catalog filler.
     assert!(
         spanish.contains("\n\nPara reforzar\n• Cuartos\n• Mitades\n\nTe quedan 3 sesiones gratis."),
         "{spanish}"
@@ -155,42 +158,119 @@ async fn the_first_summary_made_carries_the_balance_whichever_session_it_tells_o
     // The family hears of the balance in the first summary it gets, and once.
     assert!(sent[0].2.contains("Te queda 1 sesión gratis."), "{}", sent[0].2);
     assert!(!sent[1].2.contains("gratis"), "{}", sent[1].2);
-    // Nothing was answered, so there is nothing to reinforce and no empty heading.
-    assert!(sent.iter().all(|(_, _, text)| !text.contains("Para reforzar")));
+    // Nothing was answered, so neither summary has anything to say on what to reinforce.
+    assert!(
+        sent.iter().all(|(_, _, text)| !text.contains("Para reforzar") && !text.contains("no encontramos"))
+    );
 }
 
-// Regression: what to reinforce was added to the summary of the student's
-// first session only. A first session the child said nothing in has no
-// summary, so a family whose child's microphone failed the first time never
-// got the list.
+/// The summaries mailed so far, each one's text.
+fn mailed(app: &App) -> Vec<String> {
+    app.mail.sent.lock().unwrap().iter().map(|(_, _, text)| text.clone()).collect()
+}
+
+/// Whether a summary says anything on what to reinforce.
+fn tells_what_to_reinforce(text: &str) -> bool {
+    text.contains("Para reforzar") || text.contains("no encontramos temas")
+}
+
+// Regression: what to reinforce went with the student's first summary, even
+// one of a session with no challenge in it, such as the getting-to-know-you
+// session. The family was then told of a skill the child had never got wrong,
+// or of nothing, and the list never came once the child had answered.
 #[sqlx::test(migrations = false)]
-async fn a_silent_first_session_leaves_the_first_summary_to_the_next_and_it_comes_once(pool: PgPool) {
+async fn what_to_reinforce_waits_for_a_summary_with_answers_and_comes_once(pool: PgPool) {
     let (app, child) = setup(pool).await;
     learning::upsert_skills(&app.state.db, &fractions()).await.unwrap();
-    let silent = app.past_session(&child, "2 days", 12).await;
+    let silent = app.past_session(&child, "3 days", 12).await;
     sessions::review_session(&app.state, silent.parse().unwrap()).await.unwrap();
     app.deliver_events().await;
-    assert!(app.mail.sent.lock().unwrap().is_empty(), "a silent session is summarised to no one");
+    assert!(mailed(&app).is_empty(), "a silent session is summarised to no one");
 
-    let spoken = app.past_session(&child, "1 day", 12).await;
-    answered(&app, &spoken, "example.1", &[false, false, false, true]).await;
-    review(&app, &spoken).await;
+    // Getting to know each other: the child talks and answers nothing.
+    let chat = app.past_session(&child, "2 days", 12).await;
+    review(&app, &chat).await;
+    app.deliver_events().await;
+    let answers = app.past_session(&child, "1 day", 12).await;
+    answered(&app, &answers, "example.1", &[false, false, false, true]).await;
+    review(&app, &answers).await;
     app.deliver_events().await;
     let later = app.past_session(&child, "2 hours", 12).await;
-    answered(&app, &later, "example.3", &[false, false, false]).await;
+    answered(&app, &later, "example.2", &[false, false, false]).await;
     review(&app, &later).await;
     app.deliver_events().await;
-    let sent = app.mail.sent.lock().unwrap().clone();
+
+    let sent = mailed(&app);
+    assert_eq!(sent.len(), 3);
+    // The balance goes with the first summary. The silent session counts
+    // against the trial: two of four are used.
+    assert!(sent[0].contains("\n\nTe quedan 2 sesiones gratis."), "{}", sent[0]);
+    assert!(!tells_what_to_reinforce(&sent[0]), "{}", sent[0]);
+    // What to reinforce waits for the first summary with answers.
+    assert!(sent[1].contains("\n\nPara reforzar\n• Tercios\n"), "{}", sent[1]);
+    assert!(!sent[1].contains("gratis") && !sent[1].contains("Cuartos"), "{}", sent[1]);
+    // And comes once: later misses are not mailed as a new list.
+    assert!(!tells_what_to_reinforce(&sent[2]) && !sent[2].contains("gratis"), "{}", sent[2]);
+    assert_eq!(app.count("select count(*) from notices where kind = 'session_summary'").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_first_challenge_answered_right_is_said_so_once(pool: PgPool) {
+    let (app, child) = setup(pool).await;
+    learning::upsert_skills(&app.state.db, &fractions()).await.unwrap();
+    let first = app.past_session(&child, "2 days", 12).await;
+    answered(&app, &first, "example.0", &[true, true, true]).await;
+    review(&app, &first).await;
+    app.deliver_events().await;
+    let next = app.past_session(&child, "1 day", 12).await;
+    answered(&app, &next, "example.2", &[false, false]).await;
+    review(&app, &next).await;
+    app.deliver_events().await;
+
+    let sent = mailed(&app);
     assert_eq!(sent.len(), 2);
-    // The silent session counts against the trial: two of four are used.
+    // No list of skills the child got right, and no empty heading.
     assert!(
-        sent[0].2.contains("\n\nPara reforzar\n• Tercios\n\nTe quedan 2 sesiones gratis."),
+        sent[0].contains(
+            "\n\nEn los retos de hoy no encontramos temas por reforzar.\n\nTe quedan 3 sesiones gratis."
+        ),
         "{}",
-        sent[0].2
+        sent[0]
     );
-    // The next summary tells of new answers, but the first summary's extras are never repeated.
-    assert!(!sent[1].2.contains("Para reforzar") && !sent[1].2.contains("gratis"), "{}", sent[1].2);
-    assert_eq!(app.count("select count(*) from notices where kind = 'session_summary'").await, 2);
+    assert!(!sent[0].contains("Para reforzar") && !sent[0].contains("Mitades"), "{}", sent[0]);
+    // That line was what to reinforce: it is not given again with the next misses.
+    assert!(!tells_what_to_reinforce(&sent[1]) && !sent[1].contains("gratis"), "{}", sent[1]);
+}
+
+// Regression: a team member's session with a student carried the student's
+// first summary when it was reviewed first, so the family's own first
+// summary got neither the balance nor what to reinforce.
+#[sqlx::test(migrations = false)]
+async fn a_team_session_with_the_student_takes_nothing_from_the_students_first_summary(pool: PgPool) {
+    let (app, child) = setup(pool).await;
+    learning::upsert_skills(&app.state.db, &fractions()).await.unwrap();
+    let team = app.past_session(&child, "2 days", 12).await;
+    sqlx::query("update sessions set audience = 'operator' where id = $1::uuid")
+        .bind(&team)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    answered(&app, &team, "example.2", &[false, false, false]).await;
+    review(&app, &team).await;
+    app.deliver_events().await;
+    let own = app.past_session(&child, "1 day", 12).await;
+    answered(&app, &own, "example.1", &[false, true, false]).await;
+    review(&app, &own).await;
+    app.deliver_events().await;
+
+    let sent = mailed(&app);
+    assert_eq!(sent.len(), 2);
+    // The family reads the team's session as it is, with nothing added.
+    assert!(!tells_what_to_reinforce(&sent[0]) && !sent[0].contains("gratis"), "{}", sent[0]);
+    // A team session does not count against the trial, and only the student's
+    // own session's misses are named.
+    assert!(sent[1].contains("\n\nPara reforzar\n• Tercios\n\nTe quedan 3 sesiones gratis."), "{}", sent[1]);
+    assert!(!sent[1].contains("Cuartos"), "{}", sent[1]);
 }
 
 #[sqlx::test(migrations = false)]

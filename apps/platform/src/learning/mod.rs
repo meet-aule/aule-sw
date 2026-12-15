@@ -555,16 +555,24 @@ pub fn candidates(
         .collect()
 }
 
-/// What a guardian is told to reinforce: the skills the child answered on
-/// and has not mastered, the weakest first, as the catalog names them.
+/// What a guardian is told to reinforce: of the skills the child got an
+/// answer wrong on (`missed`), those not mastered, the weakest first, as the
+/// catalog names them. A skill answered only right is left out even when the
+/// model does not call it mastered yet: two right answers are too little
+/// evidence for mastery, and no reason to tell a family to reinforce it.
 /// `candidates` orders practice to keep a child going (the nearest success
-/// first) and fills in with skills nobody has seen the child do; this holds
-/// only the child's own answers, so it names nothing it has no evidence for.
-pub fn to_reinforce(trace: &[SkillTrace], catalog: &[Skill], limit: usize) -> Vec<String> {
+/// first) and fills in with skills nobody has seen the child do; this names
+/// nothing without a wrong answer behind it.
+pub fn to_reinforce(
+    trace: &[SkillTrace],
+    missed: &BTreeSet<String>,
+    catalog: &[Skill],
+    limit: usize,
+) -> Vec<String> {
     let names: BTreeMap<&str, &str> =
         catalog.iter().map(|skill| (skill.id.as_str(), skill.name.trim())).collect();
     let mut weak: Vec<&SkillTrace> =
-        trace.iter().filter(|skill| skill.attempts > 0 && !skill.mastered).collect();
+        trace.iter().filter(|skill| missed.contains(&skill.skill_id) && !skill.mastered).collect();
     weak.sort_by(|a, b| a.p_now.total_cmp(&b.p_now).then_with(|| a.skill_id.cmp(&b.skill_id)));
     let mut topics: Vec<String> = Vec::new();
     for name in weak.into_iter().filter_map(|skill| names.get(skill.skill_id.as_str())) {
@@ -677,37 +685,52 @@ mod tests {
         assert!(model.skills["sub"].corrected);
     }
 
+    /// A skill's state as the model would give it, with only what `to_reinforce` reads set.
+    fn known(id: &str, p_now: f64, mastered: bool) -> SkillTrace {
+        SkillTrace {
+            skill_id: id.into(),
+            attempts: 4,
+            attempts_by_source: BTreeMap::new(),
+            p_known: p_now,
+            p_now,
+            p_7d: p_now,
+            half_life_days: 1.0,
+            review_at: None,
+            mastered,
+            target_difficulty: 0.0,
+            corrected: false,
+        }
+    }
+
     #[test]
-    fn what_to_reinforce_is_what_the_child_found_hardest_and_nothing_unseen() {
+    fn what_to_reinforce_is_what_the_child_got_wrong_the_weakest_first() {
         let catalog = [
             skill("count", "P1", &[]),
             skill("add", "P2", &[]),
+            skill("sub", "P2", &[]),
             skill("mult", "P3", &[]),
             skill("fractions", "P4", &[]),
         ];
-        let attempts = [
-            answers("count", &[true; 10], 1),
-            answers("add", &[true, false, true, true], 1),
-            answers("fractions", &[false, false, true, false], 1),
-            // Answers on a skill the catalog no longer names leave no nameless line.
-            answers("retired", &[false, false], 1),
-        ]
-        .concat();
-        let now = day(1) + time::Duration::minutes(15);
-        let trace = traced(attempts, now);
-        let of = |id: &str| trace.iter().find(|skill| skill.skill_id == id).unwrap();
-        assert!(of("count").mastered);
-        assert!(!of("add").mastered && !of("fractions").mastered);
-        assert!(of("fractions").p_now < of("add").p_now);
+        let trace = [
+            known("add", 0.6, false),
+            known("count", 0.9, true),
+            known("fractions", 0.3, false),
+            // Two right answers: not mastered yet, and still nothing to reinforce.
+            known("mult", 0.7, false),
+            known("retired", 0.1, false),
+            known("sub", 0.6, false),
+        ];
+        let missed: BTreeSet<String> =
+            ["add", "count", "fractions", "retired", "sub"].map(String::from).into_iter().collect();
 
-        // The weakest first; the mastered skill and the one never tried are not named.
-        assert_eq!(to_reinforce(&trace, &catalog, 3), ["Skill fractions", "Skill add"]);
-        assert_eq!(to_reinforce(&trace, &catalog, 1), ["Skill fractions"]);
-        assert!(to_reinforce(&trace, &catalog, 0).is_empty());
-        // With no answers there is nothing to tell, whatever the grade's catalog holds.
-        assert!(to_reinforce(&[], &catalog, 3).is_empty());
-        // The practice order is a different list: it starts from the nearest success.
-        assert_eq!(candidates(&trace, &catalog, Some("P4"), now)[0].skill_id, "add");
+        // The weakest first, the tie by id; the mastered skill, the one answered only
+        // right and one the catalog no longer names are left out.
+        assert_eq!(to_reinforce(&trace, &missed, &catalog, 5), ["Skill fractions", "Skill add", "Skill sub"]);
+        assert_eq!(to_reinforce(&trace, &missed, &catalog, 1), ["Skill fractions"]);
+        assert!(to_reinforce(&trace, &missed, &catalog, 0).is_empty());
+        // Nothing missed, nothing to tell, whatever the trace and the catalog hold.
+        assert!(to_reinforce(&trace, &BTreeSet::new(), &catalog, 3).is_empty());
+        assert!(to_reinforce(&[], &missed, &catalog, 3).is_empty());
     }
 
     #[test]

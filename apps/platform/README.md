@@ -933,12 +933,23 @@ address, `Aule <admin@meetaule.com>`.
 
 The supervisor writes the shared summary and the next step in the first
 guardian's language, independently of the student's language. Each guardian's
-email uses their own language for its greeting, subject and actions. Only the
-first student session per child adds practice suggestions and the family's
-remaining trial sessions to the summary email. The suggestions are the first
-three distinct names among the learner model's candidates. They appear only
-in Spanish because that is the catalog's language. Neither addition changes
-the in-app summary.
+email uses their own language for its greeting, subject and actions. Two
+additions go only in the summary email, never in the in-app summary, and only
+for the child's own sessions (a team member's session with the child adds
+neither):
+
+- The family's remaining trial sessions go with the child's first summary.
+- What to reinforce goes once, with the first summary of a session in which
+  the child answered a challenge. It names up to three skills the child got
+  at least one answer wrong on in that session and has not mastered, the
+  weakest first. A skill answered only right is not listed. When the answers
+  show nothing to reinforce, the email says so in one line. A summary of a
+  session with no answers, such as the getting-to-know-you session, leaves it
+  for a later one. It appears only in Spanish because that is the catalog's
+  language.
+
+Both are worked out from the summaries already made and the session's
+answers, so nothing is stored to remember that they were sent.
 
 After the last counted session or the trial deadline, the worker checks for
 an offer once a minute. It waits for open sessions and recent reviews, then
