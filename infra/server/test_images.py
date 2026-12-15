@@ -199,7 +199,7 @@ class PinnedWrapperTests(ServerTestCase):
                 self.assertIn("aule-images.sh", result.stderr)
                 self.assertEqual(result.stdout, "")
         # What neither fetches nor starts an image still works.
-        for args in (("logs", "agent"), ("ps",), ("restart", "agent"), ("stop", "agent")):
+        for args in (("logs", "agent"), ("ps",), ("restart", "playground"), ("stop", "agent")):
             result = self.compose(*args)
             self.assertEqual(result.returncode, 0, (args, result.stderr))
 
@@ -222,9 +222,9 @@ class PinnedWrapperTests(ServerTestCase):
 
     def test_building_here_is_as_before(self) -> None:
         (self.etc / "images.env").unlink()
-        result = self.compose("up", "-d", "--build", "agent")
+        result = self.compose("up", "-d", "--build", "playground")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "compose: compose -p aule-sw up -d --build agent\n")
+        self.assertEqual(result.stdout, "compose: compose -p aule-sw up -d --build playground\n")
 
 
 @unittest.skipUnless(

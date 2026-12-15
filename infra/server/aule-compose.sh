@@ -90,16 +90,6 @@ if [ -n "$AULE_IMAGE_TAG" ] && { [ "$building" = 1 ] || { [ "$starting" = 1 ] &&
   echo "aule-compose: running CI's images ($AULE_IMAGE_TAG): pull, then up -d --no-build; to build here, without AULE_IMAGE_TAG or /etc/aule/images.env" >&2
   exit 2
 fi
-# The tutor runs in one of two slots, agent and agent-b (compose.yaml). Stopped, a slot takes
-# no new session and lets those in progress end, which can take as long as a session: Docker
-# waits for it. Recreating the slot that runs would leave no tutor for a new session all that
-# time, or, for a slot from before it drained, end the sessions in progress. So `up`, `create`
-# and `restart` name neither slot: `agent-swap` starts the other one first. (`up` of every
-# service starts both slots at once, so a new session still finds one.)
-if { [ "$starting" = 1 ] || [ "$restarting" = 1 ]; } && [ "$slot" = 1 ]; then
-  echo "aule-compose: the tutor is deployed with agent-swap, which starts its other slot before this one stops: aule-compose.sh [-f ...] agent-swap" >&2
-  exit 2
-fi
 # Nor is anything pulled or started by a tag alone: only at the digests verified for it.
 if [ -n "$AULE_IMAGE_TAG" ] && [ "$pinned" = 0 ]; then
   for arg in "$@"; do
@@ -110,6 +100,16 @@ if [ -n "$AULE_IMAGE_TAG" ] && [ "$pinned" = 0 ]; then
         ;;
     esac
   done
+fi
+# The tutor runs in one of two slots, agent and agent-b (compose.yaml). Stopped, a slot takes
+# no new session and lets those in progress end, which can take as long as a session: Docker
+# waits for it. Recreating the slot that runs would leave no tutor for a new session all that
+# time, or, for a slot from before it drained, end the sessions in progress. So `up`, `create`
+# and `restart` name neither slot: `agent-swap` starts the other one first. (`up` of every
+# service starts both slots at once, so a new session still finds one.)
+if { [ "$starting" = 1 ] || [ "$restarting" = 1 ]; } && [ "$slot" = 1 ]; then
+  echo "aule-compose: the tutor is deployed with agent-swap, which starts its other slot before this one stops: aule-compose.sh [-f ...] agent-swap" >&2
+  exit 2
 fi
 cd /opt/aule-sw || exit 1
 [ "$swapping" = 1 ] || exec docker compose -p aule-sw "$@"
